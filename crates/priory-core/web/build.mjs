@@ -50,9 +50,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // (slice 8): a stopped task's last lines and what its act does, a comment's own acts, the command an
 // answer runs, the deck's keys, one count of the turns, a written answer kept in view, one strip
 // per held answer, the line for an answer that did not go, More as a popover, and Snoozed's work
-// put off with Bring back, then 4 KB for the review page (docs/design/review-page.md): its route, the
-// load of its own code and its links; the page and the diff library load on their own. 1012 KiB is
-// the merged bundle's size, rounded up.
+// put off with Bring back, then 1 KB for the guard that counts new options' first 600 ms from the
+// frame that draws them and from the finger, not the handler, then 4 KB for the review page
+// (docs/design/review-page.md): its route, the load of its own code and its links; the page and the
+// diff library load on their own. 1012 KiB is the merged bundle's size, rounded up.
 const BUDGET = 1012 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.

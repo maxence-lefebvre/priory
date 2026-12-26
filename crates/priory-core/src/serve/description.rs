@@ -53,9 +53,10 @@ pub(super) fn read(db: &Connection, task: &str, query: &str) -> Reply {
         Err(error) => return Reply::error(500, &error.to_string()),
     }
     // The pull request the diff and the page read, so a task of several shows one throughout.
-    let pull = match listing::own_pull_request(db, id)
-        .and_then(|own| own.map_or(Ok(None), |subject| listing::pull_request_at(db, &subject)))
-    {
+    let pull = match listing::own_pull_request(db, id).and_then(|own| match own {
+        Some(subject) => listing::pull_request_at(db, &subject),
+        None => Ok(listing::pull_requests(db, id)?.into_iter().next()),
+    }) {
         Ok(pull) => pull,
         Err(error) => return Reply::error(500, &error.to_string()),
     };

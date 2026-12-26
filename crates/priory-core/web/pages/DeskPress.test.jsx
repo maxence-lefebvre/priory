@@ -11,6 +11,8 @@ Object.assign(globalThis, {
   location: { origin: "http://localhost" },
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   addEventListener() {}, removeEventListener() {},
+  // A frame comes in the task after the draw, as a browser's does once nothing else waits.
+  requestAnimationFrame: (run) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
 });
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");

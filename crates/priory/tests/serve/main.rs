@@ -926,6 +926,7 @@ mod cloudwatch;
 mod description;
 mod desk;
 mod desktop;
+mod diff_sources;
 mod diffs;
 mod endpoints;
 mod figma;

@@ -73,6 +73,11 @@ fn a_jailed_run_starts_its_agent_in_bubblewrap_with_only_the_variables_it_names(
             "--tmpfs {}",
             fs::canonicalize(setup.dir.join("home")).unwrap().join("upgrade").display()
         ),
+        // The mirror the diffs a person reviews come from.
+        format!(
+            "--tmpfs {}",
+            fs::canonicalize(setup.dir.join("home")).unwrap().join("diffs").display()
+        ),
     ] {
         assert!(run.contains(&part), "{part}\n{run}");
     }

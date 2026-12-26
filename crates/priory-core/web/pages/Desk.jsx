@@ -29,7 +29,7 @@ import { useHistory } from "../hooks/useHistory.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { AskNotice, CardOptions, Command, HeldAnswer, SHOWN_MS, SentLine, heldDue, takesTap, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, writeAnswer } from "./Asks.jsx";
+import { AskNotice, CardOptions, Command, HeldAnswer, SHOWN_MS, SentLine, heldDue, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, useShownGuard, writeAnswer } from "./Asks.jsx";
 import { ItemKey, TodoText, askOfItem, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { DeskLists, listOf, turnsWords } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
@@ -430,10 +430,10 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
   // A new card takes no tap and no key for SHOWN_MS: a double tap's second tap, or a key pressed
   // for the card before, presses nothing in its dock. The deck's keys press by click. The dock takes
   // the early tap itself, so it moves no focus off the title either.
-  const [shownAt] = useState(now);
+  const takes = useShownGuard(key);
   useTitleFocus();
   const guard = (event) => {
-    if (takesTap(shownAt, now())) return;
+    if (takes(event)) return;
     event.preventDefault();
     event.stopPropagation();
   };

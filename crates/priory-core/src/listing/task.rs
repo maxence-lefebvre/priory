@@ -253,7 +253,7 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
     task["plan"] = plan;
     let pulls = pull_requests(db, id)?;
     task["pull_request"] = pulls.first().cloned().unwrap_or(Value::Null);
-    // The one the review page reads, as the diff and the description do.
+    // The one of the task's own branch, which the diff, the description and the review page read.
     let own = own_pull_request(db, id)?;
     task["own_pull_request"] = pulls
         .iter()
@@ -409,24 +409,20 @@ pub(crate) fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Va
     Ok(pulls)
 }
 
-/// The pull request the review reads, as `owner/name#7`: the newest whose branch is task `id`'s own,
-/// else the first that `pull_requests` lists. A task of a stack owns several, so the diff, its
-/// description and the review page each read this one, and never mix two.
+/// The pull request of task `id`'s own branch, as `owner/name#7`: the newest the task opened from
+/// it. A task of a stack owns several, so the diff, its description and the review page each read
+/// this one, and never mix two. Without one, the diff is the branch's, and the description and the
+/// page read the first that `pull_requests` lists.
 pub(crate) fn own_pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
-    let on_branch = db
-        .query_row(
-            "SELECT substr(pr.resource, 8) FROM pull_requests AS pr
-             JOIN tasks ON tasks.id = pr.task AND tasks.branch = pr.branch
-             WHERE pr.task = ?1 AND pr.resource LIKE 'github:%#%'
-             ORDER BY pr.rowid DESC LIMIT 1",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match on_branch {
-        Some(subject) => Ok(Some(subject)),
-        None => Ok(pull_request_subjects(db, id)?.into_iter().next()),
-    }
+    db.query_row(
+        "SELECT substr(pr.resource, 8) FROM pull_requests AS pr
+         JOIN tasks ON tasks.id = pr.task AND tasks.branch = pr.branch
+         WHERE pr.task = ?1 AND pr.resource LIKE 'github:%#%'
+         ORDER BY pr.rowid DESC LIMIT 1",
+        [id],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 /// The subjects `pull_requests` reads, in its order.
