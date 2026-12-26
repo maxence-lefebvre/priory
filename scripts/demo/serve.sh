@@ -1,7 +1,8 @@
 #!/bin/sh
 # Seeds a scratch state with synthetic data and serves it on 127.0.0.1:$PORT, 7391 by default, for
 # 15 minutes, with a daemon pass that folds each write the page makes.
-# Usage: [PORT=N] scripts/demo/serve.sh DIR [PRIORY_BIN]
+# Usage: [PORT=N] [SEED=FILE] scripts/demo/serve.sh DIR [PRIORY_BIN]
+# SEED is the SQL that fills the state, seed.sql by default; desk.sql holds the README's Desk.
 # DIR is a new or scratch folder. PRIORY_BIN defaults to target/debug/priory.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,9 +23,9 @@ sed -i 's/^name = .*/name = "shop"/' "$dir/factory/factory.toml"
 mkdir -p "$dir/factory/memories"
 printf -- '---\nname: release-day\ndescription: When releases go out. Read it before you plan or merge a change near a release.\n---\nReleases go out on Tuesdays. Merge nothing risky on a Monday afternoon.\n' > "$dir/factory/memories/release-day.md"
 # the triggers whose journals seed.sql fills
-schedule='source = "schedule"\nrepo = "acme/shop"\nworkflow = "implement"\n'
+schedule='source = "schedule"\nrepo = "example/shop"\nworkflow = "implement"\n'
 # the abbot's triggers start its wake, whose first step is a triage
-wake='source = "schedule"\nrepo = "acme/shop"\nworkflow = "wake"\n'
+wake='source = "schedule"\nrepo = "example/shop"\nworkflow = "wake"\n'
 printf "$wake"'at = "07:00"\n\n[journal]\nkeep = "60d"\nreads = ["weekly-retro"]\n' > "$dir/factory/triggers/daily-report.toml"
 printf "$schedule"'at = "16:00"\n' > "$dir/factory/triggers/weekly-retro.toml"
 printf "$wake"'at = "06:00"\n\n[journal]\nkeep = 200\n' > "$dir/factory/triggers/deps-upgrade.toml"
@@ -48,8 +49,7 @@ mkdir -p "$dir/gh"
 export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token HERDR_BUS_DB="$dir/bus.db" GH_CONFIG_DIR="$dir/gh"
 [ ! -e "$PRIORY_DB" ] || { echo "serve.sh: $PRIORY_DB exists; give a new folder" >&2; exit 1; }
 "$bin" tasks --json > /dev/null # any verb creates and migrates the state
-sqlite3 "$PRIORY_DB" < "$here/seed.sql"
-sqlite3 "$PRIORY_DB" "UPDATE tasks SET labels = '{\"abbot\":\"lookout\"}' WHERE id IN (1, 5, 6)"
+sqlite3 "$PRIORY_DB" < "${SEED:-$here/seed.sql}"
 # The server publishes the page's writes, and only a daemon folds them. A `daemon --once` folds them
 # and starts no run, but it also moves the revision on each pass, so it runs only after a new write.
 # Its own pass publishes one priory.watch.posted, which is no write.

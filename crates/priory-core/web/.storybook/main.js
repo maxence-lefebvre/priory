@@ -2,6 +2,7 @@
 // for the static site in storybook-static/. The design folder serves the tokens and fonts the server serves.
 export default {
   framework: "@storybook/react-vite",
+  addons: ["@storybook/addon-a11y"],
   stories: ["../components/*.stories.jsx", "../pages/*.stories.jsx"],
   staticDirs: [
     { from: "../../../../design/tokens", to: "/tokens" },

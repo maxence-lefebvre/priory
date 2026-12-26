@@ -62,8 +62,13 @@ function mdbook_something_else_has_focus(e) {
     });
   }
 
-  // Copy buttons on code blocks.
-  document.querySelectorAll("main pre").forEach((pre) => {
+  // Code colour: mdBook's bundled highlight.js, for the blocks that name a language other than text.
+  if (window.hljs) {
+    document.querySelectorAll('main pre code[class*="language-"]:not(.language-text, .language-mermaid)').forEach((code) => window.hljs.highlightBlock(code));
+  }
+
+  // Copy buttons on code blocks, once the script can reach the clipboard.
+  if (navigator.clipboard) document.querySelectorAll("main pre").forEach((pre) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "iconbtn copy";
@@ -102,10 +107,65 @@ function mdbook_something_else_has_focus(e) {
     copyMarkdown.hidden = false;
   }
 
+  // A wide drawing or chart says it scrolls only when it is wider than its box.
+  const markWide = () => document.querySelectorAll('.wide, .prose p:has(img[src*="images/diagrams/"])').forEach((box) => {
+    box.toggleAttribute("data-overflows", box.scrollWidth > box.clientWidth + 1);
+  });
+  markWide();
+  window.addEventListener("resize", markWide, { passive: true });
+
+  // Charts: the web view's chart.js draws each mermaid fence in the page's colours. Its source
+  // stays below, folded, and the page's "In words" list serves a reader without JavaScript.
+  const fences = [...document.querySelectorAll("main pre > code.language-mermaid")];
+  if (fences.length) {
+    const charts = fences.map((code) => {
+      const pre = code.parentElement;
+      const figure = document.createElement("figure");
+      figure.className = "chart";
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Chart source";
+      pre.replaceWith(figure);
+      details.append(summary, pre);
+      figure.append(details);
+      return { figure, details, source: code.textContent };
+    });
+    let module;
+    const draw = () => {
+      module = module || import(`${path_to_root}assets/chart.js`);
+      module.then(({ render }) => Promise.all(charts.map(async (chart) => {
+        const drawn = await render(chart.source, 0);
+        chart.figure.querySelector(":scope > .wide, :scope > .chart-error")?.remove();
+        if (chart.url) URL.revokeObjectURL(chart.url);
+        chart.url = drawn.url;
+        if (drawn.error) {
+          const note = document.createElement("p");
+          note.className = "chart-error";
+          note.textContent = `This chart does not draw: ${drawn.error}.`;
+          chart.details.open = true;
+          chart.figure.prepend(note);
+          return;
+        }
+        const img = document.createElement("img");
+        Object.assign(img, { src: drawn.url, alt: drawn.alt, width: drawn.width, height: drawn.height });
+        const box = document.createElement("div");
+        box.className = "wide";
+        box.append(img);
+        chart.figure.prepend(box);
+      }))).then(markWide, () => {
+        charts.forEach((chart) => { chart.details.open = true; });
+      });
+    };
+    draw();
+    modeButton.addEventListener("click", draw);
+    dark.addEventListener("change", () => { if (html.dataset.mode === "system") draw(); });
+  }
+
   if (html.classList.contains("is-home")) return;
 
   // Tables: a box that scrolls on its own, and reference tables that stack on a phone.
-  const REF = "key,type,required,default,meaning,example";
+  // The hand-kept tables add Default and Example; the tables site/reference.py builds have neither.
+  const REF = /^key,type,required,(default,)?meaning(,example)?$/;
   document.querySelectorAll(".prose table").forEach((table) => {
     let box = table.parentElement;
     if (!box.classList.contains("table-wrapper")) {
@@ -115,8 +175,9 @@ function mdbook_something_else_has_focus(e) {
     }
     box.classList.add("tbl");
     const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim().toLowerCase());
-    if (heads.join(",") !== REF) return;
+    if (!REF.test(heads.join(","))) return;
     box.classList.add("ref");
+    if (heads.length === 4) box.classList.add("ref-short");
     table.querySelectorAll("tbody tr").forEach((row) => {
       const required = row.children[2];
       if (required && required.textContent.trim() === "no") required.classList.add("opt");

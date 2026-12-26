@@ -20,6 +20,18 @@ beside 15 others, or give it `threads-required` in that file.
 A pull request that changes only files under `docs/`, outside `docs/schemas/`, runs only the tests
 that read `docs/`. The required `check` job still reports on it.
 
+CI's `lint` job also runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 0.22.3 as
+`cargo deny check bans licenses sources`. It fails on a license outside the list in `deny.toml`, on a
+registry or git source that file does not name, and on a second version of a crate that its `skip`
+list does not hold. The Advisories workflow, `.github/workflows/deny.yml`, runs
+`cargo deny check advisories` every day and on each change of `Cargo.lock` or `deny.toml`, so a new
+advisory fails that workflow rather than every open pull request. Each exception in `deny.toml` gives
+its reason and the date to review it. Run the same commands locally after you change a dependency.
+
+`corepack pnpm web:check` starts with [knip](https://knip.dev/), which fails on a file, an export or a
+package of the pnpm workspace that nothing uses. `knip.json` names each workspace's entry files: add
+a file there when a build, an HTML page, a manifest or the server loads it by name.
+
 With Nix, `nix develop` opens a shell with the tools the checks need. With
 [direnv](https://direnv.net/), run `direnv allow` once and the repository's `.envrc` opens that
 shell whenever you enter the folder. The shell's Rust is the version `rust-toolchain.toml` pins,
@@ -82,8 +94,10 @@ the one CI uses.
 - Give a new or changed control a story whose `play` function presses it, with a late and a
   failed reply from `.storybook/server.js`. A fault that a browser review finds gets a failing
   story first. Tap with `tap` from `.storybook/hands.js`, which misses a control that moves, as a
-  phone does. `corepack pnpm web:stories` runs every story in headless Chromium and fails on a
-  console error. Run `node_modules/.bin/playwright install chromium` once in
+  phone does. `corepack pnpm web:stories` runs every story in headless Chromium, once in light
+  and once in dark, and fails on a console error or on an accessibility violation that
+  `@storybook/addon-a11y` finds. Fix a violation in the story's component. Only a fault too large
+  for the pull request may set `a11y: { test: "todo" }` on its story, with a comment that names it. Run `node_modules/.bin/playwright install chromium` once in
   `crates/priory-core/web`, or set `PRIORY_CHROMIUM` to a Chromium you have.
 - Before its pull request is ready, verify a web view change with agent-browser against its stories
   in `corepack pnpm web:storybook` and against the demo that `scripts/demo/serve.sh` serves, with
@@ -97,16 +111,19 @@ the one CI uses.
   `components/Md.jsx`. No component writes an HTML string.
 - Follow [DESIGN.md](DESIGN.md) for tokens, components, states, touch and copy. Change it in the
   same pull request when the UI needs something it lacks.
-- Retake the README's screenshots from synthetic data. Run `scripts/demo/serve.sh DIR` with a new
-  folder `DIR`: it seeds a scratch state and serves it on 127.0.0.1:7391 for 15 minutes. A
-  `priory daemon --once` beside it folds each write the page makes, and starts no run. The seed
+- Serve the demo with `scripts/demo/serve.sh DIR` and a new folder `DIR`: it seeds a scratch state
+  and serves it on 127.0.0.1:7391 for 15 minutes. A `priory daemon --once` beside it folds each write the page makes, and starts no run. The seed
   holds the states a design review needs to reach: a live run, a command ask, a snoozed ask, a
   stalled queue's banner, a chain of planned holds, a skipped check, a task with a brief and a plan, and that task's
   answered asks, one answered by auto, and the abbot Lookout with an avatar, an ask and two notes in
   its journal. It also holds two reports: the newest has an open, an agreed
-  and an applied pick, and a thread. In another
-  shell, run `PLAYWRIGHT=<path to playwright-core/index.mjs> node scripts/demo/shoot.mjs docs/images`.
-  Keep each PNG under 400 KB.
+  and an applied pick, and a thread.
+- Retake every picture the docs show with `scripts/demo/shots.sh [PRIORY_BIN]`, after
+  `corepack pnpm install`. It serves the demo on `PORT`, 7391 by default, gives the running task a
+  terminal in a tmux server of its own, and writes each PNG that `scripts/demo/shoot.mjs` lists into
+  `docs/images`. The README's Desk comes from `scripts/demo/desk.sql`, a seed of its own, and every
+  other picture from `seed.sql`. It fails on a PNG over 400 KB. Look at each picture before you commit it. When a page
+  shows a new picture, add its row to `shoot.mjs`, and delete a picture that no page shows.
 
 ## Writing
 
@@ -122,6 +139,10 @@ the one CI uses.
   itself, at an address named after its file. Name it in `SECTIONS` to place it in another group.
   Never change a page's address: build the redirect from the old one first.
 - Treat issue, pull request, webhook and agent text as untrusted data.
+- Write a key's meaning in its Rust doc comment. A table between `<!-- keys: NAME -->` and
+  `<!-- /keys -->` comes from the schema: run `python3 site/reference.py` after the schema changes.
+- Draw a chart as a `mermaid` fence, a flowchart or a sequence diagram, and put an "In words" list
+  under it for a reader without JavaScript. The site draws it with the web view's `dist/chart.js`.
 - Preview the docs website with `python3 site/build.py && mdbook serve site/build --port 3333`, using
   mdBook 0.5.4. Run `python3 site/build.py` again after you edit a doc. The Pages workflow builds
   and deploys the site from `main`.

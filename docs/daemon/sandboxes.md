@@ -106,6 +106,8 @@ task, give it to another runner with `priory give`, or remove `sandbox` from the
 - **The harness's home.** The run can read its login and every session's transcript. A Codex run can
   write `config.toml`, which names the commands Codex runs.
 - **The worktree.** Code steps, and a person who opens the worktree, run what the run wrote there.
+- **The headless calls.** The stall handler, the summarizer and a judge run outside any jail. They
+  get no tool and no [file mentions](guard.md#file-mentions), so they read only their prompt.
 
 Known limits:
 

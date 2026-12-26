@@ -32,16 +32,19 @@ test("a task opened from a list remembers it for its back link, and Back and for
 
 const turn = (id) => ({ kind: "ask", id, priority: "warning", turn: { party: "you" } });
 
-test("the Desk lands on its first card as the person arrives, once, and a named card or list stays", () => {
+test("the Desk lands on its first row as the person arrives, once, and a named card or list stays", () => {
+  // Ask 7 ranks first but needs reading; ask 8 is quick, so the list draws it first.
   const desk = { items: [], ranked: [turn(7), turn(8)] };
+  const asks = [{ id: 7, state: "open", options: [] }, { id: 8, state: "open", options: ["a", "b"] }];
   const arrived = { href: "/", state: {} };
-  assert.equal(placeAt(arrived, undefined).replace, null, "nothing lands before the desk is read");
-  const place = placeAt(arrived, desk);
-  assert.deepEqual([place.href, place.replace, place.trail.listUrl], ["/?card=ask%3A7", "/?card=ask%3A7", "/?card=ask%3A7"]);
-  assert.equal(placeAt(arrived, { items: [], ranked: [turn(9)] }), place, "a new read moves no card");
-  assert.equal(placeAt({ href: "/?card=ask%3A8", state: {} }, desk).replace, null);
-  assert.equal(placeAt({ href: "/?list=yours", state: {} }, desk).replace, null);
-  assert.equal(placeAt({ href: "/", state: {} }, { items: [], ranked: [] }).replace, null, "a quiet Desk lands on no card");
+  assert.equal(placeAt(arrived, undefined, asks).replace, null, "nothing lands before the desk is read");
+  assert.equal(placeAt(arrived, desk, undefined).replace, null, "nor before the asks are read, which order the list");
+  const place = placeAt(arrived, desk, asks);
+  assert.deepEqual([place.href, place.replace, place.trail.listUrl], ["/?card=ask%3A8", "/?card=ask%3A8", "/?card=ask%3A8"]);
+  assert.equal(placeAt(arrived, { items: [], ranked: [turn(9)] }, asks), place, "a new read moves no card");
+  assert.equal(placeAt({ href: "/?card=ask%3A7", state: {} }, desk, asks).replace, null);
+  assert.equal(placeAt({ href: "/?list=yours", state: {} }, desk, asks).replace, null);
+  assert.equal(placeAt({ href: "/", state: {} }, { items: [], ranked: [] }, []).replace, null, "a quiet Desk lands on no card");
 });
 
 // A click on a link to `href`, from `/tasks/1`.

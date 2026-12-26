@@ -223,8 +223,6 @@ sources, `frame.css` and its own built CSS, since the rule covers the extension 
 Each slice ships alone: it passes the five Verify commands, keeps every page drawn as it was apart
 from the change it names, and has its own screenshots at 390 px and 1280 px. Each slice states
 its growth, measured with `gzip -9` on `dist/app.js`, against the weights above.
-Each slice raises `BUDGET` in `build.mjs` by its measured raw growth, with a comment line as the
-file does today.
 
 | # | Slice | Packages it adds | `app.js` gzip growth, at most | CSS gzip growth, at most |
 | --- | --- | --- | --- | --- |
@@ -237,7 +235,7 @@ file does today.
 
 All slices together add at most 94,500 B: 215,113 B gzipped today becomes at most 309,613 B, and
 the ceiling is 312,000 B. In raw bytes, the packages add about 250,700 B, of which 115,976 B is
-`@dnd-kit/react`, so `BUDGET` in `build.mjs` rises from 671 KiB to about 945 KiB over the slices.
+`@dnd-kit/react`, so `app.js` grows from 671 KiB to about 945 KiB over the slices.
 The prototype grew 76,197 B with nearly the same packages: it had the `cn` helper and
 `lucide-react` in place of `clsx` and `tailwind-merge`.
 

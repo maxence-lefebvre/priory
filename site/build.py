@@ -6,7 +6,7 @@ builds the home page from site/home.md, and points links to files outside the bo
 Beside each page it writes the page's source as `<page>.md.txt`, for the Copy as Markdown button.
 It writes site/build/book.toml with a redirect from each page's old address, and the theme with
 the tabs, the sidebar, the crumbs and "On this page" written out, so they need no script.
-Build the site with `mdbook build site/build`. Run `build.py diagrams` to copy the Graphite colours
+Build the site with `mdbook build site/build`. Run `build.py diagrams` to copy the Slate colours
 into docs/images/diagrams.
 """
 
@@ -27,6 +27,8 @@ SITE = ROOT / "site"
 
 # The target only: a link's text may wrap onto an earlier line or hold brackets of its own.
 LINK = re.compile(r"(\]\()([^)\s]+)((?:\s+\"[^\"]*\")?\))")
+# A link whose text is only a file name, such as [`waits.md`](waits.md): the site shows the page's title.
+NAMED = re.compile(r"(?<!!)\[(`?)([\w.-]+\.md)\1\](?=\(([^)\s]+)[\s)])")
 REF_DEF = re.compile(r"^( {0,3}\[[^\]]+\]:\s+)(\S+)(.*)$", re.M)
 FENCE = re.compile(r"`{3,}|~{3,}")
 LIST_ITEM = re.compile(r"([-*+]|\d{1,9}[.)])( +|$)")
@@ -42,7 +44,8 @@ KINDS = {"GETTING_STARTED.md": "Tutorial", "Start": "How-to", "Guides": "How-to"
 ICON_EDIT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"></path></svg>'
 ICON_LIST = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path></svg>'
 
-# A diagram is an <img>, so it cannot read the page's tokens: each SVG keeps a copy of these Graphite
+WEB_DIST = ROOT / "crates" / "priory-core" / "web" / "dist"
+# A diagram is an <img>, so it cannot read the page's tokens: each SVG keeps a copy of these Slate
 # colours, as `--diagram-name: light` and the same names for dark. `build.py diagrams` rewrites them.
 DIAGRAMS = ROOT / "docs" / "images" / "diagrams"
 DIAGRAM_TOKENS = {
@@ -274,6 +277,18 @@ def stage_markdown(out, site_pages):
         target.write_text((ROOT / page.path).read_text(encoding="utf-8"), encoding="utf-8")
 
 
+def resolve(path, source, where):
+    """Return a relative link path's file and its repository path, or None outside the repository."""
+    resolved = (ROOT / Path(source).parent / path).resolve()
+    try:
+        rel = resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return None
+    if resolved.is_dir() and f"{rel}/README.md" in where:
+        rel = f"{rel}/README.md"
+    return resolved, rel
+
+
 def rewrite_target(target, source, where):
     """Map a link found in repository file `source` to a link that works from its staged copy.
 
@@ -283,13 +298,10 @@ def rewrite_target(target, source, where):
         return target
     path, _, fragment = target.partition("#")
     path, _, query = path.partition("?")
-    resolved = (ROOT / Path(source).parent / path).resolve()
-    try:
-        rel = resolved.relative_to(ROOT).as_posix()
-    except ValueError:
+    found = resolve(path, source, where)
+    if not found:
         return target
-    if resolved.is_dir() and f"{rel}/README.md" in where:
-        rel = f"{rel}/README.md"
+    resolved, rel = found
     suffix = (f"?{query}" if query else "") + (f"#{fragment}" if fragment else "")
     copied = rel.startswith("docs/") and resolved.is_file() and not rel.endswith(".md")
     if rel in where or copied:
@@ -340,20 +352,36 @@ def code_lines(lines):
     return flags
 
 
+def page_title(m, source, where):
+    """Return a file-name link's text as the title of the page it links, or as it was."""
+    target = m[3]
+    if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("#"):
+        return m[0]
+    found = resolve(target.partition("#")[0].partition("?")[0], source, where)
+    if not found or found[1] not in where or found[1] == "README.md":
+        return m[0]
+    return f"[{title_of(found[1])}]"
+
+
 def rewrite_links(text, source, where):
     """Rewrite link targets outside code: fenced blocks, indented blocks and code spans.
 
     Each paragraph is read whole, since a code span or a link's text can wrap onto the next line.
+    A link whose text is only a file name takes the title of the page it links.
     """
     swap = lambda m: m[1] + rewrite_target(m[2], source, where) + m[3]
     lines = text.split("\n")
     out, paragraph = [], []
 
-    def flush():
-        joined = "\n".join(paragraph)
+    def outside_code(pattern, replace, joined):
         spans = [m.span() for m in CODE_SPAN.finditer(joined)]
         inside = lambda m: any(a <= m.start() < b for a, b in spans)
-        joined = LINK.sub(lambda m: m[0] if inside(m) else swap(m), joined)
+        return pattern.sub(lambda m: m[0] if inside(m) else replace(m), joined)
+
+    def flush():
+        joined = "\n".join(paragraph)
+        joined = outside_code(NAMED, lambda m: page_title(m, source, where), joined)
+        joined = outside_code(LINK, swap, joined)
         out.extend(REF_DEF.sub(swap, joined).split("\n"))
         paragraph.clear()
 
@@ -392,17 +420,17 @@ def home(where):
     return INCLUDE.sub(lambda m: rewrite_links(section(m[1], m[2]), m[1], where), template)
 
 
-def graphite_colors():
-    """Return {token: (light, dark)} from the Graphite block of design/tokens/themes.css."""
+def slate_colors():
+    """Return {token: (light, dark)} from the Slate block of design/tokens/themes.css, the site's theme."""
     css = (ROOT / "design" / "tokens" / "themes.css").read_text(encoding="utf-8")
-    block = css[css.index('[data-theme="graphite"] {'):]
+    block = css[css.index('[data-theme="slate"] {'):]
     block = block[:block.index("}")]
     return {name: (light, dark) for name, light, dark in re.findall(r"--([\w-]+): light-dark\((#\w+), (#\w+)\)", block)}
 
 
 def diagram_palette(text):
-    """Return an SVG diagram's text with its light, then dark, palette copied from Graphite."""
-    colors = graphite_colors()
+    """Return an SVG diagram's text with its light, then dark, palette copied from Slate."""
+    colors = slate_colors()
     rules = iter(
         "svg { " + " ".join(f"--{name}: {colors[token][mode]};" for name, token in DIAGRAM_TOKENS.items()) + " }"
         for mode in (0, 1)
@@ -450,6 +478,9 @@ def main():
     shutil.copytree(ROOT / "design" / "tokens", assets / "tokens")
     for name in ("lockup.svg", "lockup-dark.svg", "favicon.svg", "apple-touch-icon.png"):
         shutil.copy(ROOT / "design" / "logo" / name, assets / name)
+    # site.js imports the web view's chart.js to draw each mermaid fence; LICENSES.txt covers its bundle.
+    for name in ("chart.js", "LICENSES.txt"):
+        shutil.copy(WEB_DIST / name, assets / name)
     print(f"staged {len(site_pages) + 1} pages in {out.relative_to(ROOT)}")
 
 

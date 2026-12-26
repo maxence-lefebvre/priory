@@ -8,11 +8,11 @@ FOLDER = build.ROOT / "docs" / "images" / "diagrams"
 SVG = "{http://www.w3.org/2000/svg}"
 # Each diagram and the pages that show it.
 PLACES = {
-    "task-flow": ["README.md", "docs/concepts.md"],
+    "task-flow": ["docs/concepts.md"],
     "pieces": ["docs/daemon/overview.md"],
-    "workflow": ["README.md", "GETTING_STARTED.md"],
+    "workflow": ["GETTING_STARTED.md"],
     "ask": ["docs/daemon/waits.md"],
-    "runners": ["README.md", "docs/daemon/runners.md"],
+    "runners": ["docs/daemon/runners.md"],
 }
 
 
@@ -38,7 +38,7 @@ class Diagrams(unittest.TestCase):
                 self.assertGreater(len(root[1].text.strip()), 80)
                 self.assertIn("@media (prefers-color-scheme: dark)", text)
 
-    def test_each_diagram_draws_the_graphite_colors_of_the_token_files(self):
+    def test_each_diagram_draws_the_slate_colors_of_the_token_files(self):
         for name in PLACES:
             with self.subTest(name):
                 text = (FOLDER / f"{name}.svg").read_text(encoding="utf-8")

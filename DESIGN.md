@@ -462,7 +462,8 @@ question wraps to two lines instead of truncating.
 The Desk is a deck of the person's turns, one card at a time. Its address names the card:
 `/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`. A turn is an item of the desk's
 `ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm. The deck keeps the
-server's order: work stopped first, then asks, reports and to-dos, then the factory's own turns.
+order of the Yours list: Work stopped, Quick, To read, then From abbots and the factory, each in the
+server's order. So the card's "6 of 15" is the sixth row, and Next and J open the row under it.
 
 - **Arrival.** A person who arrives at `/` lands on the first card, once. A later read never
   moves the card on screen: a turn that comes in above it shows a `.newturn` bar in `--you-soft`,
@@ -1068,7 +1069,7 @@ otherwise.
 - **Every option arms first.** The first tap arms an option: it turns solid `--emph` with a 3 px
   `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "Cancels in 4 s", and a
   24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. Under reduced
-  motion it stays full. The other options dim. A second tap on it within the 4 s sends at
+  motion it stays full. The other options dim their text to `--text-3`. A second tap on it within the 4 s sends at
   once, with no undo bar. A second tap within 250 ms of the first does nothing, so an accidental
   double tap cannot send. A held key does not repeat into a send. A tap on another option moves the arm there. After the 4 s the option
   disarms, and the next tap arms it again. A new revision of the ask disarms it, so a second tap
@@ -1972,7 +1973,7 @@ its side column.
 - **Scores**: under the split, when the window has scores, "Scores by workflow" with the caption
   "The pass rate leaves out errors and not applicable." Then a table of the value and the scorer in
   mono, the pass rate (`pass` over `pass` and `fail`, `-` with neither), and the count of each
-  verdict. Below 600 px each row stacks: the value and scorer on line 1, then a `--text-2` caption,
+  verdict. Below 600 px, and in History's side column, each row stacks: the value and scorer on line 1, then a `--text-2` caption,
   "pass rate 79%, 11 pass, 3 fail, 1 error", which names only the verdicts it counted.
 - **Attention headline**: the person's minutes per merged pull request in `--type-count` and
   `--text`, never `--count`, which belongs to asks; beside it "minutes of your attention per
@@ -2213,7 +2214,10 @@ slices: Run, the ready step on the Desk, and Every runbook.
 - **Tabs** (`/work/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
   started, each its title and "5 to do" in
   `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
-  `--on-emph` text. The row scrolls sideways on a phone. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
+  `--on-emph` text. The row scrolls sideways on a phone, and keeps the picked tab whole in view when
+  the page opens, after a pick and after a font loads. A tab is never wider than the row: a long
+  title ends with an ellipsis. On a phone New runbook shows only its `plus` icon, and keeps its name
+  for a screen reader. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
 - **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it, "2 of
   7 done, updated 16:35." and the batch's key as a mono link to its batch page. A standalone
   runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
@@ -2521,42 +2525,69 @@ waiting, and the daemon does nothing different.
 
 ## Docs site
 
-The documentation website, built by mdBook from `site/`, uses the Graphite theme, light and dark,
-and this file's type, spacing, radii and copy rules. Its board is the docs home and how-to page on
-the [Graphite board](https://claude.ai/artifact/PJWYYqCiEBRFnpVBE3HYRY). It reads on its own, so
-it differs from the view:
+The documentation website, built by mdBook from `site/`, uses the Slate theme, light and dark,
+and this file's type, spacing, radii and copy rules. It borrows the view's bar, its places and its
+turn marks, and it reads on its own, so it differs from the view:
 
 - **Tokens.** `site/build.py` stages `design/tokens/` beside the pages, and the theme links both
-  files. `site/theme/site.css` adds only the docs' own sizes and copies no color.
+  files. `<html>` carries `data-theme="slate"`. `site/theme/site.css` adds only the docs' own
+  sizes and copies no color, except black on white for print.
 - **Type.** Body text is 16 / 26 within `--measure`, except beside a wide table. On wide screens,
   the title is 36 / 42 and h2 22 / 28, at `--display-weight` and normal width; h3 is 17 / 24 at
   600. The paragraph under the title is the lede, 17 / 27 in `--text-2`.
-- **Layout.** A 52 px top bar with the lockup, the section tabs, search and a light or dark
-  toggle. From 1200 px, a 264 px navigation on the left, the page at most `--measure` wide, and a
-  216 px "On this page" list on the right. From 900 px, the list folds under the title. Below
-  900 px, the navigation and the search open over the page, and the tabs hide: the navigation's
-  groups carry the same sections.
-- **Section tabs.** Start, Guides, Reference and Concepts, the sections of `site/sections.py`.
-  Each links to its landing page. The tab of the current page's section is in `--text` with a
-  2 px `--emph` rule under it. The Project section has no tab: the footer links its groups, and
-  search leaves its pages out.
+- **Layout.** The view's 52 px top bar with the lockup, the section tabs, search and a light or
+  dark toggle. From 1200 px, a 264 px navigation on the left, the page at most `--measure` wide,
+  and a 216 px "On this page" list on the right. From 900 px, the list folds under the title.
+  Below 900 px, the navigation and the search open over the page, and the tabs hide: the
+  navigation's groups carry the same sections.
+- **Section tabs.** Start, Guides, Reference and Concepts, the sections of `site/sections.py`,
+  drawn as the view's places: 36 px tall, 15 px at 500 in `--text-2`. Each links to its landing
+  page. The tab of the current page's section sits on `--raised` in `--text` at 600. The Project
+  section has no tab: the footer links its groups, and search leaves its pages out.
+- **Turn marks.** The view's marks tell whose turn a step is: a gold `--you` dot with a
+  `--you-line` edge for the person, a `--agent` arc for an agent, a dashed `--text-3` ring for
+  Priory or the world, and an `--ok-text` check for done. Gold marks only the person's turn, so
+  nothing else on the site takes `--you` or `--wait`, except a person's step in a diagram.
+- **Home.** A 46 / 52 title, 32 / 38 below 900 px, with the README's intro as its lede and two
+  buttons: "Run your first task" in `--action` and "How it works" outlined. Beside it, the install
+  box on `--surface`, with the script, the Nix line and what Priory needs. Then "One task, turn by
+  turn", a thread of turn marks beside four short claims; "Find your page", the four sections with
+  four pages each; and what Priory is not for, beside its state and limits. Each band has a
+  `--line` rule above it. Under the hero, the real Desk at 1440 px, its light or dark shot by the
+  page's mode, with a caption.
 - **Copy as Markdown.** A 28 px `--line` button right of "Edit on GitHub" copies the page's source
   Markdown. `site/build.py` writes each page's source beside it as `<page>.md.txt`, so the site
   needs no server. It shows only once the script can reach the clipboard, and it is 44 px tall
-  below 900 px.
+  below 900 px. The not-found page has neither crumbs nor this button.
 - **Navigation.** The current section's name as a caption in `--text-3`, then its groups. Each
-  group is a `<details>` whose summary shows its name and page count, and only the current page's
-  group is open. The current page sits on `--raised`. Below 900 px, the four sections head the
-  navigation. `site/build.py` writes the sidebar, the crumbs and "On this page" into each page, so
-  they work with no script; with none, the sidebar follows the page below 900 px. In "On this
-  page", a hairline runs beside the list and the current heading takes a 2 px `--wait` rule.
+  group is a `<details>` whose summary shows a chevron, its name and page count, and only the
+  current page's group is open. The current page sits on `--raised`. Below 900 px, the four
+  sections head the navigation. `site/build.py` writes the sidebar, the crumbs and "On this page"
+  into each page, so they work with no script; with none, the sidebar follows the page below
+  900 px. In "On this page", a hairline runs beside the list and the current heading takes a
+  2 px `--emph` rule.
+- **Links.** A link whose text is only a file name, such as `waits.md`, shows the title of the page
+  it links: `site/build.py` writes it. Links are underlined in `--control-line`, and in their own
+  color on hover. Focus is a 2 px `--agent` outline.
 - **Reference tables.** They scroll in their own box with the key column sticky. Below 900 px, each
   row stacks into one block: key, type and "yes" when required, then meaning, default and example.
-- **Code** follows the mode: `--raised` with a `--line` edge and `--radius-card`, and a copy button.
+- **Code** follows the mode: `--raised` with a `--line` edge and `--radius-card`. The theme loads
+  mdBook's highlight.js for each block that names a language other than `text`, and colors it with
+  text tokens only: comments in `--text-3`, keywords and TOML tables in `--agent`, strings in
+  `--ok-text`, numbers in `--warn-text` and variables in `--danger-text`. `contrast.js` holds each
+  of them to 4.5:1 on `--raised`. Each block's first row is 44 px, with a 36 px copy button on
+  `--surface` at its right. The button shows only once the script can reach the clipboard.
   Callouts are a `--line` box on `--surface`, with no tinted fill.
-- **Diagrams** are images, so each SVG keeps a copy of the Graphite colors.
+- **Diagrams** are images, so each SVG keeps a copy of the Slate colors.
   `python3 site/build.py diagrams` rewrites them, and a test fails when they drift. A person's
-  step is outlined in `--wait`.
+  step is outlined in `--wait`. A chart is a mermaid fence that `site.js` draws with the view's
+  `chart.js`, its source folded under it. Diagrams and charts share one style: each keeps its drawn
+  size on a `--surface` card with a `--line` edge, scrolls sideways in its own box when wider than
+  the page, and then shows "Scroll sideways to see the whole drawing." under it. Without a script,
+  a diagram shows that line below 760 px.
+- **Print.** The page prints alone: no bar, navigation, "On this page", crumbs, pager or buttons.
+  Text is black on white, code wraps, a block, table or figure does not break across pages, and
+  each link to another site prints its address after it.
 
 ## When to change this file
 
