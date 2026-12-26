@@ -39,10 +39,11 @@ test("every panel of a view has an entry with a list and a page", () => {
   assert.equal(new Set(all.map((entry) => entry.name)).size, all.length);
 });
 
-const TREE = { row: [{ panel: "desk" }, { column: [{ panel: "history" }, { tabs: [{ panel: "work" }, { panel: "asks" }] }] }] };
+const TREE = { row: [{ panel: "desk" }, { column: [{ panel: "history" }, { tabs: [{ panel: "work" }, { panel: "workflow" }] }] }] };
 // A part not read yet draws its head and, for 300 ms, nothing under it. A drawer with no ask needs no read.
 const DESK = '<div class="list" role="region" aria-label="Desk"><div class="lhead"><h1 tabindex="-1">Desk</h1></div></div>';
-const DRAWER = '<aside class="drawer" aria-label="Ask"><p class="empty">Select an ask to read it here.</p></aside>';
+// The Desk's card waits for its reads, in its drawer.
+const DRAWER = '<aside class="drawer" aria-label="Your turn"></aside>';
 const later = (label) => `<div class="list" role="region" aria-label="${label}"><div class="lhead"><h1>${label}</h1></div><p class="empty">The ${label} panel comes in a later version of the web view. Meanwhile run <code></code>.</p></div>`;
 
 test("a panel with only a page says it comes later, the retired ones draw History once, and a list loads beside its drawer", () => {
@@ -57,14 +58,14 @@ test("a panel with only a page says it comes later, the retired ones draw Histor
 test("a tree draws its wrappers, its tab strip and one element per panel", () => {
   const html = draw("/", { layout: TREE }).replace(/<svg.*?<\/svg>/g, "");
   assert.ok(html.startsWith(`<div class="tree tree-row">${DESK}<div class="tree tree-column"><div class="list" role="region" aria-label="History">`), html);
-  assert.match(html, /<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/asks" aria-current="false">Asks<\/a><\/nav><div class="flat"><div class="work wide-board">/);
+  assert.match(html, /<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/menu\/workflows" aria-current="false">Flows<\/a><\/nav><div class="flat"><div class="work wide-board">/);
   assert.ok(html.endsWith(`</div></div></div>${DRAWER}`));
 });
 
 test("a tree's Tasks, Runs, Queue and Terminal tabs draw Work once, and the strip opens the first tab", () => {
-  const layout = placed({ column: [{ panel: "desk" }, { tabs: [{ panel: "runs" }, { panel: "queue" }, { panel: "tasks" }, { panel: "terminal" }, { panel: "asks" }] }] });
+  const layout = placed({ column: [{ panel: "desk" }, { tabs: [{ panel: "runs" }, { panel: "queue" }, { panel: "tasks" }, { panel: "terminal" }, { panel: "workflow" }] }] });
   const html = draw("/", { layout }).replace(/<svg.*?<\/svg>/g, "");
-  assert.match(html, /<nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/asks" aria-current="false">Asks<\/a><\/nav>/);
+  assert.match(html, /<nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/menu\/workflows" aria-current="false">Flows<\/a><\/nav>/);
   assert.ok(!/href="\/(runs|queue|tasks|terminal)"/.test(html));
 });
 

@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { AskDrawer, AskPage, AsksList, AsksPage, answered, answers, asksKey, listedOpen } = await import("./Asks.jsx");
+const { AskDrawer, AskPage, answered, answers, asksKey, listedOpen } = await import("./Asks.jsx");
 const { Place } = await import("./place.js");
 const { holdKeys, keepDraft, planDrafts, releaseKeys } = await import("../plandrafts.js");
 const { asks: asksEntry } = await import("../entries/asks.js");
@@ -26,10 +26,16 @@ const ask = (id, more = {}) => ({
 const ASKS = [ask(3, { tradeoff: "<b>older</b> index" }), ask(5, { since: "2026-11-25T11:00:00Z" }), ask(7, { state: "answered", answer: "skip", answered_at: "2026-11-25T09:00:00Z", answered_by: "serve" })];
 const TASK = { id: 3, key: "ENG-3", repo: "acme/shop", brief: { request: "Run the search tests." }, runs: [{ id: 9, step: "implement", started: "2026-11-25T09:00:00Z" }] };
 
+// The Desk's read with each id's ask as a turn of the person's, in that order.
+const deskOf = (ids) => {
+  const items = ids.map((id) => ({ kind: "ask", id, what: `ENG-${id}`, priority: "ask", turn: { party: "you", why: "an ask waits" } }));
+  return { revision: 4, items, ranked: items, counts: {} };
+};
+
 function draw(t, Part, { size = "wide", ask: at = null, list = "asks", listUrl = "/asks", props = {}, task = TASK, asks = ASKS } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
-  cache.setQueryData(keyOf("desk"), { revision: 4, items: ASKS.filter((each) => each.state === "open").map((each) => ({ kind: "ask", id: each.id, what: each.question })), counts: {} });
+  cache.setQueryData(keyOf("desk"), deskOf(ASKS.filter((each) => each.state === "open").map((each) => each.id)));
   cache.setQueryData(keyOf("asks"), { asks, bands: [], older: { answered: 0, withdrawn: 0 } });
   cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
   cache.setQueryData(["task", 3], task);
@@ -43,29 +49,11 @@ test("an ask opened from History goes back to History at its filter, and says so
   assert.match(html, /<a class="back" href="\/history\?kind=answered" aria-label="History"><svg[^>]*>.*?<\/svg><span>History<\/span><\/a>/);
 });
 
-test("the asks list draws its views, a table of groups and the selected row", (t) => {
-  const html = draw(t, AsksList, { ask: "5" });
-  assert.match(html, /^<div class="list" role="region" aria-label="Asks"><div class="lhead"><h1>Asks<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/asks\?view=open" aria-current="true">Open<span class="num">2<\/span><\/a>/);
-  assert.match(html, /<tr class="grp"><td colSpan="6">Open<span>2, oldest first<\/span><\/td><\/tr><tr data-href="\/asks\/3" aria-current="false">.*<tr data-href="\/asks\/5" aria-current="true">/);
-  assert.doesNotMatch(html, /\/asks\/7/, "an answered ask stays in its own view");
-  assert.match(html, /<div class="keys">/);
-});
-
-test("the Asks table breaks a long key into parts that wrap whole, with its step again under it", (t) => {
-  const html = draw(t, AsksList, { asks: ASKS.map((ask) => (ask.id === 3 ? { ...ask, key: "schedule:mutation-cleanup@2026-12-25T01:00:00Z", step: "approve-implementation" } : ask)) });
-  assert.match(html, /<table class="tbl asks">/);
-  assert.match(html, /<td class="mono"><span class="part">schedule:<\/span><span class="part">mutation-cleanup@<\/span><span class="part">2026-12-25T<\/span><span class="part">01:00:00Z<\/span><span class="third part">approve-implementation<\/span><\/td><td class="wf">approve-implementation<\/td>/);
-});
-
-test("a wide ask row links its question, so Tab reaches every ask", (t) => {
-  assert.match(draw(t, AsksList), /<tr data-href="\/asks\/3" aria-current="false">.*<td class="q"><span><a href="\/asks\/3">Which cluster for ENG-3\?<\/a><\/span>/);
-});
-
 test("an ask whose answer is held shows the strip with Undo in place of its options", (t) => {
   const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fd", answer: "skip", by: "serve", due: "2026-11-25T10:00:04Z", left_ms: 4000 };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: ASKS.map((each) => (each.id === 3 ? { ...each, pending } : each)) });
-  assert.match(html, /<p class="sr" role="status">Answered skip\. Undo before it sends\.<\/p><div class="sent"><span><b>Answered<\/b> skip\. .*Undo<\/button><\/div>/);
-  assert.doesNotMatch(html, /<div class="opts" role="group" aria-label="Options">/, "no live options while it holds");
+  assert.match(html, /<p class="sr" role="status">Answered skip\. Undo before it sends\.<\/p><div class="sent" data-ask="3"><span><b>Answered<\/b> skip\. .*Undo<\/button><\/div>/);
+  assert.doesNotMatch(html, /<div class="opts" role="group" aria-label="Options"/, "no live options while it holds");
   assert.doesNotMatch(html, /class="abar"/, "the phone's answer bar offers no option while it holds");
   assert.match(draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } }), /<div class="abar" hidden="">/, "and comes back once it does not");
 });
@@ -76,16 +64,10 @@ test("the first ask's Previous is a disabled link that keeps its name", (t) => {
   assert.match(html, /<a class="iconbtn" href="\/asks\/5" aria-label="Next ask">/);
 });
 
-test("an ask whose task changed since the visit has a dot and a bold question, in the table and on a phone", (t) => {
-  const asks = ASKS.map((one) => ({ ...one, changed: one.id === 5 ? "2026-11-25T11:00:00Z" : null }));
-  assert.match(draw(t, AsksList, { asks }), /<tr data-href="\/asks\/3" aria-current="false">.*<tr class="changed" data-href="\/asks\/5" aria-current="false" ?><td><span class="sr">Changed\. <\/span>/);
-  assert.match(draw(t, AsksPage, { size: "compact", asks }), /<a class="row  changed" href="\/asks\/5"[^>]*><span class="sr">Changed\. <\/span><span class="tile/);
-});
-
 test("an ask reads top to bottom: title, recommendation, options, the action row with Snooze, then Why and its history, and leaves its task to the task's thread", (t) => {
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } });
   const at = (part) => html.indexOf(part);
-  const order = ['<h1 class="question">', '<div class="rec"><span><b>Recommended: staging-b.</b>', '<div class="opts" role="group" aria-label="Options">', "Snooze 1 h", '<section class="sect" id="why">', '<section class="sect" id="history">'];
+  const order = ['<h1 class="question">', '<div class="rec"><span><b>Recommended: staging-b.</b>', '<div class="opts" role="group" aria-label="Options" data-ask="3">', "Snooze 1 h", '<section class="sect" id="why">', '<section class="sect" id="history">'];
   assert.ok(order.every((part) => at(part) >= 0), order.filter((part) => at(part) < 0).join(", "));
   assert.deepEqual(order.map(at), [...order.map(at)].sort((a, b) => a - b));
   assert.match(html, /^<div class="flat"><h1 class="sr">Ask #3<\/h1><div class="ahead">/);
@@ -133,12 +115,12 @@ test("a drawer with no ask says what to select, and an unknown ask says where to
 });
 
 test("an ask answered before the desk reads again leaves the list, so the next answer never reopens it", () => {
-  const desk = { revision: 4, items: [3, 5].map((id) => ({ kind: "ask", id, what: `ENG-${id}` })), counts: {} };
+  const desk = deskOf([3, 5]);
   const answered = (id) => ask(id, { state: "answered", answer: "skip", answered_at: "2026-11-25T12:00:00Z" });
 
   assert.deepEqual(listedOpen(desk, [answered(3), ask(5)], new Map()).map((each) => each.id), [5]);
   assert.deepEqual(listedOpen(desk, [answered(3), answered(5)], new Map()), []);
-  assert.deepEqual(listedOpen({ ...desk, items: [{ kind: "ask", id: 9, what: "ENG-9" }] }, [], new Map()).map((each) => each.id), [9], "an ask the listing has not read yet stays");
+  assert.deepEqual(listedOpen(deskOf([9]), [], new Map()).map((each) => each.id), [9], "an ask the listing has not read yet stays");
 });
 
 test("answering a middle ask opens the one after it, the last opens the first left, and the only one opens the list", async (t) => {
@@ -146,7 +128,7 @@ test("answering a middle ask opens the one after it, the last opens the first le
   const { go, history, hrefOf } = await import("../router.js");
   const done = (id) => ask(id, { state: "answered", answer: "skip", answered_at: "2026-11-25T12:00:00Z" });
   const seed = (open) => {
-    live.setQueryData(keyOf("desk"), { revision: 4, items: open.map((id) => ({ kind: "ask", id, what: `ENG-${id}` })), counts: {} });
+    live.setQueryData(keyOf("desk"), deskOf(open));
     live.setQueryData(keyOf("asks", asked.get()), { asks: open.map((id) => ask(id)), bands: [], older: { answered: 0, withdrawn: 0 } });
   };
   t.after(() => live.clear());

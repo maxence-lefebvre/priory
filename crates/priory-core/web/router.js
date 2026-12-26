@@ -2,7 +2,8 @@
 // a detail was opened from. routes.jsx holds the routes.
 import { createBrowserHistory, createMemoryHistory } from "@tanstack/react-router";
 import { decoded } from "./pages.js";
-import { START, arrive, entryOf, pathOf, searchOf, step } from "./frame.js";
+import { cardHref } from "./desk.js";
+import { START, arrive, entryOf, step } from "./frame.js";
 
 // The router decodes each part of a path and throws on one that does not decode: `%` then stands for itself.
 export function wellFormed(href) {
@@ -29,7 +30,6 @@ export const stringifySearch = (search) => {
 export const hrefOf = (location) => location.publicHref ?? location.href;
 
 let trail = START;
-let drawn = null;
 let seen = { location: null, ready: false, place: null };
 
 /**
@@ -37,16 +37,14 @@ let seen = { location: null, ready: false, place: null };
  * the Desk opens an ask as the person arrives. The same location answers the same place, until the
  * Desk first has data.
  */
-export function placeAt(location, desk, wide) {
+export function placeAt(location, desk) {
   const ready = Boolean(desk);
   if (seen.location === location && seen.ready === ready) return seen.place;
   const href = hrefOf(location);
   trail = step(trail, href, location.state);
-  const key = pathOf(href) + searchOf(href);
-  const ask = ready && wide ? arrive(desk, { href, from: drawn, list: trail.list }) : null;
-  const to = ask === null ? null : `/asks/${encodeURIComponent(ask)}`;
-  if (to) trail = { list: "desk", listUrl: key, from: key };
-  if (ready) drawn = to ?? key;
+  const card = ready ? arrive(desk, href) : null;
+  const to = card === null ? null : cardHref(card);
+  if (to) trail = step(trail, to, location.state);
   seen = { location, ready, place: { href: to ?? href, trail, entry: location.state ?? {}, replace: to } };
   return seen.place;
 }

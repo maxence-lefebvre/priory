@@ -9,11 +9,13 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slices 0 to 7, 10, 11a, 11 and 12 are built: the look and its shared parts, the turn
-on every task and desk item, usual step durations and the tail on live runs, the history feed, give
+Status: designed. Slices 0 to 12 and 11a are built: the look and its shared parts, the turn on
+every task and desk item, usual step durations and the tail on live runs, the history feed, give
 over HTTP, pending answers on the server for undo, the task as one thread with one-tap answers, the
-turn mark and sentence on every task row, the History page, search over HTTP, the factory menu
-and the search over every page, and Abbots as a place with each abbot's journal under it.
+turn mark and sentence on every task row, the Desk as a deck, Work in place of Tasks, Queue, Runs
+and Terminal, the History page, search over HTTP, the factory menu and the search over every page,
+and Abbots as a place with each abbot's journal under it.
+Slice 13's server has its diff reads and the screenshots' shot.
 
 ## What exists
 
@@ -270,8 +272,8 @@ measured state.
 | A reading effort | An ask has `question`, `text`, `options`, `links` and `plan_file.files[].text` (capped at 64 KB) ([serve.md](../reference/serve.md#asks)) | On each ask desk item: `"read": {"words": 1840, "links": 3, "plan": true, "effort": "long"}`. `effort` is `quick` under 120 words with no plan and no command, else `long` | Reads the open asks' stored text: dozens of rows, no `inbox` | No, computed when read | Computed from the post, which carries the same text. An older runner's post has no plan, so its effort is a guess from the question alone |
 | The usual duration of a step | `runs.started`, `runs.ended`, `runs.signaled`, the last hook event (`crates/priory-core/src/state/schema_v1.rs:350`); `runs_by_end` (`schema_v197.rs:40`); `factory.step.ended` with `duration_ms` in the trace ([trace-schema.md](../trace-schema.md)) | Built: on each run of `/api/runs?live=1`: `"signaled": "<time>", "usual_ms": 360000`, the median of the same workflow and step's counted runs over 30 days. See [serve.md](../reference/serve.md#live-runs) | A range on `runs_by_end` joined to `tasks`; no `inbox` | No | `priory.run.posted` has `started` and no `signaled`, so a remote run shows its elapsed time and no quiet mark |
 | One history feed since the last visit | `visits` and `task_visits` (`schema_v1.rs:623`, `schema_v141.rs:227`); `asks.answered_by`, `autopilot_asks` (`schema_v99.rs:337`); `task_ends`; the `MERGED` clause (`crates/priory-core/src/merge_lines.rs`); `priory.report` inbox rows; `journal_entries`; the spend of `/api/costs` | Built: `GET /api/history?since=<time>&before=<cursor>&limit=<n>`, the `me` visit by default: `{"since": "...", "visit": "...", "items": [{"kind": "autopilot", "at": "...", "task": 9, "key": "ENG-231", "line": "...", "ask": 41}], "more": true, "next": "<cursor>", "spend": {"usd": 6.12, "caps": [...]}}`, with `kind` one of `autopilot`, `auto`, `lead`, `merge`, `failed`, `report`, `journal`. The spend carries every cap, since a factory can have several. See [serve.md](../reference/serve.md#history) | Reads `inbox` through `inbox_by_day` newest first from the cursor, and stops when the page is full. Each candidate merge's earlier closes are looked up by subject through `inbox_by_subject`. On a real state of 330,000 inbox rows, each query takes 24 ms or less over 14 days. `MERGED` keeps no time bound: on that state it takes 14 ms for any window, while a bounded clause took 13 ms for a day and 165 ms for 14 days with equal counts, so costs and attention keep `MERGED` | No | Another runner's merges and journal entries cross the log. Its answers, failures and reports do not, and a remote task has no `changed` mark (`docs/daemon/desk.md:563`) |
-| Screenshots with viewport, mode and a before | `evidence` with `kind`, `media`, `caption`, `commit_sha` (`schema_v99.rs:4`); `GET /api/evidence/{id}`; before and after is reviewer-evidence slice 4 ([reviewer-evidence.md](reviewer-evidence.md)) | On each attachment of `/api/tasks/{id}`: `"viewport": {"width": 390, "height": 844}, "scheme": "light", "before": 77`. The page fetches the file with its token and shows a `blob:` URL, which the policy already admits | No `inbox` read | Yes: `evidence` rows are immutable by trigger, so the three columns need an `ALTER` and the `record` manifest must declare them | A post keeps only `kind` and `caption`, so a remote task shows captions only |
-| The branch's diff by file | `runtime::changed_files` gives names only (`crates/priory-runtime/src/runtime/forge.rs:139`); `merge_lines` keeps totals of merged commits (`schema_v198.rs:324`) | On `/api/tasks/{id}`: `"diff": {"base": "<sha>", "head": "<sha>", "added": 86, "deleted": 12, "files": [{"path": "src/mailer.rs", "added": 80, "deleted": 10}]}`, from `git diff --numstat`, with null counts for a binary file | A git process per detail read; no state read. Cache it by head commit in memory | No | The worktree is on its runner, so nothing shows, unless a later post carries a capped file list |
+| Screenshots with viewport, mode and a before | `evidence` with `kind`, `media`, `caption`, `commit_sha` (`schema_v99.rs:4`); `GET /api/evidence/{id}`; before and after is reviewer-evidence slice 4 ([reviewer-evidence.md](reviewer-evidence.md)) | Built: on each attachment of `/api/tasks/{id}`: `"viewport": {"width": 390, "height": 844}, "scheme": "light", "before": 77`, from a `.shot` file the `record` command writes, or `priory evidence add`'s flags for a cast. See [evidence.md](../daemon/evidence.md#what-an-item-was-made-at) | No `inbox` read; one join on `evidence_shots` | Yes, additive: `evidence` rows refuse every update, so the shot is a side table, `evidence_shots` (240). The releases before it open the file and show no shot | A post keeps only `kind` and `caption`, so a remote task shows captions only |
+| The branch's diff by file | `runtime::changed_files` gives names only (`crates/priory-runtime/src/runtime/forge.rs:139`); `merge_lines` keeps totals of merged commits (`schema_v198.rs:324`) | Built: `diff` on `/api/tasks/{id}` holds the totals, `{"state": "ready", "onto": "main", "base": "<sha>", "head": "<sha>", "github": {...}, "files": 4, "added": 86, "deleted": 12, "binary": 0}`. `GET /api/tasks/{id}/files` lists the files and `GET /api/tasks/{id}/diff` one file's hunks, from the merge base the pull request shows, read from the clone as a bare repository. See [serve.md](../reference/serve.md#diff) | The task's row, its branch's pull request row and three intake reads. A warm detail starts one git process, `for-each-ref`; a new pair of commits also starts `merge-base` and the list. At most 2 diff reads run git at once, in a lane of their own, and a failure is kept 30 s. With 5 files on a debug build, the detail took 29 to 34 ms warm and 57 to 62 ms cold | No | The clone is on its runner: `diff` reads `remote`, and the reads answer `404` with the runner's name |
 | The last terminal line of each live run | `/api/runs/{id}/screen` reads one pane, at most 2 at once (`crates/priory-core/src/serve/views.rs:39`); the client polls one run each second while its pane shows (`crates/priory-core/web/terminal.js`) | Built: on each run of `/api/runs?live=1`: `"tail": {"line": "running 14 tests", "at": "..."}`, redacted like the screen. See [serve.md](../reference/serve.md#live-runs) | No tmux read in the request: a background read of each pane at most once per 10 s, within the screens' 2 places; no state read | No | A screen never crosses the log (`docs/daemon/runners.md:358`): a remote run has no tail |
 | Moving a lost task in one act | `priory give <key> <runner> [--force]` (`docs/daemon/runners.md:583`, `crates/priory-core/src/runners/acts.rs:55`) | Built: `POST /api/tasks/{runner}:{key}/give` with `{"to": "<runner>", "call": "<uuid>"}`, answering `{"ok": "..."}`, `409` with the CLI's sentence while the lease is live, and `422` for a retired runner or one whose filters refuse the task. It takes no `force`: see open question 4 | Reads `claims`, `leases` and the claim's request in `inbox`, for its labels and a resend's first reply | No | It applies only to another runner's task |
 
@@ -391,8 +393,8 @@ entry, so Back does not land on it again.
 | `/?view=needs` | `/` |
 | `/?view=running`, `/?view=queue`, `/?view=asleep` | `/work?group=agents`, `/work?group=room`, `/work?group=world` |
 | `/?view=all` | `/work` |
-| `/asks`, `/asks?view=open` | `/` |
-| `/asks?view=snoozed`, `/asks?view=answered`, `/asks?view=all` | `/history?kind=snoozed`, `/history?kind=answered`, `/history?kind=asks` |
+| `/asks`, `/asks?view=open` | `/?list=yours` |
+| `/asks?view=snoozed`, `/asks?view=answered`, `/asks?view=all` | `/?list=snoozed`, `/?list=answered`, `/?list=asks` |
 | `/asks/{id}` with a task | `/tasks/{task}#ask-{id}` |
 | `/asks/{id}` with no task (an outside ask), `/asks/{runner}:{ask}` | Unchanged: the ask page stays for these |
 | `/tasks` and its `view` (`active`, `running`, `changed`, `blocked`, `ended`) | `/work`, with `changed` to `/history` and `ended` to `/history?kind=ended`; `state`, `lane`, `workflow`, `runner` and `q` carry over |
@@ -417,8 +419,8 @@ What builds an address outside the web view:
 
 | Builder | Address | After |
 | ------- | ------- | ----- |
-| Push notifications (`ask_page`, `task_page` in `crates/priory-core/src/listing.rs:28`; `crates/priory-core/src/push.rs`) | `/asks/{id}`, `/tasks/{id}`, `/queue`, `/` | `ask_page` writes `/tasks/{task}#ask-{id}` for an ask with a task, and `/queue` becomes `/work?group=room`. Old notifications still open through the redirects |
-| The service worker (`crates/priory-core/web/sw.js:67`) | Keeps only the path of a push's `url` | It must keep the hash too, or `#ask-{id}` is lost |
+| Push notifications (`ask_page`, `task_page` in `crates/priory-core/src/listing.rs:28`; `crates/priory-core/src/push.rs`) | `/asks/{id}`, `/tasks/{id}`, `/queue`, `/` | `ask_page` writes the ask's card, `/?card=ask%3A{id}`, for an ask with a task, and `/queue` becomes `/work?group=room`. Old notifications still open through the redirects |
+| The service worker (`crates/priory-core/web/sw.js:67`) | Keeps only the path of a push's `url` | It keeps the query and the hash too, or the card is lost |
 | The pull request body's Evidence section (`crates/priory-core/src/evidence.rs:924`) | `{[serve] url}/tasks/{id}` | Unchanged |
 | The GitHub extension's Open task (`adapters/github/frame.jsx:308`) | `/tasks/{id}` | Unchanged |
 | The Herdr adapter, the Claude Code plugin, the CLI | No web view address | Nothing to do |
@@ -474,7 +476,7 @@ time.
 | 5 | Built: pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
 | 6 | Built: the thread: a task as one page, oldest first, the ask as its last entry, one tap with server undo in its dock; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
 | 7 | Built: the row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists. The Queue's waiting and running tables became rows, as the drawing has them | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
-| 8 | The Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
+| 8 | Built: the Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo. The asks lists moved into the Desk's lists, not History | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
 | 9 | Built: Work replaces Tasks, Queue, Runs and Terminal, with the queue's drag; quiet too long. Runbooks moved under `/work/runbooks`, and the chords G T and G Q became G W. It differs from the drawing in four places: the quiet floor is `[health] stalled`'s default of 10 minutes, since the page does not read the factory's value; a machine shows only while it holds an active task or its lease lapsed, since no endpoint lists runners; a held task's conditions show in its turn sentence, not as a list; and the Runs page's 7-day list of outcomes and tokens is gone, agreed in review, with each run kept on its task's page and `priory runs` listing them. Its rows keep the key, the step and the runner, and a sentence of two lines without its group's words, so 15 tasks show at 1440x900 where 11 did. The bundle grew 3,006 bytes | New `pages/Work.jsx`, `work.js`, `entries/work.js`; deletes `pages/Tasks.jsx`, `Queue.jsx`, `Runs.jsx`, `Terminal.jsx` and their entries; `routes.jsx`, `moved.js`, `frame.js`, `push/notices.rs` | 10 |
 | 10 | Built: History replaces the Changed view, the Reports list and Inbox; Costs becomes its lens. History keeps the Inbox acts until slice 8 takes them, and the bundle rose 10,263 bytes, as Mark and Turn first enter it | New `pages/History.jsx`, `entries/history.js`; deletes `pages/Reports.jsx` list parts and `pages/Inbox.jsx`; `entries/costs.js` | 8, 9 |
 | 11a | Built: search over HTTP, server only: `GET /api/search` and its `typeahead` index | New `crates/priory-core/src/search/http.rs`, a migration in `state/`, `serve/routes.rs`; `serve.md` Search, `docs/daemon/search.md` | 11 |
@@ -550,8 +552,8 @@ Ranked by how much they cost to fix later.
    duration in Work as context.
 10. **The diff is drawn line by line, with line comments, and screenshots carry pinned notes.** The
     cockpit patterns dropped both: "Line-by-line review stays on GitHub", and element notes need a
-    person watching (`docs/design/cockpit-patterns.md:42`). Recommendation: the diff by file with
-    a link to GitHub, and no pins, unless a person reopens that decision.
+    person watching (`docs/design/cockpit-patterns.md:42`). A person reopened that decision: see
+    open question 3.
 11. **Context sits above the options on the Desk.** DESIGN.md Principle 3 shows the question, the
     recommendation and the options before any context. The drawings put the reasons above the thumb
     and the options under it. Recommendation: accept it as a change to Principle 3 in slice 8, since
@@ -586,8 +588,10 @@ Ranked by how much they cost to fix later.
    server. Slice 6 built it in a task's thread, as [Undo](#undo) says.
 2. Do the four places become the default view over panels that stay nameable, or do they replace
    R8.2 and R8.3?
-3. Should the diff and the screenshots stay at the file and caption level, or reopen line review and
-   pinned notes in the web view?
+3. Decided by the person: they comment on the lines of a diff and pin notes on screenshots inside
+   Priory, with the diff beside the review, and the comments on code are copied to GitHub so that
+   teammates see them. The server half of slice 13 built the diff and the screenshots' shot; the
+   comments follow in their own pull request.
 4. On a silent machine, may the web view offer a forced give, which can run a task on two machines
    until the old one reads the claim?
 5. May `dist/app.js`'s budget rise for the Work page's drag and the diff, or must every slice free
