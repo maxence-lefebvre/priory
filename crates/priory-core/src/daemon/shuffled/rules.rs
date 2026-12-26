@@ -493,6 +493,60 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
     None
 }
 
+/// A task asleep on the gate of one pull request is done once the inbox's newest event of it
+/// reports every check green at its result's commit (waits.md, Done and checks).
+fn green_finishes(shuffle: &Shuffle) -> Option<String> {
+    for (task, state) in states(&shuffle.db) {
+        let waiting: bool = shuffle
+            .db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND daemon AND kind = 'checks'
+                   AND fired IS NULL AND withdrawn IS NULL)
+                 AND NOT EXISTS (SELECT 1 FROM asks WHERE task = ?1
+                   AND answer IS NULL AND withdrawn IS NULL)
+                 AND NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL)
+                 AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued')
+                 AND NOT EXISTS (SELECT 1 FROM holds WHERE task = ?1
+                   AND met IS NULL AND released IS NULL)",
+                [task],
+                |row| row.get(0),
+            )
+            .expect("waits read");
+        let [pull] = stack(shuffle, task)[..] else {
+            continue;
+        };
+        let Some(pushed) = shuffle
+            .results
+            .iter()
+            .rev()
+            .find(|pushed| pushed.task == task)
+        else {
+            continue;
+        };
+        if state != "asleep" || !waiting || pull.state != State::Open {
+            continue;
+        }
+        let newest = shuffle.delivered[pushed.after..]
+            .iter()
+            .rev()
+            .find(|message| message.data["pull_request"].as_u64() == Some(pull.number));
+        let green = newest.is_some_and(|message| {
+            message.data["head_sha"].as_str() == Some(pushed.commit.as_str())
+                && message.data["conclusion"].as_str() == Some("success")
+                && message.data["pending"].as_u64() == Some(0)
+                && message.data["failing"].as_u64() == Some(0)
+        });
+        if green {
+            return Some(format!(
+                "task {task} sleeps on green checks of #{} at {}",
+                pull.number,
+                &pushed.commit[..12]
+            ));
+        }
+    }
+    None
+}
+
 /// No run hears one event line twice, and no question is open twice.
 fn twice(db: &Connection) -> Option<String> {
     let news = db
@@ -552,5 +606,6 @@ pub(super) fn broken(
         .or_else(|| held_applied(&shuffle.db))
         .or_else(|| stuck(&shuffle.db))
         .or_else(|| red_sleeps(shuffle))
+        .or_else(|| green_finishes(shuffle))
         .or_else(|| twice(&shuffle.db))
 }
