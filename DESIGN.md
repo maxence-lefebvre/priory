@@ -1283,16 +1283,25 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   "its summary", then "Read all of it `D`". Read in full, it lists its sections as chips, draws
   GitHub's folds open under a dashed `--control-line` rule ("GitHub folds what follows under “Logs”.
   Here it is open."), and draws a file the diff holds, named in code, as a link that opens it. A
-  source line names where the text came from and when: "#212 from GitHub, read 2 min ago, head
-  abc1234".
-- **Hostile content**: names and lines stay text. A hidden direction or zero-width character
-  shows as its code in `«U+202E»`, and the file's head warns in `--warn-text`. A line longer than
-  4 KB ends with `«line cut at 4 KB»`, and the head counts such lines.
+  source line names where the text came from and when: "#212 from GitHub, last changed there 2 min
+  ago, head abc1234", or "as it stood when the pull request closed 3 days ago". A named block such as
+  `:::callout` shows as its source, so the author's text never looks like Priory's own.
+- **Hostile content**: names and lines stay text. A character that shows nothing or reorders
+  text, such as a direction override, a zero-width character, a line separator, a soft hyphen, a
+  tag, a variation selector or a control byte, shows as its code in `«U+202E»`. A carriage
+  return stays only at a line's end, and the file's head warns in `--warn-text` with the count. A
+  line longer than 4 KB ends with `«line cut at 4 KB»`, and the head counts such lines. The head
+  also says a change of mode, "Its mode changed from file (100644) to executable file (100755).",
+  whenever both sides exist, and "Only its line endings changed, between CRLF and LF" when that is
+  all. A file the highlighter does not colour within 8 s shows as text: "Colouring this file took
+  too long, so it shows without colours."
 - **States**: while the page's own code loads, it shows three `--raised` bars, and a failed load
   offers a ghost Retry. A file waiting for its lines shows the same bars. A failed read says what
   failed and offers a ghost Retry, and never retries by itself. Offline, the library's failure says
   the page is offline. A push while the person reads shows a bar on `--agent-soft`, "A new push
-  came: head abc1234. The diff on screen stays until you show it.", with "Show the new push".
+  came: head abc1234. The diff on screen stays until you show it.", with "Show the new push". The
+  head's sha and totals stay those of the diff on screen. Once a diff is on screen, a busy read of
+  the task keeps it.
 - **Source**: one `--text-3` line above the diff says where it comes from and how old it is: "From
   the pull request on GitHub, fetched 2 min ago." When GitHub could not be read, the line turns to
   `--warn-text` with `triangle-alert`, in a `--line` border: "GitHub could not be read: why. This
@@ -1300,6 +1309,9 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Keys**: a touch screen shows no key hints: no hint bar, and no `kbd` on a button or the filter.
   `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
   viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
+  `V`, `]` and the bar's "file N of M" act on the file at the top of the diff, and a held `V` marks
+  once. The setting that turns single keys off turns these off too, and `G` then a letter stays the
+  place's. A file stays viewed while both its sides and its modes stay the same.
   In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
   No key on this page answers an ask.
 - **Screen reader**: the tree is a `tree` of `treeitem`s with one tab stop. Each line reads its

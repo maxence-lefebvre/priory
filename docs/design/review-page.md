@@ -47,7 +47,9 @@ beta.
 
 The address names the file, the line and, on a phone, the place: Back, reload, a second tab and a
 shared link return there. The device keeps, per pull request, the folded folders and the files
-marked viewed, each with its blob id. A push then clears "viewed" only for the files it changed.
+marked viewed, each with both its blob ids and both its modes. A push then clears "viewed" only for
+the files it changed. A task of a stack owns several pull requests: the diff, the description and the
+page all read the newest one of the task's own branch.
 The device also keeps the person's choice of split or unified.
 
 ## Measures

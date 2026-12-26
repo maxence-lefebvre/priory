@@ -896,6 +896,7 @@ And these objects:
 | `diff` | object or null | The totals of the task's [diff](#diff), without its files. Null for a task removed while it was read |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at`. `conflict` is null, or, while the pull request is open and the intake's newest merge news says its head conflicts with its base ([`github.pull_request.conflicted`](events.md#githubpull_requestconflicted) with no later `conflict_ended`): `base`, `base_sha`, `head_sha`, `since`, the news's time, and `woken`, whether the daemon already woke the task's agent to resolve it at that head |
 | `pull_requests` | array | Every pull request of the task's stack that has stored GitHub events, newest first, else the one `pull_request` names, each shaped as `pull_request`. Empty when it has none |
+| `own_pull_request` | object or null | The one of `pull_requests` the review page reads, shaped as `pull_request`: the newest whose branch is the task's own, else the first. The task's diff and its description read the same one |
 
 ## Diff
 
@@ -990,14 +991,15 @@ commit without the other, and `404` for a commit the clone lacks or a task that 
 
 ### `GET /api/tasks/{id}/description`
 
-The description of the task's pull request, for the [review page](../design/review-page.md). It
+The description of the task's pull request, the one `own_pull_request` names, for the [review page](../design/review-page.md). It
 takes no parameter: any answers `400`. A task that does not exist answers `404`, and so does another
 runner's task, with a sentence that names the runner. A task with no pull request answers
 `{"state": "none", "reason": "the task has no pull request"}`.
 
 It reads the body from one of two places. A closed pull request's body comes from the newest
 `github.pull_request.closed` event the intake stored with one. An open one's comes from GitHub,
-through the intake's `gh` login, in the server's lane for diffs. A GitHub read is kept per head
+through the intake's `gh` login, in the server's lane for diffs. That read gets 10 s, with no retry,
+and a second request for the same head waits for the read in flight. A GitHub read is kept per head
 for 60 s, a failed one for 30 s, and at most 16 of them are kept. A failed read answers `state` `failed`,
 `reason` `GitHub did not answer with the description`, and the pull request's fields below. The
 server's log names the cause.
