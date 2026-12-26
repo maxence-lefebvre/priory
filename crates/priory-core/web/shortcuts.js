@@ -9,7 +9,7 @@
 import { cardHref } from "./desk.js";
 
 /** G then one of these letters opens its panel: [address, name]. */
-export const GO = { d: ["/", "Desk"], a: ["/?list=asks", "Asks"], t: ["/tasks", "Tasks"], h: ["/history", "History"], q: ["/queue", "Queue"], b: ["/runbooks", "Runbooks"] };
+export const GO = { d: ["/", "Desk"], a: ["/?list=asks", "Asks"], w: ["/work", "Work"], h: ["/history", "History"], b: ["/work/runbooks", "Runbooks"] };
 /** How long G waits for its letter, in ms. */
 export const CHORD_MS = 1500;
 let chordAt = -Infinity;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 const stored = new Map();
 globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) };
-globalThis.location = { pathname: "/runbooks" };
+globalThis.location = { pathname: "/work/runbooks" };
 // The page's focus and the listeners a write leaves for the person's next press.
 const listeners = new Map();
 globalThis.document = {
@@ -55,7 +55,7 @@ beforeEach(() => {
   };
   edits.set({ ...edits.get(), draft: { title: "", lines: "", repo: "" }, warning: null, preview: null, previewed: null, newing: false, open: null, armed: null, busy: false, note: null, pending: [] });
   document.activeElement = document.body;
-  location.pathname = "/runbooks";
+  location.pathname = "/work/runbooks";
 });
 
 const STEPS = [{ id: "a", position: 1 }, { id: "b", position: 2 }, { id: "c", position: 3 }];
@@ -138,7 +138,7 @@ test("a start that lands opens the new runbook and empties the form", async () =
   const opened = [];
   await startRunbook((href) => opened.push(href));
   assert.deepEqual(sent, [["/api/runbooks", { title: "Review", lines: ["#1"] }]]);
-  assert.deepEqual(opened, ["/runbooks/review"]);
+  assert.deepEqual(opened, ["/work/runbooks/review"]);
   assert.equal(edits.get().draft.title, "");
 });
 
@@ -684,7 +684,7 @@ test("Done and Close arm on the first press, ignore one within 300 ms, and send 
   const went = [];
   await closeRunbook("five", "Five", (href) => went.push(href));
   assert.deepEqual(sent, [["/api/runbooks/five/close", {}]]);
-  assert.deepEqual(went, ["/runbooks"]);
+  assert.deepEqual(went, ["/work/runbooks"]);
   assert.equal(closing("five"), true, "the runbook leaves the tabs until its close folds");
 });
 

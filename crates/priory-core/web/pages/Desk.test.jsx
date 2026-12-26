@@ -113,7 +113,8 @@ test("a quiet Desk says nothing waits on the person, then what runs, Up next, Ad
   assert.match(html, /<button type="button" class="btn primary add" data-action="add-open" aria-haspopup="dialog">.*?Add a task<\/button>/);
   assert.match(html, /With agents.*No run is live\./);
   assert.match(html, /<a href="\/tasks\/8" title="task 8"><span class="mono">ENG-8<\/span> first in the queue<\/a>/);
-  assert.match(html, /<a href="\/tasks">1 task asleep on waits<\/a>/);
+  assert.match(html, /<a href="\/work\?group=world">1 task asleep on waits<\/a>/, "Work's group of what waits on the world");
+  assert.match(html, /<a class="open" href="\/work\?group=room">Open the queue<\/a>/);
   const busy = draw(t, DeskPage, { search: "?card=" });
   assert.match(busy, /<h1 class="dhero" tabindex="-1">3 turns wait on you now\.<\/h1><p class="newturn" role="status"><span>First: Split the invoice model<\/span><a href="\/\?card=blocked%3A7">Show it<\/a><\/p>/, "turns that came in later change the title, and the page stays still");
   assert.doesNotMatch(busy, /Nothing waits on you/);

@@ -1,13 +1,14 @@
 #!/bin/sh
-# Seeds a scratch state with synthetic data and serves it on 127.0.0.1:7391 for 15 minutes, with a
-# daemon pass that folds each write the page makes.
-# Usage: scripts/demo/serve.sh DIR [PRIORY_BIN]
+# Seeds a scratch state with synthetic data and serves it on 127.0.0.1:$PORT, 7391 by default, for
+# 15 minutes, with a daemon pass that folds each write the page makes.
+# Usage: [PORT=N] scripts/demo/serve.sh DIR [PRIORY_BIN]
 # DIR is a new or scratch folder. PRIORY_BIN defaults to target/debug/priory.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 dir=${1:?usage: serve.sh DIR [PRIORY_BIN]}
 bin=${2:-$root/target/debug/priory}
+port=${PORT:-7391}
 mkdir -p "$dir/home" "$dir/factory"
 cp -R "$root/examples/batches/." "$dir/factory/"
 cp "$here/prices.toml" "$dir/factory/prices.toml"
@@ -40,7 +41,7 @@ printf 'name = "Bonjour"\ndescription = "Runs the morning standup."\nagent = "lo
 printf 'name = "Scribe"\ndescription = "Writes the weekly retro."\nagent = "lookout"\nlane = "ops/reports"\ntriggers = ["retro"]\n' > "$dir/factory/abbots/scribe.toml"
 # its avatar: a 64 by 64 viewBox with no width or height, as an abbot's SVG usually is
 printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f6f73"/><circle cx="32" cy="27" r="11" fill="#f2efe6"/><path d="M14 56c3-11 10-16 18-16s15 5 18 16z" fill="#f2efe6"/></svg>\n' > "$dir/factory/abbots/lookout.svg"
-printf '\n[serve]\nlisten = "127.0.0.1:7391"\ntoken_env = "PRIORY_TOKEN"\n' >> "$dir/factory/factory.toml"
+printf '\n[serve]\nlisten = "127.0.0.1:%s"\ntoken_env = "PRIORY_TOKEN"\n' "$port" >> "$dir/factory/factory.toml"
 unset PRIORY_FACTORY
 # The page's writes go to a log of the folder's own, and no GitHub login reaches the folds.
 mkdir -p "$dir/gh"

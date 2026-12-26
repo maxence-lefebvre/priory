@@ -7,7 +7,6 @@ import { answeredBy, askHeading, cardOptions, dismissable, heldOf, routedNote, r
 import { asked, cache, deskShownAt, refresh } from "../data.js";
 import { autopilotView, batchParts, cardAfter, cardHref, cardIn, cardKey, commentWords, deckOf, deskBanners, noteView, onRoom, plural, quietWords, stoppedView, taskRepo } from "../desk.js";
 import { searchOf, where } from "../frame.js";
-import { WORK } from "../moved.js";
 import { role } from "../icons.js";
 import { go, history, hrefOf } from "../router.js";
 import { post, refuse, session, writeRefusal } from "../session.js";
@@ -94,6 +93,8 @@ function useDeskData() {
 // What the deck holds beyond the reads: the keys each card first saw above it, the last copy of
 // each card, so one that leaves stays drawn until the person moves on, each item's last refused
 // Later, and what the card after a put-off one says about it.
+// The Work groups the quiet Desk opens: what runs, the room of the queue, and what waits on the world.
+const WORK = { running: "/work?group=agents", queue: "/work?group=room", asleep: "/work?group=world" };
 const deck = store({ notices: new Map(), said: null });
 // The asks this tab sent an answer to from a card, by id, until it stored or their card shows again:
 // one whose answer failed after the person moved on says so above the card they are on.

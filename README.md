@@ -67,11 +67,11 @@ caps per task, day or week make a task wait for you. [Spend caps](docs/daemon/sp
 
 ### Every run, task and event in view
 
-Tasks' Running now lists each live agent turn with its step, agent and age, and a task's page lists
-every run with its outcome, tokens and time. Tasks, the queue and the inbox show what is active,
-what starts next and which events no agent read yet.
+Work lists every active task once, under whose turn it is, with each live run's last line and the
+queue in the order it starts. A task's page lists every run with its outcome, tokens and time.
+History shows what ended and which events no agent read yet.
 
-<img src="docs/images/web-view-tasks-running-1440-light.png" alt="Running now on a 1440 px screen in light mode: the Tasks saved views with Running now selected, and a table of live runs with their state, task, title, step, agent and model, and age.">
+<img src="docs/images/web-view-work-1440-light.png" alt="Work on a 1440 px screen in light mode: the columns With agents, Waiting for room and Waiting on the world above Waits on you, beside the side pane.">
 
 ### Several machines, one factory
 

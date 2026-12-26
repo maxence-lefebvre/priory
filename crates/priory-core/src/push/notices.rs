@@ -6,6 +6,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 /// The longest title a notification carries, in characters.
 const TITLE: usize = 120;
+/// Where a stall's or a jam's notification opens: Work's room group, which holds the queue.
+const QUEUE_PAGE: &str = "/work?group=room";
 
 /// Row `row`'s notification as JSON, `{"id", "title", "url"}` and nothing else. `id` names the
 /// row, with the time it was queued, so a service worker drops a copy even after a new state file
@@ -122,7 +124,7 @@ pub(super) fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<Strin
             .optional()?;
         match alarmed {
             Some(()) => crate::listing::alarm(db, "stall", &serde_json::json!(item), now)?
-                .map(|(title, _)| (title, "/queue".to_owned())),
+                .map(|(title, _)| (title, QUEUE_PAGE.to_owned())),
             None => None,
         }
     } else if state.as_deref() == Some("jam") {
@@ -136,7 +138,7 @@ pub(super) fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<Strin
                 None
             }
             Some(_) => crate::listing::alarm(db, "jam", &serde_json::json!(item), now)?
-                .map(|(title, _)| (title, "/queue".to_owned())),
+                .map(|(title, _)| (title, QUEUE_PAGE.to_owned())),
             None => None,
         }
     } else if state.as_deref() == Some("delivery") {
@@ -215,7 +217,7 @@ fn repeated(
     Ok(item.map(|item| {
         let url = match (kind.as_str(), item["task"].as_i64()) {
             ("ask", task) => ask_page(&id, task),
-            ("stall" | "jam", _) => "/queue".to_owned(),
+            ("stall" | "jam", _) => QUEUE_PAGE.to_owned(),
             (_, Some(task)) => task_page(task),
             _ => "/".to_owned(),
         };
@@ -278,7 +280,7 @@ mod tests {
             (&notice["title"], &notice["url"]),
             (
                 &"the queue is stalled: short of disk".into(),
-                &"/queue".into()
+                &"/work?group=room".into()
             )
         );
 

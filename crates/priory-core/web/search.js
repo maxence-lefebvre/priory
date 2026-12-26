@@ -23,7 +23,8 @@ export function marked(text, words) {
   return spans;
 }
 
-const PLACES = [["Runbooks", "/runbooks", "book-open"], ["Journals", "/menu/journals", "journal"], ["Workflows", "/menu/workflows", "workflow", ["Flows"]], ["Memories", "/menu/memories", "brain"], ["Factory menu", "/menu", "more", ["More"]]];
+// Work took the Tasks, Queue, Runs and Terminal pages, so their names find it.
+const PLACES = [["Work", "/work", "tasks", ["Tasks", "Queue", "Runs", "Terminal"]], ["Runbooks", "/work/runbooks", "book-open"], ["Journals", "/menu/journals", "journal"], ["Workflows", "/menu/workflows", "workflow", ["Flows"]], ["Memories", "/menu/memories", "brain"], ["Factory menu", "/menu", "more", ["More"]]];
 const SETTINGS = [["Appearance", "/menu/appearance", "Mode, theme and keyboard", ["Settings"]], ["Notifications", "/menu/notifications", "Push on this device", ["Settings"]]];
 // The pages that are gone, by their old name, so a person who types it finds the new place.
 const FORMER = [["Inbox", "Unrouted events, in History", "/history?kind=unrouted"], ["Reports", "Reports, in History", "/history?kind=report"], ["Costs", "Costs, in History", "/history?lens=costs"], ["Changed", "What changed, in History", "/history"]];

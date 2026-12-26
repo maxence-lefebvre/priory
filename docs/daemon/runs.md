@@ -308,7 +308,7 @@ lower band's run under `preempt`. Only a lead's or an investigator's task passes
 A lane's cap can hold only in a window of the week, its `when`, with `max_running_outside` outside it.
 The daemon reads its clock on each tick. When the window opens with more live runs than the cap, they
 carry on, and new starts wait with a reason such as `waits for its lane: 3 of 2 running`. `priory
-queue DIR` and the web Queue panel show each capped lane's live runs, the cap in force and its
+queue DIR` and the web view's Work show each capped lane's live runs, the cap in force and its
 window. With several runners, each daemon counts only its own runs.
 
 ### A lane's tasks at once

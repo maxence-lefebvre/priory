@@ -32,22 +32,24 @@ export function leaves(node) {
   return Object.values(node).flat().flatMap(leaves);
 }
 
-// History took the Reports, Costs and Unrouted events pages, and the Desk the Asks list: a view
-// file that names them draws the place that took them.
-const RETIRED = { inbox: "history", reports: "history", costs: "history", asks: "desk" };
+// History took the Reports, Costs and Unrouted events pages, the Desk the Asks list, and Work the
+// Tasks, Runs, Queue and Terminal pages: a view file that names them draws the place that took them.
+const RETIRED = { inbox: "history", reports: "history", costs: "history", asks: "desk", tasks: "work", runs: "work", queue: "work", terminal: "work" };
 
 /**
- * The view file's tree with each retired panel drawn by the place that took it, once per node. A
- * view file whose only such panel is `inbox` opens History on Unrouted, as its Inbox page did.
+ * The view file's tree with each retired panel drawn by the place that took it, once in the tree, so
+ * a page's ids stay one each; a node left with no panel goes too. A view file whose only such panel
+ * is `inbox` opens History on Unrouted, as its Inbox page did.
  */
-export function placed(node, root = node) {
+export function placed(node, root = node, kept = new Set()) {
   if (node.panel) {
     const unrouted = node.panel === "inbox" && !leaves(root).some((panel) => ["reports", "costs", "history"].includes(panel));
-    return unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
+    const panel = unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
+    return kept.has(panel.panel) ? null : (kept.add(panel.panel), panel);
   }
   const [kind, children] = Object.entries(node)[0];
-  const kept = new Set();
-  return { [kind]: children.map((child) => placed(child, root)).filter((child) => !child.panel || (!kept.has(child.panel) && kept.add(child.panel))) };
+  const left = children.map((child) => placed(child, root, kept)).filter(Boolean);
+  return left.length || node === root ? { [kind]: left } : null;
 }
 
 /** The filter a layout's History panel opens on, or null. */
@@ -61,8 +63,8 @@ export const panelHref = (panel, layout) => {
   return opens ? `/history?kind=${opens}` : `/${panel}`;
 };
 
-/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's Running now. */
-export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs");
+/** The panels the nav offers, once each. */
+export const navPanels = (layout) => [...new Set(leaves(layout))];
 
 export const shownTab = (children, list) => children.find((child) => leaves(child).includes(list)) || children[0];
 
@@ -76,9 +78,9 @@ export function shownPanels(node, list) {
 export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.panel));
 
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
-const OWN_PAGE = ["tasks", "runs", "queue"];
+const OWN_PAGE = ["work"];
 // Pages with neither a list nor a drawer.
-const UTILITY = ["history", "menu", "journals", "runbooks", "abbots"];
+const UTILITY = ["history", "menu", "journals", "abbots"];
 
 /**
  * The shell around the page: the class of its grid, the navigation entry that is current, and the
@@ -88,10 +90,10 @@ export function shellOf(at, { size, list, layout }) {
   const { here, ask, task, batch, menu } = at;
   const detail = Boolean(task || batch);
   // The menu's Flows stays the Flows tab's, where a view file has one.
-  const entry = batch ? "tasks" : menu === "workflows" && leaves(layout).includes("workflow") ? "workflow" : here;
+  const entry = detail ? "work" : menu === "workflows" && leaves(layout).includes("workflow") ? "workflow" : here;
   if (size === "compact") return { nav: ask ? null : entry, panels: ask || detail ? [] : [here] };
   const shown = ask ? list : here;
-  const nav = batch || menu != null ? entry : shown;
+  const nav = detail || menu != null ? entry : shown;
   if (detail || UTILITY.includes(here) || !PANELS[shown]) return { grid: `${size} no-drawer`, nav, panels: [] };
   if (OWN_PAGE.includes(shown)) return { grid: `${size} no-drawer`, nav, panels: [shown] };
   if (size === "medium") return { grid: "medium", nav, panels: [shown] };

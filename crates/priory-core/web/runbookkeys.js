@@ -41,7 +41,7 @@ function moveCursor(by) {
 function tab(by) {
   const { tabs, at } = page;
   const next = tabs[tabs.indexOf(at) + by];
-  if (next) go(`/runbooks/${next}`);
+  if (next) go(`/work/runbooks/${next}`);
 }
 
 const ONCE = new Set(["x", "D", "J", "K", "a", "e", "m", "Enter"]);

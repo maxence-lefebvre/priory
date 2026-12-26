@@ -1,0 +1,72 @@
+import { Framed } from "../.storybook/framed.jsx";
+import { keyOf } from "../queries.js";
+import { liveRuns } from "../reads/live.js";
+import { runbooks } from "../reads/runbooks.js";
+import { Work } from "./Work.jsx";
+
+// Work over seeded reads, whose reads never answer: each party's tasks with long titles and keys, a
+// run gone quiet, a silent machine, an empty factory, a failed read and one still read.
+const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+const turn = (party, why) => ({ party, why, since: ago(5) });
+const task = (id, state, more) => ({ id, key: `ENG-${id}`, state, workflow: "implement", step: "implement", lane: "payments", runner: "workstation", since: ago(id % 50), updated_at: ago(id % 50), ...more });
+const TASKS = [
+  task(240, "running", { title: "Export invoices as PDF", turn: turn("agent", "implement, run 108, 7 min") }),
+  task(212, "running", { title: "Retry failed invoice emails with backoff", step: "approve-pr", turn: turn("agent", "implement, run 104, 41 min") }),
+  task(239, "ready", { title: "Export invoices as CSV", band: "now", position: 1, turn: turn("room", "woken, waits to run") }),
+  task(60, "queued", { key: "schedule:mutation-cleanup@2026-12-25T01:00:00Z", workflow: "mutation-cleanup", lane: "ops/reports", title: "Supercalifragilisticexpialidocious-and-then-some-more-without-spaces", band: "now", position: 2, turn: turn("room", "queue position 2") }),
+  task(62, "queued", { key: "cli:check-replaced-head", title: "A red check on a replaced head stops the task", band: "later", position: 3, turn: turn("room", "queue position 3") }),
+  task(71, "asleep", { key: "github:acme/a-repository-with-a-really-long-name-for-a-phone#41234", title: "Wait for the payments provider's sandbox", lane: "search", turn: turn("world", "waits on CI: 3 checks pending") }),
+  task(73, "held", { title: "Ship the VAT number", reason: "until the release", conditions: [{ kind: "after", task: 239 }], turn: turn("you", "held: a person holds it until the release on Tuesday") }),
+  task(74, "blocked", { title: "Approve the plan for the search page", step: "approve-plan", turn: turn("you", "Approve the plan for ENG-74?") }),
+  { key: "ENG-264", runner: "desktop", state: "waiting", workflow: "implement", step: "implement", lane: "search", since: ago(41), last_seen: ago(41), hold: "kept", generation: 2, title: "Reindex the product catalog", turn: turn("you", "desktop was last seen 41 min ago; it may still run this task") },
+  { key: "ENG-262", runner: "laptop", state: "waiting", workflow: "implement", step: "implement", lane: "payments", since: ago(49), last_seen: ago(1), title: "Deploy the rate limiter to staging", turn: turn("you", "on laptop: Deploy to staging?") },
+];
+const QUEUE = {
+  revision: 3,
+  bands: ["now", "today", "later"],
+  waiting: [],
+  ended: [task(201, "done"), task(202, "failed")],
+  unheard: [],
+  up_next: [{ kind: "queued", task: 239, key: "ENG-239", why: "first in the queue", at: ago(0) }, { kind: "schedule", trigger: "bonjour", why: "the morning report", at: ago(-600) }],
+  lanes: [{ lane: "payments", running: 2, cap: 2, max_running: 2, window: null, max_running_outside: null }],
+};
+const RUNS = { runs: [
+  { run: 108, task: 240, key: "ENG-240", step: "implement", started: ago(7), usual_ms: 8 * 60_000, tail: { line: "cargo test -p invoices: 41 passed, 0 failed" } },
+  { run: 104, task: 212, key: "ENG-212", step: "implement", started: ago(41), signaled: ago(36), usual_ms: 6 * 60_000, tail: { line: "waiting for the mail sandbox to answer" } },
+] };
+
+const seeded = (tasks, { error, queue = QUEUE } = {}) => (cache) => {
+  cache.setQueryData(keyOf("links"), []);
+  cache.setQueryData(runbooks().queryKey, { runbooks: [] });
+  cache.setQueryData(liveRuns().queryKey, RUNS);
+  if (queue) cache.setQueryData(keyOf("queue"), queue);
+  if (error) cache.getQueryCache().build(cache, { queryKey: keyOf("tasks") }).setState({ status: "error", error, data: undefined });
+  else if (tasks) cache.setQueryData(keyOf("tasks"), { revision: 3, tasks });
+  const picked = tasks?.find((each) => each.id === 73);
+  if (picked) cache.setQueryData(["task", 73], { ...picked, revision: 3 });
+};
+
+export default {
+  title: "Work",
+  render: ({ href }) => <Framed href={href}><Work /></Framed>,
+  args: { href: "/work" },
+  parameters: { layout: "fullscreen", seed: seeded(TASKS) },
+};
+
+/** By turn: each party's column, a run gone quiet with both spans, and the queue's bands. */
+export const ByTurn = {};
+
+/** A held task picked: its turn, its conditions and its acts in the side pane. */
+export const Picked = { args: { href: "/work?task=73" } };
+
+/** By machine: this one, a silent one that may still run with Give and its warning, and one that answers. */
+export const ByMachine = { args: { href: "/work?view=machine" } };
+
+export const ByLane = { args: { href: "/work?view=lane" } };
+
+export const Empty = { parameters: { seed: seeded([], { queue: { ...QUEUE, ended: [], up_next: [], lanes: [] } }) } };
+
+export const Failed = { parameters: { seed: seeded(null, { error: Object.assign(new Error("/api/tasks answered 503"), { status: 503, path: "/api/tasks" }) }) } };
+
+/** A read that has not answered yet. */
+export const Slow = { parameters: { seed: seeded(null, { queue: null }) } };
