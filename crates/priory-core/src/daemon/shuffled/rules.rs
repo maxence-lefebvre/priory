@@ -5,7 +5,7 @@ use super::driver::{Done, Shuffle};
 use super::github::{Pull, State};
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the rules compare across one step.
 pub(super) struct Before {
@@ -14,6 +14,8 @@ pub(super) struct Before {
     delivered: usize,
     /// The state's digest, for a step that must leave the state as it was.
     digest: Option<String>,
+    /// The tasks asleep on a checks gate with nothing else open.
+    quiet: BTreeSet<i64>,
     /// The open `ci-timeout` asks, each with how many gates of its task had fired.
     timeouts: BTreeMap<i64, i64>,
 }
@@ -24,6 +26,7 @@ pub(super) fn before(shuffle: &Shuffle, digested: bool) -> Before {
         reports: green_reports(&shuffle.db).len() as i64,
         delivered: shuffle.delivered.len(),
         digest: digested.then(|| digest(&shuffle.db)),
+        quiet: quiet(&shuffle.db),
         timeouts: shuffle
             .db
             .prepare(
@@ -493,25 +496,31 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
     None
 }
 
-/// A task asleep on the gate of one pull request is done once the inbox's newest event of it
-/// reports every check green at its result's commit (waits.md, Done and checks).
-fn green_finishes(shuffle: &Shuffle) -> Option<String> {
-    for (task, state) in states(&shuffle.db) {
-        let waiting: bool = shuffle
-            .db
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND daemon AND kind = 'checks'
-                   AND fired IS NULL AND withdrawn IS NULL)
-                 AND NOT EXISTS (SELECT 1 FROM asks WHERE task = ?1
-                   AND answer IS NULL AND withdrawn IS NULL)
-                 AND NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL)
-                 AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued')
-                 AND NOT EXISTS (SELECT 1 FROM holds WHERE task = ?1
-                   AND met IS NULL AND released IS NULL)",
-                [task],
-                |row| row.get(0),
-            )
-            .expect("waits read");
+/// The tasks asleep on a checks gate with nothing else open: no ask, run, queued prompt or hold.
+fn quiet(db: &Connection) -> BTreeSet<i64> {
+    db.prepare(
+        "SELECT id FROM tasks WHERE state = 'asleep'
+           AND EXISTS (SELECT 1 FROM waits WHERE task = tasks.id AND daemon AND kind = 'checks'
+             AND fired IS NULL AND withdrawn IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM asks WHERE task = tasks.id
+             AND answer IS NULL AND withdrawn IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM runs WHERE task = tasks.id AND ended IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = tasks.id AND state = 'queued')
+           AND NOT EXISTS (SELECT 1 FROM holds WHERE task = tasks.id
+             AND met IS NULL AND released IS NULL)",
+    )
+    .expect("tasks read")
+    .query_map([], |row| row.get(0))
+    .expect("tasks read")
+    .map(|row| row.expect("tasks read"))
+    .collect()
+}
+
+/// A quiet task on one pull request is done once a step delivers every check green at its
+/// result's commit (waits.md, Done and checks).
+fn green_finishes(shuffle: &Shuffle, before: &Before) -> Option<String> {
+    let states = states(&shuffle.db);
+    for &task in &before.quiet {
         let [pull] = stack(shuffle, task)[..] else {
             continue;
         };
@@ -523,22 +532,20 @@ fn green_finishes(shuffle: &Shuffle) -> Option<String> {
         else {
             continue;
         };
-        if state != "asleep" || !waiting || pull.state != State::Open {
-            continue;
-        }
-        let newest = shuffle.delivered[pushed.after..]
+        let green = shuffle.delivered[before.delivered..]
             .iter()
             .rev()
-            .find(|message| message.data["pull_request"].as_u64() == Some(pull.number));
-        let green = newest.is_some_and(|message| {
-            message.data["head_sha"].as_str() == Some(pushed.commit.as_str())
-                && message.data["conclusion"].as_str() == Some("success")
-                && message.data["pending"].as_u64() == Some(0)
-                && message.data["failing"].as_u64() == Some(0)
-        });
-        if green {
+            .find(|message| message.data["pull_request"].as_u64() == Some(pull.number))
+            .is_some_and(|message| {
+                message.data["head_sha"].as_str() == Some(pushed.commit.as_str())
+                    && message.data["conclusion"].as_str() == Some("success")
+                    && message.data["pending"].as_u64() == Some(0)
+                    && message.data["failing"].as_u64() == Some(0)
+            });
+        let state = states.get(&task).map_or("gone", String::as_str);
+        if green && pull.state == State::Open && state != "done" {
             return Some(format!(
-                "task {task} sleeps on green checks of #{} at {}",
+                "task {task} is {state}, not done, on green checks of #{} at {}",
                 pull.number,
                 &pushed.commit[..12]
             ));
@@ -606,6 +613,6 @@ pub(super) fn broken(
         .or_else(|| held_applied(&shuffle.db))
         .or_else(|| stuck(&shuffle.db))
         .or_else(|| red_sleeps(shuffle))
-        .or_else(|| green_finishes(shuffle))
+        .or_else(|| green_finishes(shuffle, before))
         .or_else(|| twice(&shuffle.db))
 }
