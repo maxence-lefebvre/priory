@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+mod shots;
+pub use shots::Viewport;
+
 /// The largest item.
 pub const MOST_BYTES: u64 = 10 * 1024 * 1024;
 /// The most a task's items may weigh together.
@@ -369,6 +372,15 @@ pub struct Add {
     /// The file's absolute path, as the agent named it.
     pub file: String,
     pub caption: String,
+    /// The screen it was made on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewport: Option<Viewport>,
+    /// `light` or `dark`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
+    /// The id of the task's item it replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<i64>,
 }
 
 /// Admits the cast `add` names for the live run of its session: a file inside the run's worktree,
@@ -450,6 +462,14 @@ pub(crate) fn add(
         Ok(sniffed) => sniffed,
         Err(refused) => return Ok(Err(refused)),
     };
+    if let Some(refused) = shots::refused(add.viewport, add.scheme.as_deref()) {
+        return Ok(Err(refused));
+    }
+    if let Some(replaced) = add.replaces
+        && let Some(refused) = shots::not_replaced(&tx, task, sniffed.kind, replaced)?
+    {
+        return Ok(Err(refused));
+    }
     let item = Item {
         task,
         run,
@@ -462,10 +482,24 @@ pub(crate) fn add(
         Ok(id) => id,
         Err(refused) => return Ok(Err(refused)),
     };
+    let shot = shots::Shot {
+        viewport: add.viewport,
+        scheme: add.scheme.as_deref(),
+        replaces: add.replaces,
+    };
+    shots::store(&tx, id, &shot)?;
     tx.commit()?;
     Ok(Ok(format!(
         "evidence {id} added to task {task} at {commit}"
     )))
+}
+
+/// A file a `record` command made: its name, bytes, caption and what its `.shot` file declares.
+struct Made {
+    name: String,
+    bytes: Vec<u8>,
+    caption: String,
+    shot: shots::Declared,
 }
 
 /// The `record` jobs running now, by run.
@@ -476,8 +510,8 @@ pub struct Records {
 
 /// How a `record` command ended.
 enum Recorded {
-    /// It exited 0: its files, each with its name, bytes and caption, and why others were left out.
-    Files(Vec<(String, Vec<u8>, String)>, Vec<String>),
+    /// It exited 0: its files, and why others were left out.
+    Files(Vec<Made>, Vec<String>),
     /// Nothing was recorded, for this reason.
     Ended(&'static str, String),
 }
@@ -599,8 +633,9 @@ pub(crate) fn tick(
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
                 let secrets = secrets(factory);
-                for (name, bytes, caption) in files {
-                    let stored = match check(&bytes, &caption, &secrets, Door::Record) {
+                let mut stored_ids = HashMap::new();
+                for made in &files {
+                    let stored = match check(&made.bytes, &made.caption, &secrets, Door::Record) {
                         Ok(sniffed) => store(
                             &tx,
                             home,
@@ -608,17 +643,52 @@ pub(crate) fn tick(
                                 task,
                                 run,
                                 commit: &commit,
-                                caption: &caption,
-                                bytes: &bytes,
+                                caption: &made.caption,
+                                bytes: &made.bytes,
                                 sniffed,
                             },
                         )?
-                        .map(drop),
+                        .map(|id| (id, sniffed.kind)),
                         Err(refused) => Err(refused),
                     };
-                    if let Err(refused) = stored {
-                        left.push(format!("{name}: {refused}"));
+                    match stored {
+                        Ok(stored) => {
+                            stored_ids.insert(made.name.as_str(), stored);
+                        }
+                        Err(refused) => left.push(format!("{}: {refused}", made.name)),
                     }
+                }
+                for made in &files {
+                    let Some(&(id, kind)) = stored_ids.get(made.name.as_str()) else {
+                        continue;
+                    };
+                    let replaces = match &made.shot.replaces {
+                        None => Ok(None),
+                        Some(shots::Replaces::File(name)) => match stored_ids.get(name.as_str()) {
+                            Some(&(other, other_kind)) if other != id && other_kind == kind => {
+                                Ok(Some(other))
+                            }
+                            _ => Err(format!(
+                                "it replaces {name}, which is no other stored {kind}"
+                            )),
+                        },
+                        Some(shots::Replaces::Item(other)) => {
+                            match shots::not_replaced(&tx, task, kind, *other)? {
+                                Some(refused) => Err(refused),
+                                None => Ok(Some(*other)),
+                            }
+                        }
+                    };
+                    let replaces = replaces.unwrap_or_else(|refused| {
+                        left.push(format!("{}{}: {refused}", made.name, shots::SHOT_FILE));
+                        None
+                    });
+                    let shot = shots::Shot {
+                        viewport: made.shot.viewport,
+                        scheme: made.shot.scheme.as_deref(),
+                        replaces,
+                    };
+                    shots::store(&tx, id, &shot)?;
                 }
                 tx.commit()?;
                 let why = (!left.is_empty()).then(|| left.join("; "));
@@ -756,7 +826,7 @@ fn made(out: &Path) -> Recorded {
         Ok(entries) => entries
             .flatten()
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| !name.ends_with(CAPTION_FILE))
+            .filter(|name| !name.ends_with(CAPTION_FILE) && !name.ends_with(shots::SHOT_FILE))
             .collect(),
         Err(why) => return Recorded::Ended("failed", format!("{}: {why}", out.display())),
     };
@@ -780,9 +850,15 @@ fn made(out: &Path) -> Recorded {
             },
             Err(why) => Err(why.to_string()),
         };
-        match read {
-            Ok((bytes, caption)) => files.push((name, bytes, caption)),
-            Err(why) => left.push(format!("{name}: {why}")),
+        let shot = shots::read(&out.join(format!("{name}{}", shots::SHOT_FILE)));
+        match (read, shot) {
+            (Ok((bytes, caption)), Ok(shot)) => files.push(Made {
+                name,
+                bytes,
+                caption,
+                shot: shot.unwrap_or_default(),
+            }),
+            (Err(why), _) | (_, Err(why)) => left.push(format!("{name}: {why}")),
         }
     }
     Recorded::Files(files, left)
@@ -853,6 +929,9 @@ pub(crate) fn approved(tx: &Transaction, task: i64, approval: i64) -> rusqlite::
 /// The columns of an item, as the API and `priory evidence` give them.
 const COLUMNS: &str = "id, run, kind, caption, commit_sha, bytes, sha256, created";
 
+/// What every read of items joins, for `shots::COLUMNS`.
+const SHOTS: &str = "LEFT JOIN evidence_shots ON evidence_shots.evidence = evidence.id";
+
 /// The task's items, oldest first, each with whether the task's latest approval covers it.
 pub fn list(db: &Connection, task: i64) -> rusqlite::Result<Value> {
     items(db, task, "task = ?1", task)
@@ -862,10 +941,14 @@ fn items(db: &Connection, task: i64, filter: &str, key: i64) -> rusqlite::Result
     let covered = covered(db, task)?.flatten();
     let mut rows = crate::listing::rows(
         db,
-        &format!("SELECT {COLUMNS} FROM evidence WHERE {filter} ORDER BY id"),
+        &format!(
+            "SELECT {COLUMNS}, {} FROM evidence {SHOTS} WHERE {filter} ORDER BY id",
+            shots::COLUMNS
+        ),
         [key],
     )?;
     for row in rows.as_array_mut().expect("rows are an array") {
+        shots::shown(row);
         let id = row["id"].as_i64();
         row["approved"] = Value::Bool(id.zip(covered).is_some_and(|(id, top)| id <= top));
     }
@@ -973,6 +1056,10 @@ pub(crate) fn sweep(db: &Connection, home: &Path) -> rusqlite::Result<()> {
                 continue;
             }
         }
+        db.execute(
+            "DELETE FROM evidence_shots WHERE evidence IN (SELECT id FROM evidence WHERE task = ?1)",
+            [task],
+        )?;
         db.execute("DELETE FROM evidence WHERE task = ?1", [task])?;
     }
     Ok(())

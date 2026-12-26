@@ -21,6 +21,7 @@ pub(crate) mod debate;
 pub mod decision;
 pub mod deliver;
 mod deployed;
+pub mod diff;
 pub mod diocese;
 pub mod embed;
 mod enter;

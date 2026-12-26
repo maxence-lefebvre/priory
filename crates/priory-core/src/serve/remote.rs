@@ -117,14 +117,26 @@ struct RemoteActBody {
 /// for that runner and answers `202` with the submission. `None` for a task of this machine, named
 /// by its number.
 /// `GET /api/tasks/<runner>:<key>`, with the key percent-encoded: that task as its page shows it.
-pub(super) fn remote_task(db: &Connection, named: &str) -> Reply {
+pub(super) fn remote_task(db: &Connection, home: &std::path::Path, named: &str) -> Reply {
     let Some(named) = decode(named) else {
         return Reply::error(400, "the task is not percent-encoded UTF-8");
     };
     let Some((runner, key)) = named.split_once(':') else {
         return Reply::error(404, &format!("there is no task {named}"));
     };
-    match runners::remote_task(db, runner, key) {
+    let shown = runners::remote_task(db, runner, key).and_then(|task| match task {
+        // This runner's own task is its detail, with its diff.
+        Some(task) if let Some(id) = task["id"].as_i64() => {
+            super::with_diff(db, home, id, Some(task))
+        }
+        Some(mut task) => {
+            let reason = format!("the diff stays on runner {runner}");
+            task["diff"] = serde_json::json!({ "state": "remote", "reason": reason });
+            Ok(Some(task))
+        }
+        None => Ok(None),
+    });
+    match shown {
         Ok(Some(task)) => Reply::json(200, task.to_string()),
         Ok(None) => Reply::error(404, &format!("there is no task {named}")),
         Err(error) => Reply::error(500, &error.to_string()),

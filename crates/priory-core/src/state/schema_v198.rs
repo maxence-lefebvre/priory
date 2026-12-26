@@ -670,3 +670,19 @@ pub(super) const SCHEMA_237: &str = "CREATE TABLE IF NOT EXISTS visit_lines (
 );
 PRAGMA user_version = 237;
 ";
+
+// What each screenshot or recording was made at: its viewport, its colour scheme, and the item it
+// replaces, a before beside its after. A side table, since `evidence` refuses every update, and so
+// the upgrade tests can run it again. Each row is written with its item, which bumps the revision.
+pub(super) const SCHEMA_238: &str = "CREATE TABLE IF NOT EXISTS evidence_shots (
+  evidence INTEGER PRIMARY KEY,
+  width    INTEGER CHECK (width BETWEEN 1 AND 10000),
+  height   INTEGER CHECK (height BETWEEN 1 AND 10000),
+  scheme   TEXT CHECK (scheme IN ('light', 'dark')),
+  replaces INTEGER,
+  CHECK ((width IS NULL) = (height IS NULL))
+);
+CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON evidence_shots
+  BEGIN SELECT RAISE(ABORT, 'evidence is never changed'); END;
+PRAGMA user_version = 238;
+";

@@ -431,13 +431,21 @@ pub(super) fn route(
             .strip_prefix("/api/tasks/")
             .is_some_and(|rest| rest.contains(':') && !rest.contains('/')) =>
         {
-            return remote_task(db, &path["/api/tasks/".len()..]);
+            return remote_task(db, home, &path["/api/tasks/".len()..]);
+        }
+        _ if let Some((task, read)) = path
+            .strip_prefix("/api/tasks/")
+            .and_then(|rest| rest.split_once('/'))
+            && let Some(reply) = super::diffs::read(db, home, task, read, query) =>
+        {
+            return reply;
         }
         _ => match (
             path.strip_prefix("/api/tasks/").map(str::parse),
             path.strip_prefix("/api/reports/").and_then(decode),
         ) {
-            (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id)),
+            (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id))
+                .and_then(|task| with_diff(db, home, id, task)),
             (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
             _ => return Reply::error(404, "no such path"),
         },
@@ -448,6 +456,23 @@ pub(super) fn route(
         Ok(None) => Reply::error(404, "no such task"),
         Err(error) => Reply::error(500, &error.to_string()),
     }
+}
+
+/// `task` with its `diff`, read after the snapshot, since git reads no state.
+pub(super) fn with_diff(
+    db: &Connection,
+    home: &Path,
+    id: i64,
+    task: Option<serde_json::Value>,
+) -> rusqlite::Result<Option<serde_json::Value>> {
+    let Some(mut task) = task else {
+        return Ok(None);
+    };
+    task["diff"] = match crate::diff::locate(db, home, id)? {
+        Some(at) => crate::diff::totals(at),
+        None => serde_json::Value::Null,
+    };
+    Ok(Some(task))
 }
 
 /// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.
