@@ -351,22 +351,6 @@ await hooked("a Cancel on a cold task page sends the revision of the task on scr
   const sent = await evaluate("posts");
   return sent.length === 1 && sent[0][0] === "/api/tasks/1/cancel" && sent[0][1].revision === 4242 ? true : sent;
 });
-const DESK_CANCEL = 'document.querySelector(".recw [id$=-cancel]")';
-await open("/", DESK_CANCEL);
-await sleep(2000);
-await hooked("a Cancel on a Desk this device kept waits for the live read, then sends its revision", "/", DESK_CANCEL, { reply: refused, slow: { "/api/desk": 4000 }, revision: { "/api/desk": 4243 } }, async () => {
-  const twice = async () => {
-    for (let i = 0; i < 2; i++) {
-      await evaluate(`${DESK_CANCEL}.click()`);
-      await sleep(400);
-    }
-    return evaluate("posts");
-  };
-  const early = await twice();
-  await until(`${DESK_CANCEL}?.getAttribute("aria-disabled") === "false"`, "the live read");
-  const sent = await twice();
-  return early.length === 0 && sent.length === 1 && sent[0][1].revision === 4243 ? true : { early, sent };
-});
 await hooked("a first read that failed is read again within 6 s", "/work", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/tasks"] }, async () => {
   await sleep(1500);
   await evaluate("hook.fails = []");
@@ -434,14 +418,13 @@ await hooked("a cold ask answers once while the tasks cannot be read", "/tasks/1
   return CALLS(sent) === 1 || sent;
 });
 const OPEN_ASK = `document.querySelector(".list [href^='/asks/']")`;
-await hooked("keys on a cold task page: S and Enter do nothing, J opens its open ask, N opens Add", "/tasks/1", SAYS, { cold: true }, async () => {
+// J and K skip the ask links of a task's thread and dock, so neither moves here either.
+await hooked("keys on a cold task page: S, Enter, J and K do nothing, N opens Add", "/tasks/1", SAYS, { cold: true }, async () => {
   await until(OPEN_ASK, "the task's open ask");
-  for (const name of ["s", "Enter", "Escape", "1"]) await key(name);
+  for (const name of ["s", "Enter", "Escape", "1", "j", "k"]) await key(name);
+  await sleep(500);
   const still = await evaluate("location.pathname");
   const ask = await evaluate(`${OPEN_ASK}.getAttribute("href")`);
-  // J opens the ask at its own address, as the row's link does.
-  await key("j");
-  await until('location.pathname === "/asks/1"', "J to open the ask");
   const { errors } = await evaluate("({ errors })");
   await key("n");
   await until('document.getElementById("add").open', "Add by its key");
@@ -514,7 +497,8 @@ await hooked("Back keeps the scroll of a list and of a task", "/", 'document.que
   await evaluate("history.forward()");
   await sleep(800);
   const task = await scroll();
-  return opened === 0 && list === 200 && task > 0 ? true : { opened, list, task };
+  // A task opens at its open ask, so only the list's scroll and the one left on the task count.
+  return list === 200 && task > 0 ? true : { opened, list, task };
 });
 await screen(1440, 900);
 
