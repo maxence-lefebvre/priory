@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub(crate) mod tools;
+mod words;
+
+pub(crate) use words::attach as words;
 
 /// The trigger a jam agent's task names. No trigger file has a `/` in its name, so none collides.
 pub const TRIGGER: &str = "priory/jam";
@@ -33,45 +36,56 @@ const GB: f64 = (1u64 << 30) as f64;
 /// It names every run the room counts, the sweeper's and the jam agent's too, with `is` set on
 /// those two, so the list adds up to what the head lacks.
 fn holders(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<Value>> {
-    let mut runs = db.prepare(
+    let mut runs = db.prepare(&format!(
         "SELECT runs.task, tasks.band, runs.step, runs.agent, runs.started, runs.marked IS NOT NULL,
-           CASE tasks.trigger WHEN ?1 THEN 'sweeper' WHEN ?2 THEN 'jam agent' END
+           CASE tasks.trigger WHEN ?1 THEN 'sweeper' WHEN ?2 THEN 'jam agent' END, tasks.key,
+           {}
          FROM runs JOIN tasks ON tasks.id = runs.task
          WHERE runs.ended IS NULL AND runs.harness IS NOT 'claude-cloud'
          ORDER BY runs.started, runs.id",
-    )?;
+        crate::listing::TITLE
+    ))?;
     let mut holders = runs
         .query_map(params![crate::stall::TRIGGER, TRIGGER], |row| {
             Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, bool>(5)?,
-                row.get::<_, Option<String>>(6)?,
+                (
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, bool>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                ),
+                (row.get::<_, String>(7)?, row.get::<_, Option<String>>(8)?),
             ))
         })?
         .map(|run| {
-            let (task, band, step, agent, since, marked, is) = run?;
+            let ((task, band, step, agent, since, marked, is), (key, title)) = run?;
             let declared = agent.as_ref().and_then(|name| factory.agents.get(name));
             let memory = crate::room::need(declared.map(|agent| &agent.value)).memory;
             Ok(json!({
-                "holds": "run", "task": task, "band": band, "step": step, "agent": agent,
+                "holds": "run", "task": task, "key": key, "title": title, "band": band,
+                "step": step, "agent": agent, "bytes": memory,
                 "memory": format!("{:.1} GB", memory as f64 / GB), "since": since,
                 "marked": marked, "is": is,
             }))
         })
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut grants = db.prepare(
-        "SELECT id, task, bytes, command, coalesce(granted, created) FROM grants
-         WHERE state = 'held' ORDER BY coalesce(granted, created), id",
-    )?;
+    let mut grants = db.prepare(&format!(
+        "SELECT grants.id, grants.task, grants.bytes, grants.command,
+           coalesce(grants.granted, grants.created), tasks.key, {}
+         FROM grants LEFT JOIN tasks ON tasks.id = grants.task
+         WHERE grants.state = 'held' ORDER BY coalesce(grants.granted, grants.created), grants.id",
+        crate::listing::TITLE
+    ))?;
     let grants = grants.query_map([], |row| {
+        let bytes = row.get::<_, i64>(2)?;
         Ok(json!({
             "holds": "grant", "grant": row.get::<_, i64>(0)?,
             "task": row.get::<_, Option<i64>>(1)?,
-            "memory": format!("{:.1} GB", row.get::<_, i64>(2)? as f64 / GB),
+            "key": row.get::<_, Option<String>>(5)?, "title": row.get::<_, Option<String>>(6)?,
+            "bytes": bytes, "memory": format!("{:.1} GB", bytes as f64 / GB),
             "command": row.get::<_, String>(3)?, "since": row.get::<_, String>(4)?,
         }))
     })?;
@@ -184,14 +198,27 @@ pub(crate) fn record(
 /// it.
 fn post(db: &Connection, me: &str, jam: i64, state: &str) -> rusqlite::Result<()> {
     let data = db.query_row(
-        "SELECT coalesce(tasks.key, ''), jams.resource, jams.missing, jams.line, jams.since
-         FROM jams LEFT JOIN tasks ON tasks.id = jams.task WHERE jams.id = ?1",
+        &format!(
+            "SELECT coalesce(tasks.key, ''), jams.resource, jams.missing, jams.line, jams.since,
+               (SELECT json_group_array(json_object('holds', value ->> 'holds',
+                   'task', value ->> 'task', 'key', value ->> 'key',
+                   'title', nullif(value ->> 'title', ''),
+                   'bytes', coalesce(value ->> 'bytes', 0), 'memory', value ->> 'memory',
+                   'since', value ->> 'since', 'is', value ->> 'is',
+                   'marked', json(CASE WHEN value ->> 'marked' THEN 'true' ELSE 'false' END)))
+                 FROM json_each(jams.holders)), {}
+             FROM jams LEFT JOIN tasks ON tasks.id = jams.task WHERE jams.id = ?1",
+            crate::listing::TITLE
+        ),
         [jam],
         |row| {
+            let holders = row.get::<_, String>(5)?;
             Ok(json!({
                 "runner": me, "state": state, "key": row.get::<_, String>(0)?,
+                "title": row.get::<_, Option<String>>(6)?.filter(|title| !title.is_empty()),
                 "resource": row.get::<_, String>(1)?, "missing": row.get::<_, Option<String>>(2)?,
                 "line": row.get::<_, String>(3)?, "since": row.get::<_, String>(4)?,
+                "holders": serde_json::from_str::<Value>(&holders).unwrap_or(json!([])),
             }))
         },
     )?;
@@ -220,14 +247,21 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rus
         return Ok(());
     }
     let alarmed = message.time.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+    // An older runner sends no holders: its jam then draws its short title alone.
+    let holders = data["holders"]
+        .as_array()
+        .map_or_else(|| json!([]), |holders| json!(holders));
     tx.execute(
-        "INSERT INTO jams (runner, task, resource, missing, line, since, alarmed)
-         VALUES (?1, coalesce((SELECT id FROM tasks WHERE key = ?2), 0), ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO jams (runner, task, key, title, resource, missing, holders, line, since, alarmed)
+         VALUES (?1, coalesce((SELECT id FROM tasks WHERE key = ?2), 0), nullif(?2, ''), ?3, ?4,
+           ?5, ?6, ?7, ?8, ?9)",
         params![
             runner,
             key,
+            data["title"].as_str(),
             resource,
             data["missing"].as_str(),
+            holders.to_string(),
             format!("on {runner}: {line}"),
             since,
             alarmed

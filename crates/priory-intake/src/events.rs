@@ -1956,6 +1956,37 @@ pub struct JamPosted {
     pub line: String,
     /// When the head started to wait.
     pub since: String,
+    /// The head's title, or null. Absent means unknown: an older runner sends none.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// What holds the room, oldest first. Absent means unknown: an older runner sends none, and
+    /// its jam then shows its title alone.
+    #[serde(default)]
+    pub holders: Option<Vec<JamHolder>>,
+}
+
+/// A live run's memory promise or a held memory grant that holds a jammed queue's room.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JamHolder {
+    /// `run` for a live run's promise, `grant` for a held memory grant.
+    pub holds: String,
+    /// The task's id on the runner, or null for a grant a person holds.
+    pub task: Option<i64>,
+    /// The task's key, or null.
+    pub key: Option<String>,
+    /// The task's title, or null.
+    pub title: Option<String>,
+    /// The memory it holds, in bytes.
+    pub bytes: u64,
+    /// The memory it holds, such as `4.0 GB`.
+    pub memory: String,
+    /// When the run started or the grant was granted.
+    pub since: String,
+    /// `sweeper` or `jam agent` for a run of that task, else null.
+    pub is: Option<String>,
+    /// Whether an urgent wake stops the run at its next turn end.
+    pub marked: Option<bool>,
 }
 
 /// Whether a posted jam opened or ended.

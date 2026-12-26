@@ -754,3 +754,9 @@ pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
 CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
 PRAGMA user_version = 242;
 ";
+
+/// The head's key and title of another runner's jam, which this machine's tasks table lacks.
+pub(super) const SCHEMA_243: &str = "ALTER TABLE jams ADD COLUMN key TEXT;
+ALTER TABLE jams ADD COLUMN title TEXT;
+PRAGMA user_version = 243;
+";
