@@ -1,5 +1,6 @@
 // What a story's hands do in Chromium, run beside the browser through vitest: a touch at a point,
-// as a phone's tap lands where the finger is, and keys held down. A story calls them through hands.js.
+// as a phone's tap lands where the finger is, a mouse that drags, and keys held down. A story
+// calls them through hands.js.
 const sessions = new WeakMap();
 const cdp = async (page) => {
   if (!sessions.has(page)) sessions.set(page, page.context().newCDPSession(page));
@@ -26,6 +27,19 @@ export const commands = {
     const at = await inPage(context, x, y, width);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  },
+  // A mouse button pressed at a point of the story, moved in steps, and let go.
+  async mouseDown(context, x, y, width) {
+    const at = await inPage(context, x, y, width);
+    await context.page.mouse.move(at.x, at.y);
+    await context.page.mouse.down();
+  },
+  async mouseMove(context, x, y, width) {
+    const at = await inPage(context, x, y, width);
+    await context.page.mouse.move(at.x, at.y, { steps: 12 });
+  },
+  async mouseUp(context) {
+    await context.page.mouse.up();
   },
   // A key pressed and kept down: a second press of a held key repeats, as a held key does.
   async keyDown(context, key) {

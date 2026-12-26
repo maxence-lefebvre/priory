@@ -18,6 +18,15 @@ export async function tap(target) {
   return userEvent.click(document.elementFromPoint(x, y));
 }
 
+/** Presses the mouse button at `point` and keeps it down. */
+export const pressAt = ({ x, y }) => (chromium() ? chromium().mouseDown(x, y, innerWidth) : userEvent.pointer({ keys: "[MouseLeft>]", coords: { clientX: x, clientY: y } }));
+
+/** Moves the pressed mouse to `point` in steps, as a hand does. */
+export const moveTo = ({ x, y }) => (chromium() ? chromium().mouseMove(x, y, innerWidth) : userEvent.pointer({ coords: { clientX: x, clientY: y } }));
+
+/** Lets go of the mouse button. */
+export const letGo = () => (chromium() ? chromium().mouseUp() : userEvent.pointer({ keys: "[/MouseLeft]" }));
+
 /** Presses `key` and keeps it down: a second call repeats, as a held key does. */
 export const holdKey = (key) => (chromium() ? chromium().keyDown(key) : userEvent.keyboard(`{${key}>}`));
 
