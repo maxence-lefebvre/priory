@@ -1559,8 +1559,8 @@ pub struct RequestSettled {
     pub requests: Vec<String>,
 }
 
-/// A runner says what one priced record of its trace spent: a model step's end, a debate turn, a
-/// handler call or a summarizer call. Every machine keeps it, and prices it with its own
+/// A runner says what one priced record of its trace spent: a model step's end, a debate turn, or
+/// a handler, summarizer or guide call. Every machine keeps it, and prices it with its own
 /// `prices.toml`, so `priory costs` counts every runner.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1579,7 +1579,7 @@ pub struct StepCost {
     pub workflow: Option<String>,
     /// The task's step.
     pub step: Option<String>,
-    /// The run's agent, or `handler` or `summarizer` for those calls.
+    /// The run's agent, or `handler`, `summarizer` or `guide` for those calls.
     pub agent: Option<String>,
     /// The record's model.
     pub model: Option<String>,

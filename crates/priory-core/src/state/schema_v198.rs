@@ -754,3 +754,36 @@ pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
 CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
 PRAGMA user_version = 242;
 ";
+
+// The review guides, one per pull request head, and a person's quiz picks, which stay on this
+// machine. A guide's run reads `input` and clears it when it ends.
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS guides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo        TEXT NOT NULL,
+  pr          INTEGER NOT NULL,
+  head        TEXT NOT NULL,
+  task        INTEGER,
+  source      TEXT NOT NULL CHECK (source IN ('run', 'description')),
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'stopped')),
+  reason      TEXT,
+  input       TEXT,
+  guide       TEXT,
+  model       TEXT,
+  pid         INTEGER,
+  pid_started INTEGER,
+  asked       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started     TEXT,
+  ended       TEXT,
+  UNIQUE (repo, pr, head)
+);
+CREATE INDEX IF NOT EXISTS guides_waiting ON guides (id) WHERE state IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS guide_answers (
+  guide    INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  option   INTEGER NOT NULL,
+  right    INTEGER NOT NULL,
+  answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (guide, question)
+);
+PRAGMA user_version = 243;
+";

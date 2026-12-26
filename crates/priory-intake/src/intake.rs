@@ -42,6 +42,7 @@ pub use linear_claims::{
 };
 pub use linear_webhook::LinearWebhook;
 pub use linear_zone::set_by_a_person as linear_zone_set_by_a_person;
+pub use pulls::description as pull_description;
 pub use sentry::SentryWebhook;
 pub use webhook::Github;
 

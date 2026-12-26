@@ -155,6 +155,7 @@ SECTIONS = [
             ("docs/daemon/bench.md", "bench"),
             ("docs/daemon/health.md", "health"),
             ("docs/daemon/evidence.md", "evidence"),
+            ("docs/daemon/guides.md", "review-guides"),
             ("docs/daemon/load.md", "load"),
         ]),
         ("What agents know", [
