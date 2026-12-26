@@ -313,7 +313,7 @@ closes. In the code, that loses answers in three of the five cases:
 | Two tabs | Not doubled. Each tab makes its own call id, the first answer stands, and the second tab gets `409`. Neither tab shows the other's pending answer while it counts down |
 
 No case doubles an answer, because the first answer stands and the call id makes a resend
-idempotent for 7 days ([serve.md](../reference/serve.md#writes)). But a held answer can be lost
+idempotent for 7 days ([serve-writes.md](../reference/serve-writes.md#writes)). But a held answer can be lost
 when the page closes or the phone sleeps. On a phone, that is the usual way to leave.
 
 **The better design holds the answer on the server.** `POST /api/asks/{id}/answer` takes
@@ -366,7 +366,7 @@ client sends `hold_ms`, so every option still arms first. If a person says yes, 
 principle and the decision with the client.
 
 **What slice 5 built differs from this design in six ways.** The details are in
-[waits.md](../daemon/waits.md#held-answers) and [serve.md](../reference/serve.md#writes).
+[waits.md](../daemon/waits.md#held-answers) and [serve-writes.md](../reference/serve-writes.md#writes).
 
 - `hold_ms` runs from 1 to 10,000 ms, and needs `call`, which the withdraw names.
 - The HTTP gate checked the origin and read a body only for `POST`. `DELETE` now passes the same
@@ -383,7 +383,7 @@ principle and the decision with the client.
 
 ## Old addresses
 
-The server serves the page for every path outside `/hooks` ([serve.md](../reference/serve.md#web-view-files)),
+The server serves the page for every path outside `/hooks` ([serve-web.md](../reference/serve-web.md#web-view-files)),
 so the redirects live in the router and need no server change. Each redirect replaces the history
 entry, so Back does not land on it again.
 
@@ -476,7 +476,7 @@ time.
 | 5 | Built: pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
 | 6 | Built: the thread: a task as one page, oldest first, the ask as its last entry, one tap with server undo in its dock; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
 | 7 | Built: the row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists. The Queue's waiting and running tables became rows, as the drawing has them | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
-| 8 | Built: the Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo. The asks lists moved into the Desk's lists, not History | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
+| 8 | Built: the Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo. The asks lists moved into the Desk's lists, not History. Later, the card took the ask page's own sections and every option, with no Answer… link: a plan approval showed a title and an empty card | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
 | 9 | Built: Work replaces Tasks, Queue, Runs and Terminal, with the queue's drag; quiet too long. Runbooks moved under `/work/runbooks`, and the chords G T and G Q became G W. It differs from the drawing in four places: the quiet floor is `[health] stalled`'s default of 10 minutes, since the page does not read the factory's value; a machine shows only while it holds an active task or its lease lapsed, since no endpoint lists runners; a held task's conditions show in its turn sentence, not as a list; and the Runs page's 7-day list of outcomes and tokens is gone, agreed in review, with each run kept on its task's page and `priory runs` listing them. Its rows keep the key, the step and the runner, and a sentence of two lines without its group's words, so 15 tasks show at 1440x900 where 11 did. The bundle grew 3,006 bytes | New `pages/Work.jsx`, `work.js`, `entries/work.js`; deletes `pages/Tasks.jsx`, `Queue.jsx`, `Runs.jsx`, `Terminal.jsx` and their entries; `routes.jsx`, `moved.js`, `frame.js`, `push/notices.rs` | 10 |
 | 10 | Built: History replaces the Changed view, the Reports list and Inbox; Costs becomes its lens. History keeps the Inbox acts until slice 8 takes them, and the bundle rose 10,263 bytes, as Mark and Turn first enter it | New `pages/History.jsx`, `entries/history.js`; deletes `pages/Reports.jsx` list parts and `pages/Inbox.jsx`; `entries/costs.js` | 8, 9 |
 | 11a | Built: search over HTTP, server only: `GET /api/search` and its `typeahead` index | New `crates/priory-core/src/search/http.rs`, a migration in `state/`, `serve/routes.rs`; `serve.md` Search, `docs/daemon/search.md` | 11 |

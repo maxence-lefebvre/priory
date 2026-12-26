@@ -560,6 +560,11 @@ fn an_irreversible_asks_estimate_is_the_own_row_of_the_step_its_answer_lets_run(
     let before_merge = setup.listed_ask(2);
     assert_eq!(before_merge["risk_estimate"]["step"], "merge-pr");
     assert_eq!(before_merge["risk_estimate"]["trials"], 0);
+    assert_eq!(
+        before_merge["risk_estimate"]["line"],
+        Value::Null,
+        "a step no task reached has no History line to show"
+    );
     let plan = setup.listed_ask(3);
     assert_eq!(plan["risk"], json!([]));
     assert!(plan.get("risk_estimate").is_none(), "{plan}");

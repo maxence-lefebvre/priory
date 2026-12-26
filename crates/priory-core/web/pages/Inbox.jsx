@@ -22,7 +22,7 @@ import { addOpen, adding, changeAdd, keepDraft, openAdd, readAddDefaults } from 
 export const subscribing = store({ busy: null, notices: new Map() });
 
 // Subscribes a task to the resource, as `priory subscribe`, with the revision the page showed.
-export async function subscribeTask(resource, task, label, revision) {
+async function subscribeTask(resource, task, label, revision) {
   subscribing.set({ ...subscribing.get(), busy: resource });
   let reply;
   try {
@@ -47,7 +47,7 @@ export async function subscribeTask(resource, task, label, revision) {
 }
 
 // The Add sheet with the server's text, whose URL keys the new task by the group's resource.
-export async function requestTask(text, workflow) {
+async function requestTask(text, workflow) {
   await readAddDefaults();
   // The person may have opened the sheet and typed while the read ran.
   if (addOpen()) return;
@@ -164,7 +164,7 @@ const Rows = memo(function Rows({ data, error, retry, record, task }) {
     : null;
   return (
     <>
-      {record && (owned.length || unheard.length) ? <p className="note"><a href={cardHref("unrouted:events")}>Route them from the Desk</a>: revive, subscribe, say or request a task there.</p> : null}
+      {record && (owned.length || unheard.length) ? <p className="note route"><a href={cardHref("unrouted:events")}>Route them from the Desk</a>: revive, subscribe, say or request a task there.</p> : null}
       {failed}{heard}
       {owned.length ? owned.map((group) => <OwnedGroup key={group.resource} group={group} revision={data.revision} record={record} />)
         : <p className="empty">{"No event of a task's resource went unrouted. An event about an ended task's pull request or issue shows here."}</p>}

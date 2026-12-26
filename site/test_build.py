@@ -56,6 +56,13 @@ class RewriteTarget(unittest.TestCase):
         self.assertEqual(out[3], "[c](DESIGN.md)")
         self.assertEqual(out[6], "    [d](DESIGN.md)")
 
+    def test_a_link_whose_text_is_a_file_name_shows_the_pages_title(self):
+        text = "See [watches.md](watches.md), [`routing.md`](../daemon/routing.md#claims) and [DESIGN.md](../../DESIGN.md)."
+        self.assertEqual(build.rewrite_links(text, "docs/intake/linear.md", WHERE), (
+            "See [Watches](../../concepts/intake-watches.md), [Messages and routing](../../concepts/routing.md#claims)"
+            f" and [DESIGN.md]({build.REPO}/blob/main/DESIGN.md)."
+        ))
+
     def test_rewrites_a_link_whose_text_wraps_or_holds_brackets(self):
         out = build.rewrite_links(
             "See [agents\nslice](daemon/room.md#agents-slice) and [`[log]`](reference/factory.md#log).",
@@ -136,6 +143,19 @@ class Tabs(unittest.TestCase):
         self.assertIn('<a href="{{ path_to_root }}start/first-task.html"{{#if (or (eq path "start/install.md")', tabs)
         self.assertNotIn("<!--", page)
 
+    def test_the_bottom_bar_has_one_link_per_section_with_its_folder_and_marks_the_current_one(self):
+        page = build.theme_page(PAGES, {})
+        bar = re.search(r'<nav class="tabbar" aria-label="Sections">(.*?)</nav>', page)[1]
+        self.assertEqual(re.findall(r'data-folder="(\w+)"', bar), ["start", "guides", "reference", "concepts"])
+        self.assertEqual(re.findall(r"</svg>(\w+)</a>", bar), ["Start", "Guides", "Reference", "Concepts"])
+        self.assertEqual(bar.count('aria-current="true"'), 4)
+
+    def test_search_says_which_section_it_leaves_out_and_links_it(self):
+        page = build.theme_page(PAGES, {})
+        foot = re.search(r'<p class="results-foot">(.*?)</p>', page)[1]
+        self.assertEqual(re.sub(r"<[^>]+>", "", foot), "Search leaves out the requirements, decisions and design notes. The footer links them too.")
+        self.assertIn('<a href="{{ path_to_root }}project/requirements.html">requirements</a>', foot)
+
 
 class CopyAsMarkdown(unittest.TestCase):
     def test_build_stages_each_page_source_beside_it_as_text(self):
@@ -156,10 +176,10 @@ class CopyAsMarkdown(unittest.TestCase):
 
 
 class OnThisPage(unittest.TestCase):
-    def test_the_current_heading_takes_the_amber_rule(self):
+    def test_the_current_heading_takes_the_ink_rule_since_gold_is_the_persons_turn(self):
         css = (build.SITE / "theme" / "site.css").read_text(encoding="utf-8")
         rule = re.search(r'\.toc a\[aria-current="true"\] \{([^}]*)\}', css)
-        self.assertIn("border-left: 2px solid var(--wait)", rule[1])
+        self.assertIn("border-left: 2px solid var(--emph)", rule[1])
 
 
 class Pages(unittest.TestCase):
@@ -212,7 +232,7 @@ class Headings(unittest.TestCase):
     def test_home_includes_every_section_it_names(self):
         home = build.home(WHERE)
         self.assertNotIn("<!-- include", home)
-        self.assertIn("concepts/index.md", home)
+        self.assertIn("(concepts/spend.md)", home)
 
     def test_home_and_readme_give_the_install_script_and_nix_first(self):
         script = "curl -fsSL https://raw.githubusercontent.com/maxence-lefebvre/priory/main/install.sh | sh"

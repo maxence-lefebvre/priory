@@ -6,7 +6,7 @@ import { KeysSheet } from "../components/KeysSheet.jsx";
 import { Search } from "../components/Search.jsx";
 import { Frame } from "../components/Frame.jsx";
 import { SHIPPED_LAYOUT, parts, pathOf, placed, shellOf, where } from "../frame.js";
-import { useDesk, useKeptTask, useKeptTasks, useLinks, useStore, useViews } from "../hooks/useData.js";
+import { useDesk, useKeptAsks, useKeptTask, useKeptTasks, useLinks, useStore, useViews } from "../hooks/useData.js";
 import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
 import { menuShown } from "../components/MenuButton.jsx";
 import { useOwners } from "../hooks/useJournals.js";
@@ -15,7 +15,7 @@ import { useSize } from "../hooks/useScreen.js";
 import { pageTitle } from "../pages.js";
 import { placeAt, replace } from "../router.js";
 import { session, signIn } from "../session.js";
-import { refresh } from "../data.js";
+import { asked, refresh } from "../data.js";
 import { deckOf, firstAsk } from "../desk.js";
 import { taskLabel } from "../tasks.js";
 import { Icon } from "../components/Icon.jsx";
@@ -29,7 +29,7 @@ const submitToken = (event) => {
   if (token) signIn(token);
 };
 
-export const SignIn = memo(function SignIn({ error }) {
+const SignIn = memo(function SignIn({ error }) {
   const field = useRef(null);
   useEffect(() => field.current?.focus(), []);
   return (
@@ -62,8 +62,9 @@ const Signed = memo(function Signed() {
   const views = useViews().data;
   const desk = useDesk().data;
   useLinks();
-  // The Desk lands on its first card once, on every screen.
-  const place = placeAt(location, desk);
+  // The Desk lands once, on every screen, on the first row of its list, so it waits for the asks too.
+  const asks = useKeptAsks(useStore(asked));
+  const place = placeAt(location, desk, asks);
   const at = useMemo(() => where(place.href), [place.href]);
   const task = useKeptTask(at.task);
   const tasks = useKeptTasks();
