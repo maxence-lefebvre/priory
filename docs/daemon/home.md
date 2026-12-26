@@ -90,8 +90,11 @@ memory.
 On `SIGTERM` the daemon finishes the step of its tick in progress, takes no more connections,
 answers those it has within 20 seconds, and starts no run after it. A stop during the start's
 checks of live panes ends the check in progress and leaves the rest to the next start. A step can take as long as its
-command's timeout, so the stop takes that plus 20 seconds. systemd kills the daemon after
-`TimeoutStopSec`, 90 seconds by default: raise it when the command timeout is over about 60 seconds.
+command's timeout. The stop then waits up to 10 seconds for the adds that run, up to 32 seconds
+for the [reviews](reviews.md#to-github) it posts to GitHub, and up to 20 seconds for the
+connections. So a stop takes at worst the step in progress plus 62 seconds. systemd kills the
+daemon after `TimeoutStopSec`, 90 seconds by default: raise it once a step may take over about
+28 seconds.
 The daemon does not cut a command short, since it reads a tmux call that timed out as a run that
 ended. A second `SIGTERM` ends it at once.
 

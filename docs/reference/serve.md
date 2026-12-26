@@ -60,6 +60,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
+| `/api/tasks/{id}/review` | | the person's drafts on the task's pull request, the held review and the reviews sent. See [Reviews](#reviews) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](serve-web.md#notifications) |
@@ -701,6 +702,45 @@ post's [limits](events.md#priorytaskposted) apply. Then:
 
 Before the first post it serves the claim alone, as Tasks lists it. With `{runner}` this runner, it
 serves the task's own detail. See [runners.md](../daemon/runners.md#every-runners-tasks).
+
+## Reviews
+
+A person's comments on a task's pull request, kept as drafts, then sent as one review with an
+optional answer. [reviews.md](../daemon/reviews.md) explains the hold, the agent's message, the copy
+on GitHub and the placement after a push. Each write sends the daemon one `review` line. Each
+needs a JSON body of at most 16 KiB, as the other [writes](serve-writes.md#writes) do. A task named
+`<runner>:<key>` gets `404`, naming the runner: its drafts and its diff stay there.
+
+`GET /api/tasks/{id}/review` takes no parameter and answers:
+
+| Field | Value |
+| ----- | ----- |
+| `state` | `ready`, or `none` with `reason` while the task has no pull request |
+| `repo`, `pull_request` | the pull request the drafts are on |
+| `head`, `diff_reason` | the diff's head now, or null with why the diff is not read |
+| `login` | the `gh` login the copy on GitHub is posted as, or null while `gh` cannot say |
+| `drafts` | each draft: `id`, `kind` (`line` or `shot`), `head`, `body`, `at`, then `path`, `side`, `first`, `last`, `quote` and `place`, or `evidence`, `x` and `y`. `place` holds `state` (`same`, `moved`, `outside` or `older`) and the lines it sits on now, `first` and `last`, or null while the diff is not read |
+| `held` | the review in its hold: `call`, `due`, `summary`, `ask` and `comments`, or null |
+| `sent` | the last 10 reviews, newest first: `call`, `outcome` (`applied`, `withdrawn` or `refused`), `ended`, `summary`, `ask`, `why`, `comments`, `agent` (`prompt`, the prompt that carried it, and `unheard`, why no agent heard it) and `github` (`state`, one of `none`, `due`, `posting`, `unsure`, `posted` or `failed`, with `url`, `why`, `tries`, `next_try` and `login`) |
+| `waits` | the task's open ask, `ask`, `revision` and `question`, with `says`: the comments go with its answer. Null when none waits |
+| `caps` | `drafts` 200, `text` 4096 and `review` 60000 |
+
+| Write | Body |
+| ----- | ---- |
+| `POST .../review/drafts` | `head`, the full sha the page read, and `body`, a text that is not blank, of at most 4 KB. Then either `path`, `side` (`LEFT` or `RIGHT`), `first` and `last`, its 1-based lines, and `quote`, their text joined by newlines, of at most 4 KB; or `evidence`, one of the task's evidence items, and `x` and `y`, fractions from 0 to 1. Optionally `call` |
+| `POST .../review/drafts/{draft}/delete` | `{}`, or optionally `call` |
+| `POST .../review` | `call`, a UUID its undo names; `head`, the full sha the page read; `drafts`, the ids the page showed; optionally `summary`, of at most 4 KB, `answer`, with `ask`, `revision`, one of `option` or `text`, and `run`, and `hold_ms`, from 1 to 10000 |
+| `DELETE .../review/{call}` | No body |
+| `POST .../review/{call}/retry` | `{}` |
+
+| Reply | When |
+| ----- | ---- |
+| `400` | a body that does not parse, a send with no `call`, or an answer with both or neither of `option` and `text` |
+| `404` | no such task, draft or review of the task, or another runner's task |
+| `409` | the draft went with another review; a review of the pull request is held; the call already sent a review, or its undo came first; the ask is answered or asked again; an irreversible answer on a head other than the one the diff's last fetch pinned, or before Priory knows any head; an undo after the review was sent |
+| `422` | a field past its cap or out of range; 200 drafts already; a review whose body on GitHub, with every comment in it, would pass 60,000 bytes; a task whose own branch has no pull request; a review no agent can hear; an answer the daemon refuses, or one that takes no hold sent with `hold_ms` |
+
+A resend with the same `call` gets the same reply.
 
 ## Evidence
 

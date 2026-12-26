@@ -62,6 +62,14 @@ pub struct Pinned {
     pub head: String,
     /// `pull_request` or `branch`.
     pub source: String,
+    /// The pull request whose commits these are: none for a branch's, or in a record written
+    /// before the number was kept.
+    #[serde(default)]
+    pub pull: Option<u64>,
+    /// The head the intake had read when the fetch started, if any: a fetch is known to come
+    /// after the intake read that head, and after no other.
+    #[serde(default)]
+    pub known: Option<String>,
 }
 
 /// Why the last fetch pinned nothing: `none` when GitHub has nothing to show, else `failed`.
@@ -212,8 +220,12 @@ fn awaited(
             let started = Running { since, first };
             fetches.running.insert(wanted.mirror.clone(), started);
             let wanted = wanted.clone();
+            let known = hint.map(str::to_owned);
             std::thread::spawn(move || {
                 let (mut record, timed_out) = run(&wanted, limit);
+                if let Some(pinned) = record.pinned.as_mut().filter(|_| record.problem.is_none()) {
+                    pinned.known = known;
+                }
                 let mut fetches = lock.lock().unwrap_or_else(PoisonError::into_inner);
                 match timed_out {
                     Some(limit) => {
@@ -252,9 +264,16 @@ fn record_path(wanted: &Wanted, task: i64) -> PathBuf {
     wanted.mirror.join("priory").join(format!("{task}.json"))
 }
 
-fn read(wanted: &Wanted) -> Record {
+/// `wanted`'s record. The mirror keeps one record per task, so a record of another pull request,
+/// or of the task's branch, as a stack's tasks move on, is absent: its commits are not `wanted`'s.
+pub(super) fn read(wanted: &Wanted) -> Record {
     let text = fs::read(record_path(wanted, wanted.task)).unwrap_or_default();
-    serde_json::from_slice(&text).unwrap_or_default()
+    let record: Record = serde_json::from_slice(&text).unwrap_or_default();
+    let pull = pull_of(&wanted.names);
+    match &record.pinned {
+        Some(pinned) if pinned.pull != pull => Record::default(),
+        _ => record,
+    }
 }
 
 fn write(wanted: &Wanted, record: &Record) {
@@ -463,7 +482,17 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Un
         tip,
         head,
         source: source.to_owned(),
+        pull: pull_of(&wanted.names),
+        known: None,
     })
+}
+
+/// The pull request `names` reads, if any.
+fn pull_of(names: &Names) -> Option<u64> {
+    match names {
+        Names::Pull { number, .. } => Some(*number),
+        Names::Branch { .. } => None,
+    }
 }
 
 /// Drops the commits and records of the repository's tasks the mirror no longer keeps.
@@ -510,6 +539,8 @@ mod tests {
                 tip: "t".to_owned(),
                 head: head.to_owned(),
                 source: "pull_request".to_owned(),
+                pull: Some(7),
+                known: None,
             }),
             problem: None,
         }

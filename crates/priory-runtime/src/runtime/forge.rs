@@ -638,6 +638,71 @@ pub fn comment_on_pull_request(repo: &str, number: u64, body: &str) -> Result<St
     .map(|url| url.trim().to_owned())
 }
 
+/// The start of the line that marks a review Priory copied to GitHub, which ends with its call id.
+pub const REVIEW_MARK: &str = "<!-- priory-review:";
+
+/// Why posting a review did not end in a review.
+#[derive(Debug)]
+pub enum PostFailed {
+    /// GitHub may have taken it: the post ran past its time, or its answer says nothing sure.
+    Unsure(String),
+    /// GitHub refused it. `lines` is true when it refused a comment's line, as `422` does.
+    Refused { why: String, lines: bool },
+}
+
+/// Posts `review`, the JSON body of GitHub's "create a review" call, on pull request `number` of
+/// `repo`, giving up after `loop_timeout`, and returns GitHub's reply. The body goes on stdin.
+pub fn post_review(repo: &str, number: u64, review: &[u8]) -> Result<String, PostFailed> {
+    let mut command = Command::new("gh");
+    command.args([
+        "api",
+        &format!("repos/{repo}/pulls/{number}/reviews"),
+        "--method",
+        "POST",
+        "--input",
+        "-",
+    ]);
+    ends_with_its_thread(&mut command);
+    let posted = fed_raw_within(&mut command, Some(review.to_vec()), loop_timeout());
+    posted
+        .map(|out| String::from_utf8_lossy(&out).into_owned())
+        .map_err(|why| match why.find("(HTTP 4") {
+            Some(at) => PostFailed::Refused {
+                lines: why[at..].starts_with("(HTTP 422"),
+                why,
+            },
+            None => PostFailed::Unsure(why),
+        })
+}
+
+/// Makes `command` end when the thread that starts it ends, as when the daemon crashes: it runs in
+/// a process group of its own, so nothing else would end it, and a post that GitHub took after the
+/// daemon that started it stopped would be posted again by the next. Linux only: elsewhere, the
+/// next try waits past the post's limit.
+fn ends_with_its_thread(command: &mut Command) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let parent = std::process::id() as libc::pid_t;
+        // SAFETY: between fork and exec, the closure calls only `prctl`, `getppid` and `_exit`,
+        // which are async-signal-safe, and allocates nothing.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                // The daemon died between the fork and the `prctl`.
+                if libc::getppid() != parent {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
+}
+
 /// Sets the commit status `context` of commit `sha` of `repo` to `state`, with `description`.
 pub fn set_commit_status(
     repo: &str,

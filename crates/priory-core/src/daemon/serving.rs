@@ -259,6 +259,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut recipes = crate::recipe::Running::default();
     let mut probes = crate::connectors::Probes::default();
     let mut records = crate::evidence::Records::default();
+    let mut posts = crate::reviews::Posts::default();
     let mut deliveries = deliver::adopt(&db)?;
     let mut attaching = Vec::new();
     let mut pushing = push::Sending::default();
@@ -350,6 +351,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if runtime::stopping() {
             let trace = live.trace(&trace);
             adds.stop(&mut db, &trace, counting.get(&home))?;
+            crate::reviews::stop(&mut db, &mut posts)?;
             if let Some((line, _)) = lines.again.take() {
                 lines.waiting.push_front(line);
             }
@@ -510,6 +512,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         // memory and does nothing outside the state file before its write; any other step ends
         // the daemon, and its start recovers.
         pass!(locked, tools::undo::tick(&mut db, &trace, &head));
+        pass!(locked, crate::reviews::tick(&mut db, &trace));
         pass!(locked, crate::autopilot::tick(&mut db, &trace, &head));
         pass!(locked, start_answers(&mut db, &trace, &home, &mut commands));
         run_commands(&mut db, &trace, &home, &mut commands)?;
@@ -523,6 +526,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("evidence");
         crate::evidence::tick(&mut db, factory, &home, &mut records)?;
+        crate::reviews::post(&mut db, &home, &mut posts)?;
         if runtime::stopping() {
             continue;
         }
@@ -723,7 +727,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             && summarizing.is_empty()
             && stalls.calls.is_empty()
             && deliveries.is_empty()
-            && !crate::cloud::polling());
+            && !crate::cloud::polling()
+            && !posts.posting());
         upgrader.tick(&mut db, &trace, &home, working);
         locked.passed();
         ticks::record(tick.elapsed());

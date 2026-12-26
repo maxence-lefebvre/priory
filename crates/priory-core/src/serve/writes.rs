@@ -50,6 +50,8 @@ pub(super) enum Write<'a> {
     AbbotOrder,
     /// A person's write to a runbook.
     Runbook(runbooks::Act<'a>),
+    /// A person's review write on a task's pull request, by the task as the path names it.
+    Review(&'a str, super::reviews::Act<'a>),
 }
 
 impl<'a> Write<'a> {
@@ -103,6 +105,9 @@ impl<'a> Write<'a> {
                 "drop" => Some(Write::Memory(id, false)),
                 _ => None,
             };
+        }
+        if let Some((task, act)) = super::reviews::Act::of(path) {
+            return Some(Write::Review(task, act));
         }
         if let Some(batch) = path
             .strip_prefix("/api/batches/")
@@ -383,7 +388,10 @@ pub(super) fn write(
     if write.is_none() && typing.is_none() {
         return Reply::error(405, "only GET is served");
     }
-    let deletes = matches!(write, Some(Write::WithdrawAnswer(..)));
+    let deletes = matches!(
+        write,
+        Some(Write::WithdrawAnswer(..) | Write::Review(_, super::reviews::Act::Withdraw(_)))
+    );
     if deletes != (request.method == "DELETE") {
         let allowed = if deletes { "DELETE" } else { "POST" };
         return Reply {
@@ -410,6 +418,9 @@ pub(super) fn write(
     let Some(write) = write else {
         return Reply::error(405, "only GET is served");
     };
+    if let Write::Review(task, act) = &write {
+        return super::reviews::write(db, home, task, act, request.body);
+    }
     if let Some(reply) = remote_hold(db, &write, request.body) {
         return reply;
     }

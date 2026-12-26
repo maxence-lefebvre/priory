@@ -1,6 +1,6 @@
 use priory_factory::factory::{Factory, GH_TOKEN_VARIABLES};
 use priory_factory::review_tokens::token_owner;
-use priory_runtime::runtime::{command_timeout, output_within};
+use priory_runtime::runtime::{command_timeout, fed_within, loop_timeout, output_within};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -578,4 +578,83 @@ mod tests {
             transient(&stderr);
         }
     }
+}
+
+/// The login `gh` runs as, which the runners post as, or `None` while `gh` cannot say. Kept for
+/// the process's life, as the intake keeps it.
+pub fn login() -> Option<&'static str> {
+    viewer()
+}
+
+/// The login `gh` runs as now, asked again on each call, since a person can switch it.
+pub fn login_now() -> Option<String> {
+    let deadline = std::time::Instant::now() + loop_timeout();
+    gh_until::<Login>("user", deadline)
+        .ok()
+        .map(|user| user.login)
+}
+
+#[derive(Deserialize)]
+struct Review {
+    id: u64,
+    #[serde(default)]
+    body: String,
+    html_url: String,
+    user: Option<Login>,
+}
+
+/// The review of pull request `number` of `repo` that `login` wrote with `mark` in its body: its id
+/// and URL, read from every page. A page that fails, or a read past `deadline`, makes the answer
+/// unknown, never `None`.
+pub fn review_with(
+    repo: &str,
+    number: u64,
+    mark: &str,
+    login: &str,
+    deadline: std::time::Instant,
+) -> Result<Option<(u64, String)>, String> {
+    for page in 1.. {
+        if std::time::Instant::now() >= deadline {
+            return Err(format!(
+                "reading page {page} of the reviews ran past its time"
+            ));
+        }
+        let path = format!("repos/{repo}/pulls/{number}/reviews?per_page={PAGE}&page={page}");
+        let batch: Vec<Review> = gh_until(&path, deadline)?;
+        let found = batch.iter().find(|review| {
+            review.body.contains(mark)
+                && review.user.as_ref().is_some_and(|user| user.login == login)
+        });
+        if let Some(review) = found {
+            return Ok(Some((review.id, review.html_url.clone())));
+        }
+        if batch.len() < PAGE {
+            break;
+        }
+    }
+    Ok(None)
+}
+
+/// `gh api path`, given what is left before `deadline`, and at most `loop_timeout`: one hung page
+/// never outlasts the read's limit. It is not tried again.
+fn gh_until<T: DeserializeOwned>(path: &str, deadline: std::time::Instant) -> Result<T, String> {
+    let left = deadline
+        .saturating_duration_since(std::time::Instant::now())
+        .min(loop_timeout());
+    let mut command = Command::new("gh");
+    command.args(["api", path]);
+    let token = token(path, &[], None).map_err(|error| format!("gh api {path}: {error}"))?;
+    scope(&mut command, token);
+    let output = fed_within(&mut command, None, left)
+        .map_err(|error| format!("gh api {path}: {error}"))?
+        .ok_or_else(|| {
+            format!(
+                "gh api {path} timed out after {}s",
+                left.as_secs_f64().ceil()
+            )
+        })?;
+    if !output.status.success() {
+        return Err(failed(path, &output.stderr).text());
+    }
+    body(path, &output.stdout).map_err(Failed::text)
 }

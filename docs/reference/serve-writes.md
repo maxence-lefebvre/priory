@@ -17,6 +17,11 @@ lists every code a write can get.
 | `POST /api/asks/{id}/handover` | `priory handover --revision N ID [--person NAME]` | as above |
 | `POST /api/asks/{id}/comments` | | as above. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
 | `POST /api/asks/{id}/comments/{comment}/delete` | | as above |
+| `POST /api/tasks/{id}/review/drafts` | | `{"ok": "draft N kept on owner/repo#7"}`. See [Reviews](serve.md#reviews) |
+| `POST /api/tasks/{id}/review/drafts/{draft}/delete` | | `{"ok": "..."}`. See [Reviews](serve.md#reviews) |
+| `POST /api/tasks/{id}/review` | | `{"ok": "..."}`: the review is sent, or held until its undo ends. See [Reviews](serve.md#reviews) |
+| `DELETE /api/tasks/{id}/review/{call}` | | `{"ok": "..."}`: the review is undone. See [Reviews](serve.md#reviews) |
+| `POST /api/tasks/{id}/review/{call}/retry` | | `{"ok": "..."}`: a copy that did not reach GitHub tries again. See [Reviews](serve.md#reviews) |
 | `POST /api/snooze` | `priory snooze KIND ID (--for D \| --until T \| --clear)` | as above |
 | `POST /api/ack` | `priory ack KIND ID [--person NAME]` | as above |
 | `POST /api/request` | `priory add TEXT` | `{"key": "<task key>", "id": <task id>, "outcome": "<what it did>"}`. See [Writes](#writes) |

@@ -83,22 +83,40 @@ pub(crate) fn hold(
     if let Some(before) = held.before(&tx)? {
         return Ok(before);
     }
+    let held_now = hold_in(&tx, call, answer, *hold_ms, trace, head)?;
+    if let Ok(reply) = &held_now {
+        held.applied(&tx, reply)?;
+    }
+    tx.commit()?;
+    Ok(held_now)
+}
+
+/// As `hold`, in `tx`, for call `call`: the transaction is the caller's to commit, also after a
+/// refusal, which an answer that would be refused now records.
+pub(crate) fn hold_in(
+    tx: &Transaction,
+    call: uuid::Uuid,
+    answer: &Answer,
+    hold_ms: u64,
+    trace: &Trace,
+    head: &dyn Fn(&Path, &str) -> Option<String>,
+) -> rusqlite::Result<Result<String, String>> {
     tx.execute(
         &format!("DELETE FROM pending_answers WHERE outcome IS NOT NULL AND ended < {KEPT}"),
         [],
     )?;
-    if let Some(refused) = known(&tx, call)? {
+    if let Some(refused) = known(tx, call)? {
         return Ok(Err(refused));
     }
-    if let Some(refused) = undoable(&tx, trace.factory, answer)? {
+    if let Some(refused) = undoable(tx, trace.factory, answer)? {
         return Ok(Err(refused));
     }
     // The answer applies in a savepoint and is rolled back, so a hold refuses what an answer
     // refuses, with the same record, and learns what the answer would do.
     tx.execute_batch("SAVEPOINT held")?;
-    let applied = answer_in_tx(&tx, answer, trace, head)?;
+    let applied = answer_in_tx(tx, answer, trace, head)?;
     let dropped = match &applied {
-        Ok(_) => drops(&tx, answer.ask)?,
+        Ok(_) => drops(tx, answer.ask)?,
         Err(_) => false,
     };
     match (&applied, dropped) {
@@ -106,7 +124,6 @@ pub(crate) fn hold(
         _ => tx.execute_batch("ROLLBACK TO held; RELEASE held")?,
     }
     if let Err(refused) = applied {
-        tx.commit()?;
         return Ok(Err(refused));
     }
     if dropped {
@@ -127,17 +144,14 @@ pub(crate) fn hold(
             answer.text,
             answer.by,
             answer.run,
-            *hold_ms as i64
+            hold_ms as i64
         ],
         |row| row.get(0),
     )?;
-    let reply = format!(
+    Ok(Ok(format!(
         "ask {} answered {:?} at {due}, unless it is undone first",
         answer.ask, answer.text
-    );
-    held.applied(&tx, &reply)?;
-    tx.commit()?;
-    Ok(Ok(reply))
+    )))
 }
 
 /// Why call `call` holds no new answer: a withdraw came before it, or it held one already.
@@ -284,6 +298,7 @@ pub(crate) fn withdraw(
                 ),
                 [call.to_string()],
             )?;
+            crate::reviews::withdrawn_with(&tx, &call.to_string())?;
             Ok(withdrawn(ask, &answer))
         }
         Some("withdrawn") => Ok(withdrawn(ask, &answer)),
@@ -362,6 +377,7 @@ pub(crate) fn tick(
                 "UPDATE pending_answers SET outcome = ?2, why = ?3 WHERE call = ?1",
                 params![call, outcome, why],
             )?;
+            crate::reviews::answered(&tx, trace, &call, outcome == "applied")?;
         }
         tx.commit()?;
     }

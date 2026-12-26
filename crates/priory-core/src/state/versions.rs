@@ -32,7 +32,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
-    SCHEMA_242,
+    SCHEMA_242, SCHEMA_243,
 ];
 
 /// What a migration does to the releases before it.
@@ -329,6 +329,11 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 242 only adds `late_says`: a release before it never delivers or refuses a say kept there,
     // so the person hears nothing more of it, and leaves the rows.
+    Kind::Additive,
+    // 243 only adds `review_drafts` and `reviews`: a release before it shows no review comment,
+    // applies no held review and posts none to GitHub. The rows stay. Its answer, held in
+    // `pending_answers`, applies or is undone alone there, and a release after it then sends the
+    // review only when that answer applied.
     Kind::Additive,
 ];
 
