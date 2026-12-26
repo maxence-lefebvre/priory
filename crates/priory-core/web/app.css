@@ -535,8 +535,8 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .plines li.on .lt { background: var(--raised); }
 .plines .lt { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 8px; }
 .plines .lt.h { font-weight: 650; }
-.pnote { justify-content: space-between; align-items: center; flex-wrap: wrap; }
-.pnote .ghost { margin-left: -12px; }
+.pnote { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh .meta .ghost { min-height: 32px; margin: -6px -12px -6px 0; font: 500 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .pblocks { list-style: none; margin: 0; padding: 0; display: grid; row-gap: 4px; max-width: var(--measure); }
 .pblocks > li { display: grid; position: relative; min-width: 0; }
 /* A block is its own tap target; its button shows only as the block's focus ring. */
@@ -1739,13 +1739,17 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card > .scroll { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 8px var(--gutter) 16px; }
 .card .q { font: var(--display-weight) var(--type-question) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.017em; text-wrap: balance; overflow-wrap: anywhere; }
 .card .dline { max-width: var(--measure); color: var(--text-2); }
-.card .then { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); }
-.card .then > span:first-child { font-weight: 600; color: var(--text-2); }
-.card .then > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card > .scroll > .then { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); }
+.card > .scroll > .then > span:first-child { font-weight: 600; color: var(--text-2); }
+.card > .scroll > .then > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A new card takes no tap for SHOWN_MS, and its answers come up as that time ends. */
 .card .tdock > .task-acts { order: 0; }
 .card .tdock > .cmore { order: 4; }
 .card .tdock { animation: rise var(--dur-2) var(--ease-out); }
+/* The dock stays under the thumb at a third of the screen at most, and scrolls when the options do not fit. A written answer takes what it needs. */
+.card .tdock:not(:has(.writeform)) { max-height: 33dvh; }
+/* Short options stand two to a row, so the plan shows more. */
+.card .card-opts.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* A written answer: the keyboard takes the tab bar's room, so the question, the field and Send stay in view. */
 :root:has(.card .writeform:focus-within) .tabbar { display: none; }
 @keyframes rise { from { translate: 0 12px; opacity: 0.6; } }
@@ -1781,6 +1785,10 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .tailfig figcaption { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .tail { margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--term-bg); color: var(--term-fg); font: 400 12.5px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #card-why { display: flex; flex-direction: column; gap: 12px; max-width: var(--measure); }
+/* The ask page's sections, lined up with the card's title, since a phone needs the width for the plan. */
+#card-why > .sect { padding: 12px 0 0; }
+/* The plan's place while it loads, so nothing moves under a tap once it draws. */
+.card .pwait { min-height: 40dvh; align-content: start; }
 /* A quiet Desk: what runs, what comes next and what happened since the person looked. */
 .dquiet { display: flex; flex-direction: column; gap: 4px; padding-bottom: 24px; overflow-y: auto; }
 .dhero { padding: 20px var(--gutter) 2px; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }

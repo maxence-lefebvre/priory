@@ -145,7 +145,7 @@ async function sent(post, path, body) {
 }
 
 /**
- * Takes run `run`'s keyboard (docs/reference/serve.md#keyboard).
+ * Takes run `run`'s keyboard (docs/reference/serve-writes.md#keyboard).
  * The grant's secret stays in the page's memory only.
  * @param {(path: string, body: object) => Promise<{ status: number, body: any }>} post
  */

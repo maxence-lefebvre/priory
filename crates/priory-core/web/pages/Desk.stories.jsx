@@ -75,7 +75,7 @@ export const Busy = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, a
 /** A stopped task first: its acts are the card's answer. */
 export const Fire = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, args: { href: "/?card=blocked:7" } };
 
-/** A command ask keeps Answer…, since its command needs reading. */
+/** A command ask: the card shows its command, and its option runs it on the second tap. */
 export const Command = { parameters: { seed: seeded(desk(TURNS)) }, args: { href: "/?card=ask:5" } };
 
 /** Every turn, grouped, then what waits on others. */
@@ -314,3 +314,49 @@ export const SnoozeTwiceSnoozesOnce = { ...snoozingTwice((answer) => answer), pl
 
 /** Snooze tapped twice while its reply waits: the card's options under the closed menu take no tap yet. */
 export const SnoozeTwiceWhileItSendsSnoozesOnce = { ...snoozingTwice(late), play: (context) => snoozeTwice(context, false) };
+
+// An ask with five long options: on a phone its dock scrolls, and More sits at the dock's end. The
+// menu still opens above More, inside the screen and outside the dock's clip, and follows More as
+// the dock scrolls.
+const LONG = { ...ASKS[0], id: 6, task: 6, key: "ENG-266", question: "Which way should the search tests reach a cluster?", options: ["use staging-b, which runs an older index, and rerun the two tests it fails", "skip the integration tests until staging-a is back, and say so in the pull request", "wait for staging-a, which the platform team expects back this afternoon", "start a throwaway cluster from the nightly snapshot, which takes about 20 minutes", "stop the task, and write up what the tests need from a cluster"], recommendation: null };
+const LONG_TURN = item({ kind: "ask", id: 6, task: 6, key: LONG.key, step: LONG.step, what: LONG.question, since: LONG.since, priority: "warning", turn: you("an ask waits") });
+const seededLong = (cache) => {
+  seeded(desk([LONG_TURN, ...TURNS]))(cache);
+  cache.setQueryData(keyOf("asks"), { asks: [LONG, ...ASKS], bands: [], older: { answered: 0, withdrawn: 0 } });
+};
+
+export const MoreInADockThatScrolls = {
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/?card=ask:6" },
+  parameters: { seed: seededLong },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    const more = await page.findByRole("button", { name: "More" });
+    const dock = more.closest(".tdock");
+    await later(600);
+    await step("the dock scrolls, and More is at its end", async () => {
+      await waitFor(() => expect(dock.scrollHeight).toBeGreaterThan(dock.clientHeight));
+      dock.scrollTop = dock.scrollHeight;
+      await waitFor(() => expect(more.getBoundingClientRect().bottom).toBeLessThanOrEqual(dock.getBoundingClientRect().bottom));
+    });
+    await step("a tap opens the menu above More, inside the screen", async () => {
+      await tap(more);
+      const menu = await menuOf();
+      await waitFor(() => expect(inside(menu)).toBe(true));
+      await expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(more.getBoundingClientRect().top);
+      await expect(dock.contains(menu)).toBe(false);
+    });
+    await step("the menu follows More as the dock scrolls", async () => {
+      const before = more.getBoundingClientRect().top;
+      dock.scrollTop = dock.scrollHeight - dock.clientHeight - 40;
+      await waitFor(() => expect(more.getBoundingClientRect().top).toBeGreaterThan(before + 30));
+      const menu = await menuOf();
+      await waitFor(() => expect(Math.abs(menu.getBoundingClientRect().bottom + 4 - more.getBoundingClientRect().top)).toBeLessThan(2));
+    });
+    await step("Esc closes it and gives the focus back to More", async () => {
+      await userEvent.keyboard("{Escape}");
+      await closed();
+      await waitFor(() => expect(more).toHaveFocus());
+    });
+  },
+};

@@ -60,6 +60,14 @@ function mdbook_something_else_has_focus(e) {
       searchToggle.click();
       window.scrollTo(0, y);
     });
+    // Ctrl K or Cmd K opens search from anywhere, as / and s do in searcher.js.
+    document.addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() !== "k" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      if (searchWrap.classList.contains("hidden")) searchToggle.click();
+      searchbar.focus();
+      searchbar.select();
+    });
   }
 
   // Code colour: mdBook's bundled highlight.js, for the blocks that name a language other than text.

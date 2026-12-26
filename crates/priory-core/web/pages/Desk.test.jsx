@@ -22,6 +22,7 @@ const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { SHOWN_MS, optionsShown, takesTap } = await import("./Asks.jsx");
 const { history, hrefOf } = await import("../router.js");
+const { keepDraft, planDrafts } = await import("../plandrafts.js");
 
 const LINKS = [{ pattern: String.raw`\B#(\d+)\b`, url: "https://github.com/{repo}/issues/$1" }];
 const you = { party: "you", why: "an ask waits" };
@@ -41,7 +42,7 @@ const QUEUE = { running: [], waiting: [], asleep: [], up_next: [{ kind: "queued"
 const TASKS = [{ id: 7, key: "ENG-7", title: "Split the invoice model", state: "blocked", repo: "acme/shop", reason: "Fix #12 first" }];
 const QUIET = { revision: 4, counts: { asleep: 1 }, items: [], ranked: [], next: null };
 
-function draw(t, Part, { size = "compact", search = "", desk = DESK, asks = ASKS, queue = QUEUE, ask = null, inbox = null } = {}) {
+function draw(t, Part, { size = "compact", search = "", desk = DESK, asks = ASKS, queue = QUEUE, ask = null, inbox = null, task = null } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
@@ -50,6 +51,7 @@ function draw(t, Part, { size = "compact", search = "", desk = DESK, asks = ASKS
   cache.setQueryData(keyOf("queue"), queue);
   cache.setQueryData(keyOf("tasks"), { tasks: TASKS, older: 0 });
   if (inbox) cache.setQueryData(["inbox"], inbox);
+  if (task) cache.setQueryData(["task", task.id], task);
   t.after(() => cache.clear());
   const place = { size, href: `/${search}`, at: { here: "desk", ask }, trail: { list: "desk", listUrl: `/${search}` }, entry: {} };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Part /></Place.Provider></QueryClientProvider>);
@@ -63,16 +65,16 @@ test("a phone Desk shows the card its address names: context and the question on
   assert.match(html, /<a class="all" href="\/\?list=yours">All 3/);
   assert.match(html, /<p class="ctx"><a class="mono" href="\/tasks\/3" title="task 3">ENG-3<\/a><span>implement<\/span>.*?<span>revision 2<\/span><\/p>/);
   assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">Which cluster\?<\/h2>/);
-  assert.match(html, /<div id="card-why"><\/div>/, "no heading, and no second copy of the question the title already is");
+  assert.match(html, /<div id="card-why"><div class="rec"><span><b>Recommended: a\.<\/b><\/span><\/div><\/div>/, "the agent's pick, and no second copy of the question the title already is");
   assert.doesNotMatch(html, /What the agent asks/);
-  assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?" data-ask="3"><button type="button" class="opt rec-opt[^"]*" data-option="0" data-answer="0"/);
+  assert.match(html, /<div class="opts card-opts pair" role="group" aria-label="Options for Which cluster\?" data-ask="3"><button type="button" class="opt rec-opt[^"]*" data-option="0" data-answer="0"/);
   assert.match(html, /<span>Then<\/span>.*?<span>Call &lt;the&gt; bank<\/span><\/p>/, "the turn after it, by its title");
   assert.match(html, /<div class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><a class="ghost" data-action="open-task" aria-keyshortcuts="T" href="\/tasks\/3#ask-3">Open task<\/a><button type="button" tabindex="0" aria-haspopup="menu" aria-expanded="false" id="[^"]+" aria-label="More" class="ghost iconbtn"><svg/, "More opens a menu, drawn only once open: the Desk's MoreIsAMenu stories press it");
   assert.doesNotMatch(html, /Answer with a note…/, "the card's More names its own way to a note");
   assert.match(html, /<div class="top"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog">/, "the phone's top opens the factory's menu");
 });
 
-test("each kind of turn has its card: a stopped task's reason, time and act, a to-do's Done, a command and a non-quick ask's Answer…", (t) => {
+test("each kind of turn has its card: a stopped task's reason, time and act, a to-do's Done, and a command's options under it", (t) => {
   const stopped = draw(t, DeskPage, { search: "?card=blocked:7" });
   assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Split the invoice model<\/h2><p class="dline t-danger">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>on Nov 25, [^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
   assert.match(stopped, /<p class="fact">.*?Resume makes it ready: its next run resumes the agent&#x27;s session and tells it why it stopped\./, "what Resume does");
@@ -84,8 +86,49 @@ test("each kind of turn has its card: a stopped task's reason, time and act, a t
   const command = [{ ...ASKS[0], options: ["run it", "skip"], command: { runs: ["run it"], argv: ["./deploy", "staging"], dir: "/srv/shop", target: "local" } }];
   const ask = draw(t, DeskPage, { search: "?card=ask:3", asks: command });
   assert.match(ask, /Command an answer runs.*?<code>\.\/deploy<\/code><\/li><li><code>staging<\/code>/, "the card shows the command its answer runs");
-  assert.match(ask, /<a class="btn primary" href="\/asks\/3">Answer…<\/a>/);
-  assert.doesNotMatch(ask, /card-opts/);
+  assert.match(ask, /data-answer="0"><span>run it<small>Runs a command\. Tap twice<\/small>/, "its options answer in the dock, the command's in two taps");
+  assert.doesNotMatch(ask, /Answer…/);
+});
+
+const PLAN = "# Plan\n\n- Stream each invoice to the writer.\n- Add a month filter.";
+const planFile = (ask) => ({ ask, revision: 2, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text: PLAN, truncated: false }], comments: [] });
+const PLAN_TASK = { id: 3, key: "ENG-3", repo: "acme/shop", plan_file: planFile(3) };
+const COMMAND = { runs: ["run it"], argv: ["./deploy", "staging"], dir: "/srv/shop", target: "local" };
+// Each kind of ask, what its card must show from the ask's page, and its options.
+const KINDS = [
+  ["a plan approval with no text", { approves_plan: true, question: "Approve the plan?", options: ["approve", "revise"], recommendation: "approve" }, PLAN_TASK, /Stream each invoice to the writer\./],
+  ["another runner's plan approval", { approves_plan: true, question: "Approve the plan?", options: ["approve", "revise"], recommendation: "approve", runner: "laptop", submissions: [], plan_file: planFile(3) }, null, /This ask belongs to laptop.*Stream each invoice to the writer\./],
+  ["a command", { options: ["run it", "skip"], command: COMMAND }, null, /<code>\.\/deploy<\/code>/],
+  ["a review ask with pictures", { review: true, text: "Look at the two pictures.\n\n![the card at 390 px](https://example.com/390.png)", options: ["looks right", "change it"], links: [{ title: "Screenshots", url: "https://example.com/shots", kind: "image" }] }, null, /Look at the two pictures\..*Screenshots/],
+  ["an ask with five options", { text: "The default cluster refused twice.", options: ["staging-a", "staging-b", "staging-c", "skip the tests", "wait an hour"] }, null, /The default cluster refused twice\./],
+];
+
+test("every kind of ask's card shows what its page shows, and its dock answers it with no link away", (t) => {
+  for (const [kind, more, task, shows] of KINDS) {
+    const html = draw(t, DeskPage, { search: "?card=ask:3", asks: [{ ...ASKS[0], why: undefined, ...more }], task });
+    const [, scroll, dock] = html.match(/<article class="card"[^>]*>(.*?)<div class="tdock"[^>]*>(.*)<\/article>/) ?? [];
+    assert.match(scroll ?? "", shows, `${kind}: its card shows its text, plan or command`);
+    for (const option of more.options) assert.match(dock ?? "", new RegExp(`<div class="opts card-opts[^"]*".*<span>${option}`), `${kind}: the dock offers ${option}`);
+    assert.doesNotMatch(html, /Answer…/, `${kind}: no link stands between the turn and its answer`);
+  }
+});
+
+test("a plan comment being typed stays when the person moves to another turn and back", (t) => {
+  const path = "/w/3/.priory/plan.md";
+  keepDraft(`3\n${path}`, { selected: { from: 3, to: 3 }, quote: "- Stream each invoice to the writer.", revision: 2, text: "Why stream?" });
+  t.after(() => planDrafts.set(new Map()));
+  const asks = [{ ...ASKS[0], approves_plan: true, options: ["approve", "revise"] }];
+  const composer = /<textarea id="comment-.priory\/plan.md" rows="2">Why stream\?<\/textarea>/;
+  assert.match(draw(t, DeskPage, { search: "?card=ask:3", asks, task: PLAN_TASK }), composer);
+  assert.doesNotMatch(draw(t, DeskPage, { search: "?card=todo:5", asks, task: PLAN_TASK }), composer, "another turn holds no comment box");
+  assert.match(draw(t, DeskPage, { search: "?card=ask:3", asks, task: PLAN_TASK }), composer, "back on the plan, the words wait in its box");
+});
+
+test("a plan that is still loading keeps its place, and one that failed says so with Retry", (t) => {
+  const asks = [{ ...ASKS[0], approves_plan: true, options: ["approve", "revise"] }];
+  const html = draw(t, DeskPage, { search: "?card=ask:3", asks });
+  assert.match(html, /<section class="sect pwait" id="plan" aria-busy="true">.*Reading the plan of revision 2\./);
+  assert.match(html, /data-answer="0"[^>]*aria-disabled="true"/, "no answer approves a plan the card did not show");
 });
 
 test("a turn new above the card waits behind a bar and moves nothing, and a card that left says so with Next turn", (t) => {
