@@ -23,6 +23,7 @@ fn not_additive(db: &Connection, sql: &str) -> Option<String> {
         let allowed = matches!(
             words[..],
             ["CREATE", "TABLE" | "INDEX" | "TRIGGER", ..]
+                | ["CREATE", "VIRTUAL", "TABLE", ..]
                 | ["ALTER", "TABLE", _, "ADD", "COLUMN", ..]
                 | ["CREATE", "UNIQUE", "INDEX", ..]
                 | ["PRAGMA", "USER_VERSION", ..]

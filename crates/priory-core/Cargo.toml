@@ -17,7 +17,7 @@ priory-factory.workspace = true
 priory-intake.workspace = true
 priory-runtime.workspace = true
 regex.workspace = true
-rusqlite = { workspace = true, features = ["trace"] }
+rusqlite = { workspace = true, features = ["hooks", "trace"] }
 rustls.workspace = true
 schemars.workspace = true
 serde.workspace = true
