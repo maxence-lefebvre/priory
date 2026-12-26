@@ -38,8 +38,22 @@ test("a fold a person opened, or one that holds the entry a link names, stays op
   const task = { id: 7, runs: [run(1, 1)], inbox: [event("e1", 2), event("e2", 3)], results: [result(1, 5)] };
   const rows = threadOf(task);
   const [fold] = foldThread(rows, NONE, null);
-  assert.deepEqual(keys(foldThread(rows, new Set([fold.key]), null)), ["run 1", "event e1", "event e2", "result 1 implement"]);
+  assert.deepEqual(keys(foldThread(rows, new Set([fold.rows[0].key]), null)), ["run 1", "event e1", "event e2", "result 1 implement"]);
   assert.deepEqual(keys(foldThread(rows, NONE, "event-e2")), ["run 1", "event e1", "event e2", "result 1 implement"]);
+});
+
+test("an inbox event's entry takes its seq as its id, as the task's API numbers it", () => {
+  const [row] = threadOf({ id: 7, inbox: [{ seq: 41, type: "github.pr", subject: "opened", time: at(1) }] });
+  assert.deepEqual([row.id, row.key], ["event-41", "event 41"]);
+});
+
+test("a result that arrives keeps open the stretch the page drew open, and a withdrawn ask is a row", () => {
+  const before = { id: 7, runs: [run(1, 1)], inbox: [event("e1", 2), event("e2", 3)], asks: [{ id: 4, task: 7, state: "withdrawn", title: "Go?", withdrawn_at: at(4) }] };
+  const drawn = new Set(foldThread(threadOf(before), NONE, null).map((part) => part.key));
+  assert.ok(drawn.has("ask 4"), "the withdrawn ask has its row");
+  const after = { ...before, results: [result(1, 5)] };
+  assert.equal(foldThread(threadOf(after), NONE, null)[0].kind, "fold", "a stretch the page never drew folds");
+  assert.deepEqual(keys(foldThread(threadOf(after), drawn, null)), ["run 1", "event e1", "event e2", "ask 4", "result 1 implement"], "one it drew stays open");
 });
 
 test("in the open stretch, more than 5 events in a row fold behind their newest 3, and a run ends the row", () => {

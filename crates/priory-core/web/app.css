@@ -303,6 +303,10 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tdock > .ghost { flex: none; padding: 0; margin-right: 100%; }
 .tdock > :is(.ghost, .sent, a.btn.primary) + * { margin-top: 2px; }
 .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { padding-top: 10px; border-top: 1px solid var(--line); }
+/* With more than one open ask, the dock first names the ask it answers, and leads to the next. */
+.tdock > .dfor { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.tdock > .dfor b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.tdock > .dfor a { font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
 .tdock .acts-note { margin: 0; order: 3; }
 .tdock .say { padding: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .tdock .say textarea { min-height: 44px; resize: none; }

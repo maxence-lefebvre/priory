@@ -56,6 +56,13 @@ test("a wide ask row links its question, so Tab reaches every ask", (t) => {
   assert.match(draw(t, AsksList), /<tr data-href="\/asks\/3" aria-current="false">.*<td class="q"><span><a href="\/asks\/3">Which cluster for ENG-3\?<\/a><\/span>/);
 });
 
+test("an ask whose answer is held shows the strip with Undo in place of its options", (t) => {
+  const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fd", answer: "skip", by: "serve", due: "2026-11-25T10:00:04Z", left_ms: 4000 };
+  const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: ASKS.map((each) => (each.id === 3 ? { ...each, pending } : each)) });
+  assert.match(html, /<p class="sr" role="status">Answered skip\. Undo before it sends\.<\/p><div class="sent"><span><b>Answered<\/b> skip\. .*Undo<\/button><\/div>/);
+  assert.doesNotMatch(html, /<div class="opts" role="group" aria-label="Options">/, "no live options while it holds");
+});
+
 test("the first ask's Previous is a disabled link that keeps its name", (t) => {
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } });
   assert.match(html, /<span class="iconbtn" role="link" aria-disabled="true" aria-label="Previous ask">/);

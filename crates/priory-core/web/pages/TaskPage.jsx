@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo } from "react";
 import { ENDED } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
-import { askHeading, cardOptions, openAsksOf } from "../asks.js";
+import { askHeading, cardOptions, heldOf, openAsksOf, snoozed } from "../asks.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { Mark, PARTY_MARK } from "../components/Mark.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -18,7 +18,7 @@ import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { TerminalPane, terminalRun } from "../components/TerminalPane.jsx";
 import { backTo, visitDue, visitSince } from "../pages.js";
-import { toHash } from "../router.js";
+import { replace } from "../router.js";
 import { post } from "../session.js";
 import { shown } from "../shown.js";
 import { checkSum } from "../stack.js";
@@ -109,15 +109,34 @@ export const TaskHead = memo(function TaskHead({ task }) {
  */
 export const openOf = (asks, task) => (task.id == null ? [...new Map([...(task.asks || []), ...asks.filter((ask) => ask.runner === task.runner && ask.key === task.key)].map((ask) => [ask.id, ask])).values()].filter((ask) => ask.state === "open") : openAsksOf(asks, task));
 
-// The open turn, docked under the thumb: the first open ask's answer, then Say and the task's actions.
-export const Dock = memo(function Dock({ task, open }) {
-  const ask = open[0];
+/**
+ * The open ask the dock answers: the one the address names, else one whose answer is held, so the
+ * next ask never takes its place under the finger before the hold ends, else the oldest not snoozed.
+ */
+export const dockAsk = (open, target, now = Date.now()) =>
+  open.find((ask) => `ask-${ask.id}` === target) ?? open.find(heldOf) ?? open.find((ask) => !snoozed(ask, now)) ?? open[0];
+
+// With more than one open ask, the dock names the one it answers and leads to the next.
+const DockFor = memo(function DockFor({ ask, open }) {
+  const others = open.length - 1;
+  const next = open[(open.indexOf(ask) + 1) % open.length];
+  const hash = `#ask-${next.id}`;
+  return (
+    <p className="dfor"><span>Answering <b>{askHeading(ask)}</b></span>
+      <a href={hash} onClick={(event) => { event.preventDefault(); replace(location.pathname + location.search + hash); }}>{`${others} more ${others === 1 ? "waits" : "wait"}: show the next`}</a></p>
+  );
+});
+
+// The open turn, docked under the thumb: the open ask's answer, then Say and the task's actions.
+export const Dock = memo(function Dock({ task, open, target }) {
+  const ask = dockAsk(open, target);
+  const named = open.length > 1;
   const answer = !ask ? null : cardOptions(ask)
-    ? <CardOptions ask={ask} hold label={`Options for ${askHeading(ask)}`} />
+    ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;
   return (
     <div className="tdock">
-      {answer}
+      {named ? <DockFor ask={ask} open={open} /> : null}{answer}
       {task.id == null ? <RemoteActs task={task} /> : <>{ENDED.includes(task.state) ? null : <Say id={task.id} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
     </div>
   );
@@ -141,9 +160,9 @@ export const TaskPage = memo(function TaskPage({ id }) {
   // A link may name an entry, or a section of the tabbed page that came before; it exists once the task is read.
   const hash = /#(.*)/.exec(href)?.[1];
   const target = hash ? targetOf(hash, rows, open) : null;
-  // `#say`, from a runbook's Talk, also puts the caret in Say.
+  // `#say`, from a runbook's Talk, puts the caret in Say.
   useEffect(() => {
-    if (loaded && target && toHash(`#${target}`, "auto") && target === "say") document.getElementById("say").focus({ preventScroll: true });
+    if (loaded && target === "say") document.getElementById("say")?.focus({ preventScroll: true });
   }, [loaded, target]);
   // Opening a task clears its changed mark, for this person on every device, once a read from after
   // the page opened or the tab came back lands. One try, as the Desk.
@@ -152,8 +171,9 @@ export const TaskPage = memo(function TaskPage({ id }) {
   useEffect(() => {
     if (due) post("/api/seen", { at: new Date().toISOString(), task: Number(id) }).catch(() => {});
   }, [due, id]);
-  // With no place kept, the page opens at its end: the open turn, else the newest entry.
-  const scroll = useKeptScroll(href, loaded && Boolean(asksRead), true);
+  // With no place kept, the page opens at the entry its address names once both reads are in, else
+  // at its end: the open turn, else the newest entry.
+  const scroll = useKeptScroll(href, loaded && Boolean(asksRead), target || true);
   const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;
   if (!task) return <div className={listClass(size, "list page")}>{top}<h1 className="sr">Task {id}</h1><PageState what={`task ${id}`} error={error} shape="detail" /></div>;
   // A wide screen shows the live terminal in a pane beside the thread; a phone, as the thread's entry.
@@ -166,7 +186,7 @@ export const TaskPage = memo(function TaskPage({ id }) {
         {error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}
         <Thread task={task} tasks={tasks} rows={rows} open={open} target={target} terminal={pane ? null : <Terminal task={task} />} />
       </div>
-      <Dock task={task} open={open} />
+      <Dock task={task} open={open} target={target} />
     </>
   );
   return <div className={listClass(size, "list page")}>{top}{pane ? <div className="tpanes"><div className="tmain">{main}</div><aside className="tside" aria-label="Terminal"><Terminal task={task} /></aside></div> : main}</div>;

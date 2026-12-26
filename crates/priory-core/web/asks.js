@@ -193,7 +193,7 @@ export function press(armed, ask, option, now) {
 export function writeNote(status, body, ago, ask) {
   const fresh = body?.ask;
   if (status === 409 && fresh) {
-    if (fresh.state === "open") return `The question changed. Read revision ${fresh.revision} and answer again.`;
+    if (fresh.state === "open") return heldOf(fresh) ? `An answer is on its way: ${fresh.pending.answer}.` : `The question changed. Read revision ${fresh.revision} and answer again.`;
     return fresh.state === "answered" ? `Already answered ${ago(fresh.answered_at)} ago: ${fresh.answer}.` : `Withdrawn: ${fresh.withdrawn_why}.`;
   }
   if (status === 503 && runnerOf(ask)) return `Could not send: ${body?.error}.`;
@@ -201,6 +201,13 @@ export function writeNote(status, body, ago, ask) {
   // The answer carries its call id, so sending the same answer again stores it once.
   if (status === 504 || status === 0) return "The connection dropped before Priory confirmed this. It may be stored: send it again, and it is stored once.";
   return `Could not send: ${body?.error || `the server answered ${status}`}.`;
+}
+
+/** Why an Undo did not apply, for the note on the ask. @param {number} status @param {any} body */
+export function undoNote(status, body) {
+  if (body?.ask?.state === "answered") return `Too late to undo: ${body.ask.answer} was sent.`;
+  if (status === 504 || status === 0) return "The connection dropped before Priory confirmed the undo. The strip stays while the answer is held: undo it again.";
+  return `Could not undo: ${body?.error || `the server answered ${status}`}.`;
 }
 
 /** The ask detail's header once its options scroll away: the heading, over the task key, step and revision. */
@@ -239,6 +246,11 @@ export const answeredAsks = (asks, task) => asks
     tradeoff: ask.tradeoff ?? null,
     recommended: ask.recommendation != null && ask.recommendation !== ask.answer ? ask.recommendation : null,
   }));
+
+/** The withdrawn asks of this runner's task `task`, as its thread shows them: the question, when and why. @param {any[]} asks @param {number} task */
+export const withdrawnAsks = (asks, task) => asks
+  .filter((ask) => ask.task === task && !runnerOf(ask) && ask.state === "withdrawn")
+  .map((ask) => ({ id: ask.id, title: askHeading(ask), at: ask.withdrawn_at ?? null, why: ask.withdrawn_why ?? null }));
 
 /** What follows an auto answer's confidence word: whose it is, and the level its task answers at. @param {string | null} level */
 export const confidenceNote = (level) => `confidence, the agent's own.${level ? ` The task answers at ${level} and above.` : ""}`;

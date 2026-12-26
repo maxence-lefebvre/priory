@@ -3,7 +3,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ENDED } from "../acts.js";
 import { foldThread, foldWords, queuedPrompts } from "../activity.js";
-import { askBody, askHeading, confidenceNote, courseNote } from "../asks.js";
+import { askBody, askHeading, confidenceNote, courseNote, routedMark, routedNote } from "../asks.js";
 import { droppedLinks } from "../cards.js";
 import { handled, eventWords } from "../inbox.js";
 import { STATES, role } from "../icons.js";
@@ -23,18 +23,32 @@ export const Entry = memo(function Entry({ id, kind, mark, who, time, children }
   return <li id={id} className={`e ${kind}`}><p className="who">{mark ?? <span className="nd" />}<span>{who}</span>{time ? <Time iso={time} /> : null}</p>{children}</li>;
 });
 
+// The ask's own page, from its entry.
+const AskLink = ({ ask }) => <a href={`/asks/${encodeURIComponent(ask.id)}`}>{askHeading(ask)}</a>;
+
 // An auto answer opens to its confidence, rationale and trade-off, and says how to change course.
+// A lead agent's or a session's answer takes the auto mark too: no person chose it.
 const Answered = memo(function Answered({ id, ask, live, level }) {
   const alone = ask.answerer === "auto" || ask.answerer === "autopilot";
-  const who = alone ? `${ask.answerer === "auto" ? "Auto" : "Autopilot"} answered for you` : `Answered by ${ask.by ?? "a person"}`;
+  const machine = alone || ask.answerer === "agent" || ask.answerer === "session";
+  const who = alone ? `${ask.answerer === "auto" ? "Auto" : "Autopilot"} answered for you` : ask.by ? `Answered by ${ask.by}` : "Answered";
   const why = alone ? [["Why", ask.rationale], ["Autopilot", ask.why], ["Trade-off", ask.tradeoff], ["The ask", askBody(ask)]].filter(([, text]) => text) : [];
   return (
-    <Entry id={id} kind={alone ? "auto" : "me"} mark={<Mark kind={alone ? "auto" : "you"} label={who} />} who={who} time={ask.at}>
-      <p className="aq">{askHeading(ask)}</p>
+    <Entry id={id} kind={machine ? "auto" : "me"} mark={<Mark kind={machine ? "auto" : "you"} label={who} />} who={who} time={ask.at}>
+      <p className="aq"><AskLink ask={ask} /></p>
       <p className="said">{ask.redirected ? "Redirected " : ""}<span className="ans">{ask.answer}</span>{ask.recommended == null ? "" : ` Recommended ${ask.recommended}.`}</p>
       {ask.confidence ? <p className="sure"><span className="bars" role="img" aria-label={`Confidence ${ask.confidence}`}>{[1, 2, 3].map((n) => <i key={n} className={n <= ask.bars ? "on" : undefined} />)}</span><span><b>{ask.confidence}</b>{alone ? ` ${confidenceNote(ask.answerer === "auto" ? level : null)}` : ask.rationale ? `: ${ask.rationale}` : ""}</span></p> : null}
       {why.length ? <dl className="why">{why.map(([term, text]) => [<dt key={term}>{term}</dt>, <dd key={`${term}.`}>{text}</dd>])}</dl> : null}
       {alone ? <p className="course"><span>{courseNote(ask.answerer, ask.confidence)}</span>{live ? <a href="#say">Say to the agent</a> : null}</p> : null}
+    </Entry>
+  );
+});
+
+// A withdrawn ask: its question and why it went, so a notification of it lands on its entry.
+const Withdrawn = memo(function Withdrawn({ id, ask }) {
+  return (
+    <Entry id={id} kind="ev" mark={<Tile state="withdrawn" size="sm" />} who="Ask withdrawn" time={ask.at}>
+      <p className="aq"><AskLink ask={ask} /></p>{ask.why ? <p className="said">{ask.why}</p> : null}
     </Entry>
   );
 });
@@ -47,10 +61,13 @@ function contextWords(row) {
   return `Compacted from ${tokens(row.before)} to ${tokens(row.after)} tokens`;
 }
 
+// The time a live run's minutes count to; useMinute draws them again each minute.
+const now = () => Date.now();
+
 const Run = memo(function Run({ id, run, scores, context, runner }) {
   useMinute();
   const tokens = tokenText(run.tokens);
-  const minutes = Math.round(((run.ended ? Date.parse(run.ended) : Date.now()) - Date.parse(run.started)) / 60000);
+  const minutes = Math.round(((run.ended ? Date.parse(run.ended) : now()) - Date.parse(run.started)) / 60000);
   const words = `${run.step}, run ${run.id}${[run.agent, run.model].filter(Boolean).map((part) => `, ${part}`).join("")}, ${run.ended ? "" : "live for "}${minutes} min${run.outcome ? `, ${run.outcome}` : ""}${tokens ? `, ${tokens} tokens` : ""}${runner && !run.ended ? ` on ${runner}` : ""}`;
   return (
     <Entry id={id} kind="run" mark={<Tile state={run.ended ? run.end || "moved" : "running"} size="sm" />} who={words} time={run.ended && run.started}>
@@ -90,10 +107,17 @@ const Event = memo(function Event({ id, event, task, nameOf }) {
   );
 });
 
-/** An open ask, the thread's last entry: the question and what it rests on. The answer bar answers it. */
+/**
+ * An open ask, the thread's last entry: the question and what it rests on, its age, its lead, what
+ * the agent does next and its risk, as its page says them. The dock answers it.
+ */
 const OpenAsk = memo(function OpenAsk({ ask }) {
+  const routed = routedNote(ask);
   return (
-    <Why ask={ask} id={`ask-${ask.id}`} head={<p className="aq"><Linked text={askHeading(ask)} repo={ask.repo} /></p>}>
+    <Why ask={ask} id={`ask-${ask.id}`} head={<><p className="ctx"><span>asked <Time iso={ask.since} /></span>{routed ? <span className="tag routed">{routedMark(ask)}</span> : null}</p><p className="aq"><Linked text={askHeading(ask)} repo={ask.repo} /></p></>}>
+      {ask.risk_estimate ? <p className="note"><Icon name="lock" size="s15" /><span>{ask.risk_estimate.line}</span></p> : null}
+      {routed ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routed}</p> : null}
+      {ask.next_action ? <p className="fact"><Icon name="corner-down-right" size="s15" /><span><b>Next.</b>{` ${ask.next_action}`}</span></p> : null}
       <LinkCards links={ask.links} heading="Open these before you answer" />
       <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history, a note, snooze or dismiss`}</a>
     </Why>
@@ -102,6 +126,7 @@ const OpenAsk = memo(function OpenAsk({ ask }) {
 
 const Row = memo(function Row({ row, task, nameOf }) {
   if (row.kind === "ask") return <Answered id={row.id} ask={row.item} live={!ENDED.includes(task.state)} level={task.auto_answer} />;
+  if (row.kind === "withdrawn") return <Withdrawn id={row.id} ask={row.item} />;
   if (row.kind === "event") return <Event id={row.id} event={row.item} task={task.id} nameOf={nameOf} />;
   if (row.kind === "result") return <Result id={row.id} result={row.item} repo={task.repo} />;
   const run = String(row.item.id);
@@ -113,7 +138,10 @@ const Row = memo(function Row({ row, task, nameOf }) {
  * names, whose fold opens, and `terminal` the live terminal's entry, drawn after the pull request.
  */
 export const Thread = memo(function Thread({ task, tasks, rows, open, target, terminal }) {
-  const [opened, setOpened] = useState(() => new Set());
+  // Each row the page drew open: its stretch stays open while the page is up, even once a result
+  // ends it, and a fold the person opened stays open.
+  const [drawn] = useState(() => new Set());
+  const [, redraw] = useState(0);
   const list = useRef(null);
   // An opened fold's button goes away: its first row takes the focus, so the keyboard keeps its place.
   const focusAt = useRef(-1);
@@ -131,16 +159,21 @@ export const Thread = memo(function Thread({ task, tasks, rows, open, target, te
   const planned = rows.some((row) => row.kind === "result" && row.item.run === planRun);
   const row = (each) => [<Row key={each.key} row={each} task={task} nameOf={nameOf} />, each.kind === "result" && each.item.run === planRun ? plan : null];
   const queued = queuedPrompts(task);
+  const parts = foldThread(rows, drawn, target);
+  useLayoutEffect(() => {
+    for (const part of parts) if (part.kind !== "fold") drawn.add(part.key);
+  });
   return (
     <InThread.Provider value>
       <ol ref={list} className="th" id="activity" aria-label="What happened to this task, oldest first">
         <TaskSections task={task} tasks={tasks} only={planned ? ["issue", "brief"] : ["issue", "brief", "plan"]} />
-        {foldThread(rows, opened, target).map((part) => {
+        {parts.map((part) => {
           if (part.kind !== "fold") return row(part);
           return (
             <li key={part.key} className="e fold"><button type="button" className="ghost" onClick={(event) => {
               focusAt.current = [...list.current.children].indexOf(event.currentTarget.parentElement);
-              setOpened(new Set(opened).add(part.key));
+              for (const hidden of part.rows) drawn.add(hidden.key);
+              redraw((count) => count + 1);
             }}>
               <Icon name="chevron-down" size="s15" />{`Show ${foldWords(part.rows)}`}
             </button></li>

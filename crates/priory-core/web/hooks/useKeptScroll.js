@@ -4,22 +4,37 @@ import { useLayoutEffect, useRef } from "react";
 const kept = new Map();
 const HOLDS = ["wheel", "touchstart", "keydown"];
 const SETTLE_MS = 1500;
+// The room left above an entry a link names, past the sticky head.
+const GAP = 8;
+
+/**
+ * Where `element` scrolls to show `to`: the element with that id, under the sticky parts at its top,
+ * else, for `true` or an id the page does not draw, its end.
+ */
+function placeOf(element, to) {
+  const target = typeof to === "string" ? element.querySelector(`#${CSS.escape(to)}`) : null;
+  if (!target) return element.scrollHeight;
+  const head = [...element.children].filter((child) => getComputedStyle(child).position === "sticky").reduce((sum, child) => sum + child.offsetHeight, 0);
+  return element.scrollTop + target.getBoundingClientRect().top - element.getBoundingClientRect().top - head - GAP;
+}
 
 /**
  * A ref for a `.scroll` element that keeps its scroll under `key`, such as its address, once `ready`
- * draws it. With `end`, a place with no kept scroll opens at its end, as a thread does, and stays
- * there while its parts finish drawing, for SETTLE_MS or until the person moves it.
+ * draws it. A place with no kept scroll opens at `to`: an entry's id, as a link names it, or with
+ * `true` the end, as a thread does. It stays there while late parts draw, for SETTLE_MS or until the
+ * person moves it. Without `to` it opens at the top.
+ * @param {string} key @param {boolean} [ready] @param {string | boolean} [to]
  */
-export function useKeptScroll(key, ready = true, end = false) {
+export function useKeptScroll(key, ready = true, to = false) {
   const ref = useRef(null);
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!element) return undefined;
-    const atEnd = end && !kept.has(key);
-    element.scrollTop = kept.get(key) ?? (end ? element.scrollHeight : 0);
+    if (!element || !ready) return undefined;
+    const placed = to && !kept.has(key);
+    element.scrollTop = kept.get(key) ?? (to ? placeOf(element, to) : 0);
     const keep = () => kept.set(key, element.scrollTop);
-    // The parts that draw late, such as long Markdown, keep the end in view for a moment.
-    const follow = atEnd ? new ResizeObserver(() => { element.scrollTop = element.scrollHeight; }) : null;
+    // The parts that draw late, such as long Markdown, keep the place in view for a moment.
+    const follow = placed ? new ResizeObserver(() => { element.scrollTop = placeOf(element, to); }) : null;
     const stop = () => {
       follow?.disconnect();
       for (const hold of HOLDS) element.removeEventListener(hold, stop);
@@ -35,6 +50,6 @@ export function useKeptScroll(key, ready = true, end = false) {
       stop();
       element.removeEventListener("scroll", keep);
     };
-  }, [key, ready, end]);
+  }, [key, ready, to]);
   return ref;
 }

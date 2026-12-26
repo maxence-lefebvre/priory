@@ -1381,8 +1381,10 @@ scrolls to it.
 The task page is one thread: what happened to the task, oldest first, with whose turn it is above
 it and the open turn docked under it. It has no tabs. The task keeps one address, `/tasks/<id>`,
 and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<run>` and
-`#event-<id>` open the page at that entry, with its fold open. `#steps`, `#links`, `#inbox` and
-`#trace`, from older links, open the first result, result with links, event or run.
+`#event-<seq>` open the page at that entry, with its fold open. `#steps`, `#links`, `#inbox` and
+`#trace`, from older links, open the first result, result with links, event or run. The page goes
+there once the task and its asks are read, with the entry under the head that stays in view, and
+keeps it there while late parts draw, until the person scrolls, touches or types.
 
 - The back link names the list the person came from and returns to it, view included: Desk,
   Queue, Tasks or Inbox. A task page opened first goes back to Tasks. The batch page does the same.
@@ -1411,16 +1413,29 @@ and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<ru
   says. It opens with the issue and the brief, then each run, result, answered ask and event, in
   time order, then the progress and the pull request, the terminal, the prompts not typed yet, and
   the open asks last.
-- **Folds**: every finished stretch folds into one entry, "Show 2 runs, 9 events, 1 answer", a
-  ghost button with `chevron-down` that opens it in place and moves the focus to the first entry it
-  revealed. A stretch ends at each result. The last stretch stays open, but more than 5 events in a
-  row there show their newest 3 after a fold of the rest. The two stretches before the open one
-  stay open. A fold that holds the entry an address names opens.
-- The page opens where the person left it, else at its end, where the open turn is. New entries
-  join at the end and a fold opens in place, so nothing moves what the person reads.
-- **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. For the
-  oldest open ask that the [next thing](#desk) card would answer in place, its options, then
-  "Answer with a note…"; for any other, a primary "Answer: " and its heading, to the ask page. A
+- An answered entry's question links its ask's page. An answer a person gave takes the "Yours"
+  mark, "Answered by a person"; auto's, autopilot's, a lead agent's and a session's take the double
+  chevron. An answer with no recorded author reads "Answered". A withdrawn ask is an entry too:
+  "Ask withdrawn", its question and why, so its notification lands on it.
+- The open ask's entry says what its page says before the options: "asked 3 h" and its "with
+  <lead>" tag, its risk history line, the lead's note, the trade-off, what waits and "Next." with
+  what the agent does after the answer.
+- **Folds**: a finished stretch folds into one entry, "Show 2 runs, 9 events, 1 answer", a ghost
+  button with `chevron-down` that opens it in place and moves the focus to the first entry it
+  revealed. A stretch ends at each result, and one of 2 rows or fewer stays open. The last stretch
+  stays open, but more than 5 events in a row there show their newest 3 after a fold of the rest.
+  A fold that holds the entry an address names opens. A stretch the page drew open stays open
+  while the page is up: a result that ends it, and a fold the person opened, never close it.
+- The page opens where the person left it, else at the entry its address names, else at its end,
+  where the open turn is. New entries join at the end and a fold opens in place, so nothing moves
+  what the person reads.
+- **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. It answers
+  the open ask the address names, else one whose answer is held, else the oldest not snoozed. For an
+  ask that the [next thing](#desk) card would answer in place, its options, then "Answer with a
+  note…"; for any other, a primary "Answer: " and its heading, to the ask page. With more than one
+  open ask, a line in `--type-small` and `--text-2` first names the ask it answers, "Answering
+  **Which cluster?**", and leads to the next, "1 more waits: show the next", which puts that ask in
+  the address. A
   `--line` hairline sets the answer apart from the task's own say field and acts below it. On a
   phone the say field fills its row, and under it the acts are a quiet row of text buttons in
   `--text-2`, "Cancel task" in `--danger-text`, as in the drawing. On a wide screen the say field,
@@ -1429,8 +1444,15 @@ and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<ru
 - **One tap** answers an ask when its answer can be undone: the option sends with a 5 s hold on the
   server ([whose-turn.md](docs/design/whose-turn.md#undo)). A `.sent` strip replaces the options:
   on `--emph` in `--on-emph`, "Answered stop. Sends in 4 s." and an Undo button whose ring counts
-  the 5 s down. Every tab and a reload show the same strip, from the ask's `pending`. Past its
-  deadline it reads "Sending…" with no Undo. These keep the second tap, with "Tap twice" under each
+  the 5 s down. With more than one open ask it names its ask: "Answered stop to “Which cluster?”."
+  Every tab and a reload show the same strip, from the ask's `pending`, counted from the time the
+  server says is left. Past its deadline it reads "Sending…" and keeps Undo until the server says
+  the answer applied; the ask that the dock answers changes only then. The focus moves to Undo in
+  the tab that answered, and back to the option after an Undo. A live region that stays mounted
+  says "Answered stop. Undo before it sends." An Undo too late says "Too late to undo: stop was
+  sent." A second answer while one holds says "An answer is on its way: stop." and shows the strip.
+  The Desk's card and the ask page show the same strip in place of their options. These keep the
+  second tap, with "Tap twice" under each
   option: an irreversible ask, an option that runs the ask's command, a review ask and another
   runner's ask. When the daemon will not hold an answer, the notice says "This answer cannot be
   undone. Tap it again to send it." and the option arms.

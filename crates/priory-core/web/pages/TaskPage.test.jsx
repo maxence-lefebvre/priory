@@ -15,7 +15,7 @@ const { threadOf } = await import("../activity.js");
 const { client } = await import("../queries.js");
 const { Thread } = await import("../components/Thread.jsx");
 const { Dock, TaskHead, Terminal, openOf } = await import("./TaskPage.jsx");
-const { answers, pressOption, undo } = await import("./Asks.jsx");
+const { answers, CardOptions, pressOption, undo } = await import("./Asks.jsx");
 
 const TASK = { id: 7, revision: 281, key: "ENG-7", workflow: "build", step: "implement", state: "blocked", lane: "web", band: "now", tldr: "Fix <b>it</b>", reason: "waits on #3", repo: "acme/shop", asks: [], runs: [], inbox: [] };
 const at = (minute) => new Date(Date.UTC(2026, 10, 25, 10, minute)).toISOString();
@@ -32,7 +32,7 @@ function render(t, node, flows) {
 function draw(t, task, { asks = [], target = null } = {}) {
   const full = { ...TASK, ...task };
   const open = openOf(asks, full);
-  return render(t, <><Thread task={full} tasks={[]} rows={threadOf(full)} open={open} target={target} terminal={<Terminal task={full} />} /><Dock task={full} open={open} /></>);
+  return render(t, <><Thread task={full} tasks={[]} rows={threadOf(full)} open={open} target={target} terminal={<Terminal task={full} />} /><Dock task={full} open={open} target={target} /></>);
 }
 
 const head = (t, task, flows) => render(t, <TaskHead task={{ ...TASK, ...task }} />, flows);
@@ -219,16 +219,93 @@ test("a held answer shows on every tab from the ask's pending, counts down, and 
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
   const pending = { call: "8a3c1f6e-0000-4000-8000-000000000001", answer: "prod", by: "cli", due: new Date(1_003_200).toISOString() };
   const html = dock(draw(t, {}, { asks: [{ ...OPEN, pending }] }));
-  assert.match(html, /<div class="sent" role="status"><span><b>Answered<\/b> prod\. <span aria-hidden="true">Sends in 4 s\.<\/span><\/span><button type="button" class="btn"><svg class="drain"[^>]*>.*style="animation-delay:-1800ms;animation-duration:5000ms".*<\/svg>Undo<\/button><\/div>/, "a tab that did not send it, or a reload, draws it from the server's deadline");
+  assert.match(html, /<p class="sr" role="status">Answered prod\. Undo before it sends\.<\/p><div class="sent"><span><b>Answered<\/b> prod\. <span aria-hidden="true">Sends in 4 s\.<\/span><\/span><button type="button" class="btn"><svg class="drain"[^>]*>.*style="animation-delay:-1800ms;animation-duration:5000ms".*<\/svg>Undo<\/button><\/div>/, "a tab that did not send it, or a reload, draws it from the server's deadline, under a live region");
   assert.doesNotMatch(dock(html), /data-answer|Answer with a note/, "a held answer leaves nothing else to answer with");
   assert.doesNotMatch(html, /card-opts/, "the options wait while it holds");
   const sent = stub(t, [[200, { ok: "withdrawn", ask: OPEN }], [409, { error: "applied", ask: { ...OPEN, state: "answered", answer: "prod", answered_at: new Date(1_000_000).toISOString() } }]]);
   await undo({ ...OPEN, pending });
   assert.deepEqual(sent[0].slice(0, 2), ["DELETE", `/api/asks/4/answer/${pending.call}`]);
   await undo({ ...OPEN, pending });
-  assert.match(answers.get().notices.get(4), /^Already answered .*: prod\.$/, "an Undo too late says the answer applied");
+  assert.equal(answers.get().notices.get(4), "Too late to undo: prod was sent.", "an Undo too late has its own words");
   t.mock.timers.tick(3200);
-  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, pending }] })), /<span aria-hidden="true">Sending…<\/span><\/span><\/div>/, "past its deadline Undo goes");
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, pending }] })), /<span aria-hidden="true">Sending…<\/span><\/span><button type="button" class="btn">.*Undo<\/button><\/div>/, "past its deadline Undo stays until the server says the answer applied");
+  assert.match(dock(draw(t, {}, { asks: [OPEN] })), /<p class="sr" role="status"><\/p><div class="opts card-opts"/, "the live region stays mounted once the answer goes");
+});
+
+test("a device clock running fast counts the time the server says is left, and keeps Undo", (t) => {
+  // The server held it 3.2 s ago by its clock; this device's clock runs a minute past the deadline.
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_063_200 });
+  const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fa", answer: "prod", by: "serve", due: new Date(1_003_200).toISOString(), left_ms: 3200 };
+  const html = dock(draw(t, {}, { asks: [{ ...OPEN, pending }] }));
+  assert.match(html, /Sends in 4 s\..*Undo<\/button>/);
+  t.mock.timers.tick(1000);
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, pending: { ...pending, left_ms: 2200 } }] })), /Sends in 3 s\./, "a later read of the same answer keeps the first count");
+});
+
+test("an Undo forgets its call id, so the same option's next tap is a new answer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const ask = { ...OPEN, id: 8 };
+  const sent = stub(t, [[0, {}], [200, {}], [200, {}], [200, {}], [200, {}], [200, {}]]);
+  globalThis.fetch = ((first) => async (path, init) => (sent.length ? first(path, init) : Promise.reject(new Error("dropped")).finally(() => sent.push([init.method, path, JSON.parse(init.body)]))))(globalThis.fetch);
+  pressOption(ask, 1, false, true);
+  await settle();
+  await settle();
+  const call = sent[0][2].call;
+  await undo({ ...ask, pending: { call, answer: "prod", by: "serve", due: new Date(1_005_000).toISOString() } });
+  pressOption(ask, 1, false, true);
+  await settle();
+  const again = sent.filter(([method, path]) => method === "POST" && path === "/api/asks/8/answer");
+  assert.equal(again.length, 2);
+  assert.notEqual(again[1][2].call, call, "a new call id, which the daemon stores as a new answer");
+});
+
+test("a 409 for an ask whose answer is held says an answer is on its way, and every place that offers its options shows the strip", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fb", answer: "prod", by: "serve", due: new Date(1_004_000).toISOString(), left_ms: 4000 };
+  stub(t, [[409, { error: "held", ask: { ...OPEN, id: 9, pending } }], [200, {}], [200, {}], [200, {}]]);
+  pressOption({ ...OPEN, id: 9 }, 0, false, true);
+  await settle();
+  await settle();
+  assert.equal(answers.get().notices.get(9), "An answer is on its way: prod.");
+  const card = render(t, <CardOptions ask={{ ...OPEN, id: 9, pending }} />);
+  assert.match(card, /<div class="sent"><span><b>Answered<\/b> prod\. .*Undo<\/button><\/div>/, "the Desk's card shows the held answer with Undo");
+  assert.doesNotMatch(card, /data-answer/, "and no live options");
+});
+
+test("with two open asks the dock answers the one the address names, names it, and says how many others wait and how to reach them", (t) => {
+  const older = { ...OPEN, id: 3, since: at(0), question: "Which region?", options: ["eu", "us"], recommendation: "eu" };
+  const newer = { ...OPEN, id: 990, since: at(5) };
+  const named = dock(draw(t, {}, { asks: [older, newer], target: "ask-990" }));
+  assert.match(named, /^<div class="tdock"><p class="dfor"><span>Answering <b>Which cluster\?<\/b><\/span><a href="#ask-3">1 more waits: show the next<\/a><\/p>/);
+  assert.match(named, /aria-label="Options for Which cluster\?"><button[^>]*data-answer="0"><span>staging/, "the options are the named ask's");
+  assert.match(dock(draw(t, {}, { asks: [older, newer] })), /Answering <b>Which region\?<\/b>.*aria-label="Options for Which region\?"/, "with no name, the oldest");
+  const later = new Date(Date.now() + 3_600_000).toISOString();
+  assert.match(dock(draw(t, {}, { asks: [{ ...older, snoozed_until: later }, newer] })), /Answering <b>Which cluster\?<\/b>/, "the oldest not snoozed");
+  const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fc", answer: "prod", by: "serve", due: new Date(Date.now() + 4000).toISOString(), left_ms: 4000 };
+  const held = dock(draw(t, {}, { asks: [older, { ...newer, pending }] }));
+  assert.match(held, /Answering <b>Which cluster\?<\/b>.*<b>Answered<\/b> prod to <q>Which cluster\?<\/q>\. /, "a held answer keeps its strip, which names its ask, until the hold ends");
+  assert.doesNotMatch(dock(draw(t, {}, { asks: [OPEN] })), /class="dfor"/, "one open ask needs no name");
+});
+
+test("a withdrawn ask has an entry with its reason, a lead's answer takes the auto mark, an unknown author reads Answered, and each answer links its ask", (t) => {
+  const asks = [
+    { id: 11, task: 7, state: "answered", title: "Ship it?", answer: "yes", answered_by: "agent:lead", answered_at: at(1) },
+    { id: 12, task: 7, state: "answered", title: "Retry?", answer: "no", answered_by: null, answered_at: at(2) },
+    { id: 13, task: 7, state: "withdrawn", title: "Deploy now?", withdrawn_why: "the step moved on", withdrawn_at: at(3) },
+  ];
+  const html = draw(t, { asks });
+  assert.match(html, /<li id="ask-11" class="e auto"><p class="who"><svg class="mk auto"[^>]*aria-label="Answered by agent:lead">.*<p class="aq"><a href="\/asks\/11">Ship it\?<\/a><\/p>/);
+  assert.match(html, /<li id="ask-12" class="e me"><p class="who"><svg class="mk you"[^>]*aria-label="Answered">.*<span>Answered<\/span>/);
+  assert.match(html, /<li id="ask-13" class="e ev"><p class="who"><span class="tile[^"]*"[^>]*aria-label="withdrawn">.*?<\/span><span>Ask withdrawn<\/span><time[^>]*>[^<]*<\/time><\/p><p class="aq"><a href="\/asks\/13">Deploy now\?<\/a><\/p><p class="said">the step moved on<\/p><\/li>/);
+});
+
+test("an open ask's entry says its age, its lead, what the agent does next and its risk, as its page does", (t) => {
+  const ask = { ...OPEN, routed_to: "lead", next_action: "Deploys to the cluster.", risk_estimate: { line: "Risky twice in the last month" } };
+  const html = draw(t, {}, { asks: [ask] });
+  assert.match(html, /<li id="ask-4" class="e sect">.*<p class="ctx"><span>asked <time[^>]*>[^<]*<\/time><\/span><span class="tag routed">with lead<\/span><\/p><p class="aq">Which cluster\?<\/p>/);
+  assert.match(html, /<span>Risky twice in the last month<\/span>/);
+  assert.match(html, /<p class="routednote">.*lead is answering\. You can still answer first/);
+  assert.match(html, /<b>Next\.<\/b> Deploys to the cluster\./);
 });
 
 function terminal(t, task) {
