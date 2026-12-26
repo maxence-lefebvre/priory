@@ -5,7 +5,7 @@ description, the nudge or a task intro, before you ship it.
 
 ## Before you start
 
-- A clone of this repository with its [build prerequisites](../GETTING_STARTED.md#1-build-priory).
+- A clone of this repository with its [build prerequisites](installing-a-release.md#from-a-clone).
 - Claude Code signed in. `priory eval` calls a real model and costs money, so it runs only when you
   ask, never in CI.
 - [prompt-evals.md](reference/prompt-evals.md) at hand: it lists every key and flag.

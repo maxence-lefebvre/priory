@@ -8,7 +8,7 @@ reverse ssh tunnel that this machine starts, so nothing listens beyond `127.0.0.
 
 On this machine:
 
-- A clone of this repository with its [build prerequisites](../GETTING_STARTED.md#1-build-priory).
+- A clone of this repository with its [build prerequisites](installing-a-release.md#from-a-clone).
 - Docker, and ssh key access to the second machine.
 - [runners.md](daemon/runners.md) read, for how the two runners share tasks.
 

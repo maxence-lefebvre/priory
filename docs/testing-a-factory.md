@@ -5,7 +5,7 @@ state, before any real agent runs.
 
 ## Before you start
 
-- A clone of this repository with its [build prerequisites](../GETTING_STARTED.md#1-build-priory).
+- A clone of this repository with its [build prerequisites](installing-a-release.md#from-a-clone).
 - A factory that passes [`priory check`](reference/cli.md#the-factory).
 - A read of what each `run` step calls. The test fakes the agents and GitHub, but your factory's
   own scripts still run as written.
