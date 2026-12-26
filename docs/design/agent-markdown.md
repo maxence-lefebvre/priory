@@ -160,9 +160,8 @@ The prototype bundle with the renderer is 914,474 bytes, 108.5 KB more than toda
 gzip. The old `markdown.js` leaves the bundle with it.
 
 - **The parser and `Md.jsx` go in `app.js`.** Agent text is on the first screen of the Desk, an
-  ask and a task. Loading it later would draw raw text and then jump. Slice 1 raises `BUDGET`
-  from 790 KiB to 940 KiB, with a comment, as earlier budget raises did: 110 KiB for the parser
-  and 40 KiB for slices 2 to 6.
+  ask and a task. Loading it later would draw raw text and then jump. Slice 1 grows `app.js`
+  by about 150 KiB: 110 KiB for the parser and 40 KiB for slices 2 to 6.
 - **Mermaid loads only on a page with a chart**, as `dist/chart.js`: 765.6 KiB, 279.2 KiB gzip.
   The page imports it the first time it shows a `mermaid` fence, and shows the fence as code
   until then.
@@ -404,7 +403,7 @@ Each slice ships alone, and each makes something a person sees better.
 4. **Named blocks and the outline.** Built. Callout, details, before and after, the `diff`
    colours, the contrast pairs and the DESIGN.md Markdown rules, with the blocks in the demo's
    seed.
-5. **Charts.** Built. The Mermaid packages, `dist/chart.js` with its budget of 800 KiB and its
+5. **Charts.** Built. The Mermaid packages, `dist/chart.js` and its
    `asset!` line, the image under `"stricter"`, the limits, timer, theme and note, the Source
    row, the smallest size, the plan rules, and the fifth service worker shell. `app.js` grew by
    3,238 bytes for the loader, the chart and its rules.

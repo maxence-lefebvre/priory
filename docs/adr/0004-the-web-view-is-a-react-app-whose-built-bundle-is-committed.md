@@ -21,8 +21,7 @@ from somewhere.
   `crates/priory-core/web/dist/app.js`. The bundle is committed. `serve.rs` embeds it and serves it
   at `/app.js`.
 - CI runs `corepack pnpm install --frozen-lockfile && corepack pnpm web:check`, which rebuilds the
-  bundle in memory and fails when the committed file differs or passes its budget (500 KB at first,
-  see the amendment).
+  bundle in memory and fails when the committed file differs.
 - The service worker's shell cache gets a new name, `priory-shell-2`, and drops the older one, so an
   offline start never mixes the module files with the bundle.
 - The migration goes page by page behind a React shell: each unported page renders in a
@@ -46,14 +45,12 @@ beside React Query.
   splitting, so the server still serves one bundle. This reverses the first plan's rejection of a
   router, made since `pages.js` and the History API already routed.
 - oxlint runs inside `web:check`, where a warning fails. No workflow file changes.
-- The budget is 720 KB while legacy and React pages coexist. The last port lowers it.
 - A page reads only the listings it shows. A refresh used to read all of them on every page.
 
 ## Amendment, 2026-11-26
 
 The port ended. No legacy slot remains, and every page, sheet and pane is a React component.
 
-- The budget is 635 KiB: the bundle's 590,978 bytes when the port ended, plus 10%.
 - The shell cache is `priory-shell-3`, and an offline start reads only that shell's copy.
 - The GitHub extension follows the same rule since its React port: `@priory/github`, in
   `adapters/github/`, is the workspace's second package, and its committed `dist/frame.js` keeps the
@@ -78,3 +75,8 @@ We also rejected these tools:
   unread ask opened past its question. `useKeptScroll` and `useScroll` keep scroll instead.
 - WXT for the GitHub extension: esbuild and a hand-kept manifest suffice. WXT is worth it only if
   the extension targets Firefox or Safari too.
+
+## Amendment, 2026-12-26
+
+The owner removed the byte budgets of `app.js`, `md-worker.js` and `chart.js`. The build still
+prints each file's raw and Brotli size, so a jump shows in its output and in review.
