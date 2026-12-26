@@ -7,6 +7,7 @@
 # requests 7, 8, 9 and on, in order, and `pr edit` prints the URL of the pull request it edits. `api user` names the login in FAKE_DIR/gh-user, and fails without it.
 # `api repos/{owner}/{repo}` prints FAKE_DIR/repo, and fails without it. `api repos/<repo>/rules/branches/<b>`
 # prints FAKE_DIR/rules, `[]` by default, and `api repos/<repo>/branches/<b>` prints FAKE_DIR/branch, unprotected by default.
+# `api repos/<repo>/pulls/<n>` prints FAKE_DIR/pull, and fails without it.
 set -u
 jq -nc '$ARGS.positional' --args -- "$@" >> "$FAKE_DIR/gh.log"
 case "$1 $2" in
@@ -44,6 +45,9 @@ case "$1 $2" in
   "api repos/"*"/reviews/"*"/comments?per_page=100")
     if [ -e "$FAKE_DIR/review-comments-fail" ]; then echo 'gh: HTTP 404' >&2; exit 1; fi
     if [ -e "$FAKE_DIR/review-comments" ]; then cat "$FAKE_DIR/review-comments"; else echo '[]'; fi ;;
+  "api repos/"*"/pulls/"*)
+    # A pull request's read: FAKE_DIR/pull prints it, and fails without it.
+    if [ -e "$FAKE_DIR/pull" ]; then cat "$FAKE_DIR/pull"; else echo 'gh: HTTP 502' >&2; exit 1; fi ;;
   "api repos/"*"/rules/branches/"*)
     if [ -e "$FAKE_DIR/rules" ]; then cat "$FAKE_DIR/rules"; else echo '[]'; fi ;;
   "api repos/"*"/branches/"*)

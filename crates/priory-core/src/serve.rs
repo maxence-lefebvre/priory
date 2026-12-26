@@ -16,6 +16,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::thread::JoinHandle;
 
 mod abbots;
+mod description;
 mod diffs;
 mod files;
 mod lines;
@@ -89,6 +90,120 @@ const CHART: files::File = asset!(
     brotli
 );
 const CHART_HASH: &str = include_str!("../web/dist/chart.hash");
+
+/// The review page's diff library, its worker and one grammar a language, under
+/// `/diff.<DIFF_HASH>/` alone, which the page imports only when it shows a diff.
+const DIFF: &[files::File] = &[
+    asset!(
+        "/view.js",
+        JS,
+        "crates/priory-core/web/dist/diff/view.js",
+        brotli
+    ),
+    asset!(
+        "/worker.js",
+        JS,
+        "crates/priory-core/web/dist/diff/worker.js",
+        brotli
+    ),
+    asset!(
+        "/rust.js",
+        JS,
+        "crates/priory-core/web/dist/diff/rust.js",
+        brotli
+    ),
+    asset!(
+        "/typescript.js",
+        JS,
+        "crates/priory-core/web/dist/diff/typescript.js",
+        brotli
+    ),
+    asset!(
+        "/tsx.js",
+        JS,
+        "crates/priory-core/web/dist/diff/tsx.js",
+        brotli
+    ),
+    asset!(
+        "/javascript.js",
+        JS,
+        "crates/priory-core/web/dist/diff/javascript.js",
+        brotli
+    ),
+    asset!(
+        "/jsx.js",
+        JS,
+        "crates/priory-core/web/dist/diff/jsx.js",
+        brotli
+    ),
+    asset!(
+        "/css.js",
+        JS,
+        "crates/priory-core/web/dist/diff/css.js",
+        brotli
+    ),
+    asset!(
+        "/html.js",
+        JS,
+        "crates/priory-core/web/dist/diff/html.js",
+        brotli
+    ),
+    asset!(
+        "/json.js",
+        JS,
+        "crates/priory-core/web/dist/diff/json.js",
+        brotli
+    ),
+    asset!(
+        "/toml.js",
+        JS,
+        "crates/priory-core/web/dist/diff/toml.js",
+        brotli
+    ),
+    asset!(
+        "/yaml.js",
+        JS,
+        "crates/priory-core/web/dist/diff/yaml.js",
+        brotli
+    ),
+    asset!(
+        "/sql.js",
+        JS,
+        "crates/priory-core/web/dist/diff/sql.js",
+        brotli
+    ),
+    asset!(
+        "/python.js",
+        JS,
+        "crates/priory-core/web/dist/diff/python.js",
+        brotli
+    ),
+    asset!(
+        "/shellscript.js",
+        JS,
+        "crates/priory-core/web/dist/diff/shellscript.js",
+        brotli
+    ),
+    asset!(
+        "/nix.js",
+        JS,
+        "crates/priory-core/web/dist/diff/nix.js",
+        brotli
+    ),
+    asset!(
+        "/terraform.js",
+        JS,
+        "crates/priory-core/web/dist/diff/terraform.js",
+        brotli
+    ),
+    asset!(
+        "/markdown.js",
+        JS,
+        "crates/priory-core/web/dist/diff/markdown.js",
+        brotli
+    ),
+];
+const DIFF_HASH: &str = include_str!("../web/dist/diff.hash");
 const CSS: &str = "text/css; charset=utf-8";
 const WOFF2: &str = "font/woff2";
 
@@ -336,6 +451,7 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
         honeycomb,
         intercom,
     } = Secrets::read(factory, config)?;
+    priory_intake::intake::pull_body::configure(factory);
     drop(state::read_only()?);
     crate::pending::start(factory);
     let listener =
@@ -545,14 +661,20 @@ fn web_file(request: &Request, path: &str) -> Reply {
         .strip_prefix("/chart.")
         .and_then(|rest| rest.strip_suffix(".js"))
         == Some(CHART_HASH);
+    let diff = path
+        .strip_prefix("/diff.")
+        .and_then(|rest| rest.strip_prefix(DIFF_HASH))
+        .and_then(|name| DIFF.iter().find(|file| file.key == name));
     let found = WEB
         .iter()
         .find(|file| file.key == path)
-        .or(chart.then_some(&CHART));
+        .or(chart.then_some(&CHART))
+        .or(diff);
     let file = match found {
         Some(found) => found,
         None if path.starts_with("/fonts/")
             || path.starts_with("/tokens/")
+            || path.starts_with("/diff.")
             || (path
                 .strip_prefix('/')
                 .is_some_and(|name| !name.contains('/') && name.contains('.'))

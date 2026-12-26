@@ -8,7 +8,9 @@ import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { brotliCompressSync, constants } from "node:zlib";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { LANGUAGES } from "./diffs.js";
 import { fontsOf, licensesOf } from "./licenses.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -55,8 +57,14 @@ const WORKER_BUDGET = 136 * 1024;
 // Mermaid, which the page imports only when it shows a chart (docs/design/agent-markdown.md, slice 5).
 const CHART_BUDGET = 800 * 1024;
 
-const bundleOf = async (entry, format, conditions = [], define = {}) => await build({
-  entryPoints: [here(entry)],
+// The review page's diff library, its worker and one grammar a language, which the page imports
+// only when it shows a diff (docs/design/review-page.md).
+const DIFF_BUDGET = 640 * 1024;
+const DIFF_WORKER_BUDGET = 288 * 1024;
+const LANGUAGE_BUDGET = 300 * 1024;
+
+const bundleOf = async (entry, format, conditions = [], define = {}, more = {}) => await build({
+  entryPoints: [entry.startsWith("/") ? entry : here(entry)],
   conditions,
   jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"', ...define },
@@ -69,16 +77,44 @@ const bundleOf = async (entry, format, conditions = [], define = {}) => await bu
   write: false,
   logLevel: "warning",
   metafile: true,
+  ...more,
 });
+
+// The library imports the packages its other highlighter, themes and WebAssembly need; these point
+// them at a stub, and shiki/core at one that gives each token a class, which the policy allows.
+const shiki = createRequire(createRequire(fileURLToPath(import.meta.resolve("@pierre/diffs"))).resolve("shiki"));
+const none = here("./diff/none.js");
+const TOKENS = ["keyword", "constant", "string", "string-expression", "comment", "function", "parameter", "punctuation", "link", "inserted", "deleted", "changed"];
+const diffOptions = (worker) => [[], {
+  TOKEN_CSS: JSON.stringify(TOKENS.map((token) => `.t-${token}{color:var(--diffs-token-${token})}`).join("")),
+  __DIFFS_WORKER__: String(worker),
+}, {
+  alias: {
+    "@shikijs/core": shiki.resolve("@shikijs/core"),
+    "shiki/core": here("./diff/shiki-classes.js"),
+    "shiki/langs": none, "shiki/wasm": none, "shiki/engine/oniguruma": none, "@pierre/theming/themes": none,
+    "@pierre/highlights": none, "@pierre/highlights/themes": none, "@pierre/highlights/themes/loader": none, "@pierre/patches": none,
+  },
+}];
+const diffBuilds = [
+  { name: "view.js", result: await bundleOf("./diff/view.js", "esm", ...diffOptions(false)), budget: DIFF_BUDGET },
+  { name: "worker.js", result: await bundleOf("./diff/worker.js", "iife", ...diffOptions(true)), budget: DIFF_WORKER_BUDGET },
+  ...await Promise.all(LANGUAGES.map(async (lang) => ({ name: `${lang}.js`, result: await bundleOf(shiki.resolve(`@shikijs/langs/${lang}`), "esm"), budget: LANGUAGE_BUDGET }))),
+];
+// The page imports /diff.<hash>/view.js, so a page of one release never draws with another's files.
+const diffHash = createHash("sha256");
+for (const { name, result } of diffBuilds) diffHash.update(name).update(result.outputFiles[0].contents);
+const DIFF_HASH = diffHash.digest("hex").slice(0, 12);
 
 const chart = await bundleOf("./chart.js", "esm");
 // The page imports /chart.<hash>.js, so a page of one release never draws with another's chart.js.
 const chartHash = createHash("sha256").update(chart.outputFiles[0].contents).digest("hex").slice(0, 12);
 const builds = [
-  { name: "app.js", result: await bundleOf("./main.jsx", "esm", [], { CHART_HASH: JSON.stringify(chartHash) }), budget: BUDGET },
+  { name: "app.js", result: await bundleOf("./main.jsx", "esm", [], { CHART_HASH: JSON.stringify(chartHash), DIFF_HASH: JSON.stringify(DIFF_HASH) }), budget: BUDGET },
   // A worker has no document, so its packages give their worker build.
   { name: "md-worker.js", result: await bundleOf("./md-worker.js", "iife", ["worker"]), budget: WORKER_BUDGET },
   { name: "chart.js", result: chart, budget: CHART_BUDGET },
+  ...diffBuilds.map((built) => ({ ...built, name: `diff/${built.name}` })),
 ];
 let licenses;
 try {
@@ -90,6 +126,7 @@ try {
 const outputs = [
   ...builds.map(({ name, result, budget }) => ({ name, bytes: result.outputFiles[0].contents, budget })),
   { name: "chart.hash", bytes: new TextEncoder().encode(chartHash), budget: Infinity },
+  { name: "diff.hash", bytes: new TextEncoder().encode(DIFF_HASH), budget: Infinity },
   { name: "LICENSES.txt", bytes: new TextEncoder().encode(licenses), budget: Infinity },
 ];
 
@@ -119,7 +156,7 @@ for (const { name, bytes } of outputs) {
     }
     console.log(`dist/${name} is up to date, ${bytes.length} bytes${size(name, bytes)}.`);
   } else {
-    mkdirSync(here("./dist"), { recursive: true });
+    mkdirSync(here("./dist/diff"), { recursive: true });
     writeFileSync(out, bytes);
     console.log(`wrote dist/${name}, ${bytes.length} bytes${size(name, bytes)}.`);
   }

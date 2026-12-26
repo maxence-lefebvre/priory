@@ -369,7 +369,7 @@ fn parsed_plan(mut found: Value) -> Value {
 /// The pull requests that have stored GitHub events of task `id`'s stack, newest first, else the
 /// latest of those it owns, each as `pull_request_at` reads it with `conflict.woken` added. A pull
 /// request the task waits on is owned but comes after its stack.
-fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Value>> {
+pub(crate) fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Value>> {
     let mut found = db.prepare(
         "SELECT substr(own.resource, 8), own.rank FROM (
            SELECT resource, 1 AS rank, rowid AS at FROM pull_requests WHERE task = ?1

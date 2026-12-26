@@ -21,6 +21,7 @@ mod linear_webhook;
 mod linear_zone;
 mod mergeable;
 mod permission;
+pub mod pull_body;
 mod pulls;
 mod repeats;
 mod reviews;

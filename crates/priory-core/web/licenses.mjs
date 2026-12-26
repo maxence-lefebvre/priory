@@ -36,6 +36,17 @@ function packageRoot(file) {
 const licenseOf = ({ license, licenses }) =>
   typeof license === "string" ? license : license?.type ?? licenses?.map((entry) => entry.type ?? entry).join(" OR ") ?? "no license field";
 
+/** A README's section under a heading that names its license, as a package with no license file keeps it. */
+export function licenseSection(readme) {
+  const lines = readme.replaceAll("\r\n", "\n").split("\n");
+  const start = lines.findIndex((line) => /^#+ .*licen[cs]e/i.test(line));
+  if (start < 0) return null;
+  const depth = /^#+/.exec(lines[start])[0].length;
+  const end = lines.findIndex((line, at) => at > start && /^#+ /.test(line) && /^#+/.exec(line)[0].length <= depth);
+  const text = lines.slice(start, end < 0 ? undefined : end).join("\n").trim();
+  return /permission|copyright/i.test(text) ? text : null;
+}
+
 /**
  * One text with each bundled package's name, version, license and license files, sorted by name,
  * then each entry of `copied` whose files the bundles hold, with its license text. `metafiles` are
@@ -58,8 +69,11 @@ export function licensesOf(metafiles, workingDir, copied = COPIED, repository = 
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     const files = readdirSync(root).sort();
     const licenses = files.filter((file) => LICENSE.test(file));
-    if (licenses.length === 0) missing.push(`${manifest.name}@${manifest.version}`);
     const texts = [...licenses, ...files.filter((file) => NOTICE.test(file))].map((file) => readFileSync(join(root, file), "utf8").trim());
+    const readme = licenses.length ? null : files.find((file) => /^readme(\.md)?$/i.test(file));
+    const section = readme ? licenseSection(readFileSync(join(root, readme), "utf8")) : null;
+    if (section) texts.unshift(section);
+    else if (licenses.length === 0) missing.push(`${manifest.name}@${manifest.version}`);
     packages.set(`${manifest.name}@${manifest.version}`, { manifest, texts });
   }
   const works = [];
