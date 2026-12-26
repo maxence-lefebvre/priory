@@ -380,6 +380,60 @@ fn stuck(db: &Connection) -> Option<String> {
     .expect("tasks read")
 }
 
+/// A task asleep on its gates wakes on a red check at the head of an open pull request of its
+/// stack, or a person is asked (waits.md, A stack of pull requests).
+fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
+    for (task, state) in states(&shuffle.db) {
+        let open_ask: bool = shuffle
+            .db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM asks WHERE task = ?1
+                   AND answer IS NULL AND withdrawn IS NULL)",
+                [task],
+                |row| row.get(0),
+            )
+            .expect("asks read");
+        if state != "asleep" || open_ask {
+            continue;
+        }
+        for pull in stack(shuffle, task) {
+            let head = known_head(shuffle, pull);
+            // The newest conclusion of each check heard for this head since the task's last
+            // result, which answered any red before it.
+            let after = shuffle
+                .results
+                .iter()
+                .rev()
+                .find(|pushed| pushed.task == pull.task)
+                .map_or(0, |pushed| pushed.after);
+            let mut heard = BTreeMap::new();
+            for message in &shuffle.delivered[after..] {
+                let data = &message.data;
+                if data["pull_request"].as_u64() == Some(pull.number)
+                    && data["head_sha"].as_str() == Some(head.as_str())
+                    && let (Some(name), Some(conclusion)) =
+                        (data["name"].as_str(), data["conclusion"].as_str())
+                {
+                    heard.insert(name, conclusion);
+                }
+            }
+            let red = heard
+                .iter()
+                .find(|(_, conclusion)| **conclusion == "failure");
+            if pull.state == State::Open
+                && let Some((name, _)) = red
+            {
+                return Some(format!(
+                    "task {task} sleeps while check {name} of #{} at {} is red",
+                    pull.number,
+                    &head[..12]
+                ));
+            }
+        }
+    }
+    None
+}
+
 /// No run hears one event line twice, and no question is open twice.
 fn twice(db: &Connection) -> Option<String> {
     let news = db
@@ -438,5 +492,6 @@ pub(super) fn broken(
         .or_else(|| held_answers(&shuffle.db))
         .or_else(|| held_applied(&shuffle.db))
         .or_else(|| stuck(&shuffle.db))
+        .or_else(|| red_sleeps(shuffle))
         .or_else(|| twice(&shuffle.db))
 }
