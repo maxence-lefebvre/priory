@@ -12,10 +12,12 @@ pub(super) struct Reports {
 }
 
 impl Reports {
-    fn read(db: &Connection, items: &[Value]) -> rusqlite::Result<Reports> {
+    fn read<'v>(
+        db: &Connection,
+        items: impl Iterator<Item = &'v Value>,
+    ) -> rusqlite::Result<Reports> {
         let mut reports = Reports::default();
         let seqs: Vec<i64> = items
-            .iter()
             .filter(|item| item["kind"] == "report")
             .filter_map(|item| item["id"].as_i64())
             .collect();
@@ -83,16 +85,19 @@ impl Reports {
     }
 }
 
-/// Gives each desk item of `items` that has none its `turn`.
-pub fn attach_desk(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
-    let ids: Vec<i64> = items
+/// Gives each desk item of `lists` that has none its `turn`, reading the facts once for all.
+pub fn attach_desk(db: &Connection, lists: &mut [&mut [Value]]) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = lists
         .iter()
-        .filter_map(|item| item["task"].as_i64())
+        .flat_map(|items| items.iter().filter_map(|item| item["task"].as_i64()))
         .collect();
     let facts = Facts::read(db, &ids, now())?;
-    let reports = Reports::read(db, items)?;
-    for item in items.iter_mut().filter(|item| item.get("turn").is_none()) {
-        item["turn"] = desk_turn(&facts, &reports, item).map_or_else(unruled, |turn| turn.json());
+    let reports = Reports::read(db, lists.iter().flat_map(|items| items.iter()))?;
+    for item in lists.iter_mut().flat_map(|items| items.iter_mut()) {
+        if item.get("turn").is_none() {
+            item["turn"] =
+                desk_turn(&facts, &reports, item).map_or_else(unruled, |turn| turn.json());
+        }
     }
     Ok(())
 }

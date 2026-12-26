@@ -260,7 +260,18 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     crate::suppress::intake(db, list)?;
     let aggregates = crate::aggregate::aggregates(db, list)?;
     let planned = crate::planned::fold(db, list, now)?;
-    crate::turn::attach_desk(db, list)?;
+    // Rows that no fold, rank or snooze filter sees, read now so the turns read their facts once.
+    let mut trailing = crate::runners::unaccepted_desk_items(db)?;
+    trailing.extend(crate::person_claims::desk_items(db)?);
+    for (path, task, reason) in sweep::stays(db, home)? {
+        trailing.push(json!({
+            "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,
+            "step": null, "lane": null, "what": reason, "generation": null,
+            "snoozed_until": null, "snoozed_at": null, "back_early": null,
+            "acknowledged_by": null, "acknowledged_at": null,
+        }));
+    }
+    crate::turn::attach_desk(db, &mut [&mut list[..], &mut trailing[..]])?;
     let mut ranked = rank(list);
     for item in list.iter_mut().chain(ranked.iter_mut()) {
         for folded in item["folded"].as_array_mut().into_iter().flatten() {
@@ -282,17 +293,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     }
     let pause = crate::suppress::pause(db, list)?;
     let spend_caps = crate::suppress::caps(db, list)?;
-    list.extend(crate::runners::unaccepted_desk_items(db)?);
-    list.extend(crate::person_claims::desk_items(db)?);
-    for (path, task, reason) in sweep::stays(db, home)? {
-        list.push(json!({
-            "since": null, "priority": "info", "kind": "worktree", "id": path, "task": task, "key": null,
-            "step": null, "lane": null, "what": reason, "generation": null,
-            "snoozed_until": null, "snoozed_at": null, "back_early": null,
-            "acknowledged_by": null, "acknowledged_at": null,
-        }));
-    }
-    crate::turn::attach_desk(db, list)?;
+    list.extend(trailing);
     let asleep: i64 = db.query_row(
         "SELECT count(*) FROM tasks WHERE state = 'asleep'",
         [],

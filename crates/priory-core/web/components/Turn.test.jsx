@@ -11,6 +11,16 @@ test("the sentence starts with the party's words, then the daemon's reason", () 
   assert.equal(renderToStaticMarkup(<TurnSentence party="nobody" why="done" />), '<p class="turn"><span class="party">Done</span></p>');
 });
 
+test("a dropped task says Dropped, whichever way its reason starts", () => {
+  const said = (why) => renderToStaticMarkup(<TurnSentence party="nobody" why={why} />);
+  // The reasons hold.rs gives a task a person drops.
+  for (const after of ["the task it waited on could not merge", "its issue left the view", "its issue left the project", "its pre script asked", "the branch it stacks on moved", "its issue closed outside its batch", "its pull request closed"]) {
+    assert.equal(said(`dropped by a person after ${after}`), `<p class="turn"><span class="party">Dropped:</span> by a person after ${after}</p>`);
+  }
+  assert.equal(said("dropped: ENG-300 replaces it"), '<p class="turn"><span class="party">Dropped:</span> ENG-300 replaces it</p>');
+  assert.equal(said("dropped"), '<p class="turn"><span class="party">Dropped</span></p>');
+});
+
 test("a key breaks only between its parts, its quiet parts marked", () => {
   assert.equal(renderToStaticMarkup(<Key value="schedule:cleanup@2026-12-25T01:00:00Z" />), '<span class="key"><span class="quiet">schedule:</span><wbr/><span>cleanup</span><wbr/><span class="quiet">@2026-12-25T01:00:00Z</span></span>');
 });
