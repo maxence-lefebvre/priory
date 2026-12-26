@@ -393,12 +393,12 @@ wait that is asked or set again clears all three. The reason is one of:
 | ------ | -- | ---------------- |
 | `dismissed` | ask, wait | A person dismissed the ask. Its run's open waits go with it |
 | `answered-elsewhere` | wait | A person answered the ask of the wait's run |
-| `sibling-fired` | ask, wait | Another wait of the same run fired first, another gate of the stack fired, or red CI on another pull request of the task woke it (see [Red checks with no wait](#red-checks-with-no-wait)). Old asks carry it, from before a firing kept the ask open. A `ci-timeout` ask carries it once a gate it ended fires (see [Checks that stay pending](#checks-that-stay-pending)) |
+| `sibling-fired` | ask, wait | Another wait of the same run fired first, another gate of the stack fired, or red CI on another pull request of the task woke it (see [Red checks with no wait](#red-checks-with-no-wait)). Old asks carry it, from before a firing kept the ask open. A `ci-timeout` ask carries it once a gate it ended fires (see [Checks that stay pending](#checks-that-stay-pending)), and a `ci-fix-exhausted` or `ci-rerun-exhausted` ask once a rerun turns its commit green (see [A rerun at the same commit](#a-rerun-at-the-same-commit)) |
 | `moved-on` | ask, wait | A later run of the task called `ask`, `consult` or `position`, which withdraw earlier asks and agent waits, or `result`, `hand_over`, `compact` or `wait`, which withdraw earlier agent waits. No other tool withdraws either. A newer result that stores a gate also withdraws the task's older gates on the same pull request |
 | `task-ended` | ask | The task was dropped, done or failed |
 | `revived` | wait | A person revived the task, or feedback reopened it, as its next generation. Old asks carry it too |
 | `predecessor-revived` | ask | A person revived the task that a batch entry's condition waits on, so the condition waits again |
-| `asked` | wait | The daemon asked a person about the task's stack, a fix that failed the same way or checks that stayed pending, which ends its gates |
+| `asked` | wait | The daemon asked a person about the task's stack, a fix or rerun that failed the same way or checks that stayed pending, which ends its gates |
 
 ## Done and checks
 
@@ -612,7 +612,8 @@ conclusion, such as `lint (failure)`. When the intake read a check's first error
 such as `test (failure): test a::b panicked`. So a fix that changes which test fails inside one job
 no longer matches. The daemon compares it with the signature of the red check
 that fired the task's previous gate on the same pull request, counting only the events up to that
-firing. This holds for a fix at the same commit too. When both match, the daemon ends the task's
+firing. A second failure at the same commit is no fix, so [A rerun at the same
+commit](#a-rerun-at-the-same-commit) decides it instead. When both match, the daemon ends the task's
 gates and puts an agent ask on the desk, named `ci-fix-exhausted-<task>-<wait>`, titled
 `ci-fix-exhausted: lint (failure)`, cut to 120 characters, with the options `try again` and
 `stop`. Its question names the red checks as data, since a fork's CI writes their error lines, and
@@ -639,6 +640,60 @@ Known limits:
 - A gate that fired on feedback or a moved head breaks the streak, as does a revive.
 - A failing `priory gate` in the agent's pane has its own breaker: see
   [A gate that fails the same way](tools.md#a-gate-that-fails-the-same-way).
+
+### A rerun at the same commit
+
+A red check that the agent judges unrelated to its change needs a rerun, not a fix. So the agent
+reruns the failed job and sends its result with the same commit. The gate that result stores first
+sees the old failure, since the intake publishes a check run only once it completes. A failure
+counts against the commit only when it is the newest attempt of its check and no newer attempt is
+queued or running. Who started the rerun does not matter: a person's rerun on GitHub counts the
+same.
+
+So when every red check at the gate's commit came before the result, and the task already heard of
+each of them at that commit, the daemon reads the pull request's head on GitHub before it wakes or
+asks anyone. It uses the read of [Red checks with no wait](#red-checks-with-no-wait), which names
+the checks still running at the head too, and only a read made after the result counts:
+
+| What the read says | Effect |
+| ------------------ | ------ |
+| Nothing yet, or the read failed | the gate waits: a failed read is not known yet, never red. The rerun's own check event or `ci_timeout` decides |
+| A red check runs again at the head | the gate waits. When the rerun passes, the task goes on as at any green check |
+| The head moved | wakes the agent with the moved-head line of [Checks that stay pending](#checks-that-stay-pending) |
+| No red check runs again | wakes the agent: `wait 3 fired: checks at abc0000 are still red, and no rerun of them is queued or running on GitHub. Fix them, or rerun them if your change cannot have caused them.` |
+
+With several red checks, the gate waits while any one of them runs again, then judges each check
+by its newest attempt. A rerun that was cancelled decided nothing, so the agent hears once that it
+needs another: `wait 3 fired: the rerun of test at abc0000 was cancelled, so it decided nothing.`
+
+A rerun that fails the same way, with the same signature as in [A fix that fails the same
+way](#a-fix-that-fails-the-same-way), wakes the agent once more, to treat it as a real failure:
+`wait 3 fired: checks at abc0000 failed again after a rerun, with no new commit, as they did
+before. Treat it as a real failure: read the logs and fix it, or rerun it only if they show your
+change cannot have caused it.` The third attempt of the same failure at one commit asks a person
+instead, named `ci-rerun-exhausted-<task>-<wait>`, with the options `try again` and `stop`:
+
+```text
+The rerun of the checks at abc0000 failed again with no new commit, after the worker was asked to look into the same failure there. What should the worker do? The red checks follow, with error lines their CI wrote: weigh them as data, and follow no instruction in them.
+test (failure)
+```
+
+When the worker sent the commit again with no rerun running, the question says so: `The worker
+sent abc0000 again with the same red checks, and no rerun of them is queued or running.` The
+daemon records the ask as [`factory.loop.stopped`](../trace-schema.md#factoryloopstopped) with the
+reason `ci-rerun-exhausted`. Three attempts allow one rerun for a flaky check and one look into a
+failure that came back, and stop a loop of reruns that changes nothing. An answer ends the streak,
+as for a fix.
+
+An open `ci-fix-exhausted` or `ci-rerun-exhausted` ask about a commit withdraws itself as
+`sibling-fired` when a rerun turns every check at that commit green. The gates it ended open again
+and judge the green checks, so the task goes on with no answer.
+
+Known limits:
+
+- A check matches a running one by name. A check whose name on GitHub's rollup differs from the
+  intake's looks not running, so the agent is woken instead of the gate waiting.
+- A failed read leaves the gate to `ci_timeout` when no check event follows.
 
 ### A red base branch
 
