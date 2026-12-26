@@ -132,6 +132,7 @@ mod remote_tasks;
 mod replaced_heads;
 mod reports;
 mod rereads;
+mod reruns;
 mod resume;
 mod retire;
 mod rev1019;
