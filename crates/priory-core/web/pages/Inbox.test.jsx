@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client } = await import("../queries.js");
-const { InboxList, InboxPage, subscribing } = await import("./Inbox.jsx");
+const { UnroutedRows, subscribing } = await import("./Inbox.jsx");
 const { TerminalList, TerminalPage } = await import("./Terminal.jsx");
 const { Place } = await import("./place.js");
 const { keyOf } = await import("../queries.js");
@@ -42,18 +42,17 @@ function draw(t, Part, { inbox, tasks, size = "wide", error } = {}) {
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size }}><Part /></Place.Provider></QueryClientProvider>);
 }
 
-test("the Inbox draws each kind of group, agent text escaped", (t) => {
-  const html = draw(t, InboxList, { inbox: INBOX });
-  assert.match(html, /^<div class="list inbox" role="region" aria-label="Unrouted events"><div class="lhead"><h1>Unrouted events<\/h1><\/div><nav class="views" aria-label="Saved views"><a href="\/inbox\?view=unrouted" aria-current="true">Unrouted<span class="num">8<\/span><\/a><\/nav><div class="scroll">/);
+test("the unrouted events draw each kind of group, agent text escaped", (t) => {
+  const html = draw(t, UnroutedRows, { inbox: INBOX });
+  assert.match(html, /^<div class="sec" id="unheard">Unheard/);
   assert.deepEqual([...html.matchAll(/<div class="sec"( id="\w+")?>(\w+)/g)].map((found) => found[2]), ["Unheard", "Dropped", "Unrouted"]);
   assert.match(html, /<b title="github.pr_review">GitHub pr review<\/b> &lt;script&gt;<span class="meta">&lt;b&gt;said&lt;\/b&gt;<\/span>/);
   assert.match(html, /<p class="meta">and 1 older<\/p>/);
-  assert.match(html, /<p class="meta unowned">No task ever owned: 2 slack events.<\/p>/);
-  assert.match(html, /<div class="keys">/);
+  assert.match(html, /<p class="meta unowned">No task ever owned: 2 slack events.<\/p><p class="note hfoot">The last 24 hours, [^<]*<code>/);
 });
 
 test("each group routes its next event its own way", (t) => {
-  const html = draw(t, InboxList, { inbox: INBOX });
+  const html = draw(t, UnroutedRows, { inbox: INBOX });
   assert.match(html, /id="act-1-revive" class="btn secondary act " aria-disabled="false">Revive</);
   assert.match(html, /<button type="button" class="btn secondary">Request a task<\/button>/);
   assert.match(html, /<button type="button" class="btn secondary">Subscribe ENG-3<\/button>/);
@@ -66,21 +65,20 @@ test("each group routes its next event its own way", (t) => {
 test("a Subscribe in flight is off, and its note shows under its group", (t) => {
   t.after(() => subscribing.set({ busy: null, notices: new Map() }));
   subscribing.set({ busy: "acme/shop#3", notices: new Map([["acme/shop#3", "The daemon may have applied this but did not confirm it. Check the task before you send again."]]) });
-  assert.match(draw(t, InboxList, { inbox: INBOX }), /aria-disabled="true">Subscribe ENG-3<\/button><\/div><p class="note" role="status">The daemon may have applied this/);
+  assert.match(draw(t, UnroutedRows, { inbox: INBOX }), /aria-disabled="true">Subscribe ENG-3<\/button><\/div><p class="note" role="status">The daemon may have applied this/);
 });
 
-test("the Inbox loads, fails, and keeps its groups through a failed re-read", (t) => {
-  assert.match(draw(t, InboxList), /<h1>Unrouted events<\/h1><\/div><nav class="views".*Unrouted<\/a><\/nav><div class="scroll"><\/div>/, "nothing for 300 ms under the head");
-  assert.match(draw(t, InboxList, { error: "the connection dropped" }), /<div class="scroll"><div class="pagestate" role="alert"><svg.*<\/svg><h2>Could not load the inbox<\/h2><p>The connection dropped. Check that <code>priory serve<\/code> or the daemon runs, then retry.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><\/div><\/div>/);
-  const kept = draw(t, InboxList, { inbox: INBOX, error: "the connection dropped" });
+test("the unrouted events load, fail, and keep their groups through a failed re-read", (t) => {
+  assert.equal(draw(t, UnroutedRows), "", "nothing for 300 ms");
+  assert.match(draw(t, UnroutedRows, { error: "the connection dropped" }), /^<div class="pagestate" role="alert"><svg.*<\/svg><h2>Could not load the unrouted events<\/h2><p>The connection dropped. Check that <code>priory serve<\/code> or the daemon runs, then retry.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><\/div>$/);
+  const kept = draw(t, UnroutedRows, { inbox: INBOX, error: "the connection dropped" });
   assert.match(kept, /Could not read the unrouted events/);
   assert.match(kept, /Subscribe ENG-3/);
 });
 
-test("an Inbox with nothing unrouted says so, and a phone draws its page", (t) => {
+test("nothing unrouted says so", (t) => {
   const empty = { revision: 1, unrouted: { owned: [], other: [] } };
-  assert.match(draw(t, InboxList, { inbox: empty, size: "medium" }), /<div class="scroll"><p class="empty">No event of a task&#x27;s resource went unrouted.[^<]*<\/p><\/div><\/div>$/);
-  assert.match(draw(t, InboxPage, { inbox: empty }), /^<div class="top"><h1>Unrouted events<\/h1><span class="sp"><\/span>.*<div class="panel" role="region" aria-label="Unrouted events"><div class="scroll"><nav class="views"/);
+  assert.match(draw(t, UnroutedRows, { inbox: empty }), /^<p class="empty">No event of a task&#x27;s resource went unrouted.[^<]*<\/p><p class="note hfoot">The last 24 hours, as the Desk counts them\. <code>priory inbox --unrouted<\/code> lists every one\.<\/p>$/);
 });
 
 test("the Terminal panel lists the running tasks", (t) => {

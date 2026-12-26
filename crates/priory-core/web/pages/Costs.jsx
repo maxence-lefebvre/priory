@@ -1,22 +1,19 @@
-// Costs (DESIGN.md, Costs panel): what the factory spent this week against last week, and what it
-// cost the person, from /api/costs and /api/attention.
+// Costs (DESIGN.md, Costs panel), History's lenses: what the factory spent this week against last
+// week, and what it cost the person, from /api/costs and /api/attention.
 import { Fragment, memo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { SPLITS, attentionView, costTiles, dayBars, money, scoreTable, splitTable } from "../costs.js";
-import { searchOf } from "../frame.js";
 import { costs as costsRead } from "../reads/costs.js";
 import { taskLabel } from "../tasks.js";
 import { date } from "../times.js";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
-import { PageTop, Panel } from "../components/PhonePage.jsx";
-import { SavedViews } from "../components/SavedViews.jsx";
 import { Time } from "../components/Text.jsx";
 import { useStore } from "../hooks/useData.js";
 import { useAttention, useCosts } from "../hooks/useCosts.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { failureWords, onSignOut, session } from "../session.js";
-import { listClass, usePlace } from "./place.js";
+import { usePlace } from "./place.js";
 
 // The split the person picked last, kept from one visit to the next until a sign-out.
 let picked = "workflow";
@@ -127,8 +124,14 @@ const Attention = memo(function Attention({ report }) {
   );
 });
 
-export const Costs = memo(function Costs() {
-  const { size, href } = usePlace();
+/**
+ * History's Costs and Attention lenses (DESIGN.md, Costs panel). A wide panel shows both side by side,
+ * and `aside` stacks them in History's side column; else `lens` picks one. `wide` is the panel's
+ * width, else the screen's.
+ */
+export const CostsLens = memo(function CostsLens({ lens, aside = false, wide }) {
+  const { size } = usePlace();
+  const sideBySide = wide ?? size === "wide";
   const [by, setBy] = useState(picked);
   const costs = useCosts(by);
   const attention = useAttention();
@@ -136,8 +139,6 @@ export const Costs = memo(function Costs() {
   const now = useMinute() * 60000;
   const cache = useQueryClient();
   const pickBy = (value) => setBy((picked = value));
-  const wide = size === "wide";
-  const shown = new URLSearchParams(searchOf(href)).get("view") === "attention" ? "attention" : "costs";
   const error = costs.error ?? attention.error;
   // A split still read draws the last one, as old as that one is.
   const costsAt = costs.data && cache.getQueryState(costsRead(costs.data.by).queryKey)?.dataUpdatedAt;
@@ -146,24 +147,18 @@ export const Costs = memo(function Costs() {
     costs.refetch();
     attention.refetch();
   };
-  const head = size === "compact" ? <PageTop title="Costs" /> : <div className="lhead"><h1>Costs</h1></div>;
   const read = spend && new Date(spend.updated).toISOString();
   let body = <PageState what="costs" error={error} shape="costs" onRetry={retry} />;
   if (spend) {
     const costsPart = <Spend costs={spend.costs} by={by} onPick={pickBy} />;
     const attentionPart = <Attention report={spend.attention} />;
-    body = wide ? <div className="spend"><div>{costsPart}</div><div>{attentionPart}</div></div> : shown === "costs" ? costsPart : attentionPart;
+    body = aside ? <>{costsPart}{attentionPart}</> : sideBySide ? <div className="spend"><div>{costsPart}</div><div>{attentionPart}</div></div> : lens === "attention" ? attentionPart : costsPart;
   }
   return (
-    <div className={listClass(size, "list")}>{head}
-      <Panel label="Costs" data-costs="">
-        {wide ? null : <SavedViews views={[{ key: "costs", label: "Costs", count: null, on: shown === "costs" }, { key: "attention", label: "Attention", count: null, on: shown === "attention" }]} base="/costs" />}
-        <div className="scroll">
-          {spend && error ? <p className="note warn" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not load costs: ${failureWords(error)}. Check that the daemon runs on its runner, then retry.`}</span><button type="button" className="ghost" onClick={retry}>Retry</button></p> : null}
-          {spend && (failed || error || now - spend.updated > 60000) ? <p className="note asof"><span>Costs as read <Time iso={read} text={date(read)} />.</span></p> : null}
-          {body}
-        </div>
-      </Panel>
+    <div data-costs="">
+      {spend && error ? <p className="note warn" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not load costs: ${failureWords(error)}. Check that the daemon runs on its runner, then retry.`}</span><button type="button" className="ghost" onClick={retry}>Retry</button></p> : null}
+      {spend && (failed || error || now - spend.updated > 60000) ? <p className="note asof"><span>Costs as read <Time iso={read} text={date(read)} />.</span></p> : null}
+      {body}
     </div>
   );
 });

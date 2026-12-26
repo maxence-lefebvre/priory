@@ -4,7 +4,6 @@ import { TASK_VIEWS, filtered, olderPart, remoteId, runKey, runningNow, searched
 import { askFor, asked } from "../data.js";
 import { searchOf } from "../frame.js";
 import { replace } from "../router.js";
-import { clock, date, today } from "../times.js";
 import { Facets, OlderRow, RowsList, RowsPage, facetPicks, facetQuery, listView } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Icon } from "../components/Icon.jsx";
@@ -17,7 +16,6 @@ import { usePlace } from "./place.js";
 const EMPTY = {
   active: <>No active tasks. Add one with the + button, or run <code>priory add</code>.</>,
   running: "No run is live. A run shows here while an agent works on a step.",
-  changed: "No task changed since you looked. A task shows here when its step or state changes, an event reaches it or it asks.",
   blocked: "No blocked tasks. A task shows here when it needs a person to go on.",
   ended: "No task ended in the last 7 days. A task shows here once it is done, failed or dropped.",
 };
@@ -25,7 +23,6 @@ const keyOf = (task) => task.id ?? remoteId(task);
 // Running reads the runs listing, so it is not one of TASK_VIEWS.
 const VIEWS = [TASK_VIEWS[0], "running", ...TASK_VIEWS.slice(1)];
 const searchPart = (query) => (query ? `&q=${encodeURIComponent(query)}` : "");
-const visitLine = (visit) => (visit ? `Changed since you looked at ${today(visit) ? clock(visit) : date(visit)}, newest change first.` : null);
 
 // The tasks listing, with its ended tasks older than 7 days once the person scrolled to them.
 function useTaskList() {
@@ -111,7 +108,6 @@ function body({ data, runs, runsError, href, current }, wide) {
   const chips = [
     { key: "active", label: "Active", count: views.active.length, on: current === "active" },
     { key: "running", label: "Running now", count: running ? running.length : null, on: current === "running" },
-    { key: "changed", label: "Changed", count: views.changed.length, on: current === "changed" },
     { key: "blocked", label: "Blocked", count: views.blocked.length, on: current === "blocked" },
     { key: "ended", label: "Ended", count: views.ended.length + counted, on: current === "ended" },
   ];
@@ -127,11 +123,9 @@ function body({ data, runs, runsError, href, current }, wide) {
   const list = views[current];
   if (!list.length && !unloaded) return { head, rows: <p className="empty">{query ? `No task matches “${query}”.` : EMPTY[current]}</p> };
   const runners = all.some((task) => task.runner);
-  const visit = current === "changed" ? visitLine(data.last_visit) : null;
-  const line = visit ? <p className="note runners">{visit}</p> : null;
   const rows = wide
-    ? <>{line}<table className="tbl tasks"><thead><tr><th>State</th><th>Task</th><th>Title</th><th className="wf">Workflow and step</th>{runners ? <th className="runner">Runner</th> : null}<th className="lane">Lane</th><th className="band">Band</th><th className="r age" aria-sort="descending">Changed<span aria-hidden="true"> ↓</span></th><th className="go"><span className="sr">Open</span></th></tr></thead><tbody>{list.map((task) => <TaskTableRow key={keyOf(task)} task={task} query={query} runners={runners} />)}<OlderRow listing="tasks" count={unloaded} wide columns={runners ? 9 : 8} /></tbody></table></>
-    : <>{line}{list.map((task) => <TaskListRow key={keyOf(task)} task={task} query={query} />)}<OlderRow listing="tasks" count={unloaded} /></>;
+    ? <table className="tbl tasks"><thead><tr><th>State</th><th>Task</th><th>Title</th><th className="wf">Workflow and step</th>{runners ? <th className="runner">Runner</th> : null}<th className="lane">Lane</th><th className="band">Band</th><th className="r age" aria-sort="descending">Changed<span aria-hidden="true"> ↓</span></th><th className="go"><span className="sr">Open</span></th></tr></thead><tbody>{list.map((task) => <TaskTableRow key={keyOf(task)} task={task} query={query} runners={runners} />)}<OlderRow listing="tasks" count={unloaded} wide columns={runners ? 9 : 8} /></tbody></table>
+    : <>{list.map((task) => <TaskListRow key={keyOf(task)} task={task} query={query} />)}<OlderRow listing="tasks" count={unloaded} /></>;
   return { head, rows };
 }
 

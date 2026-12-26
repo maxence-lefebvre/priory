@@ -32,7 +32,7 @@ asks the triage model when all of these hold:
 The model gets the item's event type, body, file path and review state, and one `choice` question
 among `trivial`, `persons-call` and `nothing-to-do`. When it answers `nothing-to-do` at or above
 `threshold`, the daemon marks the event `decided`, and the item settles. It fires no wait and no
-checks gate, and wakes no task that subscribes to it. It stays unread, and the Inbox does not list
+checks gate, and wakes no task that subscribes to it. It stays unread, and History's Unrouted filter does not list
 it as unheard. The next prompt that wakes the task for another reason carries it, and a running
 task reads it at once. The task's next result records it as `nothing-to-do`, unless the agent's
 `feedback` gives it a class of its own.

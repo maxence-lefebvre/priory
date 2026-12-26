@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { around, dossier, refusal } from "./reports.js";
+import { dossier, refusal } from "./reports.js";
 
 process.env.TZ = "UTC";
 
@@ -77,16 +77,6 @@ test("a refused pick says whether another choice took it or the report moved on"
   const revised = fixture("report-revised.json");
   assert.equal(refusal(sent, revised, "pick 2026-11-20_sentry_eng-2413 is already Later"), "Already picked Later.");
   assert.equal(refusal(sent, null, "the connection dropped"), "Not sent: the connection dropped.");
-});
-
-test("older and newer go to the reports written before and after the one shown", () => {
-  // `priory report list --json`, newest first.
-  const list = [{ task: 9, date: "2026-11-21" }, { task: 4, date: "2026-11-20" }, { task: 7, date: "2026-11-19" }];
-  assert.deepEqual(around(list, 9), { older: 4, newer: null });
-  assert.deepEqual(around(list, 4), { older: 7, newer: 9 });
-  assert.deepEqual(around(list, 7), { older: null, newer: 4 });
-  // A report the list does not hold yet, such as one written after the list was read.
-  assert.deepEqual(around(list, 12), { older: null, newer: null });
 });
 
 test("a filter a section no longer offers keeps every row, so no section empties without a chip to clear it", () => {

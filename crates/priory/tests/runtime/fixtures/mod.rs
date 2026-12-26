@@ -109,7 +109,7 @@ pub(crate) const UNDO_SINCE_SEARCH: &str = concat!(undo_pre!(), "ALTER TABLE cla
   ALTER TABLE inbox DROP COLUMN read; ALTER TABLE results DROP COLUMN reason; ALTER TABLE tasks DROP COLUMN grade;
   ALTER TABLE tasks DROP COLUMN grade_reason;
   DROP TRIGGER typeahead_task_created; DROP TRIGGER typeahead_tldr_changed;
-  DROP TRIGGER typeahead_result_stored; DROP TABLE typeahead;
+  DROP TRIGGER typeahead_result_stored; DROP TABLE typeahead; DROP TABLE visit_lines;
   DROP TRIGGER search_task_created; DROP TRIGGER search_tldr_changed; DROP TRIGGER search_result_stored;
   DROP VIEW task_text; DROP TABLE search; DROP TABLE summaries;
   DROP TABLE embedder; DROP TABLE vectors; ALTER TABLE tasks DROP COLUMN tldr; DROP TABLE dispatches;

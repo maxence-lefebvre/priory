@@ -15,7 +15,7 @@ const { client, keyOf } = await import("../queries.js");
 const { setFailed } = await import("../session.js");
 const { askFor } = await import("../data.js");
 const { Place } = await import("./place.js");
-const { Reports } = await import("./Reports.jsx");
+const { ReportDetail } = await import("./Reports.jsx");
 
 const thread = { id: 5, author: "person", created: "2026-11-20T08:00:00Z", text: "why later?", resolved: false, replies: [{ id: 6, author: "agent", created: "2026-11-20T08:10:00Z", text: "needs a <b>repro</b>" }] };
 const done = { id: 7, author: "lead", created: "2026-11-20T07:00:00Z", text: "seen", resolved: true, replies: [] };
@@ -35,13 +35,13 @@ function draw(t, { size = "wide", read = READ, reports = [{ task: 1 }, { task: 0
   else if (!pending) cache.setQueryData(key, read);
   cache.setQueryData(["reports"], reports);
   cache.setQueryData(keyOf("tasks"), { tasks: [{ id: 1, key: "cli:bonjour-1" }] });
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href: "/reports" }}><Reports /></Place.Provider></QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href: "/history" }}><ReportDetail id={shown} /></Place.Provider></QueryClientProvider>);
 }
 
 test("a report draws its bar, its head, its section chips and its rows", (t) => {
   const html = draw(t);
-  assert.match(html, /^<div class="list"><div class="lhead"><h1>Reports<\/h1><\/div><div class="panel report" role="region" aria-label="Reports"><div class="rbar"><button type="button" class="iconbtn" aria-label="Older report" aria-disabled="false">/);
-  assert.match(html, /<span class="rdate">Nov 20<\/span><button type="button" class="iconbtn" aria-label="Newer report" aria-disabled="true">/);
+  assert.match(html, /^<div class="list"><div class="lhead"><h1>Report<\/h1><\/div><div class="panel report" role="region" aria-label="Report"><div class="rbar"><a class="iconbtn" href="\/history\?kind=report" aria-label="Every report">/);
+  assert.match(html, /<span class="rdate">Nov 20<\/span><span class="sp">/);
   assert.match(html, /<span class="sp"><\/span><button type="button" class="btn secondary">Next pick<\/button><button type="button" class="iconbtn" aria-label="Search this report" aria-pressed="false">/);
   assert.match(html, /<div class="scroll" data-sections=""><header class="rhead"><p class="greet">Bonjour, Sam<\/p><p class="meta">Nov 20, <a class="mono" href="\/tasks\/1" title="task 1">[^<]+<\/a>\. Since /);
   assert.match(html, /<p class="prog"><progress max="4" value="2" aria-label="Picks agreed"><\/progress><span class="num">2 of 4 agreed<\/span><\/p><\/header>/);
@@ -77,7 +77,7 @@ test("a row's threads take a reply, a resolve or a reopen, and the newest report
   assert.match(html, /<p class="racts"><button type="button" id="reply-5" class="ghost" aria-disabled="false">Reply<\/button><button type="button" id="resolve-5" class="ghost" aria-disabled="false">Resolve<\/button><\/p><\/div>/);
   assert.match(html, /<p class="note rresolved"><svg[^>]*>.*?<\/svg><span>Resolved: seen<\/span><button type="button" id="reopen-7" class="ghost" aria-disabled="false">Reopen<\/button><\/p>/);
   assert.equal(html.match(/>Comment<\/button>/g).length, 2, "each row with its own id");
-  assert.ok(!draw(t, { shown: 0 }).includes(">Comment</button>"), "an older report takes replies only");
+  assert.ok(!draw(t, { shown: 0, read: { ...READ, report: { ...READ.report, task: 0 } } }).includes(">Comment</button>"), "an older report takes replies only");
 });
 
 test("another runner's report links to its task there, and one cut on the log says where its sections are", (t) => {
@@ -98,15 +98,15 @@ test("offline, nothing can be picked, changed or sent", (t) => {
   assert.ok(!html.includes('aria-disabled="false">Reply'));
 });
 
-test("a phone draws the page's top, and no report says how one is written", (t) => {
-  assert.match(draw(t, { size: "compact" }), /^<div class="flat"><div class="top"><h1>Reports<\/h1><span class="sp"><\/span><\/div><div class="panel report"/);
-  assert.match(draw(t, { read: null }), /<div class="panel" role="region" aria-label="Reports"><p class="empty">No report yet\. A workflow writes one with the <code>report<\/code> tool or <code>priory report put<\/code>\.<\/p><\/div><\/div>$/);
+test("a phone draws the page's top, and an address with no report links to every report", (t) => {
+  assert.match(draw(t, { size: "compact" }), /^<div class="flat"><div class="top"><h1>Report<\/h1><span class="sp"><\/span><\/div><div class="panel report"/);
+  assert.match(draw(t, { read: null }), /<div class="panel" role="region" aria-label="Report"><p class="empty">No report has this address\. <a href="\/history\?kind=report">See every report<\/a>\.<\/p><\/div><\/div>$/);
 });
 
 test("a report not read yet draws no empty text, and a failed first read names the report with a Retry", (t) => {
   const loading = draw(t, { pending: true });
-  assert.match(loading, /^<div class="list"><div class="lhead"><h1>Reports<\/h1><\/div><div class="panel" role="region" aria-label="Reports"><\/div><\/div>$/);
+  assert.match(loading, /^<div class="list"><div class="lhead"><h1>Report<\/h1><\/div><div class="panel" role="region" aria-label="Report"><\/div><\/div>$/);
   const failed = draw(t, { error: Object.assign(new Error("/api/reports/latest answered 503"), { path: "/api/reports/latest", status: 503 }) });
-  assert.match(failed, /<div class="panel" role="region" aria-label="Reports"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the report<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/reports\/latest, 503\.<\/p><\/div><\/div><\/div>$/);
-  assert.doesNotMatch(failed, /No report yet/);
+  assert.match(failed, /<div class="panel" role="region" aria-label="Report"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the report<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/reports\/latest, 503\.<\/p><\/div><\/div><\/div>$/);
+  assert.doesNotMatch(failed, /No report has this address/);
 });

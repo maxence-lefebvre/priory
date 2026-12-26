@@ -493,7 +493,7 @@ only, and reading it again sends it again. A note posted by an older
 runner names no seq, so a read marks only this machine's copy. A runner that reads one of its own
 notes sends the same message, so the copies on view-only machines leave their desks too.
 
-Its Desk, Queue, Tasks, Runs and Costs pages count every runner's work, as each runner's own do. A
+Its Desk, Queue, Tasks, Runs and History pages count every runner's work, as each runner's own do. A
 runner says each task's state in its held message, posts each run as it starts and ends, and says
 each merge of a pull request its task owned
 ([events.md](../reference/events.md#prioryrunposted)). Every other machine lists those tasks in

@@ -13,7 +13,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { DeskList, DeskPage, DeskPreview, LEAVE_MS, focusPast, markDone, noteClick, noteFocus, openNote, rowAct, watchLooks } = await import("./Desk.jsx");
+const { DeskList, DeskPage, DeskPreview, ACTIVE_MS, LEAVE_MS, activeLook, focusPast, markDone, noteClick, noteFocus, openNote, rowAct, watchLooks } = await import("./Desk.jsx");
 const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
@@ -59,7 +59,7 @@ test("a wide Desk draws a table whose keys link their task or batch, and each ac
   assert.match(html, /id="fold-todo-row-5"/);
   assert.match(html, /Call &lt;the&gt; bank/, "a to-do's text stays escaped");
   assert.match(html, /<a href="\/tasks\/8" title="task 8"><span class="mono">ENG-8<\/span> first in the queue<\/a>/);
-  assert.match(html, /<a class="row one calm" href="\/inbox\?view=unrouted">/);
+  assert.match(html, /<a class="row one calm" href="\/history\?kind=unrouted">/);
 });
 
 test("on a diocese, Needs me lists its ask, then its notes with Read, before Up next, and counts both", (t) => {
@@ -408,6 +408,14 @@ test("the card's option disarms after 4 s, and leaving the card disarms its ask 
   assert.equal(answers.get().armed, null, "an option that is off does not arm");
 });
 
+test("a look has a person behind it when the Desk just came into view or an input came in the last 5 minutes", () => {
+  const now = 10 * ACTIVE_MS;
+  assert.equal(activeLook(true, -Infinity, now), true);
+  assert.equal(activeLook(false, now - ACTIVE_MS + 1, now), true);
+  assert.equal(activeLook(false, now - ACTIVE_MS, now), false, "a Desk left on a second screen all night");
+  assert.equal(activeLook(false, -Infinity, now), false);
+});
+
 test("Up next counts as a look at the desk on screen in a visible page, and after each desk read while it stays there", (t) => {
   let observed = null;
   const listeners = new Map();
@@ -424,8 +432,9 @@ test("Up next counts as a look at the desk on screen in a visible page, and afte
     delete globalThis.IntersectionObserver;
   });
   let looks = 0;
+  const shown = [];
   const read = () => liveCache.setQueryData(keyOf("desk"), { ...DESK, revision: DESK.revision + looks + 10 });
-  const stop = watchLooks({}, () => { looks += 1; });
+  const stop = watchLooks({}, (cameIntoView) => { looks += 1; shown.push(cameIntoView); });
 
   read();
   assert.equal(looks, 0, "a read before Up next is on screen counts no look");
@@ -443,6 +452,8 @@ test("Up next counts as a look at the desk on screen in a visible page, and afte
   observed([{ isIntersecting: false }]);
   read();
   assert.equal(looks, 3, "Up next off screen counts no look");
+  assert.deepEqual(shown, [true, false, true], "coming into view is a person's look; a read alone is not");
+  assert.ok(listeners.has("pointerdown") && listeners.has("keydown"), "it notes inputs for the next look");
 
   stop();
   assert.equal(listeners.size, 0);

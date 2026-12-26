@@ -257,7 +257,7 @@ dropped, each judged once (see [pre.md](../intake/pre.md#one-decision-per-event)
 per source for the rest. See [serve.md](../reference/serve.md#unrouted) for each group.
 
 A comment or review from outside the repository is `outsider`, not unrouted. The same listing shows
-those as a group of their own, with no command. The web Inbox panel's Unrouted view offers the same
+those as a group of their own, with no command. History's Unrouted filter on the web offers the same
 actions, and the Desk counts each kind over the last 24 hours (see
 [desk.md](desk.md#unrouted-events)).
 
@@ -274,7 +274,7 @@ triage settled (see [decisions.md](decisions.md#triage)). A comment the person w
 
 Each group names a command: `priory say ID` for an asleep or blocked task, or the owned group's
 command for an ended one. A task that waits on a step's ask gets none, since the ask shows the
-events (see [What a kept message does](#what-a-kept-message-does)). The web Inbox panel
+events (see [What a kept message does](#what-a-kept-message-does)). History's Unrouted filter on the web
 lists these groups first, under Unheard. On the web, a blocked task's group also offers Resume,
 since a say does not run it.
 

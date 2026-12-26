@@ -1,5 +1,5 @@
 // The screen's layout, and a clock that repaints ages once a minute.
-import { useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { shown } from "../shown.js";
 
 const WIDE = "(min-width: 1024px)";
@@ -40,3 +40,25 @@ const watchMinute = (changed) => {
 
 /** Redraws the component once a minute, since its ages read in minutes. */
 export const useMinute = () => useSyncExternalStore(watchMinute, minute, minute);
+
+/**
+ * Calls `set` with whether the scroller around `element` is at least `min` px wide. It measures the
+ * scroller's border box, which its own scrollbar does not narrow, so a scrollbar that a wider
+ * layout brings cannot take that layout away again. Returns the cleanup.
+ */
+export function watchWidth(element, min, set) {
+  const target = element.closest(".scroll") ?? element;
+  const watch = new ResizeObserver(([entry]) => set(entry.borderBoxSize[0].inlineSize >= min));
+  watch.observe(target, { box: "border-box" });
+  return () => watch.disconnect();
+}
+
+/**
+ * Whether the panel the returned ref is in is at least `min` px wide: a panel's own width, which a
+ * view file's tree can make narrower than the screen. `fallback` holds until it is measured.
+ */
+export function useWidth(min, fallback) {
+  const [wide, setWide] = useState(fallback);
+  const ref = useCallback((element) => (element && typeof ResizeObserver !== "undefined" ? watchWidth(element, min, setWide) : undefined), [min]);
+  return [ref, wide];
+}

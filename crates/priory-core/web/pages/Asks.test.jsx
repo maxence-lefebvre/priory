@@ -26,7 +26,7 @@ const ask = (id, more = {}) => ({
 const ASKS = [ask(3, { tradeoff: "<b>older</b> index" }), ask(5, { since: "2026-11-25T11:00:00Z" }), ask(7, { state: "answered", answer: "skip", answered_at: "2026-11-25T09:00:00Z", answered_by: "serve" })];
 const TASK = { id: 3, key: "ENG-3", repo: "acme/shop", brief: { request: "Run the search tests." }, runs: [{ id: 9, step: "implement", started: "2026-11-25T09:00:00Z" }] };
 
-function draw(t, Part, { size = "wide", ask: at = null, list = "asks", props = {}, task = TASK, asks = ASKS } = {}) {
+function draw(t, Part, { size = "wide", ask: at = null, list = "asks", listUrl = "/asks", props = {}, task = TASK, asks = ASKS } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
   cache.setQueryData(keyOf("desk"), { revision: 4, items: ASKS.filter((each) => each.state === "open").map((each) => ({ kind: "ask", id: each.id, what: each.question })), counts: {} });
@@ -34,9 +34,14 @@ function draw(t, Part, { size = "wide", ask: at = null, list = "asks", props = {
   cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
   cache.setQueryData(["task", 3], task);
   t.after(() => cache.clear());
-  const place = { size, href: at ? `/asks/${at}` : "/asks", at: { here: "asks", ask: at }, trail: { list, listUrl: "/asks" }, entry: {} };
+  const place = { size, href: at ? `/asks/${at}` : "/asks", at: { here: "asks", ask: at }, trail: { list, listUrl }, entry: {} };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Part {...props} /></Place.Provider></QueryClientProvider>);
 }
+
+test("an ask opened from History goes back to History at its filter, and says so", (t) => {
+  const html = draw(t, AskPage, { size: "compact", ask: "3", list: "desk", listUrl: "/history?kind=answered", props: { id: "3" } });
+  assert.match(html, /<a class="back" href="\/history\?kind=answered" aria-label="History"><svg[^>]*>.*?<\/svg><span>History<\/span><\/a>/);
+});
 
 test("the asks list draws its views, a table of groups and the selected row", (t) => {
   const html = draw(t, AsksList, { ask: "5" });

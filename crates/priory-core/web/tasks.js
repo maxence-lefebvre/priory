@@ -2,19 +2,17 @@
 
 const ENDED = ["done", "failed", "dropped"];
 
-export const TASK_VIEWS = ["active", "changed", "blocked", "ended"];
+export const TASK_VIEWS = ["active", "blocked", "ended"];
 
 // Newest `since` first: when a task last changed state, or when another runner claimed it.
 const newest = (list) => list.sort((a, b) => String(b.since ?? "").localeCompare(String(a.since ?? "")));
 
 /**
- * `/api/tasks` as each saved view lists it, newest change first: Changed by when the task changed
- * since the person looked, every other view by when it last changed state. @param {any[]} tasks
+ * `/api/tasks` as each saved view lists it, newest change of state first. @param {any[]} tasks
  */
 export function taskViews(tasks) {
   return {
     active: newest(tasks.filter((task) => !ENDED.includes(task.state))),
-    changed: tasks.filter((task) => task.changed).sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed)),
     blocked: newest(tasks.filter((task) => task.state === "blocked")),
     ended: newest(tasks.filter((task) => ENDED.includes(task.state))),
   };

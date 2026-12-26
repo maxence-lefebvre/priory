@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ARM_MS, ASK_VIEWS, HOLD_MS, answerComments, answeredBy, heldOf, holdable, threadOfAsk, undoNote, commentsNote, askBody, askGroups, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeLock, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deskModel, plural } from "../desk.js";
-import { searchOf, where } from "../frame.js";
+import { pathOf, searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
 import { go, history, hrefOf, replace, selecting, toHash } from "../router.js";
@@ -842,7 +842,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const bound = `${owner ? `Runs on ${owner}. ` : ""}Bound to revision ${ask.revision}.`;
   const options = ask.options || [];
   const at = listed.findIndex((candidate) => String(candidate.id) === id);
-  const back = [listUrl, list === "asks" ? "Asks" : "Desk"];
+  const back = [listUrl, where(pathOf(listUrl)).here === "history" ? "History" : list === "asks" ? "Asks" : "Desk"];
   const shrunk = shrunkHead(ask);
   const notice = notices.get(ask.id);
   const away = seenAgo(ask, now(), age);

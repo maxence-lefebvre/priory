@@ -166,7 +166,7 @@ pub fn act_outcome(
 /// The title of the task request in the inbox row `request`, as a local task's: its TL;DR, else
 /// its source event's title, else that event's first line of text with no heading mark, cut to
 /// 120 characters, else null.
-pub(super) fn request_title(request: &str) -> String {
+pub(crate) fn request_title(request: &str) -> String {
     format!(
         "coalesce(nullif(json_extract({request}.data, '$.tldr'), ''),
            (SELECT nullif(substr(coalesce(nullif(json_extract(source.data, '$.title'), ''),

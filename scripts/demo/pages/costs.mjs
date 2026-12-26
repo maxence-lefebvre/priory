@@ -1,13 +1,13 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/costs", "/api/abbots/order /api/attention /api/costs?by=workflow /api/desk"],
+  ["/history?lens=costs", "/api/abbots/order /api/attention /api/costs?by=workflow /api/desk"],
 ];
 
 const PICK = (by) => `(() => { const pick = document.querySelector("#costs-split select"); pick.value = "${by}"; pick.dispatchEvent(new Event("change", { bubbles: true })); })()`;
 
 export async function check({ hooked, evaluate, until, sleep, change, screen }) {
   await screen(1440, 900);
-  await hooked("Costs reads only the split picked, and keeps its tables and the split through a refresh", "/costs", 'document.querySelector("#costs-split select")', {}, async () => {
+  await hooked("Costs reads only the split picked, and keeps its tables and the split through a refresh", "/history?lens=costs", 'document.querySelector("#costs-split select")', {}, async () => {
     await sleep(1500);
     await evaluate(`reads.length = 0; ${PICK("agent")}`);
     await until('document.getElementById("costs-split")?.firstChild.textContent === "This week by agent"', "the agent split");
@@ -20,21 +20,21 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await evaluate(PICK("workflow"));
     return picked.join() === "/api/costs?by=agent" && found.kept && found.split === "agent" && found.reads.join(" ") === "/api/abbots/order /api/attention /api/costs?by=agent /api/desk" ? true : { picked, ...found };
   });
-  await hooked("a failed Costs read keeps the last spend, says why, and Retry reads it again", "/costs", 'document.querySelector("#app .note.warn")', { fails: ["/api/costs?by=workflow"] }, async () => {
-    const before = await evaluate('({ spend: Boolean(document.querySelector(".spend .ctbl")), alert: document.querySelector("#app .note.warn")?.innerText, padded: getComputedStyle(document.querySelector("#app [data-costs] > .scroll > .note.warn")).paddingTop })');
+  await hooked("a failed Costs read keeps the last spend, says why, and Retry reads it again", "/history?lens=costs", 'document.querySelector("#app .note.warn")', { fails: ["/api/costs?by=workflow"] }, async () => {
+    const before = await evaluate('({ spend: Boolean(document.querySelector(".spend .ctbl")), alert: document.querySelector("#app .note.warn")?.innerText, padded: getComputedStyle(document.querySelector("#app [data-costs] > .note.warn")).paddingTop })');
     await evaluate('hook.fails.length = 0; reads.length = 0; [...document.querySelectorAll("#app .note.warn button")].find((each) => each.textContent === "Retry").click()');
     await until('!document.querySelector("#app .note.warn")', "the alert to go");
     // The rail's first avatar read can land after the reset, and is no read of Retry's.
     const read = await evaluate("reads.filter((path) => !path.endsWith('/avatar')).sort().join(' ')");
     return before.spend && before.alert.startsWith("Could not load costs: /api/costs?by=workflow answered 500.") && before.padded === "10px" && read === "/api/attention /api/costs?by=workflow" ? true : { ...before, read };
   });
-  await hooked("offline, Costs reads neither of its own, says no alert, and reads them once it reconnects", "/costs", 'document.querySelector(".spend .ctbl")', {}, async () => {
+  await hooked("offline, Costs reads neither of its own, says no alert, and reads them once it reconnects", "/history?lens=costs", 'document.querySelector(".spend .ctbl")', {}, async () => {
     await sleep(1500);
     await evaluate(`hook.fails = [${DOWN}]; reads.length = 0`);
     change();
     await until('document.querySelector(".conn")?.innerText === "reconnecting"', "the session to fail");
     await sleep(6000);
-    const offline = await evaluate(`({ own: reads.filter((path) => ${OWN}.includes(path)), alert: Boolean(document.querySelector("#app [role=alert]")), asof: document.querySelector("#app [data-costs] > .scroll > .note.asof") && getComputedStyle(document.querySelector("#app [data-costs] > .scroll > .note.asof")).paddingTop })`);
+    const offline = await evaluate(`({ own: reads.filter((path) => ${OWN}.includes(path)), alert: Boolean(document.querySelector("#app [role=alert]")), asof: document.querySelector("#app [data-costs] > .note.asof") && getComputedStyle(document.querySelector("#app [data-costs] > .note.asof")).paddingTop })`);
     await evaluate("hook.fails = []; reads.length = 0");
     await until(`${OWN}.every((path) => reads.includes(path))`, "the reads once it reconnects");
     return !offline.own.length && !offline.alert && offline.asof === "6px" ? true : offline;
