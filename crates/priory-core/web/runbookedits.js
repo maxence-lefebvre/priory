@@ -64,7 +64,7 @@ function keptNote() {
 const joined = (older, newer) => (older?.runbook === newer.runbook ? { ...newer, text: `${older.text} ${newer.text}`, said: [...older.said, ...newer.said] } : newer);
 // Each part of a note keeps its id over a reload, and when a returned form says it again.
 let parts = 0;
-export const partId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${(parts += 1)}`;
+const partId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${(parts += 1)}`;
 export const edits = store({ ...EMPTY(), ...kept(localStorage.getItem(DRAFT_KEY)), ...keptPending() });
 function change(part) {
   edits.set({ ...edits.get(), ...part });
@@ -123,7 +123,7 @@ onSignOut(() => {
 });
 
 /** The body `POST /api/runbooks` takes for `draft`. */
-export const newBody = (draft) => ({ title: draft.title.trim(), lines: draft.lines.split("\n"), ...(draft.repo.trim() && { repo: draft.repo.trim() }) });
+const newBody = (draft) => ({ title: draft.title.trim(), lines: draft.lines.split("\n"), ...(draft.repo.trim() && { repo: draft.repo.trim() }) });
 const readOf = (draft) => `${draft.lines}\n${draft.repo.trim()}`;
 
 /** The line over the preview: "6 steps: 5 pull requests and 1 command." */
@@ -143,7 +143,7 @@ export const startable = ({ draft, preview, previewed, busy }) => !busy && Boole
 export const shellQuote = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** What a write that did not go says. A 504 or a dropped connection may have stored it: the page reads again, and never sends it again by itself. */
-export function writeNote(status, body) {
+function writeNote(status, body) {
   if (status === 504 || status === 0) return "Priory may have saved this but did not confirm it. The page read the runbooks again: check them before you send it again.";
   if (status === 503) return `Could not send: ${body.error || "the log cannot be reached"}.`;
   return `Not sent: ${body.error || `the server answered ${status}`}.`;
@@ -231,7 +231,7 @@ export const opening = (runbook) => edits.get().pending.find((write) => write.ki
 
 export const openNew = (newing) => change({ newing, open: null, note: null });
 
-export function disarm() {
+function disarm() {
   const { armed } = edits.get();
   if (!armed) return;
   clearTimeout(armed.timer);
@@ -701,7 +701,7 @@ export const pickKey = (event) => !event.altKey && (event.key.length === 1 ? eve
 // A control that a write takes away leaves the focus on the page's body, and a key the person typed
 // meant for it would press a shortcut. From the send, and again from the answer, until they press
 // or focus something or HOLD_MS pass, the page's keys are held.
-export const HOLD_MS = 1000;
+const HOLD_MS = 1000;
 let heldAt = -Infinity;
 const release = () => {
   heldAt = -Infinity;
