@@ -103,7 +103,9 @@ the one CI uses.
   stalled queue's banner, a chain of planned holds, a skipped check, a task with a brief and a plan, and that task's
   answered asks, one answered by auto, and the abbot Lookout with an avatar, an ask and two notes in
   its journal. It also holds two reports: the newest has an open, an agreed
-  and an applied pick, and a thread.
+  and an applied pick, and a thread. The demo has a GitHub of its own: git reads a bare
+  repository in `DIR/github` for every github.com address, and a `gh` stub answers ENG-212's
+  pull request. So the review page reads ENG-212's diff and description, and nothing reaches GitHub.
 - Retake every picture the docs show with `scripts/demo/shots.sh [PRIORY_BIN]`, after
   `corepack pnpm install`. It serves the demo on `PORT`, 7391 by default, gives the running task a
   terminal in a tmux server of its own, and writes each PNG that `scripts/demo/shoot.mjs` lists into

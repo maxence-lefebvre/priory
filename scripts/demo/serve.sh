@@ -50,9 +50,25 @@ export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token
 [ ! -e "$PRIORY_DB" ] || { echo "serve.sh: $PRIORY_DB exists; give a new folder" >&2; exit 1; }
 "$bin" tasks --json > /dev/null # any verb creates and migrates the state
 sqlite3 "$PRIORY_DB" < "${SEED:-$here/seed.sql}"
-# ENG-212's clone, which the review page reads, and its pull request's head on GitHub
-head=$(node "$here/review.mjs" "$PRIORY_HOME/repos/acme/shop")
-sqlite3 "$PRIORY_DB" "UPDATE inbox SET data = json_set(data, '\$.head_sha', '$head') WHERE subject = 'acme/shop#212' AND json_extract(data, '\$.head_sha') IS NOT NULL"
+# ENG-212's clone, and its pull request's head on GitHub
+clone="$PRIORY_HOME/repos/example/shop"
+branch=eng-212-retry-invoice-emails
+head=$(node "$here/review.mjs" "$clone")
+sqlite3 "$PRIORY_DB" "UPDATE inbox SET data = json_set(data, '\$.head_sha', '$head') WHERE subject = 'example/shop#212' AND json_extract(data, '\$.head_sha') IS NOT NULL"
+# The demo's own GitHub: a bare repository that git reads for every github.com address, so the
+# review page's diff reads with no network and no login, and nothing reaches the real GitHub.
+github="$dir/github/example/shop.git"
+git init --quiet --bare "$github"
+GIT_CONFIG_GLOBAL=/dev/null git -C "$clone" push --quiet "$github" main:refs/heads/main "$branch:refs/heads/$branch" "$branch:refs/pull/212/head"
+printf '[url "file://%s/github/"]\n\tinsteadOf = https://github.com/\n' "$dir" > "$dir/gitconfig"
+export GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+# Its API: `gh` answers ENG-212's pull request, which the review page's description reads, and
+# refuses every other call.
+mkdir -p "$dir/bin"
+printf '{"body": "## Why\\n\\nA failed invoice email is lost today. This sends it again up to five times, and the wait doubles: 1, 2, 4, 8 and 16 minutes.\\n\\n## How\\n\\n- `crates/billing/src/backoff.rs` holds the wait.\\n- Each retry step has its own file in `crates/billing/src/retry/`.\\n- `docs/retries.md` says how a retry works.\\n\\n## Tests\\n\\nThe mailer tests pass: 48 passed, 0 failed.", "head": {"sha": "%s"}, "updated_at": "2026-01-02T10:00:00Z"}\n' "$head" > "$dir/bin/pull-212.json"
+printf '#!/bin/sh\ncase "$*" in\n"api repos/example/shop/pulls/212") exec cat "%s/bin/pull-212.json" ;;\n*) echo "the demo has no GitHub: gh $*" >&2; exit 1 ;;\nesac\n' "$dir" > "$dir/bin/gh"
+chmod +x "$dir/bin/gh"
+export PATH="$dir/bin:$PATH"
 # The server publishes the page's writes, and only a daemon folds them. A `daemon --once` folds them
 # and starts no run, but it also moves the revision on each pass, so it runs only after a new write.
 # Its own pass publishes one priory.watch.posted, which is no write.
