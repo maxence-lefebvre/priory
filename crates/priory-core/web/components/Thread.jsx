@@ -16,7 +16,8 @@ import { Mark } from "./Mark.jsx";
 import { Markdown } from "./Md.jsx";
 import { InThread, TaskSections } from "./TaskSections.jsx";
 import { Linked, Time } from "./Text.jsx";
-import { AskNotice, Why } from "../pages/Asks.jsx";
+import { AskNotice } from "../pages/Asks.jsx";
+import { Why } from "./AskSections.jsx";
 
 /** One entry of the thread: who or what, its time, then what it says. */
 export const Entry = memo(function Entry({ id, kind, mark, who, time, children }) {

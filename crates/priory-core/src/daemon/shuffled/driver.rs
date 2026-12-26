@@ -758,6 +758,7 @@ impl Shuffle {
                 || &room,
                 &|_| true,
                 &|_| None,
+                &|| None,
             )
             .expect("the queue reads");
             let Some(admission) = pass.admission else {

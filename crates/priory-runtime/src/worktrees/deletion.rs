@@ -1,6 +1,6 @@
 //! Sizes and deletes of folders, and the scratch a stopped delete leaves.
 
-use super::{Found, Mounts, mountinfo, no_repository, unmounted, unsettled};
+use super::{Found, Mounts, mountinfo, no_repository, unmounted, unsettled, used};
 use crate::runtime::{git, soon, unseal};
 use std::collections::HashSet;
 use std::fs;
@@ -27,7 +27,7 @@ pub fn size(path: &Path) -> u64 {
 
 /// The folders of `build` that exist in the worktree, each with the disk it takes in bytes, or why
 /// none may go: the same checks as a retirement, on any branch, where untracked files inside `build`
-/// do not count.
+/// do not count, and a process counts only when it uses that folder.
 /// A folder in `skip`, or one that must stay, is left out. It walks every file, so call it off the
 /// tick.
 pub fn build_output(
@@ -42,7 +42,7 @@ pub fn build_output(
     Ok(build
         .iter()
         .map(|folder| found.path.join(folder))
-        .filter(|path| !skip.contains(path))
+        .filter(|path| !skip.contains(path) && !used(path))
         .filter(|path| {
             deletable(found, path).is_ok() && no_repository(path, Some(&found.path), None).is_ok()
         })
