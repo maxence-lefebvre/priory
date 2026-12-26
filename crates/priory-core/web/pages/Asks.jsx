@@ -553,13 +553,19 @@ export const SHOWN_MS = 600;
 /** Whether a tap at `at` counts on options first shown at `shownAt`: one within SHOWN_MS is a double tap's second, or a held key's. */
 export const takesTap = (shownAt, at) => at - shownAt >= SHOWN_MS;
 
+/** What options show, so a new ask, revision or option list, or options back from a held answer, start the guard again. */
+export const optionsShown = (ask, held) => JSON.stringify([ask.id, ask.revision, ask.options, held]);
+
 /**
- * When the options of `ask` were first shown, from the last draw's `{shown, at}`: the draw at `at`
- * starts it again for a new ask, revision or option list, and for options back from a held answer.
+ * Whether a tap counts on what `shown` names: none until the first frame that draws it, and
+ * then none for SHOWN_MS. A slow phone that draws late so moves the guard with the draw.
  */
-export function firstShown(last, ask, held, at) {
-  const shown = JSON.stringify([ask.id, ask.revision, ask.options, held]);
-  return last?.shown === shown ? last : { shown, at };
+export function useShownGuard(shown) {
+  const drawn = useRef([]);
+  // A frame for an older `shown` comes first and names it, so it sets nothing that counts.
+  useEffect(() => void requestAnimationFrame(() => (drawn.current = [shown, now()])), [shown]);
+  // The tap's own time: one queued behind a slow phone's work keeps the time of the finger, not of its handler.
+  return (event) => drawn.current[0] === shown && takesTap(drawn.current[1], now() - performance.now() + event.timeStamp);
 }
 
 /** Why the last write to ask `id` did not apply, as the ask's note; in a task's thread, on its entry once it leaves the dock. */
@@ -575,9 +581,6 @@ export const AskNotice = memo(function AskNotice({ id }) {
  * take no tap for SHOWN_MS. `onAnswered` hears each answer stored. Without `notice`, the place
  * that draws the card shows the ask's notice itself, so it outlives the card.
  */
-/** What the options show: another ask, another revision of it, or its held answer's coming or going. */
-export const shownKey = (ask, holding) => `${ask.id} ${ask.revision} ${holding}`;
-
 export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false, named = false, notice = true, onSend, onAnswered }) {
   // Offline disables the options.
   useStore(session);
@@ -591,13 +594,9 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
   const kept = heldOf(ask);
   const group = useRef(null);
   useUndoneFocus(ask, group, kept);
-  // Counted from the draw that first shows these options, so a tap before an effect could run is
-  // late too: a new ask, revision or option list, or options back from a held answer, start it again.
-  const [last, setShown] = useState(null);
-  const shown = firstShown(last, ask, Boolean(kept), now());
-  if (shown !== last) setShown(shown);
-  const tap = (i) => {
-    if (hold && !takesTap(shown.at, now())) return;
+  const takes = useShownGuard(optionsShown(ask, Boolean(kept)));
+  const tap = (i, event) => {
+    if (hold && !takes(event)) return;
     if (!off && !held) onSend?.(ask);
     pressOption(ask, i, off, hold).then((stored) => stored && onAnswered?.(ask, stored));
   };
@@ -607,7 +606,7 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
         const on = armed?.text === option;
         const recommended = option === ask.recommendation;
         const note = hold ? [recommended && "Recommended", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ") : undefined;
-        return <AskOption key={i} option={option} index={i} recommended={recommended} note={note} sending={pending?.text === option} armed={on} off={off || Boolean(held)} label={on ? <ArmedLabel option={option} runs={false} at={armed.at} /> : undefined} onPress={() => tap(i)} />;
+        return <AskOption key={i} option={option} index={i} recommended={recommended} note={note} sending={pending?.text === option} armed={on} off={off || Boolean(held)} label={on ? <ArmedLabel option={option} runs={false} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
       })}</div></HeldOr>
       {off ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
       {notice ? <AskNotice id={ask.id} /> : null}
