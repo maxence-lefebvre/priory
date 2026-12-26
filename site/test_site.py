@@ -86,6 +86,30 @@ class BuiltSite(unittest.TestCase):
             checked += 1
         self.assertGreater(checked, 150)
 
+    def test_every_page_is_slate_and_loads_the_code_colours_and_the_print_sheet(self):
+        css = (build.SITE / "theme" / "site.css").read_text(encoding="utf-8")
+        self.assertIn("@media print", css)
+        for address in ("index.html", "start/first-task.html", "reference/cli.html", "404.html"):
+            with self.subTest(address=address):
+                text = page(address)
+                self.assertIn('<html lang="en" data-theme="slate"', text)
+                script = re.search(r'<script src="([^"]*highlight[^"]*\.js)"', text)[1]
+                self.assertTrue((HTML / posixpath.normpath(posixpath.join(posixpath.dirname(address), script))).exists() or (HTML / script).exists())
+
+    def test_the_landing_links_only_pages_and_pictures_that_exist(self):
+        home = re.search(r'<div class="home">.*</div>', page("index.html"), re.S)[0]
+        links = re.findall(r'href="([^"#:]+\.html)', home)
+        self.assertGreater(len(links), 15)
+        self.assertEqual([link for link in links if not (HTML / link).exists()], [])
+        desk = re.findall(r'<img class="shot mode-(light|dark)" src="([^"]+)"', home)
+        self.assertEqual([mode for mode, _ in desk], ["light", "dark"])
+        self.assertEqual([src for _, src in desk if not (HTML / src).exists()], [])
+
+    def test_the_not_found_page_has_no_crumbs_or_copy_button(self):
+        text = page("404.html")
+        self.assertNotIn('class="crumbs"', text)
+        self.assertNotIn("Copy as Markdown", text)
+
     def test_a_chart_page_keeps_its_source_and_ships_the_chart_code_beside_it(self):
         text = page("reference/lanes.html")
         self.assertIn('<code class="language-mermaid">flowchart TD', text)
