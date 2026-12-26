@@ -97,11 +97,11 @@ pub struct Step {
     /// number of rounds. `agents`, exactly two different agents in speaking order; `rounds`, the
     /// rounds after the openings, 1 to 5; `cap`, the most the debate may cost, such as `"$3.00"`,
     /// priced from `prices.toml`; `roles`, optional, each agent's role, such as
-    /// `{ architect = "propose", skeptic = "attack" }`.
+    /// `{ architect = "propose", skeptic = "attack" }`. No debate when unset.
     pub debate: Option<Debate>,
     /// What a model step tells its agent. A model step needs it.
     pub prompt: Option<String>,
-    /// The answers a person picks from at a human step, which needs them.
+    /// The answers a person picks from at a human step, which needs them; none when unset.
     #[serde(default)]
     pub options: Vec<String>,
     /// What a human step's ask says, the step's id when unset. It may name fields of the task's
@@ -121,30 +121,35 @@ pub struct Step {
     pub approves: Vec<String>,
     /// Human steps only: a command an answer runs once, as an ask's `command`. `argv`, the program
     /// and its arguments; `target`, `worktree` or a name in `[asks.targets]`, `worktree` when
-    /// unset; `runs`, the options that run it.
+    /// unset; `runs`, the options that run it. Such as
+    /// `{ argv = ["cargo", "test"], target = "repo", runs = ["run"] }`.
     pub command: Option<StepCommand>,
-    /// Each outcome and the step it leads to, or `done` or `stop`.
+    /// Each outcome and the step it leads to, or `done` or `stop`, such as
+    /// `{ passed = "done", failed = "stop" }`.
     pub next: BTreeMap<String, String>,
-    /// Who decides an outcome's edge, where it differs from the step's decider.
+    /// Who decides an outcome's edge, where it differs from the step's decider, such as
+    /// `{ passed = "asleep" }`; the step's `decides` when unset.
     #[serde(default)]
     pub by: BTreeMap<String, By>,
     /// Model steps only: the proof the daemon checks before it accepts an outcome, by outcome.
-    /// `gate-passed`: the factory's `gate` passed at the head of the task's branch. Without it,
-    /// every outcome is the agent's word.
+    /// `gate-passed`: the factory's `gate` passed at the head of the task's branch. Such as
+    /// `{ passed = "gate-passed" }`. Without it, every outcome is the agent's word.
     #[serde(default)]
     pub proof: BTreeMap<String, Proof>,
     /// Model steps only: the scorers that grade an outcome before the daemon stores it, by outcome,
     /// each on `result` or `diff`. Its `fail` or `error` refuses the outcome. A gate never approves
-    /// anything. Without it, no scorer grades an outcome.
+    /// anything. Such as `{ passed = ["tests", "does-what-was-asked"] }`. Without it, no scorer
+    /// grades an outcome.
     #[serde(default)]
     pub gate: BTreeMap<String, Vec<String>>,
     /// Model steps only: the plan result fields this step's `prompt` or its agent's instructions
-    /// must ask for. `priory check` refuses the step when neither mentions a named field.
+    /// must ask for; none when unset. `priory check` refuses the step when neither mentions a named
+    /// field.
     #[serde(default)]
     pub plan_requires: Vec<PlanField>,
     /// What the task waits for before it enters the step. `merged`: every pull request of the
     /// task's stack merged. Until then the task sleeps on the checks, and green checks alone do not
-    /// move it on.
+    /// move it on. The task enters the step at once when unset.
     pub after: Option<StepAfter>,
     /// Why an irreversible step may run without a person's approval.
     pub autonomous: Option<String>,
@@ -176,13 +181,14 @@ pub struct Step {
     /// model the transcript names. A turn over it that sent a result moves the task and its
     /// `factory.step.ended` record carries `overrun`. Any other turn over it, or a turn whose cost
     /// is unknown, ends the run and fails the task. Inside a turn, the daemon reads the transcript
-    /// at most once a minute and ends a run that passed the budget, unless it sent its result.
+    /// at most once a minute and ends a run that passed the budget, unless it sent its result. No
+    /// budget when unset.
     #[schemars(regex(pattern = r"^[0-9]+(\.[0-9]+)?$"))]
     pub budget: Option<String>,
     /// Model steps only: the factory's command that records evidence after the step's result,
     /// relative to the factory folder. It must be an executable file inside the folder. The daemon
     /// runs it in a checkout of the result's commit, and admits the files it writes as the result's
-    /// items.
+    /// items. Nothing records evidence when unset.
     pub record: Option<PathBuf>,
     /// Model steps only, debate steps included: whether each new run of the step runs the factory's
     /// `[runs] attach` command, which opens the run where a person can watch it. False when unset.

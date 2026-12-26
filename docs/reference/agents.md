@@ -32,7 +32,7 @@ from it.
 | `freshAfterIdle` | duration | no | How long a shared session sits idle, from the end of its last run, before the next task starts a new session instead of resuming it. Unset, a shared session is always resumed. `session = "shared"` only. Set it once every runner has a release that knows it. |
 | `harness` | `claude-code`, `codex` or `claude-cloud` | yes | The coding agent CLI that runs it. `claude-cloud` runs each step in a Claude cloud session. |
 | `idleCompactAt` | integer, at least 1 | no | The context size, in tokens, past which the daemon compacts a shared session left idle for 55 minutes, before its prompt cache expires. Unset, it never compacts an idle session. Claude Code and `session = "shared"` only. |
-| `investigator` | boolean | no | Makes the agent an investigator: a read-only agent that only answers other agents' consults, one question each, in a fresh run. |
+| `investigator` | boolean | no | Makes the agent an investigator: a read-only agent that only answers other agents' consults, one question each, in a fresh run. False when unset. |
 | `mcpServers` | array of strings | no | The MCP servers the run gets beside `priory`, and no others, by their names in the person's own harness config; none when unset. |
 | `memory` | size | no | What a runner must have free to admit a run of this agent, in bytes. |
 | `model` | string | no | The harness's model name, such as `sonnet`; the harness default when unset. |
@@ -62,16 +62,17 @@ More on each key:
 - `investigator`: [Investigators](#investigators)
 
 A size is a number followed by `KB`, `MB`, `GB` or `TB`, such as `"512MB"` or `"1.5TB"`. Units are
-binary, as in `/proc/meminfo`.
+binary, as in `/proc/meminfo`. A duration is a whole number followed by `s`, `m`, `h` or `d`, such
+as `"10m"`.
 
 ### `permissions`
 
 <!-- keys: Permissions -->
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
-| `allow` | array of strings | no | Claude Code permission rules the run allows, such as `Bash(cargo test:*)`. |
+| `allow` | array of strings | no | Claude Code permission rules the run allows, such as `Bash(cargo test:*)`; none when unset. |
 | `defaultMode` | `acceptEdits`, `plan`, `auto`, `dontAsk` or `manual` | no | The run's `--permission-mode`, not a setting: Claude's flag outranks every settings file. `manual` when unset. `default` reads as `manual`. `bypassPermissions` is refused. |
-| `deny` | array of strings | no | Claude Code permission rules the run denies, such as `Bash(git push:*)`. |
+| `deny` | array of strings | no | Claude Code permission rules the run denies, such as `Bash(git push:*)`; none when unset. |
 <!-- /keys -->
 
 A Codex agent takes `defaultMode` only, and not `plan`: Codex has no per-tool rules.

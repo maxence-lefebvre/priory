@@ -15,10 +15,12 @@ use std::time::Duration;
 pub struct Sandbox {
     /// `bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program.
     pub kind: SandboxKind,
-    /// Paths bound read-only, each absolute or under `~/`. A missing path is skipped.
+    /// Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when
+    /// unset.
     #[serde(default)]
     pub read: Vec<String>,
-    /// Paths bound read-write, each absolute or under `~/`. A missing path is skipped.
+    /// Paths bound read-write, each absolute or under `~/`. A missing path is skipped. None when
+    /// unset.
     #[serde(default)]
     pub write: Vec<String>,
     /// The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`,
@@ -51,7 +53,8 @@ pub struct Consult {
     pub cap: Option<f64>,
     /// How many consults one task may make; 5 when unset.
     pub per_task: Option<std::num::NonZeroU32>,
-    /// Each asking agent's investigators, by the asking agent's name; nobody consults when unset.
+    /// Each asking agent's investigators, by the asking agent's name, such as
+    /// `{ implementer = ["sentry"] }`; nobody consults when unset.
     /// An agent with no line gets no `consult` tool.
     #[serde(default)]
     pub allow: BTreeMap<String, Vec<String>>,
@@ -173,8 +176,9 @@ pub struct Caps {
     #[serde(default, deserialize_with = "cap")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub week: Option<f64>,
-    /// Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name; no lane cap when
-    /// unset. A lane's `day` or `week` cap only holds new runs.
+    /// Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name, such as
+    /// `{ "core/intake" = { day = 10.0 } }`; no lane cap when unset. A lane's `day` or `week` cap
+    /// only holds new runs.
     #[serde(default)]
     pub lanes: BTreeMap<String, Limits>,
     /// Ceilings on the Claude plan's usage, in percent, by window, which hold new runs; no usage

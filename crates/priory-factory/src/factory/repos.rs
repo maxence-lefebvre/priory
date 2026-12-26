@@ -14,12 +14,13 @@ use std::time::Duration;
 #[serde(deny_unknown_fields)]
 pub struct Repo {
     /// Runs after the daemon adds a task's new worktree, before its agent starts. A failure blocks
-    /// the task.
+    /// the task. Nothing runs when unset.
     pub setup: Option<Recipe>,
     /// Runs after the daemon adds back the worktree a retirement removed, before its agent
-    /// starts. A failure blocks the task.
+    /// starts. A failure blocks the task. Nothing runs when unset.
     pub resume: Option<Recipe>,
     /// Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree.
+    /// Nothing runs when unset.
     pub teardown: Option<Recipe>,
     /// The folders, relative to the worktree, that a build regenerates; `["target"]` in a worktree
     /// with a `Cargo.toml` when unset, else none. The sweep deletes them in idle worktrees when

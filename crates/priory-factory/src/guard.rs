@@ -66,7 +66,8 @@ pub struct CommandGuard {
     pub name: String,
     /// The program, then the first words after its options, such as `["fly", "deploy"]`.
     pub run: Vec<String>,
-    /// When set, the command matches only with one of these options, such as `--prod`.
+    /// When set, the command matches only with one of these options, such as `--prod`. None when
+    /// unset: any options match.
     #[serde(default)]
     pub flags: Vec<String>,
 }

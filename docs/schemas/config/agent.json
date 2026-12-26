@@ -53,7 +53,7 @@
       "properties": {
         "allow": {
           "default": [],
-          "description": "Claude Code permission rules the run allows, such as `Bash(cargo test:*)`.",
+          "description": "Claude Code permission rules the run allows, such as `Bash(cargo test:*)`; none when unset.",
           "items": {
             "type": "string"
           },
@@ -73,7 +73,7 @@
         },
         "deny": {
           "default": [],
-          "description": "Claude Code permission rules the run denies, such as `Bash(git push:*)`.",
+          "description": "Claude Code permission rules the run denies, such as `Bash(git push:*)`; none when unset.",
           "items": {
             "type": "string"
           },
@@ -176,7 +176,7 @@
     },
     "investigator": {
       "default": false,
-      "description": "Makes the agent an investigator: a read-only agent that only answers other agents'\nconsults, one question each, in a fresh run.",
+      "description": "Makes the agent an investigator: a read-only agent that only answers other agents'\nconsults, one question each, in a fresh run. False when unset.",
       "type": "boolean"
     },
     "mcpServers": {

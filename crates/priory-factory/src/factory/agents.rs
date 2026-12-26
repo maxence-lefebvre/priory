@@ -114,7 +114,7 @@ pub struct Agent {
     /// daemon's: the person's own credentials. Not on a cloud agent.
     pub secrets: Option<Vec<String>>,
     /// Makes the agent an investigator: a read-only agent that only answers other agents'
-    /// consults, one question each, in a fresh run.
+    /// consults, one question each, in a fresh run. False when unset.
     #[serde(default)]
     pub investigator: bool,
     /// Claude Code's own `permissions` settings, so rules copy across.
@@ -184,10 +184,10 @@ pub struct Permissions {
     /// `manual` when unset. `default` reads as `manual`. `bypassPermissions` is refused.
     #[serde(default, deserialize_with = "refuse_bypass", skip_serializing)]
     pub default_mode: Option<PermissionMode>,
-    /// Claude Code permission rules the run allows, such as `Bash(cargo test:*)`.
+    /// Claude Code permission rules the run allows, such as `Bash(cargo test:*)`; none when unset.
     #[serde(default)]
     pub allow: Vec<String>,
-    /// Claude Code permission rules the run denies, such as `Bash(git push:*)`.
+    /// Claude Code permission rules the run denies, such as `Bash(git push:*)`; none when unset.
     #[serde(default)]
     pub deny: Vec<String>,
 }

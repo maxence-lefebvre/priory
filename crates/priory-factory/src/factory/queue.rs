@@ -131,7 +131,8 @@ pub struct Cloud {
     pub gateway: bool,
     /// The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which each cloud
     /// session connects to with the cloud key, and the `url` of the repository's `priory` server:
-    /// `https://`, or `http://` to a loopback host only. `gateway = true` needs it.
+    /// `https://`, or `http://` to a loopback host only. None when unset; `gateway = true` needs
+    /// it.
     pub gateway_url: Option<String>,
 }
 

@@ -150,7 +150,7 @@
               "type": "null"
             }
           ],
-          "description": "What the task waits for before it enters the step. `merged`: every pull request of the\ntask's stack merged. Until then the task sleeps on the checks, and green checks alone do not\nmove it on."
+          "description": "What the task waits for before it enters the step. `merged`: every pull request of the\ntask's stack merged. Until then the task sleeps on the checks, and green checks alone do not\nmove it on. The task enters the step at once when unset."
         },
         "agent": {
           "description": "The agent that runs a model step, by folder name under `agents/`. A model step without\n`debate` needs it.",
@@ -185,7 +185,7 @@
           "type": "boolean"
         },
         "budget": {
-          "description": "Model steps only: the dollars the task may spend at this step, such as `\"1.00\"`, an amount\nabove zero. At each turn end, Priory prices the step's tokens with `prices.toml`, by the\nmodel the transcript names. A turn over it that sent a result moves the task and its\n`factory.step.ended` record carries `overrun`. Any other turn over it, or a turn whose cost\nis unknown, ends the run and fails the task. Inside a turn, the daemon reads the transcript\nat most once a minute and ends a run that passed the budget, unless it sent its result.",
+          "description": "Model steps only: the dollars the task may spend at this step, such as `\"1.00\"`, an amount\nabove zero. At each turn end, Priory prices the step's tokens with `prices.toml`, by the\nmodel the transcript names. A turn over it that sent a result moves the task and its\n`factory.step.ended` record carries `overrun`. Any other turn over it, or a turn whose cost\nis unknown, ends the run and fails the task. Inside a turn, the daemon reads the transcript\nat most once a minute and ends a run that passed the budget, unless it sent its result. No\nbudget when unset.",
           "pattern": "^[0-9]+(\\.[0-9]+)?$",
           "type": [
             "string",
@@ -197,7 +197,7 @@
             "$ref": "#/definitions/By"
           },
           "default": {},
-          "description": "Who decides an outcome's edge, where it differs from the step's decider.",
+          "description": "Who decides an outcome's edge, where it differs from the step's decider, such as\n`{ passed = \"asleep\" }`; the step's `decides` when unset.",
           "type": "object"
         },
         "checkout": {
@@ -218,7 +218,7 @@
               "type": "null"
             }
           ],
-          "description": "Human steps only: a command an answer runs once, as an ask's `command`. `argv`, the program\nand its arguments; `target`, `worktree` or a name in `[asks.targets]`, `worktree` when\nunset; `runs`, the options that run it."
+          "description": "Human steps only: a command an answer runs once, as an ask's `command`. `argv`, the program\nand its arguments; `target`, `worktree` or a name in `[asks.targets]`, `worktree` when\nunset; `runs`, the options that run it. Such as\n`{ argv = [\"cargo\", \"test\"], target = \"repo\", runs = [\"run\"] }`."
         },
         "debate": {
           "anyOf": [
@@ -229,7 +229,7 @@
               "type": "null"
             }
           ],
-          "description": "Model steps only, in place of `agent`: two agents who debate the step's prompt for a fixed\nnumber of rounds. `agents`, exactly two different agents in speaking order; `rounds`, the\nrounds after the openings, 1 to 5; `cap`, the most the debate may cost, such as `\"$3.00\"`,\npriced from `prices.toml`; `roles`, optional, each agent's role, such as\n`{ architect = \"propose\", skeptic = \"attack\" }`."
+          "description": "Model steps only, in place of `agent`: two agents who debate the step's prompt for a fixed\nnumber of rounds. `agents`, exactly two different agents in speaking order; `rounds`, the\nrounds after the openings, 1 to 5; `cap`, the most the debate may cost, such as `\"$3.00\"`,\npriced from `prices.toml`; `roles`, optional, each agent's role, such as\n`{ architect = \"propose\", skeptic = \"attack\" }`. No debate when unset."
         },
         "decides": {
           "allOf": [
@@ -255,7 +255,7 @@
             "type": "array"
           },
           "default": {},
-          "description": "Model steps only: the scorers that grade an outcome before the daemon stores it, by outcome,\neach on `result` or `diff`. Its `fail` or `error` refuses the outcome. A gate never approves\nanything. Without it, no scorer grades an outcome.",
+          "description": "Model steps only: the scorers that grade an outcome before the daemon stores it, by outcome,\neach on `result` or `diff`. Its `fail` or `error` refuses the outcome. A gate never approves\nanything. Such as `{ passed = [\"tests\", \"does-what-was-asked\"] }`. Without it, no scorer\ngrades an outcome.",
           "type": "object"
         },
         "guard": {
@@ -297,12 +297,12 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Each outcome and the step it leads to, or `done` or `stop`.",
+          "description": "Each outcome and the step it leads to, or `done` or `stop`, such as\n`{ passed = \"done\", failed = \"stop\" }`.",
           "type": "object"
         },
         "options": {
           "default": [],
-          "description": "The answers a person picks from at a human step, which needs them.",
+          "description": "The answers a person picks from at a human step, which needs them; none when unset.",
           "items": {
             "type": "string"
           },
@@ -310,7 +310,7 @@
         },
         "plan_requires": {
           "default": [],
-          "description": "Model steps only: the plan result fields this step's `prompt` or its agent's instructions\nmust ask for. `priory check` refuses the step when neither mentions a named field.",
+          "description": "Model steps only: the plan result fields this step's `prompt` or its agent's instructions\nmust ask for; none when unset. `priory check` refuses the step when neither mentions a named\nfield.",
           "items": {
             "$ref": "#/definitions/PlanField"
           },
@@ -328,7 +328,7 @@
             "$ref": "#/definitions/Proof"
           },
           "default": {},
-          "description": "Model steps only: the proof the daemon checks before it accepts an outcome, by outcome.\n`gate-passed`: the factory's `gate` passed at the head of the task's branch. Without it,\nevery outcome is the agent's word.",
+          "description": "Model steps only: the proof the daemon checks before it accepts an outcome, by outcome.\n`gate-passed`: the factory's `gate` passed at the head of the task's branch. Such as\n`{ passed = \"gate-passed\" }`. Without it, every outcome is the agent's word.",
           "type": "object"
         },
         "question": {
@@ -339,7 +339,7 @@
           ]
         },
         "record": {
-          "description": "Model steps only: the factory's command that records evidence after the step's result,\nrelative to the factory folder. It must be an executable file inside the folder. The daemon\nruns it in a checkout of the result's commit, and admits the files it writes as the result's\nitems.",
+          "description": "Model steps only: the factory's command that records evidence after the step's result,\nrelative to the factory folder. It must be an executable file inside the folder. The daemon\nruns it in a checkout of the result's commit, and admits the files it writes as the result's\nitems. Nothing records evidence when unset.",
           "type": [
             "string",
             "null"

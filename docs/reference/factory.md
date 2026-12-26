@@ -136,7 +136,7 @@ See [cloud.md](../daemon/cloud.md) for what a cloud run is.
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `gateway` | boolean | no | Whether each cloud run gets a run grant and reaches `ask`, `wait` and `result` through the diocese's gateway, and a cloud step may route any outcome. False when unset: a cloud run reports by its branch push only. The repository's `.mcp.json` declares the server, and the cloud environment holds `PRIORY_CLOUD_KEY`. |
-| `gateway_url` | string | no | The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which each cloud session connects to with the cloud key, and the `url` of the repository's `priory` server: `https://`, or `http://` to a loopback host only. `gateway = true` needs it. |
+| `gateway_url` | string | no | The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which each cloud session connects to with the cloud key, and the `url` of the repository's `priory` server: `https://`, or `http://` to a loopback host only. None when unset; `gateway = true` needs it. |
 | `max` | integer, at least 1 | no | How many cloud runs a runner has at once, 4 when unset. Past it, a task waits to start one. |
 | `sessions` | integer, at least 1 | no | How many cloud sessions one task may start, 10 when unset. Past it, the task blocks. |
 <!-- /keys -->
@@ -215,9 +215,9 @@ optional. See [Recipes](../daemon/runs.md#recipes) for when each runs and what a
 | `build` | array of strings | no | The folders, relative to the worktree, that a build regenerates; `["target"]` in a worktree with a `Cargo.toml` when unset, else none. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an empty or absolute path, or one with `.` or `..`. |
 | `cloud` | boolean | no | Whether a task of the repository may start Claude cloud sessions, which push its branch to GitHub before a person approves `open-pr`; false when unset. Without it, such a task blocks. |
 | `cloud_setup` | string | no | A script in the repository that installs what its checks need in a Claude cloud session. `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the cloud environment's setup script. It holds no secret: anyone who uses the environment can read it. |
-| `resume` | table | no | Runs after the daemon adds back the worktree a retirement removed, before its agent starts. A failure blocks the task. |
-| `setup` | table | no | Runs after the daemon adds a task's new worktree, before its agent starts. A failure blocks the task. |
-| `teardown` | table | no | Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree. |
+| `resume` | table | no | Runs after the daemon adds back the worktree a retirement removed, before its agent starts. A failure blocks the task. Nothing runs when unset. |
+| `setup` | table | no | Runs after the daemon adds a task's new worktree, before its agent starts. A failure blocks the task. Nothing runs when unset. |
+| `teardown` | table | no | Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree. Nothing runs when unset. |
 <!-- /keys -->
 
 More on each key:
@@ -393,7 +393,7 @@ See [trace.md](../daemon/trace.md), [metrics.md](../daemon/metrics.md) and, for 
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `headers_env` | string | no | The environment variable that holds the headers each request carries, such as an API key, as `key1=value1,key2=value2` with URL-encoded values; no headers when unset. Never the headers themselves. The daemon refuses to start when it is unset, empty or malformed. `priory check` refuses a value that is not a variable name. No run, hook, `.envrc` or command the daemon starts gets the variable, even under its standard name. An agent gets it only through a secret it names whose `env` and `as` both name the variable. Screens hide its value. |
-| `metrics` | array of `process`, `log`, `runs`, `intake`, `work` or `room` values | no | The metric groups each process sends to the endpoint's `/v1/metrics`: `process`, `log`, `runs`, `intake`, `work` and `room`. None sends no metric. `PRIORY_METRICS` replaces it for one process. |
+| `metrics` | array of `process`, `log`, `runs`, `intake`, `work` or `room` values | no | The metric groups each process sends to the endpoint's `/v1/metrics`: `process`, `log`, `runs`, `intake`, `work` and `room`. None when unset: no metric is sent. `PRIORY_METRICS` replaces it for one process. |
 | `metrics_cap` | integer, at least 1 | no | The data points a process sends per minute at most, over a rolling minute, at least 1; 1000 when unset. |
 | `metrics_every` | duration | no | How often a process samples its groups and sends one request, at least 10s; 60s when unset. |
 | `otlp` | string | yes | The OTLP/HTTP base URL, such as `http://127.0.0.1:4318`; spans go to its `/v1/traces`. |
@@ -587,7 +587,7 @@ and [tools.md](tools.md#commands-an-answer-runs) for the commands an answer runs
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `deliver` | string | no | The command that delivers an outside ask's answer or dismissal to the session that asked, relative to the factory folder. It gets the ask's id, revision, session, `answered` or `dismissed`, and the answer as its arguments, and who decided in `PRIORY_ANSWERED_BY`: `person`, `session:<name>` or `agent:<name>`. Without it, the answer is only stored. `priory check` refuses one that is not an executable file. |
-| `targets` | table | no | The folders, besides the task's worktree, where an answer can run an agent's ask command, by name, relative to the factory folder or absolute; only `worktree` when unset. |
+| `targets` | table | no | The folders, besides the task's worktree, where an answer can run an agent's ask command, by name, relative to the factory folder or absolute, such as `{ ops = "../ops" }`; only `worktree` when unset. |
 <!-- /keys -->
 
 ## `[auto_answer]`
@@ -723,7 +723,7 @@ Each entry of `commands`:
 <!-- keys: CommandGuard -->
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
-| `flags` | array of strings | no | When set, the command matches only with one of these options, such as `--prod`. |
+| `flags` | array of strings | no | When set, the command matches only with one of these options, such as `--prod`. None when unset: any options match. |
 | `name` | string | yes | The guard's name, which no other guard has and a workflow's `guard.allow` names. |
 | `run` | array of strings | yes | The program, then the first words after its options, such as `["fly", "deploy"]`. |
 <!-- /keys -->
@@ -765,8 +765,8 @@ Each entry of `terms` needs `text` or `regex`, or both:
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `label` | string | yes | The name a refusal gives in place of the term. Used once, and holds no term itself. |
-| `regex` | array of strings | no | Regexes, in the regex crate's syntax, matched one line at a time. |
-| `text` | array of strings | no | Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only at a word's edge, so `acme` does not match `acme_x`: use `regex` for that. |
+| `regex` | array of strings | no | Regexes, in the regex crate's syntax, such as `'\bACME-\d+'`, matched one line at a time; none when unset. |
+| `text` | array of strings | no | Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only at a word's edge, so `acme` does not match `acme_x`: use `regex` for that. None when unset. |
 <!-- /keys -->
 
 See [regex crate's syntax](https://docs.rs/regex/latest/regex/#syntax) for `regex`.
@@ -794,7 +794,7 @@ Spend caps in dollars, priced from `prices.toml`. See [spend.md](../daemon/spend
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `day` | number | no | Dollars the factory may spend in a local day; no cap when unset. Past it, a running task is held with an ask, and new runs wait. |
-| `lanes` | table of tables | no | Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name; no lane cap when unset. A lane's `day` or `week` cap only holds new runs. |
+| `lanes` | table of tables | no | Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name, such as `{ "core/intake" = { day = 10.0 } }`; no lane cap when unset. A lane's `day` or `week` cap only holds new runs. |
 | `task` | number | no | Dollars one task may spend; no cap when unset. Past it, the task is held with an ask to raise the cap or stop. |
 | `usage` | table | no | Ceilings on the Claude plan's usage, in percent, by window, which hold new runs; no usage cap when unset. |
 | `week` | number | no | Dollars the factory may spend in a week from Monday 00:00 local time, as `day`; no cap when unset. |
@@ -834,9 +834,9 @@ Claude runs wait while the reading is at today's ceiling or above, or stale. See
 | `ceiling` | number, 1 to 100 or table | yes | The percent of the window at which new runs wait, 1 to 100: one number, or a table of one per weekday keyed `mon` to `sun`, such as `{ tue = 20, fri = 80 }`. A day the table leaves out takes the nearest earlier day's percent. `priory budget set` overrides it for one budget day. |
 | `day_starts` | `HH:MM` | no | When a budget day starts, `HH:MM` in the runner's time zone; `00:00` when unset. It picks the weekday of a `ceiling` table and ends a `priory budget set`. |
 | `max_age` | duration | no | How old a reading may be before it is stale; 10m when unset, 1m at least. |
-| `source` | table | no | A JSON file to read instead of the Claude Code snapshot file, `~/.cache/over9k/usage/claude.json`. A field holds a number or a string of one. A time above 100000000000 is read as milliseconds. A field that holds anything else is an error that names the file and the field. When the source has no reading, the cap reports the source's error. |
+| `source` | table | no | A JSON file to read instead of the Claude Code snapshot file, `~/.cache/over9k/usage/claude.json`, which it reads when unset. A field holds a number or a string of one. A time above 100000000000 is read as milliseconds. A field that holds anything else is an error that names the file and the field. When the source has no reading, the cap reports the source's error. |
 | `stale` | `wait` or `start` | no | What a missing, unreadable, malformed or stale reading does: `wait` holds new runs, `start` holds nothing. `wait` when unset. With `start`, a stale reading at the ceiling or above still holds until its window's reset passes. |
-| `when` | table | no | When the cap holds; always when unset. It takes the `days`, `hours` and `timezone` of a runner filter's `when`, in the runner's own time zone without `timezone`. Outside it, the cap holds nothing. |
+| `when` | table | no | When the cap holds; always when unset. It takes the `days`, `hours` and `timezone` of a runner filter's `when`, in the runner's own time zone without `timezone`, such as `{ days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }`. Outside it, the cap holds nothing. |
 <!-- /keys -->
 
 See [spend.md](../daemon/spend.md#when-new-runs-wait) for `stale` and [`when`](runners.md) for `when`.
@@ -882,7 +882,7 @@ Who may consult which investigator, and the bounds of one consult. See
 <!-- keys: Consult -->
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
-| `allow` | table | no | Each asking agent's investigators, by the asking agent's name; nobody consults when unset. An agent with no line gets no `consult` tool. |
+| `allow` | table | no | Each asking agent's investigators, by the asking agent's name, such as `{ implementer = ["sentry"] }`; nobody consults when unset. An agent with no line gets no `consult` tool. |
 | `cap` | number | no | What one consult may cost, in dollars; 0.50 when unset. The daemon prices the investigator's tokens each second and ends its run once they cost this much. |
 | `deadline` | duration | no | How long from the `consult` call to its report, the wait for room included; 15m when unset. Past it, the daemon ends the investigator's task, queued or running. |
 | `per_task` | integer, at least 1 | no | How many consults one task may make; 5 when unset. |
@@ -924,8 +924,8 @@ what Priory gives it and the paths below, each at the same path as outside. See
 | --- | ---- | -------- | ------- |
 | `env` | array of strings | no | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`, `XDG_RUNTIME_DIR` and Priory's own. |
 | `kind` | `bwrap` | yes | `bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program. |
-| `read` | array of strings | no | Paths bound read-only, each absolute or under `~/`. A missing path is skipped. |
-| `write` | array of strings | no | Paths bound read-write, each absolute or under `~/`. A missing path is skipped. |
+| `read` | array of strings | no | Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when unset. |
+| `write` | array of strings | no | Paths bound read-write, each absolute or under `~/`. A missing path is skipped. None when unset. |
 <!-- /keys -->
 
 ```toml

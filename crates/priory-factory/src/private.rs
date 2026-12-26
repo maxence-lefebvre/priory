@@ -24,10 +24,11 @@ pub struct Term {
     /// The name a refusal gives in place of the term. Used once, and holds no term itself.
     pub label: String,
     /// Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only
-    /// at a word's edge, so `acme` does not match `acme_x`: use `regex` for that.
+    /// at a word's edge, so `acme` does not match `acme_x`: use `regex` for that. None when unset.
     #[serde(default)]
     pub text: Vec<String>,
-    /// Regexes, in the regex crate's syntax, matched one line at a time.
+    /// Regexes, in the regex crate's syntax, such as `'\bACME-\d+'`, matched one line at a time;
+    /// none when unset.
     #[serde(default)]
     pub regex: Vec<String>,
 }

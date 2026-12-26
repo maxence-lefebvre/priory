@@ -38,7 +38,8 @@ pub struct BatchDefaults {
 #[serde(deny_unknown_fields)]
 pub struct Asks {
     /// The folders, besides the task's worktree, where an answer can run an agent's ask command, by
-    /// name, relative to the factory folder or absolute; only `worktree` when unset.
+    /// name, relative to the factory folder or absolute, such as `{ ops = "../ops" }`; only
+    /// `worktree` when unset.
     #[serde(default)]
     pub targets: BTreeMap<String, PathBuf>,
     /// The command that delivers an outside ask's answer or dismissal to the session that asked,

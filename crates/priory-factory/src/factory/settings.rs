@@ -321,8 +321,8 @@ pub struct Telemetry {
     /// value.
     pub headers_env: Option<String>,
     /// The metric groups each process sends to the endpoint's `/v1/metrics`: `process`, `log`,
-    /// `runs`, `intake`, `work` and `room`. None sends no metric. `PRIORY_METRICS` replaces it for
-    /// one process.
+    /// `runs`, `intake`, `work` and `room`. None when unset: no metric is sent. `PRIORY_METRICS`
+    /// replaces it for one process.
     #[serde(default)]
     #[schemars(extend("items" = { "enum": ["process", "log", "runs", "intake", "work", "room"] }))]
     pub metrics: Vec<String>,

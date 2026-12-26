@@ -19,7 +19,7 @@
             "type": "string"
           },
           "default": {},
-          "description": "The folders, besides the task's worktree, where an answer can run an agent's ask command, by\nname, relative to the factory folder or absolute; only `worktree` when unset.",
+          "description": "The folders, besides the task's worktree, where an answer can run an agent's ask command, by\nname, relative to the factory folder or absolute, such as `{ ops = \"../ops\" }`; only\n`worktree` when unset.",
           "type": "object"
         }
       },
@@ -156,7 +156,7 @@
           "additionalProperties": {
             "$ref": "#/definitions/Limits"
           },
-          "description": "Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name; no lane cap when\nunset. A lane's `day` or `week` cap only holds new runs.",
+          "description": "Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name, such as\n`{ \"core/intake\" = { day = 10.0 } }`; no lane cap when unset. A lane's `day` or `week` cap\nonly holds new runs.",
           "type": "object"
         },
         "task": {
@@ -242,7 +242,7 @@
           "type": "boolean"
         },
         "gateway_url": {
-          "description": "The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which each cloud\nsession connects to with the cloud key, and the `url` of the repository's `priory` server:\n`https://`, or `http://` to a loopback host only. `gateway = true` needs it.",
+          "description": "The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which each cloud\nsession connects to with the cloud key, and the `url` of the repository's `priory` server:\n`https://`, or `http://` to a loopback host only. None when unset; `gateway = true` needs\nit.",
           "type": [
             "string",
             "null"
@@ -287,7 +287,7 @@
       "properties": {
         "flags": {
           "default": [],
-          "description": "When set, the command matches only with one of these options, such as `--prod`.",
+          "description": "When set, the command matches only with one of these options, such as `--prod`. None when\nunset: any options match.",
           "items": {
             "type": "string"
           },
@@ -323,7 +323,7 @@
             "type": "array"
           },
           "default": {},
-          "description": "Each asking agent's investigators, by the asking agent's name; nobody consults when unset.\nAn agent with no line gets no `consult` tool.",
+          "description": "Each asking agent's investigators, by the asking agent's name, such as\n`{ implementer = [\"sentry\"] }`; nobody consults when unset.\nAn agent with no line gets no `consult` tool.",
           "type": "object"
         },
         "cap": {
@@ -1098,7 +1098,7 @@
               "type": "null"
             }
           ],
-          "description": "Runs after the daemon adds back the worktree a retirement removed, before its agent\nstarts. A failure blocks the task."
+          "description": "Runs after the daemon adds back the worktree a retirement removed, before its agent\nstarts. A failure blocks the task. Nothing runs when unset."
         },
         "setup": {
           "anyOf": [
@@ -1109,7 +1109,7 @@
               "type": "null"
             }
           ],
-          "description": "Runs after the daemon adds a task's new worktree, before its agent starts. A failure blocks\nthe task."
+          "description": "Runs after the daemon adds a task's new worktree, before its agent starts. A failure blocks\nthe task. Nothing runs when unset."
         },
         "teardown": {
           "anyOf": [
@@ -1120,7 +1120,7 @@
               "type": "null"
             }
           ],
-          "description": "Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree."
+          "description": "Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree.\nNothing runs when unset."
         }
       },
       "type": "object"
@@ -1191,7 +1191,7 @@
         },
         "read": {
           "default": [],
-          "description": "Paths bound read-only, each absolute or under `~/`. A missing path is skipped.",
+          "description": "Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when\nunset.",
           "items": {
             "type": "string"
           },
@@ -1199,7 +1199,7 @@
         },
         "write": {
           "default": [],
-          "description": "Paths bound read-write, each absolute or under `~/`. A missing path is skipped.",
+          "description": "Paths bound read-write, each absolute or under `~/`. A missing path is skipped. None when\nunset.",
           "items": {
             "type": "string"
           },
@@ -1548,7 +1548,7 @@
         },
         "metrics": {
           "default": [],
-          "description": "The metric groups each process sends to the endpoint's `/v1/metrics`: `process`, `log`,\n`runs`, `intake`, `work` and `room`. None sends no metric. `PRIORY_METRICS` replaces it for\none process.",
+          "description": "The metric groups each process sends to the endpoint's `/v1/metrics`: `process`, `log`,\n`runs`, `intake`, `work` and `room`. None when unset: no metric is sent. `PRIORY_METRICS`\nreplaces it for one process.",
           "items": {
             "enum": [
               "process",
@@ -1596,7 +1596,7 @@
         },
         "regex": {
           "default": [],
-          "description": "Regexes, in the regex crate's syntax, matched one line at a time.",
+          "description": "Regexes, in the regex crate's syntax, such as `'\\bACME-\\d+'`, matched one line at a time;\nnone when unset.",
           "items": {
             "type": "string"
           },
@@ -1604,7 +1604,7 @@
         },
         "text": {
           "default": [],
-          "description": "Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only\nat a word's edge, so `acme` does not match `acme_x`: use `regex` for that.",
+          "description": "Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only\nat a word's edge, so `acme` does not match `acme_x`: use `regex` for that. None when unset.",
           "items": {
             "type": "string"
           },
@@ -1717,7 +1717,7 @@
               "type": "null"
             }
           ],
-          "description": "A JSON file to read instead of the Claude Code snapshot file,\n`~/.cache/over9k/usage/claude.json`. A field holds a number or a string of one. A time\nabove 100000000000 is read as milliseconds. A field that holds anything else is an error\nthat names the file and the field. When the source has no reading, the cap reports the\nsource's error."
+          "description": "A JSON file to read instead of the Claude Code snapshot file,\n`~/.cache/over9k/usage/claude.json`, which it reads when unset. A field holds a number or a\nstring of one. A time above 100000000000 is read as milliseconds. A field that holds anything else is an error\nthat names the file and the field. When the source has no reading, the cap reports the\nsource's error."
         },
         "stale": {
           "allOf": [
@@ -1736,7 +1736,7 @@
               "type": "null"
             }
           ],
-          "description": "When the cap holds; always when unset. It takes the `days`, `hours` and `timezone` of a\nrunner filter's `when`, in the runner's own time zone without `timezone`. Outside it, the\ncap holds nothing."
+          "description": "When the cap holds; always when unset. It takes the `days`, `hours` and `timezone` of a\nrunner filter's `when`, in the runner's own time zone without `timezone`, such as\n`{ days = [\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"], hours = \"08:00-18:00\" }`. Outside it, the\ncap holds nothing."
         }
       },
       "required": [

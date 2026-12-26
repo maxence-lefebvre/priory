@@ -70,8 +70,8 @@ pub struct UsageCap {
     #[serde(default)]
     pub stale: Stale,
     /// A JSON file to read instead of the Claude Code snapshot file,
-    /// `~/.cache/over9k/usage/claude.json`. A field holds a number or a string of one. A time
-    /// above 100000000000 is read as milliseconds. A field that holds anything else is an error
+    /// `~/.cache/over9k/usage/claude.json`, which it reads when unset. A field holds a number or a
+    /// string of one. A time above 100000000000 is read as milliseconds. A field that holds anything else is an error
     /// that names the file and the field. When the source has no reading, the cap reports the
     /// source's error.
     pub source: Option<Source>,
@@ -80,7 +80,8 @@ pub struct UsageCap {
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub max_age: Option<Duration>,
     /// When the cap holds; always when unset. It takes the `days`, `hours` and `timezone` of a
-    /// runner filter's `when`, in the runner's own time zone without `timezone`. Outside it, the
+    /// runner filter's `when`, in the runner's own time zone without `timezone`, such as
+    /// `{ days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }`. Outside it, the
     /// cap holds nothing.
     pub when: Option<Window>,
 }
