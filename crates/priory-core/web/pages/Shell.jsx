@@ -16,7 +16,7 @@ import { pageTitle } from "../pages.js";
 import { placeAt, replace } from "../router.js";
 import { session, signIn } from "../session.js";
 import { refresh } from "../data.js";
-import { firstAsk } from "../desk.js";
+import { deckOf, firstAsk } from "../desk.js";
 import { taskLabel } from "../tasks.js";
 import { Icon } from "../components/Icon.jsx";
 import { moved } from "../moved.js";
@@ -62,8 +62,8 @@ const Signed = memo(function Signed() {
   const views = useViews().data;
   const desk = useDesk().data;
   useLinks();
-  // A phone opens no ask on arrival: only a wide screen draws the drawer.
-  const place = placeAt(location, desk, size === "wide");
+  // The Desk lands on its first card once, on every screen.
+  const place = placeAt(location, desk);
   const at = useMemo(() => where(place.href), [place.href]);
   const task = useKeptTask(at.task);
   const tasks = useKeptTasks();
@@ -93,7 +93,12 @@ const Signed = memo(function Signed() {
   }, [place.href, owners]);
   const factory = views?.factory;
   const value = useMemo(() => ({ href: place.href, entry: place.entry, trail: place.trail, at, size, shell, section, layout, abbots, factoryAbbots: views?.abbots, factory }), [place, at, size, shell, section, layout, abbots, views?.abbots, factory]);
-  const open = desk?.items.filter((item) => item.kind === "ask").length;
+  // One number on the tab, the rail, the deck's head and the app's icon: the person's turns.
+  const open = desk ? deckOf(desk).length : undefined;
+  useEffect(() => {
+    if (open === undefined || !("setAppBadge" in navigator)) return;
+    (open ? navigator.setAppBadge(open) : navigator.clearAppBadge()).catch(() => {});
+  }, [open]);
   return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} abbots={abbots} tab={Boolean(views?.abbots?.length)} here={section} layout={layout} open={open} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><MenuSheet /><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
 });
 

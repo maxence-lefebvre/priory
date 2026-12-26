@@ -29,7 +29,7 @@ import { CardOptions } from "./Asks.jsx";
 import { DockFor, dockAsk, useDocked } from "./TaskPage.jsx";
 import { Entry } from "../components/Thread.jsx";
 import { Mark } from "../components/Mark.jsx";
-import { ItemRow } from "./Desk.jsx";
+import { ItemRow } from "./DeskActs.jsx";
 import { JournalReader, entryIn } from "./Journals.jsx";
 import { listClass, usePlace } from "./place.js";
 import { Line1 } from "../components/Lists.jsx";

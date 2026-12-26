@@ -162,7 +162,7 @@ export const History = memo(function History({ opens = null }) {
   if (report) return <ReportDetail id={report} />;
   let body = <Feed range={range} wide={wide} />;
   if (lens) body = <CostsLens lens={lens} wide={wide} />;
-  else if (kind === "unrouted") body = <UnroutedRows />;
+  else if (kind === "unrouted") body = <UnroutedRows record />;
   else if (kind === "report") body = <ReportList />;
   else if (kind === "ended") body = <Ended />;
   else if (kind) body = <AskList kind={kind} />;

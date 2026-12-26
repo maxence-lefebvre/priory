@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "./md.js";
-import { ASK_VIEWS, answerComments, lostComments, moveSelection, planLines, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX, heldOf, holdable, threadOfAsk } from "./asks.js";
+import { ASK_VIEWS, answerComments, lostComments, moveSelection, planLines, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX, heldOf, heldUntil, holdable, threadOfAsk } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -607,4 +607,17 @@ test("an ask whose title is its question without the question mark is headed by 
   const other = ask(3, { title: "Deploy?", question: "Deploy ENG-250 to staging?" });
   assert.equal(askHeading(other), "Deploy?");
   assert.equal(askBody(other), "Deploy ENG-250 to staging?");
+});
+
+test("a 304 during a hold keeps the deadline of the first read, on a list and on one ask", () => {
+  const held = { ...ask(7, { revision: 1 }), pending: { call: "c", answer: "yes", left_ms: 4000 } };
+  const body = { revision: 3, asks: [held] };
+  const first = heldUntil(body, 10_000);
+  // A 304 brings the same rows back, under a new revision, 3 s later.
+  const kept = heldUntil({ ...body, revision: 4 }, 13_000);
+  assert.equal(first.asks[0].pending.until, 14_000);
+  assert.equal(kept.asks[0].pending.until, 14_000);
+  assert.equal(heldUntil({ ...held, revision: 1 }, 13_000).pending.until, 14_000);
+  const fresh = { ...held, pending: { ...held.pending, left_ms: 1000 } };
+  assert.equal(heldUntil(fresh, 13_000).pending.until, 14_000, "a new read counts from its own time");
 });

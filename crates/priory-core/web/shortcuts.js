@@ -6,8 +6,10 @@
 // ranks first, null with none, `on` whether single-key shortcuts are on, and `now` the time of the
 // press in ms.
 
+import { cardHref } from "./desk.js";
+
 /** G then one of these letters opens its panel: [address, name]. */
-export const GO = { d: ["/", "Desk"], a: ["/asks", "Asks"], w: ["/work", "Work"], h: ["/history", "History"], b: ["/work/runbooks", "Runbooks"] };
+export const GO = { d: ["/", "Desk"], a: ["/?list=asks", "Asks"], w: ["/work", "Work"], h: ["/history", "History"], b: ["/work/runbooks", "Runbooks"] };
 /** How long G waits for its letter, in ms. */
 const CHORD_MS = 1500;
 let chordAt = -Infinity;
@@ -34,10 +36,10 @@ export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, n
     go(GO[event.key][0]);
     return;
   }
-  // G then N opens the ask that ranks first, or the Asks panel, which says none is open.
+  // G then N opens the card of the ask that ranks first, or the Desk, which says none is open.
   if (chord && event.key === "n") {
     event.preventDefault();
-    go(next === null ? "/asks" : `/asks/${next}`);
+    go(next == null ? "/" : cardHref(`ask:${next}`));
     return;
   }
   const move = (to) => to && go(to.href);

@@ -58,18 +58,18 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
   const [label, name] = PANELS[panel];
   return (
     <a href={panelHref(panel, layout)} aria-current={current === panel ? "page" : "false"}>
-      <Icon name={name} size="s20" />{label}{panel === "desk" && open ? <span className="badge num" aria-label={`${open} open asks`}>{open}</span> : null}
+      <Icon name={name} size="s20" />{label}{panel === "desk" && open ? <span className="badge num" aria-label={`${open} ${open === 1 ? "turn" : "turns"} yours`}>{open}</span> : null}
     </a>
   );
 });
 
 /**
  * The navigation: a rail on a wide screen, else a bar of the first four panels, Abbots in a factory
- * that has one, and the factory menu.
+ * that has one, and the factory menu. On a phone Flows is in the menu, which lists it first.
  */
 const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false }) {
   const panels = navPanels(layout);
-  const shown = rail ? panels : panels.slice(0, 4);
+  const shown = rail ? panels : panels.filter((panel) => panel !== "workflow").slice(0, 4);
   // Runbooks live under Work: on a wide screen their own link is the current one.
   const runbooks = rail && current === "work" && here === "runbooks";
   const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={runbooks ? null : current} open={open} layout={layout} />);
