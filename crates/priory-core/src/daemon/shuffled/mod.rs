@@ -105,8 +105,8 @@ fn sequence() -> impl Strategy<Value = Vec<Step>> {
         ]
     });
     let start = prop_oneof![Just(vec![Step::Request { issue: 0 }]), opened];
-    (start, prop::collection::vec(steps::step(), 1..60)).prop_map(|(mut start, steps)| {
-        start.extend(steps);
+    (start, prop::collection::vec(steps::chunk(), 1..60)).prop_map(|(mut start, chunks)| {
+        start.extend(chunks.into_iter().flatten());
         start
     })
 }
@@ -162,7 +162,6 @@ fn a_result_answered_open_and_green_checks_end_the_task_done() {
 }
 
 #[test]
-#[ignore = "fails on main: a result after a say stores no gate before its approval, so the old gates still post the stack's green report"]
 fn found_a_stack_is_green_while_its_top_has_a_newer_head() {
     let steps = vec![
         Step::Request { issue: 0 },
@@ -185,6 +184,7 @@ fn found_a_stack_is_green_while_its_top_has_a_newer_head() {
         },
         Step::AllGreen { task: 0, pull: 2 },
     ];
+    assert_eq!(play(&steps), Ok(()));
     assert_eq!(
         green_reports(&steps),
         0,
@@ -194,6 +194,14 @@ fn found_a_stack_is_green_while_its_top_has_a_newer_head() {
 
 /// How many green stack reports `steps` post, with no rule judging them.
 fn green_reports(steps: &[Step]) -> i64 {
+    count_after(
+        steps,
+        "SELECT count(*) FROM inbox WHERE json_extract(data, '$.line') LIKE '%is green%'",
+    )
+}
+
+/// The count `sql` reads once `steps` played, with no rule judging them.
+fn count_after(steps: &[Step], sql: &str) -> i64 {
     let mut shuffle = Shuffle::new(2);
     for step in steps {
         if !shuffle.apply(step).skipped {
@@ -202,12 +210,90 @@ fn green_reports(steps: &[Step]) -> i64 {
     }
     shuffle
         .db
-        .query_row(
-            "SELECT count(*) FROM inbox WHERE json_extract(data, '$.line') LIKE '%is green%'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("reports read")
+        .query_row(sql, [], |row| row.get(0))
+        .expect("the count reads")
+}
+
+/// A result that pushes a stack of `stack` and the answer that opens its pull requests.
+fn result_answered(stack: u8) -> Vec<Step> {
+    vec![
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+    ]
+}
+
+#[test]
+fn the_answer_to_a_results_approval_gates_the_top_it_withdrew() {
+    let mut steps = vec![Step::Request { issue: 0 }];
+    steps.extend(result_answered(2));
+    steps.extend([
+        Step::AllGreen { task: 0, pull: 0 },
+        Step::AllGreen { task: 0, pull: 1 },
+        Step::Say { task: 0 },
+        Step::Elapse { seconds: 2 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+    ]);
+    let open = "SELECT count(*) FROM waits WHERE daemon AND fired IS NULL AND withdrawn IS NULL";
+    assert_eq!(
+        count_after(&steps, open),
+        1,
+        "the result ends the top's gate"
+    );
+    steps.push(Step::Answer {
+        ask: 0,
+        option: 0,
+        stale: false,
+    });
+    assert_eq!(count_after(&steps, open), 2, "the answer gates both again");
+    steps.push(Step::AllGreen { task: 0, pull: 1 });
+    assert_eq!(green_reports(&steps), 2, "green at the top's new head");
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_lower_branch_the_result_could_not_read_is_green_once_github_reads_its_head() {
+    let mut steps = vec![Step::Request { issue: 0 }];
+    steps.extend(result_answered(2));
+    steps.extend([
+        Step::Say { task: 0 },
+        Step::Elapse { seconds: 2 },
+        Step::Unread { task: 0, pull: 0 },
+    ]);
+    steps.extend(result_answered(2));
+    steps.extend([
+        Step::AllGreen { task: 0, pull: 0 },
+        Step::AllGreen { task: 0, pull: 1 },
+    ]);
+    assert_eq!(green_reports(&steps), 0, "the bottom's head is unread");
+    let mut read = steps.clone();
+    read.push(Step::HeadRead { fails: false });
+    assert_eq!(green_reports(&read), 1, "GitHub's read confirms the head");
+    assert_eq!(play(&read), Ok(()));
+    steps.extend([
+        Step::HeadRead { fails: true },
+        Step::Elapse { seconds: 3700 },
+    ]);
+    let asked = "SELECT count(*) FROM asks WHERE name LIKE 'ci-timeout-%' AND answer IS NULL
+                   AND withdrawn IS NULL";
+    assert_eq!(
+        count_after(&steps, asked),
+        1,
+        "a failed read waits for a person"
+    );
+    assert_eq!(green_reports(&steps), 0);
+    assert_eq!(play(&steps), Ok(()));
 }
 
 #[test]
@@ -231,7 +317,6 @@ fn a_close_that_fires_a_gate_behind_an_unread_prompt_applies() {
 }
 
 #[test]
-#[ignore = "fails on main: a result names its branches with no commit, so a lower gate trusts its old head's green checks until the intake hears of the new head"]
 fn found_a_stack_is_green_while_its_bottom_has_a_newer_head() {
     let steps = vec![
         Step::Request { issue: 0 },
@@ -268,6 +353,7 @@ fn found_a_stack_is_green_while_its_bottom_has_a_newer_head() {
             stale: false,
         },
     ];
+    assert_eq!(play(&steps), Ok(()));
     assert_eq!(
         green_reports(&steps),
         0,
@@ -506,5 +592,108 @@ fn a_late_red_check_of_an_answered_head_keeps_a_restacked_task_asleep() {
             stale: false,
         },
     ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_red_check_of_a_lower_head_delivered_again_wakes_no_one() {
+    let mut steps = vec![Step::Request { issue: 0 }];
+    steps.extend(result_answered(3));
+    steps.extend([
+        Step::Merge { task: 0, pull: 1 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::HeldAnswer {
+            ask: 0,
+            option: 0,
+            seconds: 1,
+        },
+        Step::Request { issue: 0 },
+        Step::Green {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Say { task: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::AllGreen { task: 0, pull: 0 },
+        Step::Green {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Answer {
+            ask: 1,
+            option: 0,
+            stale: false,
+        },
+        Step::Again { back: 3 },
+    ]);
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_late_check_at_the_results_commit_hides_no_newer_head_from_the_report() {
+    let mut steps = vec![Step::Request { issue: 0 }];
+    steps.extend(result_answered(3));
+    steps.extend([
+        Step::Say { task: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::AllGreen { task: 0, pull: 2 },
+        Step::Merge { task: 0, pull: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Green {
+            task: 0,
+            pull: 1,
+            check: 0,
+        },
+        Step::Late {
+            task: 0,
+            pull: 1,
+            check: 0,
+            red: false,
+        },
+        Step::Green {
+            task: 0,
+            pull: 2,
+            check: 1,
+        },
+        Step::Green {
+            task: 0,
+            pull: 2,
+            check: 0,
+        },
+        Step::Elapse { seconds: 2 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+    ]);
     assert_eq!(play(&steps), Ok(()));
 }

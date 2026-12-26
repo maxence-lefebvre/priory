@@ -154,10 +154,8 @@ fn stack(shuffle: &Shuffle, task: i64) -> Vec<&Pull> {
         .collect()
 }
 
-/// The newest head of `pull` the daemon could know: the head of an event delivered after the
-/// task's last result that no result of the task named, else that result's commit on its branch.
-/// The commit the newest gate of `pull` is pinned to, or `Some(None)` for a lower gate, which the
-/// daemon judges at its newest head. None before any gate.
+/// The commit the newest gate of `pull` is pinned to, or `Some(None)` for a lower gate whose result
+/// read no commit. None before any gate.
 fn gate_pin(shuffle: &Shuffle, pull: &Pull) -> Option<Option<String>> {
     shuffle
         .db
@@ -171,6 +169,8 @@ fn gate_pin(shuffle: &Shuffle, pull: &Pull) -> Option<Option<String>> {
         .expect("waits read")
 }
 
+/// The newest head of `pull` the daemon could know: the head of an event delivered after the
+/// task's last result, pushed after the commit that result left on the branch, else that commit.
 fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
     let results: Vec<_> = shuffle
         .results
@@ -187,14 +187,21 @@ fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
             .filter_map(|message| message.data["head_sha"].as_str())
             .filter_map(|head| at(head).map(|place| (place, head)))
     };
-    let pinned = match gate_pin(shuffle, pull) {
-        Some(None) => None,
+    // The worktree's commit, even when the daemon could not read it: GitHub's read then confirms it.
+    let read = results
+        .last()
+        .and_then(|pushed| pushed.heads.get(&pull.branch))
+        .and_then(|head| at(head));
+    let pushed = pull
+        .heads
+        .iter()
+        .rposition(|head| results.iter().any(|pushed| &pushed.commit == head));
+    let pin = match gate_pin(shuffle, pull) {
         Some(Some(sha)) => at(&sha),
-        None => pull
-            .heads
-            .iter()
-            .rposition(|head| results.iter().any(|pushed| &pushed.commit == head)),
+        _ => None,
     };
+    // A gate pinned before the newest result does not hide the head that result left.
+    let pinned = [pin, read, pushed].into_iter().flatten().max();
     match pinned {
         // A head pushed after the result's commit, that an event since the result named. A late
         // event of an older head moves nothing.
@@ -202,8 +209,7 @@ fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
             .filter(|(place, _)| *place > pinned)
             .max_by_key(|(place, _)| *place)
             .map_or_else(|| pull.heads[pinned].clone(), |(_, head)| head.to_owned()),
-        // A lower pull request's head reaches the daemon only through an event, since a result
-        // names its branches with no commit, and it follows the head its inbox saw last.
+        // A pull request no result pushed reaches the daemon only through an event.
         None => heard(0)
             .next()
             .map_or_else(|| pull.head().to_owned(), |(_, head)| head.to_owned()),
@@ -281,7 +287,8 @@ fn replaced_red(shuffle: &Shuffle, before: &Before) -> Option<String> {
     None
 }
 
-/// A stack's green report comes only when every open pull request of it is green.
+/// A stack's green report comes only when every open pull request of it is green at its newest
+/// known head (waits.md, A stack of pull requests).
 fn green_report(shuffle: &Shuffle, before: &Before) -> Option<String> {
     for line in green_reports(&shuffle.db)
         .iter()
@@ -294,12 +301,15 @@ fn green_report(shuffle: &Shuffle, before: &Before) -> Option<String> {
         else {
             continue;
         };
-        if ungated_result(&shuffle.db, task) {
-            continue;
-        }
-        for pull in stack(shuffle, task) {
+        // Every open pull request of the task, also one its last result did not push.
+        let open = shuffle
+            .github
+            .pulls
+            .iter()
+            .filter(|pull| pull.task == task && pull.state == State::Open);
+        for pull in open {
             let head = known_head(shuffle, pull);
-            if pull.state == State::Open && !shuffle.github.green(&head) {
+            if !shuffle.github.green(&head) {
                 return Some(format!(
                     "{line:?} while #{} at {} has {:?}",
                     pull.number,
@@ -310,20 +320,6 @@ fn green_report(shuffle: &Shuffle, before: &Before) -> Option<String> {
         }
     }
     None
-}
-
-/// Whether `task` has a result newer than every open gate of its own. Such a gate still posts
-/// the stack's green report, which `found_a_stack_is_green_while_its_top_has_a_newer_head` shows:
-/// this rule leaves that known fault to its ignored test.
-fn ungated_result(db: &Connection, task: i64) -> bool {
-    db.query_row(
-        "SELECT coalesce((SELECT max(run) FROM results WHERE task = ?1), 0)
-           > coalesce((SELECT max(run) FROM waits WHERE task = ?1 AND daemon
-             AND fired IS NULL AND withdrawn IS NULL), 0)",
-        [task],
-        |row| row.get(0),
-    )
-    .expect("results read")
 }
 
 /// An answer applies once, to the revision it named, or is refused with a line (waits.md, Asks
@@ -461,7 +457,7 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
         if state != "asleep" || open_ask {
             continue;
         }
-        // A lower pull request's head is one the daemon cannot pin, so only a pinned one counts.
+        // A gate whose result read no commit pins none, so only a pinned one counts.
         // A gate pinned to a commit not on its pull request waits for the head to reach it.
         let pinned = |pull: &Pull| match gate_pin(shuffle, pull) {
             Some(pin) => pin.is_some_and(|pin| pull.heads.contains(&pin)),
@@ -495,9 +491,14 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
                 continue;
             }
             let mut heard = BTreeMap::new();
-            for message in &shuffle.delivered[after..] {
+            for (at, message) in shuffle.delivered.iter().enumerate().skip(after) {
                 let data = &message.data;
-                if data["pull_request"].as_u64() == Some(pull.number)
+                // An event delivered again is one the inbox already holds, from before the result.
+                let again = shuffle.delivered[..at]
+                    .iter()
+                    .any(|old| old.id == message.id);
+                if !again
+                    && data["pull_request"].as_u64() == Some(pull.number)
                     && data["head_sha"].as_str() == Some(head.as_str())
                     && let (Some(name), Some(conclusion)) =
                         (data["name"].as_str(), data["conclusion"].as_str())

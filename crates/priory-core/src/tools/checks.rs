@@ -423,6 +423,16 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         CHECK_RUNS => check.data["runs"].as_u64() == Some(0),
         _ => check.data["pending"].as_u64() == Some(0) && failing == Some(0),
     };
+    // A late check at the pinned commit hides no newer head that an event named since the result.
+    let moved = !lower
+        && seen.iter().any(|event| {
+            event.seq > mark.unwrap_or_default()
+                && !event.head.is_empty()
+                && event.head != commit
+                && !earlier.contains(&event.head)
+        });
+    // A lower gate whose result read no commit is green only at a head GitHub read since.
+    let green = green && !moved && (!lower || confirmed(tx, &resource, &commit, check.seq)?);
     // A stack is done once every pull request merged, so green checks leave it waiting.
     if stacked {
         return Ok((stack_green(tx, wait, task, (green, &commit), &stack)?, None));
@@ -438,6 +448,13 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         return Ok((false, None));
     }
     done(tx, wait, task, check.seq, factory)
+}
+
+/// Whether a read of the head of `resource` since its check `seq` at `commit` names `commit`. With
+/// no read yet, records one for the daemon to start.
+fn confirmed(tx: &Transaction, resource: &str, commit: &str, seq: i64) -> rusqlite::Result<bool> {
+    let read = crate::head_reads::read(tx, resource, (commit, seq, 0), false)?;
+    Ok(read.is_some_and(|read| read["head_sha"].as_str() == Some(commit)))
 }
 
 /// Every event the inbox kept, ignored, woke or reopened on about the pull request `resource`
