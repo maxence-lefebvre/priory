@@ -197,8 +197,12 @@ fn pull_request_head(resource: &str) -> Result<crate::head_reads::Head, String> 
         .and_then(|resource| resource.rsplit_once('#'))
         .and_then(|(repo, number)| Some((repo, number.parse().ok()?)))
         .ok_or_else(|| format!("{resource} is no GitHub pull request"))?;
-    let (sha, running) = runtime::pull_request_head(repo, number, HEAD_READ_WITHIN)?;
-    Ok(crate::head_reads::Head { sha, running })
+    let (sha, running, names) = runtime::pull_request_head(repo, number, HEAD_READ_WITHIN)?;
+    Ok(crate::head_reads::Head {
+        sha,
+        running,
+        names,
+    })
 }
 
 /// The current state of a wait's resource outside Priory: a Linear issue's state, when the daemon
