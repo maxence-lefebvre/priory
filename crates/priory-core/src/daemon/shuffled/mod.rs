@@ -337,3 +337,44 @@ fn a_result_after_a_say_waits_for_checks_at_its_own_commit() {
     ];
     assert_eq!(play(&steps), Ok(()));
 }
+
+#[test]
+fn a_late_check_of_a_head_before_the_result_moves_no_head() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Push { task: 0, pull: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Late {
+            task: 0,
+            pull: 0,
+            check: 0,
+            red: false,
+        },
+        Step::AllGreen { task: 0, pull: 0 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}

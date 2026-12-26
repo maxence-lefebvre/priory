@@ -5,7 +5,7 @@ use super::driver::{Done, Shuffle};
 use super::github::{Pull, State};
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// What the rules compare across one step.
 pub(super) struct Before {
@@ -116,38 +116,32 @@ fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
         .iter()
         .filter(|pushed| pushed.task == pull.task)
         .collect();
-    let named: BTreeSet<&str> = results
-        .iter()
-        .map(|pushed| pushed.commit.as_str())
-        .collect();
     let after = results.last().map_or(0, |pushed| pushed.after);
-    let moved = shuffle.delivered[after..]
+    let at = |head: &str| pull.heads.iter().position(|known| known == head);
+    let heard = |from: usize| {
+        shuffle.delivered[from..]
+            .iter()
+            .rev()
+            .filter(|message| message.data["pull_request"].as_u64() == Some(pull.number))
+            .filter_map(|message| message.data["head_sha"].as_str())
+            .filter_map(|head| at(head).map(|place| (place, head)))
+    };
+    let pinned = pull
+        .heads
         .iter()
-        .rev()
-        .filter(|message| message.data["pull_request"].as_u64() == Some(pull.number))
-        .filter_map(|message| message.data["head_sha"].as_str())
-        .find(|head| !named.contains(head));
-    match moved {
-        Some(head) => head.to_owned(),
-        None => {
-            let index = pull
-                .heads
-                .iter()
-                .rposition(|head| results.iter().any(|pushed| &pushed.commit == head));
-            // A lower pull request's head reaches the daemon only through an event, since a
-            // result names its branches with no commit.
-            let heard = || {
-                shuffle
-                    .delivered
-                    .iter()
-                    .rev()
-                    .filter(|message| message.data["pull_request"].as_u64() == Some(pull.number))
-                    .find_map(|message| message.data["head_sha"].as_str())
-                    .filter(|head| pull.heads.iter().any(|known| known == head))
-                    .map_or_else(|| pull.head().to_owned(), str::to_owned)
-            };
-            index.map_or_else(heard, |at| pull.heads[at].clone())
-        }
+        .rposition(|head| results.iter().any(|pushed| &pushed.commit == head));
+    match pinned {
+        // A head pushed after the result's commit, that an event since the result named. A late
+        // event of an older head moves nothing.
+        Some(pinned) => heard(after)
+            .filter(|(place, _)| *place > pinned)
+            .max_by_key(|(place, _)| *place)
+            .map_or_else(|| pull.heads[pinned].clone(), |(_, head)| head.to_owned()),
+        // A lower pull request's head reaches the daemon only through an event, since a result
+        // names its branches with no commit.
+        None => heard(0)
+            .max_by_key(|(place, _)| *place)
+            .map_or_else(|| pull.head().to_owned(), |(_, head)| head.to_owned()),
     }
 }
 
