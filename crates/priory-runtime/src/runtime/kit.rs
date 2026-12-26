@@ -197,7 +197,7 @@ fn kit_git_bytes(
 /// Fetches `reference` of `repo` into the bare mirror `mirror`, made on first use, and returns the
 /// commit it names. Git's own credentials fetch it, and a prompt for one fails instead of waiting.
 pub fn kit_fetch(mirror: &Path, repo: &str, reference: &str) -> Result<String, String> {
-    kit_mirror(mirror)?;
+    bare_repository(mirror)?;
     kit_git(
         &format!("git fetch {repo} {reference}"),
         git(mirror).args(["fetch", "--quiet", "--no-tags", "--", repo, reference]),
@@ -283,8 +283,8 @@ pub fn kit_history(
     Ok(files)
 }
 
-/// Makes the bare mirror `mirror` unless it exists.
-fn kit_mirror(mirror: &Path) -> Result<(), String> {
+/// Makes the bare repository `mirror` unless it exists.
+pub(super) fn bare_repository(mirror: &Path) -> Result<(), String> {
     if !mirror.join("HEAD").is_file() {
         fs::create_dir_all(mirror).map_err(|error| format!("{}: {error}", mirror.display()))?;
         kit_git(
@@ -307,7 +307,7 @@ pub struct KitCommit {
 /// Fetches `reference` of `repo` into the bare mirror `mirror` and returns the commit it names,
 /// the base of `kit_commit`. Git's own credentials fetch it.
 pub fn kit_base(mirror: &Path, repo: &str, reference: &str) -> Result<String, String> {
-    kit_mirror(mirror)?;
+    bare_repository(mirror)?;
     // A ref of its own, and no FETCH_HEAD, so the kit's own fetch on the daemon's tick never reads
     // this one's.
     let base_ref = "refs/priory/memories-base";

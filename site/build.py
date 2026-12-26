@@ -42,6 +42,7 @@ KINDS = {"GETTING_STARTED.md": "Tutorial", "Start": "How-to", "Guides": "How-to"
 ICON_EDIT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"></path></svg>'
 ICON_LIST = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path></svg>'
 
+WEB_DIST = ROOT / "crates" / "priory-core" / "web" / "dist"
 # A diagram is an <img>, so it cannot read the page's tokens: each SVG keeps a copy of these Graphite
 # colours, as `--diagram-name: light` and the same names for dark. `build.py diagrams` rewrites them.
 DIAGRAMS = ROOT / "docs" / "images" / "diagrams"
@@ -450,6 +451,9 @@ def main():
     shutil.copytree(ROOT / "design" / "tokens", assets / "tokens")
     for name in ("lockup.svg", "lockup-dark.svg", "favicon.svg", "apple-touch-icon.png"):
         shutil.copy(ROOT / "design" / "logo" / name, assets / name)
+    # site.js imports the web view's chart.js to draw each mermaid fence; LICENSES.txt covers its bundle.
+    for name in ("chart.js", "LICENSES.txt"):
+        shutil.copy(WEB_DIST / name, assets / name)
     print(f"staged {len(site_pages) + 1} pages in {out.relative_to(ROOT)}")
 
 
