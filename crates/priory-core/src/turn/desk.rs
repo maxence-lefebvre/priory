@@ -117,7 +117,11 @@ pub(super) fn desk_turn(facts: &Facts, reports: &Reports, item: &Value) -> Resul
                 return Ok(turn);
             }
             let runner = item["runner"].as_str().unwrap_or("another runner");
-            let question = item["what"].as_str().unwrap_or_default();
+            // The question alone: `what` ends with the options, for the command line.
+            let question = item["question"]
+                .as_str()
+                .or(item["what"].as_str())
+                .unwrap_or_default();
             let party = if item["routed_to"].is_string() {
                 Party::Agent
             } else {

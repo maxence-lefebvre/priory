@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, countWords, memoryNote, memoryTag, capsuleWords, countHead, deskBanners, autopilotView, arrivalAsk, plural, taskRepo } from "./desk.js";
+import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, othersOf, deckGroups, cardIn, cardAfter, landing, quietWords, commentWords, stoppedView } from "./desk.js";
 import { autolink } from "./links.js";
 
 const why = "work stopped and waits on a person";
@@ -122,60 +122,27 @@ test("an accept or a drop says what happened, or why it was not sent", () => {
   assert.equal(memoryNote("accept", 0, { error: "the connection dropped" }), "The server may have sent this but did not confirm it. Check the list before you send again.");
 });
 
-test("the Desk's count line names every item Needs me counts besides the asks", () => {
-  const none = { stopped: 0, todos: 0, reports: 0, other: 0 };
-  assert.equal(countWords({ ...none, oldest: "5 min" }), "Oldest waits 5 min.");
-  assert.equal(countWords({ ...none, oldest: "3 h", stopped: 1, other: 2 }), "Oldest waits 3 h. Also 1 stopped and 2 waiting.");
-  assert.equal(countWords({ oldest: null, stopped: 0, todos: 2, reports: 1, other: 0 }), "Also 2 to-dos and 1 note.");
-  assert.equal(countWords({ oldest: null, stopped: 2, todos: 1, reports: 3, other: 1 }), "Also 2 stopped, 1 to-do, 3 notes and 1 waiting.");
-  assert.equal(countWords({ ...none, oldest: null }), "");
-});
-
-test("the count shows a number only when an ask needs you, so an empty desk stays quiet", () => {
-  assert.deepEqual(countHead(0), { n: null, words: "No asks need you" });
-  assert.deepEqual(countHead(1), { n: 1, words: "ask needs you" });
-  assert.deepEqual(countHead(7), { n: 7, words: "asks need you" });
-});
-
-test("the capsule answers while live, and only reads the asks while offline", () => {
-  assert.deepEqual(capsuleWords(7, false), { text: "Answer 7 asks", icon: "ask", off: false });
-  assert.deepEqual(capsuleWords(1, false), { text: "Answer 1 ask", icon: "ask", off: false });
-  assert.deepEqual(capsuleWords(7, true), { text: "Read 7 asks, offline", icon: "unplug", off: true });
-});
-
-test("a wide Desk opens its oldest ask on arrival, and stays empty once that drawer closes", () => {
-  const asks = [{ id: 7 }, { id: 3 }];
-  assert.equal(arrivalAsk({ from: null, list: "desk", view: "needs", asks }), 7);
-  assert.equal(arrivalAsk({ from: "/tasks/4", list: "desk", view: "needs", asks }), 7);
-  assert.equal(arrivalAsk({ from: "/asks/9", list: "asks", view: "needs", asks }), 7);
-  assert.equal(arrivalAsk({ from: "/asks/7", list: "desk", view: "needs", asks }), null);
-  assert.equal(arrivalAsk({ from: "/", list: "desk", view: "needs", asks }), null);
-  assert.equal(arrivalAsk({ from: "/?view=running", list: "desk", view: "needs", asks }), null);
-  assert.equal(arrivalAsk({ from: "/tasks", list: "desk", view: "running", asks }), null);
-  assert.equal(arrivalAsk({ from: null, list: "desk", view: "needs", asks: [] }), null);
-});
-
-test("the desk's banners say why runs wait: the pause first, then intake, reclaim and each cap reached", () => {
+test("the desk's banners say why runs wait: the pause first, then intake, reclaim and each cap reached, loud when nothing starts", () => {
   const cap = "spend cap reached: factory spent $50.10 of its day cap of $50.00; its new runs wait for the next day";
   const lane = "spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day";
   const reclaim = "reclaimed 14.2 GB of build output from 2 folders in the last 24 hours, last at 2026-11-23T19:00:00Z";
   const ago = () => "1 h ago";
   assert.deepEqual(deskBanners({ paused: "paused since 2026-11-22T21:40:00Z: freeze", banner: "waits for room", intake: "the intake fails", reclaim, caps: [cap, lane] }, ago), [
-    { text: "paused 1 h ago: freeze", icon: "pause", intake: false },
-    { text: "the intake fails", icon: "unplug", intake: true },
-    { text: reclaim, icon: "hard-drive", intake: false },
-    { text: cap, icon: "hourglass", intake: false },
-    { text: lane, icon: "hourglass", intake: false },
+    { text: "paused 1 h ago: freeze", icon: "pause", intake: false, loud: true },
+    { text: "the intake fails", icon: "unplug", intake: true, loud: true },
+    { text: reclaim, icon: "hard-drive", intake: false, loud: false },
+    { text: cap, icon: "hourglass", intake: false, loud: true },
+    { text: lane, icon: "hourglass", intake: false, loud: true },
   ]);
   assert.deepEqual(deskBanners({ paused: null, banner: null, intake: null, caps: [] }, ago), []);
   const trust = "Green labels are trusted from any setter.";
   assert.deepEqual(deskBanners({ caps: [cap], keep_busy: { green: "any", lines: [] } }, ago), [
-    { text: cap, icon: "hourglass", intake: false },
-    { text: trust, icon: "shield", intake: false },
+    { text: cap, icon: "hourglass", intake: false, loud: true },
+    { text: trust, icon: "shield", intake: false, loud: false },
   ]);
   for (const keep_busy of [{ green: "person", lines: [] }, { green: null, lines: [] }, null]) assert.deepEqual(deskBanners({ keep_busy }, ago), []);
   // A desk cached before the fields existed has neither.
-  assert.deepEqual(deskBanners({ intake: "the intake fails" }, ago), [{ text: "the intake fails", icon: "unplug", intake: true }]);
+  assert.deepEqual(deskBanners({ intake: "the intake fails" }, ago), [{ text: "the intake fails", icon: "unplug", intake: true, loud: true }]);
 });
 
 test("the pause banner says when in the page's relative words, not a raw time", () => {
@@ -190,16 +157,12 @@ test("the pause banner says when in the page's relative words, not a raw time", 
   assert.equal(deskBanners({ paused: "paused since 2026-11-22T14:34:03Z" }, ago)[0].text, "paused 12 min ago");
 });
 
-test("a stalled queue shows once on the Desk, as its stall row, with no stall banner", async () => {
-  const { deskModel } = await import("./desk.js");
-  const stall = { kind: "stall", id: 3, what: "short of memory by 2 GB; task 4 waits for room", since: "2026-11-22T14:34:03Z" };
-  const desk = {
-    items: [stall], ranked: [stall], next: null, counts: { asleep: 0 }, paused: null, intake: null,
-    banner: "stalled since 2026-11-22T14:34:03Z: short of memory by 2 GB; task 4 waits for room",
-  };
-  const model = deskModel({ desk, asks: [], queue: { asleep: [], running: [], waiting: [], up_next: [] }, tasks: [] }, () => "12 min ago");
-  assert.deepEqual(model.banners, []);
-  assert.deepEqual(model.other, [stall]);
+test("a stalled queue shows once on the Desk, as its alarm card first, with no stall banner", () => {
+  const stall = { kind: "stall", id: 3, priority: "alarm", turn: { party: "room" }, what: "short of memory by 2 GB; task 4 waits for room", since: "2026-11-22T14:34:03Z" };
+  const ask = { kind: "ask", id: 1, priority: "warning", turn: { party: "you" } };
+  const desk = { items: [stall, ask], ranked: [stall, ask], banner: "stalled since 2026-11-22T14:34:03Z: short of memory by 2 GB; task 4 waits for room" };
+  assert.deepEqual(deskBanners(desk, () => "12 min ago"), []);
+  assert.deepEqual(deckOf(desk), [stall, ask]);
 });
 
 test("a count names its noun in the singular for one, else in the plural", () => {
@@ -218,26 +181,6 @@ test("a stopped row's #n links in its task's repository, and a row with no task 
   assert.equal(taskRepo(undefined, 4), null);
   assert.deepEqual(autolink("checks red on #12", rule, taskRepo(tasks, 4)), [{ text: "checks red on " }, { text: "#12", url: "https://github.com/acme/shop/issues/12" }]);
   assert.deepEqual(autolink("checks red on #12", rule, taskRepo(tasks, 5)), [{ text: "checks red on #12" }]);
-});
-
-test("the Desk's model sorts its items, and an open ask the asks listing lacks keeps the desk's words", async () => {
-  const { deskModel } = await import("./desk.js");
-  const desk = {
-    items: [
-      { kind: "ask", id: 1, what: "Open it?" }, { kind: "ask", id: 2, what: "Ship it?" }, { kind: "blocked", id: 3, task: 3 },
-      { kind: "command", id: 4 }, { kind: "todo", id: 5 }, { kind: "report", id: 6 }, { kind: "held", id: 7 }, { kind: "queue", id: 8 },
-    ],
-    ranked: [{ kind: "blocked", id: 3 }, { kind: "ask", id: 2 }], next: { kind: "ask", id: 2 },
-    counts: { asleep: 2 }, paused: "paused since 2026-11-25T10:00:00Z", intake: null,
-  };
-  const queue = { asleep: [{ id: 9 }], running: [], waiting: [{ id: 10 }], up_next: [{ kind: "queued" }] };
-  const model = deskModel({ desk, asks: [{ id: 2, question: "Ship it now?", options: ["yes"] }], queue, tasks: [] }, () => "3 min ago");
-  assert.deepEqual(model.open, [{ kind: "ask", id: 1, what: "Open it?", question: "Open it?", options: [] }, { id: 2, question: "Ship it now?", options: ["yes"] }]);
-  assert.equal(model.first.id, 2);
-  assert.deepEqual([model.stopped, model.todos, model.reports, model.other].map((items) => items.map((item) => item.id)), [[3, 4], [5], [6], [7]]);
-  assert.equal(model.needs, 7);
-  assert.deepEqual(model.banners, [{ text: "paused 3 min ago", icon: "pause", intake: false }]);
-  assert.deepEqual([model.asleep, model.asleepTasks, model.queue, model.upNext], [2, queue.asleep.map((task) => ({ state: "asleep", ...task })), queue.waiting, queue.up_next]);
 });
 
 test("the ask that ranks first is the desk's first ranked ask, else its oldest, and none with no open ask", async () => {
@@ -292,33 +235,69 @@ test("noteView gives a note's title and its text, and an older report's line as 
   assert.deepEqual(noteView({ kind: "report", id: 5, key: "ENG-5", what: "backup: done" }), { title: "backup: done", text: "backup: done", key: "ENG-5", runner: null, from: null });
 });
 
-test("a chain of planned holds is one Also waiting line in its oldest member's place, and no count holds it", async () => {
-  const { deskModel } = await import("./desk.js");
-  const held = (id, task, planned) => ({ kind: "held", id, task, what: `held: until task ${task - 1} ends`, planned });
+test("a chain of planned holds is one Also waiting line in its oldest member's place, outside the deck", () => {
+  const held = (id, task, planned) => ({ kind: "held", id, task, what: `held: until task ${task - 1} ends`, planned, turn: { party: "world" } });
   const chain = [2, 3, 4, 5, 6].map((task) => held(task, task, "cli:base"));
   const person = held(7, 7, undefined);
   const batch = { kind: "batch", id: 1, what: "Invoices: 1 planned." };
+  const queue = { kind: "queue", id: 9 };
   const desk = {
-    items: [batch, ...chain.slice(0, 2), person, ...chain.slice(2)], ranked: [person], next: null, counts: { asleep: 0 }, paused: null, intake: null,
+    items: [batch, ...chain.slice(0, 2), person, ...chain.slice(2), queue], ranked: [person],
     planned: [{ root: "cli:base", task: 1, line: "5 tasks wait on cli:base", since: "2026-11-17T10:02:00Z", tasks: [2, 3, 4, 5, 6] }],
   };
-  const model = deskModel({ desk, asks: [], queue: { asleep: [], running: [], waiting: [], up_next: [] }, tasks: [] }, () => "now");
-
-  assert.deepEqual(model.other, [batch, person]);
-  assert.equal(model.needs, 2);
-  assert.deepEqual(model.waiting.map((item) => [item.kind, item.id]), [["batch", 1], ["planned", "cli:base"], ["held", 7]]);
-  assert.deepEqual(model.waiting[1].items, chain);
-  assert.equal(model.waiting[1].line, "5 tasks wait on cli:base");
+  const others = othersOf(desk, deckOf(desk));
+  assert.deepEqual(deckOf(desk), [], "a hold waits on the world, not the person");
+  assert.deepEqual(others.map((item) => [item.kind, item.id]), [["batch", 1], ["planned", "cli:base"], ["held", 7]]);
+  assert.deepEqual(others[1].items, chain);
+  assert.deepEqual(othersOf({ items: [person] }, []), [person], "a desk with no planned field lists its held items as before");
 });
 
-test("a desk with no planned field lists its held items as before", async () => {
-  const { deskModel } = await import("./desk.js");
-  const held = { kind: "held", id: 2, task: 2, what: "held: until task 1 ends" };
-  const desk = { items: [held], ranked: [held], next: null, counts: { asleep: 0 }, paused: null, intake: null };
-  const model = deskModel({ desk, asks: [], queue: { asleep: [], running: [], waiting: [], up_next: [] }, tasks: [] }, () => "now");
+const turn = (kind, id, party = "you", priority = "info") => ({ kind, id, priority, turn: { party } });
 
-  assert.deepEqual(model.waiting, [held]);
-  assert.equal(model.needs, 1);
+test("the deck holds every ranked turn of the person once, in the server's order, and an alarm though it waits on the room", () => {
+  const ranked = [turn("stall", 1, "room", "alarm"), turn("ask", 4, "you", "warning"), turn("held", 5, "world"), turn("report", 6, "nobody"), turn("todo", 2), turn("ask", 4, "you", "warning"), turn("unrouted", "events")];
+  const deck = deckOf({ ranked, items: [] });
+  assert.deepEqual(deck.map(cardKey), ["stall:1", "ask:4", "todo:2", "unrouted:events"]);
+  assert.deepEqual(deckOf(undefined), []);
+  assert.equal(landing({ ranked }), "stall:1");
+  assert.equal(landing({ ranked: [turn("held", 5, "world")] }), null, "a Desk with no turn of the person lands on no card");
+});
+
+test("the All view groups the deck: stopped work, quick asks, asks to read, then the rest, each in the server's order", () => {
+  const deck = [turn("todo", 2), turn("ask", 4), turn("failed", 3, "you", "alarm"), turn("ask", 5), turn("ask", 6), turn("report", 7)];
+  const groups = deckGroups(deck, (item) => item.id !== 5);
+  assert.deepEqual(groups.map((group) => [group.title, group.items.map(cardKey)]), [
+    ["Work stopped", ["failed:3"]], ["Quick", ["ask:4", "ask:6"]], ["To read", ["ask:5"]], ["From abbots and the factory", ["todo:2", "report:7"]],
+  ]);
+});
+
+test("a card keeps its place: a turn that ranks above it since it was drawn is fresh, and a key that left is gone", () => {
+  const deck = [turn("stall", 1, "room", "alarm"), turn("ask", 4), turn("todo", 2)];
+  const card = cardIn(deck, "ask:4", new Set(["ask:4", "todo:2"]));
+  assert.equal(card.at, 1);
+  assert.deepEqual(card.fresh.map(cardKey), ["stall:1"]);
+  assert.equal(cardKey(card.next), "todo:2");
+  assert.equal(cardKey(card.previous), "stall:1");
+  const gone = cardIn(deck, "ask:9", new Set(["ask:9"]));
+  assert.deepEqual([gone.gone, gone.item, cardKey(gone.next)], [true, null, "stall:1"]);
+});
+
+test("after an answer the deck moves to the turn after it in the order the person saw, else the first one left", () => {
+  assert.equal(cardAfter(["ask:1", "ask:2", "todo:3"], "ask:2"), "todo:3");
+  assert.equal(cardAfter(["ask:1", "ask:2", "todo:3"], "todo:3"), "ask:1");
+  assert.equal(cardAfter(["ask:1"], "ask:1"), null);
+  assert.equal(cardAfter(["ask:1", "ask:2"], "ask:9"), "ask:1", "a card that was not listed moves to the first");
+});
+
+test("a quiet Desk counts the tasks with agents or the world, and the last answer a person sent", () => {
+  const tasks = [{ turn: { party: "agent" } }, { turn: { party: "world" } }, { turn: { party: "you" } }, {}];
+  const asks = [
+    { state: "answered", answered_at: "2026-11-25T09:00:00Z", answered_by: "serve" },
+    { state: "answered", answered_at: "2026-11-25T10:00:00Z", answered_by: "autopilot" },
+    { state: "answered", answered_at: "2026-11-25T08:00:00Z", answered_by: "cli" },
+  ];
+  assert.deepEqual(quietWords(tasks, asks), { elsewhere: "2 tasks are with agents or the world.", last: "2026-11-25T09:00:00Z" });
+  assert.deepEqual(quietWords([], []), { elsewhere: null, last: null });
 });
 
 // Open task and Read sit in one row of `.acts`, centred: a top margin on Read's `.task-acts` drops it by half.
@@ -331,6 +310,15 @@ test("an open note's Read lines up with Open task", () => {
   assert.ok(rules.findIndex(([selector]) => selector === ".task-acts") < rules.indexOf(last), "it comes after the rule that adds the margin");
 });
 
+// On a phone, a press on Send moves the focus from the field to Send: the tab bar must stay hidden
+// for the whole form, or it comes back under the finger and moves Send before the tap lands.
+test("the tab bar gives its room to the keyboard while the card's answer form has the focus, Send included", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const rules = [...css.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body.trim()]);
+  const hides = rules.filter(([selector, body]) => selector.endsWith(".tabbar") && selector.includes(".writeform") && body === "display: none;").map(([selector]) => selector);
+  assert.deepEqual(hides, [":root:has(.card .writeform:focus-within) .tabbar"]);
+});
+
 // An inline text, in a report row, a pick note or a criterion, sits in `.mdl`, outside any `.md`.
 test("inline markdown's links and code take the markdown styles", () => {
   const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
@@ -338,10 +326,24 @@ test("inline markdown's links and code take the markdown styles", () => {
   for (const part of ["a", "code"]) assert.ok(selectors.includes(`:is(.md, .mdl) ${part}`), part);
 });
 
-test("an asleep task from a server before turn keeps its state, so its row draws the asleep tile and word", async () => {
-  const { deskModel } = await import("./desk.js");
-  const desk = { items: [], ranked: [], next: null, counts: { asleep: 1 }, paused: null, intake: null };
-  const asleep = [{ id: 4, key: "ENG-4", workflow: "build", step: "implement" }, { id: 5, key: "ENG-5", state: "held" }];
-  const model = deskModel({ desk, asks: [], queue: { asleep, running: [], waiting: [], up_next: [] }, tasks: [] }, () => "now");
-  assert.deepEqual(model.asleepTasks.map((task) => task.state), ["asleep", "held"]);
+
+test("a comment that reached no agent says each thing once: what reached no agent in its title, then who wrote it and why", () => {
+  assert.deepEqual(commentWords("acme/shop#198: 2 comments, the newest by rosa, reached no agent: task 12 is blocked; https://github.com/acme/shop/pull/198#c1"), {
+    title: "2 comments on acme/shop#198 reached no agent", line: "The newest by rosa: task 12 is blocked.", url: "https://github.com/acme/shop/pull/198#c1",
+  });
+  assert.equal(commentWords("o/r#1: a comment, the newest by sam, reached no agent: task 3 ended done").title, "A comment on o/r#1 reached no agent");
+  assert.deepEqual(commentWords("something else"), { title: "something else", line: null, url: null });
+});
+
+test("a stopped task's card shows the last lines its last step left, else its last result, and what its act does", () => {
+  const steps = [{ action: "test", status: "failed", stderr: Array.from({ length: 12 }, (_, at) => `line ${at + 1}`).join("\n") + "\n" }];
+  const failed = stoppedView({ step: "build", steps, results: [{ summary: "older" }] }, "failed");
+  assert.equal(failed.tail, Array.from({ length: 8 }, (_, at) => `line ${at + 5}`).join("\n"), "the last 8 lines");
+  assert.equal(failed.tailOf, "test, failed");
+  assert.equal(failed.result, null, "the lines say it; the result is left out");
+  assert.match(failed.act, /^Revive starts it again as its next generation at build\./);
+  const blocked = stoppedView({ step: "implement", steps: [], results: [{ summary: "first" }, { summary: "Stopped at the cluster." }] }, "blocked");
+  assert.deepEqual([blocked.tail, blocked.result], [null, "Stopped at the cluster."]);
+  assert.equal(blocked.act, "Resume makes it ready: its next run resumes the agent's session at implement and tells it why it stopped.");
+  assert.equal(stoppedView(undefined, "blocked").act, "Resume makes it ready: its next run resumes the agent's session and tells it why it stopped.", "before the task is read");
 });

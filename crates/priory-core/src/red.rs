@@ -470,7 +470,7 @@ fn tell(
 }
 
 /// Whether `task` was told of every failure of `failures` at `head` of `resource`.
-fn told(
+pub(crate) fn told(
     tx: &Transaction,
     task: i64,
     resource: &str,

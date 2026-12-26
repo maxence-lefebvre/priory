@@ -1,8 +1,7 @@
 import { keyOf } from "../queries.js";
-import { AsksList } from "./Asks.jsx";
 import { DeskList } from "./Desk.jsx";
 
-// The wide tables of the Desk and the Asks list, with long keys and steps beside rows that already fit
+// The Desk's wide list, with long keys and steps beside rows that already fit
 // (DESIGN.md, Task row and run row): each key and step wraps by whole parts, and a short row keeps its look.
 const since = new Date(Date.now() - 7 * 60_000).toISOString();
 const SCHEDULE = "schedule:mutation-cleanup@2026-12-25T01:00:00Z";
@@ -30,7 +29,7 @@ const seed = (cache) => {
   cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
 };
 const place = (href, here) => ({ size: "wide", href, at: { here, ask: null }, trail: { list: here, listUrl: href }, entry: {} });
-const PARTS = { desk: DeskList, asks: AsksList };
+const PARTS = { desk: DeskList };
 
 export default {
   title: "WideTables",
@@ -41,10 +40,8 @@ export default {
   parameters: { layout: "fullscreen", seed },
 };
 
-/** The Desk's list beside an open ask at 1280 px: its step goes under its key, and Answer under the question. */
-export const DeskBesideAnAsk = { args: { width: 568, page: "desk" }, parameters: { place: place("/", "desk") } };
+/** The Desk's list beside an open card at 1280 px: a long key and step wrap by whole parts. */
+export const DeskBesideACard = { args: { width: 568, page: "desk" }, parameters: { place: place("/?list=yours", "desk") } };
 
-/** The Desk alone: every column shows, and a long key and step wrap by whole parts. */
-export const Desk1280 = { args: { width: 1200, page: "desk" }, parameters: { place: place("/", "desk") } };
-
-export const Asks1280 = { args: { width: 1200, page: "asks" }, parameters: { place: place("/asks", "asks") } };
+/** The Desk's list alone, as a wide screen with no card draws it. */
+export const Desk1280 = { args: { width: 1200, page: "desk" }, parameters: { place: place("/?list=yours", "desk") } };
