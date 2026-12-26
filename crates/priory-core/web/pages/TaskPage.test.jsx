@@ -233,6 +233,13 @@ test("the dock answers the open ask: one tap for an answer it can undo, two for 
   assert.match(dock(draw(t, {}, { asks: [command] })), /<a class="btn primary" href="\/asks\/4">Answer: Which cluster\?<\/a>/);
 });
 
+test("the thread's open ask shows the plan its asker attached after what the agent asks, with its comment hint", (t) => {
+  const plan_file = { ask: 4, revision: 1, step: null, run: null, files: [{ path: "/w/7/docs/plan.md", text: "# Plan\n\n- Retry twice.", truncated: false }], comments: [] };
+  const html = draw(t, {}, { asks: [{ ...OPEN, approves_plan: true, plan_file }] });
+  assert.match(html, /id="ask-4".*What the agent asks.*<\/li><li id="plan" class="e sect">.*plan\.md.*Retry twice\./);
+  assert.match(html, /Tap a block to comment/, "the plan of this revision takes comments");
+});
+
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 function stub(t, replies) {

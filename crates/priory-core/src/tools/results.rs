@@ -218,9 +218,25 @@ pub(super) fn result(
     if let Some(own) = relink {
         crate::stack::relink(tx, run.task, &own)?;
     }
+    if next == "done" && crate::plan::waits_for_approval(&summary) {
+        unseen_plan(tx, run.task)?;
+    }
     Ok(Ok(format!(
         "result stored: the task moves to {next} when this turn ends"
     )))
+}
+
+/// Puts a to-do on the desk for task `task`, which ends while its result says a plan waits for
+/// approval, unless an open ask already shows the person.
+fn unseen_plan(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO todos (text)
+         SELECT 'Task ' || id || ' (' || key || ') ended saying a plan waits for approval, with no ask open: read its result and decide.'
+         FROM tasks WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM asks
+           WHERE asks.task = tasks.id AND asks.answer IS NULL AND asks.withdrawn IS NULL)",
+        [task],
+    )
+    .map(drop)
 }
 
 // `inbox_by_pull` indexes this expression.

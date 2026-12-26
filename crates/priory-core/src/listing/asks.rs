@@ -60,7 +60,9 @@ fn asks_query() -> String {
        WHERE holds.ask = asks.id AND holds.released IS NULL) AS dismissable,
      CASE WHEN asks.answer IS NULL AND asks.withdrawn IS NULL THEN {takes_text} ELSE 0 END
        AS takes_text,
-     EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id) AS approves_plan,
+     EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id)
+       OR EXISTS (SELECT 1 FROM ask_attachments WHERE ask_attachments.ask = asks.id)
+       AS approves_plan,
      EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id) AS review,
      EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected,
      (SELECT links FROM ask_links WHERE ask_links.ask = asks.id) AS links, {}
@@ -160,6 +162,36 @@ pub(super) fn mark_changed(db: &Connection, rows: &mut Value, key: &str) -> rusq
     for row in rows.as_array_mut().into_iter().flatten() {
         let time = row[key].as_i64().and_then(|task| changes.get(&task));
         row["changed"] = time.map_or(Value::Null, |time| time.as_str().into());
+    }
+    Ok(())
+}
+
+/// Adds `plan_file` to each open ask whose asker attached a plan, as another runner's ask carries
+/// the plan it posted: a task's `plan_file` shows only its steps' plans.
+fn with_attached(db: &Connection, asks: &mut Value) -> rusqlite::Result<()> {
+    // An outside ask lists its name as its id.
+    let attached: Vec<(i64, Value)> = db
+        .prepare(
+            "SELECT ask, coalesce(asks.name, ask) FROM ask_attachments
+             JOIN asks ON asks.id = ask_attachments.ask
+             WHERE asks.answer IS NULL AND asks.withdrawn IS NULL",
+        )?
+        .query_map([], |row| {
+            let listed = match row.get_ref(1)? {
+                rusqlite::types::ValueRef::Text(name) => {
+                    Value::from(String::from_utf8_lossy(name).into_owned())
+                }
+                _ => Value::from(row.get::<_, i64>(0)?),
+            };
+            Ok((row.get(0)?, listed))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    for ask in asks.as_array_mut().into_iter().flatten() {
+        if let Some((id, listed)) = attached.iter().find(|(_, listed)| ask["id"] == *listed) {
+            ask["plan_file"] = super::ask_plan(db, *id)?;
+            // The plan names its ask as the listing does, so the view matches the two.
+            ask["plan_file"]["ask"] = listed.clone();
+        }
     }
     Ok(())
 }
@@ -288,6 +320,7 @@ pub(super) fn asks_of(
     if let Some(asks) = asks.as_array_mut() {
         risk_estimates(db, asks);
     }
+    with_attached(db, &mut asks)?;
     Ok(asks)
 }
 

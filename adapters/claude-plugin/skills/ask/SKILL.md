@@ -10,7 +10,10 @@ change, something irreversible.
    the same id again revises the question.
 2. Call the `ask` tool of the priory MCP server with the id, the question with the context the
    person needs, the options you expect, your recommendation and why, and the trade-off of each
-   option.
+   option. When the person must read a plan or a draft, put up to 2 Markdown files of your
+   working folder in `plans`, such as `["docs/plan.md"]`. The desk shows them, and the person can
+   comment on their lines. Never only name a file's path in the text: a path opens nothing on a
+   phone.
 3. Read its reply. A background task means the answer wakes this session when the person answers.
    Otherwise the reply says whether the answer will arrive here as a message, or whether you must
    read it with the `asks` tool.

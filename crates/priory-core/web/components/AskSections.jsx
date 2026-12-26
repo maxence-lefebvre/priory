@@ -82,13 +82,15 @@ export function useGoBatch(ask) {
 
 // The ask's task as /api/tasks/{id} serves it, read again with each refresh.
 // Like a page's own read, it waits while the session failed: the listings' reads heal it.
-// Another runner's task lives there, so its ask brings only the plan it posted.
+// Another runner's task lives there, so its ask brings only the plan it posted. An ask whose
+// asker attached a plan brings it too, in place of its task's.
 export function useAskTask(ask) {
   const id = ask?.task && !runnerOf(ask) ? ask.task : null;
   const reads = usePageReads();
   const result = useQuery({ queryKey: ["task", id], enabled: reads && id !== null });
-  if (id) return result;
-  return { data: runnerOf(ask) && ask.plan_file ? { plan_file: ask.plan_file, repo: ask.repo } : undefined, error: null };
+  const own = ask?.plan_file ? { plan_file: ask.plan_file, repo: ask.repo } : undefined;
+  if (id) return own && result.data ? { ...result, data: { ...result.data, ...own } } : result;
+  return { data: own, error: null };
 }
 
 

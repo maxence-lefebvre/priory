@@ -115,7 +115,7 @@ const Event = memo(function Event({ id, event, task, nameOf }) {
  */
 const OpenAsk = memo(function OpenAsk({ ask }) {
   const routed = routedNote(ask);
-  return (
+  const why = (
     <Why ask={ask} id={`ask-${ask.id}`} head={<><p className="ctx"><span>asked <Time iso={ask.since} /></span>{routed ? <span className="tag routed">{routedMark(ask)}</span> : null}</p><p className="aq"><Linked text={askHeading(ask)} repo={ask.repo} /></p></>}>
       {ask.risk_estimate ? <p className="note"><Icon name="lock" size="s15" /><span>{ask.risk_estimate.line}</span></p> : null}
       {routed ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routed}</p> : null}
@@ -124,6 +124,8 @@ const OpenAsk = memo(function OpenAsk({ ask }) {
       <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history, a note, snooze or dismiss`}</a>
     </Why>
   );
+  // The plan its asker attached follows what the agent asks, with its comments.
+  return ask.plan_file ? <>{why}<TaskSections task={{ plan_file: ask.plan_file, repo: ask.repo }} only={["plan"]} ask={ask} /></> : why;
 });
 
 const Row = memo(function Row({ row, task, nameOf }) {
