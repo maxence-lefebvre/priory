@@ -658,6 +658,54 @@ pub fn hunks(located: Result<Located, Missing>, asked: &Asked) -> Result<Value, 
     Ok(shown)
 }
 
+/// The hunks of each of `paths` between `base` and `head`, read with one git call, by path. A path
+/// the diff does not change, or changes as a binary file, has no entry.
+pub fn shown(
+    located: Result<Located, Missing>,
+    base: &str,
+    head: &str,
+    paths: &[&str],
+) -> Result<std::collections::BTreeMap<String, Value>, Refused> {
+    let (_reader, at) = read_now(located).map_err(|why| (503, why.reason))?;
+    let (base, head) = named_pair(&at, Some(base), Some(head))?;
+    let files = listed(&at.git_dir, &base, &head).map_err(|why| (500, why.reason))?;
+    let wanted: Vec<&parse::File> = files
+        .iter()
+        .filter(|file| {
+            file.counts.is_some() && file.name().is_some_and(|name| paths.contains(&name))
+        })
+        .collect();
+    let mut shown = std::collections::BTreeMap::new();
+    if wanted.is_empty() {
+        return Ok(shown);
+    }
+    let mut specs = Vec::new();
+    for file in &wanted {
+        specs.push(file.path.as_slice());
+        specs.extend(file.old_path.as_deref());
+    }
+    let output = runtime::diff_patch(&at.git_dir, &base, &head, &specs, LISTED)
+        .map_err(|why| (500, failed(why).reason))?
+        .ok_or_else(|| {
+            (
+                500,
+                format!("git printed over {} MB of patches", LISTED >> 20),
+            )
+        })?;
+    let window = parse::Window {
+        from: 0,
+        lines: usize::MAX,
+        bytes: usize::MAX,
+    };
+    for file in wanted {
+        let page = parse::page(&output, &file.sections(), window)
+            .map_err(|why| (500, unparsed(why).reason))?;
+        let name = file.name().unwrap_or_default().to_owned();
+        shown.insert(name, page.hunks.iter().map(hunk_json).collect());
+    }
+    Ok(shown)
+}
+
 fn hunk_json(hunk: &parse::Hunk) -> Value {
     let lines: Vec<Value> = hunk
         .lines

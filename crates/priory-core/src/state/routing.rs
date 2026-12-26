@@ -870,7 +870,8 @@ fn delivered(
     factory: &Factory,
 ) -> rusqlite::Result<Option<(&'static str, Option<i64>)>> {
     // Only a checks gate acts on merge state: it wakes once per head, a subscriber at each base tip.
-    if crate::tools::MERGE_STATE.contains(&message.kind.as_str()) {
+    // A person's review that Priory copied to GitHub reached the task when it was sent.
+    if crate::tools::MERGE_STATE.contains(&message.kind.as_str()) || message.data["copy"] == true {
         return Ok(None);
     }
     let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();

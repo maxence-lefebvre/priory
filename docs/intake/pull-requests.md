@@ -64,6 +64,9 @@ request, when GitHub names one. A review by a bot also carries `bot: true`.
 They carry `own: true` when the login `gh` runs as wrote them, and `agent: true` when their body
 also holds the line `<!-- agent-comment -->`. Agents post as the person's own login, so the marker
 tells an agent's comment from the person's. The marker alone, from another login, proves nothing.
+A person's review that Priory copied to GitHub ends its body and each comment with the line
+`<!-- priory-review:CALL -->`. From the same login, it carries `copy: true` and `agent: true`, so
+it comes back as nothing new. See [reviews.md](../daemon/reviews.md#no-echo).
 See [routing.md](../daemon/routing.md#an-agents-own-comments).
 
 GitHub wraps each reply in a review thread in a `COMMENTED` review with an empty body. The marker is

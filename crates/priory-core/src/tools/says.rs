@@ -30,7 +30,7 @@ pub(crate) fn say_or_hold(
 
 /// Reopens the done `task` with `text` as its first prompt on `wanted`, else its lowest open pull
 /// request, or says why not.
-pub(super) fn say_reopens(
+pub(crate) fn say_reopens(
     tx: &Transaction,
     trace: &Trace,
     task: i64,

@@ -73,6 +73,7 @@ pub(super) enum Person {
     Comment(sections::Comment),
     PlanComment(Called<crate::plan::CommentLine>),
     PlanUncomment(Called<crate::plan::UncommentLine>),
+    Review(Called<crate::reviews::Line>),
     Push(push::Line),
     Subscribe(subscribe::Line),
     Unsubscribe(subscribe::EndLine),
@@ -103,6 +104,7 @@ impl Person {
             Input::Comment(comment) => Some(Person::Comment(comment)),
             Input::PlanComment(line) => Some(Person::PlanComment(line)),
             Input::PlanUncomment(line) => Some(Person::PlanUncomment(line)),
+            Input::Review(line) => Some(Person::Review(line)),
             Input::Push(line) => Some(Person::Push(line)),
             Input::Subscribe(line) => Some(Person::Subscribe(line)),
             Input::Unsubscribe(line) => Some(Person::Unsubscribe(line)),
@@ -152,6 +154,7 @@ impl Person {
             }
             Person::PlanComment(line) => (crate::plan::comment(db, &line)?, None),
             Person::PlanUncomment(line) => (crate::plan::uncomment(db, &line)?, None),
+            Person::Review(line) => (crate::reviews::apply(db, &line, trace, &head)?, None),
             Person::Push(line) => (push::change(db, &line)?, None),
             Person::Subscribe(line) => (subscribe::apply(db, &line.subscribe)?, None),
             Person::Unsubscribe(line) => {
@@ -323,6 +326,7 @@ impl Input {
             Input::Comment(_) => SocketLine::Comment,
             Input::PlanComment(_) => SocketLine::PlanComment,
             Input::PlanUncomment(_) => SocketLine::PlanUncomment,
+            Input::Review(_) => SocketLine::Review,
             Input::Progress(_) => SocketLine::Progress,
             Input::Gate(_) => SocketLine::Gate,
             Input::Proof(_) => SocketLine::Proof,
@@ -350,6 +354,7 @@ impl Input {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 pub(super) enum Input {
+    Review(Called<crate::reviews::Line>),
     Overturn(crate::overturn::Line),
     Version(VersionLine),
     Guard(crate::guard::Line),

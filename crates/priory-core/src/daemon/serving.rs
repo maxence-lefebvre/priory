@@ -510,6 +510,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         // memory and does nothing outside the state file before its write; any other step ends
         // the daemon, and its start recovers.
         pass!(locked, tools::undo::tick(&mut db, &trace, &head));
+        pass!(locked, crate::reviews::tick(&mut db, &trace));
         pass!(locked, crate::autopilot::tick(&mut db, &trace, &head));
         pass!(locked, start_answers(&mut db, &trace, &home, &mut commands));
         run_commands(&mut db, &trace, &home, &mut commands)?;
@@ -523,6 +524,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("evidence");
         crate::evidence::tick(&mut db, factory, &home, &mut records)?;
+        crate::reviews::post(&mut db, &home)?;
         if runtime::stopping() {
             continue;
         }

@@ -34,6 +34,7 @@ mod webhook;
 
 pub use cloudwatch::CloudwatchWebhook;
 pub use figma::FigmaWebhook;
+pub use gh::{login as github_login, review_with};
 pub use honeycomb::HoneycombWebhook;
 pub use intercom::IntercomWebhook;
 pub use linear::state as linear_state;
@@ -1551,21 +1552,29 @@ pub fn try_trigger(factory: &Factory, name: &str) -> Result<Tried, String> {
 /// Marks a GitHub comment or review `own` when `viewer`, the login a worker's `gh` posts as, wrote
 /// it, and `agent` when it is also marked `AGENT_COMMENT`: the person shares that login, so their
 /// unmarked comment is theirs. A review that stands for its `thread` is marked when every comment
-/// there is. Unmarked while `gh` cannot say who it is.
+/// there is. Unmarked while `gh` cannot say who it is. A person's review that Priory copied to
+/// GitHub, `own` and marked `REVIEW_MARK`, is `copy` and `agent` too, so it comes back as nothing new.
 fn mark_own(message: &mut Message, viewer: Option<&str>, thread: &[serde_json::Value]) {
     if !FEEDBACK.contains(&message.kind.as_str()) {
         return;
     }
     if let Some(viewer) = viewer {
         let own = message.data["actor"] == viewer;
-        let marked = |said: &serde_json::Value| {
-            said["body"]
-                .as_str()
-                .is_some_and(|body| body.contains(priory_runtime::runtime::AGENT_COMMENT))
+        let holds = |mark: &str| {
+            let marked = |said: &serde_json::Value| {
+                said["body"]
+                    .as_str()
+                    .is_some_and(|body| body.contains(mark))
+            };
+            marked(&message.data) || (!thread.is_empty() && thread.iter().all(marked))
         };
-        let marked = marked(&message.data) || (!thread.is_empty() && thread.iter().all(marked));
+        let copy = own && holds(priory_runtime::runtime::REVIEW_MARK);
+        let agent = copy || (own && holds(priory_runtime::runtime::AGENT_COMMENT));
         message.data["own"] = json!(own);
-        message.data["agent"] = json!(own && marked);
+        message.data["agent"] = json!(agent);
+        if copy {
+            message.data["copy"] = json!(true);
+        }
     }
 }
 

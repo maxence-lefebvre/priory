@@ -168,6 +168,12 @@ person sends it again, and Priory applies it once.
 In the block, each comment's lines start with `>` and the person's text starts each line with `| `.
 So no line of a comment reads as another comment's header or as Priory's closing instruction.
 
+A pull request's diff takes comments of its own, which go to the agent as a say and to GitHub as a
+review: see [reviews.md](reviews.md). They reuse the call ids, the quote, the framing of the block
+and the hold of an answer. They differ in four ways. They are keyed by pull request and head, not by
+ask and revision. They survive a new head and are placed on it again. They go in a message of their
+own, not in an answer's note. And they take a hold, which plan comments do not.
+
 Known limits:
 
 - The web view takes comments on this runner's asks only, and shows no reply or earlier comment.

@@ -718,3 +718,71 @@ CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON e
   BEGIN SELECT RAISE(ABORT, 'evidence is never changed'); END;
 PRAGMA user_version = 240;
 ";
+
+// A person's review comments on a pull request, inside Priory: each draft on a range of lines of a
+// file at a head, or on a point of a screenshot, and each review that sends some of them. They are
+// keyed by repository, pull request and head, with the task an optional link, so a teammate's pull
+// request can take them later. A review with an answer holds it in `pending_answers` under its call.
+pub(super) const SCHEMA_241: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS review_drafts (
+  id       INTEGER PRIMARY KEY,
+  call     TEXT UNIQUE,
+  repo     TEXT NOT NULL,
+  pull     INTEGER NOT NULL,
+  head     TEXT NOT NULL,
+  task     INTEGER,
+  by       TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('line', 'shot')),
+  path     TEXT,
+  side     TEXT CHECK (side IN ('LEFT', 'RIGHT')),
+  first    INTEGER,
+  last     INTEGER,
+  quote    TEXT,
+  evidence INTEGER,
+  x        REAL CHECK (x BETWEEN 0 AND 1),
+  y        REAL CHECK (y BETWEEN 0 AND 1),
+  body     TEXT NOT NULL,
+  review   TEXT,
+  at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK ((kind = 'line') = (path IS NOT NULL AND side IS NOT NULL AND first IS NOT NULL
+    AND last IS NOT NULL AND quote IS NOT NULL)),
+  CHECK ((kind = 'shot') = (evidence IS NOT NULL AND x IS NOT NULL AND y IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS review_drafts_of_pull ON review_drafts (repo, pull, by);
+CREATE INDEX IF NOT EXISTS review_drafts_of_review ON review_drafts (review) WHERE review IS NOT NULL;
+CREATE TABLE IF NOT EXISTS reviews (
+  call       TEXT PRIMARY KEY,
+  repo       TEXT NOT NULL,
+  pull       INTEGER NOT NULL,
+  head       TEXT NOT NULL,
+  task       INTEGER,
+  by         TEXT NOT NULL,
+  summary    TEXT NOT NULL DEFAULT '',
+  ask        INTEGER,
+  due        TEXT NOT NULL,
+  created    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  outcome    TEXT CHECK (outcome IN ('applied', 'withdrawn', 'refused')),
+  ended      TEXT,
+  why        TEXT,
+  prompt     INTEGER,
+  unheard    TEXT,
+  github     TEXT NOT NULL DEFAULT 'none'
+    CHECK (github IN ('none', 'due', 'posting', 'unsure', 'posted', 'failed')),
+  login      TEXT,
+  flat       INTEGER NOT NULL DEFAULT 0,
+  tries      INTEGER NOT NULL DEFAULT 0,
+  first_try  TEXT,
+  next_try   TEXT,
+  url        TEXT,
+  github_why TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS reviews_held ON reviews (repo, pull, by) WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS reviews_due ON reviews (due) WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS reviews_posts ON reviews (next_try)
+  WHERE github IN ('due', 'posting', 'unsure');
+CREATE INDEX IF NOT EXISTS reviews_of_pull ON reviews (repo, pull, by, created);
+",
+    bumps!("review_drafts", "reviews"),
+    "PRAGMA user_version = 241;
+"
+);

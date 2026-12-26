@@ -96,6 +96,7 @@ pub mod replay;
 pub mod report;
 mod rereads;
 pub mod review;
+pub mod reviews;
 pub mod risk;
 mod room;
 mod route;
