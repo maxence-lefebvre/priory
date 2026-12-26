@@ -296,6 +296,49 @@ pub fn holds_refs(mirror: &Path, prefix: &str) -> bool {
     found.ok().flatten().is_some_and(|found| !found.is_empty())
 }
 
+/// Whether `mirror` fails git on its own, before any fetch: git cannot open it, or a killed
+/// command left a ref's `.lock` file, which makes each later update of that ref fail.
+pub fn mirror_damaged(mirror: &Path) -> bool {
+    let opened = read(reading(mirror, None).args(["rev-parse", "--git-dir"]), 4096);
+    !matches!(opened, Ok(Some(_))) || holds_lock(&mirror.join("refs"))
+}
+
+fn holds_lock(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => holds_lock(&path),
+            _ => path
+                .extension()
+                .is_some_and(|extension| extension == "lock"),
+        }
+    })
+}
+
+/// Whether git's `error` from a fetch says GitHub or the network failed it, not the mirror.
+pub fn remote_failed(error: &str) -> bool {
+    const REMOTE: [&str; 14] = [
+        "Could not resolve host",
+        "Failed to connect",
+        "Connection refused",
+        "Connection reset",
+        "Connection timed out",
+        "unable to access",
+        "the remote end hung up",
+        "early EOF",
+        "RPC failed",
+        "Could not read from remote repository",
+        "does not appear to be a git repository",
+        "not our ref",
+        "remote error",
+        "Authentication failed",
+    ];
+    REMOTE.iter().any(|said| error.contains(said))
+}
+
 /// Deletes the packs a fetch that was cut short left in `mirror`.
 pub fn drop_partial_packs(mirror: &Path) {
     let Ok(packs) = fs::read_dir(mirror.join("objects/pack")) else {
