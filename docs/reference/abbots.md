@@ -169,7 +169,7 @@ and does not end with `-compact`.
   on the log: an entry of kind `heard` in the journal `abbot-<id>`, with the text and the person,
   then a `priory.task.requested.cli` event and a task request on `abbot-<id>`, keyed `abbot:<id>`.
   Each message has its own ids, so two equal texts are two messages
-  ([cli.md](cli.md), [serve.md](serve.md#writes)).
+  ([cli.md](cli.md), [serve-writes.md](serve-writes.md#writes)).
 - **Where it goes.** An active task keyed `abbot:<id>` takes the message: a wake that runs or sleeps
   at a model step hears it as `priory say` sends it, and one that has not started reads it in its
   first prompt. Else the request starts a wake, which reads the text as its event

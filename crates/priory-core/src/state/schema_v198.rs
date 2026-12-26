@@ -740,14 +740,29 @@ END;
 PRAGMA user_version = 241;
 ";
 
+/// A person's say to a done task whose pull request no event named yet, kept until `until`.
+pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
+  id       INTEGER PRIMARY KEY,
+  task     INTEGER NOT NULL,
+  text     TEXT NOT NULL,
+  until    TEXT NOT NULL,
+  ended    TEXT,
+  ended_as TEXT CHECK (ended_as IN ('sent', 'refused')),
+  reply    TEXT,
+  CHECK ((ended IS NULL) = (ended_as IS NULL))
+);
+CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
+PRAGMA user_version = 242;
+";
+
 // The plan documents an asker attached to an ask of the `ask` tool or `priory ask`: the folder
 // each lies beneath, each path, what the ask shows of it and each one's hash.
-pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
   ask      INTEGER PRIMARY KEY,
   folder   TEXT NOT NULL,
   paths    TEXT NOT NULL,
   files    TEXT NOT NULL,
   contents TEXT NOT NULL
 );
-PRAGMA user_version = 242;
+PRAGMA user_version = 243;
 ";

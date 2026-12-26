@@ -517,7 +517,7 @@ priory unsubscribe 7 linear:ENG-7
 ```
 
 `POST /api/subscribe` and `POST /api/unsubscribe` are their twins on `priory serve`
-([serve.md](serve.md#writes)).
+([serve-writes.md](serve-writes.md#writes)).
 
 `priory task ID --json` and `/api/tasks/ID` list the live subscriptions as `subscriptions`.
 
@@ -1016,7 +1016,7 @@ on a person's Runbooks page, or closes one that its own task opened. It does not
 task run and a jam agent's run get it; an investigator's run, `priory mcp --outside` and the gateway
 do not.
 
-To open, it takes the body of [`POST /api/runbooks`](serve.md#writes), with the same limits:
+To open, it takes the body of [`POST /api/runbooks`](serve-writes.md#writes), with the same limits:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |

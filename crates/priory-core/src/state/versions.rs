@@ -32,7 +32,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
-    SCHEMA_242,
+    SCHEMA_242, SCHEMA_243,
 ];
 
 /// What a migration does to the releases before it.
@@ -327,7 +327,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 241 only adds `gate_clocks` and the triggers that clear them: a release before it times each
     // gate from when it was stored, as before, and leaves the rows.
     Kind::Additive,
-    // 242 only adds `ask_attachments`: a release before it shows no attached plan and checks no
+    // 242 only adds `late_says`: a release before it never delivers or refuses a say kept there,
+    // so the person hears nothing more of it, and leaves the rows.
+    Kind::Additive,
+    // 243 only adds `ask_attachments`: a release before it shows no attached plan and checks no
     // answer against one.
     Kind::Additive,
 ];

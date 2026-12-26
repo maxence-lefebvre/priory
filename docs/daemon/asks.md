@@ -164,7 +164,7 @@ Known limits:
 
 - The daemon reads an outside server's file again as its own user. A file only the session's user
   may read refuses each answer.
-- A release before schema 242 shows no attached plan and checks no answer against one.
+- A release before schema 243 shows no attached plan and checks no answer against one.
 
 ### A result that says a plan waits
 
@@ -180,7 +180,7 @@ holds "approv".
 ## Comments on a plan
 
 A person can comment on a range of lines of the plan an open ask shows, in the web view of the
-runner that holds the ask, with [`POST /api/asks/{id}/comments`](../reference/serve.md#writes), or
+runner that holds the ask, with [`POST /api/asks/{id}/comments`](../reference/serve-writes.md#writes), or
 with the answer itself: [`priory answer --comment FILE:LINES TEXT`](../reference/cli.md).
 
 A comment quotes its lines, since the stored plan keeps only the latest revision. The daemon
