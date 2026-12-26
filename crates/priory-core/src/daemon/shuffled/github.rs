@@ -170,7 +170,8 @@ impl GitHub {
         )
     }
 
-    fn id(&mut self) -> u64 {
+    /// A new id, as GitHub gives each event.
+    pub(super) fn id(&mut self) -> u64 {
         self.ids += 1;
         self.ids
     }

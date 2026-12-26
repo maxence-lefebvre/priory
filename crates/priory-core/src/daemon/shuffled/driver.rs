@@ -330,7 +330,7 @@ impl Shuffle {
     fn request(&mut self, issue: u64) -> Done {
         let labeled = herdr_bus::Message::new(
             "github.issues.labeled",
-            json!({ "repo": REPO, "issue": issue, "label": "agent", "github_id": 100 + issue,
+            json!({ "repo": REPO, "issue": issue, "label": "agent", "github_id": self.github.id(),
                 "baseline": false, "triggers": ["agent-label"] }),
         )
         .subject(format!("{REPO}#{issue}"));
