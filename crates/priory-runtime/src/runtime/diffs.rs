@@ -42,11 +42,12 @@ fn failed(detail: String) -> DiffFailed {
 }
 
 /// Git on the repository folder `git_dir`, as a bare repository, for reading two commits. It
-/// reads no system or global config and no worktree, honours no replace object or graft, fetches
-/// no missing object and speaks no protocol, and runs no program the repository names. So nothing
-/// an agent writes into its clone changes what the diff shows, runs a program or reaches the
-/// network. `attributes` is the commit whose `.gitattributes` git reads, which a git before 2.42
-/// ignores: it then reads only `info/attributes`.
+/// reads no system or global config and no worktree, honours no replace object, graft or commit
+/// graph, fetches no missing object and speaks no protocol, and runs no program the repository
+/// names. So no setting or side file an agent writes into its clone runs a program, reaches the
+/// network or moves the diff. The diff is still the clone's own account: an agent can write the
+/// clone's objects and refs. `attributes` is the commit whose `.gitattributes` git reads, which a
+/// git before 2.42 ignores: it then reads only `info/attributes`.
 fn reading(git_dir: &Path, attributes: Option<&str>) -> Command {
     let mut command = git(git_dir);
     for name in NOT_PASSED {
@@ -64,6 +65,7 @@ fn reading(git_dir: &Path, attributes: Option<&str>) -> Command {
         .env("GIT_ALLOW_PROTOCOL", "priory-none")
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(["-c", "core.bare=true", "-c", "protocol.allow=never"])
+        .args(["-c", "core.commitGraph=false"])
         .args([
             "-c",
             "core.bigFileThreshold=8m",
@@ -85,14 +87,16 @@ fn reading(git_dir: &Path, attributes: Option<&str>) -> Command {
 }
 
 /// The options of every diff read: no external diff, no text conversion, no colour, no order
-/// file, full blob ids, and submodules as one line.
-const DIFF_OPTIONS: [&str; 9] = [
+/// file, full blob ids, and submodules as one line. Every submodule bump shows, whatever the
+/// `.gitmodules` of the clone's HEAD says to ignore.
+const DIFF_OPTIONS: [&str; 10] = [
     "--no-ext-diff",
     "--no-textconv",
     "--no-color",
     "--no-relative",
     "-O/dev/null",
     "--submodule=short",
+    "--ignore-submodules=none",
     "--find-renames",
     "--full-index",
     "--src-prefix=a/",

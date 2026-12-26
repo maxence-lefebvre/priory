@@ -44,14 +44,15 @@ pub struct Located {
     branch: String,
     /// The branch the pull request goes into, when the task has one.
     onto: Option<String>,
-    /// The head and the base's tip GitHub last showed, as the intake stored them.
+    /// The head GitHub last showed, as the intake stored it.
     github: Github,
 }
 
+/// What the intake last read from GitHub. Only the head: a base tip comes only with a conflict,
+/// and would read as a difference once the base moved.
 #[derive(Debug, Clone, Default)]
 struct Github {
     head: Option<String>,
-    base: Option<String>,
 }
 
 /// A located diff with its commits read.
@@ -59,8 +60,6 @@ struct Github {
 struct At {
     git_dir: PathBuf,
     onto: String,
-    /// The tip of `onto` in the clone.
-    tip: String,
     base: String,
     head: String,
     github: Github,
@@ -126,12 +125,7 @@ pub fn locate(
     }
     // The pull request of the task's own branch: a task of a stack owns several. Its base is the
     // newest the intake read, as the detail's `pull_request.base` shows it.
-    type Pull = (
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    );
+    type Pull = (Option<String>, Option<String>, Option<String>);
     let pull: Option<Pull> = db
         .query_row(
             "SELECT pr.base,
@@ -140,22 +134,19 @@ pub fn locate(
                   AND json_extract(data, '$.base_branch') IS NOT NULL ORDER BY seq DESC LIMIT 1),
                (SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = pr.subject
                   AND type LIKE 'github.pull_request%'
-                  AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1),
-               (SELECT json_extract(data, '$.base_sha') FROM inbox WHERE subject = pr.subject
-                  AND type LIKE 'github.pull_request%'
-                  AND json_extract(data, '$.base_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1)
+                  AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1)
              FROM (SELECT base, substr(resource, 8) AS subject FROM pull_requests
                    WHERE task = ?1 AND branch = ?2 ORDER BY rowid DESC LIMIT 1) AS pr",
             rusqlite::params![task, branch],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let (stored, moved, head, base) = pull.unwrap_or_default();
+    let (stored, moved, head) = pull.unwrap_or_default();
     Ok(Some(Ok(Located {
         git_dir,
         branch,
         onto: moved.or(stored),
-        github: Github { head, base },
+        github: Github { head },
     })))
 }
 
@@ -329,7 +320,6 @@ fn read_at(located: &Located) -> Result<At, Missing> {
     Ok(At {
         git_dir: git_dir.clone(),
         onto,
-        tip,
         base,
         head,
         github: github.clone(),
@@ -367,8 +357,8 @@ fn short(sha: &str) -> &str {
     &sha[..sha.len().min(12)]
 }
 
-/// What the intake last read from GitHub, and a sentence for each commit the clone has otherwise:
-/// an agent can move the clone's refs, which would show another diff.
+/// The head the intake last read from GitHub, whether the clone's head was compared with it, and a
+/// sentence when they differ: an agent can move the clone's refs, which would show another diff.
 fn github(at: &At) -> Value {
     let mut differs = Vec::new();
     if let Some(head) = &at.github.head
@@ -380,17 +370,8 @@ fn github(at: &At) -> Value {
             short(head)
         ));
     }
-    if let Some(base) = &at.github.base
-        && *base != at.tip
-    {
-        differs.push(format!(
-            "{} is at {} here, and GitHub last showed {}",
-            at.onto,
-            short(&at.tip),
-            short(base)
-        ));
-    }
-    json!({ "head": at.github.head, "base": at.github.base, "differs": differs })
+    let compared = at.github.head.is_some();
+    json!({ "head": at.github.head, "compared": compared, "differs": differs })
 }
 
 /// The `diff` of a task's detail: its commits and its totals, without its files, which `files`
@@ -565,7 +546,14 @@ pub fn hunks(located: Result<Located, Missing>, asked: &Asked) -> Result<Value, 
         (true, _) => None,
         (false, None) => Some(Vec::new()),
         (false, Some(_)) => {
-            let key = (at.git_dir.clone(), "patch", base.clone(), head.clone());
+            // Per file: one file's failure leaves the others of the pair readable.
+            let named = String::from_utf8_lossy(&file.path);
+            let key = (
+                at.git_dir.clone(),
+                "patch",
+                base.clone(),
+                format!("{head}:{named}"),
+            );
             let read = kept(
                 &Mutex::new(Kept::new()),
                 key,

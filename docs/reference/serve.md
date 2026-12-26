@@ -903,10 +903,14 @@ and never from a worktree.
 
 Git reads the clone as a bare repository, so no file in a worktree reaches it. It reads no system
 or global config. It runs no external diff, text conversion, hook or file system monitor of the
-repository. It ignores replace objects and grafts, fetches no missing object, and speaks no
-network protocol. Git takes the `.gitattributes` of the head commit. A git before 2.42 ignores that
-setting, reads only the clone's `info/attributes`, and so may count a file as text that the
-branch marks binary. A file over 8 MB counts as binary.
+repository. It ignores replace objects, grafts and the commit graph, fetches no missing object,
+and speaks no network protocol. Git takes the `.gitattributes` of the head commit. A git before
+2.42 ignores that setting, reads only the clone's `info/attributes`, and so may count a file as
+text that the branch marks binary. A file over 8 MB counts as binary. Every submodule bump shows,
+whatever `.gitmodules` says to ignore.
+
+The diff is still the clone's own account. An agent can write the clone's objects and refs, so a
+diff shown here may differ from the one GitHub would merge.
 
 At most 2 diff reads run git at once, in a lane of their own, so slow diffs hold no reader of the
 other pages. A read's file list is kept in memory for its two commits, up to 16 lists and about
@@ -923,11 +927,12 @@ for 30 s, and the server's log keeps what git said.
 | `busy` | `reason`: the 2 readers stayed taken for 2 s on the detail, or 10 s on a read below. Read it again |
 | `remote` | `reason`: [another runner's task](#another-runners-task-in-detail) |
 
-`github` holds `head` and `base`, the head and the base branch's tip that the intake last read from
-GitHub, each null until it read one, and `differs`. An agent can move the clone's refs. Each
-sentence in `differs` names a commit the clone has that GitHub did not show, such as
-`the branch's head is 4f2a9c01d3e7 here, and GitHub last showed 9b1e07c2aa44`. A head pushed
-since GitHub's last read differs too, until the intake reads it.
+`github` holds `head`, the head the intake last read from GitHub or null, `compared`, whether
+the clone's head was compared with it, and `differs`. While `compared` is false, an empty
+`differs` says nothing. Otherwise `differs` holds a sentence when the clone's head is not GitHub's,
+such as `the branch's head is 4f2a9c01d3e7 here, and GitHub last showed 9b1e07c2aa44`. A head
+pushed since GitHub's last read differs too, until the intake reads it. The base branch's tip is
+not compared: the intake stores it only with a merge conflict, so it goes stale as the base moves.
 
 On the detail, a `ready` diff adds `files`, `added` and `deleted` (the sums of the files git counts
 lines of) and `binary` (how many it does not). The detail is shared for up to 2 s while the state

@@ -166,7 +166,7 @@ fn the_diff_starts_at_the_merge_base_with_the_branch_its_pull_request_goes_into(
         task["diff"],
         json!({
             "state": "ready", "onto": "main", "base": base, "head": head,
-            "github": { "head": null, "base": null, "differs": [] },
+            "github": { "head": null, "compared": false, "differs": [] },
             "files": 5, "added": 4, "deleted": 2, "binary": 1,
         })
     );
@@ -675,7 +675,6 @@ fn the_base_comes_from_the_branchs_own_pull_request_and_the_read_says_where_gith
     setup.seed();
     let repo = Repo::new(&setup);
     let head = repo.change();
-    let tip = git(&repo.clone, &["rev-parse", "main"]);
     git(
         &repo.clone,
         &["update-ref", "refs/remotes/origin/release", "main"],
@@ -711,19 +710,151 @@ fn the_base_comes_from_the_branchs_own_pull_request_and_the_read_says_where_gith
         (&json!("release"), &json!(head)),
         "{diff}"
     );
-    let differs = json!([
-        format!(
-            "the branch's head is {} here, and GitHub last showed ffffffffffff",
-            &head[..12]
-        ),
-        format!(
-            "release is at {} here, and GitHub last showed eeeeeeeeeeee",
-            &tip[..12]
-        ),
-    ]);
+    // A base tip comes only with a conflict and goes stale as main moves: it is not compared.
+    let differs = json!([format!(
+        "the branch's head is {} here, and GitHub last showed ffffffffffff",
+        &head[..12]
+    )]);
     assert_eq!(
         diff["github"],
-        json!({ "head": "f".repeat(40), "base": "e".repeat(40), "differs": differs })
+        json!({ "head": "f".repeat(40), "compared": true, "differs": differs })
     );
     assert_eq!(files["github"], diff["github"]);
+}
+
+/// Sets `path` in `dir`'s index to a submodule at commit `sha`.
+fn gitlink(dir: &Path, path: &str, sha: &str) {
+    git(
+        dir,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{sha},{path}"),
+        ],
+    );
+}
+
+#[test]
+fn a_submodule_bump_shows_whatever_gitmodules_says_to_ignore() {
+    let mut setup = Setup::new("diff-submodule", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let old = git(&repo.clone, &["rev-parse", "main"]);
+    // The clone's HEAD says to ignore every change of the submodule.
+    let modules = "[submodule \"sub\"]\n\tpath = sub\n\turl = ../sub\n\tignore = all\n";
+    fs::write(repo.clone.join(".gitmodules"), modules).unwrap();
+    git(&repo.clone, &["add", ".gitmodules"]);
+    gitlink(&repo.clone, "sub", &old);
+    // A gitlink has no folder here, so the commits take the index as it is.
+    git(&repo.clone, &["commit", "--quiet", "--message", "sub"]);
+    let base = git(&repo.clone, &["rev-parse", "HEAD"]);
+    repo.publish();
+    git(&repo.worktree, &["merge", "--quiet", "main"]);
+    gitlink(&repo.worktree, "sub", &"1".repeat(40));
+    git(&repo.worktree, &["commit", "--quiet", "--message", "bump"]);
+    let head = git(&repo.worktree, &["rev-parse", "HEAD"]);
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let files = api(
+        &address,
+        &format!("/api/tasks/1/files?base={base}&head={head}"),
+    );
+
+    let paths: Vec<_> = files["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| &file["path"])
+        .collect();
+    assert_eq!(paths, [&json!("sub")], "{files}");
+}
+
+/// `graph`, a commit graph of version 1 with SHA-1 ids, with `commit`'s first parent set to
+/// `parent`, as an agent could write it into the clone.
+fn forge_parent(graph: &Path, commit: &str, parent: &str) {
+    let mut bytes = fs::read(graph).unwrap();
+    let chunks = usize::from(bytes[6]);
+    let offset = |id: &[u8]| {
+        let entry = (0..=chunks)
+            .map(|at| 8 + 12 * at)
+            .find(|e| &bytes[*e..e + 4] == id)
+            .unwrap();
+        usize::try_from(u64::from_be_bytes(
+            bytes[entry + 4..entry + 12].try_into().unwrap(),
+        ))
+        .unwrap()
+    };
+    let (ids, data) = (offset(b"OIDL"), offset(b"CDAT"));
+    let index = |sha: &str| {
+        let wanted: Vec<u8> = (0..20)
+            .map(|at| u8::from_str_radix(&sha[2 * at..2 * at + 2], 16).unwrap())
+            .collect();
+        (0..(data - ids) / 20)
+            .find(|at| bytes[ids + 20 * at..ids + 20 * at + 20] == wanted[..])
+            .unwrap()
+    };
+    let (at, to) = (index(commit), index(parent));
+    let slot = data + 36 * at + 20;
+    bytes[slot..slot + 4].copy_from_slice(&u32::try_from(to).unwrap().to_be_bytes());
+    let _ = fs::remove_file(graph);
+    fs::write(graph, bytes).unwrap();
+}
+
+#[test]
+fn a_forged_commit_graph_moves_no_merge_base() {
+    let mut setup = Setup::new("diff-graph", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let base = git(&repo.clone, &["rev-parse", "main"]);
+    let head = repo.change();
+    let moved = repo.commit(&repo.clone, &[("main_only.txt", b"later\n")], "later");
+    repo.publish();
+    git(&repo.clone, &["commit-graph", "write", "--reachable"]);
+    // The branch's commit now names main's new tip as its parent.
+    forge_parent(
+        &repo.clone.join(".git/objects/info/commit-graph"),
+        &head,
+        &moved,
+    );
+    let forged = git(&repo.clone, &["merge-base", "main", "priory/1"]);
+    assert_eq!(forged, moved, "the forged graph moves git's own merge base");
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+
+    assert_eq!(
+        (&diff["base"], &diff["files"]),
+        (&json!(base), &json!(5)),
+        "{diff}"
+    );
+}
+
+#[test]
+fn one_files_failed_read_leaves_the_other_files_readable() {
+    let mut setup = Setup::new("diff-one-failed", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let base = git(&repo.clone, &["rev-parse", "main"]);
+    let head = repo.change();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let at = format!("base={base}&head={head}");
+    let files = api(&address, &format!("/api/tasks/1/files?{at}"));
+    assert_eq!(files["total"], 5);
+    // The list is kept; then one file's blob goes missing.
+    let blob = git(&repo.clone, &["rev-parse", &format!("{head}:added.txt")]);
+    let objects = repo.clone.join(".git/objects");
+    fs::remove_file(objects.join(&blob[..2]).join(&blob[2..])).unwrap();
+    let read = |path: &str| {
+        get(
+            &address,
+            &format!("/api/tasks/1/diff?path={path}&{at}"),
+            Some(TOKEN),
+        )
+    };
+
+    let (broken, _) = read("added.txt");
+    let (edited, body) = read("a.txt");
+
+    assert_eq!((broken, edited), (500, 200), "{body}");
 }
