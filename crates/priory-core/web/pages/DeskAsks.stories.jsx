@@ -167,5 +167,5 @@ export const FiveOptions = {
 // A long text with pictures, as an agent writes it.
 export const LongTextWithPictures = {
   globals: { viewport: { value: "phone" } },
-  parameters: { seed: seeded(ask({ step: "implement", question: "Keep the old export dialog for a release?", text: `${"The new dialog streams each invoice, so an export of 400 invoices holds under 300 MB. ".repeat(8)}\n\n![The old dialog](https://example.com/old.png)\n\n![The new dialog](https://example.com/new.png)\n\n${"Three customers asked for a per-month file, and the new dialog gives it. ".repeat(6)}`, tradeoff: "Keeping both doubles the dialog's tests for one release.", what_waits: "The release notes.", options: ["keep both", "new only"], recommendation: "new only" })) },
+  parameters: { seed: seeded(ask({ step: "implement", question: "Keep the old export dialog for a release?", text: `${"The new dialog streams each invoice, so an export of 400 invoices holds under 300 MB. ".repeat(4)}\n\n![The old dialog](https://example.com/old.png)\n\n![The new dialog](https://example.com/new.png)\n\n${"Three customers asked for a per-month file, and the new dialog gives it. ".repeat(3)}`, tradeoff: "Keeping both doubles the dialog's tests for one release.", what_waits: "The release notes.", options: ["keep both", "new only"], recommendation: "new only" })) },
 };
