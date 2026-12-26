@@ -613,4 +613,4 @@ export function deskKey(event) {
 }
 
 /** The deck's keys under the list on a wide screen. */
-export const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>next, previous</span><span><kbd>1</kbd>to<kbd>9</kbd>answer</span><span><kbd>Z</kbd>undo</span><span><kbd>L</kbd>later</span><span><kbd>T</kbd>task</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;
+const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>next, previous</span><span><kbd>1</kbd>to<kbd>9</kbd>answer</span><span><kbd>Z</kbd>undo</span><span><kbd>L</kbd>later</span><span><kbd>T</kbd>task</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;

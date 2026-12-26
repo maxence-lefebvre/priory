@@ -3,7 +3,7 @@ import { Fragment, memo } from "react";
 import { hits, keyParts, taskLabel } from "../tasks.js";
 
 /** The words a turn's sentence starts with, by party, as docs/design/whose-turn.md names them. */
-export const PARTY_WORDS = { you: "Waits on you", agent: "An agent works", room: "Waits for room", world: "Waits on the world", nobody: "Done" };
+const PARTY_WORDS = { you: "Waits on you", agent: "An agent works", room: "Waits for room", world: "Waits on the world", nobody: "Done" };
 
 const DROPPED = /^dropped(:? |$)/;
 
