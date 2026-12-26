@@ -32,6 +32,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
+    SCHEMA_242,
 ];
 
 /// What a migration does to the releases before it.
@@ -323,9 +324,13 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 240 only adds `evidence_shots`: a release before it shows no viewport, scheme or before, and
     // its sweep leaves the rows of the items it removes, which name no item again.
     Kind::Additive,
-    // 241 only adds `review_drafts` and `reviews`: a release before it shows no review comment,
-    // applies no held review and posts none to GitHub. The rows stay, and a release after it
-    // applies each held review late. Its answer, held in `pending_answers`, applies alone there.
+    // 241 only adds `gate_clocks` and the triggers that clear them: a release before it times each
+    // gate from when it was stored, as before, and leaves the rows.
+    Kind::Additive,
+    // 242 only adds `review_drafts` and `reviews`: a release before it shows no review comment,
+    // applies no held review and posts none to GitHub. The rows stay. Its answer, held in
+    // `pending_answers`, applies or is undone alone there, and a release after it then sends the
+    // review only when that answer applied.
     Kind::Additive,
 ];
 

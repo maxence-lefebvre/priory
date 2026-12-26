@@ -719,14 +719,35 @@ CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON e
 PRAGMA user_version = 240;
 ";
 
+// How long each checks gate's checks have been undecided: at which head, since when, or since the
+// gate was stored when null, whether green stopped the clock, and the undecided time spent before.
+pub(super) const SCHEMA_241: &str = "CREATE TABLE IF NOT EXISTS gate_clocks (
+  wait    INTEGER PRIMARY KEY,
+  head    TEXT,
+  since   TEXT,
+  decided INTEGER NOT NULL DEFAULT 0,
+  spent_s INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS an_ended_task_clears_its_clocks AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM gate_clocks WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_clock AFTER UPDATE OF fired, withdrawn
+  ON waits WHEN NEW.fired IS NOT NULL
+  OR (NEW.withdrawn IS NOT NULL AND NEW.withdrawn_reason IS NOT 'asked') BEGIN
+  DELETE FROM gate_clocks WHERE wait = NEW.id;
+END;
+PRAGMA user_version = 241;
+";
+
 // A person's review comments on a pull request, inside Priory: each draft on a range of lines of a
 // file at a head, or on a point of a screenshot, and each review that sends some of them. They are
 // keyed by repository, pull request and head, with the task an optional link, so a teammate's pull
 // request can take them later. A review with an answer holds it in `pending_answers` under its call.
-pub(super) const SCHEMA_241: &str = concat!(
+pub(super) const SCHEMA_242: &str = concat!(
     "CREATE TABLE IF NOT EXISTS review_drafts (
   id       INTEGER PRIMARY KEY,
-  call     TEXT UNIQUE,
+  call     TEXT,
   repo     TEXT NOT NULL,
   pull     INTEGER NOT NULL,
   head     TEXT NOT NULL,
@@ -783,6 +804,6 @@ CREATE INDEX IF NOT EXISTS reviews_posts ON reviews (next_try)
 CREATE INDEX IF NOT EXISTS reviews_of_pull ON reviews (repo, pull, by, created);
 ",
     bumps!("review_drafts", "reviews"),
-    "PRAGMA user_version = 241;
+    "PRAGMA user_version = 242;
 "
 );
