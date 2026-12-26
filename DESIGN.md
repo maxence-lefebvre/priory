@@ -462,7 +462,8 @@ question wraps to two lines instead of truncating.
 The Desk is a deck of the person's turns, one card at a time. Its address names the card:
 `/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`. A turn is an item of the desk's
 `ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm. The deck keeps the
-server's order: work stopped first, then asks, reports and to-dos, then the factory's own turns.
+order of the Yours list: Work stopped, Quick, To read, then From abbots and the factory, each in the
+server's order. So the card's "6 of 15" is the sixth row, and Next and J open the row under it.
 
 - **Arrival.** A person who arrives at `/` lands on the first card, once. A later read never
   moves the card on screen: a turn that comes in above it shows a `.newturn` bar in `--you-soft`,
@@ -1971,7 +1972,7 @@ its side column.
 - **Scores**: under the split, when the window has scores, "Scores by workflow" with the caption
   "The pass rate leaves out errors and not applicable." Then a table of the value and the scorer in
   mono, the pass rate (`pass` over `pass` and `fail`, `-` with neither), and the count of each
-  verdict. Below 600 px each row stacks: the value and scorer on line 1, then a `--text-2` caption,
+  verdict. Below 600 px, and in History's side column, each row stacks: the value and scorer on line 1, then a `--text-2` caption,
   "pass rate 79%, 11 pass, 3 fail, 1 error", which names only the verdicts it counted.
 - **Attention headline**: the person's minutes per merged pull request in `--type-count` and
   `--text`, never `--count`, which belongs to asks; beside it "minutes of your attention per
@@ -2212,7 +2213,10 @@ slices: Run, the ready step on the Desk, and Every runbook.
 - **Tabs** (`/work/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
   started, each its title and "5 to do" in
   `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
-  `--on-emph` text. The row scrolls sideways on a phone. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
+  `--on-emph` text. The row scrolls sideways on a phone, and keeps the picked tab whole in view when
+  the page opens, after a pick and after a font loads. A tab is never wider than the row: a long
+  title ends with an ellipsis. On a phone New runbook shows only its `plus` icon, and keeps its name
+  for a screen reader. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
 - **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it, "2 of
   7 done, updated 16:35." and the batch's key as a mono link to its batch page. A standalone
   runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
