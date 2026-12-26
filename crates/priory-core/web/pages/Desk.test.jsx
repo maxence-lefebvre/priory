@@ -20,7 +20,7 @@ const { DeskDrawer, DeskList, DeskPage, ACTIVE_MS, activeLook, deskKey, moveOn, 
 const { LEAVE_MS, markDone, rowAct } = await import("./DeskActs.jsx");
 const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
-const { SHOWN_MS, takesTap } = await import("./Asks.jsx");
+const { SHOWN_MS, firstShown, takesTap } = await import("./Asks.jsx");
 const { history, hrefOf } = await import("../router.js");
 
 const LINKS = [{ pattern: String.raw`\B#(\d+)\b`, url: "https://github.com/{repo}/issues/$1" }];
@@ -177,6 +177,18 @@ test("a new card's options take no tap for 600 ms, so a double tap's second tap 
   assert.equal(takesTap(1000, 1300), false, "a double tap's second tap, 300 ms on");
   assert.equal(takesTap(1000, 1599), false);
   assert.equal(takesTap(1000, 1600), true);
+});
+
+test("options that change under the finger take no tap for 600 ms: a new revision, a new option list or options back from a held answer", () => {
+  const ask = { id: 3, revision: 2, options: ["a", "b"] };
+  const first = firstShown(null, ask, false, 1000);
+  assert.equal(firstShown(first, { ...ask }, false, 5000).at, 1000, "the same options redrawn keep their time");
+  const revised = firstShown(first, { ...ask, revision: 3, options: ["b", "a"] }, false, 5000);
+  assert.equal(revised.at, 5000);
+  assert.equal(takesTap(revised.at, 5100), false, "a tap 100 ms after the new revision drew sends nothing");
+  assert.equal(firstShown(first, { ...ask, options: ["b", "a"] }, false, 5000).at, 5000, "new options under the same revision");
+  assert.equal(firstShown(first, { ...ask, id: 4 }, false, 5000).at, 5000, "another ask");
+  assert.equal(firstShown(firstShown(first, ask, true, 2000), ask, false, 5000).at, 5000, "options back after an Undo");
 });
 
 test("1 to 9 press the card's option, Z its Undo, L its Later, J and K the next and previous turn and T its task, and a key held down presses nothing", (t) => {

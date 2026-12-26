@@ -487,13 +487,16 @@ server's order: work stopped first, then asks, reports and to-dos, then the fact
   A stopped task shows the task page's acts, a to-do Done, a report Read, a held task Release, the
   memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
 - **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: Write an answer,
-  which opens a field under the options whose draft stays with the ask while offline; Later, which
+  which opens a field under the options whose draft stays with the ask while offline. While the
+  field has the focus the tab bar gives its room to the keyboard, and the dock keeps the field and
+  Send at its end, under the question. Later, which
   snoozes an ask or a stopped task for 1 h; Open task, or Open ask for an ask with no task; and
   More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
   Deploy to staging is back in 1 h, at 11:45." More holds Snooze until tomorrow 09:00, Dismiss and
   Open ask, the ask's page with its history and a note.
 - **A new card takes no tap for 600 ms** (`SHOWN_MS`), so a double tap's second tap or a held key
-  never answers the next card. An answer goes with the card's ask id and revision, and a reply that
+  never answers the next card. Options that change under the finger, with a new revision or a new
+  list, take no tap for 600 ms either, on the card and in a task's dock. An answer goes with the card's ask id and revision, and a reply that
   lands after the person moved on moves nothing.
 - **A held answer** stays above the next card as the [held strip](#ask-detail), with Undo and its
   countdown, after a reload and in a second tab too. Undo brings its card back, with the focus on

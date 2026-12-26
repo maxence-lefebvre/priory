@@ -37,7 +37,8 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // conflicting pull request and in the dock, Say kept for a done task with an open pull request, and
 // Say's rows where the browser has no field-sizing, and the thread's end kept above a growing dock.
 // Then 3 KB for the deck's cards (slice 8): a stopped task's last lines and what its act does, a
-// comment's own acts, the command an answer runs, the deck's keys and one count of the turns.
+// comment's own acts, the command an answer runs, the deck's keys, one count of the turns, and a
+// written answer kept in view over the keyboard. 992 KiB is the merged bundle's size, rounded up.
 const BUDGET = 992 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.

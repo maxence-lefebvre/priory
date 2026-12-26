@@ -298,7 +298,22 @@ const CardWhy = memo(function CardWhy({ ask, title }) {
 const WriteForm = memo(function WriteForm({ ask, onSent }) {
   const { drafts, pending } = useStore(answers);
   const field = useRef(null);
-  useEffect(() => field.current?.focus({ preventScroll: true }), []);
+  // The field and Send stay in view at the dock's end, also as the keyboard opens and shrinks it.
+  useEffect(() => {
+    const input = field.current;
+    const form = input?.form;
+    const box = form?.closest(".tdock");
+    if (!box) return undefined;
+    const keep = () => {
+      const below = form.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      if (below > 0) box.scrollTop += below;
+    };
+    input.focus({ preventScroll: true });
+    keep();
+    const watch = new ResizeObserver(keep);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   const draft = drafts.get(ask.id) || "";
   const submit = (event) => {
     event.preventDefault();

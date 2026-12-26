@@ -1681,6 +1681,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card .tdock > .task-acts { order: 0; }
 .card .tdock > .cmore { order: 4; }
 .card .tdock { animation: rise var(--dur-2) var(--ease-out); }
+/* A written answer: the keyboard takes the tab bar's room, so the question, the field and Send stay in view. */
+:root:has(.card .writeform textarea:focus) .tabbar { display: none; }
 @keyframes rise { from { translate: 0 12px; opacity: 0.6; } }
 /* The card's other acts, one row on a phone: Write an answer, Later, Open task and More. */
 .cmore { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0; margin: 0 -10px; }

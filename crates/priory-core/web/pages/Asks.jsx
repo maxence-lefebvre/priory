@@ -553,6 +553,15 @@ export const SHOWN_MS = 600;
 /** Whether a tap at `at` counts on options first shown at `shownAt`: one within SHOWN_MS is a double tap's second, or a held key's. */
 export const takesTap = (shownAt, at) => at - shownAt >= SHOWN_MS;
 
+/**
+ * When the options of `ask` were first shown, from the last draw's `{shown, at}`: the draw at `at`
+ * starts it again for a new ask, revision or option list, and for options back from a held answer.
+ */
+export function firstShown(last, ask, held, at) {
+  const shown = JSON.stringify([ask.id, ask.revision, ask.options, held]);
+  return last?.shown === shown ? last : { shown, at };
+}
+
 /** Why the last write to ask `id` did not apply, as the ask's note; in a task's thread, on its entry once it leaves the dock. */
 export const AskNotice = memo(function AskNotice({ id }) {
   const notice = useStore(answers).notices.get(id);
@@ -579,14 +588,13 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
   const kept = heldOf(ask);
   const group = useRef(null);
   useUndoneFocus(ask, group, kept);
-  // Counted from the first draw, so a tap before the effect runs is late too.
-  const shownAt = useRef(now());
-  const holding = Boolean(kept);
-  useEffect(() => {
-    shownAt.current = now();
-  }, [id, ask.revision, holding]);
+  // Counted from the draw that first shows these options, so a tap before an effect could run is
+  // late too: a new ask, revision or option list, or options back from a held answer, start it again.
+  const [last, setShown] = useState(null);
+  const shown = firstShown(last, ask, Boolean(kept), now());
+  if (shown !== last) setShown(shown);
   const tap = (i) => {
-    if (hold && !takesTap(shownAt.current, now())) return;
+    if (hold && !takesTap(shown.at, now())) return;
     pressOption(ask, i, off, hold).then((stored) => stored && onAnswered?.(ask, stored));
   };
   return (
