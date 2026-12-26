@@ -380,8 +380,8 @@ fn stuck(db: &Connection) -> Option<String> {
     .expect("tasks read")
 }
 
-/// A task asleep on its gates wakes on a red check at the head of an open pull request of its
-/// stack, or a person is asked (waits.md, A stack of pull requests).
+/// A task asleep on its gates wakes on a red check at the head of an open pull request pinned to
+/// one of its results, or a person is asked (waits.md, Done and checks).
 fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
     for (task, state) in states(&shuffle.db) {
         let open_ask: bool = shuffle
@@ -396,7 +396,14 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
         if state != "asleep" || open_ask {
             continue;
         }
-        for pull in stack(shuffle, task) {
+        // A lower pull request's head is one the daemon cannot pin, so only a pinned one counts.
+        let pinned = |pull: &Pull| {
+            shuffle
+                .results
+                .iter()
+                .any(|pushed| pushed.task == task && pull.heads.contains(&pushed.commit))
+        };
+        for pull in stack(shuffle, task).into_iter().filter(|pull| pinned(pull)) {
             let head = known_head(shuffle, pull);
             // The newest conclusion of each check heard for this head since the task's last
             // result, which answered any red before it.

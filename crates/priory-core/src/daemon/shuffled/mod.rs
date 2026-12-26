@@ -378,4 +378,3 @@ fn a_late_check_of_a_head_before_the_result_moves_no_head() {
     ];
     assert_eq!(play(&steps), Ok(()));
 }
-
