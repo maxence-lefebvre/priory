@@ -7,6 +7,7 @@
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { brotliCompressSync, constants } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { fontsOf, licensesOf } from "./licenses.mjs";
 
@@ -88,6 +89,12 @@ const outputs = [
   { name: "LICENSES.txt", bytes: new TextEncoder().encode(licenses), budget: Infinity },
 ];
 
+// The budgets count raw bytes, which the phone parses. The server sends the bundles Brotli
+// compressed, as build.rs of priory-core makes them: this size is close to what goes on the wire.
+const size = (name, bytes) => (name.endsWith(".js") ? `, ${sent(bytes)} with Brotli` : "");
+const sent = (bytes) =>
+  brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length } }).length;
+
 for (const { name, bytes, budget } of outputs) {
   if (bytes.length > budget) {
     console.error(`dist/${name} is ${bytes.length} bytes, over the ${budget} byte budget.`);
@@ -106,10 +113,10 @@ for (const { name, bytes } of outputs) {
       console.error(`dist/${name} is stale: run corepack pnpm web:build and commit it.`);
       process.exit(1);
     }
-    console.log(`dist/${name} is up to date, ${bytes.length} bytes.`);
+    console.log(`dist/${name} is up to date, ${bytes.length} bytes${size(name, bytes)}.`);
   } else {
     mkdirSync(here("./dist"), { recursive: true });
     writeFileSync(out, bytes);
-    console.log(`wrote dist/${name}, ${bytes.length} bytes.`);
+    console.log(`wrote dist/${name}, ${bytes.length} bytes${size(name, bytes)}.`);
   }
 }
