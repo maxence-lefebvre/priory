@@ -105,7 +105,7 @@ test("a read that failed names the runbooks with a detail line and Retry, not th
 test("a runbook shows its tab, header, progress and each stack step with its pull requests", (t) => {
   const html = draw(t, [RUNBOOK]);
   assert.match(html, /<span class="meta">1 runbook, 1 step left, 1 ready<\/span>/);
-  assert.match(html, /<a role="tab" href="\/work\/runbooks\/4" aria-selected="true">Daily quotas<span class="num">1 to do<\/span><\/a>/);
+  assert.match(html, /<a role="tab" href="\/work\/runbooks\/4" aria-selected="true"><span class="tname">Daily quotas<\/span><span class="num">1 to do<\/span><\/a>/);
   assert.match(html, /<h2>Daily quotas <span class="mono">batch 4<\/span><\/h2><p class="meta">1 of 2 done, updated <time/);
   assert.match(html, /role="progressbar" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-label="1 of 2 done"><span style="width:50%"><\/span>/);
   assert.match(html, /<li class="rbstep"><span class="n num">1<\/span><span class="rbpill t-ok" title="merged">.*?<span class="st">merged<\/span><\/span>/);
@@ -139,8 +139,8 @@ test("a runbook that belongs to no batch is addressed by its slug and says who o
   const step = { position: 1, id: "s3f9a1c-1", kind: "operational", operation: "command", title: "Run the backfill", status: "to do", command: "make backfill", environment: "prod", gates: [], entries: [], pull_requests: [] };
   const opened = { runbook: { key: "runbook:invoice-review", title: "Review the invoice API", issue: "linear:ENG-412", by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: "2026-11-21T08:00:00Z", steps: [step] };
   const html = draw(t, [RUNBOOK, opened], "/work/runbooks/invoice-review");
-  assert.match(html, /<a role="tab" href="\/work\/runbooks\/4" aria-selected="false">Daily quotas/);
-  assert.match(html, /<a role="tab" href="\/work\/runbooks\/invoice-review" aria-selected="true">Review the invoice API<span class="num">1 to do<\/span><\/a>/);
+  assert.match(html, /<a role="tab" href="\/work\/runbooks\/4" aria-selected="false"><span class="tname">Daily quotas/);
+  assert.match(html, /<a role="tab" href="\/work\/runbooks\/invoice-review" aria-selected="true"><span class="tname">Review the invoice API<\/span><span class="num">1 to do<\/span><\/a>/);
   assert.match(html, /<h2>Review the invoice API <span class="mono">runbook:invoice-review<\/span><\/h2><p class="meta">0 of 1 done, updated <time[^]*?<\/time>\. Opened by ana\. <span class="mono">linear:ENG-412<\/span><\/p>/);
   assert.match(html, /Run the backfill/);
 });
@@ -151,7 +151,7 @@ test("a done operational step is not left to do and shows no pull request count"
   const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 1, total: 2, updated: null, steps: [done, todo] };
   assert.equal(left(opened), 1);
   const html = draw(t, [opened], "/work/runbooks/flags");
-  assert.match(html, /Flags<span class="num">1 to do<\/span>/);
+  assert.match(html, /Flags<\/span><span class="num">1 to do<\/span>/);
   assert.match(html, /<span class="meta">1 runbook, 1 step left<\/span>/);
   assert.doesNotMatch(html, /no PR yet|class="lk"/);
 });
@@ -188,7 +188,7 @@ test("a form a person types in on the empty page stays in its place when someone
   const empty = draw(t, []);
   const listed = draw(t, [RUNBOOK]);
   for (const html of [empty, listed]) assert.match(html, /<div class="scroll">(<div class="rbtabs">[^]*?<\/button><\/div>)?<form class="rbnew"/);
-  assert.match(listed, /aria-selected="false">Daily quotas/);
+  assert.match(listed, /aria-selected="false"><span class="tname">Daily quotas/);
   assert.doesNotMatch(listed, /class="rbook"/);
 });
 
