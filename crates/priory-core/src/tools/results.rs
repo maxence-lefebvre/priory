@@ -218,21 +218,19 @@ pub(super) fn result(
     if let Some(own) = relink {
         crate::stack::relink(tx, run.task, &own)?;
     }
-    if let Some(commit) = &commit {
-        moved_heads(tx, run, commit, branches.as_deref(), head)?;
-    }
+    moved_heads(tx, run, commit.as_deref(), branches.as_deref(), head)?;
     Ok(Ok(format!(
         "result stored: the task moves to {next} when this turn ends"
     )))
 }
 
-/// Reads each branch of the task's stack from its worktree, for its gate to pin, and ends at once
+/// Reads each branch of the task's stack from its worktree, for its gate to judge, and ends at once
 /// the open gates of each pull request whose head the result moves or that it could not read, so
 /// no green report counts a check of an older head, even while an approval waits.
 fn moved_heads(
     tx: &Transaction,
     run: &Run,
-    commit: &str,
+    commit: Option<&str>,
     branches: Option<&[String]>,
     head: &dyn Fn(&Path, &str) -> Option<String>,
 ) -> rusqlite::Result<()> {
@@ -255,7 +253,7 @@ fn moved_heads(
         )?;
         read.insert(branch, at);
     }
-    let Some(resource) = pull_request(tx, run.task)? else {
+    let (Some(commit), Some(resource)) = (commit, pull_request(tx, run.task)?) else {
         return Ok(());
     };
     let pinned = crate::stack::pinned(tx, run.task, &resource)?;

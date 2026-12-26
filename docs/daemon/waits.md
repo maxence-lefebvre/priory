@@ -580,10 +580,9 @@ on a `ci-conflict` ask whose conflict ended finishes on green checks.
 Other cases:
 
 - A stack wakes once: the wake ends the task's other gates, as any wake does. A lower pull
-  request's gate is pinned to the commit the result read on its branch, so a conflict at the
-  head before the worker's repair asks nothing again. A lower gate with no pinned commit, since
-  the read failed, is judged at its newest head. Right after the worker's repair, that head is
-  still the conflicting one until the intake sees the push, so such a gate does not ask again
+  request's gate has no pinned commit and is judged at its head, as [A stack of pull
+  requests](#a-stack-of-pull-requests) says. Right after the worker's repair, the newest head the
+  intake saw is still the conflicting one until it sees the push, so such a gate does not ask again
   about a conflict it already woke the worker for and that came before the worker's result. It is
   not green either: a newer event on that pull request or `ci_timeout` decides, so a worker that
   did not repair it never gets the report that the stack is green.
@@ -766,10 +765,10 @@ works like this:
   CI minutes.
 - The daemon stores the clock, so a restart keeps it.
 
-A new head of a stack's lower pull request whose branch the result could not read is judged
-there, as [A stack of pull requests](#a-stack-of-pull-requests) says, so its gate follows that
-head with a fresh clock. A new head of a pull request whose gate the result pinned wakes the agent
-with the moved head, and asks no one. When the gate ends, the daemon first reads again what the intake last saw of the pull
+A new head of a stack's lower pull request is judged there, as [A stack of pull
+requests](#a-stack-of-pull-requests) says, so its gate follows that head with a fresh clock. A new
+head of a pull request whose gate the result pinned wakes the agent with the moved head, and asks
+no one. When the gate ends, the daemon first reads again what the intake last saw of the pull
 request, since it polls every minute:
 
 | State at the gate's commit | Effect |
@@ -962,9 +961,11 @@ Known limits:
 
 When the task's [stack](routing.md#stacks) holds two or more pull requests, the daemon stores one
 checks wait per open pull request of the stack. The linked one, the top unless the link moved, is
-pinned to the commit as above. When the result arrives, the daemon reads the commit of each other
-branch of the stack in the task's worktree, and pins that one's wait to it. The agent names only
-its own commit. A stack with no open pull request left is done at once. Each wait is judged only on
+pinned to the commit as above. A lower one is judged at the commit of its branch, which the daemon
+reads in the task's worktree when the result arrives: the agent names only its own commit. A head
+that an event first names after the result, as a restack pushes, takes its place. A head the inbox
+saw before the result never counts as green, since the worker's push may not have reached the
+intake yet. A stack with no open pull request left is done at once. Each wait is judged only on
 events of its own pull request, with these differences:
 
 | Condition | Effect |
@@ -981,8 +982,8 @@ A new result also ends at once the open waits of each pull request whose head it
 the result goes to an approval first. Until its new waits are stored, nothing about the old heads
 can report the stack green. The answer to the approval stores them, or the run's next step does.
 
-When the daemon cannot read a branch's commit, that pull request's wait has no pinned commit and is
-judged at its newest head. Its checks count as green only once a read of the head on GitHub, made
+When the daemon cannot read a branch's commit, that pull request's wait is judged at its newest
+head. Its checks count as green only once a read of the head on GitHub, made
 after the newest check at that head, names that head. A failed read leaves the wait not green, so
 `ci_timeout` asks a person (see [Checks that stay pending](#checks-that-stay-pending)). When in
 doubt, the daemon posts no report: a missing report costs a wait, a false one costs a merge of code

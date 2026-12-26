@@ -154,8 +154,8 @@ fn stack(shuffle: &Shuffle, task: i64) -> Vec<&Pull> {
         .collect()
 }
 
-/// The commit the newest gate of `pull` is pinned to, or `Some(None)` for a lower gate whose result
-/// read no commit. None before any gate.
+/// The commit the newest gate of `pull` is pinned to, or `Some(None)` for a lower gate. None before
+/// any gate.
 fn gate_pin(shuffle: &Shuffle, pull: &Pull) -> Option<Option<String>> {
     shuffle
         .db
@@ -457,7 +457,7 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
         if state != "asleep" || open_ask {
             continue;
         }
-        // A gate whose result read no commit pins none, so only a pinned one counts.
+        // A lower pull request's gate pins no commit, so only a pinned one counts.
         // A gate pinned to a commit not on its pull request waits for the head to reach it.
         let pinned = |pull: &Pull| match gate_pin(shuffle, pull) {
             Some(pin) => pin.is_some_and(|pin| pull.heads.contains(&pin)),
