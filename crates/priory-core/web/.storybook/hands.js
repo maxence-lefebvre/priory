@@ -32,13 +32,35 @@ export const holdKey = (key) => (chromium() ? chromium().keyDown(key) : userEven
 
 export const releaseKey = (key) => (chromium() ? chromium().keyUp(key) : userEvent.keyboard(`{/${key}}`));
 
+/**
+ * Taps `target` `after` ms from now while the page's thread stays busy for `busy` ms, as a slow
+ * phone does: the finger lands then, and the page handles the tap once it is free. Resolves once
+ * the page has handled its click, with every update the click made drawn.
+ */
+export async function tapWhileBusy(target, { after, busy }) {
+  const { x, y } = target instanceof Element ? middle(target) : target;
+  // Heard first, even by a click a guard stops, and resolved in the task after its whole dispatch.
+  const clicked = new Promise((handled) => addEventListener("click", () => setTimeout(handled), { once: true, capture: true }));
+  if (chromium()) await chromium().tapLater(x, y, innerWidth, after);
+  const end = performance.now() + busy;
+  while (performance.now() < end);
+  if (!chromium()) await userEvent.click(document.elementFromPoint(x, y));
+  await clicked;
+}
+
 const realNow = Date.now;
 let ahead = 0;
 
 /** Moves the page's clock `ms` ahead, for the product's own timers, such as the options' guard. */
 export function later(ms) {
-  ahead += ms;
+  ahead = Date.now() - realNow() + ms;
   Date.now = () => realNow() + ahead;
+}
+
+/** Stops the page's clock until `later`, so the taps that follow land at once, however slow the machine. */
+export function stopClock() {
+  const at = Date.now();
+  Date.now = () => at;
 }
 
 /** Puts the clock back, after each story. */

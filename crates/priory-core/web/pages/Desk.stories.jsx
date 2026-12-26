@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
-import { later, middle, tap } from "../.storybook/hands.js";
+import { later, middle, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
@@ -88,42 +88,68 @@ const TODOS = [item({ kind: "todo", id: 5, what: "Renew the staging certificate"
 const posts = (server) => server.sent.filter((request) => request.method === "POST" && request.path !== "/api/seen").map((request) => request.path);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// A double tap on Done: the second tap lands 250 ms later, where the next card's Done now is. The
-// next card takes no tap for 600 ms, so only the first to-do is marked done.
-export const DoneTwiceMarksOne = {
-  render: ({ href }) => <Following href={href} />,
-  globals: { viewport: { value: "phone" } },
-  args: { href: "/?card=todo:5" },
-  parameters: {
-    seed: seeded(desk(TODOS)),
-    // Done reads the page's listings again before the deck moves on: the desk read after it no
-    // longer lists the to-do it marked.
-    server: (() => {
-      const marked = new Set();
-      const mark = (id) => () => { marked.add(id); return {}; };
-      return {
+// Two to-dos to mark done. Done reads the page's listings again before the deck moves on: the desk
+// read after it no longer lists the to-do it marked.
+const markingTodos = () => {
+  const marked = new Set();
+  const mark = (id) => () => { marked.add(id); return {}; };
+  return {
+    render: ({ href }) => <Following href={href} />,
+    globals: { viewport: { value: "phone" } },
+    args: { href: "/?card=todo:5" },
+    parameters: {
+      seed: seeded(desk(TODOS)),
+      server: {
         "GET /api/desk": () => desk(TODOS.filter((todo) => !marked.has(todo.id))),
         "GET /api/asks": { asks: [], bands: [], older: { answered: 0, withdrawn: 0 } },
         "GET /api/queue": QUEUE,
         "GET /api/tasks": { tasks: TASKS, older: 0 },
         "POST /api/todos/5/done": mark(5),
         "POST /api/todos/6/done": mark(6),
-      };
-    })(),
-  },
+      },
+    },
+  };
+};
+
+// The first tap of a double tap on Done marks the first to-do done, and the deck moves on.
+const firstDone = async (page, step) => {
+  const done = await page.findByRole("button", { name: "Done" });
+  later(600);
+  const point = middle(done);
+  await step("the first tap marks the first to-do done, and the deck moves on", async () => {
+    await tap(point);
+    await page.findByRole("heading", { name: /Rotate the deploy key/ });
+  });
+  return point;
+};
+
+// A double tap on Done: the second tap lands 250 ms later, where the next card's Done now is. The
+// next card takes no tap for 600 ms, so only the first to-do is marked done. The stopped clock
+// keeps it 250 ms on any machine.
+export const DoneTwiceMarksOne = {
+  ...markingTodos(),
   play: async ({ canvasElement, server, step }) => {
     const page = within(canvasElement);
-    const done = await page.findByRole("button", { name: "Done" });
-    later(600);
-    const point = middle(done);
-    await step("the first tap marks the first to-do done, and the deck moves on", async () => {
-      await tap(point);
-      await page.findByRole("heading", { name: /Rotate the deploy key/ });
-    });
+    const point = await firstDone(page, step);
     await step("the second tap, 250 ms later at the same point, presses nothing", async () => {
+      stopClock();
       await wait(250);
       await tap(point);
       await wait(100);
+      await expect(posts(server)).toEqual(["/api/todos/5/done"]);
+    });
+  },
+};
+
+// A slow phone handles the second tap long after the finger lands on the next card's Done. It
+// still presses nothing: the next card's guard counts from the finger, not from the handler.
+export const DoneTwiceOnABusyPhoneMarksOne = {
+  ...markingTodos(),
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const point = await firstDone(page, step);
+    await step("the second tap, 100 ms on and handled 800 ms late, presses nothing", async () => {
+      await tapWhileBusy(point, { after: 100, busy: 800 });
       await expect(posts(server)).toEqual(["/api/todos/5/done"]);
     });
   },
