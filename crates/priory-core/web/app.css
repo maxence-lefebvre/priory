@@ -1301,6 +1301,12 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbtabs a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--chip); padding: 0 10px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font: 500 var(--type-small) var(--font-ui); color: var(--text); white-space: nowrap; }
 .rbtabs a .num { color: var(--text-3); font-size: 13px; }
 .rbtabs a[aria-selected="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
+/* A tab never grows past the strip, so the picked one can always show whole; its title ends with an ellipsis first. */
+.rbtabs a { max-width: 100%; }
+.rbtabs a .tname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* On a phone, New runbook keeps only its icon, so the tabs get the row's width. */
+.flat .rbtabs > #rb-new { width: var(--chip); padding: 0; justify-content: center; }
+.flat .rbtabs > #rb-new span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .rbtabs a[aria-selected="true"] .num { color: var(--on-emph); }
 .rbook { display: flex; flex-direction: column; gap: 12px; padding: 16px var(--gutter) 24px; }
 .rbhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
@@ -1571,10 +1577,14 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .tally b { font: var(--display-weight) var(--type-option) var(--font-display); font-stretch: var(--display-stretch); color: var(--text); }
 .hhead .seg { max-width: 420px; }
 .hmore { margin: 12px var(--gutter); }
+/* A line of words with a link or code in it flows as one sentence, inside the page's margin. */
+.hfoot, .route { display: block; }
 .hfoot { padding: 12px var(--gutter) 24px; color: var(--text-3); }
+.route { padding: 12px var(--gutter) 0; }
+.route a { color: var(--action-text); font-weight: 500; }
 @media (min-width: 600px) { .hhead { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } .tally { display: flex; gap: 24px; } .tally li { padding: 0; background: none; box-shadow: none; } .hhead .seg { grid-column: 1 / -1; } }
 .hgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: start; }
-.haside { border-left: 1px solid var(--line); min-height: 100%; }
+.haside { border-left: 1px solid var(--line); min-height: 100%; container-type: inline-size; }
 
 /* Work (DESIGN.md, Work): the groups by turn, machine or lane, then on a wide screen the side pane
    and the key bar. Each group of a wide screen scrolls on its own. */

@@ -141,12 +141,13 @@ export function step(trail, href, entry) {
 
 /**
  * The card the Desk lands on as the person arrives at `href` with no card or list named, else
- * null. It lands once: a redraw, a new read or a new turn never moves the card (whose-turn.md, slice 8).
+ * null, in the list's order when `asks` holds the asks listing. It lands once: a redraw, a new
+ * read or a new turn never moves the card (whose-turn.md, slice 8).
  */
-export function arrive(desk, href) {
+export function arrive(desk, href, asks = []) {
   if (where(href).here !== "desk") return null;
   const query = new URLSearchParams(searchOf(href));
-  return query.has("card") || query.has("list") ? null : landing(desk);
+  return query.has("card") || query.has("list") ? null : landing(desk, asks);
 }
 
 /** What a new history entry for `href` holds. */

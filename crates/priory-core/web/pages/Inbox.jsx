@@ -164,7 +164,7 @@ const Rows = memo(function Rows({ data, error, retry, record, task }) {
     : null;
   return (
     <>
-      {record && (owned.length || unheard.length) ? <p className="note"><a href={cardHref("unrouted:events")}>Route them from the Desk</a>: revive, subscribe, say or request a task there.</p> : null}
+      {record && (owned.length || unheard.length) ? <p className="note route"><a href={cardHref("unrouted:events")}>Route them from the Desk</a>: revive, subscribe, say or request a task there.</p> : null}
       {failed}{heard}
       {owned.length ? owned.map((group) => <OwnedGroup key={group.resource} group={group} revision={data.revision} record={record} />)
         : <p className="empty">{"No event of a task's resource went unrouted. An event about an ended task's pull request or issue shows here."}</p>}

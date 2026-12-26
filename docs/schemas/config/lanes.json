@@ -9,7 +9,7 @@
       "properties": {
         "max_running": {
           "default": null,
-          "description": "The most of the lane's tasks that may have a live run at once; new starts past it wait.\nWith `when`, only inside that window.",
+          "description": "The most of the lane's tasks that may have a live run at once; new starts past it wait.\nWith `when`, only inside that window. In every band: the cap is hard.",
           "format": "uint32",
           "minimum": 1,
           "type": [
@@ -28,7 +28,7 @@
           ]
         },
         "review_limit": {
-          "description": "How many of the lane's pull requests may wait for a person before its new tasks wait to\nstart; `[queue] review_limit` when unset.",
+          "description": "How many of the lane's pull requests may wait for a person before its new tasks wait to\nstart; `[queue] review_limit` when unset. It replaces the factory's `[queue] review_limit`\nfor this lane.",
           "format": "uint32",
           "minimum": 1,
           "type": [
@@ -38,7 +38,7 @@
         },
         "weight": {
           "default": null,
-          "description": "How many turns the lane takes under `[queue] fair = \"lane\"` for each turn of a lane of\nweight 1: from 1 to 10.",
+          "description": "How many turns the lane takes under `[queue] fair = \"lane\"` for each turn of a lane of\nweight 1: from 1 to 10. Default 1.",
           "format": "uint32",
           "maximum": 10,
           "minimum": 1,
@@ -56,7 +56,7 @@
               "type": "null"
             }
           ],
-          "description": "When `max_running` holds; always when unset."
+          "description": "When `max_running` holds; always when unset. It takes the `days`, `hours` and `timezone` of\na runner filter's `when`, in the runner's own time zone without `timezone`."
         }
       },
       "type": "object"
@@ -91,7 +91,7 @@
           ]
         },
         "team": {
-          "description": "The team of the task's source event, exactly.",
+          "description": "The team of the task's source event, exactly. Linear events carry one.",
           "type": [
             "string",
             "null"
@@ -140,7 +140,7 @@
   "description": "`lanes.toml`: how a task without a lane of its own gets one. Without the file, every task gets\nthe `{team}/misc` fallback.",
   "properties": {
     "fallback": {
-      "description": "A lane, in which `{team}` stands for the task's team, or `none` without one.",
+      "description": "A lane, in which `{team}` stands for the task's team, or `none` without one. Default\n`\"{team}/misc\"`.",
       "type": [
         "string",
         "null"

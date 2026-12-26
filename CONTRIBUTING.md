@@ -111,16 +111,19 @@ the one CI uses.
   `components/Md.jsx`. No component writes an HTML string.
 - Follow [DESIGN.md](DESIGN.md) for tokens, components, states, touch and copy. Change it in the
   same pull request when the UI needs something it lacks.
-- Retake the README's screenshots from synthetic data. Run `scripts/demo/serve.sh DIR` with a new
-  folder `DIR`: it seeds a scratch state and serves it on 127.0.0.1:7391 for 15 minutes. A
-  `priory daemon --once` beside it folds each write the page makes, and starts no run. The seed
+- Serve the demo with `scripts/demo/serve.sh DIR` and a new folder `DIR`: it seeds a scratch state
+  and serves it on 127.0.0.1:7391 for 15 minutes. A `priory daemon --once` beside it folds each write the page makes, and starts no run. The seed
   holds the states a design review needs to reach: a live run, a command ask, a snoozed ask, a
   stalled queue's banner, a chain of planned holds, a skipped check, a task with a brief and a plan, and that task's
   answered asks, one answered by auto, and the abbot Lookout with an avatar, an ask and two notes in
   its journal. It also holds two reports: the newest has an open, an agreed
-  and an applied pick, and a thread. In another
-  shell, run `PLAYWRIGHT=<path to playwright-core/index.mjs> node scripts/demo/shoot.mjs docs/images`.
-  Keep each PNG under 400 KB.
+  and an applied pick, and a thread.
+- Retake every picture the docs show with `scripts/demo/shots.sh [PRIORY_BIN]`, after
+  `corepack pnpm install`. It serves the demo on `PORT`, 7391 by default, gives the running task a
+  terminal in a tmux server of its own, and writes each PNG that `scripts/demo/shoot.mjs` lists into
+  `docs/images`. The README's Desk comes from `scripts/demo/desk.sql`, a seed of its own, and every
+  other picture from `seed.sql`. It fails on a PNG over 400 KB. Look at each picture before you commit it. When a page
+  shows a new picture, add its row to `shoot.mjs`, and delete a picture that no page shows.
 
 ## Writing
 
@@ -136,6 +139,10 @@ the one CI uses.
   itself, at an address named after its file. Name it in `SECTIONS` to place it in another group.
   Never change a page's address: build the redirect from the old one first.
 - Treat issue, pull request, webhook and agent text as untrusted data.
+- Write a key's meaning in its Rust doc comment. A table between `<!-- keys: NAME -->` and
+  `<!-- /keys -->` comes from the schema: run `python3 site/reference.py` after the schema changes.
+- Draw a chart as a `mermaid` fence, a flowchart or a sequence diagram, and put an "In words" list
+  under it for a reader without JavaScript. The site draws it with the web view's `dist/chart.js`.
 - Preview the docs website with `python3 site/build.py && mdbook serve site/build --port 3333`, using
   mdBook 0.5.4. Run `python3 site/build.py` again after you edit a doc. The Pages workflow builds
   and deploys the site from `main`.

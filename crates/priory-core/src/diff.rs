@@ -1,17 +1,19 @@
 //! A task's diff as its pull request shows it: from the merge base with the branch it goes into,
-//! read from the task's clone, which holds every commit its worktrees made. Git reads the clone
-//! as a bare repository and never the worktree, honours no replace object or graft, fetches
-//! nothing and runs no program the repository names (`runtime::diff_files`). Two reads run at
-//! once, and a failure is kept for 30 s, so one bad repository cannot hold the server.
+//! at the commits GitHub names, read from a mirror only Priory writes (`fetched`). The task's
+//! clone, which an agent can write, gives only its branch's head, to say what is not pushed. Git
+//! reads the mirror as a bare repository, honours no replace object or graft, fetches nothing
+//! and runs no program the repository names (`runtime::diff_files`). Two reads run at once, and a
+//! failure is kept for 30 s, so one bad repository cannot hold the server.
 
 use priory_runtime::runtime;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+mod fetched;
 mod parse;
 
 /// The most files the file list returns.
@@ -36,23 +38,18 @@ const READERS: usize = 2;
 const DETAIL_WAIT: Duration = Duration::from_secs(2);
 /// How long a read of files or hunks waits for one.
 const READ_WAIT: Duration = Duration::from_secs(10);
+/// How long git may read the clone's head of the branch.
+const CLONE_WAIT: Duration = Duration::from_secs(1);
 
 /// Where a task's diff is read from, before git runs.
 #[derive(Debug, Clone)]
 pub struct Located {
-    git_dir: PathBuf,
+    wanted: fetched::Wanted,
+    /// The task's clone, for its branch's head alone.
+    clone: PathBuf,
     branch: String,
-    /// The branch the pull request goes into, when the task has one.
-    onto: Option<String>,
-    /// The head GitHub last showed, as the intake stored it.
-    github: Github,
-}
-
-/// What the intake last read from GitHub. Only the head: a base tip comes only with a conflict,
-/// and would read as a difference once the base moved.
-#[derive(Debug, Clone, Default)]
-struct Github {
-    head: Option<String>,
+    /// The head the intake last read from GitHub, which starts a fetch when it is new.
+    hint: Option<String>,
 }
 
 /// A located diff with its commits read.
@@ -62,7 +59,11 @@ struct At {
     onto: String,
     base: String,
     head: String,
-    github: Github,
+    pinned: fetched::Pinned,
+    /// Why the last fetch failed, when it did: the commits are an earlier fetch's.
+    error: Option<String>,
+    /// The clone's head of the branch, when it has the branch.
+    clone_head: Option<String>,
 }
 
 /// Why a task has no diff to show: `none` when there is nothing to read, `failed` when git
@@ -116,37 +117,94 @@ pub fn locate(
     let (Some(repo), Some(branch)) = (repo, branch) else {
         return Ok(Some(Err(none("the task has no branch yet".to_owned()))));
     };
-    let plain = Path::new(&repo)
-        .components()
-        .all(|part| matches!(part, Component::Normal(_)));
-    let git_dir = home.join("repos").join(&repo).join(".git");
-    if !plain || !git_dir.is_dir() {
-        return Ok(Some(Err(none("the task's clone is gone".to_owned()))));
+    if runtime::check_repo(&repo).is_err() {
+        return Ok(Some(Err(none(format!(
+            "{repo} is not a GitHub repository"
+        )))));
     }
     // The pull request of the task's own branch: a task of a stack owns several. Its base is the
     // newest the intake read, as the detail's `pull_request.base` shows it.
-    type Pull = (Option<String>, Option<String>, Option<String>);
+    type Pull = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    );
     let pull: Option<Pull> = db
         .query_row(
-            "SELECT pr.base,
+            "SELECT pr.subject, pr.base,
                (SELECT json_extract(data, '$.base_branch') FROM inbox WHERE subject = pr.subject
                   AND type LIKE 'github.pull_request%'
                   AND json_extract(data, '$.base_branch') IS NOT NULL ORDER BY seq DESC LIMIT 1),
                (SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = pr.subject
                   AND type LIKE 'github.pull_request%'
-                  AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1)
-             FROM (SELECT base, substr(resource, 8) AS subject FROM pull_requests
+                  AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1),
+               pr.state
+             FROM (SELECT base, state, substr(resource, 8) AS subject FROM pull_requests
                    WHERE task = ?1 AND branch = ?2 ORDER BY rowid DESC LIMIT 1) AS pr",
             rusqlite::params![task, branch],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
-    let (stored, moved, head) = pull.unwrap_or_default();
+    let (names, hint) = match pull {
+        Some((subject, stored, moved, head, state)) => {
+            let (of, number) = subject.rsplit_once('#').unwrap_or((&subject, ""));
+            if of != repo {
+                return Ok(Some(Err(none(format!(
+                    "pull request {subject} is not of the task's repository {repo}"
+                )))));
+            }
+            let onto = moved.or(stored);
+            let (Ok(number), Some(onto)) = (number.parse(), onto) else {
+                return Ok(Some(Err(none(format!(
+                    "the pull request of branch {branch} names no number or base"
+                )))));
+            };
+            let merged = state == "merged";
+            (
+                fetched::Names::Pull {
+                    number,
+                    onto,
+                    merged,
+                },
+                head,
+            )
+        }
+        None => (
+            fetched::Names::Branch {
+                branch: branch.clone(),
+            },
+            None,
+        ),
+    };
+    // The tasks whose commits the mirror keeps: those with a worktree or an open pull request.
+    let mut keep = db.prepare_cached(
+        "SELECT id FROM tasks WHERE repo = ?1 AND (worktree IS NOT NULL
+           OR id IN (SELECT task FROM pull_requests WHERE state = 'open'))",
+    )?;
+    let keep = keep
+        .query_map([&repo], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(Some(Ok(Located {
-        git_dir,
+        wanted: fetched::Wanted {
+            mirror: home.join("diffs").join(format!("{repo}.git")),
+            url: format!("https://github.com/{repo}.git"),
+            task,
+            names,
+            keep,
+        },
+        clone: home.join("repos").join(&repo).join(".git"),
         branch,
-        onto: moved.or(stored),
-        github: Github { head },
+        hint,
     })))
 }
 
@@ -267,62 +325,93 @@ fn kept<T: Clone>(
     }
 }
 
-/// `located`'s commits: its branch's head, the tip it goes into and their merge base.
-fn read_at(located: &Located) -> Result<At, Missing> {
-    let Located {
-        git_dir,
-        branch,
-        onto,
-        github,
-    } = located;
-    let branch_ref = format!("refs/heads/{branch}");
-    let onto_ref = onto
-        .as_ref()
-        .map(|onto| format!("refs/remotes/origin/{onto}"));
-    let mut refs = vec![branch_ref.as_str(), "refs/remotes/origin/HEAD"];
-    refs.extend(onto_ref.as_deref());
-    // Refs move, so they are read each time; only their failure is kept.
-    let key = (git_dir.clone(), "refs", String::new(), String::new());
-    let found = kept(
-        &Mutex::new(Kept::new()),
-        key,
-        |_| 0,
-        || runtime::ref_targets(git_dir, &refs).map_err(failed),
-    )?;
-    let mut found = found.into_iter();
-    let (head, default, named) = (
-        found.next().flatten(),
-        found.next().flatten(),
-        found.next().flatten(),
+/// `located`'s commits, as the last fetch from GitHub pinned them, and their merge base. A read
+/// waits at most `wait` for a fetch that is due.
+fn read_at(located: &Located, wait: Duration) -> Result<At, Missing> {
+    let (record, running) = fetched::current(&located.wanted, located.hint.as_deref(), wait);
+    let problem = record.problem.map(|problem| Missing {
+        state: if problem.state == "none" {
+            "none"
+        } else {
+            "failed"
+        },
+        reason: problem.reason,
+    });
+    let Some(pinned) = record.pinned else {
+        let busy = |running: fetched::Running| Missing {
+            state: "busy",
+            reason: match running.first {
+                true => format!(
+                    "the first fetch of this repository from GitHub runs since {:.0}: read it again later",
+                    running.since
+                ),
+                false => format!(
+                    "fetching the diff from GitHub since {:.0}: read it again in a few seconds",
+                    running.since
+                ),
+            },
+        };
+        return Err(match (running, problem) {
+            (Some(running), _) => busy(running),
+            (None, Some(problem)) => problem,
+            (None, None) => Missing {
+                state: "busy",
+                reason: "fetching the diff from GitHub: read it again in a few seconds".to_owned(),
+            },
+        });
+    };
+    let git_dir = &located.wanted.mirror;
+    let key = (
+        git_dir.clone(),
+        "base",
+        pinned.tip.clone(),
+        pinned.head.clone(),
     );
-    let Some(head) = head else {
-        return Err(none(format!("branch {branch} is gone from the clone")));
-    };
-    let named = onto.clone().zip(named);
-    let default = default.map(|tip| ("origin/HEAD".to_owned(), tip));
-    let Some((onto, tip)) = named.or(default) else {
-        return Err(none(
-            "the clone has no origin/HEAD to diff against".to_owned(),
-        ));
-    };
-    let key = (git_dir.clone(), "base", tip.clone(), head.clone());
     let base = kept(
         &BASES,
         key,
         |_| 128,
-        || runtime::merge_base(git_dir, &tip, &head).map_err(failed),
-    )?;
+        || runtime::merge_base(git_dir, &pinned.tip, &pinned.head).map_err(failed),
+    )
+    // A mirror git cannot read: the last fetch says why.
+    .map_err(|missing| problem.clone().unwrap_or(missing))?;
     let Some(base) = base else {
         return Err(none(format!(
-            "branch {branch} shares no commit with {onto}"
+            "branch {} shares no commit with {}",
+            located.branch, pinned.onto
         )));
     };
+    if base == pinned.head {
+        return Err(none(format!(
+            "head {} is already in {}",
+            short(&pinned.head),
+            pinned.onto
+        )));
+    }
+    let branch_ref = format!("refs/heads/{}", located.branch);
+    // An agent can make the clone's refs block git, so this read is short and its failure kept.
+    let key = (
+        located.clone.clone(),
+        "refs",
+        String::new(),
+        branch_ref.clone(),
+    );
+    let clone_head = kept(
+        &Mutex::new(Kept::new()),
+        key,
+        |_| 0,
+        || runtime::ref_targets(&located.clone, &[&branch_ref], CLONE_WAIT).map_err(failed),
+    )
+    .ok()
+    .and_then(|found| found.into_iter().next().flatten());
     Ok(At {
         git_dir: git_dir.clone(),
-        onto,
+        onto: pinned.onto.clone(),
         base,
-        head,
-        github: github.clone(),
+        head: pinned.head.clone(),
+        error: problem.map(|problem| problem.reason),
+        pinned,
+        clone_head,
     })
 }
 
@@ -357,29 +446,49 @@ fn short(sha: &str) -> &str {
     &sha[..sha.len().min(12)]
 }
 
-/// The head the intake last read from GitHub, whether the clone's head was compared with it, and a
-/// sentence when they differ: an agent can move the clone's refs, which would show another diff.
+/// The head GitHub showed, whether the clone's head was compared with it, and a sentence when
+/// they differ: a commit an agent made and did not push is not in the diff.
 fn github(at: &At) -> Value {
     let mut differs = Vec::new();
-    if let Some(head) = &at.github.head
-        && *head != at.head
+    if let Some(clone) = &at.clone_head
+        && *clone != at.head
     {
-        differs.push(format!(
-            "the branch's head is {} here, and GitHub last showed {}",
-            short(&at.head),
-            short(head)
-        ));
+        let pushed = runtime::commit_of(&at.git_dir, clone).as_deref() == Some(clone.as_str());
+        differs.push(match pushed {
+            false => format!(
+                "commit {} is in the clone and not on GitHub yet: this is the pushed head {}",
+                short(clone),
+                short(&at.head)
+            ),
+            true => format!(
+                "the clone's branch is at {}, and GitHub's at {}",
+                short(clone),
+                short(&at.head)
+            ),
+        });
     }
-    let compared = at.github.head.is_some();
-    json!({ "head": at.github.head, "compared": compared, "differs": differs })
+    let compared = at.clone_head.is_some();
+    json!({ "head": at.head, "compared": compared, "differs": differs })
+}
+
+/// Where the diff comes from, and when GitHub was read for it.
+fn source(at: &At) -> (Value, Value) {
+    let now = jiff::Timestamp::now().as_second();
+    let when = jiff::Timestamp::from_second(at.pinned.at).map(|at| at.to_string());
+    let fetched = json!({
+        "at": when.ok(),
+        "age_s": (now - at.pinned.at).max(0),
+        "error": at.error,
+    });
+    (json!(at.pinned.source), fetched)
 }
 
 /// The `diff` of a task's detail: its commits and its totals, without its files, which `files`
 /// lists. `busy` when the other reads hold every reader for 2 s.
 pub fn totals(located: Result<Located, Missing>) -> Value {
     let shown = located.and_then(|located| {
+        let at = read_at(&located, DETAIL_WAIT)?;
         let _reader = reader(DETAIL_WAIT)?;
-        let at = read_at(&located)?;
         let files = listed(&at.git_dir, &at.base, &at.head)?;
         Ok((at, files))
     });
@@ -390,8 +499,11 @@ pub fn totals(located: Result<Located, Missing>) -> Value {
     let counted = files.iter().filter_map(|file| file.counts);
     let (added, deleted) =
         counted.fold((0, 0), |(a, d), (added, deleted)| (a + added, d + deleted));
+    let (source, fetched) = source(&at);
     json!({
         "state": "ready",
+        "source": source,
+        "fetched": fetched,
         "onto": at.onto,
         "base": at.base,
         "head": at.head,
@@ -424,7 +536,7 @@ pub fn attach(
 /// A read the client asked for that cannot be answered: its status and why.
 pub type Refused = (u16, String);
 
-/// The pair of commits a read names, both or neither, each a full sha that the clone holds.
+/// The pair of commits a read names, both or neither, each a full sha fetched from GitHub.
 fn named_pair(
     at: &At,
     base: Option<&str>,
@@ -444,7 +556,7 @@ fn named_pair(
                 // The current pair was just read from the refs; another pair is checked.
                 let current = sha == at.base || sha == at.head;
                 if !current && runtime::commit_of(&at.git_dir, sha).as_deref() != Some(sha) {
-                    return Err((404, format!("the clone holds no commit {sha}")));
+                    return Err((404, format!("no commit {sha} was fetched from GitHub")));
                 }
             }
             Ok((base.to_owned(), head.to_owned()))
@@ -473,9 +585,8 @@ fn file_json(file: &parse::File) -> Value {
 
 /// A located diff with its commits read, under a reader that `READ_WAIT` waits for.
 fn read_now(located: Result<Located, Missing>) -> Result<(Reader, At), Missing> {
-    let located = located?;
-    let reader = reader(READ_WAIT)?;
-    Ok((reader, read_at(&located)?))
+    let at = read_at(&located?, READ_WAIT)?;
+    Ok((reader(READ_WAIT)?, at))
 }
 
 /// `GET /api/tasks/{id}/files`: the first `FILES` files of the diff at its current commits, or at
@@ -494,8 +605,11 @@ pub fn files(
         Ok(files) => files,
         Err(why) => return Ok(missing(why)),
     };
+    let (source, fetched) = source(&at);
     Ok(json!({
         "state": "ready",
+        "source": source,
+        "fetched": fetched,
         "onto": at.onto,
         "base": base,
         "head": head,
