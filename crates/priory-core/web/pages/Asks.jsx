@@ -74,7 +74,7 @@ export function useListSearch() {
 const RoutedTag = ({ ask }) => (routedMark(ask) ? <span className="tag routed">{routedMark(ask)}</span> : null);
 // Only another runner's ask carries its runner. A phone row's tag keeps the name, in warn text while
 // the runner is away, and says "last seen" on line 3.
-export const RunnerTag = memo(function RunnerTag({ ask, full = true }) {
+const RunnerTag = memo(function RunnerTag({ ask, full = true }) {
   const away = seenAgo(ask, now(), age);
   if (!runnerOf(ask)) return null;
   return full ? <span className="tag runner">{`${runnerOf(ask)}${away ? `, ${away}` : ""}`}</span> : <span className={`tag runner ${away ? "t-warn" : ""}`}>{runnerOf(ask)}</span>;
@@ -168,7 +168,7 @@ function arm(armed) {
   set({ armed: { ...armed, timer: setTimeout(() => set({ armed: null }), ARM_MS) } });
 }
 
-export function disarm() {
+function disarm() {
   const { armed } = answers.get();
   if (!armed) return;
   clearTimeout(armed.timer);
@@ -476,7 +476,7 @@ const OptionGroup = memo(function OptionGroup({ ask, wide, locked, bound }) {
 });
 
 /** Leaving a card disarms its ask, so opening that ask never finds an option armed by the card. */
-export function leaveCard(id) {
+function leaveCard(id) {
   if (answers.get().armed?.id === id) disarm();
 }
 

@@ -25,7 +25,7 @@ export const watch = screenWatch({
   changed: paint,
 });
 // This page's hold on the pane's keyboard (terminal.js). Its writes keep going while the page unloads.
-export const keyboard = keyboardSession({
+const keyboard = keyboardSession({
   post: (path, body) => fetch(path, {
     method: "POST",
     keepalive: true,
@@ -49,7 +49,7 @@ onSignOut(() => {
 const RESET = { left: 0, typing: false, line: "", said: null, saying: false, menu: false, keys: "" };
 const terminal = { fit: false, copied: null, run: null, sheet: null, ...RESET };
 
-export const screenText = (screen) => screenRows(screen.lines).map((parts) => parts.map((part) => part.text).join("")).join("\n").trimEnd();
+const screenText = (screen) => screenRows(screen.lines).map((parts) => parts.map((part) => part.text).join("")).join("\n").trimEnd();
 
 /** The live run, else the run whose last screen this page still holds. */
 export function terminalRun(task) {
