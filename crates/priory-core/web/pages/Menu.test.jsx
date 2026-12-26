@@ -20,9 +20,9 @@ const LAYOUT = placed({ tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue"
 const ABBOTS = [{ id: "bonjour", name: "Bonjour", avatar: null }, { id: "lookout", name: "Lookout", avatar: null }, { id: "scribe", name: "Scribe", avatar: null }];
 const PANEL = (id, triggers) => ({ id, journal: `abbot-${id}`, automations: triggers.map((trigger) => ({ trigger })), projects: [] });
 
-function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = true, editing = false } = {}) {
+function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = true, editing = false, autopilot = null } = {}) {
   t.after(() => cache.clear());
-  cache.setQueryData(["desk"], { items: [{ kind: "memories", candidates: [{ id: "c1" }, { id: "c2" }] }] });
+  cache.setQueryData(["desk"], { autopilot, items: [{ kind: "memories", candidates: [{ id: "c1" }, { id: "c2" }] }] });
   cache.setQueryData(["journals"], { journals: [{ trigger: "daily-report", summary: "Sent" }, { trigger: "weekly-retro", summary: "Ranked 5 fixes" }, { trigger: "abbot-lookout", summary: "Woke" }] });
   if (read) cache.setQueryData(["abbot-owns", "bonjour", "lookout", "scribe"], [PANEL("bonjour", []), PANEL("lookout", ["daily-report"]), PANEL("scribe", [])]);
   const place = { size, layout: LAYOUT, abbots, factory: "shop", href, at: where(href), section: href.split("/")[2] };
@@ -33,8 +33,9 @@ const hrefs = (html) => [...html.matchAll(/<a href="([^"]+)">/g)].map(([, href])
 test("the menu lists the factory's own pages, then on a phone the panels past four and the abbots, then the journals no abbot owns and the sign-out", (t) => {
   const html = draw(t);
   assert.match(html, /^<div class="flat"><div class="scroll menu-page"><div class="mhead"><h1 id="menu-title">shop<\/h1><\/div>/);
-  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/menu/appearance", "/menu/notifications", "/menu/journals", "/queue", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"]);
+  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals", "/queue", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"]);
   assert.match(html, /Memories<\/span><span class="mmeta">2 candidates on your Desk<\/span>/);
+  assert.match(html, /<a href="\/">.*Autopilot<\/span><span class="mmeta">Off<\/span>/);
   assert.match(html, /Appearance<\/span><span class="mmeta">Slate, follows the system<\/span>/);
   assert.match(html, /<h2 id="free-head">Journals with no abbot<\/h2>.*<span class="mono">weekly-retro<\/span><span class="mmeta">Ranked 5 fixes<\/span>/);
   assert.match(html, /<div class="signout"><button type="button" class="btn secondary">.*Sign out of this device<\/button><\/div><\/div><\/div>$/);
@@ -42,7 +43,7 @@ test("the menu lists the factory's own pages, then on a phone the panels past fo
 
 test("a wide screen's menu leaves the panels and abbots to the rail, and lists no journal until what the abbots own is read", (t) => {
   const html = draw(t, { size: "wide", read: false });
-  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/menu/appearance", "/menu/notifications", "/menu/journals"]);
+  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals"]);
   assert.doesNotMatch(html, /Journals with no abbot/);
 });
 
@@ -62,4 +63,9 @@ test("each address under the menu draws its page, with a back link to the menu o
   assert.match(draw(t, { href: "/menu/journals/weekly-retro/documents" }), /<a class="back" href="\/menu\/journals">.*<h1 class="mono">weekly-retro<\/h1>.*href="\/menu\/journals\/weekly-retro\/documents" aria-selected="true"/);
   assert.match(draw(t, { href: "/menu/workflows" }), /<a class="back" href="\/menu">.*<h1>Flows<\/h1>/);
   assert.match(draw(t, { href: "/menu/other" }), /Page not found/);
+});
+
+test("while autopilot is on, its row says until when, at what level and how it went, and leads to the Desk, where it turns off", (t) => {
+  const autopilot = { window: 3, since: "2026-12-26T01:00:00Z", until: "2026-12-26T09:00:00Z", level: "high", lanes: [], answered: 4, left: 1 };
+  assert.match(draw(t, { size: "wide", autopilot }), /<a href="\/">.*Autopilot<\/span><span class="mmeta">Autopilot is on until \d\d:00 \(high, every lane\)\. It answered 4 and left 1\.<\/span>/);
 });

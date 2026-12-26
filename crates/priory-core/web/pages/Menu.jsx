@@ -7,7 +7,7 @@ import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { moveId, movedLine } from "../abbots.js";
 import { cache } from "../data.js";
-import { plural } from "../desk.js";
+import { autopilotWords, plural } from "../desk.js";
 import { navPanels, panelHref } from "../frame.js";
 import { say, useSaveOrder } from "../hooks/useAbbotOrder.js";
 import { useDesk, useStore } from "../hooks/useData.js";
@@ -16,6 +16,7 @@ import { journalHref, owned } from "../journals.js";
 import { PANELS } from "../pages.js";
 import { newest } from "../queries.js";
 import { signOut } from "../session.js";
+import { ago, clock } from "../times.js";
 import { menuShown, opener } from "../components/MenuButton.jsx";
 import { Flows } from "./Flows.jsx";
 import { Journals } from "./Journals.jsx";
@@ -81,7 +82,9 @@ const MODE_WORDS = { system: "follows the system", light: "light", dark: "dark" 
 export const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = false }) {
   const { size, layout, abbots: ordered, factory } = usePlace();
   const abbots = ordered ?? [];
-  const candidates = useDesk().data?.items.find((item) => item.kind === "memories")?.candidates;
+  const desk = useDesk().data;
+  const candidates = desk?.items.find((item) => item.kind === "memories")?.candidates;
+  const pilot = desk?.autopilot;
   const journals = useJournals().data?.journals;
   const { status } = useStore(push);
   const owners = useOwners(ordered);
@@ -98,6 +101,7 @@ export const MenuList = memo(function MenuList({ heading: Heading = "h1", editin
         <Row href="/menu/workflows" icon="workflow" name="Workflows" meta={flows ? `${flows.length}, drawn step by step` : "Drawn step by step"} />
         <Row href="/menu/memories" icon="brain" name="Memories" meta={candidates ? (candidates.length ? `${plural(candidates.length, "candidate")} on your Desk` : "No candidate waits") : null} />
         <Row href="/runbooks" icon="book-open" name="Runbooks" />
+        <Row href="/" icon="bot" name="Autopilot" meta={desk ? (pilot ? autopilotWords(pilot, {}, { clock, ago }) : "Off") : null} />
         <Row href="/menu/appearance" icon="settings" name="Appearance" meta={`${theme}, ${MODE_WORDS[root.mode] ?? root.mode}`} />
         <Row href="/menu/notifications" icon="bell" name="Notifications" meta={status === "on" ? "On for this device" : status === "off" ? "Off for this device" : null} />
         <Row href="/menu/journals" icon="journal" name="Journals" meta={journals ? plural(journals.length, "trigger") : null} />

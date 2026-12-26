@@ -19,9 +19,9 @@ const HOSTILE = { kind: "task", task: 7, key: "linear:ENG-7", title: "<img src=x
 test("a task's row marks the words typed in its title and its passage's spans, as text, with its turn and key", () => {
   const html = row(serverItem(HOSTILE, wordsOf("invoice")), true);
   assert.match(html, /^<div id="search-3" role="option" tabindex="-1" aria-selected="true" class="sopt">/);
-  assert.match(html, /<span class="st">&lt;img src=x onerror=alert\(1\)&gt; <mark>invoice<\/mark><\/span>/);
+  assert.match(html, /<span class="st">&lt;img src=x onerror=alert\(1\)&gt; <b class="hit">invoice<\/b><\/span>/);
   assert.match(html, /<span class="sm"><span class="mono">ENG-7<\/span>, implement, run 3<\/span>/);
-  assert.match(html, /<span class="sp2">“&lt;b&gt;renders&lt;\/b&gt; the <mark>invoice<\/mark> row”<\/span>/);
+  assert.match(html, /<span class="sp2">“&lt;b&gt;renders&lt;\/b&gt; the <b class="hit">invoice<\/b> row”<\/span>/);
   assert.match(html, /<span class="hint">Enter<\/span><\/div>$/);
   assert.doesNotMatch(html, /<img|<b>/);
 });

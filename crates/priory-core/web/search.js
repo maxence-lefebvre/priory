@@ -23,17 +23,21 @@ export function marked(text, words) {
   return spans;
 }
 
-const PLACES = [["Runbooks", "/runbooks", "book-open"], ["Journals", "/menu/journals", "journal"], ["Workflows", "/menu/workflows", "workflow"], ["Memories", "/menu/memories", "brain"], ["Factory menu", "/menu", "more"]];
-const SETTINGS = [["Appearance", "/menu/appearance", "Mode, theme and keyboard"], ["Notifications", "/menu/notifications", "Push on this device"]];
+const PLACES = [["Runbooks", "/runbooks", "book-open"], ["Journals", "/menu/journals", "journal"], ["Workflows", "/menu/workflows", "workflow", ["Flows"]], ["Memories", "/menu/memories", "brain"], ["Factory menu", "/menu", "more", ["More"]]];
+const SETTINGS = [["Appearance", "/menu/appearance", "Mode, theme and keyboard", ["Settings"]], ["Notifications", "/menu/notifications", "Push on this device", ["Settings"]]];
+// The pages that are gone, by their old name, so a person who types it finds the new place.
+const FORMER = [["Inbox", "Unrouted events, in History", "/history?kind=unrouted"], ["Reports", "Reports, in History", "/history?kind=report"], ["Costs", "Costs, in History", "/history?lens=costs"], ["Changed", "What changed, in History", "/history"]];
 
 /**
  * What this device can find with no server: each page, setting and command, then what the reads it
  * holds name. Each item is { group, title, meta, icon, href } or, for a command, { act } in place of href.
  */
 export function localItems({ layout, desk, journals, reports }) {
-  const pages = [...navPanels(layout).map((panel) => [PANELS[panel][0], panelHref(panel, layout), PANELS[panel][1]]), ...PLACES]
-    .map(([title, href, icon]) => ({ group: "Pages", title, href, icon }));
-  const settings = SETTINGS.map(([title, href, meta]) => ({ group: "Settings", title, href, meta, icon: "settings" }));
+  const panels = navPanels(layout).map((panel) => [PANELS[panel][0], panelHref(panel, layout), PANELS[panel][1]]);
+  const pages = [...panels, ...PLACES.filter(([, href]) => !panels.some(([, at]) => at === href))]
+    .map(([title, href, icon, also = []]) => ({ group: "Pages", title, href, icon, also }));
+  const settings = SETTINGS.map(([title, href, meta, also]) => ({ group: "Settings", title, href, meta, icon: "settings", also }));
+  const former = FORMER.map(([was, title, href]) => ({ group: "Pages", title, href, icon: "history", also: [was], former: true }));
   const items = desk?.items ?? [];
   const asks = items.filter((item) => item.kind === "ask" && item.task == null)
     .map((item) => ({ group: "Asks with no task", title: item.what, meta: `Ask ${item.id}`, href: `/asks/${encodeURIComponent(item.id)}`, icon: "asks" }));
@@ -42,7 +46,7 @@ export function localItems({ layout, desk, journals, reports }) {
   const kept = (journals?.journals ?? [])
     .map((journal) => ({ group: "Journals", title: journal.trigger, meta: journal.summary ?? "", href: `/journals/${encodeURIComponent(journal.trigger)}`, icon: "journal", mono: true }));
   const read = (reports ?? []).map((report) => ({ group: "Reports", title: report.greeting ?? "", meta: report.date ?? "", href: `/history?report=${encodeURIComponent(report.task)}`, icon: "reports" }));
-  return [...pages, ...settings, ...asks, ...memories, ...kept, ...read];
+  return [...pages, ...former, ...settings, ...asks, ...memories, ...kept, ...read];
 }
 
 /** The commands, last: Add a task with the text typed, and the shortcuts sheet. */
@@ -51,12 +55,26 @@ const commands = (q) => [
   { group: "Do", title: "Keyboard shortcuts", act: "keys", icon: "keyboard", shortcut: "?" },
 ];
 
-/** The local items whose title or meta hold every word of `q`, each with its title marked. */
+// The groups whose items come first when their name starts with what was typed: what a person opens by name.
+const NAMED = ["Pages", "Settings", "Do"];
+
+// The name a local item is found by that the person typed: its title, or the old name it had.
+const startsWith = (item, q) => [item.title, ...(item.also ?? [])].some((name) => name.toLowerCase().startsWith(q));
+
+/**
+ * The local items whose title, meta or old name hold every word of `q`, each with its title marked.
+ * One found by its old name says so, and `named` marks one whose name starts with `q`.
+ */
 export function findLocal(items, q) {
   const words = wordsOf(q);
-  const found = words.length ? items.filter((item) => words.every((word) => `${item.title} ${item.meta ?? ""}`.toLowerCase().includes(word))) : items.filter((item) => item.group === "Pages" || item.group === "Settings");
+  const text = words.join(" ");
+  const held = (item) => words.every((word) => `${item.title} ${item.meta ?? ""} ${(item.also ?? []).join(" ")}`.toLowerCase().includes(word));
+  const found = words.length ? items.filter(held) : items.filter((item) => (item.group === "Pages" && !item.former) || item.group === "Settings");
   const acts = commands(q.trim()).filter((item) => !words.length || item.act === "add" || words.every((word) => item.title.toLowerCase().includes(word)));
-  return [...found, ...acts].map((item) => ({ ...item, spans: marked(item.title, item.act ? [] : words) }));
+  return [...found, ...acts].map(({ also, ...item }) => {
+    const was = words.length && !words.every((word) => `${item.title} ${item.meta ?? ""}`.toLowerCase().includes(word)) ? also?.find((name) => words.every((word) => name.toLowerCase().includes(word))) : null;
+    return { ...item, meta: was ? `Was ${was}` : item.meta, named: Boolean(text) && NAMED.includes(item.group) && item.act !== "add" && startsWith({ title: item.title, also }, text), spans: marked(item.title, item.act ? [] : words) };
+  });
 }
 
 const SERVER_GROUP = { task: "Tasks", abbot: "Abbots", runbook: "Runbooks", workflow: "Workflows" };
@@ -69,7 +87,9 @@ const shownPassage = ({ passage, title }) => (passage?.length && passage.map((sp
 export function serverItem(result, words) {
   const group = SERVER_GROUP[result.kind] ?? "Places";
   if (result.kind !== "task") return { group, title: result.title, href: result.href, icon: SERVER_ICON[result.kind] ?? "more", spans: marked(result.title, words) };
-  return { group, title: result.title, href: result.href, party: result.turn?.party, key: result.key, meta: result.turn?.why ?? result.state, spans: marked(result.title, words), passage: shownPassage(result) };
+  const text = words.join(" ");
+  const keyed = Boolean(text) && [result.key, result.key?.split(":").at(-1)].some((key) => key?.toLowerCase().startsWith(text));
+  return { group, title: result.title, href: result.href, party: result.turn?.party, key: result.key, keyed, meta: result.turn?.why ?? result.state, spans: marked(result.title, words), passage: shownPassage(result) };
 }
 
 /** The filters over the tasks found: [name, label, the turn's party or null for every task]. */
@@ -80,14 +100,23 @@ export const filterCounts = (items) => Object.fromEntries(FILTERS.map(([name, , 
 
 const ORDER = ["Tasks", "Abbots", "Runbooks", "Workflows", "Asks with no task", "Pages", "Settings", "Memories", "Journals", "Reports", "Do"];
 
+// Tasks: the person's own first, then the other open ones, then the ended ones, each in the server's order.
+const TURN_RANK = { you: 0, nobody: 2 };
+const rank = (item) => (item.keyed ? -1 : TURN_RANK[item.party] ?? 1);
+
 /**
- * The rows to draw, by group in ORDER: the server's results that `filter` keeps, then the local
- * ones. A filter other than Everything keeps only tasks, and the commands.
+ * The rows to draw, by group: the server's results that `filter` keeps, then the local ones. A group
+ * that holds a task whose key starts with the text comes first, then each group with a page, setting
+ * or command whose name starts with it, then the rest in ORDER. In a group those come first too. A
+ * filter other than Everything keeps only tasks, and the commands.
  */
 export function rows(server, local, filter = "all") {
   const party = FILTERS.find(([name]) => name === filter)?.[2];
   const kept = [...server, ...local].filter((item) => filter === "all" || item.group === "Do" || (item.group === "Tasks" && item.party === party));
-  const groups = ORDER.map((name) => [name, kept.filter((item) => item.group === name)]).filter(([, items]) => items.length);
+  const sorted = (name, items) => (name === "Tasks" ? [...items].sort((a, b) => rank(a) - rank(b)) : [...items].sort((a, b) => Number(b.named ?? false) - Number(a.named ?? false)));
+  const lead = (items) => (items.some((item) => item.keyed) ? 0 : items.some((item) => item.named) ? 1 : 2);
+  const groups = ORDER.map((name) => [name, sorted(name, kept.filter((item) => item.group === name))]).filter(([, items]) => items.length)
+    .sort(([, a], [, b]) => lead(a) - lead(b));
   return groups.flatMap(([name, items]) => items.map((item, at) => ({ ...item, first: at === 0 ? { name, count: items.length } : null })));
 }
 
@@ -102,7 +131,7 @@ export const START = { q: "", seq: 0, results: [], answered: "", status: "idle",
 export function typed(state, q, online) {
   const text = q.trim();
   if (!text) return { ...START, seq: state.seq + 1 };
-  if (!online) return { ...state, q: text, seq: state.seq + 1, status: "offline" };
+  if (!online) return { ...state, q: text, seq: state.seq + 1, results: [], answered: "", status: "offline" };
   return { ...state, q: text, seq: state.seq + 1, status: "asking", error: null };
 }
 

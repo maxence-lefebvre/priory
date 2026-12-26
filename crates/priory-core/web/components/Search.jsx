@@ -24,7 +24,7 @@ const SETTLE_MS = 80;
 const SLOW_MS = 1000;
 
 /** Text with the words of its matches marked: `spans` are a passage's, data the server sent, drawn as text. */
-const Spans = ({ spans }) => spans.map((span, at) => (span.match ? <mark key={at}>{span.text}</mark> : span.text));
+const Spans = ({ spans }) => spans.map((span, at) => (span.match ? <b key={at} className="hit">{span.text}</b> : span.text));
 
 export const Option = memo(function Option({ item, at, active, text, onPoint }) {
   const lead = item.party ? <Mark kind={PARTY_MARK[item.party] ?? "you"} /> : <Icon name={item.icon} size="s20" />;
@@ -106,6 +106,8 @@ export const Search = memo(function Search() {
   const at = Math.min(active, list.length - 1);
   const line = statusLine(state);
   const found = list.filter((item) => item.group !== "Do").length;
+  // Whether the server searched the tasks for this text: offline, failed or still asking, it did not.
+  const searched = state.status === "idle" && state.answered === state.q;
 
   useEffect(() => {
     document.getElementById(`search-${at}`)?.scrollIntoView({ block: "nearest" });
@@ -136,7 +138,7 @@ export const Search = memo(function Search() {
     {line ? <p className={`sstatus${state.status === "failed" ? " t-danger" : ""}`}><Icon name={state.status === "slow" ? "clock" : "unplug"} size="s15" />{line}</p> : null}
     <p className="sr" role="status">{words.length ? (found ? `${found} found` : `Nothing found for ${text.trim()}`) : ""}</p>
     <div id="search-list" role="listbox" aria-label="Results">{list.map((item, index) => <SearchRow key={`${item.group} ${item.href ?? item.act} ${item.title}`} item={item} at={index} active={index === at} text={text} onPoint={setActive} />)}</div>
-    {words.length && !found ? <p className="empty">{`No task, page or setting holds “${text.trim()}”.`}</p> : null}
+    {words.length && !found ? <p className="empty">{`No ${searched ? "task, page" : "page"} or setting holds “${text.trim()}”.`}</p> : null}
   </>, sheet());
 });
 

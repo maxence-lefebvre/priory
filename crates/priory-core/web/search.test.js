@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { placed } from "./frame.js";
-import { START, answered, filterCounts, findLocal, localItems, marked, rows, serverItem, slow, statusLine, typed } from "./search.js";
+import { START, answered, filterCounts, findLocal, localItems, marked, rows, serverItem, slow, statusLine, typed, wordsOf } from "./search.js";
 
 const LAYOUT = placed({ tabs: ["desk", "tasks", "workflow"].map((panel) => ({ panel })) });
 const TASK = { kind: "task", task: 7, key: "linear:ENG-7", title: "Export invoices", state: "running", href: "/tasks/7", turn: { party: "agent", why: "implement, run 3" }, passage: [{ text: "renders the ", match: false }, { text: "invoice", match: true }, { text: " row", match: false }] };
@@ -37,6 +37,9 @@ test("offline, the search asks nothing and finds only what this device holds", (
   assert.equal(statusLine(offline), "Offline: pages and commands only. Tasks and the rest need the server.");
   const found = rows([], findLocal(localItems({ layout: LAYOUT }), "appear"));
   assert.deepEqual(found.map((item) => [item.group, item.title]), [["Settings", "Appearance"], ["Do", 'Add a task: "appear"']]);
+
+  const shown = answered(typed(START, "invoice", true), 1, { results: [{ kind: "task", title: "Export invoices" }] });
+  assert.deepEqual(typed(shown, "invoice pdf", false).results, [], "tasks found online are not shown for a text the server never saw");
 });
 
 test("a match is marked from the passage's spans, and a local title by the words typed, in any case", () => {
@@ -64,6 +67,34 @@ test("the rows come by group, tasks first and commands last, and a filter keeps 
 
 test("with nothing typed the search offers the pages, the settings and the commands", () => {
   const found = findLocal(localItems({ layout: LAYOUT }), "  ");
-  assert.deepEqual(found.map((item) => item.title), ["Desk", "Tasks", "Flows", "Runbooks", "Journals", "Workflows", "Memories", "Factory menu", "Appearance", "Notifications", "Add a task", "Keyboard shortcuts"]);
-  assert.equal(found.find((item) => item.title === "Flows").href, "/menu/workflows");
+  assert.deepEqual(found.map((item) => item.title), ["Desk", "Tasks", "Flows", "Runbooks", "Journals", "Memories", "Factory menu", "Appearance", "Notifications", "Add a task", "Keyboard shortcuts"]);
+  assert.equal(found.find((item) => item.title === "Flows").href, "/menu/workflows", "the Flows tab and the menu's Workflows are one page");
+});
+
+test("a page or setting is found by its old name, and says so", () => {
+  const items = localItems({ layout: LAYOUT });
+  const titled = (q) => findLocal(items, q).filter((item) => !item.act).map((item) => [item.title, item.meta]);
+  assert.deepEqual(titled("settings"), [["Appearance", "Was Settings"], ["Notifications", "Was Settings"]]);
+  assert.deepEqual(titled("set"), [["Appearance", "Was Settings"], ["Notifications", "Was Settings"]]);
+  assert.deepEqual(titled("more"), [["Factory menu", "Was More"]]);
+  assert.deepEqual(titled("inbox"), [["Unrouted events, in History", "Was Inbox"]]);
+  assert.deepEqual(titled("reports"), [["Reports, in History", undefined]]);
+  assert.deepEqual(titled("costs"), [["Costs, in History", undefined]]);
+  assert.deepEqual(titled("changed"), [["What changed, in History", undefined]]);
+  assert.deepEqual(findLocal(items, "flows").filter((item) => !item.act).map((item) => [item.title, item.href]), [["Flows", "/menu/workflows"]]);
+  assert.deepEqual(findLocal(items, "inbox").filter((item) => !item.act).map((item) => item.href), ["/history?kind=unrouted"]);
+});
+
+test("a page whose name starts with the text comes before the tasks, and a task whose key does comes first of all", () => {
+  const task = (id, title, party, key = `linear:ENG-${id}`) => serverItem({ kind: "task", task: id, key, title, state: "running", href: `/tasks/${id}`, turn: { party, why: "" }, passage: [] }, wordsOf("queue"));
+  const local = findLocal(localItems({ layout: placed({ tabs: ["desk", "queue"].map((panel) => ({ panel })) }) }), "queue");
+  const order = (server) => rows(server, local).map((item) => item.href ?? item.act);
+  assert.deepEqual(order([task(1, "Drain the queue", "agent")]), ["/queue", "/tasks/1", "add"]);
+  assert.deepEqual(order([task(1, "Drain the queue", "agent"), task(2, "Queue keys", "nobody", "queue-keys")]), ["/tasks/2", "/tasks/1", "/queue", "add"]);
+});
+
+test("the tasks found list the person's own first, then the other open ones, then the ended ones, each in the server's order", () => {
+  const task = (id, party) => serverItem({ kind: "task", task: id, key: `linear:ENG-${id}`, title: `Task ${id}`, state: "running", href: `/tasks/${id}`, turn: { party, why: "" }, passage: [] }, wordsOf("task"));
+  const found = [task(1, "nobody"), task(2, "agent"), task(3, "you"), task(4, "nobody"), task(5, "agent"), task(6, "you")];
+  assert.deepEqual(rows(found, []).map((item) => item.href), ["/tasks/3", "/tasks/6", "/tasks/2", "/tasks/5", "/tasks/1", "/tasks/4"]);
 });

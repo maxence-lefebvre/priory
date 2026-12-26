@@ -1592,6 +1592,9 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .mrow .mono { font: 500 var(--type-mono) var(--font-mono); overflow-wrap: anywhere; }
 .mmeta { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .menu-page { padding-bottom: var(--space-5); }
+/* The drawn row height, above the 44 px touch size, so Sign out stays near the fold. */
+:is(.menu-page, .sheet.menu) .links :is(a, li.order) { min-height: 52px; }
+:is(.menu-page, .sheet.menu) .mrow { padding: 6px 0; }
 .sheet.menu { padding: 0 0 calc(8px + env(safe-area-inset-bottom)); overflow-y: auto; }
 .sheet.menu .signout { padding: var(--space-3) var(--gutter); }
 @media (min-width: 600px) {
@@ -1627,7 +1630,6 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .sopt .sm { font: 400 13px/1.35 var(--font-ui); color: var(--text-3); overflow-wrap: anywhere; }
 .sopt .sm .mono { font: 500 12.5px/1 var(--font-mono); color: var(--text-2); }
 .sopt .sp2 { flex-basis: 100%; font: 400 13px/1.4 var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
-.sopt mark { background: var(--you-soft); color: inherit; border-radius: 2px; }
 .sopt .hint { font: 400 12px/1 var(--font-ui); color: var(--text-3); }
 .search .empty { padding: 4px var(--gutter) 16px; }
 @media (max-width: 599px) {
@@ -1644,5 +1646,5 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 }
 @media (pointer: coarse) { .sopt .hint { display: none; } }
 @media (pointer: fine) { .srchbtn, .sfilters .kind { height: var(--control-fine); } }
-@media (forced-colors: active) { .sopt[aria-selected="true"] { outline: 2px solid Highlight; } .sopt mark { forced-color-adjust: none; outline: 1px solid CanvasText; } }
+@media (forced-colors: active) { .sopt[aria-selected="true"] { outline: 2px solid Highlight; } }
 .menu-page > * { max-width: 720px; }

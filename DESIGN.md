@@ -586,9 +586,10 @@ over any page: from the bottom on a phone, and on a wide screen as a 380 px box 
 link, Back and a reload reach it, and the phone's Menu tab opens it.
 
 - **Head**: the factory name at `--type-page`.
-- **Rows**, each an icon, a name and a line in `--text-2`, then a chevron: Workflows (how many,
-  "drawn step by step"), Memories (the candidates on the Desk), Runbooks, Appearance (the theme and
-  the mode), Notifications (on or off for this device, once read) and Journals (how many
+- **Rows**, 52 px, each an icon, a name and a line in `--text-2`, then a chevron: Workflows (how
+  many, "drawn step by step"), Memories (the candidates on the Desk), Runbooks, Autopilot (the
+  Desk banner's sentence, or "Off"; it opens the Desk, whose banner turns it off), Appearance (the
+  theme and the mode), Notifications (on or off for this device, once read) and Journals (how many
   triggers).
 - **On a phone** the view's panels past the first four follow, then the abbots under a caption
   head "Abbots" with "Edit order" (see [Abbot panel](#abbot-panel)). A wide screen has both on the rail.
@@ -622,10 +623,17 @@ screen, with Close at the top.
   Workflows from `GET /api/search`; then what this device holds: Asks with no task and Memories
   from the Desk, Pages, Settings, Journals from the journals read and Reports from the reports
   read; then Do. Do holds Add a task, with the text typed, and Keyboard shortcuts.
+- **Order**: a group with a task whose key starts with the text comes first. Then a group with a
+  page, a setting or a command whose name starts with it, so "queue" and Enter opens the Queue.
+  Such an item leads its group. Tasks list the person's own first, then the other open ones, then
+  the ended ones, each in the server's order.
+- **Old names**: a page or setting is also found by the name it had: Settings, More and Flows.
+  Inbox, Reports, Costs and Changed find their place in History. A row found by its old name says
+  "Was Settings".
 - **Row**, 44 px or more: the turn's [mark](#turn-marks) for a task, else an icon; the title in
   600 weight; then the key in mono and the turn's line in `--text-3`, under it on a phone. A task
   whose best match is not its title shows that passage in quotes on a second line. A matched word
-  sits on `--you-soft`. The marks come from the passage's spans and from the words typed, and are
+  takes the Tasks filter's `.hit`, bold and underlined: gold stays for what is the person's. The marks come from the passage's spans and from the words typed, and are
   drawn as text, never as HTML. The current row sits on `--raised`, with "Enter" on its right on
   a fine pointer.
 - **Filters**: once tasks are found, chips Everything, Yours, Running and Ended, each with its
@@ -634,7 +642,8 @@ screen, with Close at the top.
   one's reply, and the rows on screen stay until the newer one answers. Past 1 s a line says
   "Still searching tasks…". A `503` keeps the last tasks and says which text they are for. Another
   failure says why and keeps the pages and commands. Offline, the search asks nothing and says that
-  tasks and the rest need the server.
+  tasks and the rest need the server. With nothing found, the last line names only what was
+  searched: "No page or setting holds" while the tasks were not.
 - **Keys**: the arrows move the current row, around the ends, and Enter opens it. Esc closes the
   search and gives the focus back to what opened it. The focus stays in the field: a tap on a row
   or a chip never takes it. A screen reader hears the count found from a status region, and the
