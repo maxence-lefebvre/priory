@@ -1930,7 +1930,7 @@
     },
     "ci_timeout": {
       "default": null,
-      "description": "How long a done gate's checks may stay pending before the daemon ends the gate and asks a\nperson; `\"1h\"` when unset, and at least `\"10m\"`.",
+      "description": "How long a done gate's checks may stay pending at one head before the daemon ends the gate\nand asks a person; `\"1h\"` when unset, and at least `\"10m\"`. Three times its value bounds\ntheir pending time across all heads.",
       "pattern": "^0*[1-9][0-9]*[smhd]$",
       "type": "string"
     },

@@ -21,7 +21,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `bands` | array of strings | no | The bands, highest first; `["blocker", "now", "today", "later"]` when unset. |
 | `batch` | table | no | How `priory batch add` plans batches; `priory batch add` is refused when unset. |
 | `caps` | table | no | Spend caps in dollars for every task and for each lane by its name, and usage caps in percent of the Claude plan; no cap when unset. |
-| `ci_timeout` | duration | no | How long a done gate's checks may stay pending before the daemon ends the gate and asks a person; `"1h"` when unset, and at least `"10m"`. |
+| `ci_timeout` | duration | no | How long a done gate's checks may stay pending at one head before the daemon ends the gate and asks a person; `"1h"` when unset, and at least `"10m"`. Three times its value bounds their pending time across all heads. |
 | `cloud` | table | no | The bounds of cloud runs; 4 cloud runs at once and 10 sessions per task when unset. |
 | `command_timeout` | duration | no | How long one `git`, `gh` or `tmux` command may run before Priory kills it; `"5m"` when unset. |
 | `consult` | table | no | Who may consult which investigator, and the bounds of one consult; no agent consults when unset. |

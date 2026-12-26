@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod clock;
+
 impl Setup {
     /// Stores gate `wait` as if the daemon stored it `ago`, such as `-2 hours`.
     fn age_gate(&self, wait: i64, ago: &str) {
@@ -30,7 +32,7 @@ fn ci_timeout_a_gate_pending_past_the_timeout_asks_a_person() {
     );
     assert_eq!(
         asks[0]["question"],
-        "The checks of github:owner/repo#7 at abc0000 are still pending after 1h. \
+        "The checks of github:owner/repo#7 at abc0000 have been pending at this commit for 2h. \
          What should the worker do?"
     );
     assert_eq!(asks[0]["options"], json!(["try again", "stop"]));
@@ -97,8 +99,8 @@ fn ci_timeout_a_gate_held_only_by_cancelled_checks_asks_for_a_rerun() {
         cancelled_in_the_gated_turn("ci-timeout-cancelled", Some("The operation was canceled."));
     assert_eq!(
         open_asks(&setup)[0]["question"],
-        "The checks of github:owner/repo#7 at abc0000 are still pending after 1h. test was \
-         cancelled, and no run replaced it: it needs a rerun, not a fix. What should the worker do?"
+        "The checks of github:owner/repo#7 at abc0000 have been pending at this commit for 2h. \
+         test was cancelled, and no run replaced it: it needs a rerun, not a fix. What should the worker do?"
     );
 }
 
@@ -107,8 +109,8 @@ fn ci_timeout_a_cancel_github_gave_no_reason_for_may_have_run_out_of_time() {
     let setup = cancelled_in_the_gated_turn("ci-timeout-unexplained", None);
     assert_eq!(
         open_asks(&setup)[0]["question"],
-        "The checks of github:owner/repo#7 at abc0000 are still pending after 1h. test was \
-         cancelled, and no run replaced it: GitHub did not say why, so it may have run out of \
+        "The checks of github:owner/repo#7 at abc0000 have been pending at this commit for 2h. \
+         test was cancelled, and no run replaced it: GitHub did not say why, so it may have run out of \
          time. What should the worker do?"
     );
 }
@@ -156,6 +158,7 @@ fn ci_timeout_an_upgraded_green_gate_waiting_for_the_merge_sleeps_on() {
 
     // A daemon before `ci_timeout` judged the green checks without storing `green`.
     setup.edit("UPDATE waits SET green = NULL WHERE id = 2");
+    setup.edit("DELETE FROM gate_clocks WHERE wait = 2");
     setup.age_gate(2, "-2 hours");
 
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();

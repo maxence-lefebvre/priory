@@ -42,8 +42,9 @@ pub struct Settings {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub stalled: Option<Duration>,
-    /// How long a done gate's checks may stay pending before the daemon ends the gate and asks a
-    /// person; `"1h"` when unset, and at least `"10m"`.
+    /// How long a done gate's checks may stay pending at one head before the daemon ends the gate
+    /// and asks a person; `"1h"` when unset, and at least `"10m"`. Three times its value bounds
+    /// their pending time across all heads.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub ci_timeout: Option<Duration>,
