@@ -55,7 +55,7 @@ export const Why = memo(function Why({ ask, id = "why", head, quiet = false, chi
 });
 
 /** The command an answer of `ask` runs, or the one an outside asker attached. */
-export const Command = memo(function Command({ ask, owner }) {
+const Command = memo(function Command({ ask, owner }) {
   if (!ask.command) return null;
   if (typeof ask.command === "string") {
     return (

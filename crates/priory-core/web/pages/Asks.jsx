@@ -79,7 +79,7 @@ const RunnerTag = memo(function RunnerTag({ ask, full = true }) {
   if (!runnerOf(ask)) return null;
   return full ? <span className="tag runner">{`${runnerOf(ask)}${away ? `, ${away}` : ""}`}</span> : <span className={`tag runner ${away ? "t-warn" : ""}`}>{runnerOf(ask)}</span>;
 });
-export const SentLine = memo(function SentLine({ ask }) {
+const SentLine = memo(function SentLine({ ask }) {
   const note = sentNote(ask);
   return note ? <span className={note.refused ? "t-warn" : "t-action"}>{note.text}</span> : null;
 });
