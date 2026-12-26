@@ -356,13 +356,24 @@ fn answer<W: Fn(&Request) -> Reply>(
         503 => "Retry-After: 1\r\n",
         _ => "",
     };
+    // A 304 has no body, and its Content-Length would name the 200's, so it sends none.
+    let length = match reply.status {
+        304 => String::new(),
+        _ => format!("Content-Length: {}\r\n", reply.body.len()),
+    };
+    // Every reply but one that sets its own, such as a web view file's, is never stored.
+    let own = reply.headers.lines().any(|line| {
+        line.get(..14)
+            .is_some_and(|name| name.eq_ignore_ascii_case("cache-control:"))
+    });
+    let cache = if own {
+        ""
+    } else {
+        "Cache-Control: no-store\r\n"
+    };
     let head = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
-         {extra}{}Connection: close\r\n\r\n",
-        reply.status,
-        reply.kind,
-        reply.body.len(),
-        reply.headers
+        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\n{length}{cache}{extra}{}Connection: close\r\n\r\n",
+        reply.status, reply.kind, reply.headers
     );
     // One deadline for the whole reply: a write timeout alone bounds each write, not the reply.
     let deadline = Instant::now() + TIMEOUT;

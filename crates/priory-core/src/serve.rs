@@ -10,7 +10,6 @@ use priory_intake::intake::{
 use priory_intake::log;
 use priory_runtime::http::{self, Reply, Request};
 use priory_runtime::runtime;
-use std::borrow::Cow;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -18,6 +17,7 @@ use std::thread::JoinHandle;
 
 mod abbots;
 mod diffs;
+mod files;
 mod lines;
 mod relay;
 mod remote;
@@ -45,7 +45,6 @@ const FIGMA: &str = "/hooks/figma";
 const CLOUDWATCH: &str = "/hooks/cloudwatch";
 const HONEYCOMB: &str = "/hooks/honeycomb";
 const INTERCOM: &str = "/hooks/intercom";
-const INDEX: &[u8] = include_bytes!("../web/index.html");
 /// How long `/api/events` holds a request without a change, at most and by default.
 const WAIT: u64 = 25;
 /// Requests `/api/events` holds at once: half the connections `http` takes.
@@ -53,43 +52,66 @@ const WAITERS: usize = 128;
 /// Screens read at once, so a hung tmux server holds at most this many workers.
 const SNAPSHOTS: usize = 2;
 
+/// A web view file at `$path`, read from `$source`. With `brotli`, its Brotli form too, which
+/// `build.rs` writes.
 macro_rules! asset {
     ($path:literal, $kind:expr, $source:literal) => {
-        (
-            $path,
-            $kind,
-            include_bytes!(concat!("../../../", $source)).as_slice(),
-        )
+        files::File {
+            key: $path,
+            kind: $kind,
+            plain: include_bytes!(concat!("../../../", $source)).as_slice(),
+            brotli: None,
+        }
+    };
+    ($path:literal, $kind:expr, $source:literal, brotli) => {
+        files::File {
+            key: $path,
+            kind: $kind,
+            plain: include_bytes!(concat!("../../../", $source)).as_slice(),
+            brotli: Some(include_bytes!(concat!(env!("OUT_DIR"), "/", $source, ".br")).as_slice()),
+        }
     };
 }
 
 const JS: &str = "text/javascript; charset=utf-8";
+const INDEX: files::File = asset!(
+    "/index.html",
+    "text/html; charset=utf-8",
+    "crates/priory-core/web/index.html"
+);
 
 /// Mermaid, which the page imports only when it shows a chart, at `/chart.<CHART_HASH>.js` alone, so
 /// a page of one build never draws with another's. `corepack pnpm web:build` writes both files.
-const CHART: &[u8] = include_bytes!("../web/dist/chart.js");
+const CHART: files::File = asset!(
+    "/chart.js",
+    JS,
+    "crates/priory-core/web/dist/chart.js",
+    brotli
+);
 const CHART_HASH: &str = include_str!("../web/dist/chart.hash");
 const CSS: &str = "text/css; charset=utf-8";
 const WOFF2: &str = "font/woff2";
 
-/// The web view's files: the path each is served at, its type and its bytes.
-const WEB: &[(&str, &str, &[u8])] = &[
+/// The web view's files, each under the path it is served at.
+const WEB: &[files::File] = &[
     asset!("/boot.js", JS, "crates/priory-core/web/boot.js"),
     // The bundle of app.js and its view models; corepack pnpm web:build writes it.
-    asset!("/app.js", JS, "crates/priory-core/web/dist/app.js"),
+    asset!("/app.js", JS, "crates/priory-core/web/dist/app.js", brotli),
     // The worker that parses long agent markdown off the page's thread.
     asset!(
         "/md-worker.js",
         JS,
-        "crates/priory-core/web/dist/md-worker.js"
+        "crates/priory-core/web/dist/md-worker.js",
+        brotli
     ),
     // The license texts of the packages app.js, md-worker.js and chart.js hold; web:build writes it too.
     asset!(
         "/licenses.txt",
         "text/plain; charset=utf-8",
-        "crates/priory-core/web/dist/LICENSES.txt"
+        "crates/priory-core/web/dist/LICENSES.txt",
+        brotli
     ),
-    asset!("/sw.js", JS, "crates/priory-core/web/sw.js"),
+    asset!("/sw.js", JS, "crates/priory-core/web/sw.js", brotli),
     asset!(
         "/manifest.webmanifest",
         "application/manifest+json",
@@ -107,9 +129,19 @@ const WEB: &[(&str, &str, &[u8])] = &[
         "image/png",
         "design/logo/icon-maskable-512.png"
     ),
-    asset!("/app.css", CSS, "crates/priory-core/web/app.css"),
-    asset!("/tokens/structure.css", CSS, "design/tokens/structure.css"),
-    asset!("/tokens/themes.css", CSS, "design/tokens/themes.css"),
+    asset!("/app.css", CSS, "crates/priory-core/web/app.css", brotli),
+    asset!(
+        "/tokens/structure.css",
+        CSS,
+        "design/tokens/structure.css",
+        brotli
+    ),
+    asset!(
+        "/tokens/themes.css",
+        CSS,
+        "design/tokens/themes.css",
+        brotli
+    ),
     asset!("/favicon.ico", "image/x-icon", "design/logo/favicon.ico"),
     asset!("/favicon.svg", "image/svg+xml", "design/logo/favicon.svg"),
     asset!(
@@ -426,7 +458,7 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
                     write(&db, &home, &served, request)
                 }
                 _ => {
-                    let read = || route(&db, &home, &served, web, request.method, request.path);
+                    let read = || route(&db, &home, &served, web, request);
                     match (&db, shares(request)) {
                         (Ok(db), true) => shared.read(db, &served, request, read),
                         _ => read(),
@@ -508,17 +540,16 @@ pub(crate) fn new_secret() -> Result<String, String> {
 }
 
 /// A web view file, or the page itself for any other path, such as `/asks/42`.
-fn web_file(path: &str) -> Reply {
+fn web_file(request: &Request, path: &str) -> Reply {
     let chart = path
         .strip_prefix("/chart.")
         .and_then(|rest| rest.strip_suffix(".js"))
         == Some(CHART_HASH);
     let found = WEB
         .iter()
-        .find(|(served, _, _)| *served == path)
-        .map(|(_, kind, body)| (*kind, *body))
-        .or(chart.then_some((JS, CHART)));
-    let (kind, body) = match found {
+        .find(|file| file.key == path)
+        .or(chart.then_some(&CHART));
+    let file = match found {
         Some(found) => found,
         None if path.starts_with("/fonts/")
             || path.starts_with("/tokens/")
@@ -529,12 +560,7 @@ fn web_file(path: &str) -> Reply {
         {
             return Reply::error(404, "no such file");
         }
-        None => ("text/html; charset=utf-8", INDEX),
+        None => &INDEX,
     };
-    Reply {
-        status: 200,
-        kind,
-        headers: Cow::Borrowed(WEB_HEADERS),
-        body: body.into(),
-    }
+    files::reply(request, file, WEB_HEADERS)
 }

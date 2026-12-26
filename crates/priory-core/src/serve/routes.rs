@@ -193,10 +193,10 @@ pub(super) fn route(
     home: &Path,
     served: &Served,
     web: bool,
-    method: &str,
-    path: &str,
+    request: &Request,
 ) -> Reply {
-    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let method = request.method;
+    let (path, query) = request.path.split_once('?').unwrap_or((request.path, ""));
     if Typing::of(path).is_some() && served.terminal != Terminal::Type {
         return Reply::error(404, NOT_TYPING);
     }
@@ -232,7 +232,7 @@ pub(super) fn route(
         };
     }
     if web && !path.starts_with("/api") && !path.starts_with("/hooks") {
-        return web_file(path);
+        return web_file(request, path);
     }
     match path {
         "/api/views" => return Reply::json(200, served.views.clone()),
