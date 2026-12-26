@@ -251,7 +251,9 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
         "issue_state": issue_state(db, task["key"].as_str().unwrap_or_default())?,
     });
     task["plan"] = plan;
-    task["pull_request"] = pull_request(db, id)?.unwrap_or(Value::Null);
+    let pulls = pull_requests(db, id)?;
+    task["pull_request"] = pulls.first().cloned().unwrap_or(Value::Null);
+    task["pull_requests"] = json!(pulls);
     parse_json(&mut task);
     Ok(Some(task))
 }
@@ -364,28 +366,50 @@ fn parsed_plan(mut found: Value) -> Value {
     plan
 }
 
-/// The latest pull request that has stored GitHub events of task `id`'s stack, else of those it
-/// owns, as `pull_request_at` reads it. A pull request the task waits on is owned but comes after
-/// its stack.
-fn pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
-    let subject: Option<String> = db
-        .query_row(
-            "SELECT substr(own.resource, 8) FROM (
-               SELECT resource, 1 AS rank, rowid AS at FROM pull_requests WHERE task = ?1
-               UNION ALL SELECT resource, 0, rowid FROM owns WHERE task = ?1
-             ) AS own
-             WHERE own.resource LIKE 'github:%#%' AND EXISTS (
-               SELECT 1 FROM inbox WHERE inbox.subject = substr(own.resource, 8)
-                 AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
-             ORDER BY own.rank DESC, own.at DESC LIMIT 1",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match subject {
-        Some(subject) => pull_request_at(db, &subject),
-        None => Ok(None),
+/// The pull requests that have stored GitHub events of task `id`'s stack, newest first, else the
+/// latest of those it owns, each as `pull_request_at` reads it with `conflict.woken` added. A pull
+/// request the task waits on is owned but comes after its stack.
+fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Value>> {
+    let mut found = db.prepare(
+        "SELECT substr(own.resource, 8), own.rank FROM (
+           SELECT resource, 1 AS rank, rowid AS at FROM pull_requests WHERE task = ?1
+           UNION ALL SELECT resource, 0, rowid FROM owns WHERE task = ?1
+         ) AS own
+         WHERE own.resource LIKE 'github:%#%' AND EXISTS (
+           SELECT 1 FROM inbox WHERE inbox.subject = substr(own.resource, 8)
+             AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%'))
+         ORDER BY own.rank DESC, own.at DESC",
+    )?;
+    let subjects = found
+        .query_map([id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let stacked = subjects.iter().any(|(_, rank)| *rank == 1);
+    let own = subjects
+        .iter()
+        .filter(|(_, rank)| *rank == i64::from(stacked))
+        .take(if stacked { usize::MAX } else { 1 });
+    let mut pulls = Vec::new();
+    for (subject, _) in own {
+        let Some(mut pull) = pull_request_at(db, subject)? else {
+            continue;
+        };
+        if let Some(head) = pull["conflict"]["head_sha"].as_str() {
+            let woken = db
+                .query_row(
+                    "SELECT 1 FROM repairs WHERE task = ?1 AND resource = ?2
+                       AND kind = 'conflict' AND head_sha = ?3",
+                    params![id, format!("github:{subject}"), head],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            pull["conflict"]["woken"] = json!(woken);
+        }
+        pulls.push(pull);
     }
+    Ok(pulls)
 }
 
 /// The query of `pull_request_at`. Each inbox read goes through `inbox_by_subject`, once: a
@@ -419,6 +443,15 @@ const PULL_REQUEST_AT: &str = "WITH pr AS (SELECT ?1 AS subject),
              'open') AS state,
            (SELECT json_extract(data, '$.state') FROM events
             WHERE type = 'github.pull_request_review.submitted' ORDER BY seq DESC LIMIT 1) AS review,
+           -- The newest merge state, when it says the current head conflicts.
+           (SELECT json_object('base', base, 'base_sha', json_extract(data, '$.base_sha'),
+               'head_sha', head_sha, 'since', time)
+             FROM (SELECT type, data, time, base, head_sha FROM events
+               WHERE type IN ('github.pull_request.conflicted',
+                 'github.pull_request.conflict_ended')
+               ORDER BY seq DESC LIMIT 1) AS merge_state
+             WHERE merge_state.type = 'github.pull_request.conflicted'
+               AND merge_state.head_sha = known.head_sha) AS conflict,
            (SELECT json_group_array(json_array(seq, time, json(data)))
             FROM (SELECT seq, time, data FROM events WHERE type = 'github.check_run.completed'
                 AND events.head_sha = known.head_sha
@@ -426,13 +459,19 @@ const PULL_REQUEST_AT: &str = "WITH pr AS (SELECT ?1 AS subject),
          FROM head, known";
 
 /// Pull request `subject`, such as `owner/name#7`, as its stored GitHub events tell it: its title,
-/// state, latest review and the latest conclusion of each check run on its latest head. The head
-/// comes from the pull request's own events, since a check run on an older commit can complete
-/// later. None when no event of it is stored.
+/// state, latest review, its conflict with its base while open, and the latest conclusion of each
+/// check run on its latest head. The head comes from the pull request's own events, since a check
+/// run on an older commit can complete later. None when no event of it is stored.
 pub(crate) fn pull_request_at(db: &Connection, subject: &str) -> rusqlite::Result<Option<Value>> {
     let found = rows(db, PULL_REQUEST_AT, [subject])?;
     let Some(mut pull) = found.as_array().and_then(|rows| rows.first()).cloned() else {
         return Ok(None);
+    };
+    pull["conflict"] = match pull["conflict"].as_str() {
+        Some(conflict) if pull["state"] == "open" => {
+            serde_json::from_str(conflict).unwrap_or(Value::Null)
+        }
+        _ => Value::Null,
     };
     if let Some(checks) = pull["checks"].as_str() {
         let checks: Vec<(i64, Value, Value)> = serde_json::from_str(checks).unwrap_or_default();
@@ -577,6 +616,75 @@ mod tests {
                   "said": null, "text": "Read the plan again." },
             ])
         );
+    }
+
+    #[test]
+    fn each_pull_request_of_a_stack_says_while_its_head_conflicts_and_whether_the_agent_was_woken()
+    {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('k', 'w', 'build', 'asleep', 't', 'e');
+             INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:owner/repo#7', 'priory/1', 'main'),
+                      (1, 'github:owner/repo#8', 'priory/1-ui', 'priory/1');",
+        )
+        .unwrap();
+        let seq = std::cell::Cell::new(0);
+        let event = |kind: &str, number: u64, head: &str| {
+            seq.set(seq.get() + 1);
+            let data = json!({ "repo": "owner/repo", "pull_request": number, "head_sha": head,
+                "base_branch": if number == 7 { "main" } else { "priory/1" }, "base_sha": "b1",
+                "merged": false });
+            db.execute(
+                "INSERT INTO inbox (seq, id, type, subject, time, data, links, outcome)
+                 VALUES (?1, ?2, ?3, ?4, '2026-12-25T00:00:00Z', ?5, '[]', 'ignored')",
+                params![
+                    seq.get(),
+                    format!("m{}", seq.get()),
+                    kind,
+                    format!("owner/repo#{number}"),
+                    data.to_string()
+                ],
+            )
+            .unwrap();
+        };
+        let conflicts = || -> Vec<(u64, Value)> {
+            task(&db, 1).unwrap().unwrap()["pull_requests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pull| (pull["number"].as_u64().unwrap(), pull["conflict"].clone()))
+                .collect()
+        };
+        event("github.pull_request.opened", 7, "a1");
+        event("github.pull_request.opened", 8, "c1");
+        event("github.pull_request.conflicted", 7, "a1");
+        let conflict = json!({ "base": "main", "base_sha": "b1", "head_sha": "a1",
+            "since": "2026-12-25T00:00:00Z", "woken": false });
+        assert_eq!(conflicts(), [(8, Value::Null), (7, conflict.clone())]);
+
+        db.execute(
+            "INSERT INTO repairs (task, resource, kind, head_sha, wait, created)
+             VALUES (1, 'github:owner/repo#7', 'conflict', 'a1', 1, '2026-12-25T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(conflicts()[1].1["woken"], true);
+
+        event("github.pull_request.conflict_ended", 7, "a1");
+        assert_eq!(conflicts()[1].1, Value::Null);
+        event("github.pull_request.conflicted", 7, "a2");
+        event("github.pull_request.synchronize", 7, "a3");
+        assert_eq!(
+            conflicts()[1].1,
+            Value::Null,
+            "a newer head no longer conflicts"
+        );
+        event("github.pull_request.conflicted", 7, "a3");
+        assert_eq!(conflicts()[1].1["woken"], false);
+        event("github.pull_request.closed", 7, "a3");
+        assert_eq!(conflicts()[1].1, Value::Null);
     }
 
     #[test]
