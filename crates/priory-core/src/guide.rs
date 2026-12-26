@@ -290,7 +290,8 @@ pub(crate) fn tick(
             true => status,
             false => format!("{status}: {}", log.trim()),
         };
-        ended(db, trace, id, runtime::answer(&dir, id).as_deref(), &status)?;
+        let output = runtime::answer(&dir, id);
+        ended(db, trace, id, script.pid(), output.as_deref(), &status)?;
         runtime::forget(&dir, id);
     }
     let queued: Option<(i64, String)> = db
@@ -383,12 +384,13 @@ fn failed(db: &Connection, id: i64, reason: &str) -> rusqlite::Result<()> {
     .map(drop)
 }
 
-/// Checks and stores what guide run `id` wrote, from its JSON `output` and process `status`. Its
-/// tokens count as any run's do, even when a person stopped it.
+/// Checks and stores what guide run `id`, of process `pid`, wrote, from its JSON `output` and
+/// process `status`. Its tokens count as any run's do, even when a person stopped it.
 fn ended(
     db: &mut Connection,
     trace: &Trace,
     id: i64,
+    pid: u32,
     output: Option<&str>,
     status: &str,
 ) -> rusqlite::Result<()> {
@@ -401,9 +403,10 @@ fn ended(
         Option<i64>,
         Option<String>,
         Option<String>,
+        Option<i64>,
     );
-    let (repo, pr, head, task, input, model): Row = tx.query_row(
-        "SELECT repo, pr, head, task, input, model FROM guides WHERE id = ?1",
+    let (repo, pr, head, task, input, model, row_pid): Row = tx.query_row(
+        "SELECT repo, pr, head, task, input, model, pid FROM guides WHERE id = ?1",
         [id],
         |row| {
             Ok((
@@ -413,9 +416,19 @@ fn ended(
                 row.get(3)?,
                 row.get(4)?,
                 row.get(5)?,
+                row.get(6)?,
             ))
         },
     )?;
+    // A person stopped this run and asked again before it was reaped: the row is a new attempt
+    // now, which this run's end must not fail. Only its tokens still count.
+    if row_pid != Some(i64::from(pid)) {
+        if let Some(task) = task {
+            let model = model.as_deref().unwrap_or(MODEL);
+            trace::guided(&tx, trace, task, "failed", model, usage)?;
+        }
+        return tx.commit();
+    }
     let shown = input
         .and_then(|input| serde_json::from_str::<Input>(&input).ok())
         .map(|input| input.shown);
@@ -606,4 +619,53 @@ fn others(db: &Connection, repo: &str, pr: i64, id: i64) -> rusqlite::Result<Vec
             }))
         })?
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopped_runs_late_end_leaves_the_attempt_asked_for_after_it() {
+        let factory = Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: priory_runtime::transcript::usage,
+        };
+        let mut db = crate::state::memory();
+        let state = |db: &Connection| -> (String, Option<String>) {
+            db.query_row("SELECT state, reason FROM guides WHERE id = 1", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap()
+        };
+        // Stopped while process 4242 ran, then asked for again before the daemon reaped it.
+        db.execute(
+            "INSERT INTO guides (repo, pr, head, source, state, input) VALUES
+             ('owner/repo', 7, 'abc', 'run', 'queued', '{}')",
+            [],
+        )
+        .unwrap();
+
+        ended(&mut db, &trace, 1, 4242, None, "killed by a signal").unwrap();
+        let after_late_end = state(&db);
+        db.execute(
+            "UPDATE guides SET state = 'running', pid = 4343 WHERE id = 1",
+            [],
+        )
+        .unwrap();
+        ended(&mut db, &trace, 1, 4343, None, "exit 1").unwrap();
+
+        assert_eq!(after_late_end, ("queued".to_owned(), None));
+        assert_eq!(
+            state(&db),
+            (
+                "failed".to_owned(),
+                Some("the run failed: exit 1".to_owned())
+            )
+        );
+    }
 }
