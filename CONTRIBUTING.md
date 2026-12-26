@@ -94,8 +94,10 @@ the one CI uses.
 - Give a new or changed control a story whose `play` function presses it, with a late and a
   failed reply from `.storybook/server.js`. A fault that a browser review finds gets a failing
   story first. Tap with `tap` from `.storybook/hands.js`, which misses a control that moves, as a
-  phone does. `corepack pnpm web:stories` runs every story in headless Chromium and fails on a
-  console error. Run `node_modules/.bin/playwright install chromium` once in
+  phone does. `corepack pnpm web:stories` runs every story in headless Chromium, once in light
+  and once in dark, and fails on a console error or on an accessibility violation that
+  `@storybook/addon-a11y` finds. Fix a violation in the story's component. Only a fault too large
+  for the pull request may set `a11y: { test: "todo" }` on its story, with a comment that names it. Run `node_modules/.bin/playwright install chromium` once in
   `crates/priory-core/web`, or set `PRIORY_CHROMIUM` to a Chromium you have.
 - Before its pull request is ready, verify a web view change with agent-browser against its stories
   in `corepack pnpm web:storybook` and against the demo that `scripts/demo/serve.sh` serves, with
