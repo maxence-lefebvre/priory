@@ -48,7 +48,7 @@ priory tasks --all
 
 Each adopted task is `held`, with the reason
 `held: adopted for trigger my-prs, until a comment or review trigger fires on github:owner/name#57`.
-The desk, the Queue and `priory tasks` without `--all` list none of them. `priory task ID` lists the
+The desk, Work and `priory tasks` without `--all` list none of them. `priory task ID` lists the
 events the task kept since the adopt.
 
 ## 3. Let a comment start the agent
