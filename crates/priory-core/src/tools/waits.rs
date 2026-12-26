@@ -476,8 +476,13 @@ pub(crate) fn event(
         }
         let wanted = head.as_deref().or(state.as_deref());
         let moved = match (kind.as_str(), head.as_deref(), data["head_sha"].as_str()) {
+            // A red newer head reaches the agent as red CI, so only green checks fire it here.
             ("checks", Some(pinned), Some(at)) if said.is_none() && pinned != at => {
-                on.as_deref() == Some(resource.as_str()) && newer_head(tx, &resource, pinned, at)?
+                kind_of_event == CHECKED
+                    && data["pending"].as_u64() == Some(0)
+                    && data["failing"].as_u64() == Some(0)
+                    && on.as_deref() == Some(resource.as_str())
+                    && newer_head(tx, &resource, pinned, at)?
             }
             _ => false,
         };

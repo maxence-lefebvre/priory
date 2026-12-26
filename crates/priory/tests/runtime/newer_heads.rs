@@ -123,7 +123,8 @@ fn replaced_head_a_new_result_leaves_another_tasks_wait_on_the_pull_request() {
 }
 
 #[test]
-fn replaced_head_an_agents_checks_wait_pinned_to_a_replaced_head_fires_on_the_newer_one() {
+fn replaced_head_an_agents_checks_wait_pinned_to_a_replaced_head_fires_on_the_newer_ones_green_checks()
+ {
     let setup = asleep_on(
         "replaced-agent-wait",
         json!({ "type": "checks", "repo": "owner/repo", "pull_request": 7, "head_sha": ABC }),
@@ -132,6 +133,8 @@ fn replaced_head_an_agents_checks_wait_pinned_to_a_replaced_head_fires_on_the_ne
     stays_asleep(&setup);
 
     setup.publish(&check_at(2, 2, DEF));
+    stays_asleep(&setup);
+    setup.publish(&check_at(3, 0, DEF));
 
     setup.until("runs", |rows| rows.len() == 2);
     setup.until("outbox", |_| {

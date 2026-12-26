@@ -305,9 +305,11 @@ cancels the siblings of its failed job still fires the wait. A check run GitHub 
 is not counted, a pull request with no check runs never fires a checks wait, and neither does one
 with over 100 check runs and statuses on a commit. A checks wait without `head_sha` takes a check
 event on any head, so a late event for an older head can fire it. A checks wait with `head_sha`
-fires on an event at a newer head too, one the inbox first saw on the pull request after that
-head: `wait <id> fired: the head of <pull request> moved to <sha>, away from the commit <head_sha>
-the wait named`. A late check of an older head never fires it.
+follows a newer head, one the inbox first saw on the pull request after that head. Green checks
+there, with `pending` 0 and `failing` 0, fire it as `wait <id> fired: the head of <pull request>
+moved to <sha>, away from the commit <head_sha> the wait named`. A red check there reaches the
+task's agent as [red CI](#red-checks-with-no-wait) instead, and a late check of an older head never
+fires it.
 
 ### A wait claims no work
 
