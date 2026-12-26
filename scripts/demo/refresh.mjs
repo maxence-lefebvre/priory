@@ -439,13 +439,13 @@ await hooked("keys on a cold task page: S and Enter do nothing, J opens its open
   for (const name of ["s", "Enter", "Escape", "1"]) await key(name);
   const still = await evaluate("location.pathname");
   const ask = await evaluate(`${OPEN_ASK}.getAttribute("href")`);
-  // An ask's address opens its task's thread at the ask.
+  // J opens the ask at its own address, as the row's link does.
   await key("j");
-  await until('location.hash === "#ask-1"', "J to open the ask");
-  const { errors, there } = await evaluate("({ errors, there: location.pathname })");
+  await until('location.pathname === "/asks/1"', "J to open the ask");
+  const { errors } = await evaluate("({ errors })");
   await key("n");
   await until('document.getElementById("add").open', "Add by its key");
-  return errors.length === 0 && still === "/tasks/1" && there === "/tasks/1" && ask === "/asks/1" ? true : { errors, still, ask, there };
+  return errors.length === 0 && still === "/tasks/1" && ask === "/asks/1" ? true : { errors, still, ask };
 });
 // The demo serves no tree, so the view's layout is the check's own.
 await screen(1440, 260);
