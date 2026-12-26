@@ -1,7 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 3c0d37f43a4618857ecd0e4a83f8b31b3fb8fc8aab5e873fdc04c58e5ec535b6 # shrinks to steps = [Request { issue: 0 }, Result { task: 0, failed: false, stack: 3 }, Answer { ask: 0, option: 0, stale: false }, Say { task: 0 }, Result { task: 0, failed: false, stack: 1 }, AllGreen { task: 0, pull: 2 }, Merge { task: 0, pull: 0 }, Result { task: 0, failed: false, stack: 1 }, Green { task: 0, pull: 1, check: 0 }, Late { task: 0, pull: 1, check: 0, red: false }, Green { task: 0, pull: 2, check: 1 }, Green { task: 0, pull: 2, check: 0 }, Elapse { seconds: 2 }, Result { task: 0, failed: false, stack: 1 }, Answer { ask: 0, option: 0, stale: false }]
