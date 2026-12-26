@@ -13,7 +13,7 @@ use-default-preprocessors = false
 [output.html]
 theme = "theme"
 additional-css = ["theme/site.css"]
-additional-js = ["theme/site.js"]
+additional-js = ["theme/search.js", "theme/site.js"]
 git-repository-url = "https://github.com/maxence-lefebvre/priory"
 site-url = "/priory/"
 no-section-label = true
@@ -24,3 +24,5 @@ enable = false
 
 [output.html.search]
 enable = true
+# A heading weighs 3 times its text, so a search for a page's subject finds that page first.
+boost-title = 3
