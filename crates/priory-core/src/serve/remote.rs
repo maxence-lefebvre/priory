@@ -127,7 +127,7 @@ pub(super) fn remote_task(db: &Connection, home: &std::path::Path, named: &str) 
     let shown = runners::remote_task(db, runner, key).and_then(|task| match task {
         // This runner's own task is its detail, with its diff.
         Some(task) if let Some(id) = task["id"].as_i64() => {
-            super::with_diff(db, home, id, Some(task))
+            crate::diff::attach(db, home, id, Some(task))
         }
         Some(mut task) => {
             let reason = format!("the diff stays on runner {runner}");

@@ -217,6 +217,24 @@ pub fn totals(at: Result<At, Missing>) -> Value {
     })
 }
 
+/// `task`, task `id`'s detail, with its `diff`, which the endpoint and `priory task --json` both
+/// show. Read after the detail's snapshot, since git reads no state.
+pub fn attach(
+    db: &Connection,
+    home: &Path,
+    id: i64,
+    task: Option<Value>,
+) -> rusqlite::Result<Option<Value>> {
+    let Some(mut task) = task else {
+        return Ok(None);
+    };
+    task["diff"] = match locate(db, home, id)? {
+        Some(at) => totals(at),
+        None => Value::Null,
+    };
+    Ok(Some(task))
+}
+
 /// A read the client asked for that cannot be answered: its status and why.
 pub type Refused = (u16, String);
 

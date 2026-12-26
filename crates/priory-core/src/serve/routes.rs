@@ -445,7 +445,7 @@ pub(super) fn route(
             path.strip_prefix("/api/reports/").and_then(decode),
         ) {
             (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id))
-                .and_then(|task| with_diff(db, home, id, task)),
+                .and_then(|task| crate::diff::attach(db, home, id, task)),
             (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
             _ => return Reply::error(404, "no such path"),
         },
@@ -456,23 +456,6 @@ pub(super) fn route(
         Ok(None) => Reply::error(404, "no such task"),
         Err(error) => Reply::error(500, &error.to_string()),
     }
-}
-
-/// `task` with its `diff`, read after the snapshot, since git reads no state.
-pub(super) fn with_diff(
-    db: &Connection,
-    home: &Path,
-    id: i64,
-    task: Option<serde_json::Value>,
-) -> rusqlite::Result<Option<serde_json::Value>> {
-    let Some(mut task) = task else {
-        return Ok(None);
-    };
-    task["diff"] = match crate::diff::locate(db, home, id)? {
-        Some(at) => crate::diff::totals(at),
-        None => serde_json::Value::Null,
-    };
-    Ok(Some(task))
 }
 
 /// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.
