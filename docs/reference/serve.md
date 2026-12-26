@@ -600,7 +600,7 @@ event's `time` against now (`PRIORY_NOW` when set), so a task about to start or 
 | `task` | object | The task that kept them: `id`, `key`, `state`, `workflow` |
 | `events` | array | Its events, newest first, as in `owned` |
 | `follow_up` | string or null | `priory say ID 'Read the events that came while you slept.'` for an `asleep` or `blocked` task, whose next run carries them. For a done, failed or dropped task, the command `owned` gives for its key; `priory say` reopens a done one as in `owned`. Null for a task whose next run reads them anyway, such as a `queued` or `ready` one, and for a task that waits on a step's ask, which shows them |
-| `say_text` | string or null | The text `follow_up` says to an `asleep` or `blocked` task, which the web Inbox's Say sends; null for any other task, and for a task that waits on a step's ask |
+| `say_text` | string or null | The text `follow_up` says to an `asleep` or `blocked` task, which Say sends under History's Unrouted filter; null for any other task, and for a task that waits on a step's ask |
 | `request_text` | string or null | For a done task, the text of a new task keyed by its key, as in `owned`: null when its key is not a GitHub or Linear resource, and for any other task |
 
 `outsider`, beside `unrouted`, lists the comments and reviews from someone outside the repository,
@@ -1219,19 +1219,24 @@ Every parameter is optional:
 
 | Parameter | Value |
 | --------- | ----- |
-| `since` | An RFC 3339 time. By default, the `me` visit that `POST /api/seen` and `priory seen` record, or a day ago with no visit |
+| `since` | An RFC 3339 time. By default, the line "Since I looked" counts from: the end of the person's visit before this one, or a day ago before a second visit |
 | `before` | The `next` of the previous page, percent-encoded. Without it, the first page |
 | `limit` | The most items in the page, from 1 to 200; 50 by default |
 
-Another parameter or a bad value gets `400`. Reading the history never moves the visit: only
-`POST /api/seen` and `priory seen` move it. Each page costs about the same however far back
-`since` is: each source is read newest first from the cursor, and stops when the page is full.
+Another parameter or a bad value gets `400`. Reading the history never moves the visit or the
+line: only `POST /api/seen` and `priory seen` move them. A look that comes 1 hour or more after the
+one before it starts a new visit, and the line becomes the time of that earlier look. A look within
+the hour leaves the line where it was. The line is the person's, so every device and tab counts
+from it. Each page costs about the same however far back `since` is: each source is read newest
+first from the cursor, and stops when the page is full.
 
 | Field | Value |
 | ----- | ----- |
 | `since` | The time the history starts at, in milliseconds |
 | `visit` | The `me` visit, or null |
-| `items` | The page's items, newest first. Items at the same time list by `kind` in reverse alphabetical order |
+| `items` | The page's items, newest first, apart from the failures. Items at the same time list by `kind` in reverse alphabetical order |
+| `failures` | On the first page, every `failed` item from `since` on, newest first, up to 100. An empty list on a later page |
+| `failed` | On the first page, how many tasks failed from `since` on, however many `failures` holds. Null on a later page |
 | `more` | Whether another page follows |
 | `next` | The `before` of the next page, or null on the last one |
 | `spend` | `usd`, what the factory spent from `since` to now, and `caps`, each spend cap with what it spent, as [Costs](#costs) lists them |

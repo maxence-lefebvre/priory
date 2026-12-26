@@ -22,9 +22,9 @@ test("a wide screen draws the top bar, the rail with every panel but Runs, then 
   assert.match(html, /^<header class="wtop"><span class="fac">shop<\/span><span class="sp"><\/span><button type="button" class="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog">/);
   assert.match(html, /<main class="wide"><nav class="rail" aria-label="Panels"><a href="\/" aria-current="page">/);
   assert.match(html, /<span class="badge num" aria-label="2 open asks">2<\/span>/);
-  assert.ok(html.includes('<a href="/history" aria-current="false">'), "a view file's inbox draws History");
+  assert.ok(html.includes('<a href="/history?kind=unrouted" aria-current="false">'), "a view file's inbox opens History on Unrouted");
   assert.ok(!html.includes('href="/runs"'), "a run opens from its task's page");
-  assert.match(html, /<a href="\/history" aria-current="false">.*<a class="settings" href="\/settings\/appearance" aria-current="false">.*Settings<\/a><\/nav><p><\/p><\/main>$/);
+  assert.match(html, /<a href="\/history\?kind=unrouted" aria-current="false">.*<a class="settings" href="\/settings\/appearance" aria-current="false">.*Settings<\/a><\/nav><p><\/p><\/main>$/);
 });
 
 test("the page sits in the main landmark at every size, with the top bar and phone tabs outside it", (t) => {

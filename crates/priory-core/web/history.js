@@ -13,20 +13,12 @@ export function historyAt(search) {
   return { kind: pick("kind", KINDS), lens: pick("lens", LENSES), report: query.get("report") || null, range: pick("range", RANGES) ?? "looked" };
 }
 
-// The visit as the app found it, before the Desk moves it, so "Since I looked" keeps its line.
-let found;
-/** Keeps the first `last_visit` a listing gives, once. */
-export const keepVisit = (visit) => {
-  if (found === undefined && visit !== undefined) found = visit;
-};
-/** Leaving History lets the next listing give the visit again. */
-export const forgetVisit = () => {
-  found = undefined;
-};
-
-/** The time the feed counts from, or null for the server's: the visit, else a day ago. */
+/**
+ * The time the feed counts from, or null for "Since I looked": the server keeps that line, the
+ * end of the person's visit before this one, so every device, tab and reload counts from it.
+ */
 export function sinceOf(range, now) {
-  if (range === "looked") return found ?? null;
+  if (range === "looked") return null;
   const day = new Date(now);
   day.setHours(0, 0, 0, 0);
   if (range === "week") day.setDate(day.getDate() - ((day.getDay() + 6) % 7));
@@ -53,27 +45,34 @@ const newest = (a, b) => Date.parse(b.at) - Date.parse(a.at);
 /**
  * The feed: the items at or after `boundary` by group, in the groups' order, then the older ones
  * newest first, so a page loaded later adds rows under what the person reads and never among them.
+ * The range's `failures` come whole with the first page, so Went wrong holds every one of them.
  */
-export function feed(items, boundary) {
+export function feed(items, boundary, failures = []) {
   const recent = (item) => boundary == null || Date.parse(item.at) >= Date.parse(boundary);
-  const groups = GROUPS.map(([id, title]) => ({ id, title, items: items.filter((item) => recent(item) && groupOf(item) === id).sort(newest) }))
+  const paged = items.filter((item) => item.kind !== "failed");
+  const groups = GROUPS.map(([id, title]) => ({ id, title, items: id === "failed" ? [...failures].sort(newest) : paged.filter((item) => recent(item) && groupOf(item) === id).sort(newest) }))
     .filter((group) => group.items.length);
-  return { groups, older: items.filter((item) => !recent(item)).sort(newest) };
+  return { groups, older: paged.filter((item) => !recent(item)).sort(newest) };
 }
 
-/** A group's note: how many rows, and for the answers who gave them. */
-export function groupNote(group) {
-  if (group.id !== "answers") return String(group.items.length);
+/**
+ * A group's note: how many rows, and for the answers who gave them, with "+" while older pages
+ * wait, as the head's counts take it. Went wrong counts the range whole: `failed` from the server.
+ */
+export function groupNote(group, more, failed) {
+  if (group.id === "failed") return String(failed ?? group.items.length);
+  const plus = more ? "+" : "";
+  if (group.id !== "answers") return `${group.items.length}${plus}`;
   const by = new Map();
   for (const item of group.items) by.set(answerer(item), (by.get(answerer(item)) ?? 0) + 1);
-  return [...by].map(([who, count]) => `${count} by ${who}`).join(", ");
+  return [...by].map(([who, count]) => `${count}${plus} by ${who}`).join(", ");
 }
 
-/** The head's counts over the loaded items, with "+" while older pages wait. */
-export function tally(items, more) {
+/** The head's counts: merged and answered over the loaded items, with "+" while older pages wait; failed over the range. */
+export function tally(items, more, failed) {
   const plus = more ? "+" : "";
   const count = (test) => `${items.filter(test).length}${plus}`;
-  return [[count((item) => item.kind === "merge"), "merged"], [count((item) => ANSWERS.includes(item.kind)), "answered for you"], [count((item) => item.kind === "failed"), "failed"]];
+  return [[count((item) => item.kind === "merge"), "merged"], [count((item) => ANSWERS.includes(item.kind)), "answered for you"], [String(failed ?? 0), "failed"]];
 }
 
 /** "Since 22:40 last night" and "9 h 20 min.", for the time the feed counts from. */

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SHIPPED_LAYOUT, START, entryOf, navPanels, partsIn, partsOf, placed, shellOf, step, where } from "./frame.js";
+import { SHIPPED_LAYOUT, START, entryOf, navPanels, panelHref, partsIn, partsOf, placed, shellOf, step, where } from "./frame.js";
 
 const tabs = (...panels) => ({ tabs: panels.map((panel) => ({ panel })) });
 const layout = tabs("desk", "asks", "tasks", "runs", "inbox");
@@ -67,6 +67,15 @@ test("a list becomes the one a detail goes back to, and a detail leaves it", () 
   assert.deepEqual(entryOf(list, "/runs"), {});
 });
 
+test("an ask opened from History goes back to History at its filter, and draws beside the list before it", () => {
+  const desk = step(START, "/", {});
+  const history = step(desk, "/history?kind=answered", {});
+  assert.deepEqual([history.list, history.listUrl], ["desk", "/history?kind=answered"]);
+  const ask = step(history, "/asks/4", entryOf(history, "/asks/4"));
+  assert.deepEqual([ask.list, ask.listUrl], ["desk", "/history?kind=answered"]);
+  assert.deepEqual(shellOf(where("/asks/4"), { size: "wide", list: ask.list, layout: SHIPPED_LAYOUT }).panels, ["desk"], "the ask keeps its drawer");
+});
+
 test("an address that does not decode leads to its page as it is written", () => {
   assert.equal(where("/asks/%E0%A4%A").ask, "%E0%A4%A");
   assert.equal(where("/asks/100%").ask, "100%");
@@ -81,4 +90,12 @@ test("the frame's layout before the views are read is the view Priory ships, wit
 test("a view file's Reports, Costs and Unrouted panels draw History, once in each node", () => {
   assert.deepEqual(placed({ columns: [{ panel: "desk" }, { tabs: [{ panel: "costs" }, { panel: "reports" }, { panel: "queue" }] }] }), { columns: [{ panel: "desk" }, { tabs: [{ panel: "history" }, { panel: "queue" }] }] });
   assert.deepEqual(navPanels(placed({ tabs: [{ panel: "inbox" }, { panel: "desk" }, { panel: "runs" }] })), ["history", "desk"]);
+});
+
+test("a view file whose only retired panel is inbox opens History on Unrouted, as its Inbox page did", () => {
+  const inbox = placed({ tabs: [{ panel: "desk" }, { panel: "inbox" }] });
+  assert.deepEqual(inbox.tabs[1], { panel: "history", opens: "unrouted" });
+  assert.equal(panelHref("history", inbox), "/history?kind=unrouted");
+  assert.equal(panelHref("history", SHIPPED_LAYOUT), "/history", "the view Priory ships names Reports and Costs too: the feed");
+  assert.equal(panelHref("desk", inbox), "/");
 });

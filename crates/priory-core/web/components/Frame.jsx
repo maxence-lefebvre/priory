@@ -1,7 +1,7 @@
 // The frame around a page: the stale strip, the top bar, the navigation and the grid the page sits in.
 import { memo, useCallback, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { navPanels } from "../frame.js";
+import { navPanels, panelHref } from "../frame.js";
 import { PANELS } from "../pages.js";
 import { oldestRead, unread } from "../queries.js";
 import { failureWords, session } from "../session.js";
@@ -52,10 +52,10 @@ const TopBar = memo(function TopBar({ factory, onAdd }) {
   );
 });
 
-const Tab = memo(function Tab({ panel, current, open }) {
+const Tab = memo(function Tab({ panel, current, open, layout }) {
   const [label, name] = PANELS[panel];
   return (
-    <a href={panel === "desk" ? "/" : `/${panel}`} aria-current={current === panel ? "page" : "false"}>
+    <a href={panelHref(panel, layout)} aria-current={current === panel ? "page" : "false"}>
       <Icon name={name} size="s20" />{label}{panel === "desk" && open ? <span className="badge num" aria-label={`${open} open asks`}>{open}</span> : null}
     </a>
   );
@@ -65,7 +65,7 @@ const Tab = memo(function Tab({ panel, current, open }) {
 export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null }) {
   const panels = navPanels(layout);
   const shown = rail ? panels : panels.slice(0, 4);
-  const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={current} open={open} />);
+  const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={current} open={open} layout={layout} />);
   if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/runbooks" aria-current={current === "runbooks" ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/journals" aria-current={current === "journals" ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/settings/appearance" aria-current={current === "settings" ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
   const more = current === "more" || current === "settings" || current === "journals" || current === "runbooks" || current === "abbots" || (PANELS[current] && !shown.includes(current));
   return <nav className="tabbar" aria-label="Panels">{tabs}<a href="/more" aria-current={more ? "page" : "false"}><Icon name="more" size="s20" />More</a></nav>;

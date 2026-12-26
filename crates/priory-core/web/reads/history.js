@@ -1,13 +1,15 @@
-// What was done for the person from `since` on, newest first, a page per `next`; null: the server's since.
+// What was done for the person from `since` on, newest first, a page per `next`. With no `since`, the
+// server counts from its line for Since I looked; each later page asks from the first page's `since`.
 export const history = (since) => ({
   queryKey: ["history", since],
   initialPageParam: null,
-  getNextPageParam: (page) => page.next ?? undefined,
+  getNextPageParam: (page) => (page.next ? { before: page.next, since: page.since } : undefined),
   meta: {
-    read: (api, signal, before) => {
+    read: (api, signal, param) => {
       const query = new URLSearchParams();
-      if (since) query.set("since", since);
-      if (before != null) query.set("before", before);
+      const from = param?.since ?? since;
+      if (from) query.set("since", from);
+      if (param?.before) query.set("before", param.before);
       return api(`/api/history${query.size ? `?${query}` : ""}`, signal);
     },
   },

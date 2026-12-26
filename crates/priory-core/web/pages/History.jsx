@@ -4,8 +4,8 @@ import { memo, useEffect } from "react";
 import { askGroups } from "../asks.js";
 import { money } from "../costs.js";
 import { asked } from "../data.js";
-import { searchOf, where } from "../frame.js";
-import { RANGES, feed, forgetVisit, groupNote, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "../history.js";
+import { pathOf, searchOf, where } from "../frame.js";
+import { RANGES, feed, groupNote, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "../history.js";
 import { replace } from "../router.js";
 import { failureWords } from "../session.js";
 import { taskViews } from "../tasks.js";
@@ -18,10 +18,10 @@ import { Segmented } from "../components/Segmented.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader, Key } from "../components/Turn.jsx";
-import { useAsks, useReports, useStore, useTasks } from "../hooks/useData.js";
+import { useAsks, useDesk, useReports, useStore, useTasks } from "../hooks/useData.js";
 import { useHistory } from "../hooks/useHistory.js";
 import { useOlder } from "../hooks/useOlder.js";
-import { useMinute } from "../hooks/useScreen.js";
+import { useMinute, useWidth } from "../hooks/useScreen.js";
 import { AskRow } from "./Asks.jsx";
 import { CostsLens } from "./Costs.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
@@ -64,12 +64,26 @@ const FeedRow = memo(function FeedRow({ item }) {
 // first page's oldest row once an older page loads, so the rows drawn before it stay where they are.
 const bounds = new Map();
 
+// The since line, the counts once read, and the range control, which stays while a range fails.
+const Head = memo(function Head({ range, words, counts }) {
+  return (
+    <header className="hhead">
+      <div><h2>{words?.title ?? SPANS.find(([value]) => value === range)[1]}</h2>{words ? <p>{words.span}</p> : null}</div>
+      {counts ? <ul className="tally">{counts.map(([count, label]) => <li key={label}><b className="num">{count}</b>{label}</li>)}</ul> : null}
+      <Segmented options={SPANS} value={range} onPick={(picked) => replace(rangeHref(picked))} label="Count from" />
+    </header>
+  );
+});
+
+// The panel width from which the feed takes a side column with Costs and Attention.
+const SIDE = 940;
+
 const Feed = memo(function Feed({ range, wide }) {
   const now = useMinute() * 60000;
   const since = sinceOf(range, now);
   const read = useHistory(since);
   const reports = useReports().data;
-  if (!read.data) return <PageState what="the history" error={read.error} onRetry={() => read.refetch()} />;
+  if (!read.data) return <div className="hfeed"><Head range={range} /><PageState what="the history" error={read.error} onRetry={() => read.refetch()} /></div>;
   const [first] = read.data.pages;
   const items = new Map(read.data.pages.flatMap((page) => page.items).map((item) => [itemKey(item), item]));
   const loaded = [...items.values()];
@@ -78,17 +92,11 @@ const Feed = memo(function Feed({ range, wide }) {
   // A report older than the rows loaded waits for its page, so it never lands above a row read already.
   const from = read.hasNextPage ? oldest(loaded) : first.since;
   for (const item of reportItems(reports, from)) items.set(itemKey(item), item);
-  const { groups, older } = feed([...items.values()], bounds.get(since));
+  const { groups, older } = feed([...items.values()], bounds.get(since), first.failures);
   const words = sinceWords(first.since, now);
-  const head = (
-    <header className="hhead">
-      <div><h2>{words.title}</h2><p>{words.span}</p></div>
-      <ul className="tally">{tally(loaded, read.hasNextPage).map(([count, label]) => <li key={label}><b className="num">{count}</b>{label}</li>)}<li><b className="num">{money(first.spend?.usd)}</b>spent</li></ul>
-      <Segmented options={SPANS} value={range} onPick={(picked) => replace(rangeHref(picked))} label="Count from" />
-    </header>
-  );
+  const head = <Head range={range} words={words} counts={[...tally(loaded, read.hasNextPage, first.failed), [money(first.spend?.usd), "spent"]]} />;
   const rows = groups.length || older.length
-    ? <>{groups.map((group) => <section key={group.id}><GroupHeader title={group.title} count={groupNote(group)} />{group.items.map((item) => <FeedRow key={itemKey(item)} item={item} />)}</section>)}
+    ? <>{groups.map((group) => <section key={group.id}><GroupHeader title={group.title} count={groupNote(group, read.hasNextPage, first.failed)} />{group.items.map((item) => <FeedRow key={itemKey(item)} item={item} />)}</section>)}
       {older.length ? <section><GroupHeader title="Earlier" count={older.length} />{older.map((item) => <FeedRow key={itemKey(item)} item={item} />)}</section> : null}</>
     : <p className="empty">{`Nothing happened for you ${words.title.toLowerCase()}. Merges, answers made for you, failures, reports and journal entries show here.`}</p>;
   const more = read.isFetchingNextPage ? <p className="empty" role="status">Loading older entries…</p>
@@ -125,31 +133,39 @@ const Ended = memo(function Ended() {
   return <>{list.map((task) => <TaskListRow key={task.id ?? `${task.runner}:${task.key}`} task={task} />)}<OlderRow listing="tasks" count={data.older ?? 0} /></>;
 });
 
+// The Unrouted chip counts what waits for an act there, from the Desk's counts, as the Inbox's view did.
+const unroutedCount = (counts) => (counts ? (counts.unrouted ?? 0) + (counts.unheard ?? 0) + (counts.dropped ?? 0) : 0);
+
 const Filters = memo(function Filters({ kind, lens }) {
-  const chip = (href, label, on) => <a key={label} href={href} aria-current={on ? "true" : "false"}>{label}</a>;
+  const waiting = unroutedCount(useDesk().data?.counts);
+  const chip = (href, label, on, count = 0) => <a key={label} href={href} aria-current={on ? "true" : "false"}>{label}{count ? <span className="num">{count}</span> : null}</a>;
   return (
     <nav className="views" aria-label="Filters">
-      {FILTERS.map(([name, label]) => chip(name ? `/history?kind=${name}` : "/history", label, !lens && kind === name))}
+      {FILTERS.map(([name, label]) => chip(name ? `/history?kind=${name}` : "/history", label, !lens && kind === name, name === "unrouted" ? waiting : 0))}
       {chip("/history?lens=costs", "Costs", lens === "costs")}{chip("/history?lens=attention", "Attention", lens === "attention")}
     </nav>
   );
 });
 
-export const History = memo(function History() {
+/**
+ * History at its address. `opens` is the filter a view file's panel names, such as `inbox` for
+ * Unrouted, which it shows while the address is another page's.
+ */
+export const History = memo(function History({ opens = null }) {
   const { size, href } = usePlace();
-  const { kind, lens, report, range } = historyAt(searchOf(href));
-  // Leaving History lets the next visit count from where the person stood then.
-  useEffect(() => () => {
-    forgetVisit();
-    bounds.clear();
-  }, []);
+  const own = where(pathOf(href)).here === "history";
+  const at = historyAt(own ? searchOf(href) : opens ? `?kind=${opens}` : "");
+  const { kind, lens, report, range } = at;
+  const [measured, wide] = useWidth(SIDE, size === "wide");
+  // Leaving History drops the rows' pins, so the next visit draws its pages in their groups.
+  useEffect(() => () => bounds.clear(), []);
   if (report) return <ReportDetail id={report} />;
-  let body = <Feed range={range} wide={size === "wide"} />;
-  if (lens) body = <CostsLens lens={lens} />;
+  let body = <Feed range={range} wide={wide} />;
+  if (lens) body = <CostsLens lens={lens} wide={wide} />;
   else if (kind === "unrouted") body = <UnroutedRows />;
   else if (kind === "report") body = <ReportList />;
   else if (kind === "ended") body = <Ended />;
   else if (kind) body = <AskList kind={kind} />;
   const Rows = size === "compact" ? RowsPage : RowsList;
-  return <Rows label="History" href={href} views={<Filters kind={kind} lens={lens} />}>{body}</Rows>;
+  return <Rows label="History" href={href} views={<Filters kind={kind} lens={lens} />}><div ref={measured}>{body}</div></Rows>;
 });

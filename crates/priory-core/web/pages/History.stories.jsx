@@ -15,7 +15,11 @@ const ITEMS = [
   { kind: "journal", at: ago(10), task: null, key: null, line: "note: deps upgrade, 11 patches merged, 2 majors held", trigger: "deps-upgrade", entry: 3 },
 ];
 const REPORTS = [{ task: 21, date: "2026-12-25", greeting: "Good morning, 3 picks wait on you", put: ago(60), runner: null, key: null }];
-const page = (items, more = false) => ({ since: ago(560), visit: ago(560), items, more, next: more ? "c1" : null, spend: { usd: 6.12, caps: [] }, revision: 1 });
+// The server sends the range's failures whole, apart from the paged items.
+const page = (items, more = false) => {
+  const failures = items.filter((item) => item.kind === "failed");
+  return { since: ago(560), visit: ago(560), failures, failed: failures.length, items: items.filter((item) => item.kind !== "failed"), more, next: more ? "c1" : null, spend: { usd: 6.12, caps: [] }, revision: 1 };
+};
 
 const seeded = (read, reports = REPORTS) => (cache) => {
   cache.setQueryData(keyOf("links"), []);

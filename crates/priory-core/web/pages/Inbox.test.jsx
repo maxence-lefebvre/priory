@@ -70,7 +70,7 @@ test("a Subscribe in flight is off, and its note shows under its group", (t) => 
 
 test("the unrouted events load, fail, and keep their groups through a failed re-read", (t) => {
   assert.equal(draw(t, UnroutedRows), "", "nothing for 300 ms");
-  assert.match(draw(t, UnroutedRows, { error: "the connection dropped" }), /^<div class="pagestate" role="alert"><svg.*<\/svg><h2>Could not load the inbox<\/h2><p>The connection dropped. Check that <code>priory serve<\/code> or the daemon runs, then retry.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><\/div>$/);
+  assert.match(draw(t, UnroutedRows, { error: "the connection dropped" }), /^<div class="pagestate" role="alert"><svg.*<\/svg><h2>Could not load the unrouted events<\/h2><p>The connection dropped. Check that <code>priory serve<\/code> or the daemon runs, then retry.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><\/div>$/);
   const kept = draw(t, UnroutedRows, { inbox: INBOX, error: "the connection dropped" });
   assert.match(kept, /Could not read the unrouted events/);
   assert.match(kept, /Subscribe ENG-3/);

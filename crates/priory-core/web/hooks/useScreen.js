@@ -1,5 +1,5 @@
 // The screen's layout, and a clock that repaints ages once a minute.
-import { useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { shown } from "../shown.js";
 
 const WIDE = "(min-width: 1024px)";
@@ -40,3 +40,18 @@ const watchMinute = (changed) => {
 
 /** Redraws the component once a minute, since its ages read in minutes. */
 export const useMinute = () => useSyncExternalStore(watchMinute, minute, minute);
+
+/**
+ * Whether the element the returned ref is on is at least `min` px wide: a panel's own width, which a
+ * view file's tree can make narrower than the screen. `fallback` holds until it is measured.
+ */
+export function useWidth(min, fallback) {
+  const [wide, setWide] = useState(fallback);
+  const ref = useCallback((element) => {
+    if (!element || typeof ResizeObserver === "undefined") return undefined;
+    const watch = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= min));
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [min]);
+  return [ref, wide];
+}

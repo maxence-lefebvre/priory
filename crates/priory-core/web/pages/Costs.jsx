@@ -125,11 +125,13 @@ const Attention = memo(function Attention({ report }) {
 });
 
 /**
- * History's Costs and Attention lenses (DESIGN.md, Costs panel). A wide screen shows both side by side,
- * and `aside` stacks them in History's side column; else `lens` picks one.
+ * History's Costs and Attention lenses (DESIGN.md, Costs panel). A wide panel shows both side by side,
+ * and `aside` stacks them in History's side column; else `lens` picks one. `wide` is the panel's
+ * width, else the screen's.
  */
-export const CostsLens = memo(function CostsLens({ lens, aside = false }) {
+export const CostsLens = memo(function CostsLens({ lens, aside = false, wide }) {
   const { size } = usePlace();
+  const sideBySide = wide ?? size === "wide";
   const [by, setBy] = useState(picked);
   const costs = useCosts(by);
   const attention = useAttention();
@@ -150,7 +152,7 @@ export const CostsLens = memo(function CostsLens({ lens, aside = false }) {
   if (spend) {
     const costsPart = <Spend costs={spend.costs} by={by} onPick={pickBy} />;
     const attentionPart = <Attention report={spend.attention} />;
-    body = aside ? <>{costsPart}{attentionPart}</> : size === "wide" ? <div className="spend"><div>{costsPart}</div><div>{attentionPart}</div></div> : lens === "attention" ? attentionPart : costsPart;
+    body = aside ? <>{costsPart}{attentionPart}</> : sideBySide ? <div className="spend"><div>{costsPart}</div><div>{attentionPart}</div></div> : lens === "attention" ? attentionPart : costsPart;
   }
   return (
     <div data-costs="">

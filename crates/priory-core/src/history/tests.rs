@@ -116,13 +116,14 @@ fn each_kind_lists_what_falls_in_the_range_newest_first() {
             "merge \"o/r#1 merged\"",
             "lead \"Ship it?\"",
             "journal \"note: saw in\"",
-            "failed \"tests failed\"",
             "autopilot \"Ship it?\"",
             "auto \"Ship it?\"",
         ]
     );
     assert_eq!(page["items"][0]["runner"], "laptop");
     assert_eq!(page["items"][2]["key"], "cli:b");
+    assert_eq!(page["failures"][0]["line"], "tests failed");
+    assert_eq!(page["failed"], 1);
     assert_eq!(
         (&page["more"], &page["next"]),
         (&json!(false), &Value::Null)
@@ -146,12 +147,36 @@ fn a_merge_two_runners_report_and_a_task_that_failed_twice_are_one_item_each() {
 
     let page = read(&db, "since=2026-12-20T00:00:00Z");
 
-    assert_eq!(
-        lines(&page),
-        ["failed \"tests failed\"", "merge \"o/r#1 merged\""]
+    assert_eq!(lines(&page), ["merge \"o/r#1 merged\""]);
+    assert_eq!(page["failures"][0]["times"], 2);
+    assert_eq!(page["failures"][0]["at"], "2026-12-23T10:00:00.000Z");
+    assert_eq!(page["failed"], 1);
+}
+
+#[test]
+fn a_failure_older_than_the_first_page_still_shows_and_counts() {
+    let db = state();
+    for (pull, time) in [(1, "2026-12-23T10:00:00Z"), (2, "2026-12-23T11:00:00Z")] {
+        close(&db, pull, time);
+    }
+    failed(&db, 1, 1, "2026-12-21T10:00:00Z");
+
+    let first = read(&db, "since=2026-12-20T00:00:00Z&limit=1");
+    let next = first["next"].as_str().unwrap().replace('|', "%7C");
+    let second = read(
+        &db,
+        &format!("since=2026-12-20T00:00:00Z&limit=1&before={next}"),
     );
-    assert_eq!(page["items"][0]["times"], 2);
-    assert_eq!(page["items"][0]["at"], "2026-12-23T10:00:00.000Z");
+
+    assert_eq!(first["more"], true);
+    assert_eq!(first["failures"][0]["line"], "tests failed");
+    assert_eq!(first["failed"], 1);
+    assert_eq!(second["failures"], json!([]));
+    assert_eq!(
+        second["failed"],
+        Value::Null,
+        "only the first page counts them"
+    );
 }
 
 #[test]
@@ -223,13 +248,13 @@ fn pages_stop_at_the_limit_split_a_tie_and_join_to_one_read() {
 }
 
 #[test]
-fn reading_starts_at_the_visit_and_leaves_it_where_it_was() {
+fn reading_starts_at_the_line_and_leaves_it_where_it_was() {
     let db = state();
     report(&db, "before", "2026-12-21T10:00:00Z");
     report(&db, "after", "2026-12-23T10:00:00Z");
-    db.execute(
-        "INSERT INTO visits (person, seen) VALUES ('me', '2026-12-22T00:00:00Z')",
-        [],
+    db.execute_batch(
+        "INSERT INTO visits (person, seen) VALUES ('me', '2026-12-24T23:00:00Z');
+         INSERT INTO visit_lines (person, line) VALUES ('me', '2026-12-22T00:00:00Z');",
     )
     .unwrap();
 
@@ -237,12 +262,58 @@ fn reading_starts_at_the_visit_and_leaves_it_where_it_was() {
 
     assert_eq!(lines(&page), ["report \"intake: after\""]);
     assert_eq!(page["since"], "2026-12-22T00:00:00.000Z");
-    let seen: String = db
-        .query_row("SELECT seen FROM visits WHERE person = 'me'", [], |row| {
-            row.get(0)
-        })
+    let line: String = db
+        .query_row(
+            "SELECT line FROM visit_lines WHERE person = 'me'",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
-    assert_eq!(seen, "2026-12-22T00:00:00Z");
+    assert_eq!(line, "2026-12-22T00:00:00Z");
+}
+
+/// Where History's Since I looked starts once `me` looked at each of `looks`, in order.
+fn line_after(db: &Connection, looks: &[&str]) -> Value {
+    for at in looks {
+        let visit = crate::state::Visit {
+            person: "me".to_owned(),
+            at: at.parse().unwrap(),
+            task: None,
+        };
+        crate::state::seen(db, &visit).unwrap();
+    }
+    read(db, "")["since"].clone()
+}
+
+#[test]
+fn a_look_an_hour_after_the_one_before_starts_a_visit_and_the_line_is_its_end() {
+    // A first visit ever counts from a day ago.
+    assert_eq!(
+        line_after(&state(), &["2026-12-24T22:00:00Z"]),
+        "2026-12-24T00:00:00.000Z"
+    );
+    // Desk, History, a row, Back, a reload or a direct open: each look inside the hour, from any
+    // device or tab, leaves the line.
+    let db = state();
+    assert_eq!(
+        line_after(&db, &["2026-12-24T08:00:00Z", "2026-12-24T20:00:00Z"]),
+        "2026-12-24T08:00:00.000Z"
+    );
+    assert_eq!(
+        line_after(&db, &["2026-12-24T20:10:00Z", "2026-12-24T20:59:00Z"]),
+        "2026-12-24T08:00:00.000Z"
+    );
+    // Away an hour or more, as a tab left open for days is between its looks: a new visit, whose
+    // line is the last look before it.
+    assert_eq!(
+        line_after(&db, &["2026-12-24T23:59:00Z"]),
+        "2026-12-24T20:59:00.000Z"
+    );
+    // A stale look moves nothing.
+    assert_eq!(
+        line_after(&db, &["2026-12-20T00:00:00Z"]),
+        "2026-12-24T20:59:00.000Z"
+    );
 }
 
 #[test]

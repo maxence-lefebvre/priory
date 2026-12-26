@@ -498,7 +498,7 @@ The desk is the "Needs me" view. It lists, top to bottom:
    and its source, its age, its title on one line ending in an ellipsis, and a Read button in
    `.btn secondary` (`POST /api/inbox/{seq}/read`). The title is the note's own, at most 80
    characters, or else the first sentence of its text cut at a word. The section is Notes, not
-   Reports, so it is not taken for the Reports page. A click anywhere on the row, phone row or
+   Reports, so it is not taken for History's Reports filter. A click anywhere on the row, phone row or
    table row, or `Enter` on its focused title, opens the **note sheet**; Read and the task key act
    on their own. The row has the pointer cursor and `.row:active`, as an ask's row. The sheet is a
    modal `dialog` over `--scrim` like [Add](#add)'s: the title in the
@@ -601,16 +601,21 @@ the page shows everything a person needs before they tap:
 
 `/history` answers "what happened since I was last here". It reads `/api/history?since=` and a
 page of older entries at a time with `before`. Its nav item and tab carry the `history` icon. A view
-file's `inbox`, `reports` and `costs` panels draw History, once per node.
+file's `inbox`, `reports` and `costs` panels draw History, once per node. A view file whose only
+such panel is `inbox` opens History on Unrouted, and its nav item goes to `/history?kind=unrouted`.
 
 - **Since line**: "Since 22:40 last night" in the page role, with its span, "9 h 20 min.", in
-  `--text-2` under it. It counts from the visit the first listing read carried, and opening
-  History never moves that visit: only the Desk on screen does. A segmented control picks Since
-  I looked, Today or This week, keys `1`, `2` and `3`, kept in `?range=`.
-- **Tally**: merged, answered for you, failed and spent, each a numeral over its caption. A count
-  takes "+" while older entries wait to load.
+  `--text-2` under it. Since I looked counts from the server's line, the end of the person's
+  visit before this one, or a day ago before a second visit. The page sends no `since` for it, so
+  every device, tab and reload shows the same line. A look an hour or more after the one before
+  starts a new visit (see [serve.md](docs/reference/serve.md#history)). A segmented control picks
+  Since I looked, Today or This week, keys `1`, `2` and `3`, kept in `?range=`.
+- **Tally**: merged, answered for you, failed and spent, each a numeral over its caption. Merged and
+  answered take "+" while older entries wait to load. Failed counts the whole range, so it never
+  takes one.
 - **Groups** in this order, each a group header with its count: Went wrong, Answered for you
-  ("1 by autopilot, 2 by a lead"), Landed, then Reports and journals. A row is a turn mark or an
+  ("1 by autopilot, 2 by a lead"), Landed, then Reports and journals. A group's count takes "+"
+  when the head's does. Went wrong holds every failure of the range, however old, up to 100. A row is a turn mark or an
   icon, its line in bold with its time aside, then its key and its parts in `--text-2`:
   - An answer the machine made carries the `auto` mark, the double chevron, named "Answered by
     autopilot", "its auto level" or "a lead", and never the `done` check. Its parts read
@@ -631,10 +636,16 @@ file's `inbox`, `reports` and `costs` panels draw History, once per node.
 - **Filters**, chips in the address: All, Reports (`?kind=report`, every dossier report), Answered,
   Snoozed and Asks (the asks listing's groups), Ended (ended tasks), Unrouted (the
   [unrouted events](#unrouted-events)), then the lenses Costs and Attention (`?lens=`, the
-  [Costs panel](#costs-panel)).
-- **Wide**: from 1024 px the feed sits beside a 320 to 420 px column with Costs and Attention.
-- **States**: nothing read yet draws nothing for 300 ms, then a skeleton, "Loading the history…". A
-  failed first read is the page state "Could not load the history" with Retry. A failed re-read
+  [Costs panel](#costs-panel)). Unrouted shows its count, the Desk's unrouted, unheard and dropped
+  events, when it is above zero.
+- **Wide**: from a panel 940 px wide the feed sits beside a 320 to 420 px column with Costs and
+  Attention, and the Costs lens draws Costs and Attention side by side. The width is the panel's,
+  so a narrow panel in a view file's tree stacks them.
+- **Asks**: an ask opened from History goes back to History at the same filter, with Esc and with
+  its back link, which reads "History".
+- **States**: nothing read yet draws the head, then nothing for 300 ms, then a skeleton, "Loading the
+  history…". A failed first read keeps the head and its range control above the page state "Could
+  not load the history" with Retry. A failed re-read
   keeps the rows with a warning note and Retry. Nothing since the visit reads "Nothing happened for
   you since 22:40 last night." and what shows here.
 - **Moved addresses**: `/tasks?view=changed`, `/reports`, `/reports/{task}`, `/costs`,
@@ -1683,8 +1694,8 @@ title reads "Report".
 
 | State | What shows |
 | ----- | ---------- |
-| empty | "No report yet. A workflow writes one with the `report` tool or `priory report put`." |
-| loading | The frame's: the report loads with the desk's listings, so it shows once they do |
+| empty | "No report has this address. See every report.", the link going to `/history?kind=report` |
+| loading | The page's loading state, then the report |
 | offline | The stale strip. Picks and comment buttons are disabled, and each open pick says "Reconnect to pick." |
 | picking | The chosen option solid, `Picking "Take"` with Undo under it for 4 s, then `Sending "Take"…` while it sends. Other rows stay pickable |
 | refused pick | The report redraws, and the row says why in `--warn-text`, naming the option: "Take: Already picked Later." or "Take: The report changed to revision 5. Read it and pick again." |

@@ -34,13 +34,29 @@ export function leaves(node) {
 // History took the Reports, Costs and Unrouted events pages: a view file that names them draws it.
 const RETIRED = { inbox: "history", reports: "history", costs: "history" };
 
-/** The view file's tree with each retired panel drawn by the place that took it, once per node. */
-export function placed(node) {
-  if (node.panel) return { panel: RETIRED[node.panel] ?? node.panel };
+/**
+ * The view file's tree with each retired panel drawn by the place that took it, once per node. A
+ * view file whose only such panel is `inbox` opens History on Unrouted, as its Inbox page did.
+ */
+export function placed(node, root = node) {
+  if (node.panel) {
+    const unrouted = node.panel === "inbox" && !leaves(root).some((panel) => ["reports", "costs", "history"].includes(panel));
+    return unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
+  }
   const [kind, children] = Object.entries(node)[0];
   const kept = new Set();
-  return { [kind]: children.map(placed).filter((child) => !child.panel || (!kept.has(child.panel) && kept.add(child.panel))) };
+  return { [kind]: children.map((child) => placed(child, root)).filter((child) => !child.panel || (!kept.has(child.panel) && kept.add(child.panel))) };
 }
+
+/** The filter a layout's History panel opens on, or null. */
+const opensOf = (node) => (node.panel ? node.opens ?? null : Object.values(node).flat().map(opensOf).find(Boolean) ?? null);
+
+/** Where the nav's item for `panel` of `layout` goes. */
+export const panelHref = (panel, layout) => {
+  if (panel === "desk") return "/";
+  const opens = panel === "history" && layout ? opensOf(layout) : null;
+  return opens ? `/history?kind=${opens}` : `/${panel}`;
+};
 
 /** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's Running now. */
 export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs");
@@ -110,6 +126,8 @@ export function step(trail, href, entry) {
   const key = pathOf(href) + searchOf(href);
   let next = trail;
   if (["desk", "asks"].includes(here) && !ask) next = { ...next, list: here, listUrl: key };
+  // An ask opened from History draws beside the list before it and goes back to History, its filter kept.
+  else if (here === "history" && !ask) next = { ...next, listUrl: key };
   else if (ask && entry?.listUrl) next = { ...next, list: entry.list, listUrl: entry.listUrl };
   if (PANELS[here] && !ask && !task) next = { ...next, from: key };
   return next;

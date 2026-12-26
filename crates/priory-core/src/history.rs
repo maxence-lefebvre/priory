@@ -17,6 +17,8 @@ pub const KINDS: [&str; 7] = [
 ];
 
 const LIMIT: usize = 50;
+/// The most failures the first page lists: past it, `failed` still counts them all.
+const FAILURES: usize = 100;
 const MOST: usize = 200;
 /// The cursor of the first page: later than any item.
 const TOP: &str = "9999-12-31T23:59:59.999Z";
@@ -104,10 +106,24 @@ fn after(at: &str, kind: &str, order: &str) -> String {
     format!("({at} < ?2 OR ({at} = ?2 AND ({kind} < ?3 OR ({kind} = ?3 AND {order} < ?4))))")
 }
 
+/// The range's failures, newest first, at most [`FAILURES`], each as JSON. A task that failed,
+/// was revived and failed again is one item, at its last failure.
+fn failures() -> String {
+    format!(
+        "SELECT json_object('kind', 'failed', 'at', at, 'task', task, 'key', tasks.key,
+           'line', coalesce(tasks.reason, 'failed'), 'times', times)
+         FROM (SELECT strftime({AT}, max(julianday(ended))) AS at, task, count(*) AS times
+           FROM task_ends WHERE state = 'failed' AND julianday(ended) >= julianday(?1)
+           GROUP BY task)
+         LEFT JOIN tasks ON tasks.id = task
+         ORDER BY at DESC, task DESC LIMIT {FAILURES}"
+    )
+}
+
 /// One query per source, each giving `at`, `kind`, `ord` and the item as JSON for the items from
 /// `?1` on that come after the cursor, newest first, at most `?5`. The two that read `inbox` walk
 /// `inbox_by_day` down from the cursor, so a page stops as soon as it is full.
-fn statements() -> [String; 6] {
+fn statements() -> [String; 5] {
     let merge_owner = "(SELECT min(owns.task) FROM owns WHERE owns.resource IN
       ('github:' || inbox.subject, 'github:' || json_extract(inbox.data, '$.repo') || '@'
         || json_extract(inbox.data, '$.head_branch')))";
@@ -186,18 +202,6 @@ fn statements() -> [String; 6] {
              WHERE {after} ORDER BY at DESC, kind DESC, ord DESC LIMIT ?5",
             after = after("at", "kind", "ord"),
         ),
-        // A task that failed, was revived and failed again is one item, at its last failure.
-        format!(
-            "SELECT at, 'failed', ord, json_object('kind', 'failed', 'at', at, 'task', task,
-               'key', tasks.key, 'line', coalesce(tasks.reason, 'failed'), 'times', times)
-             FROM (SELECT strftime({AT}, max(julianday(ended))) AS at,
-                 printf('%020d', task) AS ord, task, count(*) AS times
-               FROM task_ends WHERE state = 'failed' AND julianday(ended) >= julianday(?1)
-               GROUP BY task)
-             LEFT JOIN tasks ON tasks.id = task
-             WHERE {after} ORDER BY at DESC, ord DESC LIMIT ?5",
-            after = after("at", "'failed'", "ord"),
-        ),
         format!(
             "SELECT at, 'journal', ord, json_object('kind', 'journal', 'at', at, 'task', NULL,
                'key', task, 'line', entry_kind, 'body', body, 'trigger', trigger, 'entry', id)
@@ -211,8 +215,10 @@ fn statements() -> [String; 6] {
 }
 
 /// The page `asked` names, read at `now`, with what the factory spent since its start and its
-/// caps. With no `since`, it starts at the `me` visit, or a day before `now` with none. It reads
-/// the visit and never moves it: `priory seen` and `POST /api/seen` do.
+/// caps. With no `since`, it starts at the `me` line, the end of the visit before this one, or a
+/// day before `now` with none. It reads the line and never moves it: `priory seen` and
+/// `POST /api/seen` do. Failures are never paged: the first page lists the range's newest
+/// [`FAILURES`] and `failed` counts them all, so none hides past a page.
 pub fn page(
     db: &Connection,
     book: &crate::spend::Book,
@@ -226,11 +232,18 @@ pub fn page(
             |row| row.get(0),
         )
         .optional()?;
+    let line: Option<String> = db
+        .query_row(
+            "SELECT line FROM visit_lines WHERE person = ?1",
+            [crate::listing::ME],
+            |row| row.get(0),
+        )
+        .optional()?;
     let day_ago = now - jiff::SignedDuration::from_hours(24);
     let since = asked
         .since
         .clone()
-        .or_else(|| visit.as_deref().and_then(time))
+        .or_else(|| line.as_deref().and_then(time))
         .unwrap_or_else(|| day_ago.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string());
     let (at, kind, order) = match &asked.before {
         Some(cursor) => (
@@ -284,10 +297,30 @@ pub fn page(
             item
         })
         .collect();
+    let first = asked.before.is_none();
+    let failures: Vec<Value> = match first {
+        true => db
+            .prepare_cached(&failures())?
+            .query_map([&since], |row| row.get::<_, String>(0))?
+            .map(|item| item.map(|item| serde_json::from_str(&item).unwrap_or(Value::Null)))
+            .collect::<rusqlite::Result<_>>()?,
+        false => Vec::new(),
+    };
+    let failed: Option<i64> = match first {
+        true => Some(db.query_row(
+            "SELECT count(DISTINCT task) FROM task_ends
+             WHERE state = 'failed' AND julianday(ended) >= julianday(?1)",
+            [&since],
+            |row| row.get(0),
+        )?),
+        false => None,
+    };
     let now = now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
     Ok(json!({
         "since": since,
         "visit": visit,
+        "failures": failures,
+        "failed": failed,
         "items": items,
         "more": more,
         "next": next,

@@ -189,7 +189,7 @@ and let a step wait for the fact.
 `priory inbox` lists a dropped request after its source event, with `dropped by <script>: <reason>`
 in its `line` column. `priory inbox --unrouted` lists each drop whose key no task has, with its
 trigger, script, reason and key, apart from the events no trigger wanted (see
-[serve.md](../reference/serve.md#unrouted)). The web Inbox shows them under Dropped, and
+[serve.md](../reference/serve.md#unrouted)). History's Unrouted filter on the web shows them under Dropped, and
 the Desk counts those of the last 24 hours (see [desk.md](../daemon/desk.md#unrouted-events)).
 
 `priory report intake` counts, per trigger, the events matched and how many of their requests the

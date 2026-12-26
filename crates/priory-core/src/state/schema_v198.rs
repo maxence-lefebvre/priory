@@ -616,3 +616,12 @@ pub(super) const SCHEMA_234: &str = "CREATE TABLE IF NOT EXISTS delivery_answere
 );
 PRAGMA user_version = 234;
 ";
+
+// The line each person's Since I looked counts from: the last time of their visit before this
+// one. A side table, as 234 is, so the upgrade tests can run it again.
+pub(super) const SCHEMA_235: &str = "CREATE TABLE IF NOT EXISTS visit_lines (
+  person TEXT PRIMARY KEY,
+  line   TEXT NOT NULL
+);
+PRAGMA user_version = 235;
+";

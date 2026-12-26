@@ -137,6 +137,9 @@ pub struct SeenLine {
     pub seen: Visit,
 }
 
+/// How long a person stays away before their next look starts a new visit.
+pub const NEW_VISIT: std::time::Duration = std::time::Duration::from_secs(3600);
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Visit {
@@ -151,17 +154,30 @@ pub struct Visit {
 /// nothing, so a stale client cannot move it back and a repeat bumps no revision. Whole seconds,
 /// as inbox times are: the desk lists events from the visit's second on, so an event in that
 /// second shows again rather than never.
+///
+/// A look that comes [`NEW_VISIT`] or more after the one before it starts a new visit: the time
+/// before it becomes the line History's Since I looked counts from. A look inside it leaves the
+/// line, so every device and tab counts from the same line until the person is away again.
 pub fn seen(db: &Connection, visit: &Visit) -> rusqlite::Result<String> {
     let (person, at) = (
         &visit.person,
         visit.at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
     );
     let Some(task) = visit.task else {
-        db.execute(
+        let tx = db.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO visit_lines (person, line)
+               SELECT person, seen FROM visits
+               WHERE person = ?1 AND julianday(?2) - julianday(seen) >= ?3 / 86400.0
+             ON CONFLICT (person) DO UPDATE SET line = excluded.line",
+            params![person, at, NEW_VISIT.as_secs() as i64],
+        )?;
+        tx.execute(
             "INSERT INTO visits (person, seen) VALUES (?1, ?2)
              ON CONFLICT (person) DO UPDATE SET seen = excluded.seen WHERE excluded.seen > seen",
             [person, &at],
         )?;
+        tx.commit()?;
         return Ok(format!("{person} looked at {at}"));
     };
     db.execute(

@@ -2,7 +2,6 @@
 import { client, heldRevision, moved, params, refreshMounted, restore, snapshot } from "./queries.js";
 import { EARLIER_SNAPSHOT, SNAPSHOT, api, failureWords, onSignOut, refuse, session, setFailed } from "./session.js";
 import { store } from "./store.js";
-import { keepVisit } from "./history.js";
 
 // When the last read of the desk that succeeded began: a change between that read and the visit still
 // marks its task next time.
@@ -11,11 +10,7 @@ export const deskShownAt = () => shown;
 
 export const cache = client({
   api: (path, signal) => {
-    // The asks and tasks listings name the visit; History keeps the first, before the Desk moves it.
-    if (path !== "/api/desk") return api(path, signal).then((reply) => {
-      keepVisit(reply?.last_visit);
-      return reply;
-    });
+    if (path !== "/api/desk") return api(path, signal);
     const at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
     return api(path, signal).then((reply) => {
       shown = at;
