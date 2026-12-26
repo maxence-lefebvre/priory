@@ -39,7 +39,7 @@ a run's shell it exits 2, and the `priory-person` guard denies it to every agent
 ([guard.md](../daemon/guard.md)).
 
 `POST /api/tasks/{id}/label` is its twin on `priory serve`, which needs the token and a running
-daemon ([serve.md](serve.md#writes)).
+daemon ([serve-writes.md](serve-writes.md#writes)).
 
 ## Errors
 

@@ -449,7 +449,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [runs.md](../daemon/runs.md#a-lanes-tasks-at-once).
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say [--generation N] TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
-  reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
+  reopens a done task whose pull request is open, and refuses any other ended task. A task done in
+  the last 10 minutes whose pull request no event named yet keeps TEXT until one does. A TEXT it
   accepts reaches the current run, or the first prompt of the task's next generation. A task that
   has not started keeps it for its first run. See [desk.md](../daemon/desk.md#say).
 - `priory unsay TASK PROMPT`: takes back the say PROMPT that the task keeps for its next run, before

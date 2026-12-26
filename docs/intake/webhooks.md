@@ -3,7 +3,7 @@
 GitHub and Linear can push events to Priory instead of waiting for the next poll. This page explains how a
 signed delivery becomes the same message a poll publishes, and how the two never start one change
 twice. This section is GitHub's; [Linear's](#linear) follows. The keys are under [`[webhooks.github]`](../reference/factory.md#webhooksgithub), and the
-endpoint in [serve.md](../reference/serve.md#post-hooksgithub).
+endpoint in [serve-writes.md](../reference/serve-writes.md#post-hooksgithub).
 
 Sentry, Honeycomb, Intercom, CloudWatch and Figma push events too, with no polling behind them:
 see [sentry.md](sentry.md), [honeycomb.md](honeycomb.md), [intercom.md](intercom.md),
@@ -134,7 +134,7 @@ Point the webhook at `<url>/hooks/github`, with content type `application/json` 
 
 With [`[webhooks.linear]`](../reference/factory.md#webhookslinear), Linear can push issue and
 comment events to `POST /hooks/linear`. The endpoint is in
-[serve.md](../reference/serve.md#post-hookslinear). Polling keeps running, and a delivery that never
+[serve-writes.md](../reference/serve-writes.md#post-hookslinear). Polling keeps running, and a delivery that never
 arrives still reaches the factory through the next poll.
 
 ### Verification

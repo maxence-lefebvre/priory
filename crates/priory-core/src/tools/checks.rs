@@ -497,9 +497,11 @@ fn hearing(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     )
 }
 
-/// The checks gates `hearing` held back on green: daemon waits, still open, judged green.
+/// The checks gates `hearing` held back on green: daemon waits, still open, judged green, and
+/// older than no result, since a newer result's commit has no checks yet.
 const HELD_GREEN: &str = "daemon AND kind = 'checks' AND green = 1 AND after IS NULL
-  AND fired IS NULL AND withdrawn IS NULL";
+  AND fired IS NULL AND withdrawn IS NULL
+  AND NOT EXISTS (SELECT 1 FROM results WHERE results.task = waits.task AND results.run > waits.run)";
 
 /// Judges again each checks gate of the run's task that went green during a turn a person's `say`
 /// started, once that turn ended with no result and no `say` left to type. Returns the tmux session

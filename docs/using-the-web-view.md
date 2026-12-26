@@ -81,7 +81,7 @@ notifies for every runner's asks, and the runners then leave asks to it
 ([serve.md](daemon/serve.md#several-runners)).
 
 Check the kinds this device gets on the same screen, such as Asks alone on a phone. Landed wrong and
-Queue stalls are off until you check them. [The reference](reference/serve.md#notifications) lists
+Queue stalls are off until you check them. [The reference](reference/serve-web.md#notifications) lists
 each kind. If the screen says the daemon did not confirm it, reload the page to see the choice again.
 
 Turn notifications off on the same screen. [serve.md](daemon/serve.md#notifications) explains when

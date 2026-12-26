@@ -88,7 +88,7 @@ const Kids = memo(function Kids({ node, depth }) {
 });
 
 const Node = memo(function Node({ node, depth, block }) {
-  const { source, strict } = useContext(Source);
+  const { source, strict, levels } = useContext(Source);
   const opens = useContext(OpenCode);
   const inLink = useContext(InLink);
   const show = strict ? visible : String;
@@ -98,8 +98,8 @@ const Node = memo(function Node({ node, depth, block }) {
     case "root": return kids;
     case "paragraph": return <p>{kids}</p>;
     case "heading": {
-      const Tag = `h${Math.min(node.depth, 3) + 2}`;
-      return <Tag>{kids}</Tag>;
+      const [Tag, className] = levels?.get(node) ?? [`h${Math.min(node.depth, 3) + 2}`];
+      return <Tag className={className}>{kids}</Tag>;
     }
     case "thematicBreak": return <hr />;
     case "blockquote": return <blockquote>{kids}</blockquote>;
@@ -358,8 +358,10 @@ class Guard extends Component {
  * throws shows as plain text, and so does a long text while it parses. With `blocks` false, a named
  * block such as a callout shows as its source: a text from outside Priory never speaks as Priory.
  */
-export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false, blocks = true }) {
+/** `headings(tree)`, when given, maps each heading node to its tag and class, as Description's does. */
+export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false, blocks = true, headings = null }) {
   const parsed = useParsed(text);
+  const levels = parsed && headings ? headings(parsed.tree) : null;
   const lines = <Plain text={text} repo={repo} strict={strict} />;
   // An inline text sits in a span of its own, so its links and code take the markdown styles.
   const fallback = inline ? <span className="mdl">{lines}</span> : <div className="md plain">{lines}</div>;
@@ -368,7 +370,7 @@ export const Markdown = memo(function Markdown({ text, repo = null, inline = fal
   const one = tree.children.length === 1 && tree.children[0].type === "paragraph";
   return (
     <Guard key={source} fallback={fallback}>
-      <Source.Provider value={{ repo, source, number: null, strict, blocks }}>
+      <Source.Provider value={{ repo, source, number: null, strict, blocks, levels }}>
         {inline
           ? (one ? <span className="mdl"><Kids node={tree.children[0]} depth={1} /></span> : fallback)
           : <div className={strict ? "md strict" : "md"}><Kids node={tree} depth={0} /></div>}

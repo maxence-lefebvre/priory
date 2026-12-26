@@ -228,6 +228,16 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (key !== shownKey) setShownKey(key);
     return fileAt(key) ?? current;
   };
+  const twins = useMemo(() => {
+    const seen = new Set();
+    const both = new Set();
+    for (const one of entries) {
+      const shown = marked(one.path).text;
+      if (seen.has(shown)) both.add(shown);
+      seen.add(shown);
+    }
+    return both;
+  }, [entries]);
   const viewedCount = files.filter(viewedOf).length;
 
   // A line the person clicked or moved to: its file stays where it is, and the page seeks no line.
@@ -348,9 +358,12 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const list = filesState ?? (
     <>
       {listed.cut ? <p className="note pad">{`The diff has ${listed.total} files: these are its first ${files.length}.`}</p> : null}
-      {entries.map((file) => {
+      {entries.map((file, index) => {
         const key = keyOf.get(file);
-        return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
+        const shown = marked(file.path).text;
+        // Two files whose names read the same get names a screen reader tells apart.
+        const label = twins.has(shown) ? `${shown}, file ${index + 1} of ${entries.length}` : shown;
+        return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
           seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek} />;
       })}

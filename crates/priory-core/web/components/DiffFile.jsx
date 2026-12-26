@@ -39,12 +39,13 @@ export const DiffHead = memo(function DiffHead({ file, kind, viewed, onViewed, h
 const unread = (error) => (error ? failureWords(error) : "the server did not answer");
 
 /**
- * `file` from the files read, `fileKey` its key in the tree, `at` the commits on screen, `root` the
+ * `file` from the files read, `fileKey` its key in the tree, `label` its name for a screen reader, `at` the commits on screen, `root` the
  * element that scrolls, `style` split or unified, `wrap` whether long lines wrap, `mark` the line the
  * address names in this file, and `seek` whether the page scrolls to it once it draws, after `onSeek`.
  */
-export const DiffFile = memo(function DiffFile({ task, file, fileKey, at, root, style, wrap, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek }) {
+export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, wrap, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek }) {
   const box = useRef(null);
+  const body = useRef(null);
   const host = useRef(null);
   const view = useRef(null);
   const [near, setNear] = useState(false);
@@ -87,7 +88,7 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, at, root, 
   const cacheKey = `${at?.base}:${at?.head}:${file.path}:${pages?.length ?? 0}`;
   // What a draw takes besides its lines: a new layout restyles the drawn view, and the rest never changes for a file.
   const given = useRef(null);
-  given.current = { drawFile: module.loaded?.drawFile, root, served, style, wrap, onLine: (line, side) => onLine(file, line, side), onPlain: () => setDrawn((now) => ({ ...now, plain: true })) };
+  given.current = { drawFile: module.loaded?.drawFile, root, served, style, wrap, label: label ?? marked(file.path).text, onLine: (line, side) => onLine(file, line, side), onPlain: () => setDrawn((now) => ({ ...now, plain: true })) };
   useEffect(() => {
     if (!ready || !host.current) return undefined;
     const { drawFile, root: scrolls, served: lines, ...options } = given.current;
@@ -130,19 +131,30 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, at, root, 
     view.current?.scrollTo(to.line);
   };
 
-  let body;
-  if (kind.says) body = <p className="dfsays">{kind.says}</p>;
-  else if (kind.hold && !asked) body = <p className="dfsays">{"A generated file, which a tool writes. "}<button type="button" className="ghost" onClick={() => setAsked(true)}>{(file.added ?? 0) + (file.deleted ?? 0) === 1 ? "Show its changed line" : `Show its ${(file.added ?? 0) + (file.deleted ?? 0)} changed lines`}</button></p>;
-  else if (read.isError || failed) body = <p className="dfsays fail" role="status">{`Could not read this file: ${failed ?? unread(read.error)}. `}<button type="button" className="ghost" onClick={() => read.refetch()}>Retry</button></p>;
-  else if (module.state === "failed") body = <p className="dfsays fail" role="status">{navigator.onLine ? "The code that draws diffs did not load. " : "You are offline, and this device has not saved the code that draws diffs yet. "}<button type="button" className="ghost" onClick={() => setModule({ state: "idle" })}>Retry</button></p>;
-  else body = null;
+  const keyed = useRef(onKeyDown);
+  keyed.current = onKeyDown;
+  useEffect(() => {
+    const element = body.current;
+    if (!element) return undefined;
+    const press = (event) => keyed.current(event);
+    element.addEventListener("keydown", press);
+    return () => element.removeEventListener("keydown", press);
+  });
+
+  let says;
+  if (kind.says) says = <p className="dfsays">{kind.says}</p>;
+  else if (kind.hold && !asked) says = <p className="dfsays">{"A generated file, which a tool writes. "}<button type="button" className="ghost" onClick={() => setAsked(true)}>{(file.added ?? 0) + (file.deleted ?? 0) === 1 ? "Show its changed line" : `Show its ${(file.added ?? 0) + (file.deleted ?? 0)} changed lines`}</button></p>;
+  else if (read.isError || failed) says = <p className="dfsays fail" role="status">{`Could not read this file: ${failed ?? unread(read.error)}. `}<button type="button" className="ghost" onClick={() => read.refetch()}>Retry</button></p>;
+  else if (module.state === "failed") says = <p className="dfsays fail" role="status">{navigator.onLine ? "The code that draws diffs did not load. " : "You are offline, and this device has not saved the code that draws diffs yet. "}<button type="button" className="ghost" onClick={() => setModule({ state: "idle" })}>Retry</button></p>;
+  else says = null;
 
   return (
-    <section ref={box} className="dfile" data-file={fileKey} aria-label={marked(file.path).text}>
+    <section ref={box} className="dfile" data-file={fileKey} aria-label={label ?? marked(file.path).text}>
       <DiffHead file={file} kind={kind} viewed={viewed} onViewed={onViewed} hidden={drawn.hidden} cut={drawn.cut} endings={endings} plain={drawn.plain} />
-      {body ?? (
-        <div className="dfbody" tabIndex={0} role="textbox" aria-readonly="true" aria-multiline="true" aria-label={`Lines of ${marked(file.path).text}. Up and Down move, one line at a time.`}
-          aria-busy={!view.current} onKeyDown={onKeyDown}>
+      {says ?? (
+        // The library's sides of the lines take the focus and the textbox role (diff/view.js), and
+        // their keys come up to this group's listener.
+        <div ref={body} className="dfbody" role="group" aria-label={`The lines of ${label ?? marked(file.path).text}`} aria-busy={!view.current}>
           <div ref={host} className="dfhost" />
           {!ready ? <div className="dfwait" aria-hidden="true"><i /><i /><i /></div> : null}
         </div>

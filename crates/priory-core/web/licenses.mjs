@@ -15,7 +15,7 @@ const RULE = "=".repeat(80);
  */
 const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
 
-export const COPIED = [
+const COPIED = [
   {
     name: "lucide",
     license: "ISC AND MIT",
@@ -37,7 +37,7 @@ const licenseOf = ({ license, licenses }) =>
   typeof license === "string" ? license : license?.type ?? licenses?.map((entry) => entry.type ?? entry).join(" OR ") ?? "no license field";
 
 /** A README's section under a heading that names its license, as a package with no license file keeps it. */
-export function licenseSection(readme) {
+function licenseSection(readme) {
   const lines = readme.replaceAll("\r\n", "\n").split("\n");
   const start = lines.findIndex((line) => /^#+ .*licen[cs]e/i.test(line));
   if (start < 0) return null;

@@ -44,7 +44,7 @@ export function save(storage, pull, marks, now = Date.now()) {
  * or the mode makes it another file, which shows as not viewed, and two files whose names read as one
  * path stay two.
  */
-export const versionOf = (file) => [file.path, file.old_blob, file.new_blob, file.old_mode, file.new_mode].join("\u0000");
+const versionOf = (file) => [file.path, file.old_blob, file.new_blob, file.old_mode, file.new_mode].join("\u0000");
 
 /** Whether `file` is viewed: marked as the version it is now. */
 export const isViewed = (marks, file) => Boolean(file && marks.viewed[versionOf(file)]);

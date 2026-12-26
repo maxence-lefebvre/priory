@@ -775,12 +775,18 @@ fn served_paths() -> BTreeSet<String> {
         .collect()
 }
 
-/// The paths of `serve.md`'s endpoint table, each without its method, its query and anything
+/// The three `serve` pages: the reads, the writes and the web view files.
+const SERVE_PAGES: [&str; 3] = ["serve.md", "serve-writes.md", "serve-web.md"];
+
+/// The paths of every endpoint table on `page`, each without its method, its query and anything
 /// from its first `{` placeholder on.
 fn documented_paths(page: &str) -> BTreeSet<String> {
+    let mut in_table = false;
     page.lines()
-        .skip_while(|line| !line.starts_with("| Endpoint |"))
-        .take_while(|line| line.starts_with('|'))
+        .filter(|line| {
+            in_table = line.starts_with("| Endpoint |") || (in_table && line.starts_with('|'));
+            in_table
+        })
         .flat_map(|line| {
             line.split('|')
                 .nth(1)
@@ -790,7 +796,8 @@ fn documented_paths(page: &str) -> BTreeSet<String> {
                 .step_by(2)
         })
         .map(|span| {
-            span.trim_start_matches("POST ")
+            span.trim_start_matches("GET ")
+                .trim_start_matches("POST ")
                 .trim_start_matches("DELETE ")
         })
         .map(|path| path.split(['?', '{']).next().unwrap().to_owned())
@@ -798,9 +805,11 @@ fn documented_paths(page: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn the_serve_page_lists_every_endpoint_and_nothing_else() {
-    let page = fs::read_to_string(reference().join("serve.md")).unwrap();
-    let documented = documented_paths(&page);
+fn the_serve_pages_list_every_endpoint_and_nothing_else() {
+    let documented: BTreeSet<String> = SERVE_PAGES
+        .iter()
+        .flat_map(|page| documented_paths(&fs::read_to_string(reference().join(page)).unwrap()))
+        .collect();
     let served = served_paths();
     let covers = |literal: &str, path: &str| {
         path == literal
@@ -813,12 +822,16 @@ fn the_serve_page_lists_every_endpoint_and_nothing_else() {
         .collect();
     assert!(
         missing.is_empty(),
-        "serve.md misses these paths: {missing:#?}"
+        "the serve pages miss these paths: {missing:#?}"
     );
-    let unknown: Vec<_> = documented.difference(&served).collect();
+    // `/api/runbooks/{key}/steps` cuts to `/api/runbooks/`, which the server strips as `/api/runbooks`.
+    let unknown: Vec<_> = documented
+        .iter()
+        .filter(|path| !served.contains(*path) && !served.contains(path.trim_end_matches('/')))
+        .collect();
     assert!(
         unknown.is_empty(),
-        "serve.md lists paths the server does not serve: {unknown:#?}"
+        "the serve pages list paths the server does not serve: {unknown:#?}"
     );
 }
 
@@ -854,7 +867,7 @@ fn served_web_files() -> BTreeSet<String> {
     files
 }
 
-/// The paths of `serve.md`'s web view files table, from each row but the page's fallback.
+/// The paths of `serve-web.md`'s web view files table, from each row but the page's fallback.
 fn documented_web_files(page: &str) -> BTreeSet<String> {
     page.lines()
         .skip_while(|line| *line != "## Web view files")
@@ -869,8 +882,8 @@ fn documented_web_files(page: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn the_serve_page_lists_every_web_view_file_and_nothing_else() {
-    let page = fs::read_to_string(reference().join("serve.md")).unwrap();
+fn the_serve_web_page_lists_every_web_view_file_and_nothing_else() {
+    let page = fs::read_to_string(reference().join("serve-web.md")).unwrap();
     let documented = documented_web_files(&page);
     let served = served_web_files();
     // A path with `<placeholder>`s covers every served path with its literal parts in order.
@@ -910,7 +923,7 @@ fn the_serve_page_lists_every_web_view_file_and_nothing_else() {
         .collect();
     assert!(
         missing.is_empty(),
-        "serve.md's web view files miss: {missing:#?}"
+        "serve-web.md's web view files miss: {missing:#?}"
     );
     let unknown: Vec<_> = documented
         .iter()
@@ -918,7 +931,7 @@ fn the_serve_page_lists_every_web_view_file_and_nothing_else() {
         .collect();
     assert!(
         unknown.is_empty(),
-        "serve.md lists web view files the server does not serve: {unknown:#?}"
+        "serve-web.md lists web view files the server does not serve: {unknown:#?}"
     );
 }
 
