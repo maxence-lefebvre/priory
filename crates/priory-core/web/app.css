@@ -283,6 +283,10 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .prpin > .ico { flex: none; color: var(--text-2); }
 .prpin > span { flex: 1; min-width: 0; }
 .prpin.t-danger { border-color: var(--danger-text); }
+/* An open pull request that conflicts with its base, beside its pin, and the button that fills Say. */
+.tstick > .conflict { margin: 0 var(--gutter); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font: 500 var(--type-small) var(--font-ui); color: var(--warn-text); }
+.tstick > .conflict > span { flex: 1 1 12em; min-width: 0; }
+.tstick > .conflict > .ico { flex: none; }
 .stage { list-style: none; margin: 0; padding: 0 var(--gutter); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
 .stage li { display: flex; align-items: center; gap: 3px; min-width: 0; padding-top: 6px; border-top: 3px solid var(--line); font: 500 12px/16px var(--font-ui); color: var(--text-3); }
 .stage li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -306,9 +310,13 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tdock > .dfor a { font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
 .tdock .acts-note { margin: 0; order: 3; }
 .tdock .say { padding: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-.tdock .say textarea { min-height: 44px; resize: none; }
+/* Say grows with its text up to 40dvh, then scrolls inside; Say.jsx sets rows where field-sizing is missing. */
+.tdock .say textarea { min-height: 44px; max-height: 40dvh; resize: none; field-sizing: content; }
 /* On a phone the acts are a quiet row under the say field, as in the drawing; each keeps its second tap. */
 .tdock .task-acts { order: 2; grid-column: auto; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+/* Rebase and resolve conflicts joins the acts' row. */
+.tdock > .task-acts { flex: 0 1 auto; }
+.tdock > .task-acts:not(:empty) + .task-acts { margin-left: 12px; }
 .tdock .task-acts .act:not(.armed) { padding: 0; box-shadow: none; background: none; color: var(--text-2); font-weight: 500; }
 .tdock .act[id$="-cancel"]:not(.armed) { color: var(--danger-text); }
 .tdock:empty, .tdock:has(> .task-acts:empty):not(:has(> :not(.task-acts))) { display: none; }
@@ -318,6 +326,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .task-acts { padding-top: 10px; border-top: 1px solid var(--line); }
 .wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { margin-right: -8px; padding-right: 8px; }
 .wide .tdock .task-acts { flex: none; flex-wrap: nowrap; gap: 8px; }
+.wide .tdock > .task-acts:not(:empty) + .task-acts { margin-left: 0; }
 .wide .tdock .task-acts .act:not(.armed) { padding: 0 var(--space-4); box-shadow: inset 0 0 0 1px var(--control-line); background: var(--surface); color: var(--text); }
 .wide .tdock .act[id$="-cancel"]:not(.armed) { box-shadow: inset 0 0 0 1px var(--danger-text); color: var(--danger-text); }
 .sent { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--emph); color: var(--on-emph); font: 400 var(--type-small) var(--font-ui); }
