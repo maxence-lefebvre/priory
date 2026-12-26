@@ -46,8 +46,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // (slice 8): a stopped task's last lines and what its act does, a comment's own acts, the command an
 // answer runs, the deck's keys, one count of the turns, a written answer kept in view, one strip
 // per held answer, the line for an answer that did not go, More as a popover, and Snoozed's work
-// put off with Bring back. 1008 KiB is the merged bundle's size, rounded up.
-const BUDGET = 1008 * 1024;
+// put off with Bring back, then 175 KiB for the card's More on @base-ui/react's Menu, a trial of
+// the library: 143 KiB of it is Base UI and 33 KiB its floating-ui and utils. 1183 KiB is the
+// merged bundle's size, rounded up.
+const BUDGET = 1183 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

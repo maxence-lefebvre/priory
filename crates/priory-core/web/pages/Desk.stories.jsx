@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
 import { later, middle, tap } from "../.storybook/hands.js";
+import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
@@ -151,3 +152,85 @@ export const SendTakesTheFirstTapAboveTheKeyboard = {
     });
   },
 };
+
+// The card's More is a menu: a tap opens it above its button, inside the screen, arrow keys walk
+// its acts, Esc and a tap outside close it and give the focus back, and a tap outside presses nothing.
+const menuOf = () => within(document.body).findByRole("menu");
+const closed = () => waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
+const inside = (element) => {
+  const box = element.getBoundingClientRect();
+  return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+};
+const moreStory = (viewport) => ({
+  globals: { viewport: { value: viewport } },
+  args: { href: "/?card=ask:3" },
+  parameters: {
+    seed: seeded(desk(TURNS)),
+    server: { "POST /api/snooze": late({}), "POST /api/asks/3/dismiss": fail(500, { error: "the daemon is restarting" }) },
+  },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const more = await page.findByRole("button", { name: "More" });
+    later(600);
+    // The story's frame lets the card's three options push its dock past a short screen's foot.
+    more.scrollIntoView({ block: "nearest" });
+    await expect(more).toHaveAttribute("aria-haspopup", "menu");
+    await step("a tap opens the menu above its button, inside the screen", async () => {
+      await tap(more);
+      const menu = await menuOf();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Snooze until tomorrow 09:00", "Dismiss", "Open ask 3: its history and a note"]);
+      await waitFor(() => expect(inside(menu)).toBe(true));
+      await expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(more.getBoundingClientRect().top);
+    });
+    await step("Esc closes it and gives the focus back to More", async () => {
+      await userEvent.keyboard("{Escape}");
+      await closed();
+      await waitFor(() => expect(more).toHaveFocus());
+    });
+    await step("from the keyboard, the arrow keys walk its acts", async () => {
+      await userEvent.keyboard("{Enter}");
+      const menu = await menuOf();
+      const items = within(menu).getAllByRole("menuitem");
+      await waitFor(() => expect(items[0]).toHaveFocus());
+      await userEvent.keyboard("{ArrowDown}");
+      await waitFor(() => expect(items[1]).toHaveFocus());
+      await userEvent.keyboard("{ArrowDown}");
+      await waitFor(() => expect(items[2]).toHaveFocus());
+      await expect(items[2]).toHaveAttribute("href", "/asks/3");
+      await userEvent.keyboard("{Escape}");
+      await closed();
+    });
+    await step("a tap outside closes it, presses nothing and sends nothing", async () => {
+      await tap(more);
+      await menuOf();
+      await tap({ x: 20, y: 20 });
+      await closed();
+      await expect(posts(server)).toEqual([]);
+    });
+    await step("Snooze closes the menu at once and waits for its late reply", async () => {
+      await tap(more);
+      await tap(within(await menuOf()).getByRole("menuitem", { name: "Snooze until tomorrow 09:00" }));
+      await closed();
+      await waitFor(() => expect(posts(server)).toEqual(["/api/snooze"]));
+      await expect(server.sent.find((request) => request.path === "/api/snooze").body).toMatchObject({ kind: "ask", id: 3 });
+      server.release();
+    });
+    await step("Dismiss, refused, leaves the card on screen", async () => {
+      await tap(more);
+      await tap(within(await menuOf()).getByRole("menuitem", { name: "Dismiss" }));
+      await closed();
+      await waitFor(() => expect(posts(server)).toContain("/api/asks/3/dismiss"));
+      await expect(page.getByRole("button", { name: "More" })).toBeVisible();
+    });
+  },
+});
+
+/** More on a phone. */
+export const MoreIsAMenu = moreStory("phone");
+
+/** More above a phone's keyboard, with half the height. */
+export const MoreIsAMenuAboveTheKeyboard = moreStory("keyboard");
+
+/** More on a wide screen, where the card is the drawer beside the list. */
+export const MoreIsAMenuWide = moreStory("wide");

@@ -1,5 +1,7 @@
 // The React app: it owns the root, the router, the server data's cache and the events long poll.
 import { createRoot } from "react-dom/client";
+// The page refuses inline <style> elements, so Base UI draws none and app.css carries its rules.
+import { CSPProvider } from "@base-ui/react/csp-provider";
 import { flushSync } from "react-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
@@ -55,7 +57,9 @@ const router = makeRouter();
 // The first page's route is known before the first draw, so the kept data or the loading line shows at once.
 router.load();
 flushSync(() => createRoot(root).render(
-  <QueryClientProvider client={cache}>
-    <RouterProvider router={router} />
-  </QueryClientProvider>,
+  <CSPProvider disableStyleElements>
+    <QueryClientProvider client={cache}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  </CSPProvider>,
 ));
