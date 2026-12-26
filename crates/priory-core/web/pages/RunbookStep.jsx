@@ -1,13 +1,13 @@
 // The step panel of the Runbooks page (DESIGN.md, Runbooks page): a step's detail with Done, or the
 // step form, in the 340 px panel at the right of a wide screen and in a sheet on a phone. Titles and
 // commands come from people and pull requests, so each is a text child.
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Countdown } from "../components/Countdown.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
 import { useStore } from "../hooks/useData.js";
-import { armedFor, doneFolding, doneStep, edits, pickStep } from "../runbookedits.js";
+import { armedFor, copiedFor, copyStep, doneFolding, doneStep, edits, pickStep } from "../runbookedits.js";
 import { boxOf, closeForm, formError, forms, openForm, OTHER, saveForm, touched, typeForm } from "../runbookform.js";
 import { prName, prWords, rowId, shownStatus, statusLook } from "../runbooks.js";
 import { clock, date, today } from "../times.js";
@@ -127,9 +127,7 @@ const KIND = { pull_request: "pull request", stack: "stack" };
 /** One step's detail: its status, command, gates and who wrote it, with Done at its foot. */
 const StepDetail = memo(function StepDetail({ at, step, order, busy, close }) {
   useStore(edits);
-  const [copied, setCopied] = useState(false);
-  // "Copied" speaks of this step's command: another step, or another command, starts at Copy.
-  useEffect(() => setCopied(false), [step.id, step.command]);
+  const copied = copiedFor(at, step.id, step.command);
   const status = shownStatus(step);
   const [role, icon] = statusLook(status);
   const operational = step.kind === "operational";
@@ -139,7 +137,7 @@ const StepDetail = memo(function StepDetail({ at, step, order, busy, close }) {
   const off = busy ? "true" : "false";
   // Undo takes Done's place as it is pressed: a second tap of the pair must not put it back.
   const settling = Boolean(doneFolding(at, step.id));
-  const copy = () => navigator.clipboard?.writeText(step.command).then(() => setCopied(true), () => setCopied(false));
+  const copy = () => copyStep(at, step.id, step.command);
   const edit = () => openForm(at, order, step);
   const done = () => {
     doneStep(at, step.id);
