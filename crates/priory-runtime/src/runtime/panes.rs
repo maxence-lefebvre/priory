@@ -55,6 +55,7 @@ pub struct Asking(());
 /// Starts an `Asking`.
 pub fn asking() -> Asking {
     ASKING.set(Some(None));
+    TICK.set(Some(std::time::SystemTime::now()));
     Asking(())
 }
 
@@ -65,6 +66,10 @@ impl Drop for Asking {
             true => silent.set(Some(silent.get().unwrap_or_else(Instant::now))),
             false => silent.set(None),
         });
+        if !unanswered {
+            QUIET.set(None);
+        }
+        TICK.set(None);
         ASKING.set(None);
     }
 }
@@ -72,6 +77,18 @@ impl Drop for Asking {
 thread_local! {
     /// When the run of ticks that each got no answer from tmux began, if the last tick got none.
     static SILENT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// When the `Asking` around began.
+    static TICK: std::cell::Cell<Option<std::time::SystemTime>> =
+        const { std::cell::Cell::new(None) };
+    /// When the first of a run of ticks that each got no answer from tmux began, on the clock.
+    static QUIET: std::cell::Cell<Option<std::time::SystemTime>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Within a tick that got no answer from tmux: when the first tick of that silence began, so a
+/// wait it causes counts from when tmux went silent, not from when its call timed out.
+pub fn silent_since() -> Option<std::time::SystemTime> {
+    unanswered().then(|| QUIET.get()).flatten()
 }
 
 /// How long the daemon may wait out tmux's silence before it decides as if tmux had answered: the
@@ -107,6 +124,9 @@ pub(super) fn no_answer(error: &str, late: bool) {
             return;
         };
         if unanswered.is_none() {
+            if QUIET.get().is_none() {
+                QUIET.set(TICK.get());
+            }
             eprintln!(
                 "priory daemon: tmux gave no answer, so this tick asks it nothing more: {error}"
             );
