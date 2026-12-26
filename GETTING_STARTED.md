@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/maxence-lefebvre/priory/main/instal
 priory --version
 ```
 
-The last command prints the version, such as `priory 1.3.138`. When `~/.local/bin` is not on your
+The last command prints the version, such as `priory 1.3.139`. When `~/.local/bin` is not on your
 `PATH`, the script says so. [How to install Priory](docs/installing-a-release.md) adds it, and
 also shows a build with Nix and a build from a clone.
 
@@ -230,11 +230,11 @@ machine has room, then runs. Every later task in this repository starts without 
 ## 4. Answer the first ask
 
 **Priory answers.** When the agent finishes, it reports the outcome `passed`. The task moves to
-`approve-pr`, a human step. The agent's process ends, and the Desk in the web view shows an ask
-with the options `open` and `stop`.
+`approve-pr`, a human step. The agent's process ends, and the Desk in the web view shows its ask.
+The Desk's panel shows the whole ask, with what the agent did, and its answers `open` and `stop`
+stay at the foot of the panel.
 
-**Your turn.** Open the ask, read what the agent did, and choose `open`. From a terminal, the same
-answer is:
+**Your turn.** Read what the agent did, and choose `open`. From a terminal, the same answer is:
 
 ```sh
 priory asks

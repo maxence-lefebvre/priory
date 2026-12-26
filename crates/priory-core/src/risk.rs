@@ -621,19 +621,21 @@ impl Risk {
             "History: {} of {} tasks through this step were judged wrong within {HORIZON_DAYS} days, {} after the merge.",
             own.judged, own.n, own.landed
         );
-        let line = match own.n < FLOOR {
-            true => format!("{line} Too few to estimate."),
-            false => format!(
+        // A step no task reached has no history to tell, so the ask shows no line.
+        let line = match own.n {
+            0 => Value::Null,
+            n if n < FLOOR => json!(format!("{line} Too few to estimate.")),
+            _ => json!(format!(
                 "{line} 95\u{a0}% posterior upper bounds: {:.1}\u{a0}% and {:.1}\u{a0}%.",
                 value["judged_wrong"]["p95"].as_f64().unwrap_or_default() * 100.0,
                 value["landed_wrong"]["p95"].as_f64().unwrap_or_default() * 100.0
-            ),
+            )),
         };
         if let Some(object) = value.as_object_mut() {
             object.remove("outcome");
         }
         value["workflow"] = json!(workflow);
-        value["line"] = json!(line);
+        value["line"] = line;
         value
     }
 
