@@ -156,3 +156,44 @@ fn a_result_answered_open_and_green_checks_end_the_task_done() {
     assert_eq!(state, "done");
     assert_eq!(play(&steps), Ok(()));
 }
+
+#[test]
+#[ignore = "fails on main: a result after a say stores no gate before its approval, so the old gates still post the stack's green report"]
+fn found_a_stack_is_green_while_its_top_has_a_newer_head() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::AllGreen { task: 0, pull: 1 },
+        Step::Say { task: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::AllGreen { task: 0, pull: 2 },
+    ];
+    let mut shuffle = Shuffle::new(2);
+    for step in &steps {
+        if !shuffle.apply(step).skipped {
+            shuffle.pass();
+        }
+    }
+    let green: i64 = shuffle
+        .db
+        .query_row(
+            "SELECT count(*) FROM inbox WHERE json_extract(data, '$.line') LIKE '%is green%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(green, 0, "the top's newest head has no check yet");
+}

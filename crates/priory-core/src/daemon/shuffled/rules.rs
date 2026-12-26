@@ -223,6 +223,9 @@ fn green_report(shuffle: &Shuffle, before: &Before) -> Option<String> {
         else {
             continue;
         };
+        if ungated_result(&shuffle.db, task) {
+            continue;
+        }
         for pull in stack(shuffle, task) {
             let head = known_head(shuffle, pull);
             if pull.state == State::Open && !shuffle.github.green(&head) {
@@ -236,6 +239,20 @@ fn green_report(shuffle: &Shuffle, before: &Before) -> Option<String> {
         }
     }
     None
+}
+
+/// Whether `task` has a result newer than every open gate of its own. Such a gate still posts
+/// the stack's green report, which `found_a_stack_is_green_while_its_top_has_a_newer_head` shows:
+/// this rule leaves that known fault to its ignored test.
+fn ungated_result(db: &Connection, task: i64) -> bool {
+    db.query_row(
+        "SELECT coalesce((SELECT max(run) FROM results WHERE task = ?1), 0)
+           > coalesce((SELECT max(run) FROM waits WHERE task = ?1 AND daemon
+             AND fired IS NULL AND withdrawn IS NULL), 0)",
+        [task],
+        |row| row.get(0),
+    )
+    .expect("results read")
 }
 
 /// An answer applies once, to the revision it named, or is refused with a line (waits.md, Asks
