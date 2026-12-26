@@ -91,8 +91,8 @@ about the runbook once it ended.
 
 ### The holder
 
-The holder is the one runner that watches the runbook's pull requests and sends the push for a
-ready step, so no push is sent twice.
+The holder is the one runner that watches the runbook's pull requests. It is also the one that is
+to send the push for a ready step, so no push is sent twice, once that push is built.
 
 | Case | Holder |
 | ---- | ------ |
@@ -107,7 +107,7 @@ a holder. A `pull_request` step in a batch's runbook is not watched yet.
 ## How it ends
 
 `priory.runbook.closed` ends it, from Close runbook on the page, `priory runbook close`, or the
-agent's tool. A closed runbook leaves the tabs and the desk, and the holder drops its pull requests
+agent's tool. A closed runbook leaves the tabs, and the holder drops its pull requests
 from its watch list. Opening the same key again reopens it with its steps. A message that names a
 closed runbook, other than `opened`, is `refused`.
 
@@ -131,8 +131,7 @@ that gives a task's pull request summary, from the inbox's `github.pull_request*
 | `not seen yet` | The inbox has no event for it yet, such as in the first minute after a repository joins the watch list |
 
 A step counts as done once it is `merged` or `done`, and drops out of the count when `closed`. A
-merge overrides Done. A standalone runbook puts at most its first ready step on the desk, so 19
-pull requests ready to review make one item.
+merge overrides Done.
 
 Every runner and view-only machine reads `factory.intake` and applies `priory.runbook.*` in log
 order, so each one holds every standalone runbook and shows the same live status. A batch's
@@ -266,7 +265,7 @@ own.
 | The watch list pays for polling | A watched repository costs nothing more, and a closed runbook stops its polling |
 | Writes go to the log, not the daemon | The server publishes each write itself, as the memory verdicts do, so editing works while the daemon restarts |
 | Done stays on a pull request step | "Review these 19" ends at the person's review, which may come long before the merge |
-| Only the first ready step reaches the desk | A person who reviews in order wants the next one, not 19 items |
+| Only the first ready step is to reach the desk | A person who reviews in order wants the next one, not 19 items |
 | An agent closes only its own task's runbook | A person may close any |
 | No drag on a phone | Move up, Move down and Move to… do the same work without fighting the page's scroll |
 
@@ -276,6 +275,8 @@ own.
 - A closed runbook is not readable under Every runbook yet. It never comes back to the tabs unless
   reopened. See [cockpit-patterns.md](../design/cockpit-patterns.md#later-slices), slices 4 (ready
   steps), 6 (Run…) and 9 (Every runbook), which apply to both kinds of runbook.
+- Ready steps on the desk and the holder's push. A standalone runbook is to put at most its first
+  ready step on the desk, so 19 pull requests ready to review make one item.
 - The step panel has no Run… and no "why it is ready" line, and an operational step's status is
   only "to do" or "done", until those slices.
 - A drag handle on a wide screen.
