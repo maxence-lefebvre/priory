@@ -51,6 +51,8 @@ mod pull_requests;
 mod reads;
 mod reconcile;
 mod serving;
+#[cfg(test)]
+mod shuffled;
 mod starts;
 mod tending;
 #[cfg(test)]

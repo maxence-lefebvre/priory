@@ -143,6 +143,19 @@ class Tabs(unittest.TestCase):
         self.assertIn('<a href="{{ path_to_root }}start/first-task.html"{{#if (or (eq path "start/install.md")', tabs)
         self.assertNotIn("<!--", page)
 
+    def test_the_bottom_bar_has_one_link_per_section_with_its_folder_and_marks_the_current_one(self):
+        page = build.theme_page(PAGES, {})
+        bar = re.search(r'<nav class="tabbar" aria-label="Sections">(.*?)</nav>', page)[1]
+        self.assertEqual(re.findall(r'data-folder="(\w+)"', bar), ["start", "guides", "reference", "concepts"])
+        self.assertEqual(re.findall(r"</svg>(\w+)</a>", bar), ["Start", "Guides", "Reference", "Concepts"])
+        self.assertEqual(bar.count('aria-current="true"'), 4)
+
+    def test_search_says_which_section_it_leaves_out_and_links_it(self):
+        page = build.theme_page(PAGES, {})
+        foot = re.search(r'<p class="results-foot">(.*?)</p>', page)[1]
+        self.assertEqual(re.sub(r"<[^>]+>", "", foot), "Search leaves out the requirements, decisions and design notes. The footer links them too.")
+        self.assertIn('<a href="{{ path_to_root }}project/requirements.html">requirements</a>', foot)
+
 
 class CopyAsMarkdown(unittest.TestCase):
     def test_build_stages_each_page_source_beside_it_as_text(self):

@@ -49,13 +49,16 @@ try {
     </form>
     <div id="mdbook-searchresults-outer" class="results hidden">
       <div id="mdbook-searchresults-header" class="results-head" role="status"></div>
+      <div class="chips" role="group" aria-label="Show results from" hidden></div>
       <ul id="mdbook-searchresults"></ul>
+      <!-- unsearched -->
+      <p class="keys" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> move <kbd>Enter</kbd> open <kbd>Esc</kbd> close <kbd>/</kbd> or <kbd>Ctrl K</kbd> search</p>
     </div>
   </div>
   {{/if}}
   <div class="tools">
     {{#if search_enabled}}
-    <button class="iconbtn search-icon" id="mdbook-search-toggle" type="button" aria-label="Search the docs" aria-expanded="false" aria-controls="mdbook-search-wrapper" aria-keyshortcuts="/ s">
+    <button class="iconbtn search-icon" id="mdbook-search-toggle" type="button" aria-label="Search the docs" aria-expanded="false" aria-controls="mdbook-search-wrapper" aria-keyshortcuts="/ s Control+K Meta+K">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
     </button>
     {{/if}}
@@ -106,6 +109,7 @@ try {
   <!-- project -->
   <a href="{{ git_repository_url }}">Priory on GitHub</a>
 </footer>
+<!-- tabbar -->
 
 {{#if search_js}}
 <script src="{{ resource "elasticlunr.min.js" }}"></script>

@@ -48,6 +48,9 @@ export const plansFirst = (ask) => ask.state === "open" && Boolean(ask.approves_
 export const planUnread = (ask, task) =>
   plansFirst(ask) && !(runnerOf(ask) ? ask.plan_file.revision === ask.revision : task?.plan_file?.ask === ask.id && task.plan_file.revision === ask.revision);
 
+/** Whether an open ask waits for its plan, or its batch's, before it takes an answer. @param {any} ask @param {any} task @param {any} batch */
+export const planLocked = (ask, task, batch) => planUnread(ask, task) || (!runnerOf(ask) && ask.state === "open" && Boolean(ask.key?.startsWith("batch:")) && !batch);
+
 /** Where an older runner's approval ask keeps its plan, since it posted none, else null. @param {any} ask */
 export const planElsewhere = (ask) =>
   ask.state === "open" && ask.approves_plan && runnerOf(ask) && !("plan_file" in ask) ? `The plan this ask approves is on ${runnerOf(ask)}'s view.` : null;
@@ -67,6 +70,9 @@ export const planWait = (ask, error) => (error ? `Could not read the plan: ${err
 
 /** An ask's number on its own runner: `4` for `laptop:4`, as that runner's plan file names it. @param {any} ask */
 export const ownAskId = (ask) => (runnerOf(ask) ? Number(String(ask.id).slice(String(ask.id).lastIndexOf(":") + 1)) : ask.id);
+
+/** " by serve", or nothing, after an answer. @param {any} ask */
+export const byLine = (ask) => (answeredBy(ask.answered_by) ? ` by ${answeredBy(ask.answered_by)}` : "");
 
 /** The runner of another runner's ask, which alone lists `submissions`, else null. @param {any} ask */
 export const runnerOf = (ask) => (Array.isArray(ask?.submissions) ? ask.runner : null);
