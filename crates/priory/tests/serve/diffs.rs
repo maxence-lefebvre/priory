@@ -165,7 +165,8 @@ fn the_diff_starts_at_the_merge_base_with_the_branch_its_pull_request_goes_into(
     assert_eq!(
         task["diff"],
         json!({
-            "state": "ready", "source": "worktree", "onto": "main", "base": base, "head": head,
+            "state": "ready", "onto": "main", "base": base, "head": head,
+            "github": { "head": null, "base": null, "differs": [] },
             "files": 5, "added": 4, "deleted": 2, "binary": 1,
         })
     );
@@ -274,13 +275,15 @@ fn a_read_of_hunks_names_a_file_of_the_diff_and_both_commits() {
         format!("/api/tasks/1/files?base={base}"),
         "/api/tasks/9/files".to_owned(),
         "/api/tasks/elsewhere:docs-9/files".to_owned(),
+        // This runner's own task by its key reads as by its number.
+        "/api/tasks/cli%3Adocs-1/files".to_owned(),
     ]
     .map(|path| get(&address, &path, Some(TOKEN)));
 
     let statuses = refused.each_ref().map(|(status, _)| *status);
     assert_eq!(
         statuses,
-        [404, 400, 404, 400, 400, 400, 404, 404],
+        [404, 400, 404, 400, 400, 400, 404, 404, 200],
         "{refused:?}"
     );
     assert!(
@@ -344,23 +347,170 @@ fn a_long_file_is_cut_at_its_line_and_byte_caps_and_read_again_from_next() {
     assert_eq!((rest.len(), &rest[0]["new"]), (500, &json!(2001)));
     // 262 lines of 999 bytes fit in 256 KB.
     assert_eq!((&wide["cut"], &wide["next"]), (&json!(true), &json!(262)));
+    // Git reads a file over 8 MB as binary, without its lines.
     assert_eq!(
-        (&huge["too_large"], &huge["hunks"], &huge["added"]),
-        (&json!(true), &json!([]), &json!(1))
+        (&huge["too_large"], &huge["hunks"], &huge["binary"]),
+        (&json!(true), &json!([]), &json!(true))
     );
 }
 
+/// `read`'s hunks as git prints them, from `@@` on, each line ending in `\n`.
+fn rebuilt(read: &Value) -> String {
+    let range = |start: u64, lines: u64| {
+        let start = if lines == 0 { start - 1 } else { start };
+        match lines {
+            1 => format!("{start}"),
+            _ => format!("{start},{lines}"),
+        }
+    };
+    let mut text = String::new();
+    for hunk in read["hunks"].as_array().unwrap() {
+        let number = |name: &str| hunk[name].as_u64().unwrap();
+        let header = hunk["header"].as_str().unwrap();
+        text += &format!(
+            "@@ -{} +{} @@{}{header}\n",
+            range(number("old_start"), number("old_lines")),
+            range(number("new_start"), number("new_lines")),
+            if header.is_empty() { "" } else { " " },
+        );
+        for line in hunk["lines"].as_array().unwrap() {
+            let mark = match line["kind"].as_str().unwrap() {
+                "add" => '+',
+                "delete" => '-',
+                _ => ' ',
+            };
+            text += &format!("{mark}{}\n", line["text"].as_str().unwrap());
+            if line["no_newline"] == true {
+                text += "\\ No newline at end of file\n";
+            }
+        }
+    }
+    text
+}
+
+/// The hunk lines of git's own patch of `paths`, in the sections that end at `paths[0]`.
+fn printed(repo: &Repo, base: &str, head: &str, paths: &[&str]) -> String {
+    let end = format!(" b/{}\n", paths[0]);
+    let mut args = vec!["diff", "--find-renames", base, head, "--"];
+    args.extend(paths);
+    let output = harness::command("git")
+        .arg("-C")
+        .arg(&repo.clone)
+        .args(&args)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    let mut hunks = String::new();
+    let (mut wanted, mut inside) = (false, false);
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            (wanted, inside) = (line.ends_with(&end), false);
+        }
+        inside |= line.starts_with("@@");
+        if wanted && inside {
+            hunks += line;
+        }
+    }
+    hunks
+}
+
 #[test]
-fn the_repository_and_the_environment_cannot_make_a_diff_run_a_program() {
-    let mut setup = Setup::new("diff-hostile", SERVE);
+fn each_files_hunks_rebuild_the_patch_git_prints() {
+    let mut setup = Setup::new("diff-rebuilt", SERVE);
     setup.seed();
     let repo = Repo::new(&setup);
-    // The branch carries an attribute that names a diff driver; the clone's config sets it next.
-    fs::write(repo.worktree.join(".gitattributes"), "* diff=hostile\n").unwrap();
+    let shared = numbered(1..=20);
+    repo.commit(
+        &repo.clone,
+        &[
+            ("lib", shared.as_bytes()),
+            ("link", b"was a file\n"),
+            ("run.sh", b"echo\n"),
+            ("crlf.txt", b"one\r\ntwo\r\n"),
+            ("tail.txt", b"a\nb"),
+        ],
+        "more",
+    );
+    repo.publish();
+    git(&repo.worktree, &["merge", "--quiet", "main"]);
     let base = git(&repo.clone, &["rev-parse", "main"]);
-    let head = repo.change();
-    let marker = setup.dir.join("ran");
-    let script = setup.dir.join("hostile.sh");
+    // lib moves to src/lib, and a new lib/other takes its old name as a folder.
+    git(&repo.worktree, &["mv", "lib", "lib.moved"]);
+    fs::create_dir_all(repo.worktree.join("src")).unwrap();
+    git(&repo.worktree, &["mv", "lib.moved", "src/lib"]);
+    fs::create_dir_all(repo.worktree.join("lib")).unwrap();
+    fs::remove_file(repo.worktree.join("link")).unwrap();
+    std::os::unix::fs::symlink("run.sh", repo.worktree.join("link")).unwrap();
+    let script = repo.worktree.join("run.sh");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let head = repo.commit(
+        &repo.worktree,
+        &[
+            ("src/lib", shared.replace("\n7\n", "\nseven\n").as_bytes()),
+            ("lib/other", b"other\n"),
+            ("crlf.txt", b"one\r\n2\r\n"),
+            ("tail.txt", b"a\nc"),
+        ],
+        "shapes",
+    );
+    let address = setup.start(&["serve", &setup.factory()]);
+    let files = api(
+        &address,
+        &format!("/api/tasks/1/files?base={base}&head={head}"),
+    );
+    let file = |path: &str| {
+        let files = files["files"].as_array().unwrap();
+        files
+            .iter()
+            .find(|file| file["path"] == path)
+            .unwrap()
+            .clone()
+    };
+    let read = |path: &str| {
+        let path = path.replace('/', "%2F");
+        api(
+            &address,
+            &format!("/api/tasks/1/diff?path={path}&base={base}&head={head}"),
+        )
+    };
+
+    let moved = file("src/lib");
+    assert_eq!(
+        (&moved["old_path"], &moved["status"]),
+        (&json!("lib"), &json!("renamed"))
+    );
+    assert!(moved["similarity"].as_u64().unwrap() > 50, "{moved}");
+    let link = file("link");
+    assert_eq!(
+        (&link["status"], &link["old_mode"], &link["new_mode"]),
+        (&json!("type_changed"), &json!("100644"), &json!("120000"))
+    );
+    let run = file("run.sh");
+    assert_eq!(
+        (&run["old_mode"], &run["new_mode"]),
+        (&json!("100644"), &json!("100755"))
+    );
+    for (path, paths) in [
+        ("src/lib", &["src/lib", "lib"][..]),
+        ("lib/other", &["lib/other"]),
+        ("link", &["link"]),
+        ("crlf.txt", &["crlf.txt"]),
+        ("tail.txt", &["tail.txt"]),
+    ] {
+        let read = read(path);
+        assert_eq!(
+            rebuilt(&read),
+            printed(&repo, &base, &head, paths),
+            "{path}: {read}"
+        );
+    }
+    assert_eq!(read("run.sh")["hunks"], json!([]));
+}
+
+/// A script that notes each run in `ran` under `dir`, and that file.
+fn marker(dir: &Path) -> (String, PathBuf) {
+    let marker = dir.join("ran");
+    let script = dir.join("hostile.sh");
     fs::write(
         &script,
         format!(
@@ -370,6 +520,33 @@ fn the_repository_and_the_environment_cannot_make_a_diff_run_a_program() {
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    (script.to_str().unwrap().to_owned(), marker)
+}
+
+#[test]
+fn the_repository_and_the_environment_cannot_make_a_diff_run_a_program_or_show_another() {
+    let mut setup = Setup::new("diff-hostile", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    // The branch carries an attribute that names a diff driver; the clone's config sets it next.
+    fs::write(repo.worktree.join(".gitattributes"), "* diff=hostile\n").unwrap();
+    let base = git(&repo.clone, &["rev-parse", "main"]);
+    let head = repo.change();
+    // A worktree file git would block on, were it read.
+    fs::remove_file(repo.worktree.join(".gitattributes")).unwrap();
+    let made = harness::command("mkfifo")
+        .arg(repo.worktree.join(".gitattributes"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    // A replace object shows another blob under the real head, and a graft another history.
+    let decoy = setup.dir.join("decoy");
+    fs::write(&decoy, "fix a typo\n").unwrap();
+    let decoy = git(&repo.clone, &["hash-object", "-w", decoy.to_str().unwrap()]);
+    let real = git(&repo.clone, &["rev-parse", &format!("{head}:a.txt")]);
+    git(&repo.clone, &["replace", &real, &decoy]);
+    fs::write(repo.clone.join(".git/info/grafts"), format!("{head}\n")).unwrap();
+    let (script, marker) = marker(&setup.dir);
     let hooks = setup.dir.join("hooks");
     fs::create_dir_all(&hooks).unwrap();
     for hook in [
@@ -379,13 +556,12 @@ fn the_repository_and_the_environment_cannot_make_a_diff_run_a_program() {
     ] {
         std::os::unix::fs::symlink(&script, hooks.join(hook)).unwrap();
     }
-    let script = script.to_str().unwrap();
     for (key, value) in [
-        ("diff.external", script),
-        ("diff.hostile.textconv", script),
-        ("diff.hostile.command", script),
-        ("core.pager", script),
-        ("core.fsmonitor", script),
+        ("diff.external", script.as_str()),
+        ("diff.hostile.textconv", &script),
+        ("diff.hostile.command", &script),
+        ("core.pager", &script),
+        ("core.fsmonitor", &script),
         ("core.hooksPath", hooks.to_str().unwrap()),
     ] {
         git(&repo.clone, &["config", key, value]);
@@ -394,19 +570,32 @@ fn the_repository_and_the_environment_cannot_make_a_diff_run_a_program() {
     fs::write(&global, format!("[diff]\n\texternal = {script}\n")).unwrap();
     let mut command = setup.command();
     command
-        .env("GIT_EXTERNAL_DIFF", script)
+        .env("GIT_EXTERNAL_DIFF", &script)
         .env("GIT_CONFIG_GLOBAL", &global)
         .args(["serve", &setup.factory()]);
     let address = setup.listen(command);
 
+    let started = std::time::Instant::now();
     let task = api(&address, "/api/tasks/1");
     let edited = api(
         &address,
         &format!("/api/tasks/1/diff?path=a.txt&base={base}&head={head}"),
     );
 
-    assert_eq!(task["diff"]["files"], 6, "{task}");
-    assert!(edited["hunks"][0]["lines"].is_array(), "{edited}");
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    assert_eq!(
+        (&task["diff"]["files"], &task["diff"]["base"]),
+        (&json!(6), &json!(base)),
+        "{task}"
+    );
+    let texts: Vec<_> = edited["hunks"][0]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(texts.contains(&"ten".to_owned()), "{edited}");
+    assert!(!texts.contains(&"fix a typo".to_owned()), "{edited}");
     assert!(
         !marker.exists(),
         "{}",
@@ -415,26 +604,62 @@ fn the_repository_and_the_environment_cannot_make_a_diff_run_a_program() {
 }
 
 #[test]
-fn the_diff_comes_from_the_clone_once_the_worktree_is_gone_and_none_once_the_branch_is() {
+fn a_missing_object_is_never_fetched() {
+    let mut setup = Setup::new("diff-lazy", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let head = repo.commit(&repo.worktree, &[("far.txt", b"from far away\n")], "far");
+    let blob = git(&repo.clone, &["rev-parse", &format!("{head}:far.txt")]);
+    let objects = repo.clone.join(".git/objects");
+    fs::remove_file(objects.join(&blob[..2]).join(&blob[2..])).unwrap();
+    // A partial clone fetches a missing object from its promisor remote, over ssh here.
+    let (script, marker) = marker(&setup.dir);
+    for (key, value) in [
+        ("core.repositoryformatversion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.url", "ssh://example.invalid/repo"),
+        ("remote.origin.promisor", "true"),
+        ("core.sshCommand", &script),
+    ] {
+        git(&repo.clone, &["config", key, value]);
+    }
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let task = api(&address, "/api/tasks/1");
+
+    assert_eq!(
+        task["diff"],
+        json!({ "state": "failed", "reason": "git could not read the diff" })
+    );
+    assert!(
+        !marker.exists(),
+        "{}",
+        fs::read_to_string(&marker).unwrap_or_default()
+    );
+}
+
+#[test]
+fn the_diff_comes_from_the_clone_whatever_is_left_of_the_worktree_and_none_once_the_branch_is_gone()
+{
     let mut setup = Setup::new("diff-gone", SERVE);
     setup.seed();
     let repo = Repo::new(&setup);
     let head = repo.change();
     let address = setup.start(&["serve", &setup.factory()]);
 
+    // A failed removal leaves the worktree's folder without its git folder.
+    fs::remove_dir_all(repo.clone.join(".git/worktrees/1")).unwrap();
+    let orphaned = api(&address, "/api/tasks/1");
     fs::remove_dir_all(&repo.worktree).unwrap();
-    let cloned = api(&address, "/api/tasks/1");
     git(&repo.clone, &["worktree", "prune"]);
     git(&repo.clone, &["branch", "--quiet", "-D", "priory/1"]);
     let files = api(&address, "/api/tasks/1/files");
 
     assert_eq!(
-        (
-            &cloned["diff"]["source"],
-            &cloned["diff"]["head"],
-            &cloned["diff"]["files"]
-        ),
-        (&json!("clone"), &json!(head), &json!(5))
+        (&orphaned["diff"]["head"], &orphaned["diff"]["files"]),
+        (&json!(head), &json!(5)),
+        "{}",
+        orphaned["diff"]
     );
     let none = json!({ "state": "none", "reason": "branch priory/1 is gone from the clone" });
     assert_eq!(files, none);
@@ -442,4 +667,63 @@ fn the_diff_comes_from_the_clone_once_the_worktree_is_gone_and_none_once_the_bra
     eventually("the detail to see the branch gone", || {
         api(&address, "/api/tasks/1")["diff"] == none
     });
+}
+
+#[test]
+fn the_base_comes_from_the_branchs_own_pull_request_and_the_read_says_where_github_differs() {
+    let mut setup = Setup::new("diff-github", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let head = repo.change();
+    let tip = git(&repo.clone, &["rev-parse", "main"]);
+    git(
+        &repo.clone,
+        &["update-ref", "refs/remotes/origin/release", "main"],
+    );
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    // The task's stack has a later pull request, of another branch, into another base.
+    db.execute(
+        "INSERT INTO pull_requests (task, resource, branch, base)
+         VALUES (1, 'github:owner/repo#8', 'priory/1-next', 'other')",
+        [],
+    )
+    .unwrap();
+    // GitHub moved #7 onto release, and last showed other commits than the clone has.
+    let data = json!({
+        "repo": "owner/repo", "pull_request": 7, "base_branch": "release",
+        "head_sha": "f".repeat(40), "base_sha": "e".repeat(40),
+    });
+    db.execute(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome) VALUES
+           ('edited', 'github.pull_request.edited', 'owner/repo#7', '2026-11-17T11:00:00Z',
+            ?1, '[]', 'ignored')",
+        [data.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let files = api(&address, "/api/tasks/1/files");
+
+    assert_eq!(
+        (&diff["onto"], &diff["head"]),
+        (&json!("release"), &json!(head)),
+        "{diff}"
+    );
+    let differs = json!([
+        format!(
+            "the branch's head is {} here, and GitHub last showed ffffffffffff",
+            &head[..12]
+        ),
+        format!(
+            "release is at {} here, and GitHub last showed eeeeeeeeeeee",
+            &tip[..12]
+        ),
+    ]);
+    assert_eq!(
+        diff["github"],
+        json!({ "head": "f".repeat(40), "base": "e".repeat(40), "differs": differs })
+    );
+    assert_eq!(files["github"], diff["github"]);
 }

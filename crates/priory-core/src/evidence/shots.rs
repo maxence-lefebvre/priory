@@ -106,6 +106,25 @@ pub(super) fn not_replaced(
     })
 }
 
+/// Why item `replacing` cannot replace item `replaced`, when what `replaced` replaces leads back
+/// to `replacing`: two pictures that name each other would each hide the other.
+pub(super) fn looped(
+    db: &Connection,
+    replacing: i64,
+    replaced: i64,
+) -> rusqlite::Result<Option<String>> {
+    let looped: bool = db.query_row(
+        "WITH RECURSIVE chain(id) AS (
+           SELECT ?2 UNION
+           SELECT shots.replaces FROM evidence_shots AS shots JOIN chain ON shots.evidence = chain.id
+           WHERE shots.replaces IS NOT NULL)
+         SELECT EXISTS (SELECT 1 FROM chain WHERE id = ?1)",
+        params![replacing, replaced],
+        |row| row.get(0),
+    )?;
+    Ok(looped.then(|| format!("item {replaced} already replaces item {replacing}, in a loop")))
+}
+
 /// Stores `shot` for item `evidence`, when it says anything.
 pub(super) fn store(tx: &Transaction, evidence: i64, shot: &Shot) -> rusqlite::Result<()> {
     if *shot == Shot::default() {

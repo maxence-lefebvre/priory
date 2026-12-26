@@ -58,8 +58,9 @@ beside the item, named after it with `.shot`, such as `login.png.shot`:
 Each key is optional. `replaces` names another file of the same run, or the id of an earlier item
 of the task, and the item it names must be of the same kind. A `.shot` file over 1 KB, one with an
 unknown key, or one with a side outside 1 to 10,000 pixels or another scheme leaves its item out,
-as a missing caption does. A `replaces` that names no stored item of the same kind keeps the item
-without it, and the record's `reason` says why. An agent gives the same three with
+as a missing caption does. A `replaces` that names no stored item of the same kind, or one whose
+own `replaces` leads back to the item, keeps the item without it, and the record's `reason` says
+why. An agent gives the same three with
 `priory evidence add`'s `--viewport WxH`, `--scheme` and `--replaces ID`, which refuse the cast
 when one is wrong. The command still takes only casts, so an image's shot comes from the `record`
 command alone. A shot never changes once stored.

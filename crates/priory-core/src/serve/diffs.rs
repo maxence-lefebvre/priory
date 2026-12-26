@@ -1,8 +1,8 @@
 //! `GET /api/tasks/{id}/files` and `GET /api/tasks/{id}/diff`: a task's diff, read from its
-//! worktree or its clone (`crate::diff`). Another runner's diff never crosses the log.
+//! clone (`crate::diff`). Another runner's diff never crosses the log.
 
 use super::decode;
-use crate::diff;
+use crate::{diff, runners};
 use priory_runtime::http::Reply;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
@@ -21,8 +21,12 @@ pub(super) fn read(
         "diff" => &["path", "base", "head", "from"],
         _ => return None,
     };
-    let Ok(id) = task.parse::<i64>() else {
-        return Some(elsewhere(task));
+    // A task by its key, or as `<runner>:<key>`, reads as the task page does.
+    let named = decode(task).map(|named| runners::named(db, &named));
+    let id = match named {
+        Some(Ok(Some(runners::Named::Local(id)))) => id,
+        Some(Err(error)) => return Some(Reply::error(500, &error.to_string())),
+        _ => return Some(elsewhere(task)),
     };
     let asked = match asked(query, takes) {
         Ok(asked) => asked,

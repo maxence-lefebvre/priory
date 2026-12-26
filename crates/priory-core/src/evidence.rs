@@ -679,6 +679,13 @@ pub(crate) fn tick(
                             }
                         }
                     };
+                    let replaces = match replaces {
+                        Ok(Some(other)) => match shots::looped(&tx, id, other)? {
+                            Some(refused) => Err(refused),
+                            None => Ok(Some(other)),
+                        },
+                        other => other,
+                    };
                     let replaces = replaces.unwrap_or_else(|refused| {
                         left.push(format!("{}{}: {refused}", made.name, shots::SHOT_FILE));
                         None

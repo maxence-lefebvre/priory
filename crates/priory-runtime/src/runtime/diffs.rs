@@ -1,52 +1,92 @@
 use super::*;
 
 /// How long one git read of a diff may take.
-const DIFF_TIME: Duration = Duration::from_secs(10);
+pub const DIFF_TIME: Duration = Duration::from_secs(10);
 
-/// The variables that would point git at another repository, another config or another program.
-const NOT_PASSED: [&str; 10] = [
+/// The variables that would point git at another repository, another config, other objects or
+/// another program.
+const NOT_PASSED: [&str; 18] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
     "GIT_INDEX_FILE",
     "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_REPLACE_REF_BASE",
     "GIT_EXTERNAL_DIFF",
     "GIT_DIFF_OPTS",
     "GIT_CONFIG_PARAMETERS",
     "GIT_CONFIG_COUNT",
     "GIT_ATTR_SOURCE",
     "GIT_PAGER",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_PROXY_COMMAND",
+    "GIT_ASKPASS",
 ];
 
-/// Git in `dir` for reading a diff of two commits: it reads no system or global config and runs no
-/// program the repository names, so a branch an agent wrote can make it run nothing.
-fn reading(dir: &Path) -> Command {
-    let mut command = git(dir);
+/// Why a git read of a diff failed: a sentence a page can show, and the rest for the log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiffFailed {
+    pub short: &'static str,
+    pub detail: String,
+}
+
+fn failed(detail: String) -> DiffFailed {
+    let short = match detail.contains("timed out") {
+        true => "git ran past 10 s reading the diff",
+        false => "git could not read the diff",
+    };
+    DiffFailed { short, detail }
+}
+
+/// Git on the repository folder `git_dir`, as a bare repository, for reading two commits. It
+/// reads no system or global config and no worktree, honours no replace object or graft, fetches
+/// no missing object and speaks no protocol, and runs no program the repository names. So nothing
+/// an agent writes into its clone changes what the diff shows, runs a program or reaches the
+/// network. `attributes` is the commit whose `.gitattributes` git reads, which a git before 2.42
+/// ignores: it then reads only `info/attributes`.
+fn reading(git_dir: &Path, attributes: Option<&str>) -> Command {
+    let mut command = git(git_dir);
     for name in NOT_PASSED {
         command.env_remove(name);
     }
     command
+        .env("GIT_DIR", git_dir)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_ATTR_NOSYSTEM", "1")
-        .args(["-c", "core.quotePath=false", "-c", "color.ui=false"])
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_GRAFT_FILE", "/dev/null")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        // A protocol by this name does not exist, so a git without GIT_NO_LAZY_FETCH speaks none.
+        .env("GIT_ALLOW_PROTOCOL", "priory-none")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["-c", "core.bare=true", "-c", "protocol.allow=never"])
         .args([
             "-c",
-            "diff.noprefix=false",
+            "core.bigFileThreshold=8m",
+            "-c",
+            "core.quotePath=false",
+        ])
+        .args(["-c", "color.ui=false", "-c", "diff.noprefix=false"])
+        .args([
             "-c",
             "diff.mnemonicPrefix=false",
-        ])
-        .args([
             "-c",
             "diff.relative=false",
-            "-c",
-            "core.attributesFile=/dev/null",
-        ]);
+        ])
+        .args(["-c", "core.attributesFile=/dev/null"]);
+    if let Some(commit) = attributes {
+        command.env("GIT_ATTR_SOURCE", commit);
+    }
     command
 }
 
 /// The options of every diff read: no external diff, no text conversion, no colour, no order
-/// file, and submodules as one line.
-const DIFF_OPTIONS: [&str; 8] = [
+/// file, full blob ids, and submodules as one line.
+const DIFF_OPTIONS: [&str; 9] = [
     "--no-ext-diff",
     "--no-textconv",
     "--no-color",
@@ -54,11 +94,12 @@ const DIFF_OPTIONS: [&str; 8] = [
     "-O/dev/null",
     "--submodule=short",
     "--find-renames",
+    "--full-index",
     "--src-prefix=a/",
 ];
 
-fn diff(dir: &Path) -> Command {
-    let mut command = reading(dir);
+fn diff(git_dir: &Path, head: &str) -> Command {
+    let mut command = reading(git_dir, Some(head));
     command
         .arg("diff")
         .args(DIFF_OPTIONS)
@@ -66,36 +107,36 @@ fn diff(dir: &Path) -> Command {
     command
 }
 
-/// The full sha of the commit `name` names in `dir`, or `None` when it names none.
-pub fn commit_of(dir: &Path, name: &str) -> Option<String> {
-    let deadline = Instant::now() + DIFF_TIME;
-    let found = capped(
-        reading(dir)
+fn read(command: &mut Command, cap: usize) -> Result<Option<Vec<u8>>, DiffFailed> {
+    capped(command, Instant::now() + DIFF_TIME, cap).map_err(failed)
+}
+
+/// The full sha of the commit `name` names in `git_dir`, or `None` when it names none.
+pub fn commit_of(git_dir: &Path, name: &str) -> Option<String> {
+    let found = read(
+        reading(git_dir, None)
             .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
             .arg(format!("{name}^{{commit}}")),
-        deadline,
         256,
     );
     let found = String::from_utf8(found.ok()??).ok()?;
     Some(found.trim().to_owned()).filter(|sha| !sha.is_empty())
 }
 
-/// The object each ref of `refs`, a full name such as `refs/heads/main`, points to in `dir`, in
-/// one git process; none for a ref `dir` lacks.
-pub fn ref_targets(dir: &Path, refs: &[&str]) -> Result<Vec<Option<String>>, String> {
-    let deadline = Instant::now() + DIFF_TIME;
-    let listed = capped(
-        reading(dir)
+/// The object each ref of `refs`, a full name such as `refs/heads/main`, points to in `git_dir`,
+/// in one git process; none for a ref it lacks.
+pub fn ref_targets(git_dir: &Path, refs: &[&str]) -> Result<Vec<Option<String>>, DiffFailed> {
+    let listed = read(
+        reading(git_dir, None)
             .args([
                 "for-each-ref",
                 "--format=%(refname)%00%(objectname)",
                 "--end-of-options",
             ])
             .args(refs),
-        deadline,
         1 << 20,
     )?
-    .ok_or_else(|| "git for-each-ref printed too much".to_owned())?;
+    .ok_or_else(|| failed("git for-each-ref printed too much".to_owned()))?;
     let listed = String::from_utf8_lossy(&listed);
     let found: Vec<(&str, &str)> = listed
         .lines()
@@ -110,67 +151,62 @@ pub fn ref_targets(dir: &Path, refs: &[&str]) -> Result<Vec<Option<String>>, Str
         .collect())
 }
 
-/// The commit `base` and `head` last shared in `dir`, or `None` when they share none.
-pub fn merge_base(dir: &Path, base: &str, head: &str) -> Result<Option<String>, String> {
-    let deadline = Instant::now() + DIFF_TIME;
+/// The commit `base` and `head` last shared in `git_dir`, or `None` when they share none.
+pub fn merge_base(git_dir: &Path, base: &str, head: &str) -> Result<Option<String>, DiffFailed> {
     let found = capped(
-        reading(dir)
+        reading(git_dir, None)
             .args(["merge-base", "--end-of-options"])
             .args([base, head]),
-        deadline,
+        Instant::now() + DIFF_TIME,
         256,
     );
     match found {
         Ok(Some(found)) => Ok(Some(String::from_utf8_lossy(&found).trim().to_owned())),
-        Ok(None) => Err("git merge-base printed too much".to_owned()),
+        Ok(None) => Err(failed("git merge-base printed too much".to_owned())),
         // Exit 1 with no output means the two share no commit.
         Err(why) if why.contains("exit status: 1") => Ok(None),
-        Err(why) => Err(why),
+        Err(why) => Err(failed(why)),
     }
 }
 
 /// `git diff --raw --numstat -z` of `base` and `head`, or `None` when it passes `cap` bytes.
 pub fn diff_files(
-    dir: &Path,
+    git_dir: &Path,
     base: &str,
     head: &str,
     cap: usize,
-) -> Result<Option<Vec<u8>>, String> {
-    let deadline = Instant::now() + DIFF_TIME;
-    capped(
-        diff(dir)
+) -> Result<Option<Vec<u8>>, DiffFailed> {
+    read(
+        diff(git_dir, head)
             .args(["--raw", "--numstat", "-z", "--no-abbrev"])
             .args([base, head, "--"]),
-        deadline,
         cap,
     )
 }
 
-/// The patch of `paths` between `base` and `head`, or `None` when it passes `cap` bytes.
+/// The patch of `paths`, each a path's bytes, between `base` and `head`, or `None` when it passes
+/// `cap` bytes.
 pub fn diff_patch(
-    dir: &Path,
+    git_dir: &Path,
     base: &str,
     head: &str,
-    paths: &[&str],
+    paths: &[&[u8]],
     cap: usize,
-) -> Result<Option<Vec<u8>>, String> {
-    let deadline = Instant::now() + DIFF_TIME;
-    capped(
-        diff(dir)
-            .arg("--unified=3")
-            .args([base, head, "--"])
-            .args(paths.iter().map(|path| format!(":(literal){path}"))),
-        deadline,
-        cap,
-    )
+) -> Result<Option<Vec<u8>>, DiffFailed> {
+    let mut command = diff(git_dir, head);
+    command.arg("--unified=3").args([base, head, "--"]);
+    for path in paths {
+        let mut spec = b":(literal)".to_vec();
+        spec.extend_from_slice(path);
+        command.arg(std::ffi::OsStr::from_bytes(&spec));
+    }
+    read(&mut command, cap)
 }
 
-/// The size in bytes of the blob `sha` in `dir`.
-pub fn blob_size(dir: &Path, sha: &str) -> Option<u64> {
-    let deadline = Instant::now() + DIFF_TIME;
-    let found = capped(
-        reading(dir).args(["cat-file", "-s", "--end-of-options", sha]),
-        deadline,
+/// The size in bytes of the blob `sha` in `git_dir`.
+pub fn blob_size(git_dir: &Path, sha: &str) -> Option<u64> {
+    let found = read(
+        reading(git_dir, None).args(["cat-file", "-s", "--end-of-options", sha]),
         64,
     );
     String::from_utf8(found.ok()??).ok()?.trim().parse().ok()

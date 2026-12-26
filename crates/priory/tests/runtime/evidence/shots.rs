@@ -4,13 +4,14 @@
 use super::*;
 
 /// A `record` command that writes four PNGs: a before, an after that replaces it, one whose
-/// `.shot` file names an unknown key and one that replaces a file it did not write.
+/// `.shot` file names an unknown key and one that replaces a file it did not write. The before
+/// also names the after it replaces, a loop that is refused.
 const SHOTS: &str = "#!/bin/sh\nout=\"$PRIORY_EVIDENCE\"\n\
 for name in before after bad odd; do\n\
   printf '\\211PNG\\r\\n\\032\\n%s' \"$name\" > \"$out/$name.png\"\n\
   printf 'The %s page\\n' \"$name\" > \"$out/$name.png.caption\"\n\
 done\n\
-printf '{\"viewport\": {\"width\": 390, \"height\": 844}, \"scheme\": \"light\"}' > \"$out/before.png.shot\"\n\
+printf '{\"viewport\": {\"width\": 390, \"height\": 844}, \"scheme\": \"light\", \"replaces\": \"after.png\"}' > \"$out/before.png.shot\"\n\
 printf '{\"viewport\": {\"width\": 390, \"height\": 844}, \"scheme\": \"dark\", \"replaces\": \"before.png\"}' > \"$out/after.png.shot\"\n\
 printf '{\"zoom\": 2}' > \"$out/bad.png.shot\"\n\
 printf '{\"replaces\": \"missing.png\"}' > \"$out/odd.png.shot\"\n";
@@ -32,6 +33,10 @@ fn a_shot_file_gives_its_item_a_viewport_a_scheme_and_the_item_it_replaces() {
     );
     assert!(
         reason.contains("odd.png.shot: it replaces missing.png, which is no other stored image"),
+        "{reason}"
+    );
+    assert!(
+        reason.contains("before.png.shot: item 1 already replaces item 2, in a loop"),
         "{reason}"
     );
     let (status, _, body) = get(&address, "/api/tasks/1", true);

@@ -894,20 +894,38 @@ And these objects:
 ## Diff
 
 A task's diff is the one its pull request shows: from the merge base of the task's branch and the
-branch the pull request goes into: `origin/<base>` of the newest pull request in the task's
-[stack](../daemon/routing.md#stacks), else `origin/HEAD`. The server reads it with git from the task's
-worktree, or from its clone once the worktree is gone. Git reads no system or global config and
-runs no external diff, text conversion, hook or file system monitor of the repository. A file list is
-kept in memory for its two commits, so a second read of the same pair starts no git list.
+branch the pull request goes into. That branch is the newest base the intake read for the pull
+request of the task's own branch, else that pull request's stored base, else `origin/HEAD`. The
+server reads the diff with git from the task's clone, which holds every commit of its worktrees,
+and never from a worktree.
+
+Git reads the clone as a bare repository, so no file in a worktree reaches it. It reads no system
+or global config. It runs no external diff, text conversion, hook or file system monitor of the
+repository. It ignores replace objects and grafts, fetches no missing object, and speaks no
+network protocol. Git takes the `.gitattributes` of the head commit. A git before 2.42 ignores that
+setting, reads only the clone's `info/attributes`, and so may count a file as text that the
+branch marks binary. A file over 8 MB counts as binary.
+
+At most 2 diff reads run git at once, in a lane of their own, so slow diffs hold no reader of the
+other pages. A read's file list is kept in memory for its two commits, up to 16 lists and about
+64 MB, so a second read of the same pair starts no git list. A failed read is answered from memory
+for 30 s, and the server's log keeps what git said.
 
 `diff` on [the task's detail](#task-in-detail) and every read below have a `state`:
 
 | `state` | Fields |
 | ------- | ------ |
-| `ready` | `source` (`worktree` or `clone`), `onto` (the base branch's name, or `origin/HEAD`), `base` and `head` (full commit shas), and the read's own fields |
-| `none` | `reason`: there is nothing to read, as `the task has no branch yet`, `the task's worktree and its clone are gone` or `branch priory/7 is gone from the clone` |
-| `failed` | `reason`: git failed or ran past 10 s |
+| `ready` | `onto` (the base branch's name, or `origin/HEAD`), `base` and `head` (full commit shas), `github`, and the read's own fields |
+| `none` | `reason`: there is nothing to read, as `the task has no branch yet`, `the task's clone is gone` or `branch priory/7 is gone from the clone` |
+| `failed` | `reason`: `git could not read the diff`, `git ran past 10 s reading the diff` or `git printed a diff Priory cannot read` |
+| `busy` | `reason`: the 2 readers stayed taken for 2 s on the detail, or 10 s on a read below. Read it again |
 | `remote` | `reason`: [another runner's task](#another-runners-task-in-detail) |
+
+`github` holds `head` and `base`, the head and the base branch's tip that the intake last read from
+GitHub, each null until it read one, and `differs`. An agent can move the clone's refs. Each
+sentence in `differs` names a commit the clone has that GitHub did not show, such as
+`the branch's head is 4f2a9c01d3e7 here, and GitHub last showed 9b1e07c2aa44`. A head pushed
+since GitHub's last read differs too, until the intake reads it.
 
 On the detail, a `ready` diff adds `files`, `added` and `deleted` (the sums of the files git counts
 lines of) and `binary` (how many it does not). The detail is shared for up to 2 s while the state
@@ -915,21 +933,26 @@ does not change, so a commit shows within 2 s.
 
 ### `GET /api/tasks/{id}/files[?base=SHA&head=SHA]`
 
-The diff's files at its current commits, or at `base` and `head`, both full shas the folder holds.
-It adds `total`, `cut` (true past 3,000 files) and `files`, the first 3,000 in git's order, each with:
+The diff's files at its current commits, or at `base` and `head`, both full shas the clone holds.
+`{id}` is the task's number, its key, or `<runner>:<key>` for this runner's task. It adds `total`,
+`cut` (true past 3,000 files) and `files`, the first 3,000 in git's order, each with:
 
 | Field | Meaning |
 | ----- | ------- |
 | `path` | The file's path at `head` |
 | `old_path` | Its path at `base` for a rename or a copy, else null |
+| `readable` | False when a path of it is not UTF-8. `path` then shows its bytes with `�`, and no read below can name it |
 | `status` | `added`, `modified`, `deleted`, `renamed`, `copied` or `type_changed` |
+| `similarity` | How alike a rename's or a copy's two sides are, in percent, else null |
+| `old_mode`, `new_mode` | Its git modes, such as `100644`, `100755` or `120000` for a symbolic link. `000000` on the side it is not on |
+| `old_blob`, `new_blob` | Its blob ids, all zeros on the side it is not on |
 | `added`, `deleted` | Its added and deleted lines, null for a binary file |
 | `binary` | Whether git counts no lines of it |
 
 ### `GET /api/tasks/{id}/diff?path=PATH&base=SHA&head=SHA[&from=N]`
 
-One file's hunks between `base` and `head`, which are required. `path` must be a `path` the pair's
-file list names; any other answers `404`. It adds the file's fields above and:
+One file's hunks between `base` and `head`, which are required. `path` must be the `path` of a
+`readable` file of the pair's list; any other answers `404`. It adds the file's fields above and:
 
 | Field | Meaning |
 | ----- | ------- |
@@ -941,17 +964,23 @@ file list names; any other answers `404`. It adds the file's fields above and:
 
 Each line has `kind` (`context`, `add` or `delete`), `old` and `new` (its line numbers, null on the
 side it is not on), `text`, `clipped` (true when `text` was cut at 4,096 bytes) and `no_newline`
-(the file ends on it with no newline). A read returns at most 2,000 lines and 256 KB of text,
-counted over the file's hunks from line `from`, 0 by default. A hunk cut by a read starts the next
-read with its header again.
+(the file ends on it with no newline). `text` keeps a carriage return at its end. A type change
+lists the old file's deleted lines, then the new file's added lines. A read returns at most 2,000
+lines and 256 KB of text, counted over the file's hunks from line `from`, 0 by default. The server
+keeps only those lines and counts the others. A hunk cut by a read starts the next read with its
+header again.
+
+With these fields, a client rebuilds each hunk of git's own patch byte for byte, except that a
+line's bytes that are not UTF-8 read as `�`. A side of no lines names the line after the hunk, as
+`old_start` 1 where git prints `-0,0`.
 
 Both reads answer `400` for an unknown parameter, a sha that is not 40 or 64 hex digits, or one
-commit without the other, and `404` for a commit the folder lacks or a task that does not exist.
+commit without the other, and `404` for a commit the clone lacks or a task that does not exist.
 
-On a debug build on a busy desktop, with 301 changed files, one of them 20,000 lines, the detail
-took 122 to 130 ms on its first read and 34 to 39 ms after, against 22 to 43 ms for a task with no
-diff. The file list took 23 to 26 ms. One 2,000-line read of the 20,000-line file took 160 to 230
-ms, since each read runs that file's patch again.
+On a debug build on a busy desktop, with 5 changed files, the detail took 57 to 62 ms on its first
+read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the first read and
+27 ms while the failure was kept. Before the reads were hardened, the same build took 122 to 130 ms
+and 34 to 39 ms, on a branch of 301 files.
 
 ## Another runner's task in detail
 

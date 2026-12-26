@@ -169,6 +169,11 @@ pub(super) fn lane(request: &Request) -> Lane {
             Lane::Write
         }
         "/api/events" => Lane::Wait,
+        _ if path.starts_with("/api/tasks/")
+            && (path.ends_with("/files") || path.ends_with("/diff")) =>
+        {
+            Lane::Diff
+        }
         "/api/tasks" if query.starts_with("pr=") => Lane::Read,
         _ if LISTED.contains(&path) => Lane::Listing,
         _ => Lane::Read,
