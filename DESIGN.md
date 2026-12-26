@@ -1316,7 +1316,7 @@ open Priory window when there is one.
   pull request shows none.
 - States: default, pressed (`--raised`), selected (`--action-soft`, with no leading bar), new (fading `--action-soft`), focused (focus ring).
 - **Changed**: a task that changed since the person last looked has an 8 px `--radius-full` dot in
-  `--text`, centered in the row's left gutter. Its title is 600, as every task row's is. Amber stays for what waits on a
+  `--text`, centered in the row's left gutter. Its title is 600, as every task row's is, and "No title yet" stays 400. Amber stays for what waits on a
   person. The dot takes no column, so changed and unchanged rows keep the same columns. A screen
   reader hears "Changed." before the row. A change is a new step or state, an event routed to the
   task, or a new ask; a run alone is not. Opening the task's page records a visit to it, for this

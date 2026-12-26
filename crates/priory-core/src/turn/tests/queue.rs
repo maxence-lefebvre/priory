@@ -104,6 +104,20 @@ fn the_queue_is_sorted_only_for_a_queued_task_with_no_reason_and_read_once_per_q
 }
 
 #[test]
+fn the_desk_reads_the_facts_once() {
+    let db = task("failed");
+    let home = std::env::temp_dir().join(format!("priory-desk-facts-{}", std::process::id()));
+    let read = statements(&db, |db| {
+        crate::listing::desk(db, &home, true, now()).unwrap();
+    });
+    let pauses = read
+        .iter()
+        .filter(|sql| sql.contains("SELECT since FROM pause"))
+        .count();
+    assert_eq!(pauses, 1, "/api/desk reads the facts once");
+}
+
+#[test]
 fn a_dropped_task_keeps_why_it_was_dropped() {
     let db = task("dropped");
     assert_eq!(turn_of(&db, 1).why, "dropped");
@@ -122,7 +136,7 @@ fn a_search_names_no_queue_place_so_it_never_sorts_the_queue() {
     let mut rows = vec![json!({ "task": 1 })];
     let read = statements(&db, |db| attach_unplaced(db, &mut rows, "task").unwrap());
     assert!(
-        !read.iter().any(|sql| sql.contains("OVER pass")),
+        !read.iter().any(|sql| sql.contains("ORDER BY coalesce(")),
         "{read:?}"
     );
     assert_eq!(rows[0]["turn"]["why"], "waits in the queue");

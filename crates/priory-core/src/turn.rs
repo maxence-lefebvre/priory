@@ -95,11 +95,16 @@ pub fn clip(text: &str) -> String {
         .find(|line| !line.trim().is_empty())
         .unwrap_or_default()
         .trim();
-    if line.chars().count() <= WHY_CHARS {
+    cut(line, WHY_CHARS)
+}
+
+/// `line` cut to `chars` characters, the last an ellipsis when it is cut.
+fn cut(line: &str, chars: usize) -> String {
+    if line.chars().count() <= chars {
         return line.to_owned();
     }
-    let cut: String = line.chars().take(WHY_CHARS - 1).collect();
-    format!("{}\u{2026}", cut.trim_end())
+    let kept: String = line.chars().take(chars.saturating_sub(1)).collect();
+    format!("{}\u{2026}", kept.trim_end())
 }
 
 /// Why a turn could not be given: a state, a hold or a reason no rule covers.
@@ -711,11 +716,15 @@ impl Facts {
             return made(Party::You, &format!("held: {}", hold.reason));
         }
         // A condition hold keeps why a person or a workflow held it beside what it waits for. A
-        // reason that only repeats the kind, as a parked hold's does, says nothing more.
-        let held = |condition: String| match hold.reason.trim() {
+        // reason that only repeats the kind, as a parked hold's does, says nothing more. The reason
+        // is cut first, so the condition is never cut away.
+        let held = |condition: String| match first_line(&hold.reason) {
             "" => condition,
             reason if reason == hold.kind => condition,
-            reason => format!("held: {reason}, {condition}"),
+            reason => {
+                let room = WHY_CHARS.saturating_sub("held: , ".len() + condition.chars().count());
+                format!("held: {}, {condition}", cut(reason, room))
+            }
         };
         if let Some(environment) = &hold.environment {
             return made(

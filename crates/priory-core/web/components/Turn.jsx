@@ -5,13 +5,15 @@ import { hits, keyParts, taskLabel } from "../tasks.js";
 /** The words a turn's sentence starts with, by party, as docs/design/whose-turn.md names them. */
 export const PARTY_WORDS = { you: "Waits on you", agent: "An agent works", room: "Waits for room", world: "Waits on the world", nobody: "Done" };
 
+const DROPPED = /^dropped(:? |$)/;
+
 /** "Waits on you: which cluster?": the party's words, then the reason in the daemon's own words. */
 export const TurnSentence = memo(function TurnSentence({ party, why }) {
-  // An ended task's reason starts with "done" or "dropped", which the words then say. A dropped task
-  // is nobody's turn, but it is not done.
-  const dropped = party === "nobody" && /^dropped(: |$)/.test(why ?? "");
+  // An ended task's reason starts with "done" or "dropped", which the words then say, as in "dropped
+  // by a person". A dropped task is nobody's turn, but it is not done.
+  const dropped = party === "nobody" && DROPPED.test(why ?? "");
   const words = dropped ? "Dropped" : PARTY_WORDS[party];
-  const rest = why?.replace(dropped ? /^dropped(: |$)/ : /^done(: |$)/, "");
+  const rest = why?.replace(dropped ? DROPPED : /^done(: |$)/, "");
   return <p className="turn"><span className="party">{rest ? `${words}:` : words}</span>{rest ? ` ${rest}` : null}</p>;
 });
 
