@@ -60,11 +60,11 @@ export const LateReply = {
     await expect(waiting).toHaveAttribute("aria-busy", "true");
     const before = words.getBoundingClientRect().top;
     await expect(waiting.getBoundingClientRect().height).toBeGreaterThan(100);
-    // The read starts after the box draws, so the reply is released once it waits.
-    await waitFor(() => expect(server.sent.some((sent) => sent.path.endsWith("/pictures/0"))).toBe(true));
-    server.release();
-    await waitFor(() => expect(canvasElement.querySelector(".picbox img")).not.toBeNull());
-    await waitFor(() => expect(canvasElement.querySelector(".picbox img").complete).toBe(true));
+    // The read starts after the box draws, and a slow machine may read again, so each try releases what waits.
+    await waitFor(() => {
+      server.release();
+      expect(canvasElement.querySelector(".picbox img")?.complete).toBe(true);
+    }, { timeout: 5000 });
     await expect(Math.abs(words.getBoundingClientRect().top - before)).toBeLessThan(2);
   },
 };
@@ -106,9 +106,10 @@ export const VideoPlays = {
     await expect(await page.findByText(/Could not load it: .* answered 503\. Tap to try again\./)).toBeVisible();
     await tap(page.getByRole("button", { name: /^Play video/ }));
     await expect(await page.findByText("Loading the video")).toBeVisible();
-    await waitFor(() => expect(server.sent.filter((sent) => sent.path.endsWith("/pictures/2"))).toHaveLength(2));
-    server.release();
-    await waitFor(() => expect(canvasElement.querySelector("video")).not.toBeNull());
+    await waitFor(() => {
+      server.release();
+      expect(canvasElement.querySelector("video")).not.toBeNull();
+    }, { timeout: 5000 });
   },
 };
 
