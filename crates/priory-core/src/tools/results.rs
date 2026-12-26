@@ -91,6 +91,11 @@ pub(super) fn result(
             .get(&run.workflow)
             .and_then(|flow| flow.value.step(next))
             .is_some_and(|s| s.after == Some(StepAfter::Merged));
+    if let Some(commit) = &commit
+        && crate::adopt::pushes(factory, &run.workflow, &run.step)
+    {
+        crate::adopt::at_result(tx, run.task, commit)?;
+    }
     let mut relink = None;
     if gated
         && !all_merged(tx, run.task)?

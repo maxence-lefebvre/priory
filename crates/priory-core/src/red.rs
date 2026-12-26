@@ -6,7 +6,7 @@ use crate::route;
 use crate::tools::{cancelled_at, earlier_commits, red_at, red_names, seen_on, signature};
 use crate::trace::Trace;
 use herdr_bus::Message;
-use priory_factory::factory::{Effect, Factory};
+use priory_factory::factory::Factory;
 use priory_intake::intake::{CHECK_RUNS, CHECKED, CONFLICT_ENDED, CONFLICTED, PR_CLOSED};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
@@ -599,12 +599,7 @@ fn owner(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         // A step that reads or reviews may name the commit it read: only one that may push did.
         return Ok(named.into_iter().find_map(|(task, state, workflow, step)| {
-            factory
-                .workflows
-                .get(&workflow)
-                .and_then(|workflow| workflow.value.step(&step))
-                .is_some_and(|step| step.effect == Effect::Irreversible)
-                .then_some((task, state, true))
+            crate::adopt::pushes(factory, &workflow, &step).then_some((task, state, true))
         }));
     };
     if state != "dropped" {
