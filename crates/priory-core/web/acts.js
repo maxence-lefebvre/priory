@@ -4,7 +4,7 @@ import { refresh } from "./data.js";
 import { onSignOut, post, refuse } from "./session.js";
 import { store } from "./store.js";
 
-export const ACTS = { resume: "Resume", revive: "Revive", cancel: "Cancel", release: "Release" };
+export const ACTS = { resume: "Resume", revive: "Revive", cancel: "Cancel task", release: "Release" };
 const DONE_AS = { resume: "Resumed", revive: "Revived", cancel: "Cancelled", release: "Released", say: "Said" };
 const ARMS = ["revive", "cancel"];
 // The acts the server takes a revision with; it refuses one with any other.

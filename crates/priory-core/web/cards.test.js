@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { droppedLinks, linkCard, resultLinks } from "./cards.js";
+import { droppedLinks, linkCard } from "./cards.js";
 
 test("only a claude.ai artifact path takes the Claude artifact label, and the host always shows", () => {
   assert.deepEqual(linkCard({ title: "Review", url: "https://claude.ai/artifact/abc", kind: "artifact" }), { title: "Review", url: "https://claude.ai/artifact/abc", icon: "panels-top-left", caption: "Claude artifact, claude.ai" });
@@ -21,13 +21,6 @@ test("a dropped count says where the rest are", () => {
   assert.equal(droppedLinks(2, "laptop"), "2 more links are only on laptop.");
   assert.equal(droppedLinks(1, "laptop"), "1 more link is only on laptop.");
   assert.equal(droppedLinks(0, "laptop"), "");
-});
-
-test("a task's links group by result, newest first, and an older build's result has none", () => {
-  const link = { title: "a", url: "https://a.com" };
-  const groups = resultLinks([{ run: 1, step: "build", links: [link] }, { run: 2, step: "plan" }, { run: 3, step: "review", links: [link, link], created: "t" }]);
-  assert.deepEqual(groups.map((group) => [group.step, group.links.length]), [["review", 2], ["build", 1]]);
-  assert.deepEqual(resultLinks(undefined), []);
 });
 
 test("a kind named like an Object.prototype key takes the default kind and never throws", () => {

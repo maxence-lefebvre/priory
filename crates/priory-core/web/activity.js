@@ -1,17 +1,106 @@
-// A task's Activity timeline (DESIGN.md, Task detail): its answered asks, inbox events and runs on one rail.
-import { answeredAsks } from "./asks.js";
+// A task's thread (DESIGN.md, Task detail): its results, runs, answered asks and routed events on one rail, oldest first.
+import { answeredAsks, withdrawnAsks } from "./asks.js";
+import { plural } from "./desk.js";
 
-const FOLD_PAST = 5;
-const FOLD_KEEPS = 3;
+// A finished stretch folds when it holds more rows than this beside its result.
+const FOLD_PAST = 2;
+// In the open stretch, a run of more events than this folds all but its newest EVENTS_KEPT.
+const EVENTS_PAST = 5;
+const EVENTS_KEPT = 3;
 
-/** The task's answered asks, inbox events and runs as rows `{ kind, key, time, item }`, newest first. */
-export function activityOf(task) {
+// An inbox event is numbered by its `seq`.
+function eventRow(event) {
+  const seq = event.seq ?? event.id;
+  return { kind: "event", key: `event ${seq ?? `${event.time} ${event.type} ${event.subject}`}`, id: `event-${seq}`, time: event.time, item: event };
+}
+
+/** The task's results, runs, answered and withdrawn asks and inbox events as rows `{ kind, key, id, time, item }`, oldest first. */
+export function threadOf(task) {
   const rows = [
-    ...answeredAsks(task.asks || [], task.id).map((ask) => ({ kind: "ask", key: `ask ${ask.id}`, time: ask.at, item: ask })),
-    ...(task.inbox || []).map((event) => ({ kind: "event", key: `event ${event.id ?? `${event.time} ${event.type} ${event.subject}`}`, time: event.time, item: event })),
-    ...(task.runs || []).map((run) => ({ kind: "run", key: `run ${run.id}`, time: run.started, item: run })),
+    ...(task.runs || []).map((run) => ({ kind: "run", key: `run ${run.id}`, id: `run-${run.id}`, time: run.started, item: run })),
+    ...(task.results || []).map((result) => ({ kind: "result", key: `result ${result.run} ${result.step}`, id: `result-${result.run}`, time: result.created, item: result })),
+    ...answeredAsks(task.asks || [], task.id).map((ask) => ({ kind: "ask", key: `ask ${ask.id}`, id: `ask-${ask.id}`, time: ask.at, item: ask })),
+    ...withdrawnAsks(task.asks || [], task.id).map((ask) => ({ kind: "withdrawn", key: `ask ${ask.id}`, id: `ask-${ask.id}`, time: ask.at, item: ask })),
+    ...(task.inbox || []).map(eventRow),
   ];
-  return rows.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
+  return rows.sort((a, b) => (Date.parse(a.time) || 0) - (Date.parse(b.time) || 0));
+}
+
+// Each old anchor that named a section of the tabbed page, by the first row that now holds it.
+const FIRST = { steps: (row) => row.kind === "result", links: (row) => row.item.links?.length, inbox: (row) => row.kind === "event", trace: (row) => row.kind === "run" };
+
+/**
+ * The id a link's hash lands on in the thread: an old section's name lands on its first row, and
+ * `#asks` on the first open ask, else the newest answered one. Any other id stands.
+ * @param {string} id @param {any[]} rows @param {any[]} open the task's open asks
+ */
+export function targetOf(id, rows, open) {
+  if (id === "asks") return open.length ? `ask-${open[0].id}` : rows.findLast((row) => row.kind === "ask")?.id ?? id;
+  return FIRST[id] ? rows.find(FIRST[id])?.id ?? id : id;
+}
+
+const WORDS = [["run", "run"], ["result", "result"], ["ask", "answer"], ["withdrawn", "withdrawn ask"], ["event", "event"]];
+
+/** What a fold hides, in words: "2 runs, 9 events, 1 answer". */
+export const foldWords = (rows) => WORDS.map(([kind, word]) => [rows.filter((row) => row.kind === kind).length, word]).filter(([count]) => count).map(([count, word]) => plural(count, word)).join(", ");
+
+/**
+ * The rows with each finished stretch folded: the rows up to and with a result, whose rows before
+ * that result become one `{ kind: "fold", key, rows }` when there are more than FOLD_PAST of them.
+ * The stretch after the last result is open: only a run of more than 5 events folds there, all but
+ * its newest 3. A row whose key is in `keep`, a row the page drew open, stays out of every fold, so
+ * a new row or a result never folds or unfolds what the person reads. A fold that holds the row
+ * `target` opens.
+ * @param {any[]} rows oldest first @param {Set<string>} keep @param {string | null} target
+ */
+export function foldThread(rows, keep, target) {
+  const parts = [];
+  let stretch = [];
+  // Only rows the page never drew fold, and a fold keeps its first row's key as it grows, so a new
+  // row never opens it. A drawn row stays out of the fold, in its place.
+  const fold = (hidden) => {
+    if (hidden.some((row) => row.id === target)) return parts.push(...hidden);
+    let shut = [];
+    const flush = () => {
+      if (shut.length) parts.push({ kind: "fold", key: `fold ${shut[0].key}`, rows: shut });
+      shut = [];
+    };
+    for (const row of hidden) {
+      if (!keep.has(row.key)) shut.push(row);
+      else {
+        flush();
+        parts.push(row);
+      }
+    }
+    flush();
+  };
+  for (const row of rows) {
+    if (row.kind !== "result") {
+      stretch.push(row);
+      continue;
+    }
+    if (stretch.length > FOLD_PAST) fold(stretch);
+    else parts.push(...stretch);
+    parts.push(row);
+    stretch = [];
+  }
+  let events = [];
+  const close = () => {
+    if (events.length > EVENTS_PAST) {
+      fold(events.slice(0, -EVENTS_KEPT));
+      parts.push(...events.slice(-EVENTS_KEPT));
+    } else parts.push(...events);
+    events = [];
+  };
+  for (const row of stretch) {
+    if (row.kind === "event") events.push(row);
+    else {
+      close();
+      parts.push(row);
+    }
+  }
+  close();
+  return parts;
 }
 
 // What each queued prompt's row says under its words.
@@ -29,27 +118,4 @@ export function queuedPrompts(task) {
     note: WAITS[prompt.state],
     created: prompt.created,
   }));
-}
-
-/**
- * The rows with each stretch of more than 5 events cut to its newest 3, then a fold
- * `{ kind: "fold", key, rows }` of the rest. Only events fold: an answered ask or a run, failed
- * or running, ends a stretch.
- */
-export function foldActivity(rows) {
-  const parts = [];
-  let stretch = [];
-  const close = () => {
-    if (stretch.length > FOLD_PAST) parts.push(...stretch.slice(0, FOLD_KEEPS), { kind: "fold", key: `fold ${stretch[FOLD_KEEPS].key}`, rows: stretch.slice(FOLD_KEEPS) });
-    else parts.push(...stretch);
-    stretch = [];
-  };
-  for (const row of rows) {
-    if (row.kind !== "event") {
-      close();
-      parts.push(row);
-    } else stretch.push(row);
-  }
-  close();
-  return parts;
 }

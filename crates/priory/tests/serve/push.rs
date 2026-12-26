@@ -161,7 +161,7 @@ fn a_new_ask_pushes_one_notification_per_subscription_with_only_its_title_and_ur
         let payload = without_id(serde_json::from_slice(&plain).unwrap());
         assert_eq!(
             payload,
-            json!({ "title": "Merge the docs fix?", "url": format!("/asks/{ask}") })
+            json!({ "title": "Merge the docs fix?", "url": format!("/tasks/1#ask-{ask}") })
         );
         let headers = push["headers"].as_str().unwrap();
         assert!(headers.contains("Content-Encoding: aes128gcm"), "{headers}");

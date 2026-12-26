@@ -164,6 +164,21 @@ pub(super) fn mark_changed(db: &Connection, rows: &mut Value, key: &str) -> rusq
     Ok(())
 }
 
+/// Adds `left_ms` to a held answer: the milliseconds until it applies, by this server's clock, so a
+/// page whose clock runs fast or slow counts down the same 5 s.
+fn held_left(pending: &mut Value, now: jiff::Timestamp) {
+    let Some(due) = pending["due"]
+        .as_str()
+        .and_then(|due| due.parse::<jiff::Timestamp>().ok())
+    else {
+        return;
+    };
+    let left = (due - now)
+        .total(jiff::Unit::Millisecond)
+        .unwrap_or_default();
+    pending["left_ms"] = json!(left.max(0.0).round() as i64);
+}
+
 fn asks_in(
     db: &Connection,
     bands: &[&str],
@@ -243,6 +258,7 @@ pub(super) fn asks_of(
             ask["command"] = command;
         }
         ask["links"] = crate::links::listed(ask["links"].as_str().map(str::to_owned));
+        held_left(&mut ask["pending"], jiff::Timestamp::now());
         parse_back_early(ask);
         let object = ask.as_object_mut().expect("rows are objects");
         let irreversible = object
@@ -273,4 +289,23 @@ pub(super) fn asks_of(
         risk_estimates(db, asks);
     }
     Ok(asks)
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::*;
+
+    #[test]
+    fn a_held_answer_says_how_long_is_left_by_the_servers_clock() {
+        let now: jiff::Timestamp = "2026-12-26T10:00:00Z".parse().unwrap();
+        let mut pending = json!({ "call": "c", "due": "2026-12-26T10:00:03.250Z" });
+        held_left(&mut pending, now);
+        assert_eq!(pending["left_ms"], 3250);
+        let mut late = json!({ "call": "c", "due": "2026-12-26T09:59:59.000Z" });
+        held_left(&mut late, now);
+        assert_eq!(late["left_ms"], 0);
+        let mut none = Value::Null;
+        held_left(&mut none, now);
+        assert!(none.is_null());
+    }
 }

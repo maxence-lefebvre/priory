@@ -468,12 +468,14 @@ await hooked("the Add button opens Add on a cold task page", "/tasks/1", SAYS, {
   await until('document.getElementById("add").open', "Add by its button");
   return true;
 });
-const FOLD = 'document.querySelector(".hist.activity li.fold button")';
+const FOLD = 'document.querySelector("#activity li.fold button")';
 await open("/tasks/1", FOLD);
+const FOLDS = 'document.querySelectorAll("#activity li.fold").length';
+const folds = await evaluate(FOLDS);
 const foldAt = await evaluate(`(() => { const button = ${FOLD}; const at = [...button.closest("ol").children].indexOf(button.parentElement); button.focus(); button.click(); return at; })()`);
-await until('!document.querySelector(".hist.activity li.fold")', "the fold to open");
-const focused = await evaluate('(() => { const row = document.activeElement; return { at: [...document.querySelector(".hist.activity").children].indexOf(row), tag: row.tagName, tabIndex: row.tabIndex }; })()');
-report(focused.at === foldAt && focused.tag === "LI" && focused.tabIndex === -1, "opening the Activity fold moves the focus to its first revealed row", JSON.stringify({ foldAt, ...focused }));
+await until(`${FOLDS} < ${folds}`, "the fold to open");
+const focused = await evaluate('(() => { const row = document.activeElement; return { at: [...document.querySelector("#activity").children].indexOf(row), tag: row.tagName, tabIndex: row.tabIndex }; })()');
+report(focused.at === foldAt && focused.tag === "LI" && focused.tabIndex === -1, "opening a fold of the thread moves the focus to its first revealed row", JSON.stringify({ foldAt, ...focused }));
 await hooked("typing to another runner's task keeps the field", "/tasks", 'document.querySelector("tr.remote")', {}, async () => {
   await sleep(1500);
   // Its page offers Say only while its hold keeps it.

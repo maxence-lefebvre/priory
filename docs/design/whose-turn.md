@@ -9,9 +9,9 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slices 0 to 5 are built: the look and its shared parts, the turn on every task
+Status: designed. Slices 0 to 6 are built: the look and its shared parts, the turn on every task
 and desk item, usual step durations and the tail on live runs, the history feed, give over HTTP,
-and pending answers on the server for undo.
+pending answers on the server for undo, and the task as one thread with one-tap answers.
 
 ## What exists
 
@@ -315,6 +315,24 @@ answer, due), so it needs a migration. The daemon checks it on each tick.
 Autopilot's answer is already replaceable on the server until its agent receives it
 (`docs/daemon/waits.md:161`). The pending answer reuses that rule and does not add a second one.
 
+Slice 5 built the server side. Slice 6 sends `hold_ms` from a task's thread, after a person said
+yes to open question 1. One tap sends an answer with a 5 s hold, and the dock shows the answer, the
+seconds left and Undo, which sends the `DELETE`. Every tab and a reload show the same strip from
+the ask's `pending`. The page turns the `left_ms` the server sends into a deadline on its own
+clock as the read arrives, so a device clock that runs fast or slow counts the same 5 s, and the
+copy of the reads it saves keeps no held answer. The strip keeps Undo until the server says the
+answer applied.
+The Desk's card and the ask page show the same strip in place of the options. An Undo forgets the
+answer's call id, so the next tap is a new answer. These answers keep the second tap and no hold:
+
+- an ask whose risk is irreversible;
+- an option that runs the ask's command;
+- a review ask;
+- another runner's ask, since that runner applies its own answers.
+
+A drop, a cancel and a give are acts, and they keep arming first. When the daemon refuses the hold
+with `422`, the option arms, and the second tap sends it with no hold.
+
 **The answers that are not reversible** keep the second tap and get no hold:
 
 - An ask whose `risk` holds `irreversible`: its answer lets an irreversible step run, a merge or a
@@ -443,7 +461,7 @@ time.
 | 3 | Built: the history feed, `GET /api/history` | New `crates/priory-core/src/history.rs`, `serve/routes.rs`, `merge_lines.rs` (the checks for an owned and a first merged close; `MERGED` stays unbounded); `serve.md` | 1, 2, 4 |
 | 4 | Built: give over HTTP | `serve/remote.rs`, `runners/acts.rs`; `serve.md` Writes | 1, 2, 3 |
 | 5 | Built: pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
-| 6 | The thread: a task as one page, oldest first, the ask as its last entry; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
+| 6 | Built: the thread: a task as one page, oldest first, the ask as its last entry, one tap with server undo in its dock; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
 | 7 | The row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
 | 8 | The Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
 | 9 | Work replaces Tasks, Queue, Runs and Terminal, with the queue's drag; quiet too long | New `pages/Work.jsx`, `entries/work.js`; deletes `pages/Tasks.jsx`, `Queue.jsx`, `Runs.jsx`, `Terminal.jsx` and their entries; `routes.jsx` | 10 |
@@ -482,8 +500,9 @@ Ranked by how much they cost to fix later.
    answer by accident", and every option arms first with "no undo bar" (`DESIGN.md:864`). The
    cockpit patterns decided "An answer from the Desk still arms first"
    (`docs/design/cockpit-patterns.md:290`). Recommendation: build the server hold of
-   [Undo](#undo), which slice 5 did on the server only. Change the principle and the decision in
-   slice 8, with the client, if a person says yes to open question 1.
+   [Undo](#undo), which slice 5 did on the server only. Decided: a person said yes to open question
+   1. Slice 6 changed the principle and sends one-tap answers from a task's thread. The Desk and
+   the ask page keep arming first until slice 8.
 2. **The offline state queues an answer.** The offline drawing says it "Sends when the connection is
    back". DESIGN.md says offline options are "visible but disabled, with 'Reconnect to answer'"
    (`DESIGN.md:884`). The view never resends a draft by itself. A queued answer can also land on a
@@ -500,8 +519,8 @@ Ranked by how much they cost to fix later.
    says what it can show.
 5. **The stage rail is fixed: Request, Plan, Build, Review, Merge, Deploy.** Workflows are the
    factory's files, and the task page's workflow grid draws the real steps and locks the
-   irreversible ones (`DESIGN.md`, Task detail and workflow grid). Recommendation: build the rail
-   from the task's workflow steps, and keep the lock mark.
+   irreversible ones (`DESIGN.md`, Task detail). Recommendation: build the rail
+   from the task's workflow steps, and keep the lock mark. Slice 6 did.
 6. **"Why it was sure: 0.94".** Confidence is a word, `high`, `medium` or `low`, with a rationale
    (`crates/priory-core/web/asks.js:197`), and autopilot's plan answers carry none. Recommendation:
    show the word and the rationale.
@@ -550,9 +569,8 @@ Ranked by how much they cost to fix later.
 
 ## Open questions
 
-1. May an answer to a reversible ask go out on one tap, with 5 s to undo held on the server?
-   That reverses Principle 8 and a recorded decision. Slice 5 built the server side only, and no
-   client uses it. Slice 8 changes the principle and the decision if a person says yes.
+1. Decided: an answer to a reversible ask goes out on one tap, with 5 s to undo held on the
+   server. Slice 6 built it in a task's thread, as [Undo](#undo) says.
 2. Do the four places become the default view over panels that stay nameable, or do they replace
    R8.2 and R8.3?
 3. Should the diff and the screenshots stay at the file and caption level, or reopen line review and

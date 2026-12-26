@@ -152,6 +152,35 @@ export const cardOptions = (ask) =>
 /** An agent's command runs on the options in its `runs`; an outside ask's string command never runs. */
 export const runsCommand = (ask, option) => Array.isArray(ask.command?.runs) && ask.command.runs.includes(option);
 
+// How long the daemon holds a one-tap answer, so Undo can withdraw it (DESIGN.md, Principle 8).
+export const HOLD_MS = 5000;
+
+/**
+ * Whether `option` goes out on one tap, held for Undo: not for irreversible risk, a command, a
+ * review ask or another runner's ask. The daemon refuses a hold for the rest it cannot undo.
+ */
+export const holdable = (ask, option) => !runnerOf(ask) && !ask.review && !ask.risk?.includes("irreversible") && !runsCommand(ask, option);
+
+/**
+ * Where `/asks/<id>` sends a person who arrived from outside the app, as an older notification
+ * does: the ask's entry in its task's thread. An ask opened from a list, an outside ask and another
+ * runner's ask keep their page, so this is null. @param {any} ask @param {{ list?: string }} entry
+ */
+export const threadOfAsk = (ask, entry) => (ask?.task != null && !runnerOf(ask) && !entry.list ? `/tasks/${ask.task}#ask-${ask.id}` : null);
+
+/**
+ * A read's asks, `{ asks }`, or one ask, with each held answer's `left_ms` turned into `until`, when
+ * it applies by this device's clock, as the read arrives: a later draw, or a copy restored later,
+ * never counts from its own time. @param {any} body @param {number} now
+ */
+export function heldUntil(body, now) {
+  const local = (ask) => (ask?.pending?.left_ms == null ? ask : { ...ask, pending: { ...ask.pending, until: now + ask.pending.left_ms } });
+  return Array.isArray(body?.asks) ? { ...body, asks: body.asks.map(local) } : local(body);
+}
+
+/** The held answer still waiting on this revision of an open ask, else null. */
+export const heldOf = (ask) => (ask.state === "open" && ask.pending ? ask.pending : null);
+
 /** Whether `armed` still arms `option` of this revision of the ask */
 export const stillArmed = (armed, ask, option, now) =>
   armed != null && armed.id === ask.id && armed.revision === ask.revision && armed.text === option && now - armed.at < ARM_MS;
@@ -174,7 +203,7 @@ export function press(armed, ask, option, now) {
 export function writeNote(status, body, ago, ask) {
   const fresh = body?.ask;
   if (status === 409 && fresh) {
-    if (fresh.state === "open") return `The question changed. Read revision ${fresh.revision} and answer again.`;
+    if (fresh.state === "open") return heldOf(fresh) ? `An answer is on its way: ${fresh.pending.answer}.` : `The question changed. Read revision ${fresh.revision} and answer again.`;
     return fresh.state === "answered" ? `Already answered ${ago(fresh.answered_at)} ago: ${fresh.answer}.` : `Withdrawn: ${fresh.withdrawn_why}.`;
   }
   if (status === 503 && runnerOf(ask)) return `Could not send: ${body?.error}.`;
@@ -182,6 +211,13 @@ export function writeNote(status, body, ago, ask) {
   // The answer carries its call id, so sending the same answer again stores it once.
   if (status === 504 || status === 0) return "The connection dropped before Priory confirmed this. It may be stored: send it again, and it is stored once.";
   return `Could not send: ${body?.error || `the server answered ${status}`}.`;
+}
+
+/** Why an Undo did not apply, for the note on the ask. @param {number} status @param {any} body */
+export function undoNote(status, body) {
+  if (body?.ask?.state === "answered") return `Too late to undo: ${body.ask.answer} was sent.`;
+  if (status === 504 || status === 0) return "The connection dropped before Priory confirmed the undo. The strip stays while the answer is held: undo it again.";
+  return `Could not undo: ${body?.error || `the server answered ${status}`}.`;
 }
 
 /** The ask detail's header once its options scroll away: the heading, over the task key, step and revision. */
@@ -221,6 +257,11 @@ export const answeredAsks = (asks, task) => asks
     recommended: ask.recommendation != null && ask.recommendation !== ask.answer ? ask.recommendation : null,
   }));
 
+/** The withdrawn asks of this runner's task `task`, as its thread shows them: the question, when and why. @param {any[]} asks @param {number} task */
+export const withdrawnAsks = (asks, task) => asks
+  .filter((ask) => ask.task === task && !runnerOf(ask) && ask.state === "withdrawn")
+  .map((ask) => ({ id: ask.id, title: askHeading(ask), at: ask.withdrawn_at ?? null, why: ask.withdrawn_why ?? null }));
+
 /** What follows an auto answer's confidence word: whose it is, and the level its task answers at. @param {string | null} level */
 export const confidenceNote = (level) => `confidence, the agent's own.${level ? ` The task answers at ${level} and above.` : ""}`;
 
@@ -233,13 +274,14 @@ export const courseNote = (answerer, confidence) => answerer !== "autopilot" ? "
 export const HEADING_MAX = 80;
 
 /**
- * An ask's heading, where its text is a heading or one line: its title; else its question when that
+ * An ask's heading, where its text is a heading or one line: its title, unless the title is the question
+ * with no question mark, so it would say it twice; else its question when that
  * is one line of at most 80 characters; else one derived from its task's key and step, or from the
  * question's first sentence when it has no task, cut at a word to about 80 characters. The detail
  * shows the full question in its body. @param {any} ask
  */
 export function askHeading(ask) {
-  if (ask?.title) return ask.title;
+  if (ask?.title && `${ask.title}?` !== ask.question?.trim()) return ask.title;
   const question = String(ask?.question ?? "").trim();
   if (question.length <= HEADING_MAX && !question.includes("\n")) return question;
   const key = String(ask?.key ?? "").replace(/^(linear|github|slack|cli):/, "");

@@ -7,278 +7,356 @@ import { QueryClientProvider } from "@tanstack/react-query";
 const element = { addEventListener() {}, open: false };
 Object.assign(globalThis, {
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-  document: { hidden: false, addEventListener() {}, getElementById: () => element, documentElement: { dataset: {} } },
+  document: { hidden: false, addEventListener() {}, getElementById: () => element, querySelector: () => null, documentElement: { dataset: {} } },
   addEventListener() {},
 });
 const { acts, draft, pressTask, disarmTask } = await import("../acts.js");
+const { threadOf } = await import("../activity.js");
 const { client } = await import("../queries.js");
-const { TaskBody, TaskHead, Terminal, taskTabs } = await import("./TaskPage.jsx");
-const { answers } = await import("./Asks.jsx");
+const { Thread } = await import("../components/Thread.jsx");
+const { Dock, TaskHead, Terminal, openOf } = await import("./TaskPage.jsx");
+const { answers, CardOptions, pressOption, undo } = await import("./Asks.jsx");
+const { heldUntil } = await import("../asks.js");
 
-const TASK = { id: 7, revision: 281, key: "ENG-7", state: "blocked", lane: "web", band: "now", tldr: "Fix <b>it</b>", reason: "waits on #3", repo: "acme/shop", asks: [], runs: [], inbox: [] };
+const TASK = { id: 7, revision: 281, key: "ENG-7", workflow: "build", step: "implement", state: "blocked", lane: "web", band: "now", tldr: "Fix <b>it</b>", reason: "waits on #3", repo: "acme/shop", asks: [], runs: [], inbox: [] };
+const at = (minute) => new Date(Date.UTC(2026, 10, 25, 10, minute)).toISOString();
 
-function draw(t, task, { asks = [], tasks = [] } = {}) {
+function render(t, node, flows) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(["links"], [{ pattern: "#(\\d+)", url: "https://github.com/{repo}/issues/$1" }]);
+  if (flows) cache.setQueryData(["flows"], flows);
   t.after(() => cache.clear());
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><TaskBody task={{ ...TASK, ...task }} asks={asks} tasks={tasks} /></QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={cache}>{node}</QueryClientProvider>);
 }
 
-function head(t, task, { open = 0, wide = true, lit = null } = {}) {
-  const cache = client({ api: async () => ({}) });
-  cache.setQueryData(["links"], [{ pattern: "#(\\d+)", url: "https://github.com/{repo}/issues/$1" }]);
-  t.after(() => cache.clear());
+// The thread and its dock, as the page draws them under the head.
+function draw(t, task, { asks = [], target = null } = {}) {
   const full = { ...TASK, ...task };
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><TaskHead task={full} tabs={taskTabs(full, [], open, wide)} lit={lit} /></QueryClientProvider>);
+  const open = openOf(asks, full);
+  return render(t, <><Thread task={full} tasks={[]} rows={threadOf(full)} open={open} target={target} terminal={<Terminal task={full} />} /><Dock task={full} open={open} target={target} /></>);
 }
 
-const tabsOf = (html) => [...html.matchAll(/<a href="#([\w-]+)"[^>]*>(\w+)(?:<span class="num ([\w-]+)">([^<]+)<\/span>)?<\/a>/g)].map(([, key, label, tone, count]) => [key, label, count ?? null, tone ?? null]);
+const head = (t, task, flows) => render(t, <TaskHead task={{ ...TASK, ...task }} />, flows);
+const dock = (html) => html.match(/<div class="tdock" tabindex="-1">.*<\/div>$/)?.[0] ?? "";
 
-test("the pinned head holds the state, key and title, then a Task tab lit by default", (t) => {
-  const html = head(t, {});
-  assert.match(html, /^<div class="pinned taskhead"><div class="ask task"><p class="ctx"><span class="tile warn sm" role="img" aria-label="blocked">.*<span class="mono">ENG-7<\/span>/);
-  assert.match(html, /<h1 class="question">Fix &lt;b&gt;it&lt;\/b&gt;<\/h1><\/div><nav class="jump" aria-label="Task sections"><a href="#task" aria-current="true">Task<\/a><\/nav>/);
+test("the head holds the state, key and title, then whose turn it is in the part that stays in view, and no tabs", (t) => {
+  const html = head(t, { turn: { party: "you", why: "which cluster?" } });
+  assert.match(html, /^<div class="ask task" id="task"><p class="ctx"><span class="tile warn sm" role="img" aria-label="blocked">.*<span class="mono">ENG-7<\/span>/);
+  assert.match(html, /<h1 class="question">Fix &lt;b&gt;it&lt;\/b&gt;<\/h1><\/div><div class="tstick"><div class="tturn"><svg class="mk you"[^>]*aria-label="Yours">.*<\/svg><p class="turn"><span class="party">Waits on you:<\/span> which cluster\?<\/p><\/div>/);
+  assert.match(html, /<p class="reason">waits on <a class="autolink"/, "a reason the turn does not already say stays");
+  assert.doesNotMatch(head(t, { turn: { party: "world", why: "waits on #3" } }), /class="reason"/);
+  assert.doesNotMatch(html, /class="jump"/);
 });
 
-test("a tab shows for each part the task holds, with its count", (t) => {
-  const checks = [{ name: "test", conclusion: "success" }, { name: "lint", conclusion: "success" }, { name: "docs", conclusion: "skipped" }];
+test("the head pins the pull request with its checks, and the stage rail draws the workflow's steps with a lock on each irreversible one", (t) => {
+  const checks = [{ name: "test", conclusion: "success" }, { name: "lint", conclusion: "failure" }, { name: "docs", conclusion: "skipped" }];
+  const pull_request = { repo: "acme/shop", number: 212, url: "https://github.com/acme/shop/pull/212", state: "open", checks };
+  const flows = { workflows: [{ name: "build", start: "plan", steps: [{ id: "plan", kind: "ask" }, { id: "implement", kind: "reversible" }, { id: "merge", kind: "irreversible" }] }] };
+  const html = head(t, { pull_request, turn: { party: "agent", why: "implement, run 3" } }, flows);
+  assert.match(html, /<a class="prpin t-danger" href="https:\/\/github.com\/acme\/shop\/pull\/212" rel="noopener noreferrer" target="_blank">.*<span><span class="mono">acme\/shop#212<\/span> open, 1 check failing, 1 passed, 1 skipped<\/span>/);
+  assert.match(html, /<ol class="stage" aria-label="Steps of build"><li class="did"><span>plan<\/span><\/li><li class="cur agent" aria-current="step"><span>implement<\/span><\/li><li><svg class="ico s13"[^>]*aria-label="irreversible">.*?<\/svg><span>merge<\/span><\/li><\/ol>/);
+  assert.doesNotMatch(head(t, {}), /class="stage"|class="prpin"/, "no flows read and no pull request draw neither");
+  assert.equal([...head(t, { state: "done", step: null }, flows).matchAll(/<li class="did">/g)].length, 3, "a finished task did every step");
+  assert.doesNotMatch(head(t, { step: null }, flows), /class="stage"/, "a task at no known step, as another runner posts it, draws no rail");
+});
+
+test("the thread reads oldest first: the request, each run, result and the plan after its result, answers and events, then the pull request and the open ask", (t) => {
   const task = {
-    asks: [{ id: 2, task: 7, state: "answered", title: "Go?", answer: "go", answerer: "person", at: "2026-11-25T10:00:00Z" }],
-    pull_request: { number: 9, title: "Fix", branch: "b", base: "main", head_sha: "abc1234", state: "open", checks },
-    inbox: [{ id: 1, type: "github.pr", subject: "opened", time: "2026-11-25T10:00:00Z" }, { id: 2, type: "github.pr", subject: "synced", time: "2026-11-25T11:00:00Z" }],
-    runs: [{ id: 3, step: "plan", started: "2026-11-25T10:00:00Z" }],
-  };
-  const html = head(t, task, { open: 1, lit: "pr" });
-  assert.deepEqual(tabsOf(html), [["task", "Task", null, null], ["asks", "Asks", "1", "t-wait"], ["pr", "PR", "2/2", "t-ok"], ["activity", "Activity", "4", "t-dim"], ["run-3", "Runs", "1", "t-dim"], ["terminal", "Terminal", null, null]]);
-  assert.match(html, /<a href="#pr" aria-label="PR, 2 of 2 checks passed" aria-current="true">/);
-  assert.match(html, /<a href="#task" aria-current="false">/);
-  const failing = head(t, { ...task, pull_request: { ...task.pull_request, checks: [...checks, { name: "e2e", conclusion: "failure" }] } }, { open: 0 });
-  assert.deepEqual(tabsOf(failing).slice(1, 3), [["asks", "Asks", null, null], ["pr", "PR", "2/3", "t-danger"]], "answered asks keep the tab with no count");
-  assert.deepEqual(tabsOf(head(t, task, { wide: false })).map(([key]) => key), ["task", "asks", "pr", "activity", "run-3"], "a phone has no Terminal tab");
-});
-
-test("a bare task has the Task tab only, and every tab lands on a part the page draws", (t) => {
-  assert.deepEqual(tabsOf(head(t, {}, { wide: false })).map(([key]) => key), ["task"]);
-  const task = {
-    pull_request: { number: 9, title: "Fix", branch: "b", base: "main", head_sha: "abc1234", state: "open", checks: [] },
-    inbox: [{ id: 1, type: "github.pr", subject: "opened", time: "2026-11-25T10:00:00Z" }],
-    runs: [{ id: 3, step: "plan", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "moved" }],
-  };
-  const asks = [{ id: 4, task: 7, state: "open", title: "Merge?", since: "2026-11-25T10:00:00Z" }];
-  const tabs = tabsOf(head(t, task, { open: 1, wide: false }));
-  assert.deepEqual(tabs.map(([key, , count]) => [key, count]), [["task", null], ["asks", "1"], ["pr", null], ["activity", "2"], ["run-3", "1"]], "a PR with no check has no count");
-  const body = draw(t, task, { asks });
-  for (const [key] of tabs) assert.match(body, new RegExp(`id="${key}"`));
-  assert.match(body, /<li id="run-3"><span class="tile/, "Runs lands on the newest run in the timeline");
-  const answered = draw(t, { ...task, asks: [{ id: 5, task: 7, state: "answered", title: "Go?", answer: "go", answered_by: "serve", answered_at: "2026-11-25T10:01:00Z" }] });
-  assert.match(answered, /<li id="asks" class="arow">/, "with no open ask, Asks lands on the newest answered ask");
-});
-
-test("a task's reason and actions", (t) => {
-  const html = draw(t, {});
-  assert.match(html, /^<div class="ask task" id="task"><p class="text t-warn">waits on <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/3"/);
-  assert.deepEqual([...html.matchAll(/id="act-7-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel"]);
-});
-
-test("the Say box shows the task's draft, and an ended task has none", (t) => {
-  t.after(() => draft(7, ""));
-  draft(7, "a </textarea> draft");
-  assert.match(draw(t, {}), /<textarea id="say" name="text" rows="2" placeholder="Say to the agent">a &lt;\/textarea&gt; draft<\/textarea>/);
-  assert.ok(!draw(t, { state: "done" }).includes("say"));
-});
-
-test("an armed Cancel asks for a second tap, and shows its countdown", (t) => {
-  t.after(disarmTask);
-  pressTask(7, "cancel", { revision: 281 });
-  assert.match(draw(t, {}), /<button type="button" id="act-7-cancel" class="btn secondary act armed" aria-disabled="false"><span><small>Tap again to cancel<\/small>Cancel<\/span><svg class="drain" viewBox="0 0 24 24" aria-hidden="true"><circle class="track" cx="12" cy="12" r="9"><\/circle><circle cx="12" cy="12" r="9" pathLength="100" style="animation-delay:-\d+ms"><\/circle><\/svg><\/button>/);
-});
-
-test("an action in flight disables them all", (t) => {
-  t.after(() => acts.set({ ...acts.get(), busy: null }));
-  acts.set({ ...acts.get(), busy: 7 });
-  assert.equal(draw(t, {}).match(/aria-disabled="true"/g).length, 3);
-});
-
-test("each section shows when the task holds it, agent text escaped", (t) => {
-  const html = draw(t, {
-    brief: { request: "Do **this** <script>", result: { step: "plan", run: 3, summary: "Planned" } },
-    progress: { goal: "Ship", criteria: [], latestChange: "None", nextAction: "Go" },
+    brief: { request: "Do **this** <script>" },
     plan: { step: "plan", run: 3, summary: "The plan" },
-    triage: [{ item: "https://github.com/acme/shop/pull/1", class: "trivial" }],
-    inbox: [{ id: 1, type: "github.pr", subject: "opened", time: "2026-11-25T10:00:00Z", outcome: "kept", task: 7 }],
-    runs: [{ id: 3, step: "plan", agent: "planner", model: "claude-opus-5-5", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "moved", outcome: "planned" }],
+    runs: [{ id: 3, step: "plan", agent: "planner", model: "claude-opus-5-5", started: at(1), ended: at(5), end: "moved", outcome: "planned" }],
+    results: [{ run: 3, step: "plan", outcome: "planned", summary: "Measured it.\n\nThen planned.", created: at(5), links: [{ title: "Review", url: "https://a.com" }] }],
+    asks: [{ id: 5, task: 7, state: "answered", title: "Approve the plan?", answer: "approved", answered_by: "serve", answered_at: at(8) }],
+    inbox: [{ id: 1, type: "github.pr", subject: "opened", time: at(10), outcome: "kept", task: 7 }],
     scores: [{ run: "3", scorer: "brief", verdict: "pass", reason: "clear" }],
-  });
-  assert.deepEqual([...html.matchAll(/<section class="sect" id="(\w+)"/g)].map(([, id]) => id), ["brief", "progress", "plan", "pr", "activity"]);
-  assert.match(html, /Do <strong>this<\/strong> &lt;script&gt;/);
-  assert.match(html, /<li id="run-3"><span class="tile[^>]*>.*?<b>plan<\/b>, run <span class="mono">3<\/span>, planner, claude-opus-5-5, 5 min, planned/, "a run says its agent and model, under its own anchor");
+    pull_request: { number: 9, title: "Fix", branch: "b", base: "main", head_sha: "abc1234", state: "open", checks: [] },
+  };
+  const asks = [{ id: 6, task: 7, key: "ENG-7", state: "open", revision: 1, since: at(12), title: "Merge it?", options: ["yes", "no"] }];
+  const html = draw(t, task, { asks });
+  const ids = [...html.matchAll(/<li id="([\w-]+)" class="e/g)].map(([, id]) => id);
+  assert.deepEqual(ids, ["brief", "run-3", "result-3", "plan", "ask-5", "event-1", "pr", "ask-6"]);
+  assert.match(html, /Do <strong>this<\/strong> &lt;script&gt;/, "agent text stays escaped");
+  assert.match(html, /<span>plan, run 3, planner, claude-opus-5-5, 4 min, planned<\/span>/);
   assert.match(html, /<ol class="scores" aria-label="Scores of run 3">/);
-  assert.match(html, />acme\/shop\/pull\/1<\/a>/);
+  assert.match(html, /<li id="result-3" class="e result">.*<p>Measured it\.<\/p><\/div>.*Review/, "a result shows its first paragraph and its links");
+  assert.doesNotMatch(html, /Then planned/);
+  assert.match(html, /<li id="ask-5" class="e me">.*<span>Answered by a person<\/span>.*<span class="ans">approved<\/span>/);
+  assert.match(html, /<li id="ask-6" class="e sect">.*What the agent asks.*<p class="aq">Merge it\?<\/p>.*<a class="ghost" href="\/asks\/6">Open ask 6: its history, a note, snooze or dismiss<\/a>/);
+  assert.doesNotMatch(html, /<section/, "the thread draws entries, not sections");
 });
 
-test("an acceptance criterion of one paragraph shows its marks on its line, and a longer one shows as written", (t) => {
-  const acceptanceCriteria = [{ id: "C1", description: "Retries **3** times for ENG-3", required: true }, { id: "C2", description: "Keep the API.\n\nDo NOT delete rows.", required: true }];
-  const html = draw(t, { progress: { goal: "Ship", acceptanceCriteria } });
-  assert.match(html, /<span class="mono">C1<\/span><span><span class="mdl">Retries <strong>3<\/strong> times for ENG-3<\/span><\/span>/);
-  assert.match(html, /<span class="mono">C2<\/span><span><span class="mdl">Keep the API\.<br\/><br\/>Do NOT delete rows\.<\/span><\/span>/);
-});
-
-test("the Activity timeline draws every answered ask, event and run, newest first, and folds a long stretch", (t) => {
-  const at = (minute) => `2026-11-25T10:${String(minute).padStart(2, "0")}:00Z`;
-  const inbox = Array.from({ length: 24 }, (_, index) => ({ id: index, type: "github.check_run.completed", subject: `check ${index}`, time: at(index * 2) }));
+test("a finished stretch folds to one line that says what it holds, and the entry a link names opens its fold", (t) => {
   const task = {
-    inbox,
-    runs: [{ id: 3, step: "plan", started: at(1), ended: at(3), end: "moved" }, { id: 4, step: "implement", started: at(41), ended: at(45), end: "moved" }],
-    asks: [{ id: 5, task: 7, state: "answered", title: "Pick the retry schedule", answer: "1, 5 and 30 minutes", answered_by: "serve", answered_at: at(33) }],
+    runs: [{ id: 3, step: "plan", started: at(1), ended: at(6), end: "moved" }, { id: 4, step: "implement", started: at(20), ended: null }],
+    inbox: [1, 2, 3].map((id) => ({ id, type: "github.check_run.completed", subject: `check ${id}`, time: at(1 + id) })),
+    results: [{ run: 3, step: "plan", outcome: "planned", summary: "Planned.", created: at(6) }],
   };
   const html = draw(t, task);
-  assert.match(html, /<section class="sect" id="activity"><div class="sh">.*Activity<span class="meta">newest first<\/span><\/div><ol class="hist activity"/);
-  assert.match(html, /<button type="button" class="ghost">.*13 older events<\/button>/);
-  const drawn = [...html.matchAll(/check (\d+)/g)].map(([, index]) => Number(index));
-  assert.deepEqual(drawn, [23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 0], "3 events, a run, 4 events, the ask, 3 of 16 events, the older run, then the last event");
-  assert.deepEqual([...html.matchAll(/<li id="(run-\d+)">/g)].map(([, id]) => id), ["run-4", "run-3"], "every run has its anchor, which /runs/<id> opens");
-  assert.ok(html.indexOf("check 21") < html.indexOf("<b>implement</b>") && html.indexOf("<b>implement</b>") < html.indexOf("check 20"), "the newest run sits at its time");
-  assert.ok(html.indexOf("check 17") < html.indexOf("Pick the retry schedule") && html.indexOf("Pick the retry schedule") < html.indexOf("check 16"), "the answered ask sits at its time");
-  assert.ok(!html.includes('id="answered-head"') && !html.includes('id="inbox"') && !html.includes('id="trace"'), "the three lists are gone");
+  assert.match(html, /<li class="e fold"><button type="button" class="ghost">.*Show 1 run, 3 events<\/button><\/li><li id="result-3"/);
+  assert.doesNotMatch(html, /check 2/);
+  assert.match(html, /<li id="run-4" class="e run">/, "the open stretch stays");
+  assert.match(draw(t, task, { target: "event-2" }), /check 2/);
 });
 
-test("a plan approval a person answered with an instruction reads as redirected by them", (t) => {
+test("an answered ask says who answered, and an auto answer says why and how to change course", (t) => {
   const asks = [
-    { id: 5, task: 7, state: "answered", title: "plan: approve the plan graded green?", answer: "film a way to reproduce first", redirected: true, answered_by: "serve", answered_at: "2026-11-25T10:01:00Z" },
-    { id: 6, task: 7, state: "answered", title: "plan: approve the plan graded green?", answer: "approved", redirected: false, answered_by: "serve", answered_at: "2026-11-25T10:09:00Z" },
+    { id: 5, task: 7, state: "answered", title: "plan: approve?", answer: "film a way to reproduce first", redirected: true, answered_by: "serve", answered_at: at(1) },
+    { id: 6, task: 7, state: "answered", title: "Retry how?", answer: "1, 5 and 30 minutes", answered_by: "autopilot", answered_at: at(2), confidence: "high", rationale: "the brief says so", autopilot_why: "it matched", recommendation: "1, 5 and 30 minutes" },
   ];
   const html = draw(t, { asks });
-  assert.match(html, /<p class="said">Redirected <b>film a way to reproduce first<\/b> by a person<\/p>/);
-  assert.match(html, /<p class="said">Answered <b>approved<\/b> by a person<\/p>/);
+  assert.match(html, /<p class="said">Redirected <span class="ans">film a way to reproduce first<\/span><\/p>/);
+  assert.match(html, /<li id="ask-6" class="e auto">.*aria-label="Autopilot answered for you".*<b>high<\/b> confidence, the agent&#x27;s own\..*<dt>Why<\/dt><dd>the brief says so<\/dd><dt>Autopilot<\/dt><dd>it matched<\/dd>.*Until the agent gets it, priory answer replaces it\./);
 });
 
 test("a run's context lines say each gauge warning and compaction in plain text", (t) => {
   const html = draw(t, {
-    runs: [{ id: 3, step: "implement", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "moved" }],
+    runs: [{ id: 3, step: "implement", started: at(0), ended: at(5), end: "moved" }],
     context: [
-      { run: "3", kind: "warned", percent: 86, time: "2026-11-25T10:01:00Z" },
-      { run: "3", kind: "compacted", before: 871204, after: 61530, time: "2026-11-25T10:02:00Z" },
-      { run: "3", kind: "compacted", before: 905000, timed_out: 1, time: "2026-11-25T10:04:00Z" },
-      { run: "9", kind: "warned", percent: 99, time: "2026-11-25T10:04:00Z" },
+      { run: "3", kind: "warned", percent: 86, time: at(1) },
+      { run: "3", kind: "compacted", before: 871204, after: 61530, time: at(2) },
+      { run: "3", kind: "compacted", before: 905000, timed_out: 1, time: at(4) },
+      { run: "9", kind: "warned", percent: 99, time: at(4) },
     ],
   });
-  assert.match(html, /<ol class="scores context" aria-label="Context of run 3">/);
   assert.deepEqual([...html.matchAll(/<li><span(?: class="t-warn")?>([^<]+)<\/span>/g)].map(([, line]) => line), [
     "Context at 86%: told the agent to finish its step",
     "Compacted from 871k to 62k tokens",
     "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway",
   ]);
-  assert.match(html, /<span class="t-warn">Compaction of 905k/);
 });
 
-test("a bare task draws no section", (t) => {
-  assert.ok(!draw(t, {}).includes("<section"));
+test("the request's Issue, a long brief and an acceptance criterion read as before, inside the thread", (t) => {
+  const brief = { title: "Fix the <i>login</i>", description: "Steps\n<script>x</script>", url: "https://linear.app/acme/issue/ENG-7", issue_state: { name: "In Review", at: at(0) }, request: `${"word ".repeat(300)}END` };
+  const html = draw(t, { brief, progress: { goal: "Ship", acceptanceCriteria: [{ id: "C1", description: "Retries **3** times", required: true }] } });
+  assert.match(html, /<li id="issue" class="e sect"><p class="who">.*<span>Issue<\/span><span class="meta">In Review<\/span><\/p><p class="text">In <b>In Review<\/b> since <time/);
+  assert.match(html, /&lt;script&gt;x&lt;\/script&gt;.*Open the issue<\/a>/);
+  assert.match(html, /<details class="whole"><summary>Show the whole brief<\/summary>/);
+  assert.equal(html.match(/END/g).length, 1);
+  assert.match(html, /<span class="mono">C1<\/span><span><span class="mdl">Retries <strong>3<\/strong> times<\/span><\/span>/);
+  assert.match(head(t, { brief }), /<\/h1><p class="issuetitle">Fix the &lt;i&gt;login&lt;\/i&gt;<\/p>/);
 });
 
-test("a task body with no revision keeps its actions off", (t) => {
-  assert.equal(draw(t, { revision: undefined }).match(/class="btn secondary act " aria-disabled="true"/g).length, 2);
+test("the pull request's entry links its number and its title's links, and keeps the head as text", (t) => {
+  const pr = { repo: "other/lib", number: 9, title: "Fix #12 <b>", branch: "b", base: "main", head_sha: "abc1234def", state: "open", checks: [] };
+  const html = draw(t, { pull_request: pr });
+  assert.match(html, /<li id="pr" class="e sect"><p class="who"><svg[^>]*>.*?<\/svg><span><span><a class="autolink" href="https:\/\/github\.com\/other\/lib\/pull\/9" rel="noopener noreferrer" target="_blank">#9<\/a> Fix <a class="autolink" href="https:\/\/github\.com\/other\/lib\/issues\/12"/);
+  assert.match(html, /<p class="meta">b into main, head <span class="mono">abc1234<\/span>, open<\/p>/);
 });
 
-test("a task from an issue shows the issue's title under its heading, and an Issue tab only with a description", (t) => {
-  const brief = { title: "Fix the <i>login</i>", description: "Steps\n<script>x</script>", url: "https://linear.app/acme/issue/ENG-7" };
-  const full = head(t, { brief });
-  const bare = head(t, { brief: { title: brief.title } });
-  const body = draw(t, { brief });
-
-  assert.match(full, /<\/h1><p class="issuetitle">Fix the &lt;i&gt;login&lt;\/i&gt;<\/p><\/div>/);
-  assert.match(full, /<a href="#task" aria-current="true">Task<\/a><a href="#issue" aria-current="false">Issue<\/a><\/nav>/);
-  assert.match(bare, /<p class="issuetitle">/);
-  assert.doesNotMatch(bare, /href="#issue"/);
-  assert.match(body, /<section class="sect" id="issue">.*&lt;script&gt;x&lt;\/script&gt;.*<a href="https:\/\/linear.app\/acme\/issue\/ENG-7" rel="noopener noreferrer" target="_blank">.*Open the issue<\/a>/);
-  assert.doesNotMatch(body, /<script/);
+test("the dock holds Say with its draft and the task's actions; an ended task has no Say", (t) => {
+  t.after(() => draft(7, ""));
+  draft(7, "a </textarea> draft");
+  const html = dock(draw(t, {}));
+  assert.match(html, /<textarea id="say" name="text" rows="1" placeholder="Say to the agent">a &lt;\/textarea&gt; draft<\/textarea>/);
+  assert.deepEqual([...html.matchAll(/id="act-7-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel"]);
+  assert.doesNotMatch(dock(draw(t, { state: "done" })), /id="say"/);
 });
 
-const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: "2026-11-25T10:00:00Z", question: "Which cluster?", options: ["staging", "prod"], recommendation: "staging" };
-const askRows = (html) => html.match(/<ul class="taskasks" id="asks" aria-label="Open asks">.*?<\/ul>/)?.[0] ?? null;
-
-test("an open ask's row draws its options, armed by a first press, and a link to answer with a note", (t) => {
-  const rows = askRows(draw(t, {}, { asks: [OPEN] }));
-  assert.match(rows, /^<ul class="taskasks" id="asks" aria-label="Open asks"><li class="with-opts">.*Which cluster\?.*<div class="row-opts"><div class="opts card-opts" role="group" aria-label="Options for Which cluster\?"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div><a class="ghost" href="\/asks\/4">Answer with a note…<\/a><\/div><\/li><\/ul>$/);
-  t.after(() => answers.set({ ...answers.get(), armed: null }));
-  answers.set({ ...answers.get(), armed: { id: 4, revision: 1, text: "prod", at: 0 } });
-  assert.match(askRows(draw(t, {}, { asks: [OPEN] })), /class="opt   armed" data-option="1" data-answer="1"><span><small>Tap again to send<\/small>Confirm: prod/);
+test("an armed Cancel asks for a second tap, and an action in flight disables them all", (t) => {
+  t.after(() => {
+    disarmTask();
+    acts.set({ ...acts.get(), busy: null });
+  });
+  pressTask(7, "cancel", { revision: 281 });
+  assert.match(dock(draw(t, {})), /id="act-7-cancel" class="btn secondary act armed" aria-disabled="false"><span><small>Tap again to cancel<\/small>Cancel task<\/span><svg class="drain"/);
+  acts.set({ ...acts.get(), busy: 7 });
+  assert.equal(dock(draw(t, {})).match(/class="btn secondary act[^"]*" aria-disabled="true"/g).length, 2);
 });
 
-test("an open ask's row keeps Answer… for a command or more than 4 options, and a task with no open ask draws no rows", (t) => {
+const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: at(0), question: "Which cluster?", options: ["staging", "prod"], recommendation: "staging", risk: [] };
+
+test("the dock answers the open ask: one tap for an answer it can undo, two for an irreversible one, and Answer… when the options do not fit", (t) => {
+  const html = dock(draw(t, {}, { asks: [OPEN] }));
+  assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div>/);
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, risk: ["irreversible"] }] })), /<span>staging<small>Recommended\. Tap twice<\/small><\/span>.*<span>prod<small>Tap twice<\/small><\/span>/);
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, review: true }] })), /<span>prod<small>Tap twice<\/small>/);
   const command = { ...OPEN, command: { argv: ["make", "deploy"], runs: ["prod"] } };
-  const many = { ...OPEN, id: 5, since: "2026-11-25T11:00:00Z", options: ["a", "b", "c", "d", "e"] };
-  const rows = askRows(draw(t, {}, { asks: [command, many] }));
-  assert.equal([...rows.matchAll(/<a class="btn primary" href="\/asks\/(\d)">Answer…<\/a>/g)].map(([, id]) => id).join(), "4,5");
-  assert.doesNotMatch(rows, /card-opts/);
-  assert.equal(askRows(draw(t, {}, { asks: [{ ...OPEN, state: "answered" }] })), null);
+  assert.match(dock(draw(t, {}, { asks: [command] })), /<a class="btn primary" href="\/asks\/4">Answer: Which cluster\?<\/a>/);
+});
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function stub(t, replies) {
+  const sent = [];
+  globalThis.fetch = async (path, init) => {
+    const body = init.body === undefined ? undefined : JSON.parse(init.body);
+    sent.push([init.method, path, body]);
+    const [status, reply] = replies.shift();
+    return { status, json: async () => (typeof reply === "function" ? reply(body) : reply) };
+  };
+  t.after(() => {
+    delete globalThis.fetch;
+    answers.set({ ...answers.get(), armed: null, pending: null, notices: new Map() });
+  });
+  return sent;
+}
+
+test("one tap sends an answer it can undo with a 5 s hold, and a refused hold arms it for a second tap that sends with no hold", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const held = (body) => ({ ok: "held", ask: { ...OPEN, pending: { call: body.call, answer: body.option, by: "serve", due: new Date(1_005_000).toISOString() } } });
+  const sent = stub(t, [[200, held]]);
+  pressOption(OPEN, 1, false, true);
+  await settle();
+  await settle();
+  assert.equal(sent.length, 1, "the first tap sends");
+  const [method, path, body] = sent[0];
+  assert.deepEqual([method, path, body.option, body.revision, body.hold_ms], ["POST", "/api/asks/4/answer", "prod", 1, 5000]);
+  assert.match(body.call, /^[0-9a-f-]{36}$/);
+
+  const refused = stub(t, [[422, { error: "ask 5 cannot be held" }], [200, { ok: "answered" }]]);
+  const five = { ...OPEN, id: 5 };
+  pressOption(five, 0, false, true);
+  await settle();
+  await settle();
+  assert.equal(answers.get().armed.text, "staging", "the refused hold arms the option");
+  assert.equal(answers.get().notices.get(5), "This answer cannot be undone. Tap it again to send it.");
+  t.mock.timers.tick(400);
+  pressOption(five, 0, false, true);
+  await settle();
+  assert.deepEqual(refused.map(([, , sentBody]) => sentBody.hold_ms), [5000, undefined], "the second tap sends with no hold");
+});
+
+test("a held answer shows on every tab from the ask's pending, counts down, and Undo withdraws it with its call", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const pending = { call: "8a3c1f6e-0000-4000-8000-000000000001", answer: "prod", by: "cli", due: new Date(1_003_200).toISOString() };
+  const html = dock(draw(t, {}, { asks: [{ ...OPEN, pending }] }));
+  assert.match(html, /<p class="sr" role="status">Answered prod\. Undo before it sends\.<\/p><div class="sent"><span><b>Answered<\/b> prod\. <span aria-hidden="true">Sends in 4 s\.<\/span><\/span><button type="button" class="btn"><svg class="drain"[^>]*>.*style="animation-delay:-1800ms;animation-duration:5000ms".*<\/svg>Undo<\/button><\/div>/, "a tab that did not send it, or a reload, draws it from the server's deadline, under a live region");
+  assert.doesNotMatch(dock(html), /data-answer|Answer with a note/, "a held answer leaves nothing else to answer with");
+  assert.doesNotMatch(html, /card-opts/, "the options wait while it holds");
+  const sent = stub(t, [[200, { ok: "withdrawn", ask: OPEN }], [409, { error: "applied", ask: { ...OPEN, state: "answered", answer: "prod", answered_at: new Date(1_000_000).toISOString() } }]]);
+  await undo({ ...OPEN, pending });
+  assert.deepEqual(sent[0].slice(0, 2), ["DELETE", `/api/asks/4/answer/${pending.call}`]);
+  await undo({ ...OPEN, pending });
+  assert.equal(answers.get().notices.get(4), "Too late to undo: prod was sent.", "an Undo too late has its own words");
+  t.mock.timers.tick(3200);
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, pending }] })), /<span aria-hidden="true">Sending…<\/span><\/span><button type="button" class="btn">.*Undo<\/button><\/div>/, "past its deadline Undo stays until the server says the answer applied");
+  assert.match(dock(draw(t, {}, { asks: [OPEN] })), /<p class="sr" role="status"><\/p><div class="opts card-opts"/, "the live region stays mounted once the answer goes");
+});
+
+test("a device clock running fast counts the time the server says is left from when the read arrived, and keeps Undo", (t) => {
+  // The server held it with 3.2 s left; this device's clock runs a minute past the deadline.
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_063_200 });
+  const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fa", answer: "prod", by: "serve", due: new Date(1_003_200).toISOString(), left_ms: 3200 };
+  const read = heldUntil({ asks: [{ ...OPEN, pending }] }, Date.now()).asks;
+  assert.match(dock(draw(t, {}, { asks: read })), /Sends in 4 s\..*Undo<\/button>/);
+  t.mock.timers.tick(10_000);
+  assert.match(dock(draw(t, {}, { asks: read })), /Sending…<\/span><\/span><button type="button" class="btn">.*Undo<\/button>/, "a later draw of the same read counts from the read, not from the draw");
+});
+
+test("an Undo forgets its call id, so the same option's next tap is a new answer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const ask = { ...OPEN, id: 8 };
+  const sent = stub(t, [[0, {}], [200, {}], [200, {}], [200, {}], [200, {}], [200, {}]]);
+  globalThis.fetch = ((first) => async (path, init) => (sent.length ? first(path, init) : Promise.reject(new Error("dropped")).finally(() => sent.push([init.method, path, JSON.parse(init.body)]))))(globalThis.fetch);
+  pressOption(ask, 1, false, true);
+  await settle();
+  await settle();
+  const call = sent[0][2].call;
+  await undo({ ...ask, pending: { call, answer: "prod", by: "serve", due: new Date(1_005_000).toISOString() } });
+  pressOption(ask, 1, false, true);
+  await settle();
+  const again = sent.filter(([method, path]) => method === "POST" && path === "/api/asks/8/answer");
+  assert.equal(again.length, 2);
+  assert.notEqual(again[1][2].call, call, "a new call id, which the daemon stores as a new answer");
+});
+
+test("a 409 for an ask whose answer is held says an answer is on its way, and every place that offers its options shows the strip", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fb", answer: "prod", by: "serve", due: new Date(1_004_000).toISOString(), left_ms: 4000 };
+  stub(t, [[409, { error: "held", ask: { ...OPEN, id: 9, pending } }], [200, {}], [200, {}], [200, {}]]);
+  pressOption({ ...OPEN, id: 9 }, 0, false, true);
+  await settle();
+  await settle();
+  assert.equal(answers.get().notices.get(9), "An answer is on its way: prod.");
+  const card = render(t, <CardOptions ask={{ ...OPEN, id: 9, pending }} />);
+  assert.match(card, /<div class="sent"><span><b>Answered<\/b> prod\. .*Undo<\/button><\/div>/, "the Desk's card shows the held answer with Undo");
+  assert.doesNotMatch(card, /data-answer/, "and no live options");
+});
+
+test("with two open asks the dock answers the one the address names, names it, and says how many others wait and how to reach them", (t) => {
+  const older = { ...OPEN, id: 3, since: at(0), question: "Which region?", options: ["eu", "us"], recommendation: "eu" };
+  const newer = { ...OPEN, id: 990, since: at(5) };
+  const named = dock(draw(t, {}, { asks: [older, newer], target: "ask-990" }));
+  assert.match(named, /^<div class="tdock" tabindex="-1"><p class="dfor"><span>Answering <b>Which cluster\?<\/b><\/span><a href="#ask-3">1 more waits: show the next<\/a><\/p>/);
+  assert.match(named, /aria-label="Options for Which cluster\?"><button[^>]*data-answer="0"><span>staging/, "the options are the named ask's");
+  assert.match(dock(draw(t, {}, { asks: [older, newer] })), /Answering <b>Which region\?<\/b>.*aria-label="Options for Which region\?"/, "with no name, the oldest");
+  const later = new Date(Date.now() + 3_600_000).toISOString();
+  assert.match(dock(draw(t, {}, { asks: [{ ...older, snoozed_until: later }, newer] })), /Answering <b>Which cluster\?<\/b>/, "the oldest not snoozed");
+  const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fc", answer: "prod", by: "serve", due: new Date(Date.now() + 4000).toISOString(), left_ms: 4000 };
+  const held = dock(draw(t, {}, { asks: [older, { ...newer, pending }] }));
+  assert.match(held, /Answering <b>Which cluster\?<\/b>.*<b>Answered<\/b> prod to <q>Which cluster\?<\/q>\. /, "a held answer keeps its strip, which names its ask, until the hold ends");
+  assert.doesNotMatch(dock(draw(t, {}, { asks: [OPEN] })), /class="dfor"/, "one open ask needs no name");
+});
+
+test("a withdrawn ask has an entry with its reason, a lead's answer takes the auto mark, an unknown author reads Answered, and each answer links its ask", (t) => {
+  const asks = [
+    { id: 11, task: 7, state: "answered", title: "Ship it?", answer: "yes", answered_by: "agent:lead", answered_at: at(1) },
+    { id: 12, task: 7, state: "answered", title: "Retry?", answer: "no", answered_by: null, answered_at: at(2) },
+    { id: 13, task: 7, state: "withdrawn", title: "Deploy now?", withdrawn_why: "the step moved on", withdrawn_at: at(3) },
+  ];
+  const html = draw(t, { asks });
+  assert.match(html, /<li id="ask-11" class="e auto"><p class="who"><svg class="mk auto"[^>]*aria-label="Answered by agent:lead">.*<p class="aq"><a href="\/asks\/11">Ship it\?<\/a><\/p>/);
+  assert.match(html, /<li id="ask-12" class="e me"><p class="who"><svg class="mk you"[^>]*aria-label="Answered">.*<span>Answered<\/span>/);
+  assert.match(html, /<li id="ask-13" class="e ev"><p class="who"><span class="tile[^"]*"[^>]*aria-label="withdrawn">.*?<\/span><span>Ask withdrawn<\/span><time[^>]*>[^<]*<\/time><\/p><p class="aq"><a href="\/asks\/13">Deploy now\?<\/a><\/p><p class="said">the step moved on<\/p><\/li>/);
+});
+
+test("an Undo too late says so on the answered entry, since its options left the dock", (t) => {
+  const asks = [{ id: 14, task: 7, state: "answered", title: "Ship it?", answer: "yes", answered_by: "serve", answered_at: at(1) }];
+  answers.set({ ...answers.get(), notices: new Map([[14, "Too late to undo: yes was sent."]]) });
+  t.after(() => answers.set({ ...answers.get(), notices: new Map() }));
+  assert.match(draw(t, { asks }), /<li id="ask-14" class="e me">.*<p class="warnline" role="status">Too late to undo: yes was sent\.<\/p>.*<\/li>/);
+});
+
+test("an open ask's entry says its age, its lead, what the agent does next and its risk, as its page does", (t) => {
+  const ask = { ...OPEN, routed_to: "lead", next_action: "Deploys to the cluster.", risk_estimate: { line: "Risky twice in the last month" } };
+  const html = draw(t, {}, { asks: [ask] });
+  assert.match(html, /<li id="ask-4" class="e sect">.*<p class="ctx"><span>asked <time[^>]*>[^<]*<\/time><\/span><span class="tag routed">with lead<\/span><\/p><p class="aq">Which cluster\?<\/p>/);
+  assert.match(html, /<span>Risky twice in the last month<\/span>/);
+  assert.match(html, /<p class="routednote">.*lead is answering\. You can still answer first/);
+  assert.match(html, /<b>Next\.<\/b> Deploys to the cluster\./);
 });
 
 function terminal(t, task) {
-  const cache = client({ api: async () => ({}) });
-  t.after(() => cache.clear());
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><Terminal task={{ ...TASK, ...task }} /></QueryClientProvider>);
+  return render(t, <Terminal task={{ ...TASK, ...task }} />);
 }
 
-test("a Linear task's Issue section names its state, and a Steps section lists each result oldest first", (t) => {
-  const brief = { issue_state: { name: "In Review", at: "2026-11-25T10:00:00Z" } };
-  const results = [
-    { run: 3, step: "plan", outcome: "passed", summary: "Measured it.\nThen planned.", created: "2026-11-25T10:00:00Z" },
-    { run: 5, step: "build", outcome: "failed", summary: "Tests <b>failed</b>.", created: "2026-11-25T11:00:00Z" },
-  ];
-  const body = draw(t, { brief, results });
-  assert.match(body, /<section class="sect" id="issue"><div class="sh">.*Issue<span class="meta">In Review<\/span><\/div><p class="text">In <b>In Review<\/b> since <time/);
-  assert.match(body, /<section class="sect" id="steps">.*<li><span class="tile ok sm"[^>]*>.*?<\/span><span><b>plan<\/b> passed<span class="meta">Measured it\.<\/span><\/span><time[^>]*>[^<]*<\/time><\/li><li><span class="tile danger sm"[^>]*>.*?<\/span><span><b>build<\/b> failed<span class="meta">Tests &lt;b&gt;failed&lt;\/b&gt;\.<\/span>/);
-  assert.deepEqual(tabsOf(head(t, { brief })).map(([key]) => key), ["task", "issue"], "a state alone gives the Issue tab");
-});
-
-test("a long brief shows its start, and the whole of it behind Show the whole brief", (t) => {
-  const request = `${"word ".repeat(300)}END`;
-  const body = draw(t, { brief: { request } });
-  assert.match(body, /<details class="whole"><summary>Show the whole brief<\/summary>.*END.*<\/details>/);
-  assert.equal(body.match(/END/g).length, 1, "the start is cut before the end");
-});
-
 test("an ended task says it has no live terminal and when its last run ended", (t) => {
-  const runs = [{ id: 3, step: "plan", started: "2026-11-25T10:00:00Z", ended: "2026-11-25T10:05:00Z", end: "exited" }];
+  const runs = [{ id: 3, step: "plan", started: at(0), ended: at(5), end: "exited" }];
   assert.match(terminal(t, { state: "done", runs }), /<section class="sect" id="terminal">.*<p class="note">No live terminal: the task is done and its last run, run 3, ended <time[^>]*>[^<]*<\/time>\.<\/p>/);
   assert.equal(terminal(t, { state: "done", runs: [] }), "", "a task that never ran has no terminal section");
 });
 
-const REMOTE = { id: null, revision: undefined, key: "linear:ENG-262", runner: "laptop", hold: "kept", generation: 2, state: "blocked", reason: null, posted: "2026-11-25T10:00:00Z", submissions: [], runs: [{ id: 31, step: "build", started: "2026-11-25T10:00:00Z", ended: null }] };
+const REMOTE = { id: null, revision: undefined, key: "linear:ENG-262", runner: "laptop", hold: "kept", generation: 2, state: "blocked", reason: null, posted: at(0), submissions: [], runs: [{ id: 31, step: "build", started: at(0), ended: null }] };
 
-test("another runner's task page acts through the log, answers its posted open asks there, and says where its terminal is", (t) => {
-  const asks = [{ ...OPEN, id: "laptop:4", task: null }];
-  const body = draw(t, { ...REMOTE, asks });
-  assert.match(body, /<p class="note">As laptop last posted it, <time/);
-  assert.deepEqual([...body.matchAll(/id="act-laptop:linear%3AENG-262-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel", "release"]);
-  assert.match(body, /<span>This task runs on laptop\. An action goes there through the log, and laptop applies it when it reads it\.<\/span>/);
-  assert.match(askRows(body), /Which cluster\?/, "its open ask comes from its post");
-  assert.doesNotMatch(body, /act-7-/);
-  assert.match(terminal(t, REMOTE), /<section class="sect" id="terminal">.*This terminal runs on laptop\. Its screen is not on the log, so this machine cannot show it\./);
-  assert.deepEqual(tabsOf(head(t, REMOTE)).map(([key]) => key), ["task", "activity", "run-31", "terminal"]);
+test("another runner's task says its machine, acts through the log, answers its posted ask there with two taps, and draws no terminal pane", (t) => {
+  const asks = [{ ...OPEN, id: "laptop:4", task: null, submissions: [], runner: "laptop" }];
+  const html = draw(t, { ...REMOTE, asks });
   assert.match(head(t, REMOTE), /<span>blocked<\/span><span>on laptop<\/span>/);
+  assert.match(head(t, REMOTE), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\.<\/p>/);
+  assert.match(head(t, { ...REMOTE, dropped: { results: 3 } }), /\. Its older results, asks and steps are only on its runner\.<\/p>/);
+  assert.deepEqual([...html.matchAll(/id="act-laptop:linear%3AENG-262-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel", "release"]);
+  assert.match(html, /This task runs on laptop\. An action goes there through the log/);
+  assert.match(dock(html), /<span>prod<small>Tap twice<\/small><\/span>/, "its runner applies its answers, so none is held");
+  assert.match(html, /<li id="terminal" class="e sect">.*This terminal runs on laptop, and its screen does not cross the log/);
+  assert.match(draw(t, { ...REMOTE, dropped: { links: 2 } }), /<span>2 more links are only on laptop\.<\/span>/);
+  assert.doesNotMatch(html, /act-7-/);
 });
 
-test("another runner's task page says when its post dropped older results, asks or steps", (t) => {
-  assert.match(draw(t, { ...REMOTE, dropped: { results: 3 } }), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\. Its older results, asks and steps are only on its runner\.<\/p>/);
-  assert.match(draw(t, REMOTE), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\.<\/p>/);
+test("another runner's task takes its open asks from the asks listing too, when its post names none", () => {
+  const posted = { ...OPEN, id: "laptop:4", task: 2, key: REMOTE.key, submissions: [], runner: "laptop" };
+  const other = { ...posted, id: "laptop:5", key: "linear:ENG-300" };
+  const elsewhere = { ...posted, id: "desktop:4", runner: "desktop" };
+  assert.deepEqual(openOf([posted, other, elsewhere], { ...REMOTE, asks: null }).map((ask) => ask.id), ["laptop:4"]);
+  assert.deepEqual(openOf([posted], { ...REMOTE, asks: [posted] }).map((ask) => ask.id), ["laptop:4"], "an ask both name shows once");
+  assert.deepEqual(openOf([{ ...posted, state: "answered" }], { ...REMOTE, asks: null }), []);
 });
 
-test("the Links tab shows whenever the Links section does, also when only the runner's post dropped links", (t) => {
-  const tab = (task) => taskTabs({ ...TASK, ...task }, [], 0, true).find(([key]) => key === "links");
-  assert.equal(tab({}), undefined);
-  assert.deepEqual(tab({ results: [{ run: 1, step: "build", links: [{ title: "a", url: "https://a.com" }] }] }).slice(0, 3), ["links", "Links", 1]);
-  const dropped = { id: null, runner: "laptop", dropped: { links: 2 } };
-  assert.deepEqual(tab(dropped).slice(0, 3), ["links", "Links", null]);
-  assert.match(draw(t, dropped), /id="links"/);
-});
-
-test("the PR heading links the number to the pull request in its own repository, and the title's links beside it", (t) => {
-  const pr = { repo: "other/lib", number: 9, title: "Fix #12 <b>", branch: "b", base: "main", head_sha: "abc1234def", state: "open", checks: [] };
-  const html = draw(t, { pull_request: pr });
-  const heading = html.match(/<section class="sect" id="pr"><div class="sh">(.*?)<span class="meta">/)[1];
-  assert.match(heading, /<\/svg><span><a class="autolink" href="https:\/\/github\.com\/other\/lib\/pull\/9" rel="noopener noreferrer" target="_blank">#9<\/a> Fix <a class="autolink" href="https:\/\/github\.com\/other\/lib\/issues\/12" rel="noopener noreferrer" target="_blank">#12<\/a> &lt;b&gt;<\/span>$/);
-  assert.match(html, /<p class="meta">b into main, head <span class="mono">abc1234<\/span>, open<\/p>/, "the head stays text");
-  const bare = draw(t, { pull_request: { ...pr, repo: null, title: "Fix #12" } }).match(/id="pr"><div class="sh">(.*?)<span class="meta">/)[1];
-  assert.match(bare, /<\/svg><span>#9 Fix #12<\/span>$/, "with no repository, nothing links");
+test("the thread says each thing once: a live run's minutes with no age beside them, and an ask's question when its title only lacks the question mark", (t) => {
+  const live = draw(t, { runs: [{ id: 4, step: "implement", started: at(0) }] });
+  assert.match(live, /<li id="run-4" class="e run"><p class="who">.*<span>implement, run 4, live for \d+ min<\/span><\/p><\/li>/);
+  assert.doesNotMatch(live, /<li id="run-4"[^]*?<time/, "a live run's age is its minutes");
+  const ended = draw(t, { runs: [{ id: 3, step: "plan", started: at(0), ended: at(5), end: "moved" }] });
+  assert.match(ended, /<li id="run-3" class="e run">.*<time/, "an ended run keeps when it started");
+  const html = draw(t, {}, { asks: [{ ...OPEN, title: "Deploy to staging", question: "Deploy to staging?", text: null }] });
+  assert.equal(html.match(/>Deploy to staging/g).length, 1, "the heading alone says it; the options label names it for a screen reader");
 });
