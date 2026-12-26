@@ -21,7 +21,7 @@ test("? opens the shortcuts sheet", () => {
 });
 
 test("G then a letter opens its panel, and G then any other key acts as that key", () => {
-  for (const [letter, href] of [["d", "/"], ["a", "/asks"], ["w", "/work"], ["h", "/history"], ["b", "/work/runbooks"]]) {
+  for (const [letter, href] of [["d", "/"], ["a", "/?list=asks"], ["w", "/work"], ["h", "/history"], ["b", "/work/runbooks"]]) {
     later();
     assert.deepEqual([press("g"), (later(200), press(letter))], [[], ["prevented", href]], letter);
   }
@@ -35,8 +35,8 @@ test("G then a letter opens its panel, and G then any other key acts as that key
   }
 });
 
-test("G then N opens the ask that ranks first, or the Asks panel with no open ask", () => {
-  for (const [next, href] of [["laptop:4", "/asks/laptop:4"], [7, "/asks/7"], [null, "/asks"], [undefined, "/asks"]]) {
+test("G then N opens the card of the ask that ranks first, or the Desk with no open ask", () => {
+  for (const [next, href] of [["laptop:4", "/?card=ask%3Alaptop%3A4"], [7, "/?card=ask%3A7"], [null, "/"], [undefined, "/"]]) {
     later();
     assert.deepEqual([press("g", { next }), (later(200), press("n", { next }))], [[], ["prevented", href]], String(next));
   }

@@ -24,13 +24,13 @@ macro_rules! ask_id {
 /// [`ask_id!`] as a constant, for `format!`.
 pub(crate) const ASK_ID: &str = ask_id!();
 
-/// The web view's place of the ask whose [`ASK_ID`] is `id`, which a notification opens: its entry
-/// in the thread of its task `task`, else its own page.
+/// The web view's place of the ask whose [`ASK_ID`] is `id`, which a notification opens: its card on
+/// the Desk when it has a task, else its own page. A card that was answered meanwhile says so.
 pub(crate) fn ask_page(id: &str, task: Option<i64>) -> String {
-    task.map_or_else(
-        || format!("/asks/{id}"),
-        |task| format!("/tasks/{task}#ask-{id}"),
-    )
+    match task {
+        Some(_) => format!("/?card=ask%3A{id}"),
+        None => format!("/asks/{id}"),
+    }
 }
 
 /// The web view's page of task `task`, which a notification or a report's link opens.

@@ -29,7 +29,7 @@ test("each page fills the shell with its own part, beside a drawer where the scr
   assert.deepEqual(parts("/history?kind=unrouted"), { main: { kind: "page", name: "history" }, drawer: false });
   assert.deepEqual(parts("/tasks/7"), { main: { kind: "detail", name: "tasks", id: 7 }, drawer: false });
   assert.deepEqual(parts("/batches/2", "compact"), { main: { kind: "detail", name: "batches", id: "2" }, drawer: false });
-  assert.deepEqual(parts("/asks/4", "wide", "asks"), { main: list("asks"), drawer: true });
+  assert.deepEqual(parts("/asks/4"), { main: list("desk"), drawer: true }, "an ask opens in the drawer beside the Desk it came from");
   assert.deepEqual(parts("/asks/4", "compact"), { main: { kind: "detail", name: "asks", id: "4" }, drawer: false });
 });
 
@@ -47,7 +47,7 @@ test("the shell fits the page and the screen", () => {
   assert.deepEqual(shell("/work"), { grid: "wide no-drawer", nav: "work", panels: ["work"] });
   assert.deepEqual(shell("/history"), { grid: "wide no-drawer", nav: "history", panels: [] });
   assert.deepEqual(shell("/tasks/7"), { grid: "wide no-drawer", nav: "work", panels: [] });
-  assert.deepEqual(shell("/asks/4", "wide", "asks"), { grid: "wide", nav: "asks", panels: ["asks"] });
+  assert.deepEqual(shell("/asks/4"), { grid: "wide", nav: "desk", panels: ["desk"] });
   assert.equal(shell("/nothing", "medium").grid, "medium no-drawer");
 });
 
@@ -62,12 +62,12 @@ test("the navigation marks the page's entry", () => {
 });
 
 test("a list becomes the one a detail goes back to, and a detail leaves it", () => {
-  const list = step(START, "/asks?view=all", {});
-  assert.deepEqual(list, { list: "asks", listUrl: "/asks?view=all", from: "/asks?view=all" });
+  const list = step(START, "/?list=asks", {});
+  assert.deepEqual(list, { list: "desk", listUrl: "/?list=asks", from: "/?list=asks" });
   assert.equal(step(list, "/tasks/3", {}), list);
   assert.deepEqual(step(list, "/work?view=machine", {}), { ...list, from: "/work?view=machine" });
-  assert.deepEqual(entryOf(list, "/asks/4"), { list: "asks", listUrl: "/asks?view=all" });
-  assert.deepEqual(entryOf(list, "/tasks/3"), { from: "/asks?view=all" });
+  assert.deepEqual(entryOf(list, "/asks/4"), { list: "desk", listUrl: "/?list=asks" });
+  assert.deepEqual(entryOf(list, "/tasks/3"), { from: "/?list=asks" });
   assert.deepEqual(entryOf(list, "/runs"), {});
 });
 
@@ -85,10 +85,10 @@ test("an address that does not decode leads to its page as it is written", () =>
   assert.equal(where("/asks/100%").ask, "100%");
 });
 
-test("the frame's layout before the views are read is the view Priory ships, with History and Work for its retired panels", () => {
+test("the frame's layout before the views are read is the view Priory ships, with the places that took its retired panels", () => {
   const shipped = readFileSync(new URL("../../priory-factory/views/default.toml", import.meta.url), "utf8");
   assert.deepEqual(SHIPPED_LAYOUT, placed({ tabs: [...shipped.matchAll(/\{ panel = "(\w+)" \}/g)].map(([, panel]) => ({ panel })) }));
-  assert.deepEqual(SHIPPED_LAYOUT.tabs.map(({ panel }) => panel), ["desk", "asks", "work", "history", "workflow"]);
+  assert.deepEqual(SHIPPED_LAYOUT.tabs.map(({ panel }) => panel), ["desk", "work", "history", "workflow"]);
 });
 
 test("a view file's retired panels draw the place that took them, once in the tree", () => {
@@ -96,6 +96,7 @@ test("a view file's retired panels draw the place that took them, once in the tr
   assert.deepEqual(placed({ columns: [{ panel: "tasks" }, { rows: [{ panel: "runs" }] }, { panel: "desk" }] }), { columns: [{ panel: "work" }, { panel: "desk" }] }, "a node left empty goes too");
   assert.deepEqual(placed({ columns: [{ panel: "desk" }, { tabs: [{ panel: "costs" }, { panel: "reports" }, { panel: "queue" }] }] }), { columns: [{ panel: "desk" }, { tabs: [{ panel: "history" }, { panel: "work" }] }] });
   assert.deepEqual(navPanels(placed({ tabs: [{ panel: "inbox" }, { panel: "desk" }, { panel: "runs" }, { panel: "tasks" }, { panel: "terminal" }] })), ["history", "desk", "work"]);
+  assert.deepEqual(navPanels(placed({ tabs: [{ panel: "asks" }, { panel: "desk" }] })), ["desk"], "a view file's Asks panel draws the Desk, once");
 });
 
 test("a view file whose only retired panel is inbox opens History on Unrouted, as its Inbox page did", () => {
