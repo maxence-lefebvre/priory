@@ -86,6 +86,13 @@ class BuiltSite(unittest.TestCase):
             checked += 1
         self.assertGreater(checked, 150)
 
+    def test_a_chart_page_keeps_its_source_and_ships_the_chart_code_beside_it(self):
+        text = page("reference/lanes.html")
+        self.assertIn('<code class="language-mermaid">flowchart TD', text)
+        self.assertIn("In words:", text)
+        for name in ("chart.js", "LICENSES.txt"):
+            self.assertEqual((HTML / "assets" / name).read_bytes(), (build.WEB_DIST / name).read_bytes())
+
     def test_the_not_found_page_sends_the_reader_to_each_section(self):
         text = page("404.html")
         self.assertIn('<base href="/priory/">', text)

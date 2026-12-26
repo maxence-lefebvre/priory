@@ -6,8 +6,7 @@ reports, the spend caps and the queue's turns. The file `lanes.toml`, `.yaml` or
 every such task gets `<team>/misc`.
 
 Schema: [`config/lanes.json`](../schemas/config/lanes.json). The three key tables on this page are
-built from it: run `python3 site/reference.py` after you change a doc comment in
-`crates/priory-factory/src/lanes.rs` and regenerate the schema.
+built from it.
 
 ## Top-level keys
 

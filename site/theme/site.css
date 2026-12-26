@@ -101,7 +101,7 @@ main { min-width: 0; padding: var(--space-6) var(--space-8) var(--space-8); outl
 /* Reading */
 .prose { max-width: var(--measure); font: var(--type-doc) var(--font-ui); color: var(--text); }
 .prose:has(.tbl) { max-width: none; }
-.prose:has(.tbl) > :not(.tbl, pre, h2, h3, p:has(img[src*="images/diagrams/"])) { max-width: var(--measure); }
+.prose:has(.tbl) > :not(.tbl, pre, .chart, h2, h3, p:has(img[src*="images/diagrams/"])) { max-width: var(--measure); }
 .prose > * + * { margin-top: var(--space-4); }
 .prose p, .prose ul, .prose ol { margin-bottom: 0; }
 .prose h1 { font: var(--display-weight) var(--type-doc-title) var(--font-display); letter-spacing: -0.02em; margin: var(--space-3) 0 var(--space-4); text-wrap: balance; }
@@ -123,6 +123,15 @@ main { min-width: 0; padding: var(--space-6) var(--space-8) var(--space-8); outl
 main pre { position: relative; }
 main pre .copy { position: absolute; top: var(--space-1); right: var(--space-1); color: var(--text-3); background: var(--raised); }
 main pre .copy:hover { background: var(--surface); color: var(--text); }
+/* A chart that site.js drew: the image at its own size, scrolling sideways when wider than the page */
+.chart { margin: 0; }
+.chart > img { display: block; max-width: none; height: auto; padding: var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); }
+.chart:has(> img) { overflow-x: auto; }
+.chart details { margin-top: var(--space-2); }
+.chart summary { font: var(--type-caption) var(--font-ui); color: var(--text-3); cursor: pointer; }
+.chart summary:hover { color: var(--text); }
+.chart details pre { margin-top: var(--space-2); }
+.chart-error { font: var(--type-small) var(--font-ui); color: var(--text-2); }
 .prose blockquote { margin-left: 0; margin-right: 0; padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); color: var(--text-2); }
 .prose blockquote > :first-child { margin-top: 0; }
 .prose blockquote > :last-child { margin-bottom: 0; }
@@ -149,6 +158,7 @@ tbody tr:first-child td { border-top: 0; }
 .ref td.opt { color: var(--text-3); font-weight: 400; }
 .ref td:nth-child(4) { min-width: 12ch; }
 .ref td:nth-child(5) { min-width: 26ch; }
+.ref-short td:nth-child(4) { min-width: 26ch; }
 .ref td:nth-child(6) { white-space: nowrap; }
 
 /* On this page: a hairline rule; the current heading takes a 2 px amber rule */
@@ -280,6 +290,8 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
   .ref td:nth-child(4), .ref td:nth-child(6) { order: 2; flex-basis: 100%; font: var(--type-caption) var(--font-ui); color: var(--text-2); }
   .ref td:nth-child(4)::before { content: "Default "; color: var(--text-3); }
   .ref td:nth-child(6)::before { content: "Example "; color: var(--text-3); }
+  .ref-short td:nth-child(4) { order: 1; font: inherit; color: inherit; }
+  .ref-short td:nth-child(4)::before { content: none; }
   .ref td:empty { display: none; }
 
   .home { padding: 0 var(--gutter) var(--space-8); }
