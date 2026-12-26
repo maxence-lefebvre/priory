@@ -739,3 +739,15 @@ CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_clock AFTER UPDATE OF fired
 END;
 PRAGMA user_version = 241;
 ";
+
+// The plan documents an asker attached to an ask of the `ask` tool or `priory ask`: the folder
+// each lies beneath, each path, what the ask shows of it and each one's hash.
+pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
+  ask      INTEGER PRIMARY KEY,
+  folder   TEXT NOT NULL,
+  paths    TEXT NOT NULL,
+  files    TEXT NOT NULL,
+  contents TEXT NOT NULL
+);
+PRAGMA user_version = 242;
+";

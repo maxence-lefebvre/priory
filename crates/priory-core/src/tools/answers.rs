@@ -229,11 +229,12 @@ pub(crate) fn answer_in(
         }
         _ => answer,
     };
-    // A step's answer carries the comments on its plan's lines as its note, or after its text.
+    // An answer carries the comments on its plan's lines after its text, or as a step's note.
     let commented;
-    let answer = match crate::plan::comments_block(tx, answer.ask, answer.revision)? {
-        Some(block) if kind == "step" => {
-            let joint = if options.contains(&answer.text) {
+    let answer = match crate::plan::comments_block(tx, answer.ask, answer.revision, task.is_some())?
+    {
+        Some(block) => {
+            let joint = if kind == "step" && options.contains(&answer.text) {
                 ": "
             } else {
                 "\n\n"

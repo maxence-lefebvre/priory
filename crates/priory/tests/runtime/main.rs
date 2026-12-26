@@ -44,6 +44,7 @@ mod answers;
 mod approvals;
 mod ask_tasks;
 mod attach;
+mod attached_plans;
 mod batch_entries;
 mod batch_held;
 mod batches;

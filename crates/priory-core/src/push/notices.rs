@@ -317,6 +317,7 @@ mod tests {
             &mut db,
             "notify.test",
             &serde_json::json!({"question": "ship it?"}),
+            None,
             &[],
         )
         .unwrap()

@@ -8,13 +8,17 @@ use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+mod attached;
 mod comments;
+mod hints;
 
+pub(crate) use attached::Attachment;
 pub use comments::LineComment;
 pub(crate) use comments::{
     CommentLine, UncommentLine, comment, comment_in, comments_block, drop_comments, earlier, full,
     listed, oversized, replies, reply, uncomment, uncomment_in, with_answer,
 };
+pub(crate) use hints::{named_document, waits_for_approval};
 
 /// The step whose result is a task's brief, and the one whose result is its plan. A factory may
 /// name its plan step `plan-<something>`, such as `plan-implementation`. The workflow marks no
@@ -35,7 +39,7 @@ pub(crate) const NO_PLAN: &str =
     "This ask shows no plan: no groom or plan step of this generation ended with a result.";
 
 /// A part of the plan an ask shows, as `plan_file` lists it.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Shown {
     /// The file, or `None` for the result's summary.
     path: Option<String>,
@@ -196,7 +200,15 @@ fn snapshot(
     if files.is_empty() {
         files.push(Shown::new(None, source.summary.as_bytes()));
     }
-    say_refused(tx, ask, &documents)?;
+    let stale: Vec<String> = FILES
+        .iter()
+        .flat_map(|file| Refused::ALL.map(|refused| refused.line(file)))
+        .collect();
+    let refused = FILES
+        .iter()
+        .zip(&documents)
+        .filter_map(|(file, document)| Some(document.as_ref().err()?.line(file)));
+    say_refused(tx, ask, &stale, refused.collect())?;
     tx.execute(
         "INSERT OR REPLACE INTO ask_plans (ask, step, run, files, contents)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -211,18 +223,19 @@ fn snapshot(
     .map(drop)
 }
 
-/// Says in the text of ask `ask` which documents Priory refused to read, in place of what an
-/// earlier revision said.
-fn say_refused(tx: &Transaction, ask: i64, documents: &Documents) -> rusqlite::Result<()> {
+/// Says in the text of ask `ask` which documents Priory refused to read, `refused`, in place of the
+/// `stale` lines an earlier revision may have said.
+fn say_refused(
+    tx: &Transaction,
+    ask: i64,
+    stale: &[String],
+    refused: Vec<String>,
+) -> rusqlite::Result<()> {
     let before: String = tx.query_row(
         "SELECT coalesce(text, '') FROM asks WHERE id = ?1",
         [ask],
         |row| row.get(0),
     )?;
-    let stale: Vec<String> = FILES
-        .iter()
-        .flat_map(|file| Refused::ALL.map(|refused| refused.line(file)))
-        .collect();
     let mut parts: Vec<String> = before
         .split("\n\n")
         .filter(|_| !before.is_empty())
@@ -230,10 +243,6 @@ fn say_refused(tx: &Transaction, ask: i64, documents: &Documents) -> rusqlite::R
         .map(str::to_owned)
         .collect();
     // It leads, so `tell_ask` still finds its own line last.
-    let refused = FILES
-        .iter()
-        .zip(documents)
-        .filter_map(|(file, document)| Some(document.as_ref().err()?.line(file)));
     parts.splice(0..0, refused);
     let after = parts.join("\n\n");
     if after == before {
@@ -276,6 +285,9 @@ fn choose<'a>(
 
 /// Takes the plan of ask `ask` again, as when the ask is asked again. An ask with no plan keeps none.
 pub(crate) fn again(tx: &Transaction, ask: i64) -> rusqlite::Result<()> {
+    if attached::again(tx, ask)? {
+        return Ok(());
+    }
     match of_ask(tx, ask)? {
         Some(taken) => snapshot(tx, ask, taken.task, &taken.step, Some(&taken)),
         None => Ok(()),
@@ -294,6 +306,9 @@ pub(crate) fn missing(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
 /// Whether the plan ask `ask` shows is no longer the task's plan: either document's content or the
 /// author's result changed. A retired task has no worktree to read, so what it showed stands.
 pub(crate) fn changed(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
+    if let Some(changed) = attached::changed(tx, ask)? {
+        return Ok(changed);
+    }
     let Some(taken) = of_ask(tx, ask)? else {
         return Ok(false);
     };
@@ -309,6 +324,14 @@ pub(crate) fn changed(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
     Ok(now.is_none_or(|now| {
         now.run != taken.run || documents(now.worktree.as_deref()).1 != taken.contents
     }))
+}
+
+/// The parts of the plan ask `ask` shows: its step's plan, or the documents its asker attached.
+fn shown(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<Vec<Shown>>> {
+    match of_ask(tx, ask)? {
+        Some(taken) => Ok(Some(taken.files)),
+        None => attached::files(tx, ask),
+    }
 }
 
 fn of_ask(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<Taken>> {
@@ -393,7 +416,7 @@ fn hash(bytes: &[u8]) -> String {
 }
 
 /// `file` of `worktree`, if it is a regular file the worktree holds.
-fn read(worktree: &Path, file: &str) -> Result<Option<Document>, Refused> {
+fn read(worktree: &Path, file: impl AsRef<Path>) -> Result<Option<Document>, Refused> {
     let path = worktree.join(file);
     let listed = match std::fs::symlink_metadata(&path) {
         Ok(listed) => listed,
@@ -1392,6 +1415,7 @@ mod tests {
             session: Some("desk".to_owned()),
             arguments: json!({ "ask": 1, "revision": 1, "answer": "approved" }),
             task: None,
+            folder: None,
         };
         let refused = crate::outside::decide(&mut setup.db, &call, &trace, &|_, _| None)
             .unwrap()
