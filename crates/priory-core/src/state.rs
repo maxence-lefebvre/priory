@@ -97,3 +97,6 @@ mod consult_steps;
 
 #[cfg(test)]
 mod undelegable_steps;
+
+#[cfg(test)]
+mod probe_heads;
