@@ -696,10 +696,17 @@ END;
 PRAGMA user_version = 238;
 ";
 
+// The results that name a commit, so an event at a pull request's head finds the task that pushed it.
+pub(super) const SCHEMA_239: &str =
+    "CREATE INDEX IF NOT EXISTS results_by_commit ON results (commit_sha)
+  WHERE commit_sha IS NOT NULL;
+PRAGMA user_version = 239;
+";
+
 // What each screenshot or recording was made at: its viewport, its colour scheme, and the item it
 // replaces, a before beside its after. A side table, since `evidence` refuses every update, and so
 // the upgrade tests can run it again. Each row is written with its item, which bumps the revision.
-pub(super) const SCHEMA_239: &str = "CREATE TABLE IF NOT EXISTS evidence_shots (
+pub(super) const SCHEMA_240: &str = "CREATE TABLE IF NOT EXISTS evidence_shots (
   evidence INTEGER PRIMARY KEY,
   width    INTEGER CHECK (width BETWEEN 1 AND 10000),
   height   INTEGER CHECK (height BETWEEN 1 AND 10000),
@@ -709,5 +716,5 @@ pub(super) const SCHEMA_239: &str = "CREATE TABLE IF NOT EXISTS evidence_shots (
 );
 CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON evidence_shots
   BEGIN SELECT RAISE(ABORT, 'evidence is never changed'); END;
-PRAGMA user_version = 239;
+PRAGMA user_version = 240;
 ";

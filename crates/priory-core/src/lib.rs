@@ -1,5 +1,6 @@
 pub mod abbots;
 pub mod ack;
+mod adopt;
 pub mod aggregate;
 mod attach;
 mod audit;
