@@ -216,7 +216,7 @@ turns `blocked` and its `reason` holds git's error. Fix the cause, then run `pri
 
 **Your turn, once.** Other Claude Code versions accept a task's folder only when you trusted its
 repository's clone. On the first run in a repository, Claude may still ask, and the task turns
-`blocked` within a few seconds. Its reason names the folder Claude asked about and the commands to
+`blocked` within a minute. Its reason names the folder Claude asked about and the commands to
 run. This is expected. Trust the clone, then resume the task:
 
 ```sh
@@ -224,7 +224,8 @@ cd ~/.local/state/priory-oss/repos/owner/name && claude   # accept the dialog, t
 priory resume 1
 ```
 
-Every later task in this repository starts without the dialog.
+**Priory answers.** `priory resume 1` prints `task 1 is ready`. The task waits as `ready` until the
+machine has room, then runs. Every later task in this repository starts without the dialog.
 
 ## 4. Answer the first ask
 
