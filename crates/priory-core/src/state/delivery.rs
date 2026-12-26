@@ -1031,7 +1031,7 @@ mod tests {
             since(Some("2026-12-26T10:01:00.5Z")),
             "2026-12-26T10:01:00Z"
         );
-        assert!(since(None) > "2026-12-26T10:01:00Z".to_owned(), "from now");
+        assert!(*since(None) > *"2026-12-26T10:01:00Z", "from now");
     }
 
     #[test]
