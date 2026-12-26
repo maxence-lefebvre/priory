@@ -1424,10 +1424,12 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   button with `chevron-down` that opens it in place and moves the focus to the first entry it
   revealed. A stretch ends at each result, and one of 2 rows or fewer stays open. The last stretch
   stays open, but more than 5 events in a row there show their newest 3 after a fold of the rest.
-  A fold that holds the entry an address names opens. A stretch the page drew open stays open
-  while the page is up: a result that ends it, and a fold the person opened, never close it.
-- The page opens where the person left it, else at the entry its address names, else at its end,
-  where the open turn is. New entries join at the end and a fold opens in place, so nothing moves
+  A fold that holds the entry an address names opens. Only entries the page never drew fold: an
+  entry it drew stays out of every fold while the page is up, so a new event or a result never
+  folds or unfolds what the person reads, and a fold keeps its place as it grows.
+- The page opens where the person left it, else at the entry its address names, else, with more
+  than one open ask, at the entry of the ask the dock answers, else at its end, where the open turn
+  is. The thread's scroll padding is the sticky head's height, so any scroll to an entry clears it. New entries join at the end and a fold opens in place, so nothing moves
   what the person reads.
 - **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. It answers
   the open ask the address names, else one whose answer is held, else the oldest not snoozed. For an
@@ -1435,7 +1437,9 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   note…"; for any other, a primary "Answer: " and its heading, to the ask page. With more than one
   open ask, a line in `--type-small` and `--text-2` first names the ask it answers, "Answering
   **Which cluster?**", and leads to the next, "1 more waits: show the next", which puts that ask in
-  the address. A
+  the address. The line names the ask too once its options took another ask's place, and new
+  options in the dock ignore taps for 0.5 s, so a late tap meant for the ask before answers
+  nothing. A
   `--line` hairline sets the answer apart from the task's own say field and acts below it. On a
   phone the say field fills its row, and under it the acts are a quiet row of text buttons in
   `--text-2`, "Cancel task" in `--danger-text`, as in the drawing. On a wide screen the say field,
@@ -1448,10 +1452,14 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   Every tab and a reload show the same strip, from the ask's `pending`, counted from the time the
   server says is left. Past its deadline it reads "Sending…" and keeps Undo until the server says
   the answer applied; the ask that the dock answers changes only then. The focus moves to Undo in
-  the tab that answered, and back to the option after an Undo. A live region that stays mounted
+  the tab that answered, and back to the option after an Undo, only while it is still on the tapped
+  option, the strip or nowhere: a person who went on to type keeps it. A hold that ends with the
+  focus on Undo leaves it on the dock, on no option. A page change forgets both moves. A live region that stays mounted
   says "Answered stop. Undo before it sends." An Undo too late says "Too late to undo: stop was
   sent." A second answer while one holds says "An answer is on its way: stop." and shows the strip.
-  The Desk's card and the ask page show the same strip in place of their options. These keep the
+  The Desk's card and the ask page show the same strip in place of their options, and the phone's
+  answer bar goes until an Undo. An Undo's note shows on the answered entry once the ask leaves the
+  dock. These keep the
   second tap, with "Tap twice" under each
   option: an irreversible ask, an option that runs the ask's command, a review ask and another
   runner's ask. When the daemon will not hold an answer, the notice says "This answer cannot be

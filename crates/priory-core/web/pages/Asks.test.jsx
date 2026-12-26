@@ -61,6 +61,8 @@ test("an ask whose answer is held shows the strip with Undo in place of its opti
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: ASKS.map((each) => (each.id === 3 ? { ...each, pending } : each)) });
   assert.match(html, /<p class="sr" role="status">Answered skip\. Undo before it sends\.<\/p><div class="sent"><span><b>Answered<\/b> skip\. .*Undo<\/button><\/div>/);
   assert.doesNotMatch(html, /<div class="opts" role="group" aria-label="Options">/, "no live options while it holds");
+  assert.doesNotMatch(html, /class="abar"/, "the phone's answer bar offers no option while it holds");
+  assert.match(draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } }), /<div class="abar" hidden="">/, "and comes back once it does not");
 });
 
 test("the first ask's Previous is a disabled link that keeps its name", (t) => {

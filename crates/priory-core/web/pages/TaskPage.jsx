@@ -1,6 +1,6 @@
 // The task page (DESIGN.md, Task detail): one thread, oldest first, under a pinned head that says whose
 // turn it is, with the pull request and the workflow's stages, and over a docked bar for the open turn.
-import { memo, useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { ENDED } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
 import { askHeading, cardOptions, heldOf, openAsksOf, snoozed } from "../asks.js";
@@ -116,26 +116,30 @@ export const openOf = (asks, task) => (task.id == null ? [...new Map([...(task.a
 export const dockAsk = (open, target, now = Date.now()) =>
   open.find((ask) => `ask-${ask.id}` === target) ?? open.find(heldOf) ?? open.find((ask) => !snoozed(ask, now)) ?? open[0];
 
-// With more than one open ask, the dock names the one it answers and leads to the next.
+// The dock names the ask it answers when more than one waits, or once its options took another
+// ask's place, and leads to the next.
 const DockFor = memo(function DockFor({ ask, open }) {
   const others = open.length - 1;
   const next = open[(open.indexOf(ask) + 1) % open.length];
   const hash = `#ask-${next.id}`;
   return (
     <p className="dfor"><span>Answering <b>{askHeading(ask)}</b></span>
-      <a href={hash} onClick={(event) => { event.preventDefault(); replace(location.pathname + location.search + hash); }}>{`${others} more ${others === 1 ? "waits" : "wait"}: show the next`}</a></p>
+      {others ? <a href={hash} onClick={(event) => { event.preventDefault(); replace(location.pathname + location.search + hash); }}>{`${others} more ${others === 1 ? "waits" : "wait"}: show the next`}</a> : null}</p>
   );
 });
 
 // The open turn, docked under the thumb: the open ask's answer, then Say and the task's actions.
 export const Dock = memo(function Dock({ task, open, target }) {
   const ask = dockAsk(open, target);
-  const named = open.length > 1;
+  // Once the dock answered one ask, any other it moves to is named.
+  const [first, setFirst] = useState(ask?.id);
+  if (first == null && ask) setFirst(ask.id);
+  const named = open.length > 1 || (ask != null && first != null && ask.id !== first);
   const answer = !ask ? null : cardOptions(ask)
     ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;
   return (
-    <div className="tdock">
+    <div className="tdock" tabIndex={-1}>
       {named ? <DockFor ask={ask} open={open} /> : null}{answer}
       {task.id == null ? <RemoteActs task={task} /> : <>{ENDED.includes(task.state) ? null : <Say id={task.id} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
     </div>
@@ -173,7 +177,9 @@ export const TaskPage = memo(function TaskPage({ id }) {
   }, [due, id]);
   // With no place kept, the page opens at the entry its address names once both reads are in, else
   // at its end: the open turn, else the newest entry.
-  const scroll = useKeptScroll(href, loaded && Boolean(asksRead), target || true);
+  // With two open asks, the end shows the newer one's text: open at the entry of the one the dock answers.
+  const docked = !target && open.length > 1 ? `ask-${dockAsk(open, null).id}` : null;
+  const scroll = useKeptScroll(href, loaded && Boolean(asksRead), target || docked || true);
   const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;
   if (!task) return <div className={listClass(size, "list page")}>{top}<h1 className="sr">Task {id}</h1><PageState what={`task ${id}`} error={error} shape="detail" /></div>;
   // A wide screen shows the live terminal in a pane beside the thread; a phone, as the thread's entry.
@@ -186,7 +192,7 @@ export const TaskPage = memo(function TaskPage({ id }) {
         {error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}
         <Thread task={task} tasks={tasks} rows={rows} open={open} target={target} terminal={pane ? null : <Terminal task={task} />} />
       </div>
-      <Dock task={task} open={open} target={target} />
+      <Dock key={task.id ?? task.key} task={task} open={open} target={target} />
     </>
   );
   return <div className={listClass(size, "list page")}>{top}{pane ? <div className="tpanes"><div className="tmain">{main}</div><aside className="tside" aria-label="Terminal"><Terminal task={task} /></aside></div> : main}</div>;

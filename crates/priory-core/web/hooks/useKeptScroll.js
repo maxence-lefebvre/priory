@@ -9,12 +9,14 @@ const GAP = 8;
 
 /**
  * Where `element` scrolls to show `to`: the element with that id, under the sticky parts at its top,
- * else, for `true` or an id the page does not draw, its end.
+ * else, for `true` or an id the page does not draw, its end. Its scroll padding leaves the same
+ * room, so a scroll the router or a link makes to an id clears the sticky head too.
  */
 function placeOf(element, to) {
+  const head = [...element.children].filter((child) => getComputedStyle(child).position === "sticky").reduce((sum, child) => sum + child.offsetHeight, 0);
+  element.style.scrollPaddingTop = `${head + GAP}px`;
   const target = typeof to === "string" ? element.querySelector(`#${CSS.escape(to)}`) : null;
   if (!target) return element.scrollHeight;
-  const head = [...element.children].filter((child) => getComputedStyle(child).position === "sticky").reduce((sum, child) => sum + child.offsetHeight, 0);
   return element.scrollTop + target.getBoundingClientRect().top - element.getBoundingClientRect().top - head - GAP;
 }
 
@@ -31,7 +33,8 @@ export function useKeptScroll(key, ready = true, to = false) {
     const element = ref.current;
     if (!element || !ready) return undefined;
     const placed = to && !kept.has(key);
-    element.scrollTop = kept.get(key) ?? (to ? placeOf(element, to) : 0);
+    const place = to ? placeOf(element, to) : 0;
+    element.scrollTop = kept.get(key) ?? place;
     const keep = () => kept.set(key, element.scrollTop);
     // The parts that draw late, such as long Markdown, keep the place in view for a moment.
     const follow = placed ? new ResizeObserver(() => { element.scrollTop = placeOf(element, to); }) : null;

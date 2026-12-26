@@ -48,17 +48,31 @@ export const foldWords = (rows) => WORDS.map(([kind, word]) => [rows.filter((row
  * The rows with each finished stretch folded: the rows up to and with a result, whose rows before
  * that result become one `{ kind: "fold", key, rows }` when there are more than FOLD_PAST of them.
  * The stretch after the last result is open: only a run of more than 5 events folds there, all but
- * its newest 3. A stretch that holds a row whose key is in `keep`, the rows the page drew open, or
- * the row `target`, stays open, so a result that arrives never folds what the person reads.
+ * its newest 3. A row whose key is in `keep`, a row the page drew open, stays out of every fold, so
+ * a new row or a result never folds or unfolds what the person reads. A fold that holds the row
+ * `target` opens.
  * @param {any[]} rows oldest first @param {Set<string>} keep @param {string | null} target
  */
 export function foldThread(rows, keep, target) {
   const parts = [];
   let stretch = [];
+  // Only rows the page never drew fold, and a fold keeps its first row's key as it grows, so a new
+  // row never opens it. A drawn row stays out of the fold, in its place.
   const fold = (hidden) => {
-    const key = `fold ${hidden[0].key}`;
-    if (hidden.some((row) => keep.has(row.key) || row.id === target)) parts.push(...hidden);
-    else parts.push({ kind: "fold", key, rows: hidden });
+    if (hidden.some((row) => row.id === target)) return parts.push(...hidden);
+    let shut = [];
+    const flush = () => {
+      if (shut.length) parts.push({ kind: "fold", key: `fold ${shut[0].key}`, rows: shut });
+      shut = [];
+    };
+    for (const row of hidden) {
+      if (!keep.has(row.key)) shut.push(row);
+      else {
+        flush();
+        parts.push(row);
+      }
+    }
+    flush();
   };
   for (const row of rows) {
     if (row.kind !== "result") {

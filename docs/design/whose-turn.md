@@ -318,8 +318,10 @@ Autopilot's answer is already replaceable on the server until its agent receives
 Slice 5 built the server side. Slice 6 sends `hold_ms` from a task's thread, after a person said
 yes to open question 1. One tap sends an answer with a 5 s hold, and the dock shows the answer, the
 seconds left and Undo, which sends the `DELETE`. Every tab and a reload show the same strip from
-the ask's `pending`. The strip counts down the `left_ms` the server sends, so a device clock that
-runs fast or slow counts the same 5 s, and it keeps Undo until the server says the answer applied.
+the ask's `pending`. The page turns the `left_ms` the server sends into a deadline on its own
+clock as the read arrives, so a device clock that runs fast or slow counts the same 5 s, and the
+copy of the reads it saves keeps no held answer. The strip keeps Undo until the server says the
+answer applied.
 The Desk's card and the ask page show the same strip in place of the options. An Undo forgets the
 answer's call id, so the next tap is a new answer. These answers keep the second tap and no hold:
 

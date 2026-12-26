@@ -24,8 +24,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // Tasks table's whole keys and steps, then 1 KB for the copied step the runbook edits keep and an
 // Add that waits for a cold Desk read, then 3 KB for the task thread's review fixes
 // (docs/design/whose-turn.md, slice 6): the dock's named ask, links that open at their entry,
-// Undo's focus and server clock, withdrawn asks and the open ask's facts.
-const BUDGET = 963 * 1024;
+// Undo's focus and server clock, withdrawn asks and the open ask's facts, then 1 KB for the second
+// review's: focus that stays with a person who types, a deadline taken as the read arrives and no
+// held answer in the saved copy, new options that ignore a late tap, and folds that keep drawn rows.
+const BUDGET = 964 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

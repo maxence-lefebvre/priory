@@ -16,7 +16,7 @@ import { Mark } from "./Mark.jsx";
 import { Markdown } from "./Md.jsx";
 import { InThread, TaskSections } from "./TaskSections.jsx";
 import { Linked, Time } from "./Text.jsx";
-import { Why } from "../pages/Asks.jsx";
+import { AskNotice, Why } from "../pages/Asks.jsx";
 
 /** One entry of the thread: who or what, its time, then what it says. */
 export const Entry = memo(function Entry({ id, kind, mark, who, time, children }) {
@@ -39,6 +39,7 @@ const Answered = memo(function Answered({ id, ask, live, level }) {
       <p className="said">{ask.redirected ? "Redirected " : ""}<span className="ans">{ask.answer}</span>{ask.recommended == null ? "" : ` Recommended ${ask.recommended}.`}</p>
       {ask.confidence ? <p className="sure"><span className="bars" role="img" aria-label={`Confidence ${ask.confidence}`}>{[1, 2, 3].map((n) => <i key={n} className={n <= ask.bars ? "on" : undefined} />)}</span><span><b>{ask.confidence}</b>{alone ? ` ${confidenceNote(ask.answerer === "auto" ? level : null)}` : ask.rationale ? `: ${ask.rationale}` : ""}</span></p> : null}
       {why.length ? <dl className="why">{why.map(([term, text]) => [<dt key={term}>{term}</dt>, <dd key={`${term}.`}>{text}</dd>])}</dl> : null}
+      <AskNotice id={ask.id} />
       {alone ? <p className="course"><span>{courseNote(ask.answerer, ask.confidence)}</span>{live ? <a href="#say">Say to the agent</a> : null}</p> : null}
     </Entry>
   );

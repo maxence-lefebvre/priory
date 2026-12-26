@@ -38,7 +38,7 @@ test("a fold a person opened, or one that holds the entry a link names, stays op
   const task = { id: 7, runs: [run(1, 1)], inbox: [event("e1", 2), event("e2", 3)], results: [result(1, 5)] };
   const rows = threadOf(task);
   const [fold] = foldThread(rows, NONE, null);
-  assert.deepEqual(keys(foldThread(rows, new Set([fold.rows[0].key]), null)), ["run 1", "event e1", "event e2", "result 1 implement"]);
+  assert.deepEqual(keys(foldThread(rows, new Set(fold.rows.map((row) => row.key)), null)), ["run 1", "event e1", "event e2", "result 1 implement"]);
   assert.deepEqual(keys(foldThread(rows, NONE, "event-e2")), ["run 1", "event e1", "event e2", "result 1 implement"]);
 });
 
@@ -54,6 +54,26 @@ test("a result that arrives keeps open the stretch the page drew open, and a wit
   const after = { ...before, results: [result(1, 5)] };
   assert.equal(foldThread(threadOf(after), NONE, null)[0].kind, "fold", "a stretch the page never drew folds");
   assert.deepEqual(keys(foldThread(threadOf(after), drawn, null)), ["run 1", "event e1", "event e2", "ask 4", "result 1 implement"], "one it drew stays open");
+});
+
+test("one more event never unfolds the stretch: drawn rows stay out of the fold, which keeps its key as it grows", () => {
+  const inbox = Array.from({ length: 60 }, (_, index) => event(`e${index}`, index));
+  const first = foldThread(threadOf({ id: 7, inbox }), NONE, null);
+  assert.deepEqual(keys(first), ["fold 57", "event e57", "event e58", "event e59"]);
+  const drawn = new Set(first.filter((part) => part.kind !== "fold").map((part) => part.key));
+  const more = foldThread(threadOf({ id: 7, inbox: [...inbox, event("e60", 61)] }), drawn, null);
+  assert.deepEqual(keys(more), ["fold 57", "event e57", "event e58", "event e59", "event e60"], "4 event rows, not 62");
+  assert.equal(more[0].key, first[0].key, "the fold keeps its identity");
+});
+
+test("a result that lands on a stretch with a fold keeps the fold and the drawn rows, and a fold the person opened stays open", () => {
+  const inbox = Array.from({ length: 8 }, (_, index) => event(`e${index}`, index));
+  const before = foldThread(threadOf({ id: 7, inbox }), NONE, null);
+  const drawn = new Set(before.filter((part) => part.kind !== "fold").map((part) => part.key));
+  const after = threadOf({ id: 7, inbox, results: [result(1, 20)] });
+  assert.deepEqual(keys(foldThread(after, drawn, null)), ["fold 5", "event e5", "event e6", "event e7", "result 1 implement"]);
+  const opened = new Set([...drawn, ...before[0].rows.map((row) => row.key)]);
+  assert.equal(foldThread(after, opened, null).filter((part) => part.kind === "fold").length, 0, "an opened fold stays open");
 });
 
 test("in the open stretch, more than 5 events in a row fold behind their newest 3, and a run ends the row", () => {

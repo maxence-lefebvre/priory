@@ -168,6 +168,16 @@ export const holdable = (ask, option) => !runnerOf(ask) && !ask.review && !ask.r
  */
 export const threadOfAsk = (ask, entry) => (ask?.task != null && !runnerOf(ask) && !entry.list ? `/tasks/${ask.task}#ask-${ask.id}` : null);
 
+/**
+ * A read's asks, `{ asks }`, or one ask, with each held answer's `left_ms` turned into `until`, when
+ * it applies by this device's clock, as the read arrives: a later draw, or a copy restored later,
+ * never counts from its own time. @param {any} body @param {number} now
+ */
+export function heldUntil(body, now) {
+  const local = (ask) => (ask?.pending?.left_ms == null ? ask : { ...ask, pending: { ...ask.pending, until: now + ask.pending.left_ms } });
+  return Array.isArray(body?.asks) ? { ...body, asks: body.asks.map(local) } : local(body);
+}
+
 /** The held answer still waiting on this revision of an open ask, else null. */
 export const heldOf = (ask) => (ask.state === "open" && ask.pending ? ask.pending : null);
 
