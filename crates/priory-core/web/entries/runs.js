@@ -1,3 +1,3 @@
-import { RunsList, RunsPage } from "../pages/Runs.jsx";
+import { RunLink } from "../pages/Work.jsx";
 
-export const runs = { name: "runs", List: RunsList, Page: RunsPage };
+export const runs = { name: "runs", List: RunLink, Page: RunLink };

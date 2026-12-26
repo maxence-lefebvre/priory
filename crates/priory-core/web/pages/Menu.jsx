@@ -7,12 +7,10 @@ import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { cache } from "../data.js";
 import { autopilotWords, plural } from "../desk.js";
-import { navPanels, panelHref } from "../frame.js";
 import { OrderList } from "../components/RailAbbots.jsx";
 import { useDesk, useStore } from "../hooks/useData.js";
 import { useJournals, useOwners } from "../hooks/useJournals.js";
 import { journalHref, ownerOf } from "../journals.js";
-import { PANELS } from "../pages.js";
 import { newest } from "../queries.js";
 import { signOut } from "../session.js";
 import { ago, clock } from "../times.js";
@@ -46,9 +44,9 @@ export const Abbots = ({ abbots, editing = false }) => (
 
 const MODE_WORDS = { system: "follows the system", light: "light", dark: "dark" };
 
-/** What the menu lists: the factory's own pages, on a phone the panels past the first four and the abbots, the journals no abbot owns and the sign-out. */
+/** What the menu lists: the factory's own pages, on a phone the abbots, the journals no abbot owns and the sign-out. */
 export const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = false }) {
-  const { size, layout, abbots: ordered, factory } = usePlace();
+  const { size, abbots: ordered, factory } = usePlace();
   const abbots = ordered ?? [];
   const desk = useDesk().data;
   const candidates = desk?.items.find((item) => item.kind === "memories")?.candidates;
@@ -59,7 +57,6 @@ export const MenuList = memo(function MenuList({ heading: Heading = "h1", editin
   const free = owners && journals?.filter((journal) => !ownerOf(journal.trigger, owners));
   const flows = newest(cache, "flows")?.workflows;
   const phone = size !== "wide";
-  const rest = phone ? navPanels(layout).slice(4).filter((panel) => panel !== "workflow") : [];
   const root = document.documentElement.dataset;
   const theme = THEMES.find(([key]) => key === root.theme)?.[1] ?? "Graphite";
   return (
@@ -68,13 +65,12 @@ export const MenuList = memo(function MenuList({ heading: Heading = "h1", editin
       <ul className="links">
         <Row href="/menu/workflows" icon="workflow" name="Workflows" meta={flows ? `${flows.length}, drawn step by step` : "Drawn step by step"} />
         <Row href="/menu/memories" icon="brain" name="Memories" meta={candidates ? (candidates.length ? `${plural(candidates.length, "candidate")} on your Desk` : "No candidate waits") : null} />
-        <Row href="/runbooks" icon="book-open" name="Runbooks" />
+        <Row href="/work/runbooks" icon="book-open" name="Runbooks" />
         <Row href="/" icon="bot" name="Autopilot" meta={desk ? (pilot ? autopilotWords(pilot, {}, { clock, ago }) : "Off") : null} />
         <Row href="/menu/appearance" icon="settings" name="Appearance" meta={`${theme}, ${MODE_WORDS[root.mode] ?? root.mode}`} />
         <Row href="/menu/notifications" icon="bell" name="Notifications" meta={status === "on" ? "On for this device" : status === "off" ? "Off for this device" : null} />
         <Row href="/menu/journals" icon="journal" name="Journals" meta={journals ? plural(journals.length, "trigger") : null} />
       </ul>
-      {rest.length ? <ul className="links">{rest.map((panel) => <Row key={panel} href={panelHref(panel, layout)} icon={PANELS[panel][1]} name={PANELS[panel][0]} />)}</ul> : null}
       {phone && abbots.length ? <Abbots abbots={abbots} editing={editing} /> : null}
       {free?.length ? (
         <section aria-labelledby="free-head"><div className="ghead"><h2 id="free-head">Journals with no abbot</h2></div>

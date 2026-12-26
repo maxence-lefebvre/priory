@@ -226,7 +226,7 @@ const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: 
 
 test("the dock answers the open ask: one tap for an answer it can undo, two for an irreversible one, and Answer… when the options do not fit", (t) => {
   const html = dock(draw(t, {}, { asks: [OPEN] }));
-  assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div>/);
+  assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?" data-ask="4"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, risk: ["irreversible"] }] })), /<span>staging<small>Recommended\. Tap twice<\/small><\/span>.*<span>prod<small>Tap twice<\/small><\/span>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, review: true }] })), /<span>prod<small>Tap twice<\/small>/);
   const command = { ...OPEN, command: { argv: ["make", "deploy"], runs: ["prod"] } };
@@ -279,7 +279,7 @@ test("a held answer shows on every tab from the ask's pending, counts down, and 
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
   const pending = { call: "8a3c1f6e-0000-4000-8000-000000000001", answer: "prod", by: "cli", due: new Date(1_003_200).toISOString() };
   const html = dock(draw(t, {}, { asks: [{ ...OPEN, pending }] }));
-  assert.match(html, /<p class="sr" role="status">Answered prod\. Undo before it sends\.<\/p><div class="sent"><span><b>Answered<\/b> prod\. <span aria-hidden="true">Sends in 4 s\.<\/span><\/span><button type="button" class="btn"><svg class="drain"[^>]*>.*style="animation-delay:-1800ms;animation-duration:5000ms".*<\/svg>Undo<\/button><\/div>/, "a tab that did not send it, or a reload, draws it from the server's deadline, under a live region");
+  assert.match(html, /<p class="sr" role="status">Answered prod\. Undo before it sends\.<\/p><div class="sent" data-ask="4"><span><b>Answered<\/b> prod\. <span aria-hidden="true">Sends in 4 s\.<\/span><\/span><button type="button" class="btn"><svg class="drain"[^>]*>.*style="animation-delay:-1800ms;animation-duration:5000ms".*<\/svg>Undo<\/button><\/div>/, "a tab that did not send it, or a reload, draws it from the server's deadline, under a live region");
   assert.doesNotMatch(dock(html), /data-answer|Answer with a note/, "a held answer leaves nothing else to answer with");
   assert.doesNotMatch(html, /card-opts/, "the options wait while it holds");
   const sent = stub(t, [[200, { ok: "withdrawn", ask: OPEN }], [409, { error: "applied", ask: { ...OPEN, state: "answered", answer: "prod", answered_at: new Date(1_000_000).toISOString() } }]]);
@@ -328,7 +328,7 @@ test("a 409 for an ask whose answer is held says an answer is on its way, and ev
   await settle();
   assert.equal(answers.get().notices.get(9), "An answer is on its way: prod.");
   const card = render(t, <CardOptions ask={{ ...OPEN, id: 9, pending }} />);
-  assert.match(card, /<div class="sent"><span><b>Answered<\/b> prod\. .*Undo<\/button><\/div>/, "the Desk's card shows the held answer with Undo");
+  assert.match(card, /<div class="sent" data-ask="9"><span><b>Answered<\/b> prod\. .*Undo<\/button><\/div>/, "the Desk's card shows the held answer with Undo");
   assert.doesNotMatch(card, /data-answer/, "and no live options");
 });
 
@@ -337,7 +337,7 @@ test("with two open asks the dock answers the one the address names, names it, a
   const newer = { ...OPEN, id: 990, since: at(5) };
   const named = dock(draw(t, {}, { asks: [older, newer], target: "ask-990" }));
   assert.match(named, /^<div class="tdock" tabindex="-1"><p class="dfor"><span>Answering <b>Which cluster\?<\/b><\/span><a href="#ask-3">1 more waits: show the next<\/a><\/p>/);
-  assert.match(named, /aria-label="Options for Which cluster\?"><button[^>]*data-answer="0"><span>staging/, "the options are the named ask's");
+  assert.match(named, /aria-label="Options for Which cluster\?" data-ask="990"><button[^>]*data-answer="0"><span>staging/, "the options are the named ask's");
   assert.match(dock(draw(t, {}, { asks: [older, newer] })), /Answering <b>Which region\?<\/b>.*aria-label="Options for Which region\?"/, "with no name, the oldest");
   const later = new Date(Date.now() + 3_600_000).toISOString();
   assert.match(dock(draw(t, {}, { asks: [{ ...older, snoozed_until: later }, newer] })), /Answering <b>Which cluster\?<\/b>/, "the oldest not snoozed");

@@ -1137,6 +1137,18 @@ fn desk_of(db: &Connection, items: &mut [Value]) {
 }
 
 #[test]
+fn another_runners_ask_on_the_desk_says_its_question_without_the_options() {
+    let db = state::memory();
+    let mut items = vec![
+        json!({ "kind": "ask", "id": "laptop:3", "task": null, "runner": "laptop",
+        "since": NOW, "question": "Split the migration?",
+        "what": "Split the migration? [\"split it\",\"keep one\"]" }),
+    ];
+    desk_of(&db, &mut items);
+    assert_eq!(items[0]["turn"]["why"], "on laptop: Split the migration?");
+}
+
+#[test]
 fn only_the_newest_unread_report_of_a_source_waits_on_a_person() {
     let db = task("running");
     db.execute_batch(

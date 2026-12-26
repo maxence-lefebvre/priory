@@ -1,13 +1,15 @@
 #!/bin/sh
-# Seeds a scratch state with synthetic data and serves it on 127.0.0.1:7391 for 15 minutes, with a
-# daemon pass that folds each write the page makes.
-# Usage: scripts/demo/serve.sh DIR [PRIORY_BIN]
+# Seeds a scratch state with synthetic data and serves it on 127.0.0.1:$PORT, 7391 by default, for
+# 15 minutes, with a daemon pass that folds each write the page makes.
+# Usage: [PORT=N] [SEED=FILE] scripts/demo/serve.sh DIR [PRIORY_BIN]
+# SEED is the SQL that fills the state, seed.sql by default; desk.sql holds the README's Desk.
 # DIR is a new or scratch folder. PRIORY_BIN defaults to target/debug/priory.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 dir=${1:?usage: serve.sh DIR [PRIORY_BIN]}
 bin=${2:-$root/target/debug/priory}
+port=${PORT:-7391}
 mkdir -p "$dir/home" "$dir/factory"
 cp -R "$root/examples/batches/." "$dir/factory/"
 cp "$here/prices.toml" "$dir/factory/prices.toml"
@@ -21,9 +23,9 @@ sed -i 's/^name = .*/name = "shop"/' "$dir/factory/factory.toml"
 mkdir -p "$dir/factory/memories"
 printf -- '---\nname: release-day\ndescription: When releases go out. Read it before you plan or merge a change near a release.\n---\nReleases go out on Tuesdays. Merge nothing risky on a Monday afternoon.\n' > "$dir/factory/memories/release-day.md"
 # the triggers whose journals seed.sql fills
-schedule='source = "schedule"\nrepo = "acme/shop"\nworkflow = "implement"\n'
+schedule='source = "schedule"\nrepo = "example/shop"\nworkflow = "implement"\n'
 # the abbot's triggers start its wake, whose first step is a triage
-wake='source = "schedule"\nrepo = "acme/shop"\nworkflow = "wake"\n'
+wake='source = "schedule"\nrepo = "example/shop"\nworkflow = "wake"\n'
 printf "$wake"'at = "07:00"\n\n[journal]\nkeep = "60d"\nreads = ["weekly-retro"]\n' > "$dir/factory/triggers/daily-report.toml"
 printf "$schedule"'at = "16:00"\n' > "$dir/factory/triggers/weekly-retro.toml"
 printf "$wake"'at = "06:00"\n\n[journal]\nkeep = 200\n' > "$dir/factory/triggers/deps-upgrade.toml"
@@ -40,15 +42,14 @@ printf 'name = "Bonjour"\ndescription = "Runs the morning standup."\nagent = "lo
 printf 'name = "Scribe"\ndescription = "Writes the weekly retro."\nagent = "lookout"\nlane = "ops/reports"\ntriggers = ["retro"]\n' > "$dir/factory/abbots/scribe.toml"
 # its avatar: a 64 by 64 viewBox with no width or height, as an abbot's SVG usually is
 printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f6f73"/><circle cx="32" cy="27" r="11" fill="#f2efe6"/><path d="M14 56c3-11 10-16 18-16s15 5 18 16z" fill="#f2efe6"/></svg>\n' > "$dir/factory/abbots/lookout.svg"
-printf '\n[serve]\nlisten = "127.0.0.1:7391"\ntoken_env = "PRIORY_TOKEN"\n' >> "$dir/factory/factory.toml"
+printf '\n[serve]\nlisten = "127.0.0.1:%s"\ntoken_env = "PRIORY_TOKEN"\n' "$port" >> "$dir/factory/factory.toml"
 unset PRIORY_FACTORY
 # The page's writes go to a log of the folder's own, and no GitHub login reaches the folds.
 mkdir -p "$dir/gh"
 export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token HERDR_BUS_DB="$dir/bus.db" GH_CONFIG_DIR="$dir/gh"
 [ ! -e "$PRIORY_DB" ] || { echo "serve.sh: $PRIORY_DB exists; give a new folder" >&2; exit 1; }
 "$bin" tasks --json > /dev/null # any verb creates and migrates the state
-sqlite3 "$PRIORY_DB" < "$here/seed.sql"
-sqlite3 "$PRIORY_DB" "UPDATE tasks SET labels = '{\"abbot\":\"lookout\"}' WHERE id IN (1, 5, 6)"
+sqlite3 "$PRIORY_DB" < "${SEED:-$here/seed.sql}"
 # The server publishes the page's writes, and only a daemon folds them. A `daemon --once` folds them
 # and starts no run, but it also moves the revision on each pass, so it runs only after a new write.
 # Its own pass publishes one priory.watch.posted, which is no write.

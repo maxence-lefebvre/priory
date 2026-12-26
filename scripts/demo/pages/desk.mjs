@@ -22,9 +22,8 @@ export async function check({ open, hooked, evaluate, until, sleep, change, scre
     const found = await evaluate(`({ same: [...${TABLE}.querySelectorAll("tbody tr")].every((row, at) => row === rows[at]), scroll: document.querySelector("#app .list .scroll").scrollTop })`);
     return found.same && found.scroll === 80 ? true : found;
   });
-  await hooked("a click on a row of the Desk's list opens its task", "/?view=all", 'document.querySelector("#app .list [data-href]")', {}, () => opensOnClick(evaluate, until, "#app .list"));
+  await hooked("a click on a row of the Desk's list opens its task", "/", 'document.querySelector("#app .list [data-href]")', {}, () => opensOnClick(evaluate, until, "#app .list"));
   await screen(390, 844);
-  await hooked("a click on a row of a phone's Desk opens its task", "/?view=all", 'document.querySelector("#app .panel [data-href]")', {}, () => opensOnClick(evaluate, until, "#app .panel"));
   await hooked("offline, a phone's Desk offers its asks to read and locks Done", "/", 'document.querySelector("#app .capsule")', {}, async () => {
     await sleep(1500);
     await evaluate('hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/queue", "/api/tasks"]');

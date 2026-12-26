@@ -255,7 +255,7 @@ pub(crate) fn route_in(
         }
         _ => Vec::new(),
     };
-    claim_pull_request(tx, message)?;
+    claim_pull_request(tx, message, factory)?;
     // The intake publishes no reopen, so a later event of an open pull request or issue tells it,
     // and gives back the subscriptions its close ended.
     if ![CLOSED, ISSUE_CLOSED].contains(&message.kind.as_str()) && message.data["open"] == true {
@@ -639,8 +639,11 @@ pub(crate) fn route_in(
                 })?;
             let text = message.data["text"].as_str().unwrap_or_default();
             let text = format!("{}{text}", crate::tools::SAYS);
-            // An agent that cannot hear it yet reads the request with its next prompt instead.
-            if crate::tools::say_or_hold(tx, task, &text, &state, &factory.workflows)?.is_err() {
+            // An agent that cannot hear it yet reads the request with its next prompt instead, and
+            // the inbox lists a task that has not started as unheard.
+            if crate::tools::unstarted(tx, task)?
+                || crate::tools::say_or_hold(tx, task, &text, &state, &factory.workflows)?.is_err()
+            {
                 tx.execute("UPDATE inbox SET outcome = 'kept' WHERE seq = ?1", [seq])?;
                 kill.extend(crate::tools::event(tx, task, seq, factory)?.1);
             } else {
@@ -682,6 +685,7 @@ pub(crate) fn route_in(
         .map(|(repo, number)| route::pull_request(repo, number))
     {
         kill.extend(crate::tools::timeouts_ended(tx, factory, &pull, None)?);
+        kill.extend(crate::tools::reruns::passed(tx, factory, &pull)?);
     }
     // After the delivery above, so the close reaches its subscribers.
     if [CLOSED, ISSUE_CLOSED].contains(&message.kind.as_str()) {
@@ -737,7 +741,11 @@ pub(crate) fn record(
 /// A head named after the task's branch, `priory/7-api`, counts too when its base is the trunk (a
 /// branch outside `priory/`) or another branch of the task. So a pull request or a stack a worker
 /// opened itself is its own, and a later `unsubscribe` holds.
-fn claim_pull_request(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
+fn claim_pull_request(
+    tx: &Transaction,
+    message: &Message,
+    factory: &Factory,
+) -> rusqlite::Result<()> {
     let data = &message.data;
     let (Some(repo), Some(number), Some(head)) = (
         data["repo"].as_str(),
@@ -781,7 +789,8 @@ fn claim_pull_request(tx: &Transaction, message: &Message) -> rusqlite::Result<(
     let Some((task, Some(_))) =
         claimer.filter(|(_, worktree)| worktree.as_deref().is_some_and(made))
     else {
-        return Ok(());
+        return crate::adopt::Pull::of(data)
+            .map_or(Ok(()), |pull| crate::adopt::at_event(tx, factory, &pull));
     };
     tx.execute(
         "INSERT OR IGNORE INTO subscriptions (task, resource) VALUES (?1, ?2)",

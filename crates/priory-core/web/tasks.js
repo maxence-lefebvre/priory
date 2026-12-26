@@ -1,8 +1,6 @@
-// The web Tasks panel's pure parts: its saved views and facets. No drawing, no IO.
+// The tasks' pure parts, as Work and History list them: their views, facets and search. No drawing, no IO.
 
 const ENDED = ["done", "failed", "dropped"];
-
-export const TASK_VIEWS = ["active", "blocked", "ended"];
 
 // Newest `since` first: when a task last changed state, or when another runner claimed it.
 const newest = (list) => list.sort((a, b) => String(b.since ?? "").localeCompare(String(a.since ?? "")));
@@ -16,19 +14,6 @@ export function taskViews(tasks) {
     blocked: newest(tasks.filter((task) => task.state === "blocked")),
     ended: newest(tasks.filter((task) => ENDED.includes(task.state))),
   };
-}
-
-/**
- * Running now: each live run of `/api/runs` whose task `tasks` holds, newest first, as { run, task }.
- * `tasks` is the listing after its facets and search, so they keep or drop the run with its task.
- * Another runner's run has no task id here, so it finds its task by its runner and key.
- * @param {any[]} tasks @param {any[]} runs
- */
-export function runningNow(tasks, runs) {
-  const byId = new Map(tasks.filter((task) => task.id != null).map((task) => [task.id, task]));
-  const byRunner = new Map(tasks.filter((task) => task.id == null && task.runner).map((task) => [`${task.runner}\n${task.key}`, task]));
-  const taskOf = (run) => (run.task != null ? byId.get(run.task) : byRunner.get(`${run.runner}\n${run.key}`));
-  return runs.filter((run) => !run.ended && taskOf(run)).map((run) => ({ run, task: taskOf(run) }));
 }
 
 /** A task's name in the views: its key without the source, `linear:ENG-245` as "ENG-245". @param {string | null | undefined} key */
@@ -105,12 +90,12 @@ export const remoteId = (task) => `${task.runner}:${encodeURIComponent(task.key)
 
 /**
  * Where a row of task `id` and `key` opens: its own page, by its number here or by `runner` and key
- * for another runner's task, else the Tasks list searched for its key.
+ * for another runner's task, else Work searched for its key.
  * @param {number | null | undefined} id @param {string} key @param {string | null} [runner]
  */
 export function taskHref(id, key, runner) {
   if (id != null) return `/tasks/${id}`;
-  return runner ? `/tasks/${remoteId({ runner, key })}` : `/tasks?q=${encodeURIComponent(taskLabel(key))}`;
+  return runner ? `/tasks/${remoteId({ runner, key })}` : `/work?q=${encodeURIComponent(taskLabel(key))}`;
 }
 
 /** A React key for a task row of this runner or another. @param {any} task */
@@ -159,13 +144,6 @@ export function taskFacets(tasks) {
  */
 export const filtered = (items, picks, facets = /** @type {any} */ (TASK_FACETS)) =>
   items.filter((item) => facets.every(([key, , values]) => !picks.has(key) || values(item).includes(/** @type {string} */ (picks.get(key)))));
-
-/**
- * A list's rows the server left out: `counted` in its view's count, only without a filter since
- * the server does not count them per facet, and `unloaded`, which loads them in the view that
- * shows history. @param {{ view: string, history: string, older: number | undefined, picked: boolean }} list
- */
-export const olderPart = ({ view, history, older = 0, picked }) => ({ counted: picked ? 0 : older, unloaded: view === history ? older : 0 });
 
 const TRIAGE_WORDS = { "nothing-to-do": "nothing to do", "persons-call": "your call" };
 

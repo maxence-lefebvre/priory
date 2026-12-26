@@ -351,6 +351,19 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             }
             crate::red_base::Base::Unshared => {}
         }
+        let after_result = mark.unwrap_or_default();
+        if let Some(decided) = super::reruns::same_head(
+            tx,
+            factory,
+            wait,
+            task,
+            &resource,
+            &seen,
+            &commit,
+            after_result,
+        )? {
+            return Ok(decided);
+        }
         if let Some(stopped) = repeated(tx, factory, wait, task, &resource, &seen, &commit)? {
             return Ok((stopped, None));
         }
@@ -675,7 +688,8 @@ fn repeated(
     else {
         return Ok(None);
     };
-    if !fired.red() {
+    // A second failure at one commit is no fix: `reruns::same_head` counts those.
+    if !fired.red() || fired.head == commit {
         return Ok(None);
     }
     let now = signature(seen, commit, i64::MAX);

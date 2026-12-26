@@ -27,7 +27,7 @@ const STEPS = [
 ];
 const RUNBOOK = { batch: { id: 4, key: "batch:2026-11-21-1", title: "Daily quotas", repo: "acme/api", lane: null, went: "2026-11-21T09:00:00Z" }, done: 1, total: 2, updated: "2026-11-21T16:35:00Z", steps: STEPS };
 
-function draw(t, listed, href = "/runbooks", { error = null, size = "wide" } = {}) {
+function draw(t, listed, href = "/work/runbooks", { error = null, size = "wide" } = {}) {
   if (error) cache.getQueryCache().build(cache, { queryKey: runbooks().queryKey }).setState({ status: "error", error });
   else if (listed) cache.setQueryData(runbooks().queryKey, { revision: 1, runbooks: listed });
   t.after(() => cache.clear());
@@ -68,7 +68,7 @@ test("each row with an id has a menu button, and its open menu moves, picks a pl
   const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 2, updated: null, steps: [op(1, "Turn the flag on"), op(2, "Check the totals")] };
   edits.set({ ...edits.get(), open: { runbook: "flags", step: "s1-1" } });
   t.after(() => edits.set({ ...edits.get(), open: null }));
-  const html = draw(t, [opened], "/runbooks/flags");
+  const html = draw(t, [opened], "/work/runbooks/flags");
   assert.equal(html.match(/<button type="button" class="iconbtn menu"/g).length, 2);
   assert.match(html, /class="iconbtn menu" id="[^"]+" aria-expanded="true" aria-label="Change step 1"/);
   assert.match(html, /aria-disabled="true"><svg[^]*?<\/svg>Move up<\/button>/, "the first step cannot move up");
@@ -87,7 +87,7 @@ test("an armed Remove says to tap again, and a stack step offers no Remove", (t)
   const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: null, steps: [step] };
   edits.set({ ...edits.get(), open: { runbook: "flags", step: "s1-1" }, armed: { act: "remove", runbook: "flags", step: "s1-1", at: Date.now(), timer: null } });
   t.after(() => edits.set({ ...edits.get(), armed: null }));
-  assert.match(draw(t, [opened], "/runbooks/flags"), /<button type="button" class="btn secondary act armed" id="[^"]+"><span><small>Tap again to remove<\/small>Remove<\/span><svg class="drain"/);
+  assert.match(draw(t, [opened], "/work/runbooks/flags"), /<button type="button" class="btn secondary act armed" id="[^"]+"><span><small>Tap again to remove<\/small>Remove<\/span><svg class="drain"/);
 });
 
 test("while the runbooks load the page draws its head and no empty text", (t) => {
@@ -97,7 +97,7 @@ test("while the runbooks load the page draws its head and no empty text", (t) =>
 });
 
 test("a read that failed names the runbooks with a detail line and Retry, not the empty text", (t) => {
-  const html = draw(t, null, "/runbooks", { error: Object.assign(new Error("/api/runbooks answered 503"), { path: "/api/runbooks", status: 503 }) });
+  const html = draw(t, null, "/work/runbooks", { error: Object.assign(new Error("/api/runbooks answered 503"), { path: "/api/runbooks", status: 503 }) });
   assert.match(html, /<div class="scroll"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the runbooks<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/runbooks, 503\.<\/p><\/div><\/div>/);
   assert.doesNotMatch(html, /No runbooks yet|role="tablist"/);
 });
@@ -105,7 +105,7 @@ test("a read that failed names the runbooks with a detail line and Retry, not th
 test("a runbook shows its tab, header, progress and each stack step with its pull requests", (t) => {
   const html = draw(t, [RUNBOOK]);
   assert.match(html, /<span class="meta">1 runbook, 1 step left, 1 ready<\/span>/);
-  assert.match(html, /<a role="tab" href="\/runbooks\/4" aria-selected="true">Daily quotas<span class="num">1 to do<\/span><\/a>/);
+  assert.match(html, /<a role="tab" href="\/work\/runbooks\/4" aria-selected="true">Daily quotas<span class="num">1 to do<\/span><\/a>/);
   assert.match(html, /<h2>Daily quotas <span class="mono">batch 4<\/span><\/h2><p class="meta">1 of 2 done, updated <time/);
   assert.match(html, /role="progressbar" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-label="1 of 2 done"><span style="width:50%"><\/span>/);
   assert.match(html, /<li class="rbstep"><span class="n num">1<\/span><span class="rbpill t-ok" title="merged">.*?<span class="st">merged<\/span><\/span>/);
@@ -138,9 +138,9 @@ test("a done step reads ok with a check, apart from a step to do", () => {
 test("a runbook that belongs to no batch is addressed by its slug and says who opened it", (t) => {
   const step = { position: 1, id: "s3f9a1c-1", kind: "operational", operation: "command", title: "Run the backfill", status: "to do", command: "make backfill", environment: "prod", gates: [], entries: [], pull_requests: [] };
   const opened = { runbook: { key: "runbook:invoice-review", title: "Review the invoice API", issue: "linear:ENG-412", by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: "2026-11-21T08:00:00Z", steps: [step] };
-  const html = draw(t, [RUNBOOK, opened], "/runbooks/invoice-review");
-  assert.match(html, /<a role="tab" href="\/runbooks\/4" aria-selected="false">Daily quotas/);
-  assert.match(html, /<a role="tab" href="\/runbooks\/invoice-review" aria-selected="true">Review the invoice API<span class="num">1 to do<\/span><\/a>/);
+  const html = draw(t, [RUNBOOK, opened], "/work/runbooks/invoice-review");
+  assert.match(html, /<a role="tab" href="\/work\/runbooks\/4" aria-selected="false">Daily quotas/);
+  assert.match(html, /<a role="tab" href="\/work\/runbooks\/invoice-review" aria-selected="true">Review the invoice API<span class="num">1 to do<\/span><\/a>/);
   assert.match(html, /<h2>Review the invoice API <span class="mono">runbook:invoice-review<\/span><\/h2><p class="meta">0 of 1 done, updated <time[^]*?<\/time>\. Opened by ana\. <span class="mono">linear:ENG-412<\/span><\/p>/);
   assert.match(html, /Run the backfill/);
 });
@@ -150,7 +150,7 @@ test("a done operational step is not left to do and shows no pull request count"
   const todo = { ...done, position: 2, id: "s3f9a1c-2", title: "Turn the flag on", status: "to do" };
   const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 1, total: 2, updated: null, steps: [done, todo] };
   assert.equal(left(opened), 1);
-  const html = draw(t, [opened], "/runbooks/flags");
+  const html = draw(t, [opened], "/work/runbooks/flags");
   assert.match(html, /Flags<span class="num">1 to do<\/span>/);
   assert.match(html, /<span class="meta">1 runbook, 1 step left<\/span>/);
   assert.doesNotMatch(html, /no PR yet|class="lk"/);
@@ -158,7 +158,7 @@ test("a done operational step is not left to do and shows no pull request count"
 
 test("a runbook with no step says so, not that a filter missed", (t) => {
   const empty = { runbook: { key: "runbook:empty", title: "Empty", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 0, updated: null, steps: [] };
-  const html = draw(t, [empty], "/runbooks/empty");
+  const html = draw(t, [empty], "/work/runbooks/empty");
   assert.match(html, /<p class="empty">No steps yet\.<\/p>/);
   assert.doesNotMatch(html, /No step of/);
 });
@@ -173,7 +173,7 @@ test("a pull request step shows its title, its name as a link, its review and ch
     pr(3, 303, "not seen yet"),
   ];
   const opened = { runbook: { key: "runbook:review", title: "Review", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 3, updated: null, steps };
-  const html = draw(t, [opened], "/runbooks/review");
+  const html = draw(t, [opened], "/work/runbooks/review");
   assert.match(html, /<button type="button" class="tt" id="[^"]+">Split the invoice model<\/button><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/301"[^>]*>shop#301<\/a> approved, 4\/4<\/span><\/span>/);
   assert.match(html, /<span class="rbpill t-warn" title="waits on step 1"><svg[^]*?<\/svg><span class="st">waits on step 1<\/span><\/span>/);
   assert.match(html, /<span class="rbpill t-dim" title="not seen yet"><svg[^]*?<\/svg><span class="st">not seen yet<\/span><\/span><span class="rbtitle"><button type="button" class="tt" id="[^"]+">acme\/shop#303<\/button><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/303"[^>]*>shop#303<\/a> <\/span>/);
@@ -195,20 +195,20 @@ test("a form a person types in on the empty page stays in its place when someone
 test("the address of a runbook just started says it is opening, and a start the list never shows says so", (t) => {
   t.after(reset);
   edits.set({ ...edits.get(), pending: [{ id: 1, runbook: "review", kind: "start", title: "Review", timer: null }] });
-  const html = draw(t, [RUNBOOK], "/runbooks/review");
+  const html = draw(t, [RUNBOOK], "/work/runbooks/review");
   assert.match(html, /<p class="rbopening" role="status">Opening Review…<\/p>/);
   assert.doesNotMatch(html, /aria-selected="true"|class="rbook"|class="rbnew"/);
-  assert.match(draw(t, [], "/runbooks/review"), /Opening Review…/);
+  assert.match(draw(t, [], "/work/runbooks/review"), /Opening Review…/);
   edits.set({ ...edits.get(), pending: [], note: { runbook: "review", text: "Review has not reached the list after 10 s." } });
-  assert.match(draw(t, [], "/runbooks/review"), /<p class="note" role="status">Review has not reached the list after 10 s\.<\/p>/);
+  assert.match(draw(t, [], "/work/runbooks/review"), /<p class="note" role="status">Review has not reached the list after 10 s\.<\/p>/);
 });
 
 test("an address that names a runbook the list lacks says so, and shows no other runbook or its menus", (t) => {
   t.after(reset);
-  const html = draw(t, [RUNBOOK], "/runbooks/nothing-here");
+  const html = draw(t, [RUNBOOK], "/work/runbooks/nothing-here");
   assert.match(html, /<p class="rbopening" role="status">There is no runbook nothing-here here\.<\/p>/);
   assert.doesNotMatch(html, /aria-selected="true"|class="rbook"|iconbtn menu/);
-  assert.match(draw(t, [RUNBOOK], "/runbooks"), /class="rbook"/, "the bare address shows the first");
+  assert.match(draw(t, [RUNBOOK], "/work/runbooks"), /class="rbook"/, "the bare address shows the first");
 });
 
 test("the list of places keeps its focus while a write runs, and the CLI line quotes the title for the shell", (t) => {
@@ -216,27 +216,27 @@ test("the list of places keeps its focus while a write runs, and the CLI line qu
   const op = { position: 1, id: "s1-1", kind: "operational", operation: "command", title: "Run", status: "to do", gates: [], entries: [], pull_requests: [] };
   const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: null, steps: [op] };
   edits.set({ ...edits.get(), open: { runbook: "flags", step: "s1-1" }, busy: true });
-  const html = draw(t, [opened], "/runbooks/flags");
+  const html = draw(t, [opened], "/work/runbooks/flags");
   assert.match(html, /<select id="[^"]+" aria-disabled="true">/);
   edits.set({ ...edits.get(), open: null, busy: false, newing: true, draft: { title: 'a"; rm -rf ~; "', lines: "", repo: "" } });
-  assert.match(draw(t, [opened], "/runbooks/flags"), /<code>priory runbook new --title &#x27;a&quot;; rm -rf ~; &quot;&#x27; &lt; list\.txt<\/code>/);
+  assert.match(draw(t, [opened], "/work/runbooks/flags"), /<code>priory runbook new --title &#x27;a&quot;; rm -rf ~; &quot;&#x27; &lt; list\.txt<\/code>/);
 });
 
 test("a runbook an agent's task opened names the task and offers Talk: Say while it runs, Add once it ended", (t) => {
   const opened = (talk) => ({ runbook: { key: "runbook:review", title: "Review", issue: null, task: "cli:review", by: "ana", opened: "2026-11-21T09:00:00Z", closed: null, talk }, done: 0, total: 0, updated: "2026-11-21T09:00:00Z", steps: [], notes: [] });
-  const active = draw(t, [opened({ id: 7, active: true })], "/runbooks/review");
+  const active = draw(t, [opened({ id: 7, active: true })], "/work/runbooks/review");
   assert.match(active, /Opened by ana through task <a class="mono" href="\/tasks\/7">cli:review<\/a>\.<\/p><\/div><div class="rbacts"><a class="btn secondary" href="\/tasks\/7#say">Talk<\/a><button type="button" class="btn secondary" id="rb-add"/);
   cache.clear();
-  const ended = draw(t, [opened({ id: 7, active: false })], "/runbooks/review");
+  const ended = draw(t, [opened({ id: 7, active: false })], "/work/runbooks/review");
   assert.match(ended, /cli:review<\/a>, which ended\.<\/p><\/div><div class="rbacts"><button type="button" class="btn secondary">Talk<\/button><button type="button" class="btn secondary" id="rb-add"/);
   cache.clear();
-  const elsewhere = draw(t, [opened(null)], "/runbooks/review");
+  const elsewhere = draw(t, [opened(null)], "/work/runbooks/review");
   assert.match(elsewhere, /Opened by ana through task <span class="mono">cli:review<\/span>\.<\/p><\/div>/);
   assert.doesNotMatch(elsewhere, /Talk/);
 });
 
 test("a runbook a person opened has no Talk", (t) => {
-  const html = draw(t, [{ runbook: { key: "runbook:backfill", title: "Backfill", issue: null, task: null, by: "bo", opened: "2026-11-21T09:00:00Z", closed: null, talk: null }, done: 0, total: 0, updated: "2026-11-21T09:00:00Z", steps: [], notes: [] }], "/runbooks/backfill");
+  const html = draw(t, [{ runbook: { key: "runbook:backfill", title: "Backfill", issue: null, task: null, by: "bo", opened: "2026-11-21T09:00:00Z", closed: null, talk: null }, done: 0, total: 0, updated: "2026-11-21T09:00:00Z", steps: [], notes: [] }], "/work/runbooks/backfill");
   assert.match(html, /Opened by bo\.<\/p><\/div><div class="rbacts"><button type="button" class="btn secondary" id="rb-add"/);
   assert.doesNotMatch(html, /Talk/);
 });
@@ -264,7 +264,7 @@ const gated = [
 ];
 
 test("a gate that holds is a row before the step it holds, whose pill waits on it; one that is met turns quiet", (t) => {
-  const html = draw(t, [backfill(gated)], "/runbooks/invoice");
+  const html = draw(t, [backfill(gated)], "/work/runbooks/invoice");
   assert.match(html, /<li class="rbgate"><svg[^]*?<\/svg>Step 3 waits on step 2, Backfill invoice numbers<\/li><li class="rbstep"><span class="n num">3<\/span><span class="rbpill t-warn" title="waits on step 2">/);
   assert.match(html, /<li class="rbgate met"><svg[^]*?<\/svg>Step 4 waits on step 1, Split the invoice model<\/li><li class="rbstep"><span class="n num">4<\/span><span class="rbpill t-dim" title="to do">/);
   assert.match(html, /<span class="rbprs"><code class="cmd">bin\/rails invoices:backfill_numbers<\/code><span class="tag">prod<\/span><\/span>/);
@@ -273,17 +273,17 @@ test("a gate that holds is a row before the step it holds, whose pill waits on i
 });
 
 test("once every step is done the header says All N done., and Close runbook is the primary; a batch's runbook has no Close", (t) => {
-  const html = draw(t, [backfill([op(1, "A", { status: "done" }), op(2, "B", { status: "merged" })])], "/runbooks/invoice");
+  const html = draw(t, [backfill([op(1, "A", { status: "done" }), op(2, "B", { status: "merged" })])], "/work/runbooks/invoice");
   assert.match(html, /<p class="meta">All 2 done\. Opened by ana\.<\/p>/);
   assert.match(html, /<button type="button" class="btn primary" id="rb-close" aria-disabled="false">Close runbook<\/button>/);
   cache.clear();
-  assert.doesNotMatch(draw(t, [RUNBOOK], "/runbooks/4"), /rb-close/);
+  assert.doesNotMatch(draw(t, [RUNBOOK], "/work/runbooks/4"), /rb-close/);
 });
 
 test("a picked step opens the panel: Step N of M, its command with Copy and Edit, who waits on it, and Done at its foot", (t) => {
   edits.set({ ...edits.get(), side: { runbook: "invoice", step: "s1-2" } });
   t.after(() => edits.set({ ...edits.get(), side: null, armed: null }));
-  const html = draw(t, [backfill(gated)], "/runbooks/invoice");
+  const html = draw(t, [backfill(gated)], "/work/runbooks/invoice");
   assert.match(html, /<div class="list page rbopen">/);
   assert.match(html, /<li class="rbstep picked">/);
   assert.match(html, /<aside class="rbside" aria-labelledby="rbside-title"><div class="shead"><h2 id="rbside-title" tabindex="-1"><small>Step 2 of 4<\/small>Backfill invoice numbers<\/h2><button type="button" class="iconbtn" aria-label="Close">/);
@@ -293,7 +293,7 @@ test("a picked step opens the panel: Step N of M, its command with Copy and Edit
   assert.match(html, /<div class="foot"><button type="button" class="btn primary" id="[^"]+" aria-disabled="false"><svg[^]*?<\/svg>Done<\/button><\/div><\/aside>/);
   edits.set({ ...edits.get(), armed: { act: "done", runbook: "invoice", step: "s1-2", at: Date.now(), timer: null } });
   cache.clear();
-  assert.match(draw(t, [backfill(gated)], "/runbooks/invoice"), /class="btn primary act armed" id="[^"]+"><span><small>Tap again to mark it done<\/small>Done<\/span><svg class="drain"/);
+  assert.match(draw(t, [backfill(gated)], "/work/runbooks/invoice"), /class="btn primary act armed" id="[^"]+"><span><small>Tap again to mark it done<\/small>Done<\/span><svg class="drain"/);
 });
 
 test("Copy says Copied for the step and command it copied, and Copy at the first draw of another step or command", (t) => {
@@ -302,7 +302,7 @@ test("Copy says Copied for the step and command it copied, and Copy at the first
   const panel = (step, listed = steps) => {
     edits.set({ ...edits.get(), side: { runbook: "invoice", step } });
     cache.clear();
-    return copy(draw(t, [backfill(listed)], "/runbooks/invoice"));
+    return copy(draw(t, [backfill(listed)], "/work/runbooks/invoice"));
   };
   edits.set({ ...edits.get(), copied: { runbook: "invoice", step: "s1-2", command: "bin/rails invoices:backfill_numbers" } });
   t.after(() => edits.set({ ...edits.get(), side: null, copied: null }));
@@ -314,7 +314,7 @@ test("Copy says Copied for the step and command it copied, and Copy at the first
 test("a step done by hand offers Undo done, and on a phone the panel is a sheet over the page", (t) => {
   edits.set({ ...edits.get(), side: { runbook: "invoice", step: "s1-1" } });
   t.after(() => edits.set({ ...edits.get(), side: null }));
-  const html = draw(t, [backfill(gated)], "/runbooks/invoice", { size: "compact" });
+  const html = draw(t, [backfill(gated)], "/work/runbooks/invoice", { size: "compact" });
   assert.doesNotMatch(html, /rbopen|<aside/);
   assert.match(html, /<dialog class="sheet rbsheet" aria-labelledby="rbside-title"><div class="shead"><h2 id="rbside-title" tabindex="-1"><small>Step 1 of 4<\/small>Split the invoice model<\/h2>/);
   assert.match(html, /<dt>Done by<\/dt><dd>ana<\/dd>/);
@@ -324,7 +324,7 @@ test("a step done by hand offers Undo done, and on a phone the panel is a sheet 
 test("Undo done stays off until the Done it replaces has folded", (t) => {
   edits.set({ ...edits.get(), side: { runbook: "invoice", step: "s1-1" }, pending: [{ id: 1, runbook: "invoice", kind: "done", step: "s1-1", body: {}, message: "00000000-0000-4000-8000-000000000001", late: false }] });
   t.after(() => edits.set({ ...edits.get(), side: null, pending: [] }));
-  const html = draw(t, [backfill(gated)], "/runbooks/invoice");
+  const html = draw(t, [backfill(gated)], "/work/runbooks/invoice");
   assert.match(html, /aria-disabled="true"><svg[^]*?<\/svg>Undo done<\/button>/);
 });
 
@@ -384,7 +384,7 @@ test("the phone's sheet and the page's state close together, by Escape, a tap ou
 test("Edit opens the step form in the panel: the kind, its fields, the place, the box for the step after it, Cancel and Save step", (t) => {
   openForm("invoice", gated, gated[1]);
   t.after(() => forms.set({ ...forms.get(), drafts: {} }));
-  const html = draw(t, [backfill(gated)], "/runbooks/invoice");
+  const html = draw(t, [backfill(gated)], "/work/runbooks/invoice");
   assert.match(html, /<aside class="rbside" aria-labelledby="rbside-title"><form class="rbform" aria-labelledby="rbside-title"><div class="shead"><h2 id="rbside-title" tabindex="-1"><small>Step 2 of 4<\/small>Edit step 2<\/h2>/);
   assert.match(html, /<div class="seg" role="radiogroup" aria-label="Kind"><button type="button" role="radio" aria-checked="false" tabindex="-1">Pull request<\/button><button type="button" role="radio" aria-checked="true" tabindex="0">Command<\/button><button type="button" role="radio" aria-checked="false" tabindex="-1">Other…<\/button><\/div>/);
   assert.match(html, /<textarea id="rbform-command" autoComplete="off" class="mono" rows="3" spellCheck="false" autoCapitalize="off">bin\/rails invoices:backfill_numbers<\/textarea>/);
@@ -397,7 +397,7 @@ test("Edit opens the step form in the panel: the kind, its fields, the place, th
 test("the notes list each note with who wrote it and a Remove, and the note field keeps what was typed", (t) => {
   forms.set({ ...forms.get(), notes: { invoice: "Half a note" } });
   t.after(() => forms.set({ ...forms.get(), notes: {} }));
-  const html = draw(t, [backfill(gated, [{ id: "n1", text: "Run the backfill after 11:00", by: "ana", written: null }])], "/runbooks/invoice");
+  const html = draw(t, [backfill(gated, [{ id: "n1", text: "Run the backfill after 11:00", by: "ana", written: null }])], "/work/runbooks/invoice");
   assert.match(html, /<div class="rbnotes"><h3>Notes<\/h3><ul><li><p>Run the backfill after 11:00<small>ana<\/small><\/p><button type="button" class="ghost" id="[^"]+" aria-disabled="false">Remove<\/button><\/li><\/ul>/);
   assert.match(html, /<textarea id="rbnote-invoice" rows="2" placeholder="Add a note" autoComplete="off">Half a note<\/textarea><button type="submit" class="btn secondary" aria-disabled="false">Add note<\/button>/);
 });
@@ -405,7 +405,7 @@ test("the notes list each note with who wrote it and a Remove, and the note fiel
 test("no runbook key acts in a field or under an open sheet, and the device setting turns each off but Enter", async (t) => {
   const { pressed } = await import("../hooks/useShortcuts.js");
   const { entries, register } = await import("../registry.js");
-  const { runbooks: entry } = await import("../entries/runbooks.js");
+  const { work: entry } = await import("../entries/work.js");
   const { cursor, showRunbook } = await import("../runbookkeys.js");
   const { setKeys } = await import("../components/KeysSheet.jsx");
   const op = (position, title) => ({ position, id: `s1-${position}`, kind: "operational", operation: "command", title, status: "to do", gates: [], entries: [], pull_requests: [] });
@@ -413,6 +413,7 @@ test("no runbook key acts in a field or under an open sheet, and the device sett
   const was = [...entries];
   const { querySelector } = document;
   globalThis.requestAnimationFrame = () => {};
+  location.pathname = "/work/runbooks/flags";
   register([entry]);
   showRunbook({ tabs: ["flags"], at: "flags", title: "Flags", batch: false, order: steps, steps, compact: false });
   t.after(() => {
@@ -422,6 +423,7 @@ test("no runbook key acts in a field or under an open sheet, and the device sett
     cursor.set({});
     edits.set({ ...edits.get(), side: null, armed: null });
     document.querySelector = querySelector;
+    delete location.pathname;
   });
   const body = { closest: () => null };
   const press = (key, target = body) => pressed(null, "/", null)({ key, target, preventDefault() {} });
@@ -453,12 +455,12 @@ test("the step under the cursor has a ring, and a wide screen ends with the runb
   const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 2, updated: null, notes: [], steps: [op(1, "Turn the flag on"), op(2, "Check the totals")] };
   cursor.set({ flags: "s1-2" });
   t.after(() => cursor.set({}));
-  const html = draw(t, [opened], "/runbooks/flags");
+  const html = draw(t, [opened], "/work/runbooks/flags");
   assert.equal(html.match(/class="rbstep cursor"/g).length, 1);
   assert.match(html, /<li class="rbstep cursor"><span class="n num">2<\/span>/);
   assert.match(html, /<input type="search" data-search="true"/);
   const bar = html.match(/<div class="keys">(.*?)<\/div>/)[1];
   const hints = [...bar.matchAll(/<(?:span|button[^>]*)>(.*?)<\/(?:span|button)>/g)].map(([, hint]) => hint.replace(/<kbd>([^<]+)<\/kbd>/g, "$1 "));
   assert.deepEqual(hints, ["J K move", "A add", "E edit", "X done", "Shift J K reorder", "M menu", "/ filter", "? all keys"]);
-  assert.doesNotMatch(draw(t, [opened], "/runbooks/flags", { size: "compact" }), /class="keys"/);
+  assert.doesNotMatch(draw(t, [opened], "/work/runbooks/flags", { size: "compact" }), /class="keys"/);
 });

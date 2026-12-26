@@ -12,19 +12,17 @@ const Slot = memo(function Slot({ kind, name, id, panels, opens }) {
   return Part ? <Part key={id ?? name} id={id} panels={panels} opens={opens} /> : <NotFound />;
 });
 
-// The view file's tree, for a layout that is not a plain set of tabs. Its first
-// panel is the main slot's, which a smaller screen draws alone. A view file's Runs tab draws no tab
-// here.
+// The view file's tree, for a layout that is not a plain set of tabs. Its first panel is the main
+// slot's, which a smaller screen draws alone. Its retired panels draw the place that took them, once
+// in the tree: a Runs, Tasks, Queue or Terminal tab draws Work.
 const Tree = memo(function Tree({ node, list }) {
   if (node.panel) return <Slot kind="list" name={node.panel} opens={node.opens} />;
   const [kind, children] = Object.entries(node)[0];
   if (kind !== "tabs") return <div className={`tree tree-${kind}`}>{children.map((child, i) => <Tree key={i} node={child} list={list} />)}</div>;
-  // A run opens from its task's page, so the tab bar offers no Runs tab, as the nav offers no Runs.
-  const offered = children.filter((child) => leaves(child)[0] !== "runs");
-  const open = shownTab(offered.length ? offered : children, list);
+  const open = shownTab(children, list);
   return (
     <div className="tree-tabs">
-      <nav className="tabbar" aria-label="Tabs">{offered.map((child) => <TreeTab key={leaves(child)[0]} panel={leaves(child)[0]} node={child} open={child === open} />)}</nav>
+      <nav className="tabbar" aria-label="Tabs">{children.map((child) => <TreeTab key={leaves(child)[0]} panel={leaves(child)[0]} node={child} open={child === open} />)}</nav>
       <Tree node={open} list={list} />
     </div>
   );
@@ -44,7 +42,7 @@ export const PageGrid = memo(function PageGrid() {
   return (
     <>
       {main.kind ? <Slot {...main} /> : <Tree node={main} list={list} />}
-      {drawer ? <Slot kind="drawer" name="asks" id={ask} panels={shell.panels} /> : null}
+      {drawer ? <Slot kind="drawer" name={here === "desk" && !ask ? "desk" : "asks"} id={ask} panels={shell.panels} /> : null}
     </>
   );
 });

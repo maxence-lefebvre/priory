@@ -83,7 +83,9 @@ machine.
 A phone needs that proxy for more than privacy: a browser offers a service worker and Web Push only
 on `https://` or `localhost`. On a tailnet, `tailscale serve` is such a proxy, and the daemon keeps
 listening on loopback. The server compares `Origin` with `Host` and not the scheme, so a proxy that
-keeps `Host` passes the Origin rule. [How to use the web view](../using-the-web-view.md) has the
+keeps `Host` passes the Origin rule. The proxy must pass `Content-Encoding`, `Vary` and `ETag` through as they
+are, as `tailscale serve` does, since the server sends the web view's scripts and styles Brotli
+compressed. [How to use the web view](../using-the-web-view.md) has the
 steps.
 
 ## Waiting for a change
@@ -303,8 +305,9 @@ or comes back within those 3 minutes can reach a browser twice, or not at all.
 A notification carries only an id, a title and the path that opens it
 ([serve.md](../reference/serve.md#notifications)), never the question, which can quote a result's
 summary: the phone's lock screen shows only the title. The payload is encrypted for the browser.
-An ask of a task here opens its entry in the task's thread, `/tasks/<task>#ask-<id>`. Another
-runner's ask and an ask outside a task open their own page, `/asks/<id>`. An older notification's
+An ask of a task here opens its card on the Desk, `/?card=ask%3A<id>`, which says what became of
+it when it was answered meanwhile. Another runner's ask and an ask outside a task open their own
+page, `/asks/<id>`. An older notification's
 `/asks/<id>` still opens the thread, since the ask page sends an ask of a task there.
 
 The daemon posts to the push service with `curl`, HTTPS only, with the header lines in a file of

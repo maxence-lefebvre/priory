@@ -5,35 +5,43 @@ import { QueryClientProvider } from "@tanstack/react-query";
 
 // The data modules read the device's storage and the page as they load.
 const sheet = { addEventListener() {}, open: false };
+let clicked = [];
+// The listener the Desk keeps for a sheet that closes.
+let sheetClosed = () => {};
 Object.assign(globalThis, {
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-  document: { hidden: false, addEventListener() {}, getElementById: () => sheet, querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {} } },
+  document: { hidden: false, addEventListener: (name, listener) => { if (name === "close") sheetClosed = listener; }, getElementById: () => sheet, querySelector: (selector) => ({ click: () => clicked.push(selector) }), querySelectorAll: () => [], documentElement: { dataset: {} } },
   addEventListener() {},
   location: { origin: "http://localhost" },
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { DeskList, DeskPage, DeskPreview, ACTIVE_MS, LEAVE_MS, activeLook, focusPast, markDone, noteClick, noteFocus, openNote, rowAct, watchLooks } = await import("./Desk.jsx");
+const { DeskDrawer, DeskList, DeskPage, ACTIVE_MS, activeLook, deskKey, moveOn, watchLooks } = await import("./Desk.jsx");
+const { LEAVE_MS, markDone, rowAct } = await import("./DeskActs.jsx");
 const { cache: liveCache } = await import("../data.js");
 const { Place } = await import("./place.js");
-const { answers, leaveCard, pressOption } = await import("./Asks.jsx");
+const { SHOWN_MS, optionsShown, takesTap } = await import("./Asks.jsx");
+const { history, hrefOf } = await import("../router.js");
 
 const LINKS = [{ pattern: String.raw`\B#(\d+)\b`, url: "https://github.com/{repo}/issues/$1" }];
+const you = { party: "you", why: "an ask waits" };
 const DESK = {
   revision: 4, counts: { asleep: 1, unrouted: 2 },
   items: [
-    { kind: "ask", id: 3, task: 3, key: "ENG-3", what: "Which cluster?", since: "2026-11-25T10:00:00Z" },
-    { kind: "blocked", id: 7, task: 7, key: "ENG-7", step: "implement", what: "Fix #12 first", since: "2026-11-25T09:00:00Z" },
-    { kind: "batch", id: 2, key: "batch:2026-11-25-1", what: "Invoice exports: 2 of 4 merged", since: "2026-11-25T08:00:00Z" },
-    { kind: "todo", id: 5, what: "Call <the> bank", since: "2026-11-25T08:00:00Z" },
+    { kind: "ask", id: 3, task: 3, key: "ENG-3", step: "implement", what: "Which cluster?", since: "2026-11-25T10:00:00Z", priority: "ask", turn: you },
+    { kind: "blocked", id: 7, task: 7, key: "ENG-7", step: "implement", what: "Fix #12 first", since: "2026-11-25T09:00:00Z", priority: "alarm", turn: { party: "you", why: "blocked" } },
+    { kind: "batch", id: 2, key: "batch:2026-11-25-1", what: "Invoice exports: 2 of 4 merged", since: "2026-11-25T08:00:00Z", priority: "info", turn: { party: "agent", why: "2 run" } },
+    { kind: "todo", id: 5, what: "Call <the> bank", since: "2026-11-25T08:00:00Z", priority: "info", turn: { party: "you", why: "a to-do" } },
   ],
   next: { kind: "ask", id: 3, task: 3, key: "ENG-3", why: "oldest ask", since: "2026-11-25T10:00:00Z" },
 };
-const ASKS = [{ id: 3, task: 3, key: "ENG-3", step: "implement", state: "open", revision: 2, since: "2026-11-25T10:00:00Z", question: "Which cluster?", options: ["a", "b"], recommendation: "a" }];
+DESK.ranked = [DESK.items[1], DESK.items[0], DESK.items[3], DESK.items[2]];
+const ASKS = [{ id: 3, task: 3, key: "ENG-3", step: "implement", state: "open", revision: 2, since: "2026-11-25T10:00:00Z", question: "Which cluster?", options: ["a", "b"], recommendation: "a", why: "The default one refused." }];
 const QUEUE = { running: [], waiting: [], asleep: [], up_next: [{ kind: "queued", task: 8, key: "ENG-8", why: "first in the queue", at: "2026-11-25T10:00:00Z" }] };
-const TASKS = [{ id: 7, key: "ENG-7", state: "blocked", repo: "acme/shop" }];
+const TASKS = [{ id: 7, key: "ENG-7", title: "Split the invoice model", state: "blocked", repo: "acme/shop", reason: "Fix #12 first" }];
+const QUIET = { revision: 4, counts: { asleep: 1 }, items: [], ranked: [], next: null };
 
-function draw(t, Part, { size = "wide", search = "", desk = DESK, asks = ASKS, queue = QUEUE } = {}) {
+function draw(t, Part, { size = "compact", search = "", desk = DESK, asks = ASKS, queue = QUEUE, ask = null, inbox = null } = {}) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), LINKS);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
@@ -41,135 +49,217 @@ function draw(t, Part, { size = "wide", search = "", desk = DESK, asks = ASKS, q
   cache.setQueryData(keyOf("asks"), { asks, bands: [], older: { answered: 0, withdrawn: 0 } });
   cache.setQueryData(keyOf("queue"), queue);
   cache.setQueryData(keyOf("tasks"), { tasks: TASKS, older: 0 });
+  if (inbox) cache.setQueryData(["inbox"], inbox);
   t.after(() => cache.clear());
-  const place = { size, href: `/${search}`, at: { here: "desk", ask: null }, trail: { list: "desk", listUrl: `/${search}` }, entry: {} };
+  const place = { size, href: `/${search}`, at: { here: "desk", ask }, trail: { list: "desk", listUrl: `/${search}` }, entry: {} };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Part /></Place.Provider></QueryClientProvider>);
 }
 
-test("a wide Desk draws a table whose keys link their task or batch, and each action again in its fold", (t) => {
-  const html = draw(t, DeskList);
-  assert.match(html, /^<div class="list" role="region" aria-label="Desk"><div class="lhead"><h1 tabindex="-1">Desk<\/h1><span class="cnt"><span class="n num">1<\/span><span class="w">ask needs you<span>/);
-  assert.match(html, /<tr data-href="\/asks\/3" aria-current="false">/);
-  assert.match(html, /<td class="mono">ENG-3<span class="third part">implement<\/span><\/td><td class="wf">implement<\/td>/, "a step again under its key, for when its column folds");
-  assert.match(html, /<td class="mono"><a href="\/tasks\/7" title="task 7">ENG-7<\/a><span class="third part">implement<\/span><\/td><td class="wf">implement<\/td>/);
-  assert.match(html, /<td class="mono"><a href="\/batches\/2"><span class="part">batch:<\/span><span class="part">2026-11-25-1<\/span><\/a><\/td><td class="wf"><\/td>/);
-  assert.match(html, /<span>Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12" rel="noopener noreferrer" target="_blank">#12<\/a> first<\/span>/, "a row's text links in its task's repository");
-  assert.match(html, /<div class="fifth"><span class="task-acts"><button type="button" id="fold-act-7-resume"/);
-  assert.match(html, /<td class="recw"><span class="task-acts"><button type="button" id="act-7-resume"/);
-  assert.match(html, /id="fold-todo-row-5"/);
-  assert.match(html, /Call &lt;the&gt; bank/, "a to-do's text stays escaped");
+test("a phone Desk shows the card its address names: context and the question once, then the options and one row of Write, Later, Open task and More", (t) => {
+  const html = draw(t, DeskPage, { search: "?card=ask:3" });
+  assert.match(html, /<h1 tabindex="-1">Your turn<span class="pos num">2 of 3<\/span><\/h1>/, "the stopped task ranks first, so the ask is 2 of 3");
+  assert.match(html, /<a class="iconbtn" href="\/\?card=blocked%3A7" aria-label="Previous turn">/);
+  assert.match(html, /<a class="iconbtn" href="\/\?card=todo%3A5" aria-label="Next turn">/);
+  assert.match(html, /<a class="all" href="\/\?list=yours">All 3/);
+  assert.match(html, /<p class="ctx"><a class="mono" href="\/tasks\/3" title="task 3">ENG-3<\/a><span>implement<\/span>.*?<span>revision 2<\/span><\/p>/);
+  assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">Which cluster\?<\/h2>/);
+  assert.match(html, /<div id="card-why"><\/div>/, "no heading, and no second copy of the question the title already is");
+  assert.doesNotMatch(html, /What the agent asks/);
+  assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?" data-ask="3"><button type="button" class="opt rec-opt[^"]*" data-option="0" data-answer="0"/);
+  assert.match(html, /<span>Then<\/span>.*?<span>Call &lt;the&gt; bank<\/span><\/p>/, "the turn after it, by its title");
+  assert.match(html, /<div class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><a class="ghost" data-action="open-task" aria-keyshortcuts="T" href="\/tasks\/3#ask-3">Open task<\/a><button type="button" class="ghost iconbtn" aria-label="More" popoverTarget="card-more"><svg/);
+  assert.match(html, /<div id="card-more" popover="auto" class="cpick">/, "More opens a popover, which Esc and a tap outside close");
+  assert.match(html, /Snooze until tomorrow 09:00.*?<a href="\/asks\/3">Open ask 3: its history and a note<\/a>/);
+  assert.doesNotMatch(html, /Answer with a note…/, "the card's More names its own way to a note");
+  assert.match(html, /<div class="top"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog">/, "the phone's top opens the factory's menu");
+});
+
+test("each kind of turn has its card: a stopped task's reason, time and act, a to-do's Done, a command and a non-quick ask's Answer…", (t) => {
+  const stopped = draw(t, DeskPage, { search: "?card=blocked:7" });
+  assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Split the invoice model<\/h2><p class="dline t-danger">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>on Nov 25, [^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
+  assert.match(stopped, /<p class="fact">.*?Resume makes it ready: its next run resumes the agent&#x27;s session and tells it why it stopped\./, "what Resume does");
+  assert.match(stopped, /id="card-act-7-resume"/);
+  assert.match(stopped, /data-action="later" aria-label="Later, back in 1 h"[^>]*>Later/, "a stopped task can wait an hour");
+  const todo = draw(t, DeskPage, { search: "?card=todo:5" });
+  assert.match(todo, /id="card-todo-5" class="btn secondary act" aria-disabled="false">Done</);
+  assert.match(todo, /<span class="iconbtn" role="link" aria-disabled="true" aria-label="Next turn">/, "the last card has no Next");
+  const command = [{ ...ASKS[0], options: ["run it", "skip"], command: { runs: ["run it"], argv: ["./deploy", "staging"], dir: "/srv/shop", target: "local" } }];
+  const ask = draw(t, DeskPage, { search: "?card=ask:3", asks: command });
+  assert.match(ask, /Command an answer runs.*?<code>\.\/deploy<\/code><\/li><li><code>staging<\/code>/, "the card shows the command its answer runs");
+  assert.match(ask, /<a class="btn primary" href="\/asks\/3">Answer…<\/a>/);
+  assert.doesNotMatch(ask, /card-opts/);
+});
+
+test("a turn new above the card waits behind a bar and moves nothing, and a card that left says so with Next turn", (t) => {
+  // The first draw of `?card=todo:5` saw every turn there is.
+  assert.doesNotMatch(draw(t, DeskPage, { search: "?card=todo:5" }), /newturn/);
+  const fresh = { kind: "ask", id: 11, task: 11, key: "ENG-11", what: "Ship the fix?", since: "2026-11-25T11:00:00Z", priority: "ask", turn: you };
+  const later = { ...DESK, items: [...DESK.items, fresh], ranked: [DESK.ranked[0], fresh, ...DESK.ranked.slice(1)] };
+  const html = draw(t, DeskPage, { search: "?card=todo:5", desk: later });
+  assert.match(html, /<p class="newturn" role="status"><span>1 new turn before this one: Ship the fix\?<\/span><a href="\/\?card=ask%3A11">Show it<\/a><\/p>/);
+  assert.match(html, /Your turn<span class="pos num">4 of 4<\/span>.*Call &lt;the&gt; bank/, "the card on screen stays");
+
+  const done = { ...later, items: later.items.filter((item) => item.kind !== "todo"), ranked: later.ranked.filter((item) => item.kind !== "todo") };
+  const gone = draw(t, DeskPage, { search: "?card=todo:5", desk: done });
+  assert.match(gone, /<p class="gone"><span>This turn left the Desk: Call &lt;the&gt; bank\.<\/span><a class="btn primary" href="\/\?card=blocked%3A7">Next turn<\/a><\/p>/, "the last copy stays drawn, with what became of it and the first turn left");
+  const answered = [{ ...ASKS[0], state: "answered", answer: "a", answered_by: "serve", answered_at: "2026-11-25T10:05:00Z" }];
+  const left = { ...DESK, items: DESK.items.slice(1), ranked: [DESK.ranked[0], DESK.ranked[2]] };
+  assert.match(draw(t, DeskPage, { search: "?card=ask:3", desk: left, asks: answered }), /<p class="gone"><span><b>Answered: a\.<\/b> By a person on [^<]*<\/span><a class="btn primary" href="\/\?card=blocked%3A7">Next turn<\/a><\/p>/, "a notification's card for an ask answered meanwhile shows the answer");
+});
+
+test("a quiet Desk says nothing waits on the person, then what runs, Up next, Add a task and the asleep tasks, and turns that come in change its title", (t) => {
+  const html = draw(t, DeskPage, { search: "?card=", desk: QUIET, asks: [] });
+  assert.match(html, /<h1 class="dhero" tabindex="-1">Nothing waits on you\.<\/h1>/);
+  assert.match(html, /<button type="button" class="btn primary add" data-action="add-open" aria-haspopup="dialog">.*?Add a task<\/button>/);
+  assert.match(html, /With agents.*No run is live\./);
   assert.match(html, /<a href="\/tasks\/8" title="task 8"><span class="mono">ENG-8<\/span> first in the queue<\/a>/);
-  assert.match(html, /<a class="row one calm" href="\/history\?kind=unrouted">/);
+  assert.match(html, /<a href="\/work\?group=world">1 task asleep on waits<\/a>/, "Work's group of what waits on the world");
+  assert.match(html, /<a class="open" href="\/work\?group=room">Open the queue<\/a>/);
+  const busy = draw(t, DeskPage, { search: "?card=" });
+  assert.match(busy, /<h1 class="dhero" tabindex="-1">3 turns wait on you now\.<\/h1><p class="newturn" role="status"><span>First: Split the invoice model<\/span><a href="\/\?card=blocked%3A7">Show it<\/a><\/p>/, "turns that came in later change the title, and the page stays still");
+  assert.doesNotMatch(busy, /Nothing waits on you/);
 });
 
-test("on a diocese, Needs me lists its ask, then its notes with Read, before Up next, and counts both", (t) => {
-  const ask = { kind: "ask", id: "a:1", task: null, key: "github:acme/shop#1", runner: "a", what: "Ship it?", since: "2026-11-25T10:00:00Z" };
-  const notes = [9, 10].map((id) => ({ kind: "report", id, task: null, what: `notify: task cli:x on a: note ${id}`, since: "2026-11-25T07:00:00Z" }));
-  const asks = [{ id: "a:1", key: "github:acme/shop#1", runner: "a", step: "approve", state: "open", revision: 1, since: "2026-11-25T10:00:00Z", question: "Ship it?", options: ["yes", "no"] }];
-  const html = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items: [ask, ...notes], next: null }, asks });
-  assert.match(html, /Needs me<span[^>]*>3<\/span>/, "the tab counts the ask and the two notes");
+test("the Yours list groups the person's turns, then what waits on others with its acts", (t) => {
+  const html = draw(t, DeskPage, { search: "?list=yours" });
+  assert.match(html, /<nav class="views"[^>]*>.*?href="\/\?list=yours"[^>]*aria-current="true"/);
+  assert.match(html, /<h1 class="lhero" tabindex="-1">3 turns are yours<\/h1>/);
   const at = (text) => html.indexOf(text);
-  assert.ok(at(">Asks<") < at(">Notes<") && at(">Notes<") < at(">Up next<"), "Notes sit right after Asks, before Up next");
-  assert.equal(html.match(/>Notes</g).length, 1, "no second section further down");
-  assert.equal(html.match(/>Read</g).length, 2, "each note has Read");
-  assert.doesNotMatch(html, /Since you looked/);
+  assert.ok(at("Work stopped") < at("Quick") && at("Quick") < at("Waiting on others"));
+  assert.match(html, /<a class="row trow turnrow" href="\/\?card=ask%3A3" aria-current="false"><svg class="mk you"[^>]*>.*?<\/svg><span class="ti">Which cluster\?<\/span><span class="age"><time[^>]*>[^<]*<\/time><\/span><span class="meta"><span class="key">.*?<\/span><span>implement<\/span><span>revision 2<\/span><\/span><p class="turn">The agent recommends a<\/p><\/a>/, "the shared task row: the title and age, the key and step, then one sentence");
+  assert.match(html, /<span class="ti">Split the invoice model<\/span>.*?<p class="turn">Fix #12 first<\/p>/, "a stopped task by its title, then its reason");
+  assert.match(html, /<span class="ti">Call &lt;the&gt; bank<\/span>/, "a to-do's text stays escaped");
+  assert.doesNotMatch(html, /class="chev"/);
+  assert.match(html, /<a class="mono" href="\/batches\/2">batch:2026-11-25-1<\/a>/, "the batch waits on others, with its key");
 });
 
-test("a phone Desk lists each note as its title on one line, and an open note shows its paragraphs with Read", (t) => {
-  const text = "PR 7 passed every check.\n\nIt waits for a review.\n\nNo answer is needed.";
-  const note = { kind: "report", id: 9, task: 9, key: "ENG-9", what: `notify: PR 7 is green: ${text}`, since: "2026-11-25T07:00:00Z", note: { title: "PR 7 is green", text, source: "notify", key: null, runner: null } };
-  const older = { kind: "report", id: 10, what: "backup: done", since: "2026-11-25T07:00:00Z" };
-  const desk = { ...DESK, items: [note, older] };
-  const html = draw(t, DeskPage, { size: "compact", desk });
-  assert.match(html, /<div class="sec">Notes<span>2<\/span><\/div>/);
-  assert.match(html, /<span class="l2"><button type="button" class="note-open" aria-haspopup="dialog">PR 7 is green<\/button><\/span>/);
-  assert.match(html, /<button type="button" class="note-open" aria-haspopup="dialog">backup: done<\/button>/, "a report with no note shows its line");
-  assert.doesNotMatch(html, /waits for a review|More</, "the row holds the title only");
-  assert.match(html, /<dialog class="sheet note-sheet" aria-labelledby="note-title"><\/dialog>/, "the modal stays empty until a note opens");
-
-  openNote(note, null);
-  const open = draw(t, DeskPage, { size: "compact", desk });
-  const sheet = open.slice(open.indexOf("<dialog"), open.indexOf("</dialog>"));
-  assert.match(sheet, /<h2 id="note-title">PR 7 is green<\/h2>/);
-  assert.deepEqual([...sheet.matchAll(/<p>(.*?)<\/p>/g)].map((match) => match[1]), ["PR 7 passed every check.", "It waits for a review.", "No answer is needed."]);
-  assert.match(sheet, /<a class="btn secondary" href="\/tasks\/9">Open task<\/a>.*<button type="button" id="note-row-report-9" class="btn secondary act" aria-disabled="false">Read<\/button>/);
-  openNote({ id: null }, null);
+test("another runner's ask shows its question, never the options its `what` ends with", (t) => {
+  const remote = { kind: "ask", id: "laptop:3", task: null, key: "ENG-31", step: "plan", runner: "laptop", what: 'Split the migration? ["split it","keep one"]', question: "Split the migration?", since: "2026-11-25T10:30:00Z", priority: "ask", turn: { party: "you", why: "on laptop: Split the migration?" } };
+  const desk = { ...DESK, items: [...DESK.items, remote], ranked: [...DESK.ranked, remote] };
+  const html = draw(t, DeskPage, { search: "?list=yours", desk }) + draw(t, DeskPage, { search: "?card=ask:laptop:3", desk });
+  assert.match(html, /<span class="ti">Split the migration\?<\/span>.*?<span>plan<\/span><span>laptop<\/span>/);
+  assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">Split the migration\?<\/h2>/);
+  assert.doesNotMatch(html, /split it|\[&quot;/);
 });
 
-// An element as far as noteClick reads it: its tag, its class, and its parent.
-const element = (tag, className, parent = null) => ({ tag, className, parent, closest(selector) {
-  const tags = selector.split(", ");
-  for (let at = this; at; at = at.parent) if (tags.includes(at.tag)) return at;
-  return null;
-}, querySelector: () => null });
-const NOTE = { kind: "report", id: 9, task: 9, key: "ENG-9", what: "notify: PR 7 is green: It waits.", since: "2026-11-25T07:00:00Z", note: { title: "PR 7 is green", text: "It waits.", source: "notify", key: null, runner: null } };
-const opens = (t, size) => draw(t, DeskPage, { size, desk: { ...DESK, items: [NOTE] } }).includes('<h2 id="note-title">PR 7 is green</h2>');
-
-test("a click on a note row's title, age or empty space opens the note, and one on Read or its key does not", (t) => {
-  for (const size of ["compact", "wide"]) {
-    const row = element(size === "wide" ? "tr" : "div", "row note-row");
-    const title = element("button", "note-open", element("span", "l2", row));
-    row.querySelector = (selector) => (selector === ".note-open" ? title : null);
-    const age = element("span", "age", element("span", "l1", row));
-    const read = element("button", "btn secondary act", element("span", "task-acts", row));
-    const key = element("a", "mono", element("span", "l1", row));
-    for (const [what, target] of [["title", title], ["age", age], ["empty space", row]]) {
-      noteClick(NOTE)({ target, currentTarget: row });
-      assert.ok(opens(t, size), `a click on the ${what} opens the note (${size})`);
-      openNote({ id: null }, null);
-    }
-    for (const [what, target] of [["Read", read], ["key", key]]) {
-      noteClick(NOTE)({ target, currentTarget: row });
-      assert.equal(opens(t, size), false, `a click on ${what} leaves the note closed (${size})`);
-    }
-  }
-  const phone = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items: [NOTE] } });
-  assert.match(phone, /<div class="row note-row"><span class="tile/, "the phone row is the clickable row");
-  const wide = draw(t, DeskList, { desk: { ...DESK, items: [NOTE] } });
-  assert.match(wide, /<tr class="note-row"><td>/, "the wide row takes the note row's pointer and pressed state too");
+test("another runner's ask says on its card and its row what was sent to it or refused, and a routed ask names its lead", (t) => {
+  const remote = { kind: "ask", id: "laptop:3", task: null, key: "ENG-31", step: "plan", runner: "laptop", what: "Split the migration?", question: "Split the migration?", since: "2026-11-25T10:30:00Z", priority: "ask", turn: you };
+  const desk = { ...DESK, items: [remote, DESK.items[0]], ranked: [remote, DESK.items[0]] };
+  const sentTo = { id: "laptop:3", task: null, key: "ENG-31", step: "plan", state: "open", revision: 1, since: remote.since, question: "Split the migration?", options: ["split it", "keep one"], runner: "laptop", submissions: [{ verb: "answer", text: "split it", revision: 1, sent: "2026-11-25T10:31:00Z", outcome: null }] };
+  const routed = { ...ASKS[0], routed_to: "lead" };
+  const draws = (asks) => draw(t, DeskPage, { search: "?list=yours", desk, asks }) + draw(t, DeskPage, { search: "?card=ask:laptop:3", desk, asks }) + draw(t, DeskPage, { search: "?card=ask:3", desk, asks });
+  const html = draws([sentTo, routed]);
+  assert.match(html, /<span class="ti">Split the migration\?<\/span>.*?<p class="turn"><span class="t-action">Sent to laptop: split it<\/span><\/p>/, "the row says it was sent");
+  assert.match(html, /<p class="sentline"><span class="t-action">Sent to laptop: split it<\/span><\/p>/, "and so does the card");
+  assert.match(html, /<span class="tag routed">with lead<\/span>/, "a routed ask's row names its lead");
+  assert.match(html, /<p class="routednote">.*lead is answering\. You can still answer first: the first answer stands\.<\/p>/, "and its card says the lead answers");
+  const refused = { ...sentTo, submissions: [{ ...sentTo.submissions[0], outcome: "refused", why: "the revision moved" }] };
+  assert.match(draws([refused, routed]), /<p class="sentline"><span class="t-warn">laptop refused split it: the revision moved<\/span><\/p>/);
 });
 
-test("a click that ends a text selection in a note row opens nothing", (t) => {
-  const selection = globalThis.getSelection;
-  t.after(() => { globalThis.getSelection = selection; openNote({ id: null }, null); });
-  const row = element("div", "row note-row");
-  const title = element("button", "note-open", element("span", "l2", row));
-  row.querySelector = (selector) => (selector === ".note-open" ? title : null);
-  globalThis.getSelection = () => ({ isCollapsed: false });
-  noteClick(NOTE)({ target: title, currentTarget: row });
-  assert.equal(opens(t, "compact"), false, "a selection made by dragging over the title opens nothing");
-  globalThis.getSelection = () => ({ isCollapsed: true });
-  noteClick(NOTE)({ target: title, currentTarget: row });
-  assert.ok(opens(t, "compact"), "a plain click still opens the note");
+test("a stopped task put off with Later waits in Snoozed with Bring back", (t) => {
+  const putOff = { ...DESK.items[1], snoozed_until: "2026-11-26T09:00:00Z", snoozed_at: "2026-11-25T10:00:00Z" };
+  const html = draw(t, DeskPage, { search: "?list=snoozed", desk: { ...DESK, snoozed: [putOff] } });
+  assert.match(html, /Work put off.*<div class="row trow turnrow putoff">.*<span class="ti">Split the invoice model<\/span>.*Back on Nov 26, \d\d:00<\/p><button type="button" class="btn secondary">Bring back<\/button><\/div>/);
 });
 
-test("Read in an open note reads Reading while it runs, closes the note once it succeeds, and keeps it open with the error when it fails", async (t) => {
-  const desk = { ...DESK, items: [NOTE] };
-  const sheet = () => { const html = draw(t, DeskPage, { size: "compact", desk }); return html.slice(html.indexOf("<dialog"), html.indexOf("</dialog>")); };
-  const fetched = globalThis.fetch;
-  t.after(() => { globalThis.fetch = fetched; openNote({ id: null }, null); });
-  let answer;
-  globalThis.fetch = () => new Promise((resolve) => { answer = resolve; });
-  const reply = (status, body) => answer({ status, json: async () => body });
-
-  // The note stays on the desk after the read, as on a view-only machine, whose read goes through the log.
-  openNote(NOTE, null);
-  let read = rowAct(NOTE, 4);
-  // Its row folds away as the person presses (data-left), and comes back once the read fails.
-  assert.match(sheet(), /<button type="button" id="note-row-report-9" class="btn secondary act" aria-disabled="true" aria-busy="true" data-left="">Reading…<\/button>/);
-  reply(500, { error: "the log refused it" });
-  await read;
-  assert.match(sheet(), /<h2 id="note-title">PR 7 is green<\/h2>/, "a failed read keeps the note open");
-  assert.match(sheet(), /<p class="note acts-note" role="status">Could not read it: the log refused it\.<\/p>/);
-  assert.match(sheet(), /aria-disabled="false">Read<\/button>/);
-
-  read = rowAct(NOTE, 4);
-  reply(200, { read: "9 read" });
-  await read;
-  assert.equal(sheet(), '<dialog class="sheet note-sheet" aria-labelledby="note-title">', "a read that succeeds closes the note while its row is still listed");
+test("a comment that reached no agent shows who wrote it and why once, and its task's acts: Say to and Resume", (t) => {
+  const comment = { kind: "comment", id: 40, task: 7, key: "ENG-7", what: "acme/shop#198: a comment, the newest by rosa, reached no agent: task 7 is blocked", since: "2026-11-25T10:40:00Z", priority: "warning", turn: you };
+  const desk = { ...DESK, items: [comment], ranked: [comment] };
+  const inbox = { revision: 4, unrouted: { owned: [], other: [], dropped: [], unheard: [{ task: { id: 7, key: "ENG-7", state: "blocked", workflow: "fix" }, say_text: "Read the new comments.", events: [{ type: "github.pull_request_review_comment.created", subject: "acme/shop#198", line: "Use the order id here.", time: "2026-11-25T10:40:00Z" }] }] } };
+  const html = draw(t, DeskPage, { search: "?card=comment:40", desk, inbox });
+  assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">A comment on acme\/shop#198 reached no agent<\/h2><p class="dline">The newest by rosa: task 7 is blocked\.<\/p>/);
+  assert.match(html, /Use the order id here\./, "the comment's own words");
+  assert.match(html, />Say to ENG-7<\/button>.*?id="act-7-resume"/, "the acts the unrouted card has for it");
+  assert.equal(html.match(/task 7 is blocked/g).length, 1, "each thing once");
 });
 
-// Answers each POST in the order the test calls `reply`, by its path.
+test("the asks lists keep the Asks list's facets, groups and Older asks, under the Desk's address", (t) => {
+  const answered = { ...ASKS[0], id: 4, state: "answered", answer: "a", answered_at: "2026-11-24T10:00:00Z", question: "Ship it?" };
+  const html = draw(t, DeskPage, { search: "?list=asks", asks: [...ASKS, answered] });
+  assert.match(html, /href="\/\?list=asks"[^>]*aria-current="true"/);
+  assert.match(html, /<div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by band">/);
+  assert.match(html, /<a href="\/\?list=asks&amp;band=/, "a facet keeps its list");
+  assert.ok(html.indexOf(">Open<") < html.indexOf(">Answered earlier<"));
+  assert.match(html, /href="\/asks\/4"/, "an ask row opens the ask");
+  const changed = draw(t, DeskPage, { search: "?list=asks", asks: [{ ...ASKS[0], changed: "2026-11-25T11:00:00Z" }] });
+  assert.match(changed, /<a class="row  changed" href="\/asks\/3"[^>]*><span class="sr">Changed\. <\/span>/, "an ask whose task changed since the visit has its dot");
+  assert.match(draw(t, DeskPage, { search: "?list=snoozed", asks: [] }), /No snoozed asks\. A snoozed ask waits here until its time\./);
+});
+
+test("a wide Desk lists the turns beside the card the address names, and a list alone asks to select one", (t) => {
+  const list = draw(t, DeskList, { size: "wide", search: "?card=ask:3" });
+  assert.match(list, /<a class="row trow turnrow" href="\/\?card=ask%3A3" aria-current="true"/);
+  assert.match(list, /<div class="keys"><span><kbd>J<\/kbd><kbd>K<\/kbd>next, previous<\/span><span><kbd>1<\/kbd>to<kbd>9<\/kbd>answer<\/span><span><kbd>Z<\/kbd>undo<\/span><span><kbd>L<\/kbd>later<\/span><span><kbd>T<\/kbd>task<\/span>/, "the bar names the deck's own keys");
+  assert.match(draw(t, DeskDrawer, { size: "wide", search: "?card=ask:3" }), /<aside class="drawer" aria-label="Your turn"><div class="deck">.*Which cluster\?/);
+  assert.match(draw(t, DeskDrawer, { size: "wide", search: "?list=asks" }), /Select a turn or an ask to read it here\./);
+});
+
+test("a new card's options take no tap for 600 ms, so a double tap's second tap or a held key answers nothing", () => {
+  assert.equal(SHOWN_MS, 600);
+  assert.equal(takesTap(1000, 1300), false, "a double tap's second tap, 300 ms on");
+  assert.equal(takesTap(1000, 1599), false);
+  assert.equal(takesTap(1000, 1600), true);
+});
+
+test("options that change under the finger take no tap for 600 ms: a new revision, a new option list or options back from a held answer", () => {
+  const ask = { id: 3, revision: 2, options: ["a", "b"] };
+  const first = optionsShown(ask, false);
+  assert.equal(optionsShown({ ...ask }, false), first, "the same options redrawn keep their time");
+  assert.notEqual(optionsShown({ ...ask, revision: 3 }, false), first, "a new revision");
+  assert.notEqual(optionsShown({ ...ask, options: ["b", "a"] }, false), first, "new options under the same revision");
+  assert.notEqual(optionsShown({ ...ask, id: 4 }, false), first, "another ask");
+  assert.notEqual(optionsShown(ask, true), first, "options back after an Undo");
+});
+
+test("1 to 9 press the card's option, Z its Undo, L its Later, J and K the next and previous turn and T its task, and a key held down presses nothing", (t) => {
+  t.after(() => { clicked = []; history.push("/"); });
+  history.push("/?card=ask:3");
+  assert.equal(deskKey({ key: "2", repeat: false }), true);
+  assert.deepEqual(clicked, ['.deck .card-opts [data-answer="1"]']);
+  assert.equal(deskKey({ key: "2", repeat: true }), true, "a repeat is the Desk's, and does nothing");
+  assert.equal(clicked.length, 1);
+  deskKey({ key: "z", repeat: false });
+  deskKey({ key: "l", repeat: false });
+  assert.deepEqual(clicked.slice(1), [".deck .sent .btn", '.deck [data-action="later"]']);
+  assert.equal(deskKey({ key: "x", repeat: false }), false);
+  deskKey({ key: "j", repeat: false });
+  deskKey({ key: "k", repeat: false });
+  deskKey({ key: "t", repeat: false });
+  assert.deepEqual(clicked.slice(3), ['.deck .dhead a[aria-label="Next turn"]', '.deck .dhead a[aria-label="Previous turn"]', '.deck [data-action="open-task"]']);
+  history.push("/asks/3");
+  assert.equal(deskKey({ key: "1", repeat: false }), false, "an ask's own page keeps its keys");
+});
+
+test("a digit typed just after a sheet or the search closes was the sheet's, and presses nothing for 600 ms", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 50_000 });
+  t.after(() => { clicked = []; history.push("/"); });
+  history.push("/?card=ask:3");
+  sheetClosed();
+  assert.equal(deskKey({ key: "1", repeat: false }), true, "the Desk takes the key, so no other shortcut acts on it");
+  deskKey({ key: "l", repeat: false });
+  assert.deepEqual(clicked, ['.deck [data-action="later"]'], "a letter still acts");
+  t.mock.timers.tick(SHOWN_MS);
+  deskKey({ key: "1", repeat: false });
+  assert.deepEqual(clicked.slice(1), ['.deck .card-opts [data-answer="0"]']);
+});
+
+test("the person's own answer moves the deck to the turn after it, and a reply that lands after they moved on moves nothing", (t) => {
+  t.after(() => history.push("/"));
+  const order = ["blocked:7", "ask:3", "todo:5"];
+  history.push("/?card=ask%3A3");
+  moveOn("ask:3", order);
+  assert.equal(hrefOf(history.location), "/?card=todo%3A5");
+  history.push("/?card=blocked%3A7");
+  moveOn("ask:3", order);
+  assert.equal(hrefOf(history.location), "/?card=blocked%3A7", "a late reply leaves the card the person chose");
+  history.push("/?card=todo%3A5");
+  moveOn("todo:5", order);
+  assert.equal(hrefOf(history.location), "/?card=blocked%3A7", "after the last turn, the first one the person skipped");
+  moveOn("blocked:7", ["blocked:7"]);
+  assert.equal(hrefOf(history.location), "/?card=", "after the only turn, the quiet Desk");
+});
+
 function serve(t) {
   const fetched = globalThis.fetch;
   const waiting = new Map();
@@ -177,239 +267,49 @@ function serve(t) {
   globalThis.fetch = (path) => new Promise((resolve) => { waiting.set(path, resolve); });
   return (path, status, body = {}) => waiting.get(path)({ status, json: async () => body });
 }
+const NOTE = { kind: "report", id: 9, task: 9, key: "ENG-9", what: "notify: PR 7 is green: It waits.", since: "2026-11-25T07:00:00Z", priority: "info", turn: you, note: { title: "PR 7 is green", text: "It waits.", source: "notify", key: null, runner: null } };
 const TODO = DESK.items[3];
 const leftOf = (html, id) => new RegExp(`id="${id}"[^>]*data-left=""`).test(html);
+const only = (items) => ({ ...DESK, items, ranked: items });
 
-test("a read row stays folded while a later read still lists it, and leaves once a read drops it", async (t) => {
-  const reply = serve(t);
-  const desk = { ...DESK, items: [NOTE] };
-  liveCache.setQueryData(["desk"], desk);
-  const read = rowAct(NOTE, 4);
-  reply("/api/inbox/9/read", 200, { read: "9 read" });
-  await read;
-  // As on a view-only machine, whose read goes through the log and drops the row a tick later.
-  assert.ok(leftOf(draw(t, DeskList, { desk }), "row-report-9"), "the row stays folded while the desk lists it");
-  liveCache.setQueryData(["desk"], { ...desk });
-  assert.ok(leftOf(draw(t, DeskList, { desk }), "row-report-9"), "a read that still lists it keeps it folded");
-  liveCache.setQueryData(["desk"], { ...desk, items: [] });
-  assert.equal(leftOf(draw(t, DeskList, { desk }), "row-report-9"), false, "a read without it ends the fold");
-});
-
-test("a read row that a read still lists after 10 s unfolds again with a notice", async (t) => {
+test("a read card's Read stays folded while a later read still lists it, and unfolds after 10 s with a notice", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const reply = serve(t);
-  const desk = { ...DESK, items: [NOTE] };
+  const desk = only([NOTE]);
   liveCache.setQueryData(["desk"], desk);
   const read = rowAct(NOTE, 4);
   reply("/api/inbox/9/read", 200, { read: "9 read" });
   await read;
-  t.mock.timers.tick(LEAVE_MS - 1);
-  assert.ok(leftOf(draw(t, DeskList, { desk }), "row-report-9"));
-  t.mock.timers.tick(1);
-  const html = draw(t, DeskList, { desk });
-  assert.equal(leftOf(html, "row-report-9"), false, "the row comes back");
+  assert.ok(leftOf(draw(t, DeskPage, { desk, search: "?card=report:9" }), "card-row-report-9"), "it stays folded while the desk lists it");
+  t.mock.timers.tick(LEAVE_MS);
+  const html = draw(t, DeskPage, { desk, search: "?card=report:9" });
+  assert.equal(leftOf(html, "card-row-report-9"), false, "Read comes back");
   assert.match(html, /<p class="note acts-note" role="status">The desk still lists it\. Refresh, or try again\.<\/p>/);
-  assert.match(html, /id="row-report-9" class="btn secondary act" aria-disabled="false">Read</, "and takes a press again");
 });
 
-test("a leaving row takes no press: its action is disabled and a click on the row opens nothing", async (t) => {
+test("a Read and a Done pressed together each keep their own fold until a read drops their item", async (t) => {
   const reply = serve(t);
-  const desk = { ...DESK, items: [NOTE] };
-  liveCache.setQueryData(["desk"], desk);
-  const read = rowAct(NOTE, 4);
-  reply("/api/inbox/9/read", 200, { read: "9 read" });
-  await read;
-  assert.match(draw(t, DeskList, { desk }), /id="row-report-9" class="btn secondary act" aria-disabled="true" data-left="">Read</);
-  const row = element("tr", "note-row");
-  const title = element("button", "note-open", row);
-  row.querySelector = (selector) => (selector === ".note-open" ? title : selector === "[data-left]" ? {} : null);
-  noteClick(NOTE)({ target: title, currentTarget: row });
-  assert.equal(opens(t, "wide"), false, "the faded row does not reopen its note");
-  liveCache.setQueryData(["desk"], { ...desk, items: [] });
-});
-
-test("a Read and a Done pressed together each keep their row folded until its own read drops it", async (t) => {
-  const reply = serve(t);
-  const desk = { ...DESK, items: [NOTE, TODO] };
+  const desk = only([NOTE, TODO]);
   liveCache.setQueryData(["desk"], desk);
   const read = rowAct(NOTE, 4);
   const done = markDone(TODO.id);
   reply("/api/todos/5/done", 200);
   await done;
-  let html = draw(t, DeskList, { desk });
-  assert.deepEqual([leftOf(html, "row-report-9"), leftOf(html, "todo-row-5")], [true, true], "the first to finish keeps both folded");
-  const inert = (html) => [...html.matchAll(/<(div|tr) [^>]*?inert=""[^>]*>/g)].length;
-  assert.equal(inert(html), 2, "and out of the Tab order");
+  const both = (html) => [leftOf(html, "card-row-report-9"), leftOf(html, "card-todo-5")];
+  const drawBoth = () => draw(t, DeskPage, { desk, search: "?card=report:9" }) + draw(t, DeskPage, { desk, search: "?card=todo:5" });
+  assert.deepEqual(both(drawBoth()), [true, true]);
   reply("/api/inbox/9/read", 200, { read: "9 read" });
   await read;
-  liveCache.setQueryData(["desk"], { ...desk, items: [NOTE] });
-  html = draw(t, DeskList, { desk });
-  assert.deepEqual([leftOf(html, "row-report-9"), leftOf(html, "todo-row-5")], [true, false], "a read without the to-do ends its fold only");
-  assert.equal(inert(html), 1, "and gives the to-do back to the Tab order");
-  liveCache.setQueryData(["desk"], { ...desk, items: [] });
+  liveCache.setQueryData(["desk"], only([NOTE]));
+  assert.deepEqual(both(drawBoth()), [true, false], "a read without the to-do ends its fold only");
+  liveCache.setQueryData(["desk"], only([]));
 });
 
-// Rows as focusPast sees them: a name for a row with a control, `left` for one that holds [data-left],
-// `link` for a row that is itself a link.
-const fakeRows = (...specs) => {
-  const parent = { children: [] };
-  parent.children = specs.map((spec) => {
-    const { name = spec, left = false, link = false } = spec && typeof spec === "object" ? spec : {};
-    const row = { parentElement: parent, name: link ? name : undefined, matches: () => link };
-    row.querySelector = (selector) => (selector === "[data-left]" ? (left ? {} : null) : name && !link ? { name } : null);
-    return row;
-  });
-  return parent.children;
-};
-
-test("before a row folds, the focus moves to the next row's control, else the previous row's, else the heading", () => {
-  const heading = { name: "Desk" };
-  const rows = fakeRows;
-  const [group, first, second, third] = rows(null, "note 1", "note 2", "note 3");
-  assert.deepEqual(focusPast(second, heading), { name: "note 3" }, "the next row");
-  assert.deepEqual(focusPast(third, heading), { name: "note 2" }, "the last row hands it to the one before");
-  assert.deepEqual(focusPast(first, heading), { name: "note 2" });
-  assert.equal(group.querySelector(), null, "a group heading row has no control");
-  const [only] = rows("note 1");
-  assert.equal(focusPast(only, heading), heading, "the only row hands it to the Desk heading");
-  assert.equal(focusPast(null, heading), null, "focus outside a row stays");
-});
-
-test("the focus passes over a row that is leaving too, and lands on a row that is itself a link", () => {
-  const heading = { name: "Desk" };
-  const [first, leaving, last] = fakeRows("note 1", { name: "note 2", left: true }, "note 3");
-  assert.deepEqual(focusPast(first, heading), { name: "note 3" }, "a leaving row is no place for the focus");
-  assert.deepEqual(focusPast(last, heading), { name: "note 1" });
-  assert.equal(focusPast(leaving, heading).name, "note 3", "the leaving row itself still hands the focus on");
-  const [todo, task] = fakeRows("Done", { name: "task 7", link: true });
-  assert.equal(focusPast(todo, heading), task, "a task row that is a link takes the focus itself");
-});
-
-test("a closed note gives the focus back to its row, else to the note now in its place, else to the Desk heading", () => {
-  const opener = { isConnected: true }, gone = { isConnected: false }, heading = { name: "Desk" };
-  const rows = [{ name: "note 1" }, { name: "note 3" }];
-  assert.equal(noteFocus(opener, 1, rows, heading), opener, "Close or Esc returns to the row that opened it");
-  assert.equal(noteFocus(gone, 1, rows, heading), rows[1], "Read moves to the note after the one read");
-  assert.equal(noteFocus(gone, 2, rows, heading), rows[1], "Read of the last note moves to the note before it");
-  assert.equal(noteFocus(gone, 0, [], heading), heading, "Read of the only note moves to the Desk heading");
-});
-
-test("a wide Desk's table breaks a long key into parts that wrap whole, with its step under it for when its column folds", (t) => {
-  const ask = { ...ASKS[0], key: "schedule:mutation-cleanup@2026-12-25T01:00:00Z", step: "approve-implementation" };
-  const html = draw(t, DeskList, { asks: [ask] });
-  assert.match(html, /<table class="tbl asks">/);
-  assert.match(html, /<td class="mono"><span class="part">schedule:<\/span><span class="part">mutation-cleanup@<\/span><span class="part">2026-12-25T<\/span><span class="part">01:00:00Z<\/span><span class="third part">approve-implementation<\/span><\/td><td class="wf">approve-implementation<\/td>/);
-});
-
-test("the Desk's Queue and Asleep views draw the shared task row, with its turn, and a step equal to its workflow once", (t) => {
-  const task = { id: 60, key: "schedule:bonjour@2026-12-25T06:00:00Z", workflow: "bonjour", step: "bonjour", state: "queued", since: "2026-11-25T10:00:00Z", turn: { party: "room", why: "queue position 2" } };
-  const html = draw(t, DeskList, { search: "?view=queue", queue: { ...QUEUE, waiting: [task] } });
-  assert.ok(html.includes('<div class="row trow" data-href="/tasks/60"><svg class="mk room"'), html);
-  assert.ok(html.includes('<span class="quiet">@2026-12-25T06:00:00Z</span></span></a><span>bonjour</span><span>queued</span></span><p class="turn"><span class="party">Waits for room:</span> queue position 2</p></div>'), html);
-  assert.ok(!html.includes("bonjour, bonjour"));
-  const asleep = { ...task, state: "asleep", turn: { party: "world", why: "waits on CI of acme/shop#12" } };
-  const sleeping = draw(t, DeskList, { search: "?view=asleep", queue: { ...QUEUE, waiting: [], asleep: [asleep] } });
-  assert.ok(sleeping.includes('<p class="turn"><span class="party">Waits on the world:</span> waits on CI of acme/shop#12</p>'), sleeping);
-});
-
-test("a wide Desk lists each report its count names as a row of its table", (t) => {
-  const report = { kind: "report", id: 9, key: "schedule:weekly", what: "Weekly report", since: "2026-11-25T07:00:00Z" };
-  const html = draw(t, DeskList, { desk: { ...DESK, items: [DESK.items[0], report] } });
-  assert.match(html, /Also 1 note\./);
-  assert.match(html, /<tr class="grp"><td colSpan="6">Notes<span>1<\/span><\/td><\/tr><tr class="note-row"><td>.*report.*<\/td><td class="mono"><span class="mono"><span class="part">schedule:<\/span><span class="part">weekly<\/span><\/span><\/td>/);
-  assert.equal(html.match(/Weekly report/g).length, 1, "the report shows once, in the table");
-});
-
-test("a phone's Desk lists its rows and ends with the Answer capsule beside Add", (t) => {
-  const html = draw(t, DeskPage, { size: "compact" });
-  assert.match(html, /^<div class="flat"><div class="top"><span class="fac">shop<\/span><\/div><div class="panel" role="region" aria-label="Desk"><h1 class="sr" tabindex="-1">Desk<\/h1><div class="scroll desk-end">/);
-  assert.match(html, /<div class="sec">Asks<span>oldest first<\/span><\/div><a class="row " href="\/asks\/3" aria-current="false">/);
-  assert.match(html, /<a class="mono" href="\/tasks\/7" title="task 7">ENG-7<\/a>/);
-  assert.match(html, /<a class="capsule " href="\/asks\/3"><svg[^>]*>.*<\/svg>Answer 1 ask<\/a><button type="button" class="fab" data-action="add-open"/);
-});
-
-test("a saved view draws its own rows, and a preview has no capsule", (t) => {
-  assert.match(draw(t, DeskList, { search: "?view=running" }), /<p class="empty">No run is live\. Runs show here while an agent works\.<\/p>/);
-  const preview = draw(t, DeskPreview);
-  assert.match(preview, /^<div><div class="top">/);
-  assert.doesNotMatch(preview, /capsule/);
-});
-
-test("a Desk with autopilot on draws its banner above the others, with Turn off", (t) => {
+test("a Desk with autopilot on draws it as one line with Turn off at its end, under a banner that says nothing starts", (t) => {
   const autopilot = { window: 4, since: "2026-11-25T22:00:00Z", until: "2026-11-26T08:00:00Z", level: "high", lanes: [], answered: 3, left: 1 };
-  const html = draw(t, DeskPage, { size: "phone", desk: { ...DESK, autopilot, paused: "paused since 2026-11-25T09:00:00Z: deploy" } });
-  assert.match(html, /<div class="banner pilot" role="status"><svg[^>]*>.*?<\/svg><div><span>Autopilot is on until \d\d:\d\d \(high, every lane\)\. It answered 3 and left 1\.<\/span><br\/><button type="button" id="autopilot-off" class="btn secondary" aria-disabled="false">Turn off<\/button><\/div><\/div><div class="banner" role="status">/);
-  assert.doesNotMatch(draw(t, DeskPage, { size: "phone" }), /autopilot-off/, "no banner while autopilot is off");
-});
-
-const nextOf = (html) => html.match(/<section class="next" aria-label="The next thing">.*?<\/section>/)?.[0] ?? null;
-
-test("the next card draws an ask's options, each armed by its first press, and a link to answer with a note", (t) => {
-  const card = nextOf(draw(t, DeskPage, { size: "compact" }));
-  assert.match(card, /<div class="opts card-opts" role="group" aria-label="Options"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>a<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>b<\/span><\/button><\/div>/);
-  assert.match(card, /<a class="ghost" href="\/asks\/3">Answer with a note…<\/a><\/section>$/);
-  assert.doesNotMatch(card, /Answer…<\/a>/, "the options replace Answer…");
-  t.after(() => answers.set({ ...answers.get(), armed: null }));
-  answers.set({ ...answers.get(), armed: { id: 3, revision: 2, text: "b", at: 0 } });
-  assert.match(nextOf(draw(t, DeskPage, { size: "compact" })), /<button type="button" class="opt   armed" data-option="1" data-answer="1"><span><small>Tap again to send<\/small>Confirm: b<small>Cancels in 4 s<\/small><\/span><svg class="drain"/);
-});
-
-test("the next card keeps Answer… for a command ask, a plan ask or more than 4 options, and draws nothing with no next", (t) => {
-  const answerOnly = '<a class="btn primary" href="/asks/3">Answer…</a></section>';
-  for (const fields of [{ command: { argv: ["make", "deploy"], runs: ["a"] } }, { approves_plan: true }, { options: ["a", "b", "c", "d", "e"] }]) {
-    const card = nextOf(draw(t, DeskPage, { size: "compact", asks: [{ ...ASKS[0], ...fields }] }));
-    assert.ok(card.endsWith(answerOnly), JSON.stringify(fields));
-    assert.doesNotMatch(card, /card-opts/);
-  }
-  const html = draw(t, DeskPage, { size: "compact", desk: { ...DESK, items: [], next: null }, asks: [] });
-  assert.equal(nextOf(html), null);
-  assert.doesNotMatch(html, /card-opts/, "no open ask draws no option list");
-});
-
-const settle = () => new Promise((resolve) => setImmediate(resolve));
-
-test("a second press on the card's armed option sends it, and a stale revision says so on the card", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
-  const sent = [];
-  globalThis.fetch = async (path, init) => {
-    sent.push([path, JSON.parse(init.body)]);
-    return { status: 409, json: async () => ({ error: "stale revision", ask: { ...ASKS[0], revision: 3 } }) };
-  };
-  t.after(() => {
-    delete globalThis.fetch;
-    answers.set({ ...answers.get(), armed: null, pending: null, notices: new Map() });
-  });
-  pressOption(ASKS[0], 1, false);
-  assert.equal(answers.get().armed.text, "b", "the first press arms");
-  assert.equal(sent.length, 0, "the first press sends nothing");
-  t.mock.timers.tick(100);
-  pressOption(ASKS[0], 1, false);
-  assert.equal(sent.length, 0, "a second press within 250 ms sends nothing");
-  t.mock.timers.tick(400);
-  pressOption(ASKS[0], 1, false);
-  await settle();
-  await settle();
-  assert.equal(sent.length, 1);
-  const [path, body] = sent[0];
-  assert.equal(path, "/api/asks/3/answer");
-  assert.deepEqual({ option: body.option, revision: body.revision }, { option: "b", revision: 2 });
-  assert.equal(answers.get().armed, null, "sending disarms");
-  assert.match(nextOf(draw(t, DeskPage, { size: "compact" })), /<p class="warnline" role="status">The question changed\. Read revision 3 and answer again\.<\/p><a class="ghost" href="\/asks\/3">/);
-});
-
-test("the card's option disarms after 4 s, and leaving the card disarms its ask but not another's", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 2_000_000 });
-  t.after(() => answers.set({ ...answers.get(), armed: null }));
-  pressOption(ASKS[0], 0, false);
-  t.mock.timers.tick(4000);
-  assert.equal(answers.get().armed, null, "the arm lapses after 4 s");
-  pressOption(ASKS[0], 0, false);
-  leaveCard(9);
-  assert.equal(answers.get().armed?.id, 3, "leaving another ask's card keeps this arm");
-  leaveCard(3);
-  assert.equal(answers.get().armed, null, "leaving the card disarms, so opening the ask finds nothing armed");
-  pressOption(ASKS[0], 0, true);
-  assert.equal(answers.get().armed, null, "an option that is off does not arm");
+  const html = draw(t, DeskPage, { search: "?card=ask:3", desk: { ...DESK, autopilot, paused: "paused since 2026-11-25T09:00:00Z: deploy", reclaim: "Reclaimed 2 GB of build output." } });
+  assert.match(html, /<div class="deck"><div class="banner" role="status"><svg[^>]*>.*?<\/svg><span>paused [^<]*: deploy<\/span><\/div><div class="blines"><div class="bline pilot" role="status"><svg[^>]*>.*?<\/svg><span title="[^"]*">Autopilot is on until \d\d:\d\d \(high, every lane\)\. It answered 3 and left 1\.<\/span><button type="button" id="autopilot-off" class="ghost" aria-disabled="false">Turn off<\/button><\/div><div class="bline" role="status"><svg[^>]*>.*?<\/svg><span title="Reclaimed 2 GB of build output\.">Reclaimed 2 GB of build output\.<\/span><\/div><\/div>/, "the pause stays loud; autopilot and the reclaim stack as lines");
+  assert.doesNotMatch(draw(t, DeskPage, { search: "?card=ask:3" }), /autopilot-off/, "no banner while autopilot is off");
 });
 
 test("a look has a person behind it when the Desk just came into view or an input came in the last 5 minutes", () => {
@@ -420,7 +320,7 @@ test("a look has a person behind it when the Desk just came into view or an inpu
   assert.equal(activeLook(false, -Infinity, now), false);
 });
 
-test("Up next counts as a look at the desk on screen in a visible page, and after each desk read while it stays there", (t) => {
+test("the deck counts as a look on screen in a visible page, and after each desk read while it stays there", (t) => {
   let observed = null;
   const listeners = new Map();
   globalThis.IntersectionObserver = class {
@@ -441,42 +341,32 @@ test("Up next counts as a look at the desk on screen in a visible page, and afte
   const stop = watchLooks({}, (cameIntoView) => { looks += 1; shown.push(cameIntoView); });
 
   read();
-  assert.equal(looks, 0, "a read before Up next is on screen counts no look");
+  assert.equal(looks, 0, "a read before the deck is on screen counts no look");
   observed([{ isIntersecting: true }]);
-  assert.equal(looks, 1);
   read();
-  assert.equal(looks, 2, "a read while Up next is on screen counts a look");
+  assert.equal(looks, 2, "a read while the deck is on screen counts a look");
   globalThis.document.visibilityState = "hidden";
   listeners.get("visibilitychange")();
   read();
   assert.equal(looks, 2, "a hidden page counts no look");
   globalThis.document.visibilityState = "visible";
   listeners.get("visibilitychange")();
-  assert.equal(looks, 3);
   observed([{ isIntersecting: false }]);
   read();
-  assert.equal(looks, 3, "Up next off screen counts no look");
+  assert.equal(looks, 3, "the deck off screen counts no look");
   assert.deepEqual(shown, [true, false, true], "coming into view is a person's look; a read alone is not");
-  assert.ok(listeners.has("pointerdown") && listeners.has("keydown"), "it notes inputs for the next look");
-
   stop();
   assert.equal(listeners.size, 0);
   assert.equal(observed, null);
 });
 
-test("a chain of planned holds draws one folded line that counts for nothing, wide and on the phone", (t) => {
-  const held = (task) => ({ kind: "held", id: task, task, key: `ENG-${task}`, step: "implement", what: `held: why, until task ${task - 1} ends`, since: "2026-11-25T08:00:00Z", planned: "ENG-1" });
+test("a chain of planned holds draws one folded line under what waits on others", (t) => {
+  const held = (task) => ({ kind: "held", id: task, task, key: `ENG-${task}`, step: "implement", what: `held: why, until task ${task - 1} ends`, since: "2026-11-25T08:00:00Z", planned: "ENG-1", priority: "info", turn: { party: "world", why: "planned" } });
   const desk = {
-    ...DESK, items: [...DESK.items, held(2), held(3)],
+    ...DESK, items: [...DESK.items, held(2), held(3)], ranked: [...DESK.ranked, held(2), held(3)],
     planned: [{ root: "ENG-1", task: 1, line: "2 tasks wait on ENG-1", since: "2026-11-25T08:00:00Z", tasks: [2, 3] }],
   };
-  const wide = draw(t, DeskList, { desk });
-  assert.match(wide, /<tr class="planned"><td><span class="sti t-hold">.*?planned<\/span><\/td><td class="mono"><a href="\/tasks\/1" title="task 1">ENG-1<\/a><\/td>/);
-  assert.match(wide, /<span>2 tasks wait on ENG-1\. None needs you yet\.<\/span>/);
-  assert.match(wide, /<td class="recw"><span class="task-acts"><button type="button" id="planned-ENG-1" class="btn secondary act" aria-expanded="false">Show 2 tasks<\/button>/);
-  assert.match(wide, /Also waiting<span>1<\/span>/, "the batch alone counts");
-  assert.doesNotMatch(wide, /until task 1 ends/, "the folded held rows stay closed");
-  const phone = draw(t, DeskList, { desk, size: "compact" });
-  assert.match(phone, /<button type="button" class="row one calm planned" aria-expanded="false"><span class="tile hold " role="img" aria-label="planned">.*?<\/span><span>2 tasks wait on ENG-1<\/span><span class="num">2<\/span>/);
-  assert.doesNotMatch(phone, /until task 1 ends/);
+  const html = draw(t, DeskPage, { desk, search: "?list=yours" });
+  assert.match(html, /<button type="button" class="row one calm planned" aria-expanded="false"><span class="tile hold " role="img" aria-label="planned">.*?<\/span><span>2 tasks wait on ENG-1<\/span><span class="num">2<\/span>/);
+  assert.doesNotMatch(html, /until task 1 ends/, "the folded held rows stay closed");
 });

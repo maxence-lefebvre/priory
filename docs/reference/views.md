@@ -33,9 +33,9 @@ shows its options on that card: the first tap arms one and the second sends it. 
 asks show their options the same way. Any other ask keeps Answer…, which opens it. Under Asks, Notes lists each unread report with its title on one line and Read, before Up
 next. A click or `Enter` on a note opens its whole text in a modal. Opening the Desk records the visit as `priory seen` does, which the changed marks count from.
 
-![The same desk in dark mode.](../images/web-view-desk-ask-1440-dark.png)
+![The Desk on a 1440 px screen in dark mode: the list of 6 turns grouped as Work stopped and Quick, and beside it the card "Pick the retry policy for webhooks", 6 of 6, with a table of three policies, its trade-off and three options, the first recommended.](../images/web-view-desk-1440-dark.png)
 
-![The desk on a phone in light mode, scrolled to a stopped task and the batch row "Invoice exports: 1 merged, 2 started, 1 planned. Next: task 9 starts when task 8 merges."](../images/web-view-batch-390-light.png)
+![The same card on a phone in light mode: Your turn, 6 of 6, the question and its table, and the three options above Write an answer, Later and Open task.](../images/web-view-desk-390-light.png)
 
 The web view's Asks panel has the saved views Open, Snoozed, Answered and All. A snoozed ask leaves
 Open and waits in Snoozed. On a phone, once the options scroll out of view, the answer bar's
@@ -43,29 +43,31 @@ Open and waits in Snoozed. On a phone, once the options scroll out of view, the 
 A batch's go ask shows the plan as a lane graph, and each entry's menu moves or drops it before you
 answer. The desk's batch row opens the batch page, with each entry's state and when it starts.
 
-![The same ask scrolled to its pull request, checks and inbox events in dark mode. The header has shrunk to the question over "ENG-212, approve-pr, revision 1", and the answer bar is fixed at the bottom: "2 options" and "open, Recommended".](../images/web-view-answer-bar-390-dark.png)
+![The ask "Open the pull request for ENG-212?" on a phone in light mode, on its task's page: the pull request with its checks, the steps, the question with its reasons, and the options open, recommended, and stop at the bottom.](../images/web-view-ask-390-light.png)
 
-The web view's Tasks panel lists every task, with the saved views Active, Running now, Changed,
-Blocked and Ended and filters by state, lane and workflow. Running now lists each live run with its
-task, step, agent and model, runner and age, and opens the task's page at that run. Changed lists the tasks that [changed since you
-looked](../daemon/desk.md#changed-marks), and their rows carry a dot and a bold title; each row opens the task's page, and a batch's entries link to
-the batch. A task's page lists each of its runs in its thread, with the agent, model,
-outcome, minutes and tokens, and `/tasks/<task>#run-<id>` opens the page at one run. The web nav
-does not offer the Runs panel. `/runs` still lists the runs of the last 7 days, filtered by
-outcome, agent or step, and `/runs/<id>` opens that run on its task's page. `priory tasks` and `priory runs` print the
-same tasks and runs. In a factory of several
-runners, the Tasks panel also lists the tasks the other runners hold and filter by runner. Such a
-task's page stays on its runner, so a tap opens its row in place, with the actions its hold allows:
-Resume, Cancel, Release and Say for a `kept` task, Cancel for a `waiting` one. Each goes to its
-runner through the log, and the row then shows "Sent to laptop: cancel", or what laptop did with it.
+Work, at `/work`, lists every active task once, under whose turn it is: With agents, Waiting
+for room, Waiting on the world, and Waits on you. A view file's `tasks`, `runs`, `queue` and
+`terminal` panels draw Work, once in each node. A live run's row shows its last terminal line, and a
+run quiet past twice its step's usual time, and never under 10 minutes, says both spans. Waiting for
+room is the queue in start order, band by band, and a row moves with its Move menu, a drag, or Alt
+and an arrow key, as `priory move` does. By machine groups the tasks by runner, says when a quiet
+one was last seen, and offers Give, as `priory give` does without `--force`. By lane groups them by
+lane. The view, the filters by state, lane, workflow and runner, and the search live in the
+address: `?view=machine`, `?state=held`, `?q=ENG`. On a wide screen a tap opens the task in a side
+pane, with its acts and, for a task on this machine, its live terminal. A task's page lists each of
+its runs in its thread, and `/tasks/<task>#run-<id>` opens the page at one run. `priory tasks`,
+`priory runs` and `priory queue` print the same tasks, runs and queue. Another runner's task opens
+its row in place, with the actions its hold allows: Resume, Cancel, Release and Say for a `kept`
+task, Cancel for a `waiting` one. Each goes to its runner through the log, and the row then shows
+"Sent to laptop: cancel", or what laptop did with it. The old `/tasks`, `/queue`, `/runs`,
+`/terminal` and `/runbooks` addresses redirect to Work with their query, and `/runs/<id>` opens
+that run on its task's page.
 
-![Tasks on a 1440 px screen in light mode: the saved views Active, Blocked and Ended, the filters State, Lane, Workflow and Runner, and a table of tasks with their state, key, title, workflow and step, lane, band and age. A blocked task shows its reason under its title, and three tasks carry a batch 1 tag. The last two rows are tasks the runners laptop and desktop hold, each with a server tile, its hold word, and the runner it is on; one shows the cancel sent to desktop.](../images/web-view-tasks-1440-light.png)
+![Work on a 1440 px screen in light mode: the head with By turn, the search box and the filters, then the columns With agents, Waiting for room with the bands today and later and each task's place and menu, and Waiting on the world above Waits on you, beside the side pane and the open runbooks.](../images/web-view-work-1440-light.png)
 
-![Tasks on a phone in dark mode.](../images/web-view-tasks-390-dark.png)
+![Work on a phone in dark mode.](../images/web-view-work-390-dark.png)
 
-![Running now on a 1440 px screen in light mode: the Tasks saved views with Running now selected, and a table of live runs with their state, task, title, step, agent and model, and age.](../images/web-view-tasks-running-1440-light.png)
-
-![Running now on a phone in dark mode.](../images/web-view-tasks-running-390-dark.png)
+![A running task's page on a 1440 px screen in light mode: "Export invoices as PDF" at its implement step, its runs in the thread, and beside them the live terminal of run 108.](../images/web-view-task-1440-light.png)
 
 The `history` panel, History, answers what happened since you last looked at the Desk. It groups
 what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
@@ -77,29 +79,15 @@ Another runner's answers, failures and notes stay on that runner: only its merge
 journal entries reach History. A view file's `inbox`, `reports` and `costs` panels draw History,
 and the old `/inbox`, `/reports` and `/costs` addresses, and `/tasks?view=changed`, redirect to it.
 
-![History on a 1440 px screen in light mode: the since line, the tally, then the groups Went wrong, Answered for you, Landed, and Reports and journals, beside the week's costs and attention.](../images/web-view-history-1440-light.png)
+![History on a 1440 px screen in light mode: the since line, the tally, then the groups Answered for you, Landed, and Reports and journals, beside the week's costs and scores.](../images/web-view-history-1440-light.png)
 
 ![History on a phone in dark mode.](../images/web-view-history-390-dark.png)
 
 History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrouted, Unheard and Dropped rows. It groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
 
-![History's unrouted events on a 1440 px screen in light mode: first the events sleeping tasks kept that no agent read, each task with a Say or a route button, then the unrouted events grouped by resource.](../images/web-view-inbox-1440-light.png)
+![History's unrouted events on a 1440 px screen in light mode: first Unheard, the events sleeping tasks kept that no agent read, by task, then Dropped, the requests a script dropped, then Unrouted, grouped by resource.](../images/web-view-inbox-1440-light.png)
 
 ![History's unrouted events on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
-
-The Queue panel, under the factory menu on a phone, shows its sections on one page: Running, with each live
-run's task, band, step, runner and age, then Waiting, Up next, Held and Last day. Each header opens
-or closes its section, and the browser keeps that choice. Waiting lists each band's tasks in the
-order they start, with why each one waits. Its Move menu moves a task to the top of its band, up or down
-one, or to another band, as `priory move` does. `priory queue` prints the same queue.
-
-Running lists every runner's live runs: another runner's run opens a search for its task's key. When
-none runs, Running says so for this runner, or for every runner on a view-only machine. It counts the
-tasks in state `running` with no live run, such as at a script or gate step, and the `blocked` ones. It
-says the factory is idle only when no task is running or blocked, none waits, is held or is asleep, and
-every runner was heard from.
-
-![The queue on a 1440 px screen in light mode: the Running section with the live run's task, band, step, runner and age, then Waiting with the bands today and later, each task with its place, state, key, title, why it waits and a Move button, then Up next, Held and a closed Last day.](../images/web-view-queue-1440-light.png)
 
 A workflow can write a report for you, such as a morning dossier: `priory report show` prints the
 last one, and `priory report list` lists the earlier ones. In the web view a report opens from its row in History, at `/history?report=<task>`, and takes its picks and row comments as
@@ -114,6 +102,8 @@ split, and a task's page lists each run's scores under it. See
 [docs/daemon/score.md](../daemon/score.md#where-scores-show).
 
 ![The implement workflow in Flows on a phone in dark mode.](../images/web-view-flows-390-dark.png)
+
+![History's Costs lens on a 1440 px screen in light mode: this week against last week, each day's cost, the split by workflow and the scores, beside Attention.](../images/web-view-costs-1440-light.png)
 
 ![Costs on a phone in dark mode.](../images/web-view-costs-390-dark.png)
 
@@ -147,7 +137,7 @@ lists. See
 [serve.md's Runbooks](serve.md#runbooks) and
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page).
 
-![Runbooks on a 1440 px screen in light mode: the tabs Invoice exports and Quota limits, the header "1 of 4 done", a progress bar, the filter, and four numbered steps with their status, title and pull requests.](../images/web-view-runbooks-1440-light.png)
+![Runbooks on a 1440 px screen in light mode: the tabs Invoice exports, Quota limits and Review the order history pages, the header "0 of 2 done", a progress bar, the filter, and two numbered steps with their status, title and pull requests.](../images/web-view-runbooks-1440-light.png)
 
 ## The default view
 

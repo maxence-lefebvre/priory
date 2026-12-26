@@ -1,0 +1,104 @@
+"""Build the whole site with mdBook and check what a reader gets: old addresses, sidebar, search."""
+
+import json
+import os
+import posixpath
+import re
+import shutil
+import subprocess
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+
+import build
+
+HTML = build.SITE / "build" / "html"
+REFRESH = re.compile(r'<meta http-equiv="refresh" content="0; URL=([^"]+)">')
+
+
+def page(address):
+    return (HTML / address).read_text(encoding="utf-8")
+
+
+class BuiltSite(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        mdbook = shutil.which("mdbook")
+        if not mdbook:
+            if os.environ.get("CI"):
+                raise RuntimeError("mdbook is not on PATH")
+            raise unittest.SkipTest("mdbook is not on PATH")
+        cls.fresh = not (build.SITE / "build").exists()
+        with redirect_stdout(StringIO()):
+            build.main()
+        subprocess.run([mdbook, "build", str(build.SITE / "build")], check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, "fresh", False):
+            shutil.rmtree(build.SITE / "build")
+
+    def test_every_address_the_live_site_answered_leads_to_a_page_and_keeps_its_fragment(self):
+        lines = (build.SITE / "live-addresses.txt").read_text(encoding="utf-8").splitlines()
+        addresses = [line for line in lines if line and not line.startswith("#")]
+        self.assertEqual(len(addresses), 176)
+        for old in addresses:
+            with self.subTest(old=old):
+                text = page(old)
+                target = REFRESH.search(text)
+                if not target:
+                    self.assertEqual(old, "index.html")
+                    continue
+                self.assertIn("url.hash = window.location.hash", text)
+                path, _, fragment = target[1].partition("#")
+                new = posixpath.normpath(posixpath.join(posixpath.dirname(old), path))
+                self.assertIsNone(REFRESH.search(page(new)), f"{old} redirects to a redirect")
+                if fragment:
+                    self.assertIn(f'id="{fragment}"', page(new))
+
+    def test_the_sidebar_opens_the_current_group_and_marks_the_page_with_no_script(self):
+        nav = re.search(r'<nav id="mdbook-sidebar".*?</nav>\n', page("concepts/waits.html"), re.S)[0]
+        self.assertNotIn("<script", nav)
+        self.assertIn('<p class="section">Concepts</p>', nav)
+        self.assertNotIn(">Factory files<", nav)
+        opened = re.findall(r"<details open><summary>([^<]+)<", nav)
+        self.assertEqual(opened, ["Asking and waiting"])
+        self.assertIn('<a href="../concepts/waits.html" aria-current="page">', nav)
+
+    def test_project_pages_are_left_out_of_the_search_index(self):
+        index = next(HTML.glob("searchindex*.js")).read_text(encoding="utf-8")
+        urls = json.loads(re.search(r'"doc_urls":(\[.*?\])', index)[1])
+        self.assertTrue(any(u.startswith("concepts/waits.html") for u in urls))
+        self.assertFalse([u for u in urls if u.startswith("project/")])
+        self.assertTrue((HTML / "project" / "requirements.html").exists())
+
+    def test_on_this_page_links_each_heading_by_the_id_mdbook_gave_it(self):
+        checked = 0
+        for p in build.pages():
+            text = page(build.html_of(p.staged))
+            aside = re.search(r'<aside class="toc".*?</aside>', text, re.S)
+            if not aside:
+                continue
+            ids = set(re.findall(r'<h[2-3] id="([^"]+)"', text))
+            links = re.findall(r'href="#([^"]+)"', aside[0])
+            with self.subTest(page=p.path):
+                self.assertEqual([a for a in links if a not in ids], [])
+            checked += 1
+        self.assertGreater(checked, 150)
+
+    def test_a_chart_page_keeps_its_source_and_ships_the_chart_code_beside_it(self):
+        text = page("reference/lanes.html")
+        self.assertIn('<code class="language-mermaid">flowchart TD', text)
+        self.assertIn("In words:", text)
+        for name in ("chart.js", "LICENSES.txt"):
+            self.assertEqual((HTML / "assets" / name).read_bytes(), (build.WEB_DIST / name).read_bytes())
+
+    def test_the_not_found_page_sends_the_reader_to_each_section(self):
+        text = page("404.html")
+        self.assertIn('<base href="/priory/">', text)
+        for address in ("start/first-task.html", "guides/using-the-web-view.html", "reference/index.html", "concepts/index.html"):
+            self.assertIn(f'href="{address}"', text)
+
+
+if __name__ == "__main__":
+    unittest.main()

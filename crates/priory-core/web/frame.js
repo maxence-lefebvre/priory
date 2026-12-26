@@ -1,6 +1,6 @@
 // What the frame draws around a page: where an address leads, the listings it shows, the list a
 // detail was opened from, and the shell that fits the screen.
-import { arrivalAsk } from "./desk.js";
+import { landing } from "./desk.js";
 import { PANELS, decoded } from "./pages.js";
 
 export const pathOf = (href) => href.split(/[?#]/)[0];
@@ -32,21 +32,24 @@ export function leaves(node) {
   return Object.values(node).flat().flatMap(leaves);
 }
 
-// History took the Reports, Costs and Unrouted events pages: a view file that names them draws it.
-const RETIRED = { inbox: "history", reports: "history", costs: "history" };
+// History took the Reports, Costs and Unrouted events pages, the Desk the Asks list, and Work the
+// Tasks, Runs, Queue and Terminal pages: a view file that names them draws the place that took them.
+const RETIRED = { inbox: "history", reports: "history", costs: "history", asks: "desk", tasks: "work", runs: "work", queue: "work", terminal: "work" };
 
 /**
- * The view file's tree with each retired panel drawn by the place that took it, once per node. A
- * view file whose only such panel is `inbox` opens History on Unrouted, as its Inbox page did.
+ * The view file's tree with each retired panel drawn by the place that took it, once in the tree, so
+ * a page's ids stay one each; a node left with no panel goes too. A view file whose only such panel
+ * is `inbox` opens History on Unrouted, as its Inbox page did.
  */
-export function placed(node, root = node) {
+export function placed(node, root = node, kept = new Set()) {
   if (node.panel) {
     const unrouted = node.panel === "inbox" && !leaves(root).some((panel) => ["reports", "costs", "history"].includes(panel));
-    return unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
+    const panel = unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
+    return kept.has(panel.panel) ? null : (kept.add(panel.panel), panel);
   }
   const [kind, children] = Object.entries(node)[0];
-  const kept = new Set();
-  return { [kind]: children.map((child) => placed(child, root)).filter((child) => !child.panel || (!kept.has(child.panel) && kept.add(child.panel))) };
+  const left = children.map((child) => placed(child, root, kept)).filter(Boolean);
+  return left.length || node === root ? { [kind]: left } : null;
 }
 
 /** The filter a layout's History panel opens on, or null. */
@@ -60,8 +63,8 @@ export const panelHref = (panel, layout) => {
   return opens ? `/history?kind=${opens}` : `/${panel}`;
 };
 
-/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's Running now. */
-export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs");
+/** The panels the nav offers, once each. */
+export const navPanels = (layout) => [...new Set(leaves(layout))];
 
 export const shownTab = (children, list) => children.find((child) => leaves(child).includes(list)) || children[0];
 
@@ -75,9 +78,9 @@ export function shownPanels(node, list) {
 export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.panel));
 
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
-const OWN_PAGE = ["tasks", "runs", "queue"];
+const OWN_PAGE = ["work"];
 // Pages with neither a list nor a drawer.
-const UTILITY = ["history", "menu", "journals", "runbooks", "abbots"];
+const UTILITY = ["history", "menu", "journals", "abbots"];
 
 /**
  * The shell around the page: the class of its grid, the navigation entry that is current, and the
@@ -87,10 +90,10 @@ export function shellOf(at, { size, list, layout }) {
   const { here, ask, task, batch, menu } = at;
   const detail = Boolean(task || batch);
   // The menu's Flows stays the Flows tab's, where a view file has one.
-  const entry = batch ? "tasks" : menu === "workflows" && leaves(layout).includes("workflow") ? "workflow" : here;
+  const entry = detail ? "work" : menu === "workflows" && leaves(layout).includes("workflow") ? "workflow" : here;
   if (size === "compact") return { nav: ask ? null : entry, panels: ask || detail ? [] : [here] };
   const shown = ask ? list : here;
-  const nav = batch || menu != null ? entry : shown;
+  const nav = detail || menu != null ? entry : shown;
   if (detail || UTILITY.includes(here) || !PANELS[shown]) return { grid: `${size} no-drawer`, nav, panels: [] };
   if (OWN_PAGE.includes(shown)) return { grid: `${size} no-drawer`, nav, panels: [shown] };
   if (size === "medium") return { grid: "medium", nav, panels: [shown] };
@@ -128,7 +131,7 @@ export function step(trail, href, entry) {
   const { here, ask, task } = where(href);
   const key = pathOf(href) + searchOf(href);
   let next = trail;
-  if (["desk", "asks"].includes(here) && !ask) next = { ...next, list: here, listUrl: key };
+  if (here === "desk") next = { ...next, list: here, listUrl: key };
   // An ask opened from History draws beside the list before it and goes back to History, its filter kept.
   else if (here === "history" && !ask) next = { ...next, listUrl: key };
   else if (ask && entry?.listUrl) next = { ...next, list: entry.list, listUrl: entry.listUrl };
@@ -136,14 +139,14 @@ export function step(trail, href, entry) {
   return next;
 }
 
-export const DESK_VIEWS = ["needs", "running", "queue", "asleep", "all"];
-
-/** The ask a wide Desk opens in its drawer as the person arrives at `href`, else null. */
-export function arrive(desk, { href, from, list }) {
+/**
+ * The card the Desk lands on as the person arrives at `href` with no card or list named, else
+ * null. It lands once: a redraw, a new read or a new turn never moves the card (whose-turn.md, slice 8).
+ */
+export function arrive(desk, href) {
   if (where(href).here !== "desk") return null;
-  const view = new URLSearchParams(searchOf(href)).get("view");
-  const asks = desk.items.filter((item) => item.kind === "ask");
-  return arrivalAsk({ from, list, view: DESK_VIEWS.includes(view) ? view : "needs", asks });
+  const query = new URLSearchParams(searchOf(href));
+  return query.has("card") || query.has("list") ? null : landing(desk);
 }
 
 /** What a new history entry for `href` holds. */

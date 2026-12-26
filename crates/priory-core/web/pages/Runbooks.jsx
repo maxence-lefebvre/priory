@@ -60,7 +60,7 @@ export const Runbooks = memo(function Runbooks() {
   const open = size !== "compact" && book && (drafts[book.id] || step);
   return (
     <div ref={page} className={`${listClass(size, "list page")}${open ? " rbopen" : ""}`}>
-      {size === "compact" ? <BackTop href="/menu" label="Menu" /> : null}
+      {size === "compact" ? <BackTop href="/work?group=runbooks" label="Work" /> : null}
       <div className="jhead"><h1>Runbooks</h1>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</div>
       <div className="scroll">
         <Status read={read} />
@@ -70,7 +70,7 @@ export const Runbooks = memo(function Runbooks() {
               {runbooks.map((runbook) => {
                 const { id: tab, title } = named(runbook);
                 return (
-                  <a key={tab} role="tab" href={`/runbooks/${tab}`} aria-selected={!form && runbook === shown} onClick={() => openNew(false)}>
+                  <a key={tab} role="tab" href={`/work/runbooks/${tab}`} aria-selected={!form && runbook === shown} onClick={() => openNew(false)}>
                     {title}<span className="num">{`${left(runbook)} to do`}</span>
                   </a>
                 );

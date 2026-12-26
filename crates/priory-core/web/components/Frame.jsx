@@ -58,25 +58,27 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
   const [label, name] = PANELS[panel];
   return (
     <a href={panelHref(panel, layout)} aria-current={current === panel ? "page" : "false"}>
-      <Icon name={name} size="s20" />{label}{panel === "desk" && open ? <span className="badge num" aria-label={`${open} open asks`}>{open}</span> : null}
+      <Icon name={name} size="s20" />{label}{panel === "desk" && open ? <span className="badge num" aria-label={`${open} ${open === 1 ? "turn" : "turns"} yours`}>{open}</span> : null}
     </a>
   );
 });
 
 /**
  * The navigation: a rail on a wide screen, else a bar of the first four panels, Abbots in a factory
- * that has one, and the factory menu.
+ * that has one, and the factory menu. On a phone Flows is in the menu, which lists it first.
  */
 export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false }) {
   const panels = navPanels(layout);
-  const shown = rail ? panels : panels.slice(0, 4);
-  const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={current} open={open} layout={layout} />);
+  const shown = rail ? panels : panels.filter((panel) => panel !== "workflow").slice(0, 4);
+  // Runbooks live under Work: on a wide screen their own link is the current one.
+  const runbooks = rail && current === "work" && here === "runbooks";
+  const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={runbooks ? null : current} open={open} layout={layout} />);
   const menu = current === "menu";
   const settings = menu && (here === "appearance" || here === "notifications");
   const journals = current === "journals" || (menu && here === "journals");
-  if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/runbooks" aria-current={current === "runbooks" ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/menu/journals" aria-current={journals ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/menu/appearance" aria-current={settings ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
+  if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/work/runbooks" aria-current={runbooks ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/menu/journals" aria-current={journals ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/menu/appearance" aria-current={settings ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
   const abbotsTab = tab ? <a href="/abbots" aria-current={current === "abbots" ? "page" : "false"}><Icon name="users" size="s20" />Abbots</a> : null;
-  const away = menu || journals || current === "runbooks" || (!tab && current === "abbots") || (PANELS[current] && !shown.includes(current));
+  const away = menu || journals || (!tab && current === "abbots") || (PANELS[current] && !shown.includes(current));
   return <nav className="tabbar" aria-label="Panels">{tabs}{abbotsTab}<a href="/menu" aria-current={away ? "page" : "false"}><Icon name="more" size="s20" />Menu</a></nav>;
 });
 

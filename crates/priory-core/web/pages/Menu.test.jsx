@@ -30,10 +30,10 @@ function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = tru
 }
 const hrefs = (html) => [...html.matchAll(/<a href="([^"]+)">/g)].map(([, href]) => href);
 
-test("the menu lists the factory's own pages, then on a phone the panels past four and the abbots, then the journals no abbot owns and the sign-out", (t) => {
+test("the menu lists the factory's own pages, then on a phone the abbots, then the journals no abbot owns and the sign-out", (t) => {
   const html = draw(t);
   assert.match(html, /^<div class="flat"><div class="scroll menu-page"><div class="fhead"><h1 id="menu-title">shop<\/h1><button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"[^>]*>.*?<\/button><\/div>/);
-  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals", "/queue", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"]);
+  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/work/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"], "the Desk holds the asks, so Work is the fourth tab");
   assert.match(html, /Memories<\/span><span class="mmeta">2 candidates on your Desk<\/span>/);
   assert.match(html, /<a href="\/">.*Autopilot<\/span><span class="mmeta">Off<\/span>/);
   assert.match(html, /Appearance<\/span><span class="mmeta">Slate, follows the system<\/span>/);
@@ -43,7 +43,7 @@ test("the menu lists the factory's own pages, then on a phone the panels past fo
 
 test("a wide screen's menu leaves the panels and abbots to the rail, and lists no journal until what the abbots own is read", (t) => {
   const html = draw(t, { size: "wide", read: false });
-  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals"]);
+  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/work/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals"]);
   assert.doesNotMatch(html, /Journals with no abbot/);
 });
 
