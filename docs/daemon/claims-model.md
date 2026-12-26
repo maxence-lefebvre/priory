@@ -1,0 +1,111 @@
+# A model of claims and leases
+
+[`claims.tla`](claims.tla) is a TLA+ model of how runners claim, keep, lose and hand over tasks on
+one shared log, as [runners.md](runners.md) and
+[ADR 0003](../adr/0003-runners-own-tasks-through-claims-and-leases-on-the-shared-log.md) describe
+them. TLC checks it against every order in which two runners can read, write, stop and lose the
+log, within small bounds. This page says what it proves, what it leaves out, how to run it and when
+to change it.
+
+## What it models
+
+Two runners share a log. Each reads it late, at its own pace, and keeps what it read in its state
+file. Each action names the Rust function it stands for:
+
+- A request, a claim, a hold, an alive message and a say, each read by `runners::messages::handle`.
+  `ownership::wins` decides a claim, and `ownership::lapsed` a lease.
+- `outbox::tick` queues the alive message and each changed hold, and `outbox::flush` publishes
+  the queue, only once the runner read the log to its end.
+- `outbox::cleared` publishes `kept` and holds a first run until that hold comes back.
+- `claims::take_over` claims a `waiting` key when the runner reads its own alive message.
+- `runners::acts::give`, with and without `--force`.
+- A crash, a stop or an upgrade's swap, between any two transactions. The state file and the
+  runs' tmux panes stay, and the sessions the daemon meant to kill are forgotten.
+  `reconcile::kill_ended` kills them when the daemon starts again.
+- A cut link to the log, and its return.
+- A clock offset of up to `Skew` ticks per runner. With `LogStamps` the log stamps runner messages,
+  as on Postgres; without it each sender does, as on herdr-bus.
+
+## What it proves
+
+TLC checks four configs, each on two runners and one key. On a desktop with 4 workers:
+
+- `claims.cfg`: a takeover racing a first run, with skewed clocks and a crash or a cut link.
+  3,952,918 distinct states, depth 30, 2 min 12 s.
+- `claims-give.cfg`: a person's give, with and without `--force`, and a later request of the key.
+  830,520 distinct states, depth 28, 1 min 16 s.
+- `claims-live.cfg`: liveness. 80,516 distinct states, depth 32, 18 s.
+- `claims-say.cfg`: a say to a task that a takeover moves. It breaks `NoLostSay`, as
+  [What it found](#what-it-found) says, after 743,241 distinct states and 1 min 9 s.
+
+In every state they reach, these properties hold:
+
+- `NoDoubleRun`: at most one runner runs a key. The one exception follows a person's give: the
+  old owner runs on until it reads the claim with its daemon up and its kill done.
+- `NoStartAfterLoss`: no runner starts a run of a key the log already gave another runner,
+  except by a give.
+- `StopsOnceRead`: a runner back from a crash or a cut runs nothing of a key it lost once it has
+  read the claim. It reads the log before it ticks, starts or publishes.
+- `NoLostRequest`: each later request of a key reaches the task that owns the key, also after a
+  takeover or a give.
+- `SayOutcome`: each say its target reads is applied or refused.
+- `AcceptedEventuallyClaimed`: once crashes and cuts stop, every runner learns an owner for each
+  requested key.
+
+Clock skew changes only when a `waiting` key moves, never whether a run starts twice: the start
+waits for `kept` to come back in log order, whatever the clocks say. A claim that lands before its
+runner's first alive message can be taken over at once, since a lease never read counts as over.
+That costs nothing, as the task has not started.
+
+Setting `ReadBack` to `FALSE` in `claims.cfg` removes the read-back gate, and TLC breaks
+`NoDoubleRun` in 10 s with a trace of 15 states. One runner wins the key, is cut off before its
+first alive message, and starts the run. The other runner's takeover had already won, and it
+starts the same run.
+
+Removing the give exception from `NoDoubleRun` breaks `claims-give.cfg` too, so that exception is
+reached and not vacuous.
+
+## What it found
+
+`NoLostSay` fails. A say to a task that has not started is kept for its first run on its own
+runner (`tools::says::queue_say`), and the say's outcome says it was applied. When that runner goes
+silent for a lease, another runner takes the task over and starts it from its request, without the
+say. The test
+`a_say_kept_for_a_first_run_stays_behind_when_another_runner_takes_the_task_over` in
+`crates/priory/tests/runtime/runners.rs` shows it in the real code. A fix has to put kept says on
+the log, as each hold's spec already is, so it is left as a follow-up. Until then, the test asserts
+today's behaviour.
+
+## What it leaves out
+
+The model is simpler than the code in these ways:
+
+- Two runners and one key: a third runner or a second key multiplies the states past what a
+  desktop checks in minutes.
+- One run per task, and no task ends. Feedback that reopens an ended key, subjects, filters,
+  keep-busy pools and the diocese heartbeat are left out.
+- Times are whole ticks, and a lease is a few ticks long, not 30 minutes.
+- A flush publishes the whole queue in one step. The log keeps each message id once, so a crash
+  partway through only publishes a prefix twice.
+- Answers to asks are left out: an ask exists only on a started task, which never moves on its
+  own, and a given task starts over by design.
+- An upgrade's swap is the same step as a crash here: the daemon stops between two transactions
+  and its runs' panes stay.
+
+## How to run it
+
+With Nix, from `docs/daemon`:
+
+```sh
+nix shell nixpkgs#tlaplus -c tlc -workers 4 -config claims.cfg claims.tla
+```
+
+Name another config to check it. TLC needs about 3 GB of heap for `claims.cfg`. Raise `MaxLog`,
+`MaxTime` or `MaxFaults` for a longer search: each step up multiplies the states. The model is not
+in CI, since its main config runs for more than a minute.
+
+## When to change it
+
+A change to the claims code, in `crates/priory-core/src/runners/` or the start's claims test in
+`state/admission.rs`, names this model in its review: either the model still stands for the code,
+or the change updates the action that stands for the function it changed, and runs TLC again.
