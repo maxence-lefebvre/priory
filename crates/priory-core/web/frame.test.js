@@ -9,7 +9,8 @@ const shell = (href, size = "wide", list = "desk", node = layout) => shellOf(whe
 const parts = (href, size = "wide", list = "desk", node = layout) => partsOf(where(href), shell(href, size, list, node), { size, layout: node });
 
 test("an address leads to its page, and to the ask, task or batch it opens", () => {
-  assert.deepEqual(where("/"), { here: "desk", ask: null, task: null, batch: null });
+  assert.deepEqual(where("/"), { here: "desk", ask: null, task: null, batch: null, menu: null });
+  assert.equal(where("/menu/journals/nightly%2Fsweep").menu, "journals");
   assert.deepEqual(where("/index.html?x=1").here, "desk");
   assert.equal(where("/asks/desk-1%3A42").ask, "desk-1:42");
   assert.equal(where("/tasks/7#terminal").task, 7);
@@ -52,10 +53,11 @@ test("the shell fits the page and the screen", () => {
 
 test("the navigation marks the page's entry", () => {
   const nav = (href, size) => shell(href, size).nav;
-  assert.deepEqual(["wide", "medium", "compact"].map((size) => nav("/settings/appearance", size)), ["settings", "more", "more"]);
+  assert.deepEqual(["wide", "medium", "compact"].map((size) => nav("/menu/appearance", size)), ["menu", "menu", "menu"]);
+  assert.equal(nav("/menu/workflows"), "menu");
+  assert.deepEqual(["wide", "compact"].map((size) => shell("/menu/workflows", size, "desk", SHIPPED_LAYOUT).nav), ["workflow", "workflow"], "a view file's Flows tab stays current");
   assert.equal(nav("/batches/2"), "work");
   assert.equal(nav("/tasks/7", "compact"), "work", "a task's thread is one of Work's");
-  assert.equal(nav("/memories", "compact"), "desk");
   assert.equal(nav("/asks/4", "compact"), null, "an open ask takes the phone's whole screen");
 });
 

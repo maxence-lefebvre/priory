@@ -248,15 +248,14 @@ and the rubric red `--count`.
 | wide    | 1024 and up   | Rail, list and drawer, or the view file's tree as written.            |
 
 - A view file (R8.2) describes the wide layout. On compact screens, each leaf panel becomes a tab
-  in the tree's order. The bottom bar shows the first four and a "More" tab for the rest.
+  in the tree's order. The bottom bar shows the first four and a "Menu" tab, the [factory
+  menu](#factory-menu), for the rest.
 - The default view puts the desk first, then asks, Work, History and flows. On a phone, flows sit
-  under "More". A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
+  under "Menu". A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
   [Work](#work), once in each node. The nav never offers the `inbox` panel: the Desk's Unrouted
   rows open its page, [Unrouted events](#unrouted-events). The Desk's Up next strip links to
   Work's queue.
-- More lists those panels, then Runbooks, Journals, Appearance and Notifications, as rows with a chevron. "Sign out of
-  this device" is a `.btn secondary` in its own group under them, with no chevron: it acts at
-  once, and it opens no page.
+- The [factory menu](#factory-menu) lists those panels on a phone, with the factory's own pages.
 - "Asks" names the list of every ask. The PRD's inbox stays the log of events (R3).
 - Panels lay out by their own width with container queries, not by the viewport.
 - Every task, run and ask has its own URL, such as `/asks/42`. A link from a notification opens
@@ -266,11 +265,13 @@ and the rubric red `--count`.
 
 - **Top bar**, `--top-bar` (52 px), with a hairline under it: the factory name in the display
   role. A lost connection adds a dot and the word "reconnecting"; a live one shows nothing. A list
-  panel shows its title in `--type-page` instead of the factory name.
+  panel shows its title in `--type-page`, then a search icon button and the factory name with a
+  chevron, which opens the [factory menu](#factory-menu). The Desk keeps its factory name as text
+  until its own slice; the Menu tab opens the menu there.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
-  History, More, each an icon and a label. The active tab sits on `--raised` in `--text`, with
+  History, Menu, each an icon and a label. The active tab sits on `--raised` in `--text`, with
   `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
   with no fill.
 - The page never scrolls sideways. Only tables, diagrams and the terminal scroll inside their own
@@ -278,8 +279,9 @@ and the rubric red `--count`.
 
 ### Frame on a wide screen
 
-- **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
-  button on the right.
+- **Top bar**: the factory name with a chevron, which opens the [factory menu](#factory-menu), the
+  connection state while it is lost, then on the right the [search](#search) button, "Search or
+  run" with its `Ctrl K` key (`⌘ K` on a Mac), and the [Add](#add) button.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks,
   History, Queue and Flows), each an icon over a label, then Runbooks, Journals and
   Settings at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
@@ -574,11 +576,108 @@ selected row.
   `--space-2` between them. It stays where the capsule hides. It takes `--surface` with a
   `--control-line` edge and `--action-text`, so the capsule stays the one primary action.
 
+### Factory menu
+
+What the factory holds besides its places, under its name. A tap on the name opens it as a sheet
+over any page: from the bottom on a phone, and on a wide screen as a 380 px box under the name, on
+`--surface` with a `--line` edge and a clear backdrop. `/menu` draws the same list as a page, so a
+link, Back and a reload reach it, and the phone's Menu tab opens it.
+
+- **Head**: the factory name at `--type-page`.
+- **Rows**, 52 px, each an icon, a name and a line in `--text-2`, then a chevron: Workflows (how
+  many, "drawn step by step"), Memories (the candidates on the Desk), Runbooks, Autopilot (the
+  Desk banner's sentence, or "Off"; it opens the Desk, whose banner turns it off), Appearance (the
+  theme and the mode), Notifications (on or off for this device, once read) and Journals (how many
+  triggers).
+- **On a phone** the abbots follow, under a caption head "Abbots" with "Edit order" (see
+  [Abbot panel](#abbot-panel)). The four tabs and Workflows reach every panel, so the menu lists
+  none. A wide screen has the abbots on the rail.
+- **Journals with no abbot**: one row per trigger no abbot owns, its name in mono and its newest
+  summary. An abbot owns its own journal, its projects' journals and its triggers' journals, as its
+  panel lists them. The menu reads what each abbot owns once, since only a factory reload changes it.
+- "Sign out of this device" is a `.btn secondary` in its own group under them, with no chevron: it
+  acts at once, and it opens no page.
+- A link in the sheet closes it as its page opens, and so does the person's own Back or Forward,
+  never the app's own move under it. Esc and a tap on the backdrop
+  close it, and the focus goes back to the name. Edit order speaks in the sheet's own live region,
+  since the page's is inert behind it.
+- A phone reads the abbots' order only while the menu is open or is the page.
+- Its pages: `/menu/workflows` ([Flows panel](#flows-panel)), `/menu/memories` ([Memory
+  candidates](#memory-candidates)), `/menu/appearance` and `/menu/notifications`
+  ([Settings](#notifications-screen)), and `/menu/journals` with each trigger no abbot owns
+  ([Journals panel](#journals-panel)). On a phone each has a back link to Menu. `/more`,
+  `/workflow`, `/memories`, `/settings`, `/settings/appearance`, `/settings/notifications` and
+  `/journals` replace themselves with these. `/journals/NAME` does too once the abbots are read,
+  unless an abbot owns NAME: that journal keeps its own page.
+
+### Search
+
+One field over every page finds what a person names and opens it. `Ctrl K` or `Cmd K` opens it
+from any page, in a field too, and so do the top bar's button and the phone's search icon. Over
+the factory menu or the shortcuts sheet it closes that sheet first. Over the Add sheet or an
+answer, which hold words, it does nothing. `/` opens it on a page with no filter of its own; on
+Tasks and Runbooks `/` still focuses the filter. On a phone the search icon sits in each list's
+top, in the back bar of the task, batch, abbot, Runbooks, Terminal and menu pages, and in the
+menu's head. The phone Desk's top waits for the Desk's own slice, so its search is the Menu tab's.
+On a wide screen it is a 640 px box at 12% from the top on `--surface`; on a phone it fills the
+screen, with Close at the top.
+
+- **Field**: a combobox, 56 px on a wide screen with `Esc` on its right, and on a phone a 44 px
+  box with a 1.5 px `--text` edge. It keeps what was typed until the person changes it, also over
+  a close and a reopen.
+- **Groups**, in this order, each a 13 px head with its count: Tasks, Abbots, Runbooks and
+  Workflows from `GET /api/search`; then what this device holds: Asks with no task and Memories
+  from the Desk, Pages, Settings, Journals from the journals read and Reports from the reports
+  read; then Do. Do holds Add a task, with the text typed, and Keyboard shortcuts. While a draft
+  waits in the Add sheet, it reads only "Add a task", with "Your draft waits there".
+- **Order**: a group with a task whose key starts with the text comes first. Then a group with a
+  page, a setting or a command whose name starts with it, so "queue" and Enter opens the Queue.
+  Such an item leads its group. Tasks list the person's own first, then the other open ones, then
+  the ended ones, each in the server's order.
+- **Old names**: a page or setting is also found by the name it had: Settings, More and Flows.
+  A page has both its names: the Flows tab is also found as Workflows, the menu's name for it.
+  Inbox, Reports, Costs and Changed find their place in History. A row found by its old name says
+  "Was Settings".
+- **Row**, 44 px or more: the turn's [mark](#turn-marks) for a task, else an icon; the title in
+  600 weight; then the key in mono and the turn's line in `--text-3`, under it on a phone. A task
+  whose best match is not its title shows that passage in quotes on a second line. A matched word
+  takes the Tasks filter's `.hit`, bold and underlined: gold stays for what is the person's. The
+  marks come from the passage's spans and from the words typed, and are drawn as text, never as
+  HTML. The current row sits on `--raised`, with "Enter" on its right on
+  a fine pointer.
+- **Filters**: once tasks are found, chips Everything, Yours, Running and Ended, each with its
+  count, keep the tasks whose turn is the person's, an agent's or nobody's. A filter keeps Do.
+  New text and each open put it back to Everything.
+- **Typing**: the server is asked 150 ms after the last key, with at most 200 characters. Each
+  open, and each reconnect while it is open, asks again, so a task's state is never stale. A newer search drops the older
+  one's reply, and the rows on screen stay until the newer one answers. Past 1 s a line says
+  "Still searching tasks…". A `503` keeps the last tasks and says which text they are for. Another
+  failure says why and keeps the pages and commands. Offline, the search asks nothing and says that
+  tasks and the rest need the server. With nothing found, the last line names only what was
+  searched: "No page or setting holds" while the tasks were not.
+- **Keys**: the arrows move the current row, around the ends, and Enter opens it. The current row
+  stays on its item while rows land around it, and goes back to the first once its item is gone.
+  While the newest text has no answer, Enter waits and says "Opens the first result once the
+  search answers…", then opens the row selected once the reply lands. It opens at once a row the
+  person moved to, or a first row whose name starts with the text while it is the row selected:
+  Enter opens the row that shows as selected, or waits. New text, Esc and a close drop
+  it. Enter never opens a task kept from an older text, as after a `503`, unless the person moved
+  to it. A held Enter never opens Add: once the reply is empty, failed or busy it drops, the search
+  stays open, and the status line says what happened, or "Nothing found to open. Press Enter again
+  to add it as a task." Once the search has settled, Enter opens the Add row it shows selected. An Enter that ends an input method's composition opens nothing. Esc closes the
+  search and gives the focus back to what opened it, and so does the person's own Back or
+  Forward. The app's own moves under it, such as the Desk opening its first ask or an answer moving
+  to the next one, keep it open with the focus in its field. The focus stays in the field: a tap on a row or a chip never takes it. A screen reader
+  hears the count found and the slow, busy, failed, offline and waiting lines from status regions,
+  and the current row through `aria-activedescendant`.
+- **Acts**: a row opens its page. Add a task opens the [Add](#add) sheet with the text typed, when
+  its draft is empty, and the person sends it there. The search itself changes nothing.
+
 ### Memory candidates
 
-`/memories` lists the memory candidates that wait for a person, oldest first, as a page of its own
+`/menu/memories` lists the memory candidates that wait for a person, oldest first, as a page of its own
 with a back link to the Desk, like the batch page. Accepting one gives it to every task's runs, so
-the page shows everything a person needs before they tap:
+the page shows everything a person needs before they tap. Its back link goes to the factory menu:
 
 - A heading with the count, and one note: an agent wrote each one; Accept gives it to every task's
   runs, on every runner; Drop discards it.
@@ -1226,8 +1325,8 @@ Settings, then Appearance. It holds:
 
 ### Notifications screen
 
-Settings, then Notifications, reached from More on a phone and from the Appearance screen on wide
-screens. It turns Web Push on or off for this device. It holds:
+Settings, then Notifications, reached from the [factory menu](#factory-menu) and from the
+Appearance screen. It turns Web Push on or off for this device. It holds:
 
 1. A screen title, "Notifications", in `--type-page`.
 2. One sentence in `--text-2`: "Get a notification on this device when something waits on you. It
@@ -1778,8 +1877,8 @@ title reads "Report".
 
 ### Flows panel
 
-The web view's `/workflow`, named Flows: each workflow of the factory drawn as a timeline, from
-`GET /api/flows`. It reads the factory once, so it needs no refresh; the history is as of that read. On a phone it sits under More.
+The web view's `/menu/workflows`, named Flows: each workflow of the factory drawn as a timeline, from
+`GET /api/flows`. It reads the factory once, so it needs no refresh; the history is as of that read. It lives at `/menu/workflows`, under the [factory menu](#factory-menu); a view file's Flows tab opens it.
 
 - **Key**: a `.sect` under the header with the six node shapes, the four line styles and the
   highlight, in `--type-caption` and `--text-2`, so no reader has to guess a mark.
@@ -1885,13 +1984,13 @@ with no change shows its line without an icon.
 
 The Journals panel shows what each trigger's runs keep between them: its
 [journal](docs/daemon/journals.md). It only reads. Runs write a journal and people read it.
-It lives under More on a phone and above Settings on the rail. Its pages are at most 960 px wide,
+It lives under the [factory menu](#factory-menu), at `/menu/journals`, and above Settings on the rail. Its pages are at most 960 px wide,
 like the task page.
 
-- **List** (`/journals`): one row per trigger with a journal, newest write first. A row holds the
+- **List** (`/menu/journals`): one row per trigger with a journal, newest write first. A row holds the
   trigger's name in mono, the time of its last write, the newest entry's summary on one line, then
   its counts and a 64 px usage bar with the size beside it, such as "1.1 MB of 8 MB".
-- **Trigger page** (`/journals/NAME`): the back link to Journals, the name in mono at
+- **Trigger page** (`/menu/journals/NAME`, or `/journals/NAME` for a trigger an abbot owns): the back link to Journals, the name in mono at
   `--type-page`, a full-width usage bar, and a caption line with the trigger's `keep` and the
   journals it reads, each a link.
   Under them, an Entries and Documents segmented control, each with its count.
@@ -1902,7 +2001,7 @@ like the task page.
   `pre` block. An object body stays its JSON in a `pre` block. Either clips to 64 px when it runs
   past four lines.
   "Show the whole entry" opens it. "Show older entries" reads the next 50.
-- **Documents** (`/journals/NAME/documents`): one row per document, its name, who put it, when
+- **Documents** (`/menu/journals/NAME/documents`, or under `/journals/NAME` for an abbot's): one row per document, its name, who put it, when
   and its size. A row opens to its body, drawn as an entry's is, with Copy and "Open its run".
 - **Summary**: the body's `summary` string when it has one, else its first line.
 - **Agent text**: a summary is a text child, never HTML. A string body is [Markdown](#markdown).
@@ -1928,11 +2027,11 @@ like the task page.
 
 An [abbot](docs/design/abbots.md) gets a page at `/abbots/ID`. It only reads: a row opens the ask
 or the task, as the Desk's rows do. Each abbot has an item on the rail under the view's panels,
-its face and its name, and a row under More on a phone. Its pages are at most 960 px wide, like
+its face and its name, and a row under the phone's [factory menu](#factory-menu). Its pages are at most 960 px wide, like
 the task page.
 
 - **Order**: the person's own, saved on the server for every device, so each of them draws the
-  same rail and More list. A new abbot joins at the end, in factory order.
+  same rail and menu list. A new abbot joins at the end, in factory order.
   - On the rail, a press held 150 ms and then moved lifts an abbot, with a mouse or a touch. It
     follows the pointer on `--surface` with `--shadow-sheet` and a `--line` edge, and the abbots it
     passes slide aside to show where it lands. Releasing saves at once, and Escape puts it back
@@ -1944,7 +2043,7 @@ the task page.
   - A rail item cuts a long name with an ellipsis on one line.
   - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
     The live region says "NAME moved to position N of M."
-  - On a phone, More's Abbots list has a caption head, "Abbots", with an "Edit order" ghost
+  - On a phone, the menu's Abbots list has a caption head, "Abbots", with an "Edit order" ghost
     button. It turns each row's chevron into up and down buttons, 44 px each, labelled "Move NAME
     up" and "Move NAME down". The first row's up and the last row's down are disabled. "Done" saves.
 - **Face**: the avatar, 40 px on the page and 24 px on the rail, in a square with `--radius-md`.
@@ -2033,7 +2132,7 @@ open runbook that belongs to no batch, which a person starts with `priory runboo
 adds, edits, moves, gates, marks done and removes steps, writes notes, and closes a standalone
 runbook from the page. `GET /api/runbooks`
 builds it on each read from the batches' entries and their pull requests and the steps on the log,
-and stores nothing. It lives under More on a phone and above Journals on the rail, with the
+and stores nothing. It lives under the factory menu on a phone and above Journals on the rail, with the
 `book-open` icon. Its pages are at most 960 px wide, like the task page. The
 [cockpit patterns note](docs/design/cockpit-patterns.md#the-runbooks-page) holds the later
 slices: Run, the ready step on the Desk, and Every runbook.
@@ -2265,13 +2364,13 @@ every duration is zero, so each change below happens in place.
 - Every control works by keyboard. Desktop shortcuts: `j` and `k` move, `Enter` opens, `1` to
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
-  the page is online with no answer sending. `t` opens the open ask's task. `/` searches the list. `g` then a letter opens a
+  the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a
   panel: `d` Desk, `a` Asks, `w` Work, `h` History, `b` Runbooks. `g` then `n` opens the
   next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
   opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
-  the title "Keyboard shortcuts", a Close button, then four groups of name and `kbd` rows: Go to,
-  This list, A runbook, An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
+  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K`, Go to,
+  This list, A runbook, History and An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still
   do.
@@ -2346,8 +2445,7 @@ waiting, and the daemon does nothing different.
 - **The same ask three times.** In the full layout the oldest ask shows as the Desk's next thing,
   as the Desk's first row and in the Asks panel. The maintainer will revisit it.
 - **Not built in the web view.** These were drawn and are not on `main`: the wide top bar's
-  command bar (`Ctrl K`) and runner name, the phone top bar's filter and search buttons, the query
-  bar, and the `w` and `[` `]` keys. Build each with its rule here, or leave it out.
+  runner name, the phone top bar's filter button, the query bar, and the `w` and `[` `]` keys. Build each with its rule here, or leave it out.
 
 ## Docs site
 

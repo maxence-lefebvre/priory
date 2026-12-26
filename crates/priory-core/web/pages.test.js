@@ -27,10 +27,14 @@ test("each page has its own title, a task by its key", () => {
   assert.equal(pageTitle("/tasks/8", data), "Task 8 · Priory");
   assert.equal(pageTitle("/asks/3", data), "Ask #3 · Priory");
   assert.equal(pageTitle("/batches/2", data), "Batch 2 · Priory");
-  assert.equal(pageTitle("/memories", data), "Memory candidates · Priory");
-  assert.equal(pageTitle("/settings/appearance", data), "Appearance · Priory");
-  assert.equal(pageTitle("/settings/notifications", data), "Notifications · Priory");
-  assert.equal(pageTitle("/more", data), "More · Priory");
+  assert.equal(pageTitle("/menu", data), "Factory menu · Priory");
+  assert.equal(pageTitle("/menu/memories", data), "Memory candidates · Priory");
+  assert.equal(pageTitle("/menu/appearance", data), "Appearance · Priory");
+  assert.equal(pageTitle("/menu/notifications", data), "Notifications · Priory");
+  assert.equal(pageTitle("/menu/workflows", data), "Flows · Priory");
+  for (const path of ["/menu/toString", "/menu/constructor", "/menu/__proto__"]) assert.equal(pageTitle(path, data), "Page not found · Priory", path);
+  assert.equal(pageTitle("/menu/journals", data), "Journals · Priory");
+  assert.equal(pageTitle("/menu/journals/nightly", data), "Journal of nightly · Priory");
   assert.equal(pageTitle("/terminals", data), "Page not found · Priory");
 });
 
@@ -38,8 +42,7 @@ test("a title names the page the address renders", () => {
   const data = { tasks: [] };
   assert.equal(pageTitle("/tasks/nope", data), "Page not found · Priory");
   assert.equal(pageTitle("/batches/nope", data), "Page not found · Priory");
-  assert.equal(pageTitle("/settings", data), "Appearance · Priory");
-  assert.equal(pageTitle("/settings/other", data), "Appearance · Priory");
+  assert.equal(pageTitle("/menu/other", data), "Page not found · Priory");
 });
 
 test("a refresh keeps the open ask's task drawn while it is read again, and the new body replaces it", () => {

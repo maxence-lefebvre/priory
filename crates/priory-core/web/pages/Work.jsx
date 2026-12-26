@@ -269,21 +269,22 @@ function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
 }
 
 const giving = store({ armed: null, busy: null, notes: new Map() });
+const gave = (part) => giving.set({ ...giving.get(), ...part });
 
 /** Gives another runner's task to `to`, as `priory give` without `--force`; the first tap arms it. */
 async function give(task, to) {
   const id = remoteId(task);
-  const { armed, busy, notes } = giving.get();
+  const { armed, busy } = giving.get();
   if (busy) return;
-  if (armed !== `${id} ${to}`) return giving.set({ ...giving.get(), armed: `${id} ${to}` });
-  giving.set({ armed: null, busy: id, notes });
+  if (armed !== `${id} ${to}`) return gave({ armed: `${id} ${to}` });
+  gave({ armed: null, busy: id });
   const reply = await send(`/api/tasks/${id}/give`, { to, call: crypto.randomUUID() });
   if (reply.status === 401) {
-    giving.set({ ...giving.get(), busy: null });
+    gave({ busy: null });
     return refuse();
   }
   const next = new Map(giving.get().notes).set(id, reply.status === 200 ? reply.body.ok : `Not given: ${reply.body?.error || `the server answered ${reply.status}`}.`);
-  giving.set({ armed: null, busy: null, notes: next });
+  gave({ armed: null, busy: null, notes: next });
   refresh();
 }
 
@@ -294,9 +295,10 @@ const Give = memo(function Give({ task, to }) {
   if (!to.length) return null;
   return (
     <div className="give">
-      {to.map((name) => (
-        <button key={name} type="button" className={`btn secondary${armed === `${id} ${name}` ? " armed" : ""}`} aria-busy={busy === id ? "true" : undefined} onClick={() => give(task, name)}>{armed === `${id} ${name}` ? `Tap again to give to ${name}` : `Give to ${name}`}</button>
-      ))}
+      {to.map((name) => {
+        const on = armed === `${id} ${name}`;
+        return <button key={name} type="button" className={`btn secondary${on ? " armed" : ""}`} aria-busy={busy === id ? "true" : undefined} onClick={() => give(task, name)}>{on ? `Tap again to give to ${name}` : `Give to ${name}`}</button>;
+      })}
       <p className="note">{notes.get(id) ?? `${task.runner} may still run ${taskLabel(task.key)}. A give starts it over from its request, and it runs on both until ${task.runner} reads the claim.`}</p>
     </div>
   );

@@ -6,18 +6,18 @@ import { abbotOrder } from "../reads/abbots.js";
 import { post } from "../session.js";
 import { usePageReads } from "./useData.js";
 
-/** Says `text` in the page's live region. */
+/** Says `text` in the open sheet's live region, as the page's own is inert behind it, or else in the page's. */
 export function say(text) {
-  const region = document.getElementById("announce");
+  const region = document.querySelector("dialog[open] .announce") ?? document.getElementById("announce");
   if (region) region.textContent = text;
 }
 
 /**
- * `abbots` sorted by the saved order, read only while `shown`. While the order is first read it is
- * none, so nothing jumps.
+ * `abbots` sorted by the saved order, read once there are `abbots`. While the order is first read
+ * it is none, so nothing jumps.
  */
-export function useOrderedAbbots(abbots, shown = true) {
-  const enabled = usePageReads() && shown && Boolean(abbots?.length);
+export function useOrderedAbbots(abbots) {
+  const enabled = usePageReads() && Boolean(abbots?.length);
   const read = useQuery({ ...abbotOrder, enabled });
   const waiting = enabled && read.isPending && read.fetchStatus === "fetching";
   return useMemo(() => (abbots && !waiting ? sortAbbots(abbots, read.data?.order) : undefined), [abbots, waiting, read.data]);

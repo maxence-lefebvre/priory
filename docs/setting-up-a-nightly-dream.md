@@ -71,7 +71,7 @@ priory recap --outcome
 
 ## 5. Review the candidates in the morning
 
-The desk shows one `memories` row while a candidate waits. Open `/memories` in the web view, or list
+The desk shows one `memories` row while a candidate waits. Open `/menu/memories` in the web view, or list
 them on the command line:
 
 ```sh

@@ -37,24 +37,26 @@ export function decoded(part) {
   }
 }
 
+const MENU_TITLES = { workflows: "Flows", memories: "Memory candidates", appearance: "Appearance", notifications: "Notifications" };
+
 /**
  * The document title of the page at `path`: a task by its key, an ask by its number.
  * @param {string} path @param {{ tasks: any[] }} data
  */
 export function pageTitle(path, data) {
-  const [first, id] = parts(path);
+  const all = parts(path);
+  // A journal under the factory menu is titled as on its own page.
+  const [first, id] = all[0] === "menu" && all[1] === "journals" ? all.slice(1) : all;
   const number = /^\d+$/.test(id || "");
   let name = "Page not found";
   if (first === "tasks" && number) name = taskLabel(data.tasks.find((task) => String(task.id) === id)?.key) || `Task ${id}`;
   else if (first === "tasks" && id?.includes(":")) name = taskLabel(decoded(id.slice(id.indexOf(":") + 1)));
   else if (first === "asks" && id) name = `Ask #${decoded(id)}`;
   else if (first === "batches" && number) name = `Batch ${id}`;
-  else if (first === "memories") name = "Memory candidates";
-  else if (first === "more") name = "More";
+  else if (first === "menu") name = Object.hasOwn(MENU_TITLES, id ?? "") ? MENU_TITLES[id] : id ? "Page not found" : "Factory menu";
   else if (first === "work" && id === "runbooks") name = "Runbooks";
   else if (first === "abbots" && id) name = data.abbots?.find((abbot) => abbot.id === decoded(id))?.name ?? decoded(id);
   else if (first === "journals") name = id ? `Journal of ${decoded(id)}` : "Journals";
-  else if (first === "settings") name = id === "notifications" ? "Notifications" : "Appearance";
   else if (Object.hasOwn(PANELS, first)) name = PANELS[first][0];
   return `${name} · Priory`;
 }

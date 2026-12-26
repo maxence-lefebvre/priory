@@ -10,6 +10,8 @@ import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon } from "./Icon.jsx";
 import { RailAbbots } from "./RailAbbots.jsx";
+import { MenuButton } from "./MenuButton.jsx";
+import { SearchButton } from "./SearchButton.jsx";
 
 /** The connection state, shown only while it is lost: a live connection shows nothing. */
 export const Connection = memo(function Connection() {
@@ -46,7 +48,7 @@ export const StaleStrip = memo(function StaleStrip({ onRetry }) {
 const TopBar = memo(function TopBar({ factory, onAdd }) {
   return (
     <header className="wtop">
-      {factory ? <span className="fac">{factory}</span> : null}<Connection /><span className="sp" />
+      <MenuButton factory={factory} /><Connection /><span className="sp" /><SearchButton />
       <button type="button" className="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size="s20" />Add</button>
     </header>
   );
@@ -61,14 +63,17 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
   );
 });
 
-/** The navigation: a rail on a wide screen, else a bar of the first four panels and More. */
+/** The navigation: a rail on a wide screen, else a bar of the first four panels and the factory menu. */
 export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null }) {
   const panels = navPanels(layout);
   const shown = rail ? panels : panels.slice(0, 4);
   const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={current} open={open} layout={layout} />);
-  if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/work/runbooks" aria-current={current === "runbooks" ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/journals" aria-current={current === "journals" ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/settings/appearance" aria-current={current === "settings" ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
-  const more = current === "more" || current === "settings" || current === "journals" || current === "runbooks" || current === "abbots" || (PANELS[current] && !shown.includes(current));
-  return <nav className="tabbar" aria-label="Panels">{tabs}<a href="/more" aria-current={more ? "page" : "false"}><Icon name="more" size="s20" />More</a></nav>;
+  const menu = current === "menu";
+  const settings = menu && (here === "appearance" || here === "notifications");
+  const journals = current === "journals" || (menu && here === "journals");
+  if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/work/runbooks" aria-current={current === "runbooks" ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/menu/journals" aria-current={journals ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/menu/appearance" aria-current={settings ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
+  const away = menu || journals || current === "runbooks" || current === "abbots" || (PANELS[current] && !shown.includes(current));
+  return <nav className="tabbar" aria-label="Panels">{tabs}<a href="/menu" aria-current={away ? "page" : "false"}><Icon name="more" size="s20" />Menu</a></nav>;
 });
 
 /** `factory` and `open` are unknown until the views and the desk are read: the frame draws without them. */

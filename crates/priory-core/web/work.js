@@ -1,7 +1,7 @@
 // Work's pure parts (DESIGN.md, Work): every active task once, by whose turn, machine or lane, the
 // queue's order, the runs gone quiet, and the move a drop or a key sends. No drawing, no IO.
 import { searchOf } from "./frame.js";
-import { taskViews } from "./tasks.js";
+import { remoteId, rowKey, taskViews } from "./tasks.js";
 
 export const VIEWS = ["turn", "machine", "lane"];
 /** The groups by turn, in drawing order: the address's `group`, and its title. */
@@ -27,8 +27,6 @@ export const span = (ms) => {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h`;
 };
 
-const runKey = (run) => (run.task != null ? run.task : `${run.runner}\n${run.key}`);
-const taskKey = (task) => (task.id != null ? task.id : `${task.runner}\n${task.key}`);
 
 /** A task in the queue's start order, which a person can move: this machine's queued or ready task. */
 export const queued = (task) => task.id != null && task.position != null;
@@ -38,9 +36,9 @@ export const queued = (task) => task.id != null && task.position != null;
  * and how long that run has been quiet, newest change first.
  */
 export function workRows(tasks, runs = [], now = Date.now()) {
-  const live = new Map(runs.map((run) => [runKey(run), run]));
+  const live = new Map(runs.map((run) => [run.task ?? remoteId(run), run]));
   return taskViews(tasks).active.map((task) => {
-    const run = live.get(taskKey(task)) ?? null;
+    const run = live.get(rowKey(task)) ?? null;
     return { task, run, quiet: quietFor(run, now) };
   });
 }
@@ -143,4 +141,4 @@ export function withParam(href, name, value) {
 }
 
 /** The side pane's task id in the address: its number here, or `<runner>:<key>`; none for a request no runner accepts yet. */
-export const paneId = (task) => (task.id != null ? String(task.id) : task.runner ? `${task.runner}:${encodeURIComponent(task.key)}` : undefined);
+export const paneId = (task) => (task.id != null ? String(task.id) : task.runner ? remoteId(task) : undefined);

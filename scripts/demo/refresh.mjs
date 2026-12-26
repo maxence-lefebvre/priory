@@ -350,7 +350,7 @@ await hooked("a first read that failed is read again within 6 s", "/work", 'docu
   const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, stale: document.querySelector(".stale")?.innerText ?? null, title: document.querySelector("#app h1")?.textContent })');
   return found.conn === null && !found.stale && found.title === "Work" ? true : found;
 });
-await hooked("a first read that fails after a move from a page that polls is read again within 8 s", "/more", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/queue"] }, async () => {
+await hooked("a first read that fails after a move from a page that polls is read again within 8 s", "/menu", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/queue"] }, async () => {
   await sleep(2500);
   await evaluate(FOLLOW("/work"));
   await sleep(1000);
@@ -466,7 +466,7 @@ for (const [path, wanted] of [["/asks/%E0%A4%A", "No ask %E0%A4%A here"], ["/tas
     return true;
   });
 }
-await hooked("a link that does not decode draws its page in the frame", "/more", 'document.querySelector("#app nav")', {}, async () => {
+await hooked("a link that does not decode draws its page in the frame", "/menu", 'document.querySelector("#app nav")', {}, async () => {
   await evaluate('document.querySelector("#app nav a").setAttribute("href", "/asks/100%"); document.querySelector("#app nav a").click()');
   await until('document.getElementById("app").innerText.includes("No ask 100% here")', "the ask's page");
   return true;

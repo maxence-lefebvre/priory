@@ -1,5 +1,6 @@
 // The batch page (DESIGN.md, Batch page): /batches/<id>, its stages, its lane graph, and the issues it
 // closes and splits. A go ask draws the same graph, whose entries a person can move or drop.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { editBody, issueName, laneLayout, momentWords, stages, successors } from "../batches.js";
 import { asked, refresh } from "../data.js";
@@ -201,7 +202,7 @@ export const BatchPage = memo(function BatchPage({ id }) {
   const { data: batch, error } = useBatch(id);
   const [back, label] = backTo(entry.from ?? null);
   const scroll = useKeptScroll(`batch ${href}`, Boolean(batch));
-  const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;
+  const top = <BackTop href={back} label={label} />;
   // The lane graph names each entry's task: the page draws once the tasks are read.
   if (!tasks.data) return <div className={listClass(size, "list page")}>{top}<h1 className="sr">{`Batch ${id}`}</h1><PageState what={`batch ${id}`} error={tasks.error} shape="detail" /></div>;
   if (!batch) {

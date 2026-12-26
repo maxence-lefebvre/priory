@@ -1,5 +1,6 @@
 // Where a retired address lands now (docs/design/whose-turn.md, Old addresses). The rest of its query
 // and its hash come along.
+import { journalHref } from "./journals.js";
 import { decoded } from "./pages.js";
 
 const to = (path, set, query, drop, hash) => {
@@ -10,16 +11,29 @@ const to = (path, set, query, drop, hash) => {
   return `${path}${text ? `?${text}` : ""}${hash}`;
 };
 
+// The factory menu took these pages: More, Flows, Memories and Settings.
+const MENU = { more: "/menu", workflow: "/menu/workflows", memories: "/menu/memories" };
 // The Desk's views and the retired lists' views, by the Work group that took each.
 const DESK = { needs: "", running: "agents", queue: "room", asleep: "world", all: null };
 const TASKS = { running: "agents", blocked: "you" };
 const QUEUE = { running: "agents", held: "world" };
 
-/** The address `href` moved to, or null when it did not move. */
-export function moved(href) {
+/**
+ * The address `href` moved to, or null when it did not move. A journal's moves only once `owners`,
+ * what the abbots own, are read: an abbot's trigger keeps its page.
+ */
+export function moved(href, owners = null) {
   const { pathname, searchParams: query, hash } = new URL(href, "http://here");
   const [first, id, ...rest] = pathname.split("/").filter(Boolean);
+  if (first === "journals" && !id) return to("/menu/journals", {}, query, [], hash);
+  if (first === "journals" && owners && rest.length < 2 && (!rest.length || rest[0] === "documents")) {
+    const next = journalHref(decoded(id), rest[0], owners);
+    return next.startsWith("/menu") ? to(next, {}, query, [], hash) : null;
+  }
   if (rest.length) return null;
+  if (Object.hasOwn(MENU, first ?? "") && !id) return to(MENU[first], {}, query, [], hash);
+  // Settings drew Appearance for any screen it did not know, so its old links still land there.
+  if (first === "settings") return to(`/menu/${id === "notifications" ? "notifications" : "appearance"}`, {}, query, [], hash);
   const view = query.get("view");
   const work = (group) => to("/work", group ? { group } : {}, query, ["view"], hash);
   if ((!first || first === "index.html") && DESK[view] !== undefined) return DESK[view] === "" ? to("/", {}, query, ["view"], hash) : work(DESK[view]);
