@@ -23,7 +23,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | -------- | --- | ------- |
 | `/api/desk` | `priory desk --json` | an object: [Desk](#desk) |
 | `/api/inbox` | `priory inbox --json` | `inbox`: an array of [inbox messages](#inbox) |
-| `/api/inbox?unrouted=1` | `priory inbox --unrouted --json` | `unrouted`: the [unrouted groups](#unrouted), and `outsider`: the comments from outside the repository |
+| `/api/inbox?unrouted=1` | `priory inbox --unrouted --json`, over the last 24 hours | `unrouted`: the [unrouted groups](#unrouted), and `outsider`: the comments from outside the repository, of the 24 hours the desk counts them over. The command lists every one |
 | `/api/asks?band=BAND&risk=RISK&all=1` | `priory asks --json --band BAND --risk RISK` | an object: `asks`, an array of [asks](#asks), `bands` and `older` |
 | `/api/tasks?all=1` | `priory tasks --json` | `tasks`: an array of [tasks](#tasks), and `older` |
 | `/api/tasks?pr=RESOURCE` | | `tasks`: the active tasks that hold a pull request, else the done tasks `say` reopens on it. See [Tasks that hold a pull request](#tasks-that-hold-a-pull-request) |
@@ -259,7 +259,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/push/unsubscribe` | `endpoint`, a string |
 | `POST /api/todos` | `text`, one line, then optionally `band`, one of the factory's bands, and `due`, an RFC 3339 time, as `priory todo add`. The reply's `ok` is the new to-do's id |
 | `POST /api/todos/{id}/done` | `{}`, as `priory todo done`. A to-do already done gets `422` |
-| `POST /api/seen` | `at`, an RFC 3339 time: the visit to the desk to record for `me`, as `priory seen --at` records it, to the second, at `at` or now, whichever is earlier. With `task`, an integer, the visit to that task instead, as `priory seen --task` |
+| `POST /api/seen` | `at`, an RFC 3339 time: the visit to the desk to record for `me`, as `priory seen --at` records it, to the second, at `at` or now, whichever is earlier. With `task`, an integer, the visit to that task instead, as `priory seen --task`. `active`, a boolean, false by default, says a person was behind the look: only an active look moves the line [History](#history) counts from |
 | `POST /api/autopilot/off` | `{}`. Ends [autopilot](../daemon/waits.md#autopilot) here first, then tells the other runners, as `priory autopilot off` does. A view-only machine takes it too. The reply's `ok` is what the CLI prints, and `untold` is null, or why no other runner was told, such as a log it cannot reach |
 
 In `/api/asks/{id}`, `{id}` is the ask's `id` as `/api/asks` lists it: its number, an outside
@@ -601,7 +601,7 @@ event's `time` against now (`PRIORY_NOW` when set), so a task about to start or 
 | `task` | object | The task that kept them: `id`, `key`, `state`, `workflow` |
 | `events` | array | Its events, newest first, as in `owned` |
 | `follow_up` | string or null | `priory say ID 'Read the events that came while you slept.'` for an `asleep` or `blocked` task, whose next run carries them. For a done, failed or dropped task, the command `owned` gives for its key; `priory say` reopens a done one as in `owned`. Null for a task whose next run reads them anyway, such as a `queued` or `ready` one, and for a task that waits on a step's ask, which shows them |
-| `say_text` | string or null | The text `follow_up` says to an `asleep` or `blocked` task, which the web Inbox's Say sends; null for any other task, and for a task that waits on a step's ask |
+| `say_text` | string or null | The text `follow_up` says to an `asleep` or `blocked` task, which Say sends under History's Unrouted filter; null for any other task, and for a task that waits on a step's ask |
 | `request_text` | string or null | For a done task, the text of a new task keyed by its key, as in `owned`: null when its key is not a GitHub or Linear resource, and for any other task |
 
 `outsider`, beside `unrouted`, lists the comments and reviews from someone outside the repository,
@@ -1220,19 +1220,26 @@ Every parameter is optional:
 
 | Parameter | Value |
 | --------- | ----- |
-| `since` | An RFC 3339 time. By default, the `me` visit that `POST /api/seen` and `priory seen` record, or a day ago with no visit |
+| `since` | An RFC 3339 time. By default, the line "Since I looked" counts from: the end of the person's visit before this one, or a day ago before a second visit |
 | `before` | The `next` of the previous page, percent-encoded. Without it, the first page |
 | `limit` | The most items in the page, from 1 to 200; 50 by default |
 
-Another parameter or a bad value gets `400`. Reading the history never moves the visit: only
-`POST /api/seen` and `priory seen` move it. Each page costs about the same however far back
-`since` is: each source is read newest first from the cursor, and stops when the page is full.
+Another parameter or a bad value gets `400`. Reading the history never moves the visit or the
+line: only `POST /api/seen` and `priory seen` move them. Only an active look counts for the line: a
+`POST /api/seen` with `active`, or a `priory seen`. An active look that comes 1 hour or more after the
+active look before it starts a new visit, and the line becomes the time of that earlier look. A look
+within the hour leaves the line where it was. A look that is not active, such as a Desk left on screen,
+moves the visit and never the line. The line is the person's, so every device and tab counts
+from it. Each page costs about the same however far back `since` is: each source is read newest
+first from the cursor, and stops when the page is full.
 
 | Field | Value |
 | ----- | ----- |
 | `since` | The time the history starts at, in milliseconds |
 | `visit` | The `me` visit, or null |
-| `items` | The page's items, newest first. Items at the same time list by `kind` in reverse alphabetical order |
+| `items` | The page's items, newest first, apart from the failures. Items at the same time list by `kind` in reverse alphabetical order |
+| `failures` | On the first page, every `failed` item from `since` on, newest first, up to 100. An empty list on a later page |
+| `failed` | On the first page, how many tasks failed from `since` on, however many `failures` holds. Null on a later page |
 | `more` | Whether another page follows |
 | `next` | The `before` of the next page, or null on the last one |
 | `spend` | `usd`, what the factory spent from `since` to now, and `caps`, each spend cap with what it spent, as [Costs](#costs) lists them |
@@ -1244,8 +1251,8 @@ sentence to show. `kind` is one of these:
 | `kind` | One item per | Other fields |
 | ------ | ------------ | ------------ |
 | `autopilot`, `auto`, `lead` | Ask answered by [autopilot](../daemon/waits.md#autopilot), by the task's [`auto_answer`](triggers.md#auto_answer) level, or by a lead | `ask`, `answer`, `by` (the ask's `answered_by`) and `why`, the autopilot's reason or null. `line` is the ask's title or question |
-| `merge` | Pull request, at its first merged close, whether this machine's inbox or another runner's post said so | `pull_request` and `runner`, null on this machine. A pull request whose first merged close is older than `since` is left out |
-| `failed` | Task, at its newest failure since `since` | `times`, how many times it failed since then, so a revived task that failed again is one item. `line` is its reason |
+| `merge` | Pull request, at its first merged close, whether this machine's inbox or another runner's post said so | `pull_request`, `runner`, null on this machine, and `title`: the close event's title, else its task's, or for another runner's merge its request's, else null. `line` is "o/r#7 merged: " and the title. A pull request whose first merged close is older than `since` is left out |
+| `failed` | Task, at its newest failure since `since` | `times`, how many times it failed since then, so a revived task that failed again is one item, and `state`, the task's state now. `line` is its reason while the task is still `failed`, else "failed, now " and its state, such as "failed, now done" |
 | `report` | Report an agent posted, such as a `notify` | `report`, its inbox position, and `read` |
 | `journal` | Journal entry | `trigger` and `entry`, its id. `line` is its kind and its summary, as [Journals](#journals) gives it |
 

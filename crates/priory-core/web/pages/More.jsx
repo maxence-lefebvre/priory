@@ -3,7 +3,7 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { Face } from "../components/Face.jsx";
 import { moveId, movedLine } from "../abbots.js";
-import { navPanels } from "../frame.js";
+import { navPanels, panelHref } from "../frame.js";
 import { say, useSaveOrder } from "../hooks/useAbbotOrder.js";
 import { PANELS } from "../pages.js";
 import { signOut } from "../session.js";
@@ -64,7 +64,7 @@ export const More = memo(function More({ editing = false }) {
     <div className={listClass(size, "list ")}>
       <div className="top"><h1>More</h1></div>
       <div className="scroll">
-        {rest.length ? <ul className="links">{rest.map((panel) => <Link key={panel} href={`/${panel}`} icon={PANELS[panel][1]}>{PANELS[panel][0]}</Link>)}</ul> : null}
+        {rest.length ? <ul className="links">{rest.map((panel) => <Link key={panel} href={panelHref(panel, layout)} icon={PANELS[panel][1]}>{PANELS[panel][0]}</Link>)}</ul> : null}
         {abbots.length ? <Abbots abbots={abbots} editing={editing} /> : null}
         <ul className="links">
           <Link href="/runbooks" icon="book-open">Runbooks</Link>

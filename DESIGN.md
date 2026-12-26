@@ -273,7 +273,7 @@ and the rubric red `--count`.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
 - **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
-  Inbox, More, each an icon and a label. The active tab sits on `--raised` in `--text`, with
+  History, More, each an icon and a label. The active tab sits on `--raised` in `--text`, with
   `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
   with no fill.
 - The page never scrolls sideways. Only tables, diagrams and the terminal scroll inside their own
@@ -284,7 +284,7 @@ and the rubric red `--count`.
 - **Top bar**: the factory name, the connection state while it is lost, and the [Add](#add)
   button on the right.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks,
-  Queue, Reports, Flows and Costs), each an icon over a label, then Runbooks, Journals and
+  History, Queue and Flows), each an icon over a label, then Runbooks, Journals and
   Settings at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
@@ -292,12 +292,11 @@ and the rubric red `--count`.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
   the list and never covers it. A person who arrives on the Desk's Needs me view finds its oldest
   ask open in the drawer, its row marked; once they close it, the drawer stays empty until they
-  leave the Desk. Tasks, Runs and Queue have no drawer, nor has Unrouted events in a plain
-  tabs layout: the list takes the width.
-- **Page width**: the task, batch and memories pages, and the groups of Unrouted events, are at most 960 px
+  leave the Desk. Tasks, Runs, Queue and History have no drawer: the list takes the width.
+- **Page width**: the task, batch and memories pages, and History's unrouted events, are at most 960 px
   wide, against the rail. The Tasks, Runs and Queue tables keep the full width.
 - **Back link**: its chevron lines up with the context line under it.
-- **Key hint bar** at the bottom of the Desk, Asks and Unrouted events lists, 40 px: `J` `K` move, `Enter`
+- **Key hint bar** at the bottom of the Desk and Asks lists, 40 px: `J` `K` move, `Enter`
   open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
   keys" is a button that opens the shortcuts sheet, so the sheet's setting stays reachable while
   single-key shortcuts are off. The Runbooks page has its own bar under a runbook: `J` `K` move,
@@ -501,7 +500,7 @@ The desk is the "Needs me" view. It lists, top to bottom:
    and its source, its age, its title on one line ending in an ellipsis, and a Read button in
    `.btn secondary` (`POST /api/inbox/{seq}/read`). The title is the note's own, at most 80
    characters, or else the first sentence of its text cut at a word. The section is Notes, not
-   Reports, so it is not taken for the Reports page. A click anywhere on the row, phone row or
+   Reports, so it is not taken for History's Reports filter. A click anywhere on the row, phone row or
    table row, or `Enter` on its focused title, opens the **note sheet**; Read and the task key act
    on their own. The row has the pointer cursor and `.row:active`, as an ask's row. The sheet is a
    modal `dialog` over `--scrim` like [Add](#add)'s: the title in the
@@ -600,13 +599,74 @@ the page shows everything a person needs before they tap:
 - With none waiting: "No memory candidate waits. Agents write them with the remember and forget
   tools."
 
+### History
+
+`/history` answers "what happened since I was last here". It reads `/api/history?since=` and a
+page of older entries at a time with `before`. Its nav item and tab carry the `history` icon. A view
+file's `inbox`, `reports` and `costs` panels draw History, once per node. A view file whose only
+such panel is `inbox` opens History on Unrouted, and its nav item goes to `/history?kind=unrouted`.
+
+- **Since line**: "Since 22:40 last night" in the page role, with its span, "9 h 20 min.", in
+  `--text-2` under it. Since I looked counts from the server's line, the end of the person's
+  visit before this one, or a day ago before a second visit. The page sends no `since` for it, so
+  every device, tab and reload shows the same line. A look with a person behind it an hour or more
+  after the one before starts a new visit (see [serve.md](docs/reference/serve.md#history)). The
+  Desk sends `active` when it has just come into view, or after a key or pointer input in the last
+  5 minutes, so a Desk left on a second screen all night moves no line. A segmented control picks
+  Since I looked, Today or This week, keys `1`, `2` and `3`, kept in `?range=`.
+- **Tally**: merged, answered for you, failed and spent, each a numeral over its caption. Merged and
+  answered take "+" while older entries wait to load. Failed counts the whole range, so it never
+  takes one.
+- **Groups** in this order, each a group header with its count: Went wrong, Answered for you
+  ("1 by autopilot, 2 by a lead"), Landed, then Reports and journals. A group's count takes "+"
+  when the head's does. Went wrong holds every failure of the range, however old, up to 100, and
+  past them ends with a `--text-3` line, "4 older failures not shown.". A failure that is over
+  reads "failed, now done", since the task's reason now names something else. A row is a turn mark or an
+  icon, its line in bold with its time aside, then its key and its parts in `--text-2`:
+  - An answer the machine made carries the `auto` mark, the double chevron, named "Answered by
+    autopilot", "its auto level" or "a lead", and never the `done` check. Its parts read
+    "Answered “50” by autopilot" and the why. The row opens its ask.
+  - A merge carries the `done` mark and opens its task. Its line says what landed, "acme/shop#211
+    merged: Show the VAT number on the invoice PDF", with the pull request's title, else its
+    task's. Another runner's merge reads "on desktop".
+  - A failure carries `stopped` with "failed 2 times". A report carries the `reports` icon and opens
+    at `?report={task}`; a posted note carries `message-text`; a journal entry carries `journal`
+    and opens its journal.
+- **Older entries** go under an **Earlier** group, below the groups, so a page that loads never
+  moves what the person reads. The groups keep only the entries older than the oldest one the
+  first page held. "Show older entries" loads the next page, and reads "Loading older entries…"
+  meanwhile.
+- **Foot**: one `--text-3` line says what the list does not hold: "Another runner's answers,
+  failures and posted notes stay on that runner: only its merges, reports and journal entries reach
+  here."
+- **Filters**, chips in the address: All, Reports (`?kind=report`, every dossier report), Answered,
+  Snoozed and Asks (the asks listing's groups), Ended (ended tasks), Unrouted (the
+  [unrouted events](#unrouted-events)), then the lenses Costs and Attention (`?lens=`, the
+  [Costs panel](#costs-panel)). Unrouted shows its count, the Desk's unrouted, unheard and dropped
+  events, when it is above zero. It counts the last 24 hours, as its list holds them.
+- **Wide**: from a panel 940 px wide the feed sits beside a 320 to 420 px column with Costs and
+  Attention, and the Costs lens draws Costs and Attention side by side. The width is the panel's
+  scroller's border box, which its own scrollbar does not narrow, so a narrow panel in a view file's
+  tree stacks them and the column never comes and goes with its scrollbar.
+- **Asks**: an ask opened from History goes back to History at the same filter, with Esc and with
+  its back link, which reads "History".
+- **States**: nothing read yet draws the head, then nothing for 300 ms, then a skeleton, "Loading the
+  history…". A failed first read keeps the head and its range control above the page state "Could
+  not load the history" with Retry. A failed re-read
+  keeps the rows with a warning note and Retry. Nothing since the visit reads "Nothing happened for
+  you since 22:40 last night." and what shows here.
+- **Moved addresses**: `/tasks?view=changed`, `/reports`, `/reports/{task}`, `/costs`,
+  `/costs?view=attention` and `/inbox` redirect to History's matching address, keeping the rest of
+  the query and the hash.
+
 ### Unrouted events
 
-Unrouted events, the `inbox` panel, opens from the Desk's Unrouted, Unheard and Dropped rows.
-The nav does not offer it. Its header and page title read "Unrouted events", and a tabs node of a
-view file labels it "Unrouted". It is an [explorer list](#explorer-list) with
-one saved view, **Unrouted**, which counts the events of a task's resources it lists. It lists the
-`owned` groups of `/api/inbox?unrouted=1`, one per resource, newest first. A group shows the
+Unrouted events are [History](#history)'s Unrouted filter, `/history?kind=unrouted`, which the
+Desk's Unrouted, Unheard and Dropped rows open. They keep the acts of the retired Inbox page until
+the Desk takes them. The filter lists the
+`owned` groups of `/api/inbox?unrouted=1`, one per resource, newest first, over the last 24 hours
+the Desk counts. A `.hfoot` line under the list says so: "The last 24 hours, as the Desk counts
+them. `priory inbox --unrouted` lists every one." A group shows the
 resource in mono with its event count, then its task as a caption line: state tile, "task 12"
 linking to the task page, state and key. Then its 5 newest events as history rows (`queued` tile,
 type in plain words in bold, such as "Linear issue updated" for `linear.issue.updated`, subject, the event's first line in `--text-2` under them, time), and "and 3 older"
@@ -617,7 +677,7 @@ opts it out (one the factory lacks stays, and the daemon refuses it), and the gr
 whose GitHub or Linear URL makes the new task's key that resource (a Slack thread gets a
 `--text-2` line instead: "No new task can take this resource from here: start one from its
 thread."); **Subscribe task 12** for an active one (`POST /api/subscribe` with the revision the
-Inbox read was at). The daemon's sentence shows under the row, as a
+unrouted read was at). The daemon's sentence shows under the row, as a
 desk action's note does. A last `--text-2` line counts the events no task ever owned: "No task
 ever owned: 41 github events, 6 slack events." With no owned group: "No event of a task's resource
 went unrouted. An event about an ended task's pull request or issue shows here."
@@ -638,7 +698,7 @@ scripts/has-estimate", then its source event as a history row with the `dropped`
 `--text-2` line with why and the way back: "Dropped: no estimate yet. A new event of it that a
 trigger wants runs the script again." A script that failed reads "Dropped: the script failed:
 exit status 2."
-Events open no detail, so the Inbox has no drawer on wide screens.
+Events open no detail, so the filter has no drawer on wide screens.
 
 ### Add
 
@@ -1250,7 +1310,7 @@ open Priory window when there is one.
 - A live run shows its duration counting up once per minute, not per second. Tapping a run opens
   its task's page at that run, which holds its Activity timeline and the terminal.
 - Tokens add up input, output and cache tokens: "640", "1.5k", "312k", "3.3M". The task page's
-  trace and the Costs panel use the same format.
+  trace and the Costs lens use the same format.
 - Another runner's task row shows its hold's tile and word in place of the state, and its workflow
   without a step. Its line 3, or the line under its title on wide screens, reads "On runner a, last
   seen 12 min ago" in `--text-3`, or "On runner a, never seen alive". The Tasks panel says it once
@@ -1287,11 +1347,8 @@ It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `--action-
 
 Every task, newest change first: by when its state last changed, or for another runner's task when
 that runner claimed it. Saved views: Active (not `done`, `failed` or `dropped`), Running now
-(below), Changed (each
-task that changed since the person last looked at the Desk, ended ones too, newest change first by
-that change), Blocked, and Ended, each with a count. Changed opens with one line in `--text-3`:
-"Changed since you looked at 23:12, newest change first.", with the date when the visit was not
-today. Its empty text reads "No task changed since you looked." followed by what counts as a change. Facet chips: State, Lane and Workflow, each offering its
+(below), Blocked, and Ended, each with a count. What changed since the person last looked shows on
+[History](#history), and a changed task's row keeps its dot. Facet chips: State, Lane and Workflow, each offering its
 values A to Z with counts; a task with no lane shows under `none`. Ended lists the last 7 days first
 and loads the older tasks once the person scrolls to its end, with or without a facet set; a set
 facet counts the loaded tasks only. The rows take the whole width, with no
@@ -1387,7 +1444,7 @@ there once the task and its asks are read, with the entry under the head that st
 keeps it there while late parts draw, until the person scrolls, touches or types.
 
 - The back link names the list the person came from and returns to it, view included: Desk,
-  Queue, Tasks or Inbox. A task page opened first goes back to Tasks. The batch page does the same.
+  Queue, Tasks or History. A task page opened first goes back to Tasks. The batch page does the same.
 - **Head**: the context line, the title, and then the part that stays in view: whose turn it is, the
   pull request and the stage rail. On a wide screen the whole head stays; on a phone the title
   scrolls away with the thread, and its turn, pull request and rail stay.
@@ -1656,11 +1713,12 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
 
 ### Reports panel
 
-The web view's `/reports`: the report written last. On a phone it sits under More.
+A report opens from its row on [History](#history), at `/history?report={task}`, and its page
+title reads "Report".
 
-- **Toolbar**: above the scroll region, older and newer arrows around the report's date, then Next
-  pick, which scrolls to the next pick to agree and focuses its first option, and a `search` button.
-  An arrow with no report beyond it is disabled. Search opens a field under the toolbar; its text
+- **Toolbar**: above the scroll region, a back chevron, "Every report", to `/history?kind=report`,
+  then the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, and a `search` button.
+  Search opens a field under the toolbar; its text
   keeps the rows whose key, text, meta, owner or comments hold it, with "3 found" beside it, and
   "Nothing in this report holds “x”." when none does.
 - **Header**: the greeting in the display role, then one `--text-2` line with the date, a link to
@@ -1703,8 +1761,8 @@ The web view's `/reports`: the report written last. On a phone it sits under Mor
 
 | State | What shows |
 | ----- | ---------- |
-| empty | "No report yet. A workflow writes one with the `report` tool or `priory report put`." |
-| loading | The frame's: the report loads with the desk's listings, so it shows once they do |
+| empty | "No report has this address. See every report.", the link going to `/history?kind=report` |
+| loading | The page's loading state, then the report |
 | offline | The stale strip. Picks and comment buttons are disabled, and each open pick says "Reconnect to pick." |
 | picking | The chosen option solid, `Picking "Take"` with Undo under it for 4 s, then `Sending "Take"…` while it sends. Other rows stay pickable |
 | refused pick | The report redraws, and the row says why in `--warn-text`, naming the option: "Take: Already picked Later." or "Take: The report changed to revision 5. Read it and pick again." |
@@ -1765,10 +1823,11 @@ The web view's `/workflow`, named Flows: each workflow of the factory drawn as a
 
 ### Costs panel
 
-The web view's `/costs`: what the factory spent this week against last week (`/api/costs`), and
-what it cost the person (`/api/attention`). On a phone it sits under More, with two saved views,
-Costs and Attention (`/costs?view=attention`). From 1024 px both show side by side, Costs on the
-left, with a hairline between them.
+History's Costs and Attention lenses, `/history?lens=costs` and `/history?lens=attention`: what
+the factory spent this week against last week (`/api/costs`), and what it cost the person
+(`/api/attention`). On a phone each lens shows its half. From 1024 px a lens shows both side by
+side, Costs on the left, with a hairline between them, and History's feed carries both stacked in
+its side column.
 
 - **Stat tiles**: a row of equal cells in one `--radius-md` box with hairlines between them, each a
   `--text-3` caption label, a value in the display role at `--type-option`, and a caption line.
@@ -1793,7 +1852,8 @@ left, with a hairline between them.
   "pass rate 79%, 11 pass, 3 fail, 1 error", which names only the verdicts it counted.
 - **Attention headline**: the person's minutes per merged pull request in `--type-count` and
   `--text`, never `--count`, which belongs to asks; beside it "minutes of your attention per
-  merge" in the display role and a caption with the minutes, merges and acts.
+  merge" in the display role and a caption with the minutes, merges and acts. Below 600 px and in
+  History's side column, where the words wrap, the number sits on its own line above them.
 - **Ask waits**: tiles for the median and p90 wait, each with its time "while you were present",
   and the asks acted on with those still open.
 - **Where each task's time went**: one row per task, its key in mono linking to the task, its

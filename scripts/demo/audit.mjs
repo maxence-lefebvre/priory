@@ -24,7 +24,7 @@ console.log(`  :hover rules: ${(css.match(/:hover/g) ?? []).length}`);
 console.log(`  skeleton rules: ${(css.match(/skeleton/g) ?? []).length}`);
 
 const { chromium } = await import(process.env.PLAYWRIGHT ?? "playwright");
-const PAGES = ["/", "/asks", "/tasks", "/tasks/1", "/runs", "/inbox", "/queue", "/reports", "/workflow", "/costs", "/journals", "/memories", "/more", "/settings/appearance", "/terminal", "/batches/1", "/nowhere"];
+const PAGES = ["/", "/asks", "/tasks", "/tasks/1", "/runs", "/history", "/history?kind=unrouted", "/queue", "/history?kind=report", "/workflow", "/history?lens=costs", "/journals", "/memories", "/more", "/settings/appearance", "/terminal", "/batches/1", "/nowhere"];
 const browser = await chromium.launch({ executablePath: process.argv[2] });
 // A signed-in context at a size; with $WEB, the page loads that folder's bundle and app.css.
 async function open(width, height) {
@@ -76,7 +76,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
 }
 
 // A first load that waits or fails: does the frame stay, and does the page name itself rather than the Desk?
-const FIRST = [["/", "desk"], ["/asks", "asks"], ["/tasks", "tasks"], ["/runs", "runs"], ["/queue", "queue"], ["/costs", "costs"], ["/inbox", "inbox"]];
+const FIRST = [["/", "desk"], ["/asks", "asks"], ["/tasks", "tasks"], ["/runs", "runs"], ["/queue", "queue"], ["/history", "history"], ["/history?lens=costs", "costs"]];
 for (const state of ["held", "503"]) {
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     let kept = 0;

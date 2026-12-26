@@ -8,7 +8,7 @@ const { client, hold } = await import("../queries.js");
 const { attention: attentionRead } = await import("../reads/attention.js");
 const { costs: costsRead } = await import("../reads/costs.js");
 const { Place } = await import("./place.js");
-const { Costs } = await import("./Costs.jsx");
+const { CostsLens } = await import("./Costs.jsx");
 
 const tokens = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
 const total = (cost_usd, merges = 0) => ({ cost_usd, tokens, unpriced: [], unknown: 0, merges });
@@ -29,18 +29,17 @@ const ATTENTION = {
   tasks: [{ id: 3, key: "ENG-3", workflow: "implement", lane: "web", state: "done", since: "2026-11-16T08:00:00Z", until: "2026-11-16T12:00:00Z", wall_minutes: 240, working_minutes: 110, person_wait_minutes: 30, world_wait_minutes: 90, queued_minutes: 10 }],
 };
 
-function draw(t, { size = "wide", href = "/costs", costs = COSTS, attention = ATTENTION, at = Date.now() } = {}) {
+function draw(t, { size = "wide", lens = "costs", aside = false, costs = COSTS, attention = ATTENTION, at = Date.now() } = {}) {
   const cache = client({ api: async () => ({}) });
   t.after(() => cache.clear());
   if (costs) hold(cache, costsRead("workflow"), costs, { updatedAt: at });
   if (attention) hold(cache, attentionRead(), attention, { updatedAt: at });
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href }}><Costs /></Place.Provider></QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href: "/history" }}><CostsLens lens={lens} aside={aside} /></Place.Provider></QueryClientProvider>);
 }
 
-test("a wide screen shows the spend beside the attention, with no saved views", (t) => {
+test("a wide screen shows the spend beside the attention", (t) => {
   const html = draw(t);
-  assert.match(html, /^<div class="list"><div class="lhead"><h1>Costs<\/h1><\/div><div class="panel" role="region" aria-label="Costs" data-costs=""><div class="scroll"><div class="spend"><div><section class="sect" aria-labelledby="costs-week">/);
-  assert.ok(!html.includes('class="views"'));
+  assert.match(html, /^<div data-costs=""><div class="spend"><div><section class="sect" aria-labelledby="costs-week">/);
   assert.match(html, /<figure class="days"><svg width="100%" height="152" role="img" aria-label="Cost per day, last week then this week\./);
   assert.match(html, /<h2 class="sh" id="costs-split">This week by workflow<label class="by"><span>Split by<\/span><select aria-disabled="false"><option value="workflow" selected="">workflow<\/option>/);
   assert.match(html, /<p><b>Not in the cost\.<\/b> Tokens with no price: <span class="mono">local-7b<\/span> [^<]+ tokens\. Add each model to <code>prices\.toml<\/code> to price them\. <\/p>/);
@@ -51,14 +50,15 @@ test("a wide screen shows the spend beside the attention, with no saved views", 
   assert.ok(!html.includes("asof"), "a fresh read names no time");
 });
 
-test("a phone shows one of the two by its saved view", (t) => {
-  const html = draw(t, { size: "compact", href: "/costs?view=attention" });
-  assert.match(html, /^<div class="flat"><div class="top"><h1>Costs<\/h1><span class="sp"><\/span><\/div><div class="panel" role="region" aria-label="Costs" data-costs=""><nav class="views" aria-label="Saved views"><a href="\/costs\?view=costs" aria-current="false">Costs<\/a><a href="\/costs\?view=attention" aria-current="true">Attention<\/a><\/nav><div class="scroll"><section class="sect" aria-labelledby="attention-head">/);
+test("a phone shows the lens History names, and History's side column stacks both", (t) => {
+  const html = draw(t, { size: "compact", lens: "attention" });
+  assert.match(html, /^<div data-costs=""><section class="sect" aria-labelledby="attention-head">/);
   assert.ok(!html.includes("costs-week"));
+  assert.match(draw(t, { aside: true }), /^<div data-costs=""><section class="sect" aria-labelledby="costs-week">.*<section class="sect" aria-labelledby="attention-head">/);
 });
 
 test("a read older than a minute says when it was read", (t) => {
-  assert.match(draw(t, { at: Date.now() - 120000 }), /<div class="scroll"><p class="note asof"><span>Costs as read <time dateTime="[^"]+" title="[^"]+">[^<]+<\/time>\.<\/span><\/p><div class="spend">/);
+  assert.match(draw(t, { at: Date.now() - 120000 }), /^<div data-costs=""><p class="note asof"><span>Costs as read <time dateTime="[^"]+" title="[^"]+">[^<]+<\/time>\.<\/span><\/p><div class="spend">/);
 });
 
 test("a week with no cost keeps its scores and their Split by", (t) => {
@@ -68,6 +68,6 @@ test("a week with no cost keeps its scores and their Split by", (t) => {
   assert.match(html, /<section class="sect" aria-labelledby="costs-scores"><h3 class="sh" id="costs-scores">Scores by workflow<label class="by">/);
 });
 
-test("nothing read yet draws the panel empty", (t) => {
-  assert.match(draw(t, { costs: null, attention: null }), /<div class="panel" role="region" aria-label="Costs" data-costs=""><div class="scroll"><\/div><\/div><\/div>$/);
+test("nothing read yet draws the lens empty", (t) => {
+  assert.equal(draw(t, { costs: null, attention: null }), '<div data-costs=""></div>');
 });

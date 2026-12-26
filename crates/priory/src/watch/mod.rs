@@ -36,6 +36,8 @@ pub(crate) fn seen(args: Vec<String>) -> ExitCode {
         person: person.map_or(listing::ME, String::as_str).to_owned(),
         at,
         task,
+        // A person typed it.
+        active: true,
     };
     let done =
         state::open().and_then(|db| state::seen(&db, &visit).map_err(|error| error.to_string()));

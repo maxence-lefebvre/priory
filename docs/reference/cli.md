@@ -309,7 +309,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   [desk.md](../daemon/desk.md).
 - `priory seen [--person NAME] [--at TIME] [--task ID]`: records a person's visit to the desk, which
   each task's changed mark counts from, or with `--task` to one task, which clears its changed mark.
-  An `--at` no later than the stored visit changes nothing. See
+  An `--at` no later than the stored visit changes nothing, and one later than now counts as now. It
+  counts as a look with a person behind it, which moves History's line. See
   [desk.md](../daemon/desk.md#visits-and-changed-marks).
 - `priory asks [--all] [--band <band>[,<band>...]]... [--risk <risk>[,<risk>...]]... [--json]`:
   prints the open asks, and with `--json` the closed ones too. See

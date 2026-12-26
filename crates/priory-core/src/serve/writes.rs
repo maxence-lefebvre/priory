@@ -320,6 +320,9 @@ pub(super) struct Empty {}
 pub(super) struct SeenBody {
     pub(super) at: jiff::Timestamp,
     pub(super) task: Option<i64>,
+    /// Whether a person was behind the look, which only then moves History's line.
+    #[serde(default)]
+    pub(super) active: bool,
 }
 
 /// `POST /api/subscribe`'s body: `revision` as `--expected`.

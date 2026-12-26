@@ -28,11 +28,31 @@ pub fn inbox(db: &Connection, since: i64) -> rusqlite::Result<Value> {
 /// `unheard` groups by task what a task kept and no agent read: see `unheard_events`.
 /// `outsider` lists the comments and reviews from outside the repository, newest first.
 pub fn unrouted(db: &Connection, since: i64, now: Timestamp) -> rusqlite::Result<Value> {
+    within(db, since, None, now)
+}
+
+/// [`unrouted`] over the 24 hours the desk counts its Unrouted, Unheard and Dropped rows from, so
+/// the web's Unrouted filter lists what its chip and the desk count.
+pub fn unrouted_today(db: &Connection, now: Timestamp) -> rusqlite::Result<Value> {
+    let from = (now - jiff::SignedDuration::from_hours(24)).to_string();
+    let to = now.to_string();
+    within(db, before_day(db, &from)?, Some((&from, &to)), now)
+}
+
+fn within(
+    db: &Connection,
+    since: i64,
+    window: Option<(&str, &str)>,
+    now: Timestamp,
+) -> rusqlite::Result<Value> {
     let mut owned: Vec<(String, Value, Vec<Value>)> = Vec::new();
     let mut other: Vec<(String, usize)> = Vec::new();
-    let dropped = dropped_requests(db, since)?;
+    let mut dropped = dropped_requests(db, since)?;
+    if let Some((from, _)) = window {
+        dropped.retain(|drop| drop["time"].as_str() >= Some(from));
+    }
     let sources: Vec<&Value> = dropped.iter().map(|drop| &drop["event"]["seq"]).collect();
-    for (resource, event) in unrouted_events(db, since, None)? {
+    for (resource, event) in unrouted_events(db, since, window)? {
         if let Some((_, _, events)) = owned.iter_mut().find(|(named, ..)| *named == resource) {
             events.push(event);
             continue;
@@ -68,7 +88,7 @@ pub fn unrouted(db: &Connection, since: i64, now: Timestamp) -> rusqlite::Result
         .map(|(source, events)| json!({ "source": source, "events": events }))
         .collect();
     let mut unheard: Vec<(Value, bool, Vec<Value>)> = Vec::new();
-    for (task, asking, event) in unheard_events(db, since, None, now)? {
+    for (task, asking, event) in unheard_events(db, since, window, now)? {
         match unheard
             .iter_mut()
             .find(|(named, _, _)| named["id"] == task["id"])
@@ -96,7 +116,7 @@ pub fn unrouted(db: &Connection, since: i64, now: Timestamp) -> rusqlite::Result
         .collect();
     Ok(json!({
         "unrouted": { "owned": owned, "dropped": dropped, "other": other, "unheard": unheard },
-        "outsider": outsider_events(db, since, None)?,
+        "outsider": outsider_events(db, since, window)?,
     }))
 }
 

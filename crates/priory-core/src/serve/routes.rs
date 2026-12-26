@@ -304,7 +304,10 @@ pub(super) fn route(
                     Ok(now) => now,
                     Err(error) => return Reply::error(500, &error),
                 };
-                listing::revised(db, "unrouted", |db| listing::unrouted(db, 0, now).map(Some))
+                // The desk's 24 hours, so the filter lists what its chip and the desk count.
+                listing::revised(db, "unrouted", |db| {
+                    listing::unrouted_today(db, now).map(Some)
+                })
             }
             _ => return Reply::error(400, "inbox takes one parameter: unrouted=1"),
         },

@@ -31,9 +31,35 @@ export function leaves(node) {
   return Object.values(node).flat().flatMap(leaves);
 }
 
-/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's
- * Running now, and Unrouted events open from the Desk's counts. */
-export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs" && panel !== "inbox");
+// History took the Reports, Costs and Unrouted events pages: a view file that names them draws it.
+const RETIRED = { inbox: "history", reports: "history", costs: "history" };
+
+/**
+ * The view file's tree with each retired panel drawn by the place that took it, once per node. A
+ * view file whose only such panel is `inbox` opens History on Unrouted, as its Inbox page did.
+ */
+export function placed(node, root = node) {
+  if (node.panel) {
+    const unrouted = node.panel === "inbox" && !leaves(root).some((panel) => ["reports", "costs", "history"].includes(panel));
+    return unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
+  }
+  const [kind, children] = Object.entries(node)[0];
+  const kept = new Set();
+  return { [kind]: children.map((child) => placed(child, root)).filter((child) => !child.panel || (!kept.has(child.panel) && kept.add(child.panel))) };
+}
+
+/** The filter a layout's History panel opens on, or null. */
+const opensOf = (node) => (node.panel ? node.opens ?? null : Object.values(node).flat().map(opensOf).find(Boolean) ?? null);
+
+/** Where the nav's item for `panel` of `layout` goes. */
+export const panelHref = (panel, layout) => {
+  if (panel === "desk") return "/";
+  const opens = panel === "history" && layout ? opensOf(layout) : null;
+  return opens ? `/history?kind=${opens}` : `/${panel}`;
+};
+
+/** The panels the nav offers, once each: a run opens from its task's page and the Tasks page's Running now. */
+export const navPanels = (layout) => [...new Set(leaves(layout))].filter((panel) => panel !== "runs");
 
 export const shownTab = (children, list) => children.find((child) => leaves(child).includes(list)) || children[0];
 
@@ -49,7 +75,7 @@ export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.pan
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
 const OWN_PAGE = ["tasks", "runs", "queue"];
 // Pages with neither a list nor a drawer.
-const UTILITY = ["memories", "reports", "costs", "workflow", "settings", "more", "journals", "runbooks", "abbots"];
+const UTILITY = ["memories", "history", "workflow", "settings", "more", "journals", "runbooks", "abbots"];
 
 /**
  * The shell around the page: the class of its grid, the navigation entry that is current, and the
@@ -65,8 +91,6 @@ export function shellOf(at, { size, list, layout }) {
   if (detail || UTILITY.includes(here) || !PANELS[shown]) return { grid: `${size} no-drawer`, nav, panels: [] };
   if (OWN_PAGE.includes(shown)) return { grid: `${size} no-drawer`, nav, panels: [shown] };
   if (size === "medium") return { grid: "medium", nav, panels: [shown] };
-  // Events open no detail, so a wide Inbox takes the drawer's width too.
-  if (plain(layout) && shown === "inbox") return { grid: "wide no-drawer", nav, panels: ["inbox"] };
   return { grid: "wide", nav, panels: plain(layout) ? [shown] : shownPanels(layout, shown) };
 }
 
@@ -88,7 +112,7 @@ export function partsOf({ here, ask, task, batch }, { grid, panels }, { size, la
 export const partsIn = (main, list) => (main.kind ? [main] : shownPanels(main, list).map((name) => ({ kind: "list", name })));
 
 /** The layout of the view Priory ships, crates/priory-factory/views/default.toml: the frame's until the views are read. */
-export const SHIPPED_LAYOUT = { tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue", "reports", "workflow", "costs"].map((panel) => ({ panel })) };
+export const SHIPPED_LAYOUT = placed({ tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue", "reports", "workflow", "costs"].map((panel) => ({ panel })) });
 
 /** The list a person came from, as it stood before they opened anything. */
 export const START = { list: "desk", listUrl: "/", from: null };
@@ -102,6 +126,8 @@ export function step(trail, href, entry) {
   const key = pathOf(href) + searchOf(href);
   let next = trail;
   if (["desk", "asks"].includes(here) && !ask) next = { ...next, list: here, listUrl: key };
+  // An ask opened from History draws beside the list before it and goes back to History, its filter kept.
+  else if (here === "history" && !ask) next = { ...next, listUrl: key };
   else if (ask && entry?.listUrl) next = { ...next, list: entry.list, listUrl: entry.listUrl };
   if (PANELS[here] && !ask && !task) next = { ...next, from: key };
   return next;

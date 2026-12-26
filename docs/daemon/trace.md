@@ -241,7 +241,7 @@ next sweep goes on from there.
 
 When the factory has [spend caps](spend.md), a last table lists each with its limit and what it
 spent. `--json` prints the object that `GET /api/costs` answers
-([serve.md](../reference/serve.md#costs)), which the web view's Costs panel draws.
+([serve.md](../reference/serve.md#costs)), which the web view's Costs lens on History draws.
 
 ## Outcome labels
 
