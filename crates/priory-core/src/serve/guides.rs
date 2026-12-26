@@ -280,8 +280,12 @@ struct Reading(String);
 impl Reading {
     /// Takes `key`, unless another start holds it.
     fn take(key: String) -> Option<Reading> {
-        let mut reading = READING.lock().unwrap_or_else(PoisonError::into_inner);
-        reading.insert(key.clone()).then_some(Reading(key))
+        let taken = READING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.clone());
+        // Built only when taken, once the lock is let go: a `Reading` that drops locks it again.
+        if taken { Some(Reading(key)) } else { None }
     }
 }
 
