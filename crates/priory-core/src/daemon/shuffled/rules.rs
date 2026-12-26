@@ -181,9 +181,9 @@ fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
             .max_by_key(|(place, _)| *place)
             .map_or_else(|| pull.heads[pinned].clone(), |(_, head)| head.to_owned()),
         // A lower pull request's head reaches the daemon only through an event, since a result
-        // names its branches with no commit.
+        // names its branches with no commit, and it follows the head its inbox saw last.
         None => heard(0)
-            .max_by_key(|(place, _)| *place)
+            .next()
             .map_or_else(|| pull.head().to_owned(), |(_, head)| head.to_owned()),
     }
 }
