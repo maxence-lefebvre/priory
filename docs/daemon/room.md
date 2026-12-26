@@ -37,8 +37,10 @@ measured shows the same reason on every task, since it holds them all. A task be
 starts first only while the head waits for its own larger memory or disk, and only twice in one
 wait. The third task that fits waits with the reason `waits behind task <id>, which waits for
 room`, so a large task never starves behind smaller ones that keep taking its room. The cost is
-idle room while it waits. The count survives a restart and starts again once the head starts or
-another task becomes the head. A head gives no such start when a person placed it with `priory
+idle room while it waits. The count survives a restart and starts again once the head starts, leaves
+the queue or another task becomes the head. A head that waits a while for something else, such as a
+pause or a tmux that gives no answer, keeps its count, and the tasks behind it start freely
+meanwhile. A head gives no such start when a person placed it with `priory
 move`, or when its [urgent wake](#urgent-wakes) stops runs to make its room. A task stopped for a
 head never starts ahead of it. A higher band only starts earlier and never skips the room check.
 Some tasks hold back no one: a task that can never fit, since its agent declares more memory than
