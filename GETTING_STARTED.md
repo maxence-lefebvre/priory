@@ -1,4 +1,4 @@
-# Getting started
+# Run your first task
 
 In this tutorial, you build Priory, write a factory with one agent, one workflow and one
 [trigger](docs/concepts.md), run it, and answer an agent's first question in the web view on your

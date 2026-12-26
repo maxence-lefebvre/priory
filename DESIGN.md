@@ -2541,10 +2541,12 @@ turn marks, and it reads on its own, so it differs from the view:
   at least 44 px tall, and the bar adds the phone's safe area below it. `site/build.py` writes it
   into each page, so it works with no script. It does not print. `contrast.js` holds `--text-2`
   on `--bar` and `--text` on `--raised` to 4.5:1.
-- **Search.** Results sort into the four sections, in the bar's order, with the landing page in
-  Start. Each group opens with its name and count in `--text-3`, such as "Concepts, 3", and keeps
-  mdBook's ranking inside. A row of pill chips above the list, "All" and one per section with its
-  count, shows one group; the chosen chip is `--emph` with `--on-emph` text, and a section with no
+- **Search.** Results sort into the four sections. The group that holds the best result comes
+  first, so a search for a page's subject opens on that page. Each group opens with its name and
+  count in `--text-3`, such as "Concepts, 3", and keeps mdBook's ranking inside. Headings weigh 3
+  times their text, and the landing is left out of the index, since it only repeats other pages.
+  A row of pill chips above the list, "All" and one per section with its count in the bar's
+  order, shows one group; the chosen chip is `--emph` with `--on-emph` text, and a section with no
   result is disabled. Below the list, a line says that search leaves out the requirements,
   decisions and design notes and links each; from 900 px, a line of keys follows: arrows,
   Enter, Esc, `/` or Ctrl K. Ctrl K or Cmd K opens search as `/` and `s` do. Each chip is 44 px

@@ -131,11 +131,13 @@ def redirects(site_pages):
 
 
 def book_toml(site_pages):
-    """Return site/book.toml with the redirects and the folders left out of search added."""
+    """Return site/book.toml with the redirects, and the landing and folders left out of search."""
     lines = [(SITE / "book.toml").read_text(encoding="utf-8").rstrip(), "", "[output.html.redirect]"]
     lines += [f"{json.dumps(old)} = {json.dumps(new)}" for old, new in redirects(site_pages).items()]
     lines += ["", "[output.html.search.chapter]"]
     lines += [f"{json.dumps(folder)} = {{ enable = false }}" for name, folder, _, _ in SECTIONS if name in UNSEARCHED]
+    # The landing only repeats other pages: its "Install" heading would outrank the install guide.
+    lines += ['"index.md" = { enable = false }']
     return "\n".join(lines) + "\n"
 
 

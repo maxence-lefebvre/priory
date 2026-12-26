@@ -1,7 +1,8 @@
 "use strict";
 
 // Search results by section. mdBook's searcher.js fills #mdbook-searchresults with one flat list.
-// This sorts it into the sections of the bottom bar, in their order, and labels each group.
+// This sorts it into the sections of the bottom bar and labels each group. The group that holds the
+// best result comes first; the chips keep the bar's order.
 // The arrow keys of searcher.js walk the list's items, so the groups stay items of one list:
 // a label is an attribute of a group's first item, and a filter takes the other items out.
 
@@ -24,7 +25,12 @@ function searchGroups(addresses, sections) {
   return other.items.length ? [...groups, other] : groups;
 }
 
-if (typeof module !== "undefined") module.exports = { searchGroups };
+/** The groups that hold a result, the one with the best-ranked result first. */
+function byBestResult(groups) {
+  return groups.filter((g) => g.items.length).sort((a, b) => a.items[0] - b.items[0]);
+}
+
+if (typeof module !== "undefined") module.exports = { searchGroups, byBestResult };
 
 (function () {
   if (typeof document === "undefined") return;
@@ -42,7 +48,7 @@ if (typeof module !== "undefined") module.exports = { searchGroups };
   const render = () => {
     const focused = list.querySelector("li.focus");
     list.replaceChildren();
-    groups.forEach((group) => {
+    byBestResult(groups).forEach((group) => {
       if (shown !== "All" && shown !== group.name) return;
       group.items.forEach((index, n) => {
         const li = items[index];
