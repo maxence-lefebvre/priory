@@ -411,8 +411,8 @@ pub(crate) fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Va
 
 /// The pull request of task `id`'s own branch, as `owner/name#7`: the newest the task opened from
 /// it. A task of a stack owns several, so the diff, its description and the review page each read
-/// this one, and never mix two. Without one, the diff is the branch's, and the description and the
-/// page read the first that `pull_requests` lists.
+/// this one, and never mix two. Without one, the diff is the branch's, and there is no description
+/// and no review page.
 pub(crate) fn own_pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT substr(pr.resource, 8) FROM pull_requests AS pr

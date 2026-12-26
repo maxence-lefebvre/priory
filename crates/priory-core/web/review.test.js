@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { kindOf, linesOf, namedFile, nextOf, pushed, reviewOf, sectionsOf, summaryOf, unfolded } from "./reading.js";
-import { reviewHeld, reviewHref, reviewKeys } from "./review.js";
+import { ownPull, reviewable, reviewHeld, reviewHref, reviewKeys } from "./review.js";
 import { shortcut } from "./shortcuts.js";
 import { hunks } from "./reads/review.js";
 
@@ -109,4 +109,12 @@ test("the page's keys follow the setting that turns single keys off, and G then 
   assert.equal(reviewHeld(a), false, "the page's own listener, asking after the chord ended, agrees");
   assert.equal(reviewHeld(key("a")), true, "the next A is the page's");
   reviewKeys.press = null;
+});
+
+test("a task with no pull request of its own branch has no review, whatever other pull request it lists", () => {
+  const other = { repo: "acme/shop", number: 215 };
+  const task = { id: 1, diff: { state: "ready" }, pull_request: other, pull_requests: [other], own_pull_request: null };
+  assert.equal(ownPull(task), null);
+  assert.equal(reviewable(task), false);
+  assert.equal(reviewable({ ...task, own_pull_request: { repo: "acme/shop", number: 212 } }), true);
 });

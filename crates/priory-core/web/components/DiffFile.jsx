@@ -41,9 +41,9 @@ const unread = (error) => (error ? failureWords(error) : "the server did not ans
 /**
  * `file` from the files read, `fileKey` its key in the tree, `at` the commits on screen, `root` the
  * element that scrolls, `style` split or unified, `wrap` whether long lines wrap, `mark` the line the
- * address names in this file.
+ * address names in this file, and `seek` whether the page scrolls to it once it draws, after `onSeek`.
  */
-export const DiffFile = memo(function DiffFile({ task, file, fileKey, at, root, style, wrap, viewed, onViewed, mark, onLine, onKeys }) {
+export const DiffFile = memo(function DiffFile({ task, file, fileKey, at, root, style, wrap, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek }) {
   const box = useRef(null);
   const host = useRef(null);
   const view = useRef(null);
@@ -107,6 +107,15 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, at, root, 
   useEffect(() => {
     view.current?.mark(mark?.line, mark?.side);
   }, [mark?.line, mark?.side, ready]);
+  // The line an address names comes into view once, when its file has drawn.
+  const sought = useRef(null);
+  useEffect(() => {
+    const wantedLine = seek && ready && mark?.line ? `${cacheKey}:${mark.line}:${mark.side}` : null;
+    if (!wantedLine || sought.current === wantedLine || !view.current) return;
+    sought.current = wantedLine;
+    onSeek?.();
+    view.current.scrollTo(mark.line);
+  }, [seek, ready, mark?.line, mark?.side, cacheKey, onSeek]);
 
   const at0 = mark ? lines.findIndex((one) => one.line === mark.line && one.side === mark.side) : -1;
   const said = at0 >= 0 ? lines[at0] : null;

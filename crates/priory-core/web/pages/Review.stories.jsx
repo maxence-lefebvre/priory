@@ -339,6 +339,8 @@ export const KeysOnScreen = {
     const scroller = canvasElement.querySelector(".rvfiles");
     const third = sectionOf(canvasElement, "docs/<img src=x onerror=alert(1)>.md");
     await waitFor(() => {
+      // As a person scrolls: the wheel comes first.
+      scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
       scroller.scrollTop += third.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       expect(canvasElement.querySelector(".rvwhere").textContent).toContain("file 3 of 6");
     });
@@ -390,5 +392,109 @@ export const SlowColours = {
     const canvas = within(canvasElement);
     await canvas.findByText(/Colouring this file took too long, so it shows without colours/, {}, { timeout: 20000 });
     await waitFor(() => expect(drawnLines(sectionOf(canvasElement, "docs/slow.md"))).toBeGreaterThan(0));
+  },
+};
+
+const ORDER = ["crates/mailer/src/lib.rs", "crates/mailer/src/retry.rs", "docs/<img src=x onerror=alert(1)>.md", "scripts/run.sh", "web/public/logo.png", "Cargo.lock"];
+const rowOf = (canvas, path) => canvas.querySelector(`[role="treeitem"][data-path="${CSS.escape(path)}"]`);
+
+// A click on each file in the tree, then V away from the tree, marks that file: the last files, which
+// cannot reach the top of the diff, too. Then ] walks every file in order and never bounces back.
+const lastFiles = (phone) => async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  const files = async () => phone && tap(await canvas.findByRole("radio", { name: "Files" }));
+  await files();
+  await waitFor(() => expect(rowOf(canvasElement, "Cargo.lock")).not.toBeNull());
+  for (const path of ORDER.slice(2)) {
+    await files();
+    await (phone ? tap(rowOf(canvasElement, path)) : userEvent.click(rowOf(canvasElement, path)));
+    await wait(1500);
+    document.activeElement?.blur?.();
+    await userEvent.keyboard("v");
+    await waitFor(() => expect(viewedKeys()).toHaveLength(1));
+    await expect(viewedKeys()[0].split("\u0000")[0]).toBe(path);
+    if (!phone) await expect(canvasElement.querySelector(".rvwhere").textContent).toContain(`file ${ORDER.indexOf(path) + 1} of 6`);
+    await userEvent.keyboard("v");
+    await waitFor(() => expect(viewedKeys()).toHaveLength(0));
+  }
+  await files();
+  await (phone ? tap(rowOf(canvasElement, ORDER[0])) : userEvent.click(rowOf(canvasElement, ORDER[0])));
+  document.activeElement?.blur?.();
+  for (const path of ORDER.slice(1)) {
+    await userEvent.keyboard("]");
+    await waitFor(() => expect(new URLSearchParams(address.location.search).get("file")).toBe(path));
+    await wait(400);
+    await expect(new URLSearchParams(address.location.search).get("file")).toBe(path);
+  }
+};
+
+/** At 1440 px: a click on each of the last files, then V, marks it, and ] walks to the end. */
+export const LastFilesDesk = { globals: { viewport: { value: "desk" } }, play: lastFiles(false) };
+
+/** At 390 px: the same, with the tree in its own place. */
+export const LastFilesPhone = { globals: { viewport: { value: "phone" } }, play: lastFiles(true) };
+
+/** The clone holds a commit GitHub does not show yet: the source line says so. */
+export const CloneAhead = {
+  parameters: { server: routes({ "GET /api/tasks/1": { ...TASK, diff: { ...DIFF, github: { head: "9b1e07c2", compared: true, differs: ["commit 4f2a9c01d3e7 is in the clone and not on GitHub yet: this is the pushed head 9b1e07c2aa44"] } } } }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/Commit 4f2a9c01d3e7 is in the clone and not on GitHub yet: this is the pushed head 9b1e07c2aa44\. Fetched/);
+  },
+};
+
+/** The first fetch runs: the page says so, reads the task again, and shows the diff once it is ready. */
+export const FirstFetch = {
+  parameters: { server: routes({ "GET /api/tasks/1": [{ ...TASK, diff: { state: "busy", reason: "the first fetch of this repository from GitHub runs since 10:02" } }, TASK] }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/The diff is being fetched from GitHub: the first fetch of this repository from GitHub runs since 10:02/);
+    await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"), { timeout: 6000 });
+  },
+};
+
+/** The task reads late: the page says what it loads. */
+export const LateTask = {
+  parameters: { server: routes({ "GET /api/tasks/1": late(TASK) }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Loading the review of task 1…");
+    server.release();
+    await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
+  },
+};
+
+const lineAt = (section, line) => section?.querySelector("diffs-container")?.shadowRoot?.querySelector(`[data-code] [data-line="${line}"]`);
+const inView = (element, root) => {
+  const box = element.getBoundingClientRect();
+  const frame = root.getBoundingClientRect();
+  return box.top >= frame.top && box.bottom <= frame.bottom;
+};
+
+/** An address with a line scrolls to it, and a click on a line in another file leaves the scroll where it is. */
+export const LineInView = {
+  args: { href: "/review/1?file=a%2Flong.rs&line=338" },
+  parameters: { server: routes({ "GET /api/tasks/1/files": LONG, "GET /api/tasks/1/diff": longHunks }) },
+  play: async ({ canvasElement }) => {
+    const long = () => sectionOf(canvasElement, "a/long.rs");
+    await waitFor(() => expect(canvasElement.querySelector(".rvfiles")).not.toBeNull());
+    const root = canvasElement.querySelector(".rvfiles");
+    await waitFor(() => expect(lineAt(long(), 338) && inView(lineAt(long(), 338), root)).toBe(true), { timeout: 8000 });
+    // The person opens the next file, scrolls back into the long one and clicks a line there.
+    await userEvent.click(rowOf(canvasElement, "b/named.rs"));
+    await wait(800);
+    root.dispatchEvent(new WheelEvent("wheel", { deltaY: -4000 }));
+    root.scrollTop -= 4000;
+    await wait(300);
+    const before = root.scrollTop;
+    const line = await waitFor(() => {
+      const shown = [...long().querySelector("diffs-container").shadowRoot.querySelectorAll("[data-code] [data-line]")].find((one) => inView(one, root));
+      expect(shown).toBeTruthy();
+      return shown;
+    });
+    line.click();
+    await waitFor(() => expect(address.location.search).toContain("file=a%2Flong.rs"));
+    await wait(600);
+    await expect(Math.abs(root.scrollTop - before)).toBeLessThan(4);
   },
 };

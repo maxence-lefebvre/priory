@@ -1305,12 +1305,17 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Source**: one `--text-3` line above the diff says where it comes from and how old it is: "From
   the pull request on GitHub, fetched 2 min ago." When GitHub could not be read, the line turns to
   `--warn-text` with `triangle-alert`, in a `--line` border: "GitHub could not be read: why. This
-  is the pull request on GitHub as fetched 14 min ago."
+  is the pull request on GitHub as fetched 14 min ago." When the clone's head is not GitHub's, the
+  warning line gives the server's sentence: "Commit 4f2a9c01d3e7 is in the clone and not on GitHub
+  yet: this is the pushed head 9b1e07c2aa44. Fetched 2 min ago." While the first fetch runs, the
+  page says "The diff is being fetched from GitHub" and reads the task again every 2 s.
 - **Keys**: a touch screen shows no key hints: no hint bar, and no `kbd` on a button or the filter.
   `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
   viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
-  `V`, `]` and the bar's "file N of M" act on the file at the top of the diff, and a held `V` marks
-  once. The setting that turns single keys off turns these off too, and `G` then a letter stays the
+  `V`, `]` and the bar's "file N of M" act on the file the person opened, then on the file at the
+  top of the diff once they scroll with the wheel, a finger, a key or the scrollbar. The page's own
+  scroll to a file never changes it. A held `V` marks once. An address with a line scrolls to that
+  line once its file draws, and a click on a line leaves the scroll where it is. The setting that turns single keys off turns these off too, and `G` then a letter stays the
   place's. A file stays viewed while both its sides and its modes stay the same.
   In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
   No key on this page answers an ask.

@@ -102,6 +102,9 @@ test("every character that hides code is marked: separators, soft hyphens, fille
   }
   assert.deepEqual(marked("tabs\tstay"), { text: "tabs\tstay", hidden: 0 });
   assert.deepEqual(marked("party \u{1F389}\uFE0F"), { text: "party \u{1F389}\uFE0F", hidden: 0 }, "an emoji keeps its own selector");
+  assert.deepEqual(marked("user1\uFE0F"), { text: "user1«U+FE0F»", hidden: 1 }, "user1 and user1 with a selector read the same");
+  assert.equal(marked("#\uFE0F *\uFE0F").hidden, 2);
+  assert.deepEqual(marked("press 1\uFE0F\u20E3"), { text: "press 1\uFE0F\u20E3", hidden: 0 }, "a keycap keeps its selector");
 });
 
 test("a carriage return stays at a line's end and is marked anywhere else, so no row is added", () => {

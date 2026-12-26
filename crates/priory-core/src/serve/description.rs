@@ -20,8 +20,9 @@ const KEPT: usize = 16;
 
 type Read = (String, Instant, Result<Value, String>);
 static READS: Mutex<Vec<Read>> = Mutex::new(Vec::new());
-/// The keys GitHub is being read for: a second read of one waits for the first, so a hung GitHub
-/// holds one reader of the lane, not every one.
+/// The keys GitHub is being read for. A second read of one key makes no call of its own: it waits
+/// for the first, inside the lane, so it holds a worker of the lane for up to the read's 10 s and 2 s
+/// more. A hung GitHub then makes one call per key, never one per request.
 static READING: (Mutex<Vec<String>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
 
 /// The reply to the read of task `task`'s description.
@@ -52,10 +53,11 @@ pub(super) fn read(db: &Connection, task: &str, query: &str) -> Reply {
         Ok(None) => return Reply::error(404, "no such task"),
         Err(error) => return Reply::error(500, &error.to_string()),
     }
-    // The pull request the diff and the page read, so a task of several shows one throughout.
+    // The pull request of the task's own branch, which the diff and the page read too. Without one,
+    // there is no description: another pull request's would sit over this diff.
     let pull = match listing::own_pull_request(db, id).and_then(|own| match own {
         Some(subject) => listing::pull_request_at(db, &subject),
-        None => Ok(listing::pull_requests(db, id)?.into_iter().next()),
+        None => Ok(None),
     }) {
         Ok(pull) => pull,
         Err(error) => return Reply::error(500, &error.to_string()),

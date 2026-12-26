@@ -27,6 +27,7 @@ import { usePlace } from "./place.js";
 const NO_FILES = [];
 const PLACES = [["diff", "Diff"], ["files", "Files"], ["description", "Description"]];
 const STYLES = [["split", "Split"], ["unified", "Unified"]];
+const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " ", "j", "k"]);
 
 
 const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
@@ -58,6 +59,11 @@ const Head = memo(function Head({ task, shown, viewedCount, total, back }) {
 const Source = memo(function Source({ diff }) {
   const fetched = diff.fetched;
   if (!diff.source || !fetched?.at) return null;
+  // The clone's head is not GitHub's: the sentence says which commit.
+  const differs = diff.github?.compared ? (diff.github.differs ?? []) : [];
+  if (differs.length) {
+    return <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>{`${differs.map((one) => `${one[0].toUpperCase()}${one.slice(1)}.`).join(" ")} Fetched `}<Time iso={fetched.at} text={ago(fetched.at)} />.</span></p>;
+  }
   const from = diff.source === "branch" ? "the branch on GitHub" : "the pull request on GitHub";
   if (fetched.error) {
     return <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>{`GitHub could not be read: ${fetched.error}. This is ${from} as fetched `}<Time iso={fetched.at} text={ago(fetched.at)} />.</span></p>;
@@ -85,7 +91,8 @@ const Hints = memo(function Hints({ tree }) {
 export const ReviewPage = memo(function ReviewPage({ id }) {
   const { size, href } = usePlace();
   const wide = size === "wide";
-  const taskRead = useTask(id);
+  // While the first fetch from GitHub runs, the task is read again until its diff is ready.
+  const taskRead = useTask(id, { refetchInterval: (query) => (query.state.data?.diff?.state === "busy" ? 2000 : false) });
   const task = taskRead.data;
   const address = useMemo(() => reviewOf(searchOf(href)), [href]);
   const [at, setAt] = useState(null);
@@ -138,25 +145,33 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const currentAt = entries.indexOf(current);
   const viewedCount = files.filter(viewedOf).length;
 
+  // A line the person clicked or moved to: its file stays where it is, and the page seeks no line.
+  const clicked = useRef(null);
   const open = useCallback((file) => {
     if (!file) return;
+    clicked.current = null;
     setOpened(file);
     setOnScreen(null);
     go(reviewHref(id, { file: file.path }));
   }, [id]);
   const openPath = useCallback((path) => open(entries.find((one) => one.path === path)), [open, entries]);
   const onLine = useCallback((file, line, side) => {
+    clicked.current = `${keyOf.get(file)}:${line}:${side}`;
     setOpened(file);
     replace(reviewHref(id, { file: file.path, line, side, place: address.place }));
-  }, [id, address.place]);
+  }, [id, address.place, keyOf]);
   const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
   const step = (by) => open(entries[currentAt < 0 ? 0 : currentAt + by]);
 
-  // The file on screen follows the scroll: the first whose bottom is below the top of the diff.
+  // The file on screen follows a scroll the person makes, with the wheel, a finger, a key or the
+  // scrollbar: the first whose bottom is below the top of the diff. The page's own scroll to a file
+  // never moves it, since the last files cannot reach the top and an earlier one would win.
   useEffect(() => {
     if (!root) return undefined;
     const byKey = new Map([...keyOf].map(([file, key]) => [key, file]));
     let frame = 0;
+    let until = 0;
+    let dragging = false;
     const seen = () => {
       frame = 0;
       const top = root.getBoundingClientRect().top + 1;
@@ -164,19 +179,36 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       const file = first ? byKey.get(first.dataset.file) : null;
       if (file) setOnScreen(file);
     };
-    const onScroll = () => (frame ||= requestAnimationFrame(seen));
-    root.addEventListener("scroll", onScroll, { passive: true });
+    const onScroll = () => {
+      if (dragging || performance.now() < until) frame ||= requestAnimationFrame(seen);
+    };
+    const moved = () => (until = performance.now() + 800);
+    const onKey = (event) => SCROLL_KEYS.has(event.key) && moved();
+    // A press on the scrollbar, beside the content, drags until the button comes up.
+    const onPress = (event) => {
+      if (event.target === root && event.offsetX >= root.clientWidth) dragging = true;
+    };
+    const onRelease = () => {
+      if (dragging) moved();
+      dragging = false;
+    };
+    const kinds = [["wheel", moved], ["touchmove", moved], ["keydown", onKey], ["pointerdown", onPress], ["scroll", onScroll]];
+    for (const [kind, listener] of kinds) root.addEventListener(kind, listener, { passive: true });
+    addEventListener("pointerup", onRelease);
     return () => {
       cancelAnimationFrame(frame);
-      root.removeEventListener("scroll", onScroll);
+      for (const [kind, listener] of kinds) root.removeEventListener(kind, listener);
+      removeEventListener("pointerup", onRelease);
     };
   }, [root, keyOf]);
 
   // A file the address names comes into view, and stays there while the files above it draw and
   // change height, until the person scrolls. A line in it, once it draws, comes in DiffFile.
   const namedKey = named ? keyOf.get(named) : null;
+  const alignStop = useRef(null);
+  const stopAlign = useCallback(() => alignStop.current?.(), []);
   useEffect(() => {
-    if (!namedKey || !root) return undefined;
+    if (!namedKey || !root || clicked.current?.startsWith(`${namedKey}:`)) return undefined;
     let frame = 0;
     const until = performance.now() + 3000;
     const align = () => {
@@ -186,6 +218,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       if (performance.now() < until) frame = requestAnimationFrame(align);
     };
     const stop = () => cancelAnimationFrame(frame);
+    alignStop.current = stop;
     align();
     for (const kind of ["wheel", "touchstart", "keydown", "pointerdown"]) root.addEventListener(kind, stop, { passive: true });
     return () => {
@@ -237,7 +270,10 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setRoot(element);
   }, []);
 
-  if (!task) return <div className="review"><PageState results={[taskRead]} shape="detail" /></div>;
+  if (!task) return <div className="review"><PageState what={`the review of task ${id}`} error={taskRead.error} shape="detail" onRetry={() => taskRead.refetch()} /></div>;
+  if (!at && task.diff?.state === "busy") {
+    return <div className="review"><p className="note pad" role="status">{`The diff is being fetched from GitHub: ${task.diff.reason ?? "read it again in a moment"}. This page reads it again until it ends. `}<a href={`/tasks/${task.id}`}>Back to the task</a></p></div>;
+  }
   // Once a diff is on screen it stays: a busy or failed read of the task's detail does not take it away.
   if (!at && task.diff?.state !== "ready") {
     return <div className="review"><p className="note pad">{`There is no diff to review: ${task.diff?.reason ?? "the task has no branch yet"}. `}<a href={`/tasks/${task.id}`}>Back to the task</a></p></div>;
@@ -255,7 +291,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       {entries.map((file) => {
         const key = keyOf.get(file);
         return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
-          viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine} />;
+          viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
+          seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={stopAlign} />;
       })}
     </>
   );
