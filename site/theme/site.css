@@ -124,7 +124,7 @@ main pre { position: relative; }
 main pre .copy { position: absolute; top: var(--space-1); right: var(--space-1); color: var(--text-3); background: var(--raised); }
 main pre .copy:hover { background: var(--surface); color: var(--text); }
 /* A chart that site.js drew: the image at its own size, scrolling sideways when wider than the page */
-.chart { margin: 0; }
+.chart { margin-left: 0; margin-right: 0; margin-bottom: 0; }
 .chart > img { display: block; max-width: none; height: auto; padding: var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); }
 .chart:has(> img) { overflow-x: auto; }
 .chart details { margin-top: var(--space-2); }
