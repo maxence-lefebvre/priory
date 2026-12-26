@@ -127,10 +127,11 @@ function matches(node, selector) {
   });
 }
 
-// A button press, as a person's tap or a key on a focused button makes it.
+// A button press, as a person's tap or a key on a focused button makes it. A browser stamps it on
+// the page's own clock, `performance.now()`.
 export function event(type, extra = {}) {
   return {
-    type, bubbles: true, cancelable: true, defaultPrevented: false, timeStamp: Date.now(), isTrusted: true,
+    type, bubbles: true, cancelable: true, defaultPrevented: false, timeStamp: performance.now(), isTrusted: true,
     preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; this.immediateStopped = true; },
     ...extra,
   };
