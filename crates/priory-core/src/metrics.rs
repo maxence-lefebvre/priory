@@ -1277,7 +1277,8 @@ fn work_state(db: &Connection, after: i64) -> rusqlite::Result<WorkState> {
     let mut statement = db.prepare(
         "SELECT trace.seq, json_extract(trace.event, '$.data.workflow'),
            CASE trace.type WHEN 'factory.handler.called' THEN 'handler'
-             WHEN 'factory.summarizer.called' THEN 'summarizer' ELSE runs.agent END,
+             WHEN 'factory.summarizer.called' THEN 'summarizer'
+             WHEN 'factory.guide.called' THEN 'guide' ELSE runs.agent END,
            json_extract(trace.event, '$.data.model'),
            json_extract(trace.event, '$.data.tokens') IS NOT NULL,
            coalesce(json_extract(trace.event, '$.data.tokens.input'), 0),
@@ -1285,7 +1286,7 @@ fn work_state(db: &Connection, after: i64) -> rusqlite::Result<WorkState> {
            coalesce(json_extract(trace.event, '$.data.tokens.cache_read'), 0),
            coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0),
            trace.type IN ('factory.handler.called', 'factory.summarizer.called',
-               'factory.debate.turn_ended')
+               'factory.guide.called', 'factory.debate.turn_ended')
              OR (trace.type = 'factory.step.ended'
              AND json_extract(trace.event, '$.data.decider') = 'model'
              AND json_extract(trace.event, '$.data.debate') IS NULL)

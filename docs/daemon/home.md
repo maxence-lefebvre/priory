@@ -23,6 +23,7 @@ $PRIORY_HOME/
   prompts/                     Codex first prompts (see codex.md)
   handlers/                    where stall handler calls run (see health.md)
   summaries/                   where summarizer calls run (see search.md)
+  guides/<id>/                 the empty folder a review guide's run works in (see guides.md)
   models/                      the embedding model's files (see search.md)
   push/                        the Web Push key pair and the requests in flight (see serve.md)
   usage/<account>.json         the latest plan usage reading of runs and probes (see spend.md)

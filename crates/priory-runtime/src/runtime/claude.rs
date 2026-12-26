@@ -161,6 +161,48 @@ pub fn ask_claude(
     crate::script::spawn(&run, env, dir, &file("log"), timeout)
 }
 
+/// What a guide's `claude -p` call is given: its model, effort and system text, beside its prompt.
+pub struct Guided<'a> {
+    pub model: &'a str,
+    pub effort: Option<&'a str>,
+    pub system: &'a str,
+    pub prompt: &'a str,
+}
+
+/// Starts a headless `claude -p` that writes a review guide: no tool, no MCP server, no settings
+/// of the user's and no session kept, in an empty folder of its own under `dir`. Its files are
+/// named by `id` in `dir`, as [`ask_claude`]'s, and [`answer`] reads its JSON.
+pub fn guide_claude(
+    dir: &Path,
+    id: i64,
+    guided: &Guided,
+    env: &crate::script::Env,
+    timeout: Duration,
+) -> Result<crate::script::Script, String> {
+    let file = |extension: &str| dir.join(format!("{id}.{extension}"));
+    let empty = dir.join(id.to_string());
+    let _ = fs::remove_dir_all(&empty);
+    fs::create_dir_all(&empty)
+        .and_then(|()| fs::write(file("prompt"), guided.prompt))
+        .and_then(|()| fs::write(file("system"), guided.system))
+        .map_err(|error| format!("{}: {error}", dir.display()))?;
+    let unset: String = NESTED.iter().map(|name| format!("-u {name} ")).collect();
+    let effort = guided
+        .effort
+        .map(|effort| format!("--effort {} ", quote(Path::new(effort))))
+        .unwrap_or_default();
+    let run = format!(
+        "exec env {unset}claude -p --output-format json --model {} {effort}--tools '' \
+         --no-session-persistence --strict-mcp-config --setting-sources project \
+         --append-system-prompt \"$(cat {})\" < {} > {}",
+        quote(Path::new(guided.model)),
+        quote(&file("system")),
+        quote(&file("prompt")),
+        quote(&file("json"))
+    );
+    crate::script::spawn(&run, env, &empty, &file("log"), timeout)
+}
+
 /// Starts a one-word `claude -p` call on the cheapest model, in `dir`, whose stream-json output
 /// carries the plan's `rate_limit_event`. The stream goes to `stream`, which the caller reads once
 /// the script ended. It starts with `env`.
@@ -291,9 +333,10 @@ pub fn answer(dir: &Path, id: i64) -> Option<String> {
 
 /// Removes the files of handler call `id` in `dir`, once its answer is recorded.
 pub fn forget(dir: &Path, id: i64) {
-    for extension in ["prompt", "json", "log"] {
+    for extension in ["prompt", "system", "json", "log"] {
         let _ = fs::remove_file(dir.join(format!("{id}.{extension}")));
     }
+    let _ = fs::remove_dir_all(dir.join(id.to_string()));
 }
 
 #[cfg(test)]

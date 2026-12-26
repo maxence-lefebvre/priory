@@ -930,6 +930,7 @@ mod diffs;
 mod endpoints;
 mod figma;
 mod github;
+mod guides;
 mod honeycomb;
 mod http;
 mod intercom;

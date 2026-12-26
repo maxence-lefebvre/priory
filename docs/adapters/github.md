@@ -134,6 +134,12 @@ GitHub drops the HTML comments from the page, so the extension finds the block b
 | `quiz` | Optional. `pass`, then 1 to 4 `questions`, each with `id`, `question`, 2 to 6 `options`, `answer` and optional `cite` |
 | `answer` | `sha256:` and the first 16 hex digits of SHA-256 of `<owner>/<repo>#<n>:<id>:<option>` |
 
+A step may also hold `text`, a short note of what to look at, and `more`, up to 4 other ranges
+of `file` and optional `lines`. A question may hold `why`, one sentence on its right answer. The
+extension ignores these three. The server's guide uses the same format, so a block for the pull
+request's head is used as it is, once its ranges pass the checks of
+[guides.md](../daemon/guides.md#the-checks).
+
 The block stays under 8 KiB, and every string under 500 characters. A score belongs to the pull
 request's head commit and the guide's text: a push or a new guide resets it. The quiz changes
 nothing on GitHub, and anyone can hash the options: it keeps the reviewer honest, nothing more.

@@ -1,0 +1,319 @@
+//! `/api/tasks/{id}/guide`: the review guide of a task's pull request at its current head
+//! (`crate::guide`). A read never starts a run; `POST` does, once per head.
+
+use super::decode;
+use super::writes::send;
+use crate::guide::{self, format, prompt};
+use crate::{diff, runners};
+use priory_runtime::http::Reply;
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Value, json};
+use std::path::Path;
+
+/// A guide write: `POST .../guide` starts it, `.../guide/stop` stops it, `.../guide/answers`
+/// keeps a quiz answer.
+#[derive(Clone, Copy)]
+pub(super) enum Act {
+    Start,
+    Stop,
+    Answer,
+}
+
+impl Act {
+    pub(super) fn of(rest: &str) -> Option<Act> {
+        match rest {
+            "guide" => Some(Act::Start),
+            "guide/stop" => Some(Act::Stop),
+            "guide/answers" => Some(Act::Answer),
+            _ => None,
+        }
+    }
+}
+
+/// The diff of a local task with a pull request, at its current head.
+struct At {
+    task: i64,
+    repo: String,
+    pr: i64,
+    head: String,
+    files: Value,
+    located: diff::Located,
+}
+
+/// The local task `task` names, or the reply for a task this machine cannot read.
+fn local(db: &Connection, task: &str) -> Result<i64, Reply> {
+    match decode(task).map(|named| runners::named(db, &named)) {
+        Some(Ok(Some(runners::Named::Local(id)))) => Ok(id),
+        Some(Err(error)) => Err(Reply::error(500, &error.to_string())),
+        _ => Err(elsewhere(task)),
+    }
+}
+
+/// The refusal for a task named `<runner>:<key>`: its guide and its diff stay on its runner.
+fn elsewhere(task: &str) -> Reply {
+    match decode(task)
+        .as_deref()
+        .and_then(|named| named.split_once(':'))
+    {
+        Some((runner, _)) => Reply::error(
+            404,
+            &format!("the guide stays on runner {runner}: open the task in that runner's web view"),
+        ),
+        None => Reply::error(404, "no such task"),
+    }
+}
+
+/// Where task `id`'s guide is, or the `none` read that says why it has none.
+fn at(db: &Connection, home: &Path, id: i64) -> Result<Result<At, Value>, Reply> {
+    let fail = |error: rusqlite::Error| Reply::error(500, &error.to_string());
+    let located = match diff::locate(db, home, id).map_err(fail)? {
+        Some(located) => located,
+        None => return Err(Reply::error(404, "no such task")),
+    };
+    let none = |reason: &Value| json!({ "state": "none", "reason": reason });
+    let files = match diff::files(located.clone(), None, None) {
+        Ok(files) => files,
+        Err((status, why)) => return Err(Reply::error(status, &why)),
+    };
+    let (Ok(located), "ready") = (located, files["state"].as_str().unwrap_or_default()) else {
+        return Ok(Err(none(&files["reason"])));
+    };
+    let pull: Option<String> = db
+        .query_row(
+            "SELECT substr(resource, 8) FROM pull_requests JOIN tasks ON tasks.id = task
+             WHERE task = ?1 AND pull_requests.branch = tasks.branch ORDER BY pull_requests.rowid DESC LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(fail)?;
+    let Some((repo, pr)) = pull
+        .as_deref()
+        .and_then(|pull| pull.rsplit_once('#'))
+        .and_then(|(repo, pr)| Some((repo.to_owned(), pr.parse().ok()?)))
+    else {
+        return Ok(Err(none(&json!("the task has no pull request"))));
+    };
+    Ok(Ok(At {
+        task: id,
+        repo,
+        pr,
+        head: files["head"].as_str().unwrap_or_default().to_owned(),
+        files,
+        located,
+    }))
+}
+
+/// `GET /api/tasks/{task}/guide`: the guide at the current head, else the newest, marked stale.
+pub(super) fn read(db: &Connection, home: &Path, task: &str, query: &str) -> Reply {
+    if !query.is_empty() {
+        return Reply::error(400, "guide takes no parameter");
+    }
+    let id = match local(db, task) {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let at = match at(db, home, id) {
+        Ok(Ok(at)) => at,
+        Ok(Err(none)) => return Reply::json(200, none.to_string()),
+        Err(reply) => return reply,
+    };
+    match guide::read(db, &at.repo, at.pr, &at.head) {
+        Ok(read) => Reply::json(200, read.to_string()),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Started {}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stopped {
+    guide: i64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Answered {
+    guide: i64,
+    question: String,
+    option: usize,
+}
+
+/// A guide write, sent to the daemon on its socket as the other writes are.
+pub(super) fn write(db: &Connection, home: &Path, task: &str, act: Act, body: &[u8]) -> Reply {
+    let bad = |error: serde_json::Error| Reply::error(400, &error.to_string());
+    let id = match local(db, task) {
+        Ok(id) => id,
+        Err(reply) => return reply,
+    };
+    let verb = match act {
+        Act::Start => {
+            if let Err(error) = serde_json::from_slice::<Started>(body) {
+                return bad(error);
+            }
+            return start(db, home, id);
+        }
+        Act::Stop => match serde_json::from_slice::<Stopped>(body) {
+            Ok(stopped) => guide::Verb::Stop { id: stopped.guide },
+            Err(error) => return bad(error),
+        },
+        Act::Answer => match serde_json::from_slice::<Answered>(body) {
+            Ok(answered) => guide::Verb::Answer {
+                id: answered.guide,
+                question: answered.question,
+                option: answered.option,
+            },
+            Err(error) => return bad(error),
+        },
+    };
+    match sent(home, verb) {
+        Ok(Ok(reply)) => Reply::json(200, reply),
+        Ok(Err(refused)) => Reply::error(409, &refused),
+        Err(reply) => reply,
+    }
+}
+
+fn sent(home: &Path, verb: guide::Verb) -> Result<Result<String, String>, Reply> {
+    let line = super::lines::line(&guide::Line { guide: verb });
+    let reply = send(home, &line)?;
+    serde_json::from_str(&reply)
+        .map_err(|error| Reply::error(500, &format!("unreadable reply {reply:?}: {error}")))
+}
+
+/// Starts the guide at the current head, unless it has one that is queued, running or ready. A
+/// valid block for this head in the description is stored as it is, with no run.
+fn start(db: &Connection, home: &Path, id: i64) -> Reply {
+    let at = match at(db, home, id) {
+        Ok(Ok(at)) => at,
+        Ok(Err(none)) => return Reply::json(409, none.to_string()),
+        Err(reply) => return reply,
+    };
+    let reread = |db: &Connection| match guide::read(db, &at.repo, at.pr, &at.head) {
+        Ok(read) => Reply::json(200, read.to_string()),
+        Err(error) => Reply::error(500, &error.to_string()),
+    };
+    let current = match guide::read(db, &at.repo, at.pr, &at.head) {
+        Ok(read) => read,
+        Err(error) => return Reply::error(500, &error.to_string()),
+    };
+    let taken = matches!(
+        current["state"].as_str(),
+        Some("queued" | "running" | "ready")
+    );
+    if taken && current["stale"] == false {
+        return Reply::json(200, current.to_string());
+    }
+    let read = diff_read(&at);
+    let description = match priory_intake::intake::pull_description(&at.repo, at.pr) {
+        Ok(description) => description,
+        Err(error) => {
+            eprintln!("priory: the guide reads no description: {error}");
+            String::new()
+        }
+    };
+    let pull = format::Pull {
+        repo: &at.repo,
+        number: at.pr,
+    };
+    let described = format::in_description(&description)
+        .filter(|block| block_head(block).is_some_and(|head| at.head.starts_with(&head)))
+        .and_then(
+            |block| match format::check(block, &pull, &at.head, Some(&read.shown)) {
+                Ok(checked) => Some(json!({
+                    "guide": checked.guide, "outside": checked.outside, "dropped": checked.dropped,
+                })),
+                Err(why) => {
+                    eprintln!("priory: the description's guide is not used: {why}");
+                    None
+                }
+            },
+        );
+    let input = match described {
+        Some(_) => None,
+        None => {
+            let task = match task_text(db, at.task) {
+                Ok(task) => task,
+                Err(error) => return Reply::error(500, &error.to_string()),
+            };
+            let marker = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
+            Some(guide::Input {
+                prompt: prompt::prompt(&read, &description, task.as_ref(), &marker),
+                shown: read.shown,
+            })
+        }
+    };
+    let start = guide::Start {
+        repo: at.repo.clone(),
+        pr: at.pr,
+        head: at.head.clone(),
+        task: Some(at.task),
+        input,
+        described,
+    };
+    match sent(home, guide::Verb::Start(start)) {
+        Ok(Ok(_)) => reread(db),
+        Ok(Err(refused)) => Reply::error(409, &refused),
+        Err(reply) => reply,
+    }
+}
+
+fn block_head(block: &str) -> Option<String> {
+    let parsed: Value = serde_json::from_str(block).ok()?;
+    let head = parsed["head"].as_str()?;
+    (head.len() >= 7).then(|| head.to_owned())
+}
+
+/// The diff as a guide's run reads it: each readable text file's first page of hunks.
+fn diff_read(at: &At) -> prompt::Read {
+    let mut read = prompt::Read::of(&at.files);
+    let (base, head) = (
+        at.files["base"].as_str().unwrap_or_default(),
+        at.files["head"].as_str().unwrap_or_default(),
+    );
+    for file in at.files["files"].as_array().into_iter().flatten() {
+        if read.full() {
+            break;
+        }
+        let Some(path) = file["path"].as_str() else {
+            continue;
+        };
+        if file["readable"] != true || file["binary"] == true {
+            continue;
+        }
+        let asked = diff::Asked {
+            path,
+            base,
+            head,
+            from: 0,
+        };
+        if let Ok(hunks) = diff::hunks(Ok(at.located.clone()), &asked)
+            && hunks["state"] == "ready"
+        {
+            read.add(&hunks);
+        }
+    }
+    read.finish();
+    read
+}
+
+/// The task's request and its last result, which the run reads beside the diff.
+fn task_text(db: &Connection, task: i64) -> rusqlite::Result<Option<prompt::Task>> {
+    let request: Option<String> = db
+        .query_row(
+            "SELECT title || char(10) || request FROM task_text WHERE task = ?1",
+            [task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let result: Option<String> = db
+        .query_row(
+            "SELECT summary FROM results WHERE task = ?1 ORDER BY created DESC, run DESC LIMIT 1",
+            [task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(request.map(|request| prompt::Task { request, result }))
+}

@@ -62,6 +62,8 @@ pub struct Settings {
     #[serde(default)]
     pub search: Search,
     #[serde(default)]
+    pub review: Review,
+    #[serde(default)]
     pub log: EventLog,
     pub telemetry: Option<Telemetry>,
     pub notify: Option<Notify>,
@@ -326,6 +328,14 @@ pub struct Search {
     pub model: Option<String>,
     /// A command that reads text on stdin and prints a JSON array of floats, instead of `model`.
     pub command: Option<String>,
+}
+
+/// What a review in the web view uses.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Review {
+    /// The agent whose model and effort write a pull request's review guide, `haiku` when unset.
+    pub guide: Option<String>,
 }
 
 /// Where the event log lives: herdr-bus's file on this machine, or a Postgres database that

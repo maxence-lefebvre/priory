@@ -512,6 +512,21 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 { "status": "written", "cost_usd": 0.0008 }
 ```
 
+## `factory.guide.called`
+
+A run that wrote, or failed to write, the review guide of a task's pull request. Carries the task
+fields, `harness`, `model` and `tokens`. It is priced as a summarizer call is, so costs, spend caps
+and usage count it. Priory writes these as [guides](daemon/guides.md) describes.
+
+| Field      | Required | Meaning |
+| ---------- | -------- | ------- |
+| `status`   | yes      | `written`, or why the run left no guide |
+| `cost_usd` | no       | The cost the harness reported for the run |
+
+```json
+{ "status": "written", "cost_usd": 0.0041 }
+```
+
 ## `factory.gate.ran`
 
 `priory gate` ran the factory's gate in a task's worktree (see Proofs in

@@ -225,6 +225,17 @@ fn origin(workflow: Option<String>, suite: Option<u64>, id: u64) -> String {
     }
 }
 
+/// The description of pull request `number` of `repo`, as GitHub has it now, read with `gh`'s
+/// own credential.
+pub fn description(repo: &str, number: i64) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct Described {
+        body: Option<String>,
+    }
+    let pull: Described = gh(&format!("repos/{repo}/pulls/{number}"), &[])?;
+    Ok(pull.body.unwrap_or_default())
+}
+
 /// The app, origin and name of a check.
 pub(super) type Check<'a> = (Option<&'a str>, String, &'a str);
 

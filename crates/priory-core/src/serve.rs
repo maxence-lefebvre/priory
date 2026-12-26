@@ -18,6 +18,7 @@ use std::thread::JoinHandle;
 mod abbots;
 mod diffs;
 mod files;
+mod guides;
 mod lines;
 mod relay;
 mod remote;
