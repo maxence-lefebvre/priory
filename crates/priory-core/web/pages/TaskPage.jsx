@@ -4,7 +4,7 @@ import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ENDED } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
-import { askHeading, cardOptions, heldOf, openAsksOf, snoozed } from "../asks.js";
+import { askHeading, heldOf, openAsksOf, snoozed } from "../asks.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { Mark, PARTY_MARK } from "../components/Mark.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -26,7 +26,7 @@ import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { remoteId, taskLabel, workStep } from "../tasks.js";
-import { CardOptions } from "./Asks.jsx";
+import { AskDock } from "./Asks.jsx";
 import { listClass, usePlace } from "./place.js";
 
 // Where the terminal is when the page cannot show it: on another runner, or gone with the last run.
@@ -194,8 +194,9 @@ export const Dock = memo(function Dock({ task, open, target }) {
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
-  const answer = !ask ? null : cardOptions(ask)
-    ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
+  // Every ask with options is answered here, as on the Desk's card; one with none takes written words on its page.
+  const answer = !ask ? null : ask.options?.length
+    ? <AskDock ask={ask} named={named} notice />
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;
   return (
     <div className="tdock" tabIndex={-1} ref={dock}>

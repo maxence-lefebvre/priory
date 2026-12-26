@@ -118,7 +118,10 @@ A demo plan of 53 lines parses in 3.9 ms on a desktop, and a 64 KB plan, the siz
 at, in 138 ms. `md.js` caches the tree of the last 200 texts, so a refresh does not parse again.
 
 A newline inside a paragraph breaks the line, as GitHub shows a comment and as `markdown.js` did.
-CommonMark would join the two lines.
+CommonMark would join the two lines. A text from a file, a plan part or a brief, takes `flow`: its
+paragraph's lines join, as GitHub shows a Markdown file, so a plan wrapped at 100 columns fills a
+wide page. Two spaces or a backslash at a line's end still break it. A plan comment still names the
+source lines of its block, and "Source lines" shows them as written.
 
 ### Limits
 

@@ -50,9 +50,9 @@ const Brief = memo(function Brief({ task }) {
   return (
     <Section id="brief" icon="file-text" title="Brief" meta={result ? `${result.step}, run ${result.run}` : ""}>
       {request ? <p className="meta">The request</p> : null}
-      {long ? <details className="whole"><summary>Show the whole brief</summary><Markdown text={request} repo={task.repo} /></details> : null}
-      {long ? <Markdown text={`${request.slice(0, BRIEF_SHOWN).trimEnd()}…`} repo={task.repo} /> : null}
-      {request && !long ? <Markdown text={request} repo={task.repo} /> : null}
+      {long ? <details className="whole"><summary>Show the whole brief</summary><Markdown text={request} repo={task.repo} flow /></details> : null}
+      {long ? <Markdown text={`${request.slice(0, BRIEF_SHOWN).trimEnd()}…`} repo={task.repo} flow /> : null}
+      {request && !long ? <Markdown text={request} repo={task.repo} flow /> : null}
       {result ? <Markdown text={result.summary} repo={task.repo} /> : null}
     </Section>
   );
@@ -87,7 +87,7 @@ const PlanMeta = memo(function PlanMeta({ part }) {
 const PlanBody = memo(function PlanBody({ part, repo }) {
   return (
     <>
-      <Markdown text={part.text} repo={repo} strict />
+      <Markdown text={part.text} repo={repo} strict flow />
       {part.truncated ? <p className="note"><Icon name="file-text" size="s15" /><span>{`Showing the first 64 KB. Read the rest at ${part.path || part.from}.`}</span></p> : null}
     </>
   );
