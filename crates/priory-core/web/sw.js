@@ -63,11 +63,11 @@ async function chart(request, path) {
   return response;
 }
 
-// A path on this origin only, so a payload can never send the person elsewhere.
+// A path on this origin only, so a payload can never send the person elsewhere. The hash names an entry of the page.
 function own(path) {
   try {
     const url = new URL(path, location.origin);
-    return url.origin === location.origin ? url.pathname : "/";
+    return url.origin === location.origin ? url.pathname + url.hash : "/";
   } catch {
     return "/";
   }

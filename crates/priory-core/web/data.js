@@ -1,4 +1,5 @@
 // The app's QueryClient, its copy on this device, and its refreshes.
+import { heldUntil } from "./asks.js";
 import { client, heldRevision, moved, params, refreshMounted, restore, snapshot } from "./queries.js";
 import { EARLIER_SNAPSHOT, SNAPSHOT, api, failureWords, onSignOut, refuse, session, setFailed } from "./session.js";
 import { store } from "./store.js";
@@ -10,6 +11,7 @@ export const deskShownAt = () => shown;
 
 export const cache = client({
   api: (path, signal) => {
+    if (path.startsWith("/api/asks")) return api(path, signal).then((body) => heldUntil(body, Date.now()));
     if (path !== "/api/desk") return api(path, signal);
     const at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
     return api(path, signal).then((reply) => {
@@ -71,7 +73,8 @@ export function loadOlder(listing) {
 }
 
 // The ask a refused write answered with, in every listing that holds it, as old as the listing it joins.
-export async function acceptAsk(fresh) {
+export async function acceptAsk(reply) {
+  const fresh = heldUntil(reply, Date.now());
   // A read that began before the refusal would bring the older ask back.
   await cache.cancelQueries({ queryKey: ["asks"] });
   const patched = (body) => ({ ...body, asks: body.asks.map((ask) => (ask.id === fresh.id ? fresh : ask)) });

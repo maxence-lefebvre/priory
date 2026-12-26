@@ -224,42 +224,119 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .ahead.shrunk .back { min-width: var(--control); justify-content: center; padding: 0; }
 .ahead.shrunk .back span, .ahead.shrunk .pos { display: none; }
 .ask { display: flex; flex-direction: column; gap: 14px; padding: 4px var(--gutter) 16px; }
-.taskasks { display: grid; gap: 8px; }
-.taskasks li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); font: 500 var(--type-small) var(--font-ui); overflow-wrap: anywhere; }
-.taskasks .age { margin-left: 8px; color: var(--text-3); font-weight: 400; }
-.taskasks .row-opts { grid-column: 1 / -1; display: grid; gap: var(--space-2); justify-items: start; }
 .row-opts .opts, .next .opts { width: 100%; }
 .next .ghost, .row-opts .ghost { padding: 0; justify-self: start; }
 .ctx b { font-weight: 600; color: var(--text-2); }
-.hist li.arow > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.hist li.arow.auto > div { gap: 6px; }
-.arow .who { margin-top: 2px; color: var(--text-2); }
-.arow.auto .who { color: var(--text); }
-.arow .aq { font-weight: 500; color: var(--text); }
-.arow.auto .aq { font-weight: 600; }
-.arow b { font-weight: 600; color: var(--text); }
-.arow .sure { display: flex; align-items: flex-start; gap: 8px; }
-.arow .sure .bars { margin-top: 4px; }
-.arow .sure.dim .bars { margin-top: 3px; }
-.arow .sure.dim { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.hist li.fold { display: block; padding: 2px 0; }
-.hist li.fold .ghost { margin-left: -12px; }
 .bars { display: inline-flex; flex: none; gap: 2px; align-items: flex-end; height: 12px; }
 .bars i { display: block; width: 4px; border-radius: 1px; background: var(--control-line); opacity: 0.4; }
 .bars i:nth-child(1) { height: 6px; } .bars i:nth-child(2) { height: 9px; } .bars i:nth-child(3) { height: 12px; }
 .bars i.on { background: var(--text); opacity: 1; }
-.arow .why { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 4px 12px; margin: 2px 0 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raised); }
-.arow .why dt { font: 500 var(--type-caption) var(--font-ui); line-height: 20px; color: var(--text-3); }
-.arow .why dd { margin: 0; }
-.arow .why dd:first-of-type { color: var(--text); }
-.arow .course { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.arow .course a { font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
+/* The task's thread (DESIGN.md, Task detail): a log down one rail, oldest first. */
+.th { list-style: none; margin: 0; padding: var(--space-4) var(--gutter) 24px; display: flex; flex-direction: column; gap: 16px; }
+.wide .th { max-width: calc(76ch + 28px + 2 * var(--gutter)); }
+.e { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-left: 28px; overflow-wrap: anywhere; font: 400 var(--type-body) var(--font-ui); color: var(--text); content-visibility: auto; contain-intrinsic-size: auto 48px; }
+.e::before { content: ""; position: absolute; left: 7.5px; top: 21px; bottom: -15px; width: 1px; background: var(--line); }
+.e:last-child::before { display: none; }
+.e .who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; min-height: 18px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.e .who > :is(.mk, .tile, .ico, .nd) { position: absolute; left: 0; top: 1px; }
+.e .who .ico { color: var(--text-3); }
+.e .who time, .e .who .meta { color: var(--text-3); }
+.e .nd { width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; }
+.e .nd::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--control-line); background: var(--bg); }
+.e.ev .who { color: var(--text-2); }
+.e.ev .who b { font-weight: 600; color: var(--text); }
+.e .aq { margin: 0; font-weight: 500; }
+.e .said { margin: 0; }
+.e .ans { font-weight: 600; padding: 2px 7px; margin-left: -7px; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.e.me .ans { background: var(--you-soft); }
+.e.auto .ans { background: none; color: var(--text-2); font-weight: 500; outline: 1px dashed var(--control-line); outline-offset: -1px; }
+.e .sure { display: flex; align-items: flex-start; gap: 8px; margin: 0; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.e .sure .bars { margin-top: 3px; }
+.e .sure b { color: var(--text); font-weight: 600; }
+.e .why { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 4px 12px; margin: 2px 0 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raised); font: 400 var(--type-small) var(--font-ui); }
+.e .why dt { font: 500 var(--type-caption) var(--font-ui); line-height: 20px; color: var(--text-3); }
+.e .why dd { margin: 0; }
+.e .course { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin: 0; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.e .course a, .e.sect > .ghost { font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
+.e.sect > .ghost { align-self: flex-start; padding: 0; min-height: var(--control); font: 500 var(--type-caption) var(--font-ui); }
+.e .bub { font: 400 var(--type-body) var(--font-ui); }
+.e .scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: 400 var(--type-caption) var(--font-ui); }
+.e .scores > li { display: flex; gap: 8px; align-items: flex-start; }
+.e .scores .meta { display: block; color: var(--text-2); }
+.th > .e.sect { display: flex; padding: 0 0 0 28px; gap: 4px; border-top: 0; }
+.e.sect > :not(.who) { margin-top: 0; }
+.e.sect .sh { padding: 8px 0 0; }
+.e.fold { padding-left: 28px; }
+.e.fold .ghost { align-self: flex-start; margin-left: -8px; min-height: var(--control); color: var(--text-2); font: 500 var(--type-caption) var(--font-ui); }
+.e .term, .e .tpane { margin-top: 4px; }
 @media (max-width: 599px) {
-  .arow .why { grid-template-columns: minmax(0, 1fr); }
-  .arow .course a { min-height: var(--control); display: inline-flex; align-items: center; }
+  .e .why { grid-template-columns: minmax(0, 1fr); }
+  .e .course a { min-height: var(--control); display: inline-flex; align-items: center; }
 }
+/* The task's head: whose turn, the pinned pull request and the stage rail. */
+.ask.task { padding-bottom: 8px; gap: 8px; }
+.tstick { display: flex; flex-direction: column; gap: 8px; padding: 0 0 10px; background: var(--bg); }
+#task-scroll > .tstick { position: sticky; top: 0; z-index: 1; padding-top: 8px; border-bottom: 1px solid var(--line); }
+.tturn { margin: 0 var(--gutter); display: flex; align-items: flex-start; gap: 8px; align-self: flex-start; padding: 5px 10px; border-radius: var(--radius-md); background: var(--raised); }
+.tstick > .reason, .tstick > .note { margin: 0 var(--gutter); }
+.tturn .mk { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+.tstick .reason { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.prpin { margin: 0 var(--gutter); display: flex; align-items: center; gap: 10px; min-height: var(--control); padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.prpin .mono { color: var(--text); font-weight: 600; }
+.prpin > .ico { flex: none; color: var(--text-2); }
+.prpin > span { flex: 1; min-width: 0; }
+.prpin.t-danger { border-color: var(--danger-text); }
+.stage { list-style: none; margin: 0; padding: 0 var(--gutter); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.stage li { display: flex; align-items: center; gap: 3px; min-width: 0; padding-top: 6px; border-top: 3px solid var(--line); font: 500 12px/16px var(--font-ui); color: var(--text-3); }
+.stage li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage li .ico { flex: none; color: var(--danger-text); }
+.stage .did { border-color: var(--text); color: var(--text-2); }
+.stage .cur { border-color: var(--agent); color: var(--text); font-weight: 600; }
+.stage .cur.you { border-color: var(--you); }
+.stage .cur:is(.world, .room) { border-color: var(--text-3); }
+/* The open turn, docked under the thumb. */
+.tdock { flex: none; display: flex; flex-flow: row wrap; align-items: center; gap: 8px; padding: 10px var(--gutter) calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 18px -12px var(--scrim); max-height: 60%; overflow-y: auto; overscroll-behavior: contain; }
+/* The dock: the answer to the open ask, then, set apart, the task's own say field and acts. */
+.tdock > * { flex: 1 0 100%; min-width: 0; }
+/* The answer's last part draws the line that sets it apart from the task's own say field and acts. */
+.tdock > :is(.ghost, .sent, a.btn.primary) { margin-bottom: 2px; }
+.tdock > .ghost { flex: none; padding: 0; margin-right: 100%; }
+.tdock > :is(.ghost, .sent, a.btn.primary) + * { margin-top: 2px; }
+.tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { padding-top: 10px; border-top: 1px solid var(--line); }
+/* With more than one open ask, the dock first names the ask it answers, and leads to the next. */
+.tdock > .dfor { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.tdock > .dfor b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.tdock > .dfor a { font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
+.tdock .acts-note { margin: 0; order: 3; }
+.tdock .say { padding: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.tdock .say textarea { min-height: 44px; resize: none; }
+/* On a phone the acts are a quiet row under the say field, as in the drawing; each keeps its second tap. */
+.tdock .task-acts { order: 2; grid-column: auto; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.tdock .task-acts .act:not(.armed) { padding: 0; box-shadow: none; background: none; color: var(--text-2); font-weight: 500; }
+.tdock .act[id$="-cancel"]:not(.armed) { color: var(--danger-text); }
+.tdock:empty, .tdock:has(> .task-acts:empty):not(:has(> :not(.task-acts))) { display: none; }
+/* A wide screen puts the say field and the acts on one row, the acts as buttons, Cancel task in danger. */
+.wide .tdock { border-radius: 0; box-shadow: none; }
+.wide .tdock .say { flex: 1 1 280px; }
+.wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .task-acts { padding-top: 10px; border-top: 1px solid var(--line); }
+.wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { margin-right: -8px; padding-right: 8px; }
+.wide .tdock .task-acts { flex: none; flex-wrap: nowrap; gap: 8px; }
+.wide .tdock .task-acts .act:not(.armed) { padding: 0 var(--space-4); box-shadow: inset 0 0 0 1px var(--control-line); background: var(--surface); color: var(--text); }
+.wide .tdock .act[id$="-cancel"]:not(.armed) { box-shadow: inset 0 0 0 1px var(--danger-text); color: var(--danger-text); }
+.sent { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--emph); color: var(--on-emph); font: 400 var(--type-small) var(--font-ui); }
+.sent > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sent b { font-weight: 600; }
+.sent .btn { flex: none; gap: 8px; min-height: 44px; background: none; color: var(--on-emph); border: 1px solid var(--on-emph); box-shadow: none; }
+.sent .drain { margin-left: 0; width: 20px; height: 20px; }
+/* A wide screen gives the live terminal its own pane beside the thread. */
+.tpanes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 44%); }
+.tmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
+.tside { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--space-4) var(--gutter); }
+.tside .sect { padding: 0; }
 .ctx { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .ctx .mono { color: var(--text); }
+/* A long key stays beside its state tile and wraps inside the line, never alone under it. */
+.ctx > .tile + .mono { max-width: calc(100% - 28px); overflow-wrap: anywhere; }
 .ctx a.mono { text-decoration: underline; text-underline-offset: 2px; }
 .write { align-self: flex-start; margin-left: -12px; }
 .jump { position: sticky; top: 0; z-index: 1; display: flex; gap: 6px; padding: 8px var(--gutter); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg); }
@@ -617,12 +694,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .abar[hidden] { display: none; }
 .pinned { flex: none; max-height: 50%; overflow-y: auto; overscroll-behavior: contain; border-bottom: 1px solid var(--line); }
 .drawer .pinned + .scroll .jump { border-top: 0; }
-.taskhead .ask { padding-bottom: 10px; }
-.taskhead .jump { position: static; border-bottom: 0; overflow-x: auto; scrollbar-width: none; }
-.taskhead .jump .num { opacity: 1; }
 #task-scroll .sect { scroll-margin-top: 0; }
-#task-scroll > .ask.task { padding-top: 14px; }
-@media (max-width: 599px) { .taskhead .question { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } }
+@media (max-width: 599px) { .pinned.taskhead .question { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } }
 .preview .scroll { overflow: hidden; }
 .wide.no-drawer { grid-template-columns: var(--rail) minmax(0, 1fr); }
 /* A phone's frame and page draw in an element with no box: its children lay out as #app's own. */
@@ -630,6 +703,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 #app > *, #app > .flat > *, #app > .flat > .flat > * { order: 2; }
 #app > .wtop, #app > .top, #app > .flat > .top, #app > .flat > .flat > :is(.top, .ahead) { order: 0; }
 #app > .stale { order: 1; }
+/* A page that holds only its error or its loading state fills the screen, so the tab bar stays at the bottom. */
+#app :is(.pagestate, .skeleton) { flex: 1 0 auto; align-content: start; }
 .rec .then { display: flex; gap: 6px; color: var(--text-2); }
 .rec .then .ico { margin-top: 2px; color: var(--text-3); }
 .cmd { background: var(--raised); border-radius: var(--radius-md); padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }

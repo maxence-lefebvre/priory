@@ -674,7 +674,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `delivery` | object or null | The latest delivery of an outside ask's answer or dismissal to its session: `state` (`queued`, `running`, `delivered` or `failed`), `revision`, `tries`, `error`, `since` and `cleared`, when a person cleared a failed one from the desk with `priory deliver --clear`. Null when nothing was delivered. See [asks.md](../daemon/asks.md) |
 | `since` | string | When the agent asked |
 | `revisions` | array | Every revision of the question, oldest first: `revision`, `question`, `options`, `recommendation`, `text`, `at`, when it was asked, and `answer` and `answered_at`, the answer that revision took, or null. An ask stored before Priory kept revisions lists only its current one, dated when the ask was first asked |
-| `pending` | object or null | The [held answer](#held-answers) that waits on the ask: `call`, `answer`, `by` and `due`, when it applies, in UTC with milliseconds. Null when none waits |
+| `pending` | object or null | The [held answer](#held-answers) that waits on the ask: `call`, `answer`, `by`, `due`, when it applies, in UTC with milliseconds, and `left_ms`, the milliseconds until then by the server's clock, at least 0. Null when none waits |
 | `refused` | array | Every answer the daemon refused, oldest first: `revision`, the one the answer was sent for, `answer`, `by` (`cli` or `serve`), `why`, the CLI's error, and `at` |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The ask's [snooze](#snooze) |
 | `runner` | string, absent with one runner | In a factory of several runners, the runner that owns the ask |

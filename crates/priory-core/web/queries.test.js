@@ -267,6 +267,15 @@ test("each kept listing keeps its own age, and the strip names the oldest one on
   assert.equal(oldestRead(cache), 50);
 });
 
+test("a snapshot keeps no held answer, so a page restored later never counts down a hold long gone", () => {
+  const cache = client({ api: async () => ({}) });
+  cache.setQueryData(keyOf("asks"), { asks: [{ id: 4, state: "open", pending: { call: "c", answer: "prod", left_ms: 4000, until: 5 } }, { id: 5, state: "open", pending: null }], bands: [], older: {} });
+  const [[, kept]] = snapshot(cache).reads.filter(([key]) => key[0] === "asks");
+  assert.deepEqual(kept.asks.map((ask) => ask.pending), [null, null]);
+  assert.ok(cache.getQueryData(keyOf("asks")).asks[0].pending, "the live read keeps it");
+  cache.clear();
+});
+
 test("a snapshot an earlier version kept still draws", (t) => {
   const { cache } = start(t);
   restore(cache, { updated: 77, data: { views: { factory: "shop" }, links: [], desk: { items: [], revision: 3 }, asks: [{ id: 1 }], bands: ["now"], queue: { waiting: [] }, tasks: [{ id: 2 }], runs: [], older: { tasks: 4 }, report: null, reports: [], spend: null, flows: null } });
