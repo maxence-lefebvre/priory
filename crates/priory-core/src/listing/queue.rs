@@ -157,6 +157,7 @@ pub fn queue(
         "ended": ended,
         "view_only": db.query_row("SELECT EXISTS (SELECT 1 FROM view_only)", [], |row| row.get::<_, bool>(0))?,
         "unheard": unheard(db, runners, now)?,
+        "runner": crate::runners::me(db)?,
     }))
 }
 
@@ -312,6 +313,7 @@ mod tests {
 
         assert_eq!(queue["view_only"], true);
         assert_eq!(queue["unheard"], json!([]));
+        assert_eq!(queue["runner"], "viewer", "a give may offer this machine");
         let turn = queue["running"][0].as_object_mut().unwrap().remove("turn");
         assert_eq!(turn.unwrap()["why"], "running on desk");
         assert_eq!(

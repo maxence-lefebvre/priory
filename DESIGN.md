@@ -250,14 +250,11 @@ and the rubric red `--count`.
 - A view file (R8.2) describes the wide layout. On compact screens, each leaf panel becomes a tab
   in the tree's order. The bottom bar shows the first four and a "Menu" tab, the [factory
   menu](#factory-menu), for the rest.
-- The default view puts the desk first, then asks and tasks, then the queue, reports, flows and
-  costs. On a phone, these last three sit under "Menu". The nav never offers the `runs` panel,
-  even when a view file names it: a run opens from its task's page, and the Tasks panel's Running
-  now view lists the live ones. See [Runs panel](#runs-panel). Nor does it offer the `inbox`
-  panel: the Desk's Unrouted rows open its page, [Unrouted events](#unrouted-events). The queue is also a
-  saved view of the desk on wide screens, and the Desk's Up next strip links to its panel.
-  A view file that names the `terminal` panel adds Terminal, which lists the running tasks, each a
-  link to its task page's terminal. The default view leaves it out.
+- The default view puts the desk first, then asks, Work, History and flows. On a phone, flows sit
+  under "Menu". A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
+  [Work](#work), once in each node. The nav never offers the `inbox` panel: the Desk's Unrouted
+  rows open its page, [Unrouted events](#unrouted-events). The Desk's Up next strip links to
+  Work's queue.
 - The [factory menu](#factory-menu) lists those panels on a phone, with the factory's own pages.
 - "Asks" names the list of every ask. The PRD's inbox stays the log of events (R3).
 - Panels lay out by their own width with container queries, not by the viewport.
@@ -273,7 +270,7 @@ and the rubric red `--count`.
   until its own slice; the Menu tab opens the menu there.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
-- **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
+- **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Work,
   History, Abbots in a factory that has one, and Menu, each an icon and a label. Menu stays until
   the Desk has a top of its own that opens the menu. The active tab sits on `--raised` in `--text`, with
   `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
@@ -552,8 +549,8 @@ The desk is the "Needs me" view. It lists, top to bottom:
    Each line shows when, the task and why, and opens the task. A queued task waiting for its place
    shows "now, when a runner has room"; one with its own wait reason shows "now" and that reason. With none, a
    plain sentence with no strip says "Nothing is queued or scheduled to run next." An "Open the
-   queue" link ends the strip, or follows that sentence, and opens the Queue panel, where Move
-   and Held live.
+   queue" link ends the strip, or follows that sentence, and opens Work at its queue, where Move
+   and the held tasks live.
 8. **Asleep**: one row, "9 tasks asleep on waits", that opens the Asleep view. Its rows, like the
    Queue and All views' rows, are [task rows](#task-row-and-run-row): each says whose turn it is,
    such as "Waits on the world: waits for a review on github:o/r#7", and opens the task page.
@@ -595,8 +592,9 @@ link, Back and a reload reach it, and the phone's Menu tab opens it.
   Desk banner's sentence, or "Off"; it opens the Desk, whose banner turns it off), Appearance (the
   theme and the mode), Notifications (on or off for this device, once read) and Journals (how many
   triggers).
-- **On a phone** the view's panels past the first four follow, then the abbots under a caption
-  head "Abbots" with "Edit order" (see [Abbot panel](#abbot-panel)). A wide screen has both on the rail.
+- **On a phone** the abbots follow, under a caption head "Abbots" with "Edit order" (see
+  [Abbot panel](#abbot-panel)). The four tabs and Workflows reach every panel, so the menu lists
+  none. A wide screen has the abbots on the rail.
 - **Journals with no abbot**: one row per trigger no abbot owns, its name in mono and its newest
   summary. An abbot owns its own journal, its projects' journals and its triggers' journals, as its
   panel lists them. The menu reads what each abbot owns once, since only a factory reload changes it.
@@ -925,7 +923,7 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
 2. **Context line**: the ask tile, task key, step, lane, a "Command" tag for a command ask, age
    and revision. It wraps. The task key is an underlined link to the task's page, `/tasks/<id>`,
    and stays one after the ask is answered. On a touch screen its target is at least `--control`
-   tall. An ask of another runner's task links to the Tasks list searched for its key.
+   tall. An ask of another runner's task links to Work searched for its key.
    An ask whose answer lets an irreversible step run, and that has a `risk_estimate`, adds a
    **History line** under it: the `lock` icon and the server's `line` in `--type-caption` and
    `--text-2`. It takes no color, tile or level, so it never reads as a verdict on this change.
@@ -1461,100 +1459,90 @@ Its title is its request's TL;DR, else its source's title or first line of text,
 It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `--action-text` and
 `--warn-text`. The board is in `~/shared/priory-remote-task-actions/board/` on the author's machine.
 
-### Tasks panel
+### Work
 
-Every task, newest change first: by when its state last changed, or for another runner's task when
-that runner claimed it. Saved views: Active (not `done`, `failed` or `dropped`), Running now
-(below), Blocked, and Ended, each with a count. What changed since the person last looked shows on
-[History](#history), and a changed task's row keeps its dot. Facet chips: State, Lane and Workflow, each offering its
-values A to Z with counts; a task with no lane shows under `none`. Ended lists the last 7 days first
-and loads the older tasks once the person scrolls to its end, with or without a facet set; a set
-facet counts the loaded tasks only. The rows take the whole width, with no
-drawer: each opens the task's page. In a factory of several runners, Active also lists each task
-another runner holds, after this runner's, and the State facet counts them under `elsewhere`. A
-Runner facet then offers each runner with its count, as the Asks list's does: this runner reads
-"workstation (here)". Each facet's menu opens under its chip, from the chip's left edge, or from its
-right edge when it would cross the panel's.
+Every active task once, under whose turn it is, at `/work`. It replaces the Tasks, Runs, Queue and
+Terminal pages. A view file's `tasks`, `runs`, `queue` and `terminal` panels draw Work, once in each
+node. The rows are task rows of [Task row](#task-row-and-run-row), and each row's sentence is the
+server's `turn`.
 
-- **Search**: a box in the saved views' row, above it on a phone, with the `search` icon and
-  "Search key, title, lane or step". It keeps the tasks whose key, title, lane, workflow or step
-  holds the query's letters in order, in any case, its spaces aside: `fndci` finds `FND/ci`. Each
-  found letter is bold and underlined, never colored, since color says a state. The query lives in
-  the address as `?q=`, with the facets, and view chips and facet links keep it. Counts follow it
-  and count the loaded tasks only, as a set facet does; Ended still loads its older tasks and
-  matches them. `/` focuses the box, unless the person types in a field such as the Say box, and
-  `Esc` in the box clears it; a `kbd` hint shows which, hidden on touch screens. No match reads
-  "No task matches “q”." in place of the view's empty text.
-- **Running now**: one row per live run of `/api/runs`, newest first, whose task the view's facets
-  and search keep. Its chip counts them once the runs are read. The wide table's columns are
-  State (`running`), Task, Title, Step, Agent and model, then Runner in a factory of several
-  runners, and Age, the time since the run started. A phone row is a run row of
-  [Task row](#task-row-and-run-row): the title and age, then the key, step, agent and model,
-  runner and run id. A row
-  opens its task's page at the run, `/tasks/<task>#run-<id>`. Empty: "No run is live. A run shows
-  here while an agent works on a step." Before the runs are read it shows the page's loading
-  state.
-- **Runner column**: in a factory of several runners, the table names each row's runner after
-  workflow and step, and a phone row names it last on its meta line. A runner seen alive in the last 10
-  minutes shows its name alone. A quieter one adds " last seen 2 h ago" in `--warn-text`, and one
-  never seen adds " never seen alive". A factory of one runner has no column.
+- **Row**: a Work row says only what its place on the page does not. Its meta line holds the key,
+  the step and, when the tasks run on more than one machine, the runner. It shows no state word, as
+  the mark and the sentence say it. It shows no band, lane or workflow either: the side pane, the
+  task's page and the filters hold them. By machine the group names the runner. The batch tag shows
+  only where it fits at the line's end. The sentence keeps to two lines; the pane and the task's
+  page hold the rest. By turn it leaves out its group's words: under Waiting for room it reads
+  "Behind ENG-239". A screen reader still hears "Waits for room: behind ENG-239". By machine and by
+  lane the sentence keeps its words.
 
-### Runs panel
-
-No nav item, key or More row opens it. It answers `/runs`, so old links and a view file's tree
-still draw it, and its rows open their task's page at the run, `/tasks/<task>#run-<id>`.
-`/runs/<id>` moves on to that address once the runs listing holds the run, reading the runs older
-than 7 days when it has to. For a run the listing does not hold, a note over the rows reads "No
-run 7. These are the runs Priory still lists."
-
-The runs of the last 7 days, newest first. Saved views: Recent and Live. Facet chips: Outcome, Agent and
-Step. A run's outcome is both its state from the [State tile](#state-tile) table (`running` while
-live) and its result's outcome, so `moved` and `passed` both find it. Recent
-loads the older runs once the person scrolls to its end. As on Tasks, the rows take the whole width
-and each opens its task's page.
-- Actions live on the task page, not in the row: Resume, Cancel, Revive, Hold, Release, Move. Two
-  exceptions, since acting on them is why they are there: the desk's stopped rows, and the Queue
-  panel's waiting rows, which carry a Move menu.
-
-### Queue panel
-
-What runs now, what starts next and why. One page of sections, in this order: Running, Waiting, Up
-next, Held and Last day. Each section's header is a button with a chevron, its name and its count. It
-opens or closes the section, and the browser keeps which sections are closed. Last day starts
-closed. A `?view=` link (`running`, `waiting`, `up_next`, `held` or `ended`) opens that section and
-scrolls to it.
-
-- **Running** lists each live run, oldest first, as run rows of [Task row](#task-row-and-run-row)
-  at every width: its turn mark, the title, how long it has run, then the key, step, agent,
-  band and runner, and the sentence when another party than the agent has the turn. A row opens its task at its runs. With
-  no live run it says "No task runs now. The first waiting task starts when a runner has room.", or
-  "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below."
-  when nothing waits either. The Lane caps strip ends the section.
-- **Waiting** has one group per band in the
-  factory's band order, leaving out empty bands. With none it says "Nothing waits. A new task
-  starts as soon as a runner has room." Each band lists its queued and ready tasks in
-  admission order, as task rows at every width, with no table. A row's meta line starts with its
-  place in the band (`#2`), and its sentence is the server's turn: "Waits for room: behind
-  ENG-231", naming the task the start pass reaches before it, with its band when that differs:
-  "behind A-1, band now". The first says "starts when a runner has room". A task with an open ask
-  says "Waits on you: …". When no task waits for room,
-  the Running and Waiting texts count the held and asleep tasks by whose turn each is: "2 held or
-  asleep tasks wait: 1 on you, 1 on the world."
-- **Lane caps**, a strip under the running runs, has one line per lane with a `max_running`: the lane in
-  mono, then its live runs against the cap in force ("2 of 2 running", in `--warn-text` at the cap,
-  or "3 running, no cap now"). Under them, in `--text-3`, the cap and its window: "max_running 2
-  mon-fri 08:00-18:00, no cap outside". With no capped lane, the strip is left out.
-- Each waiting row has a **Move** menu under its age, a `.btn secondary` at `--control-fine` height
-  (`--control` on a coarse pointer). It opens a picker like the facet chips': To the top and Up one
-  when a task is ahead in the band, Down one when one is behind, then To band X for each of the
-  factory's other bands, by name. A tap sends `POST /api/tasks/{id}/move` with the revision the
-  page drew, as `priory move --expected` does. A refused move keeps the row and shows why under
-  it, with the `circle-x` icon in `--warn-text`; a stale revision says to read again.
-- **Up next** is the strip of the next 3 runs, as on the desk.
-- **Held** lists each held task, its sentence the hold's turn, such as "Waits on you: held: until
-  the release". A hold on a condition keeps why it was held beside it: "Waits on the world: held:
-  needs the paged endpoint, waits for task ENG-231 to end". **Last day** lists the tasks that ended in
-  the last day. Both use task rows that open the task page.
+- **Head**: "Work", then "12 active, 1 quiet too long" in `--text-3`, and "4 tasks ended in the last
+  day" as a link to History's Ended. Then a
+  segmented control, By turn, By machine and By lane, the search box and the facet chips State,
+  Lane, Workflow and Runner, as the old Tasks list had them. The search and the chips share a row:
+  beside the title at 1440 px, under it at 1280 px. On a phone the four chips fold into one
+  Filters button beside the search, which counts the filters on. The view lives in the address as
+  `?view=machine` or `?view=lane`. The facets and `?q=` live there too, and a letter typed
+  replaces the address, so Back leaves Work. `?group=` scrolls to a group: `agents`, `room`,
+  `world`, `you` or `runbooks`.
+- **By turn**: four groups, in this order: With agents, Waiting for room, Waiting on the world, and
+  Waits on you. On a wide screen each group is a column with its own scroll, and the world's and
+  the person's groups share the third column, one under the other. On a phone they stack.
+- **With agents** puts the quietest run first. A row adds its run's last terminal line in mono
+  `--text-3`. A run quiet past twice its step's usual time, and never under 10 minutes, adds "No
+  output for 40 min. This step usually takes 6 min." in `--warn-text`. It raises no Desk alarm of
+  its own. The group's count reads "6, 1 quiet too long".
+- **Waiting for room** is the queue, in start order: one band after another in the factory's band
+  order, with "Band now" and its count over each, then "Outside the queue" for a ready task that
+  holds no place. A row's meta line starts with its place in the band (`#2`). Each row keeps its
+  **Move** menu: To the top and Up one when a task is ahead, Down one when one is behind, then To
+  band X for each of the factory's other bands. A row also drags: a press held 150 ms then moved
+  lifts it, as on the rail's abbots, and Alt+Up and Alt+Down move it past its neighbour. Each move
+  sends `POST /api/tasks/{id}/move` with the revision the page drew, as `priory move --expected`
+  does. The row shows at its new place at once. A refused move puts it back and says why under it,
+  with the `circle-x` icon in `--warn-text`. Move is an icon button under the row's age, named
+  "Move ENG-239", 44 px square on a coarse pointer. The group's head reads "Waiting for room 4" on
+  one line, and the key bar says the rows drag. Up next,
+  the strip of the next 3 runs as on the Desk, and the Lane caps strip end the group. With no task
+  waiting it says "Nothing waits. A new task starts as soon as a runner has room."
+- **Waiting on the world** and **Waits on you** list the rest. A held task's sentence is its hold's
+  turn, which names its reason and its conditions: "Waits on the world: held: needs the paged
+  endpoint, waits for task ENG-231 to end". Waits on you shows its first 3 rows, then "7 more wait
+  on you", which opens the rest in place, and Open the Desk.
+- **By machine**: one group per runner, this machine first, then by name, then "No runner accepts
+  it yet". Each header names the machine and what it runs: "here, 2 running", "3 running", or
+  "silent since 42 min, may still run" once it was last seen more than 10 minutes ago. A machine
+  never seen alive reads "never seen alive, may still run". Work never says a machine is lost, and
+  never draws "2 of 3 runs". A silent machine's task offers Give to each machine that answers. A
+  first tap arms it, "Tap again to give to laptop", and a second sends `POST
+  /api/tasks/{runner}:{key}/give` with no force. Under the buttons the CLI's warning reads
+  "desktop may still run ENG-264. A give starts it over from its request, and it runs on both until
+  desktop reads the claim." Work lists a machine only when it holds an active task or its lease
+  lapsed.
+- **By lane**: one group per lane, A to Z, then the tasks of no lane.
+- **Side pane**, on a wide screen only: a tap on a row picks it, as `?task=7`, replacing the address.
+  The pane shows the task's head and turn, Open the task, Say and the task's acts, or another
+  runner's acts, and the live terminal when the task runs on this machine. Another machine's task
+  shows no live line, diff or screen: none crosses the log. Empty, it says "Pick a task to see its
+  turn, acts and terminal here." The open runbooks follow, each with its steps left.
+- **Runbooks**: the open runbooks, under the pane on a wide screen and after the groups on a phone,
+  link to `/work/runbooks/<id>`. See [Runbooks page](#runbooks-page).
+- **Keys**: `j` and `k` move the pick, `Enter` opens the picked task, Alt+Up and Alt+Down reorder a
+  queued row ("reorder, or drag" in the key bar), `s` focuses Say, `m` switches to By machine and back, and `/` searches. A key bar
+  under the board shows them, hidden on a coarse pointer.
+- **Phone**: a tap on a row opens its task's page. The groups stack in one scroll, with no pane and
+  no key bar.
+- Empty: "No active task. Add one with +, or run priory add." A search or a filter with
+  no match reads "No active task matches “q”." Rows outside the screen skip layout
+  (`content-visibility: auto`), and a filtered queued row stays mounted and hidden, so 500 tasks
+  scroll and filter with no long task.
+- Actions live on the task page and the side pane, not in the row. Two exceptions, since acting on
+  them is why they are there: the Desk's stopped rows, and Work's queued rows, which carry Move.
+- Old addresses move to Work and keep their query: `/tasks` and `/queue` to Work, their `running`
+  view to `?group=agents`, `blocked` to `you` and `held` to `world`, their Changed and Ended views
+  to History. `/runs` and `/terminal` move to `?group=agents`, and the Desk's old `?view=` to the
+  matching group. `/runs/<id>` opens its task's page at the run, `/tasks/<task>#run-<id>`, once
+  the runs listing holds it, and reads the older runs when it has to. A run the listing no longer
+  holds reads "No run 7: Priory no longer lists it." with a link to Work.
 
 ### Task detail
 
@@ -1567,7 +1555,7 @@ there once the task and its asks are read, with the entry under the head that st
 keeps it there while late parts draw, until the person scrolls, touches or types.
 
 - The back link names the list the person came from and returns to it, view included: Desk,
-  Queue, Tasks or History. A task page opened first goes back to Tasks. The batch page does the same.
+  Work or History. A task page opened first goes back to Work. The batch page does the same.
 - **Head**: the context line, the title, and then the part that stays in view: whose turn it is, the
   pull request and the stage rail. On a wide screen the whole head stays; on a phone the title
   scrolls away with the thread, and its turn, pull request and rail stay.
@@ -2221,14 +2209,14 @@ and stores nothing. It lives under the factory menu on a phone and above Journal
 slices: Run, the ready step on the Desk, and Every runbook.
 
 - **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither done, merged, dropped nor closed.
-- **Tabs** (`/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
+- **Tabs** (`/work/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
   started, each its title and "5 to do" in
   `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
-  `--on-emph` text. The row scrolls sideways on a phone. `/runbooks` picks the first.
+  `--on-emph` text. The row scrolls sideways on a phone. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
 - **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it, "2 of
   7 done, updated 16:35." and the batch's key as a mono link to its batch page. A standalone
   runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
-  by ana." and its issue in mono in place of the batch's key. Its tab is at `/runbooks/SLUG`.
+  by ana." and its issue in mono in place of the batch's key. Its tab is at `/work/runbooks/SLUG`.
   When an agent's task opened it, the line reads "Opened by ana through task cli:review.", the
   key a mono link to the task page, with ", which ended." once the task ended. **Talk**, a `.btn
   secondary` at the header's right, wraps under the line on a phone. While the task is active it
@@ -2273,7 +2261,7 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   a `.btn secondary` that wraps under the line on a phone. Close arms first: "Tap again to close"
   with the drain. Once every step counted is done or merged, the line reads "All 19 done." and
   Close runbook is the primary. A closed runbook leaves the tabs as the person presses, and the
-  page goes to `/runbooks`.
+  page goes to `/work/runbooks`.
 - **Command row**: a step with a command shows it under its title in mono on `--raised`, and where
   it runs as a `.tag`.
 - **Gate row**: a gate is a row of its own before the step it holds, with `lock`: "Step 5 waits on
@@ -2449,7 +2437,7 @@ every duration is zero, so each change below happens in place.
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a
-  panel: `d` Desk, `a` Asks, `t` Tasks, `q` Queue, `b` Runbooks. `g` then `n` opens the
+  panel: `d` Desk, `a` Asks, `w` Work, `h` History, `b` Runbooks. `g` then `n` opens the
   next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
   opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:

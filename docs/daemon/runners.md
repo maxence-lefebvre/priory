@@ -324,7 +324,7 @@ applies when it reads the log again.
 ## Every runner's tasks
 
 Every runner stores each claim, hold and alive message it reads. So `priory tasks`, `/api/tasks` and
-the Tasks panels list each task another runner holds, from its claim: its key, its runner, its hold,
+the web view's Work lists each task another runner holds, from its claim: its key, its runner, its hold,
 `last_seen`, and the workflow, band, lane and title of its request. A task whose hold is `ended`
 leaves the list.
 

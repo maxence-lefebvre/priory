@@ -1,10 +1,9 @@
 import { CELLS, LONG_KEY, LONG_STEP, READ, opensOnClick } from "../cells.mjs";
 
-// What the page reads once the revision moves, sorted. An ask opened alone keeps the Desk beside it,
-// and its drawer reads its task too.
+// What the page reads once the revision moves, sorted. An ask's address opens its task's thread.
 export const reads = [
   ["/asks", "/api/abbots/order /api/asks /api/desk"],
-  ["/asks/1", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks /api/tasks/1"],
+  ["/asks/1", "/api/abbots/order /api/asks /api/desk /api/tasks /api/tasks/1"],
 ];
 
 const refused = { error: "refused by the check" };

@@ -45,27 +45,27 @@ answer. The desk's batch row opens the batch page, with each entry's state and w
 
 ![The same ask scrolled to its pull request, checks and inbox events in dark mode. The header has shrunk to the question over "ENG-212, approve-pr, revision 1", and the answer bar is fixed at the bottom: "2 options" and "open, Recommended".](../images/web-view-answer-bar-390-dark.png)
 
-The web view's Tasks panel lists every task, with the saved views Active, Running now, Changed,
-Blocked and Ended and filters by state, lane and workflow. Running now lists each live run with its
-task, step, agent and model, runner and age, and opens the task's page at that run. Changed lists the tasks that [changed since you
-looked](../daemon/desk.md#changed-marks), and their rows carry a dot and a bold title; each row opens the task's page, and a batch's entries link to
-the batch. A task's page lists each of its runs in its thread, with the agent, model,
-outcome, minutes and tokens, and `/tasks/<task>#run-<id>` opens the page at one run. The web nav
-does not offer the Runs panel. `/runs` still lists the runs of the last 7 days, filtered by
-outcome, agent or step, and `/runs/<id>` opens that run on its task's page. `priory tasks` and `priory runs` print the
-same tasks and runs. In a factory of several
-runners, the Tasks panel also lists the tasks the other runners hold and filter by runner. Such a
-task's page stays on its runner, so a tap opens its row in place, with the actions its hold allows:
-Resume, Cancel, Release and Say for a `kept` task, Cancel for a `waiting` one. Each goes to its
-runner through the log, and the row then shows "Sent to laptop: cancel", or what laptop did with it.
+Work, at `/work`, lists every active task once, under whose turn it is: With agents, Waiting
+for room, Waiting on the world, and Waits on you. A view file's `tasks`, `runs`, `queue` and
+`terminal` panels draw Work, once in each node. A live run's row shows its last terminal line, and a
+run quiet past twice its step's usual time, and never under 10 minutes, says both spans. Waiting for
+room is the queue in start order, band by band, and a row moves with its Move menu, a drag, or Alt
+and an arrow key, as `priory move` does. By machine groups the tasks by runner, says when a quiet
+one was last seen, and offers Give, as `priory give` does without `--force`. By lane groups them by
+lane. The view, the filters by state, lane, workflow and runner, and the search live in the
+address: `?view=machine`, `?state=held`, `?q=ENG`. On a wide screen a tap opens the task in a side
+pane, with its acts and, for a task on this machine, its live terminal. A task's page lists each of
+its runs in its thread, and `/tasks/<task>#run-<id>` opens the page at one run. `priory tasks`,
+`priory runs` and `priory queue` print the same tasks, runs and queue. Another runner's task opens
+its row in place, with the actions its hold allows: Resume, Cancel, Release and Say for a `kept`
+task, Cancel for a `waiting` one. Each goes to its runner through the log, and the row then shows
+"Sent to laptop: cancel", or what laptop did with it. The old `/tasks`, `/queue`, `/runs`,
+`/terminal` and `/runbooks` addresses redirect to Work with their query, and `/runs/<id>` opens
+that run on its task's page.
 
-![Tasks on a 1440 px screen in light mode: the saved views Active, Blocked and Ended, the filters State, Lane, Workflow and Runner, and a table of tasks with their state, key, title, workflow and step, lane, band and age. A blocked task shows its reason under its title, and three tasks carry a batch 1 tag. The last two rows are tasks the runners laptop and desktop hold, each with a server tile, its hold word, and the runner it is on; one shows the cancel sent to desktop.](../images/web-view-tasks-1440-light.png)
+![Work on a 1440 px screen in light mode: the head with By turn, the search box and the filters, then the columns With agents, Waiting for room with the band now and each task's place and Move button, and Waiting on the world above Waits on you, beside the side pane and the open runbooks.](../images/web-view-work-1440-light.png)
 
-![Tasks on a phone in dark mode.](../images/web-view-tasks-390-dark.png)
-
-![Running now on a 1440 px screen in light mode: the Tasks saved views with Running now selected, and a table of live runs with their state, task, title, step, agent and model, and age.](../images/web-view-tasks-running-1440-light.png)
-
-![Running now on a phone in dark mode.](../images/web-view-tasks-running-390-dark.png)
+![Work on a phone in dark mode.](../images/web-view-work-390-dark.png)
 
 The `history` panel, History, answers what happened since you last looked at the Desk. It groups
 what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
@@ -86,20 +86,6 @@ History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrou
 ![History's unrouted events on a 1440 px screen in light mode: first the events sleeping tasks kept that no agent read, each task with a Say or a route button, then the unrouted events grouped by resource.](../images/web-view-inbox-1440-light.png)
 
 ![History's unrouted events on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
-
-The Queue panel, under the factory menu on a phone, shows its sections on one page: Running, with each live
-run's task, band, step, runner and age, then Waiting, Up next, Held and Last day. Each header opens
-or closes its section, and the browser keeps that choice. Waiting lists each band's tasks in the
-order they start, with why each one waits. Its Move menu moves a task to the top of its band, up or down
-one, or to another band, as `priory move` does. `priory queue` prints the same queue.
-
-Running lists every runner's live runs: another runner's run opens a search for its task's key. When
-none runs, Running says so for this runner, or for every runner on a view-only machine. It counts the
-tasks in state `running` with no live run, such as at a script or gate step, and the `blocked` ones. It
-says the factory is idle only when no task is running or blocked, none waits, is held or is asleep, and
-every runner was heard from.
-
-![The queue on a 1440 px screen in light mode: the Running section with the live run's task, band, step, runner and age, then Waiting with the bands today and later, each task with its place, state, key, title, why it waits and a Move button, then Up next, Held and a closed Last day.](../images/web-view-queue-1440-light.png)
 
 A workflow can write a report for you, such as a morning dossier: `priory report show` prints the
 last one, and `priory report list` lists the earlier ones. In the web view a report opens from its row in History, at `/history?report=<task>`, and takes its picks and row comments as

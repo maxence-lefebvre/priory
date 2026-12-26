@@ -216,7 +216,7 @@ export async function startRunbook(go) {
   change({ busy: false, ...(unchanged ? { draft: BLANK, preview: null, previewed: null, newing: false } : {}) });
   keep();
   if (location.pathname === from) {
-    go(`/runbooks/${slug}`);
+    go(`/work/runbooks/${slug}`);
     holdKeys();
   }
   refresh();
@@ -604,7 +604,7 @@ export async function closeRunbook(runbook, title, go) {
   if (!pressed("close", runbook, null)) return;
   const from = location.pathname;
   const { status } = await write(runbook, { kind: "close", title, body: {} }, endpoint(runbook, "close"));
-  if (status === 200 && location.pathname === from) go("/runbooks");
+  if (status === 200 && location.pathname === from) go("/work/runbooks");
 }
 
 // The write is drawn as soon as it is sent, and stays drawn until this machine folds its message,

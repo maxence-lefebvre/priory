@@ -1,7 +1,5 @@
-// The panel reads the tasks alone; the pane polls a live run's screen, and only in a shown tab.
-export const reads = [
-  ["/terminal", "/api/abbots/order /api/desk /api/tasks"],
-];
+// A task page's terminal pane polls a live run's screen, and only in a shown tab. Work reads for it.
+export const reads = [];
 
 const TAB = (off) => `globalThis.hidden = ${off}; document.dispatchEvent(new Event("visibilitychange"))`;
 // The pane's Say line keeps its element, focus, text and caret, and its notes, through a refresh.
@@ -36,7 +34,7 @@ export async function check({ open, hooked, page, evaluate, until, sleep, change
   // The demo serves no pane, so the screen read is answered with one that offers the keyboard.
   const screen = { run: 108, task: 8, width: 20, height: 1, cursor: null, lines: ["$ ready"], earlier: 0, cut: 0, redacted: 0, hash: "0000000000000000", scrollback: 0, keyboard: true };
   const OPEN = 'document.getElementById("keyboard").open';
-  await hooked("an open Take the keyboard sheet stays closed after Back and Forward", "/runs", 'document.querySelector("#app nav")', { answers: { "/api/runs/108/screen": screen } }, async () => {
+  await hooked("an open Take the keyboard sheet stays closed after Back and Forward", "/work", 'document.querySelector("#app nav")', { answers: { "/api/runs/108/screen": screen } }, async () => {
     // Back and Forward stay in the page only after a move inside it: a link the router follows opens the task.
     await evaluate('{ const link = Object.assign(document.createElement("a"), { href: "/tasks/8" }); document.body.append(link); link.click(); link.remove(); }');
     await until('location.pathname === "/tasks/8" && document.querySelector("[data-term]")', "the task");
@@ -47,7 +45,7 @@ export async function check({ open, hooked, page, evaluate, until, sleep, change
     await evaluate('document.querySelector("[data-action=term-take-ask]").click()');
     await until(OPEN, "the take sheet");
     await evaluate("history.back()");
-    await until('location.pathname === "/runs"', "Back");
+    await until('location.pathname === "/work"', "Back");
     await evaluate("history.forward()");
     await until('location.pathname === "/tasks/8" && document.querySelector("[data-term]")', "Forward");
     await sleep(1500);

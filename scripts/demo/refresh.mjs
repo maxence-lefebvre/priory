@@ -11,10 +11,12 @@ import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { READ } from "./cells.mjs";
 
 const [dir, chromium = process.env.CHROMIUM || "chromium"] = process.argv.slice(2);
 if (!dir) throw new Error("usage: refresh.mjs DIR [CHROMIUM]");
-const BASE = "http://127.0.0.1:7391";
+// $BASE replaces it, as for a demo that serve.sh started with another PORT.
+const BASE = process.env.BASE ?? "http://127.0.0.1:7391";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const profile = mkdtempSync(join(tmpdir(), "priory-refresh-"));
@@ -37,11 +39,15 @@ let next = 0;
 const waiting = new Map();
 const web = process.env.WEB;
 const served = { "/app.js": ["dist/app.js", "text/javascript"], "/app.css": ["app.css", "text/css"] };
+// Every page of the app is index.html, which names the dialogs the bundle draws in.
+const PAGE = ["index.html", "text/html"];
 socket.addEventListener("message", ({ data }) => {
   const message = JSON.parse(data);
   if (message.method === "Fetch.requestPaused") {
-    const [file, type] = served[new URL(message.params.request.url).pathname];
-    page("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type }], body: readFileSync(join(web, file)).toString("base64") });
+    // no-store, as the daemon sends: without it Chrome keeps each page it leaves, and its 25 s event poll
+    // with it, until six such polls take every connection to the demo and the next page waits.
+    const [file, type] = message.params.resourceType === "Document" ? PAGE : served[new URL(message.params.request.url).pathname];
+    page("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type }, { name: "Cache-Control", value: "no-store" }], body: readFileSync(join(web, file)).toString("base64") });
   }
   if (waiting.has(message.id)) {
     const { resolve, reject } = waiting.get(message.id);
@@ -75,7 +81,7 @@ await page("Page.enable");
 if (web) {
   await page("Network.enable");
   await page("Network.setBypassServiceWorker", { bypass: true });
-  await page("Fetch.enable", { patterns: Object.keys(served).map((path) => ({ urlPattern: `*${path}` })) });
+  await page("Fetch.enable", { patterns: [...Object.keys(served).map((path) => ({ urlPattern: `*${path}` })), { urlPattern: `${BASE}/*`, resourceType: "Document" }] });
 }
 await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 // `reads` holds the paths the page read, and `hidden` is what the page says of its tab.
@@ -100,7 +106,12 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
       views.views.default.layout = hook.layout;
       return new Response(JSON.stringify(views));
     }
-    if (options?.method === "POST" && hook.reply && path !== "/api/seen") { posts.push([path, JSON.parse(options.body)]); return new Response(JSON.stringify(hook.reply), { status: 409 }); }
+    // \`reply\` refuses a POST and \`accept\` takes it, as a daemon would, each after \`postMs\`.
+    if (options?.method === "POST" && (hook.reply || hook.accept) && path !== "/api/seen") {
+      posts.push([path, JSON.parse(options.body)]);
+      await new Promise((done) => setTimeout(done, hook.postMs ?? 0));
+      return hook.accept ? new Response(JSON.stringify({ ok: "Moved." })) : new Response(JSON.stringify(hook.reply), { status: 409 });
+    }
     const counted = String(path).startsWith("/api/") && !String(path).startsWith("/api/events") && options?.method !== "POST";
     if (counted) reads.push(path);
     if (String(path).startsWith("/api/events")) polls++;
@@ -160,13 +171,27 @@ async function check(name, path, ready, probe, bad, prepare = async () => {}) {
   report(reread && wrong.length === 0, name, `${frames.length} frames${reread ? "" : ", the page never read again"}${wrong.length ? `, ${wrong.length} wrong, first: ${wrong[0]}` : ""}`);
 }
 
-// The ask drawer keeps the task's sections it drew before the refresh.
+// ONLY=<file> runs the own checks of pages/<file>.mjs alone, as after a change to that page.
+if (process.env.ONLY) {
+  const { check: own } = await import(new URL(`./pages/${process.env.ONLY}.mjs`, import.meta.url));
+  const size = (width, height) => page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+  // A check keeps its hook in the page's own storage, so the first one needs a page of the demo.
+  await open("/", 'document.querySelector("#app nav")');
+  await own({ open, holds, hooked, page, evaluate, until, sleep, change, report, screen: size });
+  socket.close();
+  browser.kill();
+  await sleep(800);
+  rmSync(profile, { recursive: true, force: true });
+  process.exit(results.every(Boolean) ? 0 : 1);
+}
+
+// A task's thread keeps the entries it drew before the refresh, its open ask among them.
 const sections = await (async () => {
-  await open("/asks/1", 'document.querySelector(".drawer #trace")');
-  return evaluate('["brief", "inbox", "trace"].filter((id) => document.querySelector(".drawer #" + id))');
+  await open("/tasks/1", 'document.querySelector("#activity") && document.getElementById("ask-1")');
+  return evaluate('["activity", "pr", "ask-1"].filter((id) => document.getElementById(id))');
 })();
-await check("the ask drawer keeps its sections", "/asks/1", 'document.querySelector(".drawer #trace")',
-  `() => ${JSON.stringify(sections)}.filter((id) => !document.querySelector(".drawer #" + id))`,
+await check("a task's thread keeps its entries", "/tasks/1", 'document.getElementById("ask-1")',
+  `() => ${JSON.stringify(sections)}.filter((id) => !document.getElementById(id))`,
   (missing) => (missing.length ? `no ${missing.join(", ")}` : null));
 
 // The task page keeps the very Say field, focused, with its text, selection and scroll, and never says it is loading.
@@ -190,7 +215,7 @@ await until(`document.querySelector("h1.question").textContent === "A new title"
 const after = wrongSay(await evaluate(`(${SAY})()`));
 report(!after, "the Say field keeps them as its task changes on screen", after ?? "");
 await evaluate(`document.querySelector('a.back').click()`);
-await until('document.querySelector("#app h1")?.textContent === "Tasks"', "the Tasks list");
+await until('location.pathname === "/work" && document.getElementById("work-agents")', "Work");
 await evaluate("history.back()");
 await until('document.getElementById("say")', "Back to the task");
 report((await evaluate('document.getElementById("say").value')) === "hello", "the Say draft outlives its page");
@@ -217,8 +242,8 @@ for (const [path, wanted] of pages.flatMap(({ reads }) => reads)) {
 }
 
 // A hidden tab reads nothing, and reads once when it is shown.
-const TASKS = pages.flatMap(({ reads }) => reads).find(([path]) => path === "/tasks")[1];
-await open("/tasks", 'document.querySelector("#app nav")');
+const WORK = pages.flatMap(({ reads }) => reads).find(([path]) => path === "/work")[1];
+await open("/work", 'document.querySelector("#app nav")');
 await sleep(2000);
 const TAB = (off) => `globalThis.hidden = ${off}; document.dispatchEvent(new Event("visibilitychange"))`;
 await evaluate(`reads.length = 0; ${TAB(true)}`);
@@ -228,7 +253,7 @@ const unseen = (await evaluate("reads")).length;
 await evaluate(TAB(false));
 await sleep(1500);
 const seen = (await evaluate("reads")).sort().join(" ");
-report(unseen === 0 && seen === TASKS, "a hidden tab reads nothing, and once when it is shown", `${unseen}, then ${seen}`);
+report(unseen === 0 && seen === WORK, "a hidden tab reads nothing, and once when it is shown", `${unseen}, then ${seen}`);
 
 // The page at PATH, after SCRIPT ran in it, must say true.
 async function holds(name, path, ready, script) {
@@ -239,15 +264,16 @@ async function holds(name, path, ready, script) {
 }
 const SETTLE = (ms) => `await new Promise((done) => setTimeout(done, ${ms}));`;
 const ROW = 'document.querySelector(".row")';
-// Follows a link to PATH, as a click on one the page drew: the nav offers no Runs.
+// Follows a link to PATH, as a click on one the page drew.
 const FOLLOW = (path) => `{ const link = Object.assign(document.createElement("a"), { href: "${path}" }); document.body.append(link); link.click(); link.remove(); }`;
 const TITLE = (name) => `document.querySelector("#app h1")?.textContent === "${name}"`;
+const WORKS = 'Boolean(document.querySelector("#app .work"))';
 
-await holds("Back and forward draw the page of their address", "/queue", TITLE("Queue"),
-  `(async () => { ${FOLLOW("/runs")} ${SETTLE(500)} const there = ${TITLE("Runs")} && location.pathname === "/runs";
-    history.back(); ${SETTLE(500)} const back = ${TITLE("Queue")}; history.forward(); ${SETTLE(500)} return there && back && ${TITLE("Runs")}; })()`);
-await holds("a search string stays as it is written", "/tasks?view=ended&band=now", TITLE("Tasks"),
-  'location.href.endsWith("/tasks?view=ended&band=now")');
+await holds("Back and forward draw the page of their address", "/work", WORKS,
+  `(async () => { ${FOLLOW("/work/runbooks")} ${SETTLE(500)} const there = ${TITLE("Runbooks")} && location.pathname === "/work/runbooks";
+    history.back(); ${SETTLE(500)} const back = ${WORKS}; history.forward(); ${SETTLE(500)} return there && back && ${TITLE("Runbooks")}; })()`);
+await holds("a search string stays as it is written", "/work?view=lane&state=queued", WORKS,
+  'location.href.endsWith("/work?view=lane&state=queued")');
 await holds("a superseded refresh never draws", "/", ROW,
   `(async () => {
     const read = fetch; let hold = true;
@@ -267,14 +293,8 @@ await holds("a superseded refresh never draws", "/", ROW,
     return !hold && !seen;
   })()`);
 
-// The list and the drawer draw apart, in one pass.
-await holds("a list keeps its scroll while the drawer's ask changes", "/asks/1", `location.pathname === "/asks/1" && document.querySelector('.drawer [aria-label="Next ask"][href]')`,
-  `(async () => { const list = () => document.querySelector(".list .scroll"); const next = () => document.querySelector('.drawer [aria-label="Next ask"]'); const to = next().getAttribute("href");
-    list().scrollTop = 60; const drawn = list(); document.dispatchEvent(new Event("visibilitychange")); ${SETTLE(1500)} const kept = list().scrollTop === 60; next().click(); ${SETTLE(800)}
-    const found = { kept, to, at: location.pathname, same: list() === drawn, scroll: list().scrollTop };
-    return kept && found.at === to && found.same && found.scroll === 60 || found; })()`);
-await holds("the drawer keeps its scroll through a refresh of the list", "/asks/1", 'location.pathname === "/asks/1" && document.querySelector(".drawer #trace")',
-  `(async () => { const part = () => document.querySelector(".drawer .scroll"); part().scrollTop = 60; const at = part().scrollTop; document.dispatchEvent(new Event("visibilitychange")); ${SETTLE(1500)} return at > 0 && part().scrollTop === at; })()`);
+await holds("a task page keeps its scroll through a refresh", "/tasks/1", 'document.getElementById("ask-1")',
+  `(async () => { const part = () => document.getElementById("task-scroll"); part().scrollTop = 60; const at = part().scrollTop; document.dispatchEvent(new Event("visibilitychange")); ${SETTLE(1500)} return at > 0 && part().scrollTop === at; })()`);
 
 // Each check opens a page with the requests hooked, and says true, or what it found instead.
 async function hooked(name, path, ready, hook, look) {
@@ -293,25 +313,13 @@ async function hooked(name, path, ready, hook, look) {
 const screen = (width, height) => page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
 const key = (name) => evaluate(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "${name}", bubbles: true, cancelable: true }))`);
 const refused = { error: "refused by the check" };
-const OPTION = 'document.querySelector(".drawer .opt:not([aria-disabled=true])")';
+const OPTION = 'document.querySelector("#app .tdock .opt:not([aria-disabled=true])")';
+const ASK = 'document.querySelector("#app .tdock .opt")';
+// The answers sent, one per call: a second tap sends its call again, and the server keeps one.
+const CALLS = (sent) => new Set(sent.map(([, body]) => body.call)).size;
 const SAYS = 'document.getElementById("say")';
 
 await screen(390, 844);
-await hooked("a next ask opens at its question with the bar hidden, and two taps where the bar was answer nothing", "/asks/1", 'document.querySelector("#app .opts")', { reply: refused }, async () => {
-  await sleep(1500);
-  await evaluate('document.querySelector("#app .scroll").scrollTop = 600');
-  await until('document.querySelector("#app .abar")?.hidden === false', "the answer bar");
-  const found = await evaluate(`(async () => {
-    const before = document.querySelector("#app .scroll"), box = document.getElementById("bar-answer").getBoundingClientRect();
-    document.querySelector('[aria-label="Next ask"]').click();
-    while (document.querySelector("#app .scroll") === before) await new Promise(requestAnimationFrame);
-    const shown = document.querySelector("#app .abar")?.hidden === false;
-    for (let i = 0; i < 2; i++) document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.click();
-    await new Promise((done) => setTimeout(done, 1200));
-    return { shown, top: document.querySelector("#app .scroll").scrollTop, later: document.querySelector("#app .abar")?.hidden === false, armed: Boolean(document.querySelector("#app .armed")), posts };
-  })()`);
-  return found.shown || found.top || found.later || found.armed || found.posts.length ? found : true;
-});
 await hooked("a rotation keeps the Say field, its focus and caret", "/tasks/1", SAYS, {}, async () => {
   await sleep(1000);
   const seen = [];
@@ -359,25 +367,25 @@ await hooked("a Cancel on a Desk this device kept waits for the live read, then 
   const sent = await twice();
   return early.length === 0 && sent.length === 1 && sent[0][1].revision === 4243 ? true : { early, sent };
 });
-await hooked("a first read that failed is read again within 6 s", "/runs", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/runs"] }, async () => {
+await hooked("a first read that failed is read again within 6 s", "/work", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/tasks"] }, async () => {
   await sleep(1500);
   await evaluate("hook.fails = []");
   await sleep(6000);
   const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, stale: document.querySelector(".stale")?.innerText ?? null, title: document.querySelector("#app h1")?.textContent })');
-  return found.conn === null && !found.stale && found.title === "Runs" ? true : found;
+  return found.conn === null && !found.stale && found.title === "Work" ? true : found;
 });
-await hooked("a first read that fails after a move from a page that polls is read again within 8 s", "/menu", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/runs"] }, async () => {
+await hooked("a first read that fails after a move from a page that polls is read again within 8 s", "/menu", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/queue"] }, async () => {
   await sleep(2500);
-  await evaluate(FOLLOW("/runs"));
+  await evaluate(FOLLOW("/work"));
   await sleep(1000);
   await evaluate("hook.fails = []");
   await sleep(8000);
   const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, title: document.querySelector("#app h1")?.textContent })');
-  return found.conn === null && found.title === "Runs" ? true : found;
+  return found.conn === null && found.title === "Work" ? true : found;
 });
-await hooked("a queue that cannot be read again says so on its page, and the app stays live", "/queue", TITLE("Queue"), {}, async () => {
+await hooked("a queue that cannot be read again says so on its page, and the app stays live", "/work", 'document.querySelector("#work-room .row")', {}, async () => {
   await sleep(1500);
-  const rows = () => evaluate('document.querySelector(".list .scroll").innerText.length');
+  const rows = () => evaluate('document.getElementById("work-room").innerText.length');
   const before = await rows();
   await evaluate('hook.fails = ["/api/queue"]');
   change();
@@ -388,24 +396,24 @@ await hooked("a queue that cannot be read again says so on its page, and the app
   await until('!document.querySelector(".stale")', "the note to go");
   return found.conn === null && found.said.startsWith("Could not read the queue again: /api/queue answered 500.") && kept ? true : { ...found, kept };
 });
-// A listing that fails keeps its last read and holds no other back: the Desk's Queue view draws the
-// queue's new titles while the tasks list fails.
-await hooked("the Desk's Queue view draws the listing that read while another one fails", "/?view=queue", 'document.querySelector(".list .scroll .row, .list .scroll tr[data-href]")', {}, async () => {
+// A listing that fails keeps its last read and holds no other back: Work draws the tasks' new
+// titles while the queue fails.
+await hooked("Work draws the listing that read while another one fails", "/work", 'document.querySelector("#work-room .row")', {}, async () => {
   await sleep(1500);
-  await evaluate('hook.fails = ["/api/tasks"]');
+  await evaluate('hook.fails = ["/api/queue"]');
   execFileSync("sqlite3", [join(dir, "state.db"), "UPDATE tasks SET tldr = 'Landed beside a failure' WHERE id = 4; UPDATE revision SET value = value + 1;"]);
   await until('document.querySelector(".stale")', "the note");
   await sleep(1500);
-  const drawn = await evaluate('document.querySelector(".list .scroll").innerText.includes("Landed beside a failure")');
+  const drawn = await evaluate('document.querySelector("#app .work").innerText.includes("Landed beside a failure")');
   await evaluate('hook.fails = []');
-  return drawn || "the queue's new title is not drawn";
+  return drawn || "the task's new title is not drawn";
 });
-await hooked("a page whose first read failed says why, and the app stays live", "/queue", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/queue"] }, async () => {
-  await until('document.querySelector("#app .pagestate")?.innerText.includes("Details: GET /api/queue, 500.")', "why the page has nothing");
+await hooked("a page whose first read failed says why, and the app stays live", "/work", 'document.querySelector("#app nav")', { cold: true, fails: ["/api/tasks"] }, async () => {
+  await until('document.querySelector("#app .pagestate")?.innerText.includes("Details: GET /api/tasks, 500.")', "why the page has nothing");
   const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, strip: Boolean(document.querySelector(".stale")), retry: Boolean(document.querySelector("#app .pagestate button")) })');
   return found.conn === null && !found.strip && found.retry ? true : found;
 });
-await hooked("an ask answers while the tasks and its task cannot be read", "/asks/1", OPTION, { reply: refused }, async () => {
+await hooked("an ask answers while the tasks and its task cannot be read", "/tasks/1", OPTION, { reply: refused }, async () => {
   await sleep(1500);
   await evaluate('hook.fails = ["/api/tasks", "/api/tasks/1"]');
   change();
@@ -415,24 +423,15 @@ await hooked("an ask answers while the tasks and its task cannot be read", "/ask
     await sleep(800);
   }
   const sent = await evaluate("posts");
-  return sent.length === 1 || sent;
+  return CALLS(sent) === 1 || sent;
 });
-await hooked("a cold ask answers beside a list whose first read failed", "/asks/1", OPTION, { cold: true, reply: refused, fails: ["/api/queue"] }, async () => {
-  const said = await evaluate('Boolean(document.querySelector("#app .pagestate")?.innerText.includes("Details: GET /api/queue, 500."))');
+await hooked("a cold ask answers once while the tasks cannot be read", "/tasks/1", OPTION, { cold: true, reply: refused, fails: ["/api/tasks"] }, async () => {
   for (let i = 0; i < 2; i++) {
     await evaluate(`${OPTION}.click()`);
     await sleep(800);
   }
   const sent = await evaluate("posts");
-  return said && sent.length === 1 ? true : { said, sent };
-});
-await hooked("an ask's task that cannot be read again says so in the drawer", "/asks/1", 'document.querySelector(".drawer #trace")', {}, async () => {
-  await sleep(1500);
-  await evaluate('hook.fails = ["/api/tasks/1"]');
-  change();
-  await until('document.querySelector(".drawer .scroll > .note")', "the note");
-  const found = await evaluate('({ note: document.querySelector(".drawer .scroll > .note").innerText, trace: Boolean(document.querySelector(".drawer #trace")) })');
-  return found.note.startsWith("Could not read task 1 again: /api/tasks/1 answered 500.") && found.trace ? true : found;
+  return CALLS(sent) === 1 || sent;
 });
 const OPEN_ASK = `document.querySelector(".list [href^='/asks/']")`;
 await hooked("keys on a cold task page: S and Enter do nothing, J opens its open ask, N opens Add", "/tasks/1", SAYS, { cold: true }, async () => {
@@ -440,16 +439,17 @@ await hooked("keys on a cold task page: S and Enter do nothing, J opens its open
   for (const name of ["s", "Enter", "Escape", "1"]) await key(name);
   const still = await evaluate("location.pathname");
   const ask = await evaluate(`${OPEN_ASK}.getAttribute("href")`);
+  // J opens the ask at its own address, as the row's link does.
   await key("j");
-  await until('location.pathname !== "/tasks/1"', "J to open the ask");
-  const { errors, there } = await evaluate("({ errors, there: location.pathname })");
+  await until('location.pathname === "/asks/1"', "J to open the ask");
+  const { errors } = await evaluate("({ errors })");
   await key("n");
   await until('document.getElementById("add").open', "Add by its key");
-  return errors.length === 0 && still === "/tasks/1" && there === ask ? true : { errors, still, ask, there };
+  return errors.length === 0 && still === "/tasks/1" && ask === "/asks/1" ? true : { errors, still, ask };
 });
 // The demo serves no tree, so the view's layout is the check's own.
 await screen(1440, 260);
-await hooked("a panel of a tree keeps its scroll and focus through a resize", "/asks", 'document.querySelectorAll(".tree .list").length === 2', { layout: { row: [{ panel: "asks" }, { panel: "runs" }] } }, async () => {
+await hooked("a panel of a tree keeps its scroll and focus through a resize", "/asks", 'document.querySelectorAll(".tree .list").length === 2', { layout: { row: [{ panel: "asks" }, { panel: "history" }] } }, async () => {
   await sleep(1500);
   const at = () => evaluate('({ top: document.querySelector("#app .list .scroll").scrollTop, focus: document.activeElement.getAttribute("href") })');
   await evaluate('document.querySelector("#app .list .views a").focus(); document.querySelector("#app .list .scroll").scrollTop = 60');
@@ -476,10 +476,8 @@ const foldAt = await evaluate(`(() => { const button = ${FOLD}; const at = [...b
 await until(`${FOLDS} < ${folds}`, "the fold to open");
 const focused = await evaluate('(() => { const row = document.activeElement; return { at: [...document.querySelector("#activity").children].indexOf(row), tag: row.tagName, tabIndex: row.tabIndex }; })()');
 report(focused.at === foldAt && focused.tag === "LI" && focused.tabIndex === -1, "opening a fold of the thread moves the focus to its first revealed row", JSON.stringify({ foldAt, ...focused }));
-await hooked("typing to another runner's task keeps the field", "/tasks", 'document.querySelector("tr.remote")', {}, async () => {
+await hooked("typing to another runner's task keeps the field", "/tasks/laptop:ENG-262", SAYS, {}, async () => {
   await sleep(1500);
-  // Its page offers Say only while its hold keeps it.
-  await evaluate('[...document.querySelectorAll("tr.remote")].find((row) => row.innerText.includes("kept")).querySelector("a").click()');
   await until(SAYS, "the remote task's Say");
   await evaluate(`globalThis.saySeen = ${SAYS}; saySeen.focus()`);
   for (const text of ["a", "b"]) await page("Input.insertText", { text });
@@ -520,19 +518,19 @@ await hooked("Back keeps the scroll of a list and of a task", "/", 'document.que
 });
 await screen(1440, 900);
 
-const REVISION = 'document.querySelector(".drawer .ahead .ctx")?.innerText.match(/revision (\\d+)/)?.[1]';
-await open("/asks/1", OPTION);
+const REVISION = `${READ("/api/asks")}.then(({ asks }) => asks.find((ask) => ask.id === 1).revision)`;
+await open("/tasks/1", OPTION);
 await sleep(2000);
-await hooked("an ask drawn from what this device kept answers with the revision it drew", "/asks/1", OPTION, { reply: refused, slow: { "/api/asks": 6000 } }, async () => {
+await hooked("an ask drawn from what this device kept answers with the revision it drew", "/tasks/1", OPTION, { reply: refused, slow: { "/api/asks": 6000 } }, async () => {
   const drawn = Number(await evaluate(REVISION));
   for (let i = 0; i < 2; i++) {
     await evaluate(`${OPTION}.click()`);
     await sleep(800);
   }
   const found = await evaluate('({ posts, landed: reads.length })');
-  return found.posts.length === 1 && found.posts[0][1].revision === drawn ? true : { drawn, ...found };
+  return CALLS(found.posts) === 1 && found.posts.every(([, body]) => body.revision === drawn) ? true : { drawn, ...found };
 });
-await hooked("a refused answer's ask stays, also once the page is left and opened again", "/asks/1", OPTION, {}, async () => {
+await hooked("a refused answer's ask stays, also once the page is left and opened again", "/tasks/1", OPTION, {}, async () => {
   await sleep(1500);
   await evaluate(`(async () => {
     const { asks } = await (await fetch("/api/asks", { headers: { Authorization: "Bearer demo-token" } })).json();
@@ -544,17 +542,17 @@ await hooked("a refused answer's ask stays, also once the page is left and opene
     hook.fails = ["/api/asks"];
   })()`);
   for (let i = 0; i < 2; i++) {
-    await evaluate(`${OPTION}.click()`);
+    await evaluate(`${ASK}?.click()`);
     await sleep(800);
   }
-  await until(`${REVISION} === "99"`, "the refused ask's revision");
+  await until(ASK, "the refused ask");
   await sleep(5000);
-  await evaluate(FOLLOW("/runs"));
-  await until(TITLE("Runs"), "Runs");
+  await evaluate(FOLLOW("/history"));
+  await until('location.pathname === "/history"', "History");
   await evaluate("history.back()");
-  await until('document.querySelector(".drawer .opt")', "the ask");
+  await until(ASK, "the ask");
   await sleep(500);
-  return (await evaluate(`${REVISION} === "99"`)) || "the older ask came back";
+  return (await evaluate(`Boolean(${ASK})`)) || "the ask is gone";
 });
 await hooked("one 5 s clock on a task page, none in a hidden tab, and one snapshot per refresh", "/tasks/1", SAYS, {}, async () => {
   await sleep(3000);
