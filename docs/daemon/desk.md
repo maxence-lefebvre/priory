@@ -386,6 +386,14 @@ happens next depends on the task:
   the ask is answered; when the answer ends the task, TEXT stays queued for the next generation, and
   the daemon records [`factory.say.kept`](../trace-schema.md#factorysaykept).
 - A `ready` or `blocked` task's next run gets TEXT.
+- A task that has neither a run nor a queued prompt, such as a `queued` or `held` one that never
+  started, keeps TEXT. Its first run gets each kept TEXT once, in the order said, after the step's
+  prompt. Keeping TEXT neither starts nor releases the task. The reply names the kept prompt:
+  `task <id> has not started: its first run reads it (prompt <n>; priory unsay <id> <n> takes it
+  back)`. `priory task ID --json` lists it in `prompts` with the state `held`, and the task page
+  shows it as `held for the next run`. It lives in the state file, so it survives a restart, a
+  requeue and a start that failed before its run was recorded. A start that failed after that
+  leaves it in the run's queued first prompt, which the task's next run types.
 - A task that waits on a step's ask, at a human step or a plan's approval, runs no agent. TEXT is
   added to that ask as its next revision, `While this waited: A person says: TEXT`, so the person
   who answers reads it, and queued for the task's next agent run.
@@ -398,9 +406,13 @@ happens next depends on the task:
   or a resource it owns, or no agent runs the step it would reopen at (set the workflow's
   `reopen` key). A pick or comment on a done task's report reopens nothing.
 
-`say` refuses a `failed` or `dropped` task, a task at a human or code step with no open ask, and a
-task that has neither a run nor a queued prompt, such as a `queued` one, since its first run builds
-the step's prompt then. Otherwise it replies with what happens, such as `task <id> will hear it`.
+`say` refuses a `failed` or `dropped` task, whether or not it ever ran, and a task at a human or
+code step with no open ask. Otherwise it replies with what happens, such as `task <id> will hear it`.
+
+`priory unsay TASK PROMPT` takes back a person's say that the task keeps for its next run, before
+that run reads it. `POST /api/tasks/{id}/unsay` with `{"prompt": <n>}` is its twin. It refuses a
+prompt the run already read, one an agent's `message` sent, and another runner's task: run it on
+that task's runner.
 
 A TEXT the daemon accepted is never dropped. When a task ends before its run read TEXT, TEXT stays
 queued, and a reopen or a revive starts the next generation with TEXT in its first prompt. A task

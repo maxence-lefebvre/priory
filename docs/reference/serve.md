@@ -79,6 +79,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/runbooks` | `priory runbook new`, and under `/api/runbooks/{key}/` `add`, `edit`, `remove`, `move`, `done`, `gate`, `note` and `close` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
 | `POST /api/memories/{id}/drop` | `priory memories drop [DIR] ID` | as above |
 | `POST /api/tasks/{id}/say` | `priory say ID TEXT` | as above |
+| `POST /api/tasks/{id}/unsay` | `priory unsay ID PROMPT` | as above |
 | `POST /api/tasks/{runner}:{key}/{act}` | `priory ACT [DIR] RUNNER:KEY [--generation N]` | `202` `{"sent", "submission"}`: resume, revive, cancel, release or say on another runner's task. See [Writes](#writes) |
 | `POST /api/tasks/{runner}:{key}/give` | `to`, a string: the runner to give the task to, and optionally `call`. It takes no `force`. See [Giving another runner's task](#giving-another-runners-task) |
 | `POST /api/tasks/{id}/move` | `priory move ID --expected N [--band BAND] [--top \| --before TASK \| --after TASK]` | as above |
@@ -234,6 +235,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/tasks/{id}/cancel` | optionally `revision`, an integer: the state's revision the client showed, as `--expected`. A newer state gets `409` |
 | `POST /api/tasks/{id}/release` | optionally `revision`, an integer, as `--expected`. A newer state gets `409` |
 | `POST /api/tasks/{id}/say` | `text`, a string: what the task's agent hears. Optionally `pull_request`, a resource such as `github:owner/repo#7`: the pull request a done task reopens on. An active task ignores it |
+| `POST /api/tasks/{id}/unsay` | `prompt`, an integer: the kept say to take back, as `priory unsay ID PROMPT`. Another runner's task gets `400` (see [desk.md](../daemon/desk.md#say)) |
 | `POST /api/tasks/{runner}:{key}/{act}` | `generation`, an integer: the task's `generation` the client showed. Then, as for the same action on a task here, `text` for `say` and optionally `step` for `revive`. It takes no `revision` |
 | `POST /api/tasks/{id}/move` | `revision`, an integer: the state's revision the client showed, as `--expected`. Then `band`, one of the factory's bands, a place, or both. The place is one of `"top": true`, `before` or `after`, a task's id, as `--top`, `--before` and `--after`. A body with two places, or with neither a band nor a place, gets `400`, a newer state `409`, and a band the factory lacks or a task that is not active `422` |
 | `POST /api/subscribe` | `task`, an integer, and `resource`, a string such as `github:owner/name#7`, `linear:ENG-7` or `slack:C0123:1763500000.000100`, as `priory subscribe TASK RESOURCE`. Optionally `revision`, an integer, as `--expected`: a newer state gets `409`. A resource it cannot name gets `400`, a missing task `404`, and a resource another active task owns `422`, naming that task |
