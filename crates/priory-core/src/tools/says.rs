@@ -230,6 +230,16 @@ pub(super) fn pull_state(tx: &Connection, resource: &str) -> rusqlite::Result<Op
     .optional()
 }
 
+/// Whether `task` has neither a run nor a queued prompt, so its first run builds its step's prompt.
+pub(crate) fn unstarted(tx: &Connection, task: i64) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1)
+         AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued')",
+        [task],
+        |row| row.get(0),
+    )
+}
+
 /// Takes back the person's say `prompt` that `task` keeps for its next run, before that run reads it.
 pub(crate) fn unsay(
     tx: &Transaction,
@@ -289,13 +299,7 @@ fn queue_say(
     }
     // A task with no run and no queued prompt still has its step's prompt to build at its first
     // run, which a queued text would skip: the text is kept for that run's first prompt.
-    let unstarted: bool = tx.query_row(
-        "SELECT NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1)
-         AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued')",
-        [task],
-        |row| row.get(0),
-    )?;
-    if unstarted {
+    if unstarted(tx, task)? {
         tx.execute(
             "INSERT INTO outbox (task, text, state) VALUES (?1, ?2, 'held')",
             params![task, text],
