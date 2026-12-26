@@ -7,7 +7,7 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { ENDED } from "../acts.js";
 import { stepOf } from "../abbots.js";
 import { askFor, asked, refresh } from "../data.js";
-import { actionNote, onRoom } from "../desk.js";
+import { actionNote, onRoom, plural } from "../desk.js";
 import { parts } from "../frame.js";
 import { idleText, laneCap, moveOptions, noneWaitText } from "../queue.js";
 import { go, replace, selecting } from "../router.js";
@@ -64,8 +64,10 @@ export async function moveTask(task, body, pending = null, menu = false) {
   refresh();
 }
 
-// The menu's options read the queue as drawn when it opens, so a closed menu draws again only with its own task.
-const MoveMenu = memo(function MoveMenu({ task, menu, revision }) {
+// The queue and its revision as Queue last drew them, so a closed menu draws again only with its own
+// task, and each option's move names the revision of the bands it was worked out from.
+let drawn = { bands: [], factoryBands: [], revision: 0 };
+const MoveMenu = memo(function MoveMenu({ task }) {
   const { busy, open } = useStore(moving);
   const toggle = (event) => {
     if (event.currentTarget.open) change({ open: task.id });
@@ -73,7 +75,7 @@ const MoveMenu = memo(function MoveMenu({ task, menu, revision }) {
   };
   return (
     <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`} aria-busy={busy === task.id ? "true" : undefined}>Move<Icon name="chevron-down" size="s13" /></summary>
-      <div className="pick">{open === task.id ? moveOptions(task, menu.current.bands, menu.current.factoryBands, revision).map((option, at) => (
+      <div className="pick">{open === task.id ? moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).map((option, at) => (
         <button key={option.label} type="button" id={`move-${task.id}-${at}`} data-action="move" aria-disabled={busy === task.id ? "true" : undefined} onClick={() => moveTask(task, option.body, null, true)}>{option.label}</button>
       )) : null}</div></details>
   );
@@ -110,11 +112,11 @@ const Row = memo(function Row({ task, run, quiet, current, query, pane, place, c
 });
 
 // A queued row: a press held 150 ms then moved lifts it, and Queue's `stepKey` moves it on Alt+Up and Alt+Down.
-const QueueRow = memo(function QueueRow({ task, run, quiet, current, hidden, index, band, above, below, revision, menu, query, pane }) {
+const QueueRow = memo(function QueueRow({ task, run, quiet, current, hidden, index, band, above, below, query, pane }) {
   const { ref } = useSortable({ id: task.id, index, group: band, transition: { ...SLIDE, idle: true } });
   return (
     <div ref={ref} role="listitem" className="drag" hidden={hidden} data-task-id={task.id} data-band={band} data-index={index} data-above={above} data-below={below} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
-      <Row task={task} run={run} quiet={quiet} current={current} query={hidden ? undefined : query} pane={pane} place={<span className="num">{`#${index + 1}`}</span>}><MoveMenu task={task} menu={menu} revision={revision} /><MoveNote task={task} /></Row>
+      <Row task={task} run={run} quiet={quiet} current={current} query={hidden ? undefined : query} pane={pane} place={<span className="num">{`#${index + 1}`}</span>}><MoveMenu task={task} /><MoveNote task={task} /></Row>
     </div>
   );
 });
@@ -124,11 +126,10 @@ const QueueRow = memo(function QueueRow({ task, run, quiet, current, hidden, ind
 const Queue = memo(function Queue({ rows, shown, factoryBands, revision, props }) {
   const pending = useStore(moving).pending;
   const [held, setHeld] = useState(null);
-  const groups = held ?? placed(roomBands(rows), pending?.revision === revision ? pending : null);
+  const groups = held?.groups ?? placed(roomBands(rows), pending?.revision === revision ? pending : null);
   const focus = useRef(null);
-  const menu = useRef(null);
   useLayoutEffect(() => {
-    menu.current = { bands: groups.filter((group) => group.band !== null).map((group) => ({ band: group.band, tasks: group.rows.map((row) => row.task) })), factoryBands };
+    drawn = { bands: groups.filter((group) => group.band !== null).map((group) => ({ band: group.band, tasks: group.rows.map((row) => row.task) })), factoryBands, revision };
   });
   useLayoutEffect(() => {
     const id = focus.current;
@@ -146,16 +147,16 @@ const Queue = memo(function Queue({ rows, shown, factoryBands, revision, props }
   const lift = ({ operation }) => {
     if (!isSortable(operation.source)) return;
     document.body.addEventListener("keydown", keepEscape);
-    setHeld(groups);
+    setHeld({ groups, revision });
   };
   const drop = ({ operation, canceled }) => {
     const { source } = operation;
     if (canceled || !isSortable(source) || !held) return;
-    const from = source.initialGroup;
-    const list = held.find((group) => group.band === source.group)?.rows ?? [];
-    const task = held.find((group) => group.band === from)?.rows.find((row) => row.task.id === source.id)?.task;
-    const body = task && dropMove(list, task.id, source.group, source.index, from, revision);
-    if (body) moveTask(task, body, { id: task.id, band: source.group, index: source.index, revision });
+    // The move names the revision the person saw at the lift, so a queue changed meanwhile refuses it.
+    const { groups: lifted, revision: seen } = held, from = source.initialGroup, rowsOf = (band) => lifted.find((group) => group.band === band)?.rows ?? [];
+    const task = rowsOf(from).find((row) => row.task.id === source.id)?.task;
+    const body = task && dropMove(rowsOf(source.group), task.id, source.group, source.index, from, seen);
+    if (body) moveTask(task, body, { id: task.id, band: source.group, index: source.index, revision: seen });
   };
   const settled = () => {
     if (!held) return;
@@ -175,7 +176,7 @@ const Queue = memo(function Queue({ rows, shown, factoryBands, revision, props }
             {seen.length ? <div className="sec">{group.band === null ? "Outside the queue" : `Band ${group.band}`}<span>{seen.length}</span></div> : null}
             {group.band === null
               ? seen.map((row) => <Row key={rowKey(row.task)} {...row} {...props} />)
-              : <div role="list" aria-label={`Band ${group.band}`}>{group.rows.map((row, index) => <QueueRow key={row.task.id} {...row} {...props} hidden={!seen.includes(row)} index={index} band={group.band} above={near(row, -1)} below={near(row, 1)} revision={revision} menu={menu} />)}</div>}
+              : <div role="list" aria-label={`Band ${group.band}`}>{group.rows.map((row, index) => <QueueRow key={row.task.id} {...row} {...props} hidden={!seen.includes(row)} index={index} band={group.band} above={near(row, -1)} below={near(row, 1)} />)}</div>}
           </div>
         );
       })}
@@ -256,7 +257,6 @@ function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
   ];
 }
 
-const plural = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
 const giving = store({ armed: null, busy: null, notes: new Map() });
 
 /** Gives another runner's task to `to`, as `priory give` without `--force`; the first tap arms it. */
@@ -267,7 +267,10 @@ async function give(task, to) {
   if (armed !== `${id} ${to}`) return giving.set({ ...giving.get(), armed: `${id} ${to}` });
   giving.set({ armed: null, busy: id, notes });
   const reply = await send(`/api/tasks/${id}/give`, { to, call: crypto.randomUUID() });
-  if (reply.status === 401) return refuse();
+  if (reply.status === 401) {
+    giving.set({ ...giving.get(), busy: null });
+    return refuse();
+  }
   const next = new Map(giving.get().notes).set(id, reply.status === 200 ? reply.body.ok : `Not given: ${reply.body?.error || `the server answered ${reply.status}`}.`);
   giving.set({ armed: null, busy: null, notes: next });
   refresh();
@@ -289,8 +292,9 @@ const Give = memo(function Give({ task, to }) {
 });
 
 // The groups by machine: what each runs, and when another was last seen. A silent one may still run.
-function machineGroups({ machines, wide, props, keep }) {
-  const names = machines.filter((machine) => machine.name && !machine.silent).map((machine) => machine.name);
+function machineGroups({ machines, every, queue, wide, props, keep }) {
+  // Give offers each machine that answers, whatever the filters leave in view.
+  const names = byMachine(every, queue?.unheard).filter((machine) => machine.name && !machine.silent).map((machine) => machine.name);
   return machines.map((machine) => {
     const running = machine.rows.filter((row) => row.run).length;
     const title = machine.name === null ? "No runner accepts it yet" : machine.name || "This machine";
@@ -331,7 +335,7 @@ const Pane = memo(function Pane({ id }) {
   const task = id ? read.data : null;
   return (
     <aside className="wpane" aria-label="Picked task">
-      {!id ? <p className="empty">Pick a task to see its turn, its acts and its terminal here.</p> : !task ? <PageState what="the task" error={read.error} /> : (
+      {!id ? <p className="empty">Pick a task to see its turn, acts and terminal here.</p> : !task ? <PageState what="the task" error={read.error} /> : (
         <>
           <TaskHead task={task} />
           <div className="wacts"><a className="btn primary" href={taskHref(task.id, task.key, task.runner)}>Open the task</a>
@@ -388,7 +392,7 @@ const Search = memo(function Search({ query }) {
 });
 
 const VIEW_NAMES = [["turn", "By turn"], ["machine", "By machine"], ["lane", "By lane"]];
-const KEYS = [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "earlier or later in the queue"], ["S", "say"], ["M", "by machine"], ["/", "search"]];
+const KEYS = [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "reorder the queue"], ["S", "say"], ["M", "by machine"], ["/", "search"]];
 const Keys = () => <p className="keybar" aria-label="Keys">{KEYS.map(([keys, what]) => <span key={what}>{keys.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}{what}</span>)}</p>;
 
 function Board() {
@@ -402,13 +406,15 @@ function Board() {
   // The rows follow the address a draw behind, so a letter typed never waits for 500 rows.
   const shown = useDeferredValue(href);
   const all = tasks.data?.tasks ?? [];
-  const specs = taskFacets(all);
+  const active = all.filter((task) => !ENDED.includes(task.state));
+  const specs = taskFacets(active);
   const picks = facetPicks(shown, specs);
   const query = workAt(shown).q;
-  const rows = workRows(searched(filtered(all, picks, specs), query), runs);
+  const rows = workRows(searched(filtered(active, picks, specs), query), runs);
+  const loaded = !tasks.data;
   useEffect(() => {
     if (at.group) document.getElementById(`work-${at.group}`)?.scrollIntoView({ block: "start" });
-  }, [at.group]);
+  }, [at.group, loaded]);
   const keep = `${at.view} ${parts(href)[0]}`;
   const scroll = useKeptScroll(`${keep} page`, !wide && Boolean(tasks.data));
   // One listener on the board opens a tapped row, as Lists.jsx's rowClicks does.
@@ -430,17 +436,16 @@ function Board() {
   const input = { machines, rows: marked, every: mark(workRows(all, runs)), queue, tasks: tasks.data, wide, props, keep };
   const groups = at.view === "machine" ? machineGroups(input) : at.view === "lane" ? laneGroups(input) : turnGroups(input);
   const quiet = rows.filter((row) => row.quiet).length;
-  const silent = machines?.filter((machine) => machine.silent).length;
-  const meta = machines ? `${plural(machines.length, "machine")}${silent ? `, ${silent} silent` : ""}` : `${rows.length} active${quiet ? `, ${quiet} quiet too long` : ""}`;
+  const meta = `${rows.length} active${quiet ? `, ${quiet} quiet too long` : ""}`;
   const ended = queue?.ended?.length ? <a href="/history?kind=ended">{`${plural(queue.ended.length, "task")} ended in the last day`}</a> : null;
   const kept = `${at.group ? `&group=${at.group}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
   const head = (
     <Head at={at} meta={meta} ended={ended}>
       <div className="views"><Search query={at.q} /></div>
-      <Facets view={at.view} picks={picks} specs={specs} base="/work" items={all} kept={kept} />
+      <Facets view={at.view} picks={picks} specs={specs} base="/work" items={active} kept={kept} />
     </Head>
   );
-  const empty = !rows.length ? <Empty text={query || picks.size ? `No active task matches${query ? ` “${query}”` : " these filters"}.` : "No active task. Add one with the + button, or run priory add."} /> : null;
+  const empty = !rows.length ? <Empty text={query || picks.size ? `No active task matches${query ? ` “${query}”` : " these filters"}.` : "No active task. Add one with +, or run priory add."} /> : null;
   if (wide) {
     return (
       <>
@@ -461,28 +466,27 @@ function Board() {
 // A tap on a row opens its task, on a wide screen in the side pane, which replaces the address so Back leaves Work.
 function pick(event, wide) {
   const row = selecting() ? null : event.target.closest("[data-href]");
-  if (!row || event.target.closest("a, button, details, textarea")) return;
+  if (!row || event.target.closest("a,button,details,textarea")) return;
   if (wide && row.dataset.pane) replace(withParam(here(), "task", row.dataset.pane));
   else go(row.dataset.href);
 }
 
 const Head = memo(function Head({ at, meta, ended, children }) {
-  const { size } = usePlace();
   const views = <Segmented options={VIEW_NAMES} value={at.view} label="Arrange the tasks" onPick={(view) => go(withParam(here(), "view", view === "turn" ? null : view))} />;
   return (
     <div className="whead">
-      {size === "compact" ? <PageTop title="Work" /> : <h1>Work</h1>}
+      <h1>Work</h1>
       {meta || ended ? <p className="meta">{meta}{meta && ended ? ", " : null}{ended}</p> : null}
       {views}{children}
     </div>
   );
 });
 
-/** Work in its slot: the board, or a runbook under `/work/runbooks`. */
+/** Work in its slot: the board, or a runbook under `/work/runbooks`. A phone's top bar leads it, as each phone page's does. */
 export const Work = memo(function Work() {
   const { href, size } = usePlace();
   if (parts(href)[1] === "runbooks") return <Runbooks />;
-  return <div className={size === "wide" ? "work wide-board" : "work"}><Board /></div>;
+  return <div className="flat">{size === "compact" ? <PageTop title="Work" /> : null}<div className={size === "wide" ? "work wide-board" : "work"}><Board /></div></div>;
 });
 
 const picked = () => document.querySelector(".work .trow[aria-current='true']");
@@ -502,11 +506,11 @@ function stepPick(step) {
 export function workKey(event) {
   if (parts(here())[1] === "runbooks") return runbooksKey(event);
   if (closeMove(event)) return true;
-  const { key } = event;
+  const { key } = event, say = document.getElementById("say"), pick = picked();
   if (key === "j" || key === "k") stepPick(key === "j" ? 1 : -1);
   else if (key === "m") go(withParam(here(), "view", workAt(here()).view === "machine" ? null : "machine"));
-  else if (key === "s" && document.getElementById("say")) document.getElementById("say").focus();
-  else if (key === "Enter" && document.activeElement === document.body && picked()) go(picked().dataset.href);
+  else if (key === "s" && say) say.focus();
+  else if (key === "Enter" && document.activeElement === document.body && pick) go(pick.dataset.href);
   else return false;
   event.preventDefault();
   return true;

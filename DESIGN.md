@@ -1364,7 +1364,7 @@ node. The rows are task rows of [Task row](#task-row-and-run-row), and each row'
 server's `turn`.
 
 - **Head**: "Work", then "12 active, 1 quiet too long" in `--text-3`, and "4 tasks ended in the last
-  day" as a link to History's Ended. By machine, the count reads "3 machines, 1 silent". Then a
+  day" as a link to History's Ended. Then a
   segmented control, By turn, By machine and By lane, the search box and the facet chips State,
   Lane, Workflow and Runner, as the old Tasks list had them. The view lives in the address as
   `?view=machine` or `?view=lane`. The facets and `?q=` live there too, and a letter typed
@@ -1406,15 +1406,15 @@ server's `turn`.
   The pane shows the task's head and turn, Open the task, Say and the task's acts, or another
   runner's acts, and the live terminal when the task runs on this machine. Another machine's task
   shows no live line, diff or screen: none crosses the log. Empty, it says "Pick a task to see its
-  turn, its acts and its terminal here." The open runbooks follow, each with its steps left.
+  turn, acts and terminal here." The open runbooks follow, each with its steps left.
 - **Runbooks**: the open runbooks, under the pane on a wide screen and after the groups on a phone,
   link to `/work/runbooks/<id>`. See [Runbooks page](#runbooks-page).
-- **Keys**: `j` and `k` move the pick, `Enter` opens the picked task, Alt+Up and Alt+Down move a
+- **Keys**: `j` and `k` move the pick, `Enter` opens the picked task, Alt+Up and Alt+Down reorder a
   queued row, `s` focuses Say, `m` switches to By machine and back, and `/` searches. A key bar
   under the board shows them, hidden on a coarse pointer.
 - **Phone**: a tap on a row opens its task's page. The groups stack in one scroll, with no pane and
   no key bar.
-- Empty: "No active task. Add one with the + button, or run priory add." A search or a filter with
+- Empty: "No active task. Add one with +, or run priory add." A search or a filter with
   no match reads "No active task matches “q”." Rows outside the screen skip layout
   (`content-visibility: auto`), and a filtered queued row stays mounted and hidden, so 500 tasks
   scroll and filter with no long task.

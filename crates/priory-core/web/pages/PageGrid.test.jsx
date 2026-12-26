@@ -49,7 +49,7 @@ test("a panel with only a page says it comes later, the retired ones draw Histor
   const row = draw("/", { layout: placed({ row: [{ panel: "workflow" }, { panel: "costs" }, { panel: "reports" }] }) });
   assert.ok(row.startsWith(`<div class="tree tree-row">${later("Flows")}<div class="list" role="region" aria-label="History">`), row);
   assert.equal(row.match(/aria-label="History"/g).length, 1);
-  assert.match(draw("/work"), /^<div class="work wide-board"><div class="whead"><h1>Work<\/h1>/, "Work loads in its own place, under its title");
+  assert.match(draw("/work"), /^<div class="flat"><div class="work wide-board"><div class="whead"><h1>Work<\/h1>/, "Work loads in its own place, under its title");
   assert.equal(draw("/"), DESK + DRAWER);
   assert.equal(draw("/asks/4", { size: "compact" }), '<div class="flat"><h1 class="sr">Ask #4</h1></div>');
 });
@@ -57,7 +57,7 @@ test("a panel with only a page says it comes later, the retired ones draw Histor
 test("a tree draws its wrappers, its tab strip and one element per panel", () => {
   const html = draw("/", { layout: TREE }).replace(/<svg.*?<\/svg>/g, "");
   assert.ok(html.startsWith(`<div class="tree tree-row">${DESK}<div class="tree tree-column"><div class="list" role="region" aria-label="History">`), html);
-  assert.match(html, /<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/asks" aria-current="false">Asks<\/a><\/nav><div class="work wide-board">/);
+  assert.match(html, /<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/asks" aria-current="false">Asks<\/a><\/nav><div class="flat"><div class="work wide-board">/);
   assert.ok(html.endsWith(`</div></div></div>${DRAWER}`));
 });
 

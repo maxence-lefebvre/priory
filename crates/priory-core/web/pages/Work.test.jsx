@@ -55,6 +55,7 @@ test("Work draws every active task once, under whose turn it is, in the drawing'
   assert.doesNotMatch(html, /<span class="ti">Ended<\/span>/, "an ended task goes to History");
   assert.match(html, /<a href="\/history\?kind=ended">1 task ended in the last day<\/a>/);
   assert.match(html, /6 active, 1 quiet too long/);
+  assert.doesNotMatch(html, /state=done/, "the facets count the active tasks only");
 });
 
 test("a run quiet past its step's usual time shows both spans, and its last line", (t) => {
@@ -104,7 +105,10 @@ test("by machine, a silent machine may still run, and Give carries the CLI's war
   const html = draw(t, { href: "/work?view=machine" });
   order(html, 'aria-label="workstation"', "here, 1 running", 'aria-label="desktop"', "silent since 42 min, may still run", "Reindex the catalog", "Give to workstation");
   assert.match(html, /desktop may still run ENG-264\. A give starts it over from its request, and it runs on both until desktop reads the claim\./);
-  assert.match(html, /2 machines, 1 silent/);
+  const found = draw(t, { href: "/work?view=machine&q=catalog" });
+  assert.doesNotMatch(found, /aria-label="workstation"/, "the search leaves the workstation no row");
+  assert.match(found, /Give to workstation/, "Give still offers each machine that answers");
+  assert.match(html, /6 active, 1 quiet too long/);
   assert.doesNotMatch(html, /lost|of \d runs|force/i);
 });
 
@@ -133,6 +137,7 @@ test("a held task keeps its reason, and the lane view groups A to Z", (t) => {
 
 test("a phone draws the groups one under the other, and opens a row's page", (t) => {
   const html = draw(t, { size: "compact" });
+  assert.match(html, /^<div class="flat"><div class="top"><h1>Work<\/h1>.*?<\/div><div class="work">/, "its top bar leads, as each phone page's does, so a stale strip sits under it");
   assert.doesNotMatch(html, /class="wpane"|class="keybar"/);
   assert.match(html, /<div class="row trow" data-href="\/tasks\/5"/);
   assert.doesNotMatch(html, /data-pane=/);
@@ -146,7 +151,7 @@ test("a wide screen opens a row in the side pane, and a key bar shows the keys",
 
 test("a search or a filter that leaves nothing says so, and a failed read says what failed", (t) => {
   assert.match(draw(t, { href: "/work?q=zzz" }), /No active task matches “zzz”\./);
-  assert.match(draw(t, { data: { [K("tasks")]: { revision: 1, tasks: [] } } }), /No active task\. Add one with the \+ button, or run priory add\./);
+  assert.match(draw(t, { data: { [K("tasks")]: { revision: 1, tasks: [] } } }), /No active task\. Add one with \+, or run priory add\./);
   assert.match(draw(t, { data: {}, errors: { [K("tasks")]: ["/api/tasks", 500] } }), /<h2>Could not load tasks<\/h2><p>The server answered 500\./);
 });
 

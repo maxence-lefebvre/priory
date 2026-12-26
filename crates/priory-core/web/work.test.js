@@ -88,4 +88,5 @@ test("the address holds the view, the group, the pane's task and the search, and
   assert.equal(withParam("/work?q=perf&task=7", "task", null), "/work?q=perf");
   assert.equal(withParam("/work?q=perf", "q", null), "/work");
   assert.deepEqual([paneId(task(7)), paneId({ runner: "desktop", key: "linear:ENG 9" })], ["7", "desktop:linear%3AENG%209"]);
+  assert.equal(paneId({ key: "cli:new" }), undefined, "a request no runner accepts yet opens its page, not the pane");
 });

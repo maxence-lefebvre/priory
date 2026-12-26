@@ -1,7 +1,7 @@
 // A task's row in a list (DESIGN.md, Task row and run row), as Work, History and the Desk draw it,
 // and a live run's row on the Desk. Its mark and sentence are the server's `turn`. Work alone passes
 // `query`, which marks the letters a search found.
-import { Fragment, memo } from "react";
+import { memo } from "react";
 import { runHref } from "../runs.js";
 import { prStack } from "../stack.js";
 import { hits, remoteSent, staleSeen, taskHref, taskLabel } from "../tasks.js";
@@ -34,10 +34,10 @@ export const Hit = memo(function Hit({ text, query, breaks }) {
   });
 });
 
-// A row's workflow and step as `workStep` words them, each marked on its own.
+// A row's workflow and step as `workStep` words them, each marked on its own and wrapping whole.
 const WorkStep = memo(function WorkStep({ task, query }) {
   const parts = [task.workflow, task.step !== task.workflow && task.step].filter(Boolean);
-  return parts.map((part, at) => <Fragment key={part}>{at ? ", " : ""}<Hit text={part} query={query} /></Fragment>);
+  return parts.flatMap((part, at) => [at ? ", " : null, <span key={part} className="w"><Hit text={part} query={query} /></span>]);
 });
 
 const title = (task) => task.title || task.tldr || "";

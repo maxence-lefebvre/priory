@@ -142,5 +142,5 @@ export function withParam(href, name, value) {
   return `${path}${text ? `?${text}` : ""}`;
 }
 
-/** The side pane's task id in the address: its number here, or `<runner>:<key>`. */
-export const paneId = (task) => (task.id != null ? String(task.id) : `${task.runner}:${encodeURIComponent(task.key)}`);
+/** The side pane's task id in the address: its number here, or `<runner>:<key>`; none for a request no runner accepts yet. */
+export const paneId = (task) => (task.id != null ? String(task.id) : task.runner ? `${task.runner}:${encodeURIComponent(task.key)}` : undefined);
