@@ -5,9 +5,20 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-/// Runs `adapters/herdr/deliver` with a fake `hc` that records its arguments and answers `get`
-/// with `fake/get.json` when it exists. Returns its exit code and each `hc` call's arguments.
+/// Runs `adapters/herdr/deliver` for a person's answer `ship`.
 fn deliver(dir: &Path, session: &str) -> (Option<i32>, Vec<Vec<String>>) {
+    deliver_as(dir, session, "answered", Some("person"))
+}
+
+/// Runs `adapters/herdr/deliver` with a fake `hc` that records its arguments and answers `get`
+/// with `fake/get.json` when it exists, and with `by` as `PRIORY_ANSWERED_BY`. Returns its exit
+/// code and each `hc` call's arguments.
+fn deliver_as(
+    dir: &Path,
+    session: &str,
+    state: &str,
+    by: Option<&str>,
+) -> (Option<i32>, Vec<Vec<String>>) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters/herdr/deliver");
     let log = dir.join("fake/hc.log");
     let _ = fs::remove_file(&log);
@@ -16,13 +27,17 @@ fn deliver(dir: &Path, session: &str) -> (Option<i32>, Vec<Vec<String>>) {
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
     .unwrap();
-    let status = harness::command(script)
-        .args(["cache.ship", "2", session, "answered", "ship"])
+    let answer = if state == "answered" { "ship" } else { "" };
+    let mut command = harness::command(script);
+    command
+        .args(["cache.ship", "2", session, state, answer])
         .env("PATH", path)
         .env("HOME", dir.join("home"))
-        .env("FAKE_DIR", dir.join("fake"))
-        .status()
-        .unwrap();
+        .env("FAKE_DIR", dir.join("fake"));
+    if let Some(by) = by {
+        command.env("PRIORY_ANSWERED_BY", by);
+    }
+    let status = command.status().unwrap();
     let calls = fs::read_to_string(&log)
         .unwrap_or_default()
         .split_terminator('\x1e')
@@ -122,6 +137,65 @@ fn deliver_types_into_a_live_claude_terminal_else_resumes_its_session_in_a_new_t
     );
     assert_eq!(without_claude.0, Some(1));
     assert_eq!(without_claude.1.len(), 1);
+}
+
+#[test]
+fn deliver_names_who_answered_or_dismissed_and_someone_when_the_daemon_says_nobody() {
+    let dir = setup("deliver-by");
+    fs::write(
+        dir.join("fake/get.json"),
+        r#"{"state": "live", "foreground": {"name": "claude", "pid": 4242}}"#,
+    )
+    .unwrap();
+    let cases = [
+        (
+            "answered",
+            Some("person"),
+            "A person answered ask cache.ship (revision 2): ship",
+        ),
+        (
+            "answered",
+            Some("session:planner"),
+            "Session planner answered ask cache.ship (revision 2): ship",
+        ),
+        (
+            "answered",
+            Some("agent:lead"),
+            "Lead lead answered ask cache.ship (revision 2): ship",
+        ),
+        (
+            "answered",
+            Some("autopilot"),
+            "Autopilot answered ask cache.ship (revision 2): ship",
+        ),
+        (
+            "answered",
+            None,
+            "Someone answered ask cache.ship (revision 2): ship",
+        ),
+        (
+            "dismissed",
+            Some("person"),
+            "A person dismissed ask cache.ship without an answer. Continue your task.",
+        ),
+        (
+            "dismissed",
+            Some("session:planner"),
+            "Session planner dismissed ask cache.ship without an answer. Continue your task.",
+        ),
+        (
+            "dismissed",
+            None,
+            "Someone dismissed ask cache.ship without an answer. Continue your task.",
+        ),
+    ];
+
+    for (state, by, message) in cases {
+        let (code, calls) = deliver_as(&dir, "cache-worker", state, by);
+
+        assert_eq!(code, Some(0), "{by:?}");
+        assert_eq!(calls[1], ["send", "cache-worker", message], "{by:?}");
+    }
 }
 
 #[test]

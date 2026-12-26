@@ -435,6 +435,9 @@ Any other text redirects the task. The task goes back to its grading step, with 
 A person answered your plan with an instruction instead of approving it: <text>. Revise your plan or your result to follow it, then end the step again.
 ```
 
+When a person's own session sent the text, the prompt starts with `Session <name>` in place of
+`A person`.
+
 The step's trace record has the outcome `redirected`. The ask keeps the text as its answer, with
 `redirected` set in `priory asks --json`, and the task page shows "Redirected <text> by <who>". The
 new result is graded again and asks for approval again as a new ask, so a person still approves

@@ -58,7 +58,7 @@ pub(crate) fn dismiss_in_tx(
     )?;
     withdraw_waits(tx, dismiss.dismiss, "dismissed")?;
     drop_lead(tx, dismiss.dismiss, &format!("ask {label} was dismissed"))?;
-    crate::deliver::queue(tx, dismiss.dismiss, None, factory)?;
+    crate::deliver::queue(tx, dismiss.dismiss, None, by, factory)?;
     if let Some(task) = ask.task {
         wake(
             tx,
