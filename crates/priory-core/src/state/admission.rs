@@ -48,6 +48,7 @@ pub(crate) struct Pass {
 
 /// The first queued or ready task at a model step, in start order, that fits in the runner's room.
 /// Each one before it gets the reason it waits.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn admissible<'r>(
     db: &Connection,
     factory: &Factory,
@@ -56,7 +57,17 @@ pub(crate) fn admissible<'r>(
     room: impl Fn() -> &'r Result<Room, String>,
     watched: &dyn Fn(&str) -> bool,
     checking: &dyn Fn(&Admission) -> Option<String>,
+    held: &dyn Fn() -> Option<String>,
 ) -> rusqlite::Result<Pass> {
+    // A disk wait names what holds the disk, read once a pass.
+    let most = std::cell::OnceCell::new();
+    let short_reason = |short: &room::Short| {
+        let held = (short.resource == "disk").then(|| most.get_or_init(held).as_ref());
+        match held.flatten() {
+            Some(held) => format!("{}; {held}", short.reason),
+            None => short.reason.clone(),
+        }
+    };
     crate::milestones::place(db)?;
     let mut statement = db.prepare(&format!(
         "SELECT id, workflow, step, trigger, state = 'queued', repo, preempted, lane,
@@ -230,7 +241,7 @@ pub(crate) fn admissible<'r>(
                 let need = room::need(agent.map(|(_, agent)| agent));
                 let reason = match room() {
                     Ok(measured) => match room::wait(measured, share, promised, need) {
-                        Some(short) => Some(short.reason),
+                        Some(short) => Some(short_reason(&short)),
                         // A task stopped for a head leaves the room its stop freed to that head.
                         None if head.passes && admission.preempted.is_none() => {
                             db.execute(
@@ -256,7 +267,7 @@ pub(crate) fn admissible<'r>(
                 let reason = match room() {
                     Ok(measured) => {
                         let short = room::wait(measured, share, promised, need);
-                        let mut reason = short.as_ref().map(|short| short.reason.clone());
+                        let mut reason = short.as_ref().map(short_reason);
                         // A lead that can never fit never answers: dropping it returns its ask.
                         if let Some(reason) = reason
                             .as_ref()

@@ -18,6 +18,7 @@ pub use holds::*;
 pub use listing::*;
 pub use mounts::*;
 use processes::*;
+pub use processes::{OCCUPIED, named, occupant_of};
 pub use reclaim::*;
 use repositories::*;
 pub use verdicts::*;

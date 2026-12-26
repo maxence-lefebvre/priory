@@ -31,7 +31,10 @@ person, or when its tree cannot be read. So two runs admitted in turn cannot tak
 room, and no run starts into memory a build holds or is about to take.
 
 A task that does not fit stays `queued` or `ready`, and `priory tasks` shows its reason, such as
-`waits for room: load 7.50 on 8 CPUs, keeps it under 7.20`. The first task waiting for room is the
+`waits for room: load 7.50 on 8 CPUs, keeps it under 7.20`. A wait for disk also names the three
+largest worktrees of ended tasks that the last [sweep](sweep.md) kept, with each size and reason, as
+in `waits for room: 9.7 GB of disk free, keeps 20.0 GB free; most disk is held by task 7 (13.9 GiB,
+a process runs in it: node 505656 (run 12 of task 7))`. The first task waiting for room is the
 head of the queue. Each task behind it gets its own room check, so a load or a room that cannot be
 measured shows the same reason on every task, since it holds them all. A task behind that fits
 starts first only while the head waits for its own larger memory or disk, and only twice in one
@@ -411,8 +414,9 @@ highest `anon + shmem` in `memory.stat` on a kernel without it), and IO from `io
 devices. `memory.peak` also counts the file cache, so it reads higher than what the room check
 counts. A user manager delegates only `cpu`, `memory` and `pids` by default, so IO stays `null`
 until `Delegate=io` is added to `user@.service`. The daemon writes the values to the state file
-every 15 seconds and when the run ends. `--collect` removes the scope as the agent exits, so the
-last values stay.
+every 15 seconds and when the run ends. The last values stay once the run ends. `--collect`
+removes the scope only once its last process exits, so a dev server or a build the agent left in
+the background keeps it.
 
 When a run ends, a background thread sums the bytes of the task's worktree as `du -sb` does, on the
 worktree's filesystem. It follows no link and enters no mount, such as a recipe's bind mount. An
@@ -421,6 +425,28 @@ counts once per link. A walk past 60 seconds, or one whose worktree is gone, sto
 the daemon could not read, as for a run with no scope, is `null`. `priory runs --json` and `priory
 task TASK --json` show the values (see [cli.md](../reference/cli.md)), and the
 [metrics](../reference/metrics.md#runs) export one histogram value per ended run.
+
+### Ending what a run left
+
+The daemon records each run's scope at its first read, as the scope its pane's process is in. Once
+the run has ended, a process still in that scope is the run's leftover, such as a `storybook dev`
+or an `esbuild` the agent started. The daemon logs `run <id> of task <id> ended and left <name>
+<pid>, ... in <scope>: ending them`, sends `SIGTERM` to every process of the scope with `systemctl
+--user kill`, and `SIGKILL` 5 seconds later to what remains. It forgets the scope once it is gone.
+
+It signals only a scope it recorded for one of its own runs, never a process found by its name or
+its folder, so a person's process, another task's and another daemon's run in the same slice stay.
+It leaves the scope alone while:
+
+- the task holds a [memory grant](#memory-gate), waiting or held, since a grant's command runs in
+  the scope of the run that acquired it and may outlive that run;
+- a live run or a [kept run](sessions.md#kept-runs) has the same pane or the same scope, as a run
+  carried into the next step does.
+
+A process that moved itself out of the scope, as Chromium does into a scope of its own in
+`app.slice`, is not ended. The sweep names it as `not a run's` (see
+[sweep.md](sweep.md#which-reason-wins)). Without a systemd user manager, a run has no scope and
+nothing is ended.
 
 ### Which daemon sets the limits
 

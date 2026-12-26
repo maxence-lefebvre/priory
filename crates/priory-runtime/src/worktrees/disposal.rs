@@ -1,7 +1,7 @@
 //! Disposing of a worktree that was taken, and deleting its branch.
 
 use super::{
-    Found, Held, Mounts, Taken, discard, holds_repository, mountinfo, occupied, repository_left,
+    Found, Held, Mounts, Taken, discard, holds_repository, mountinfo, occupant, repository_left,
     task_of, unmounted,
 };
 #[cfg(test)]
@@ -76,8 +76,9 @@ pub(super) fn dispose_under(home: &Path, taken: &Taken, mounts: Mounts) -> Resul
 }
 
 /// Why removing the worktree would lose a file or a process's folder: everything else is on its
-/// branch. Untracked files inside the `build` folders do not count. Without `other_branch`, a
-/// worktree off the task's branch stays.
+/// branch. Untracked files inside the `build` folders do not count, nor on Linux does a process,
+/// which a build reclaim checks per folder. Without `other_branch`, a worktree off the task's
+/// branch stays.
 pub(super) fn unsettled(
     home: &Path,
     found: &Found,
@@ -130,10 +131,11 @@ pub(super) fn unsettled(
     if !status.is_empty() {
         return Ok(Some("untracked files".to_owned()));
     }
-    if occupied(path)? {
-        return Ok(Some("a process runs in it".to_owned()));
+    // A build reclaim checks each build folder for a process that uses it instead.
+    if !build.is_empty() && cfg!(target_os = "linux") {
+        return Ok(None);
     }
-    Ok(None)
+    occupant(path)
 }
 
 /// Deletes the branch of a worktree that went. Git refuses when it would lose a commit.

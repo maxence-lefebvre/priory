@@ -131,6 +131,18 @@ pub fn sample_in(root: &Path, path: &str) -> Option<Sample> {
     })
 }
 
+/// The processes in the cgroup `path`, from its `cgroup.procs`, empty while it holds none. None
+/// once the cgroup is gone, as systemd removes a scope when its last process exits.
+pub fn processes(path: &str) -> Option<Vec<u32>> {
+    let listed = read(path, "cgroup.procs")?;
+    Some(
+        listed
+            .lines()
+            .filter_map(|pid| pid.trim().parse().ok())
+            .collect(),
+    )
+}
+
 /// The `rbytes` and `wbytes` of every device in the text of an `io.stat` file, summed.
 fn io_of(text: &str) -> (u64, u64) {
     let mut sum = (0u64, 0u64);

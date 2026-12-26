@@ -326,6 +326,7 @@ pub(super) fn tend(
             room,
             &watched,
             &checking,
+            &|| crate::sweep::most_held(home),
         )?;
         last = measured.into_inner().or(last);
         // A stopping daemon starts no run: the start would only race its stop.

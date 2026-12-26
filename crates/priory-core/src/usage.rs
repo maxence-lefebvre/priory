@@ -66,7 +66,10 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
         }
     };
     let scope = cgroup::scope_of(pid, &slice::name())?;
-    ledger().observe(run, cgroup::sample(&scope));
+    let mut ledger = ledger();
+    ledger.scoped(run, &scope);
+    ledger.observe(run, cgroup::sample(&scope));
+    drop(ledger);
     cgroup::memory(&scope)
 }
 
@@ -75,10 +78,44 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
 pub(crate) fn keep(db: &Connection, live: &[(i64, String)]) {
     panes().retain(|key, _| live.contains(key));
     // A busy state file must not fail the room check: the next tick writes again.
-    if let Err(error) = ledger().keep(db, &live.iter().map(|(run, _)| *run).collect()) {
+    let mut ledger = ledger();
+    if let Err(error) = ledger.keep(db, &live.iter().map(|(run, _)| *run).collect()) {
         eprintln!("priory daemon: cannot store the runs' usage yet: {error}");
     }
+    if let Err(error) = ledger.end_leftovers(db) {
+        eprintln!("priory daemon: cannot end the processes ended runs left yet: {error}");
+    }
 }
+
+/// `reason`, with the run and task whose scope holds the process it names, such as `a process runs
+/// in it: node 505656 (run 7 of task 1981)`, or `(not a run's)`. Any other reason stays as it is.
+pub(crate) fn owned(db: &Connection, reason: String) -> rusqlite::Result<String> {
+    let Some((process, unit)) = priory_runtime::worktrees::occupant_of(&reason) else {
+        return Ok(reason);
+    };
+    use priory_runtime::worktrees::OCCUPIED;
+    let Some(unit) = unit else {
+        return Ok(format!("{OCCUPIED}: {process} (not a run's)"));
+    };
+    let scopes: Vec<(i64, i64, String)> = db
+        .prepare("SELECT runs.id, runs.task, run_scopes.scope FROM run_scopes JOIN runs ON runs.id = run_scopes.run ORDER BY runs.id DESC")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let run = scopes
+        .into_iter()
+        .find(|(_, _, scope)| scope.rsplit('/').next() == Some(unit));
+    Ok(match run {
+        Some((run, task, _)) => format!("{OCCUPIED}: {process} (run {run} of task {task})"),
+        None => format!("{OCCUPIED}: {process} (in {unit}, of no run Priory recorded)"),
+    })
+}
+
+/// Whether the run `other` still owns its pane: it is live, or its task kept its process. A run
+/// carried into the next step hands its pane, and so its scope, to a new row.
+const IN_USE: &str = "(other.ended IS NULL OR other.id IN (SELECT run FROM kept_runs))";
+
+/// How long the processes an ended run left get after `SIGTERM`, before `SIGKILL`.
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How often a live run's sample is written, so a daemon restart loses at most this much.
 const WRITE_EVERY: Duration = Duration::from_secs(15);
@@ -105,12 +142,84 @@ pub(crate) struct Ledger {
     kept: BTreeMap<i64, Kept>,
     live: BTreeSet<i64>,
     walked: Arc<Mutex<Vec<Walked>>>,
+    /// Each live run's scope, and whether `run_scopes` holds it yet.
+    scopes: BTreeMap<i64, (String, bool)>,
+    /// The ended runs whose leftovers were sent a signal, and when the last one went.
+    signalled: BTreeMap<i64, Instant>,
 }
 
 /// An ended run and its worktree's size, once its walk finished.
 type Walked = (i64, Option<u64>);
 
 impl Ledger {
+    /// Takes the cgroup path of run `run`'s scope, which the run's pane process is in.
+    pub(crate) fn scoped(&mut self, run: i64, scope: &str) {
+        let seen = self.scopes.get(&run).is_some_and(|(kept, _)| kept == scope);
+        if !seen {
+            self.scopes.insert(run, (scope.to_owned(), false));
+        }
+    }
+
+    /// Ends the processes each ended run left in its scope: `SIGTERM`, then `SIGKILL` after
+    /// `STOP_TIMEOUT`. Only a scope recorded from the run's own pane is signalled, and none while
+    /// the task holds a memory grant, whose command runs in the scope of the run that acquired it.
+    pub(crate) fn end_leftovers(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        for (run, (scope, recorded)) in &mut self.scopes {
+            if !*recorded {
+                db.execute(
+                    "INSERT OR REPLACE INTO run_scopes (run, scope) VALUES (?1, ?2)",
+                    params![run, &*scope],
+                )?;
+                *recorded = true;
+            }
+        }
+        let ended: Vec<(i64, String, i64, bool)> = db
+            .prepare(&format!(
+                "SELECT run_scopes.run, run_scopes.scope, runs.task,
+                   EXISTS (SELECT 1 FROM grants WHERE grants.task = runs.task)
+                 FROM run_scopes JOIN runs ON runs.id = run_scopes.run
+                 WHERE runs.ended IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM runs AS other
+                     WHERE other.tmux = runs.tmux AND other.session = runs.session AND {IN_USE})
+                   AND NOT EXISTS (SELECT 1 FROM run_scopes AS same
+                     JOIN runs AS other ON other.id = same.run
+                     WHERE same.scope = run_scopes.scope AND {IN_USE})"
+            ))?
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        for (run, scope, task, granted) in ended {
+            let left = cgroup::processes(&scope).unwrap_or_default();
+            if left.is_empty() {
+                db.execute("DELETE FROM run_scopes WHERE run = ?1", [run])?;
+                self.signalled.remove(&run);
+                continue;
+            }
+            if granted {
+                continue;
+            }
+            let unit = scope.rsplit('/').next().unwrap_or(&scope);
+            let signal = match self.signalled.get(&run) {
+                None => {
+                    eprintln!(
+                        "priory daemon: run {run} of task {task} ended and left {} in {unit}: ending them",
+                        priory_runtime::worktrees::named(&left)
+                    );
+                    "TERM"
+                }
+                Some(at) if at.elapsed() < STOP_TIMEOUT => continue,
+                Some(_) => "KILL",
+            };
+            if let Err(error) = slice::signal(unit, signal) {
+                eprintln!("priory daemon: cannot signal {unit}: {error}");
+            }
+            self.signalled.insert(run, Instant::now());
+        }
+        self.scopes.retain(|run, _| self.live.contains(run));
+        Ok(())
+    }
+
     /// Takes run `run`'s new sample: the last CPU and IO, and the highest memory. A failed read, as
     /// of a scope already collected, keeps the last sample.
     pub(crate) fn observe(&mut self, run: i64, sample: Option<cgroup::Sample>) {

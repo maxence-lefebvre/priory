@@ -98,6 +98,7 @@ mod kept_says;
 mod keys;
 mod kit;
 mod later_checks;
+mod leftovers;
 mod lessons;
 mod links;
 mod mcp_plugins;
