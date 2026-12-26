@@ -124,9 +124,9 @@ fn range(file: &Value, at: &Value) -> Result<(String, Option<(u32, u32)>), Strin
     let file = path(&text(file).ok_or("a range names no file")?);
     let at = match at {
         Value::Null => None,
-        Value::String(at) => Some(
-            lines(at).ok_or_else(|| format!("{file}: {} is not N or N-M", marked(at)))?,
-        ),
+        Value::String(at) => {
+            Some(lines(at).ok_or_else(|| format!("{file}: {} is not N or N-M", marked(at)))?)
+        }
         _ => return Err(format!("{file}: its lines are not N or N-M")),
     };
     Ok((file, at))
@@ -272,14 +272,12 @@ pub(crate) fn check(
 
 /// One question, with its right option as the block's hash: from `answer`, a hash one of its
 /// options matches, or `right`, the option's number counted from 1, which a run writes.
-fn quiz_question(
-    question: &Value,
-    pull: &Pull,
-    shown: Option<&Shown>,
-) -> Result<Value, String> {
+fn quiz_question(question: &Value, pull: &Pull, shown: Option<&Shown>) -> Result<Value, String> {
     let id = text(&question["id"]).ok_or("a question has no id")?;
     let asked = text(&question["question"]).ok_or_else(|| format!("question {id} has no text"))?;
-    let given = question["options"].as_array().map_or(&[][..], Vec::as_slice);
+    let given = question["options"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
     let options: Vec<String> = given.iter().filter_map(text).collect();
     if options.len() != given.len() || !(2..=6).contains(&options.len()) {
         return Err(format!("question {id} does not have 2 to 6 options"));
@@ -511,7 +509,10 @@ mod tests {
         let question = &checked.guide["quiz"]["questions"][0];
         assert_eq!(question["options"][0], r"y\u{200b}es");
         assert_eq!(right_option(&PULL, question), Some(0));
-        assert_eq!(again.guide, checked.guide, "a marked guide reads back as it is");
+        assert_eq!(
+            again.guide, checked.guide,
+            "a marked guide reads back as it is"
+        );
     }
 
     #[test]

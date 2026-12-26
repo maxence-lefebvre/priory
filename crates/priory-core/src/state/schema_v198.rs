@@ -719,9 +719,30 @@ CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON e
 PRAGMA user_version = 240;
 ";
 
+// How long each checks gate's checks have been undecided: at which head, since when, or since the
+// gate was stored when null, whether green stopped the clock, and the undecided time spent before.
+pub(super) const SCHEMA_241: &str = "CREATE TABLE IF NOT EXISTS gate_clocks (
+  wait    INTEGER PRIMARY KEY,
+  head    TEXT,
+  since   TEXT,
+  decided INTEGER NOT NULL DEFAULT 0,
+  spent_s INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS an_ended_task_clears_its_clocks AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM gate_clocks WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_clock AFTER UPDATE OF fired, withdrawn
+  ON waits WHEN NEW.fired IS NOT NULL
+  OR (NEW.withdrawn IS NOT NULL AND NEW.withdrawn_reason IS NOT 'asked') BEGIN
+  DELETE FROM gate_clocks WHERE wait = NEW.id;
+END;
+PRAGMA user_version = 241;
+";
+
 // The review guides, one per pull request head, and a person's quiz picks, which stay on this
 // machine. A guide's run reads `input` and clears it when it ends.
-pub(super) const SCHEMA_241: &str = "CREATE TABLE IF NOT EXISTS guides (
+pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS guides (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   repo        TEXT NOT NULL,
   pr          INTEGER NOT NULL,
@@ -749,5 +770,5 @@ CREATE TABLE IF NOT EXISTS guide_answers (
   answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   PRIMARY KEY (guide, question)
 );
-PRAGMA user_version = 241;
+PRAGMA user_version = 242;
 ";

@@ -259,7 +259,10 @@ mod tests {
             ])
         );
         assert_eq!(read.shown.unlisted, 2);
-        assert!(prompt.contains("=== and 2 more files, not shown"), "{prompt}");
+        assert!(
+            prompt.contains("=== and 2 more files, not shown"),
+            "{prompt}"
+        );
         assert!(
             prompt.contains("see ＠/etc/hostname") && prompt.contains("Mind ＠~/probe-secret.txt"),
             "{prompt}"
