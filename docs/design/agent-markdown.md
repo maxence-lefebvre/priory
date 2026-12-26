@@ -350,9 +350,13 @@ the `groom` step of `examples/groom/workflows/groom.toml`:
 > fence with `+` added, `-` removed and `!` changed lines. Use at most two of these, and none for
 > a change to one file or under about 50 lines. Keep a chart under 15 nodes, with labels of a few
 > words, and start it with an `accTitle:` line. Put a risk in a `:::callout{kind=risk}` block.
+> When the plan changes a screen you can run, save a before and an after screenshot beneath
+> .priory/ and put both in one paragraph, as `![Before: 12 rows](.priory/before.png) ![After: 24
+> rows](.priory/after.png)`. Add a video only when the ticket asks for one.
 
-They take the `groom` prompt from 231 to 896 bytes: 665 bytes, about 165 tokens, paid once per
-plan run. It is the only starter step that writes a plan in prose: `plan-batch` sends its plan as
+They took the `groom` prompt from 231 to 896 bytes: 665 bytes, about 165 tokens, paid once per
+plan run. The screenshot lines, added with [an ask's pictures](../daemon/asks.md#pictures-in-an-ask),
+take it to 1,155 bytes, and the eval below ran before them. It is the only starter step that writes a plan in prose: `plan-batch` sends its plan as
 `result(batch)` fields. The writing guide ([writing.md](../daemon/writing.md)) is the wrong place
 for them: the daemon appends it to every run of every agent, and most runs write no plan. The
 guide gains one shorter line instead, "Your text renders as GitHub markdown everywhere a person

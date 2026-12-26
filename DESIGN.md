@@ -1215,7 +1215,20 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
 - A heading section longer than a screen can collapse: a `details` row, `--control` tall, with a
   `chevron-right` that turns 90 degrees when open, the heading, and a count in `--text-3`, such
   as "4 criteria". A brief opens with Goal and Scope expanded and the rest collapsed.
-- Links show their host after the text. Images do not load; they show their alt text and host.
+- Links show their host after the text. An image on the web does not load: it shows its alt text
+  and host. An **ask's picture**, an image that names a file Priory stored beneath `.priory/` when
+  the ask was asked, draws in the chart's box: `--line`, `--radius-md`, on `--surface`, the image
+  on `--raised` at most its own width. Until it loads, the box keeps the height of the size Priory
+  measured, so the text under it does not move. A bar under it shows the alt text in
+  `--type-caption` `--text-2` with the path under it in 12 px mono `--text-3`, and "Open large" on
+  the right, which opens the chart's dialog; a tap on the picture opens it too. Two pictures in
+  one paragraph draw as a pair, side by side in a panel 900 px wide or more. A video shows no
+  frame and loads nothing until "Play video", a `--control` button with a `play` icon in
+  `--action-text`, over its length and size in `--type-small` `--text-2` and "Loads when you play
+  it" in `--text-3`. A picture that did not load, or that Priory refused, keeps its caption and
+  says why in `--type-small` `--warn-text` with a `triangle-alert` icon: "Not shown: an SVG or
+  HTML file is refused: it can carry script." A picture that did not load adds a Retry button
+  ([asks.md](docs/daemon/asks.md#pictures-in-an-ask)).
 - A quote sits in a 1 px `--line` box with `--radius-md` and 8 px by 12 px of padding, its text in
   `--text-2`. No block has a rule down one side. Strikethrough is in
   `--text-2`. A rule is a 1 px `--line`.

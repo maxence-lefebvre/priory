@@ -344,7 +344,9 @@ The task's `id` stays null here, since its number is its runner's. Its row opens
   more when it ends. A task that ended before the runner first posted is never posted.
 - Each post carries the task's brief, plan, results, asks, steps, progress and pull request. Each
   text is cut at 4 KB, and a request or issue description at 20 KB. Each list keeps its newest 40
-  items, and each result's attachments keep only their kind and caption.
+  items, and each result's attachments keep only their kind and caption. An ask's
+  [pictures](asks.md#pictures-in-an-ask) stay on the runner: the post carries none, and neither
+  does an ask's post.
 - A post stays under 64 KB. Past that, it drops the oldest results, then asks, then steps, and
   counts each drop under `dropped`. The page then says the older ones are only on the runner.
   If the post is still too big, it drops the plan's and the brief result's `data`, then cuts

@@ -1,5 +1,6 @@
 // Agent markdown as React elements, never an HTML string. Agent text is untrusted: raw HTML, a
-// link that is not https: and a directive show as their source text, and an image never loads.
+// link that is not https: and a directive show as their source text, and an image loads only when
+// it names a picture Priory stored with its ask (Pictures.jsx).
 import { Component, Fragment, createContext, memo, useContext, useState, useSyncExternalStore } from "react";
 import { holder, plain, sourceOf, subscribe, visible } from "../md.js";
 import { autolink } from "../links.js";
@@ -7,6 +8,7 @@ import { useLinks } from "../hooks/useData.js";
 import { spanNodes } from "./Text.jsx";
 import { Icon } from "./Icon.jsx";
 import { Chart, countOf } from "./Chart.jsx";
+import { Picture, usePictureOf } from "./Pictures.jsx";
 
 // `number(row)`, when set, gives a table row's `{ button, on }`: a plan ask's pick of that row's line. `strict`
 // is a plan ask, where a person approves what they see, so no part of the source may be hidden.
@@ -85,14 +87,48 @@ const Kids = memo(function Kids({ node, depth }) {
   return out;
 });
 
+// A paragraph that holds a stored picture: its pictures as figures, two side by side as a pair, and
+// its other words as paragraphs between them, since a figure cannot sit inside a paragraph.
+const blankOf = (node) => node?.type === "break" || (node?.type === "text" && !node.value.trim());
+const Pictured = memo(function Pictured({ node, depth, pictureOf }) {
+  const { strict } = useContext(Source);
+  const runs = [];
+  for (const child of node.children) {
+    const item = pictureOf(child);
+    const last = runs.at(-1);
+    if (item) {
+      // A line break before a picture ends its words, so it draws no empty line.
+      if (last?.nodes) {
+        const end = last.nodes.at(-1);
+        if (end.type === "text") last.nodes[last.nodes.length - 1] = { ...end, value: end.value.trimEnd() };
+        while (blankOf(last.nodes.at(-1))) last.nodes.pop();
+        if (!last.nodes.length) runs.pop();
+      }
+      if (runs.at(-1)?.pictures) runs.at(-1).pictures.push(item);
+      else runs.push({ pictures: [item] });
+      continue;
+    }
+    if (blankOf(child) && (!last || last.pictures)) continue;
+    const words = child.type === "text" && last?.pictures ? { ...child, value: child.value.trimStart() } : child;
+    if (last?.nodes) last.nodes.push(words);
+    else runs.push({ nodes: [words] });
+  }
+  return runs.map((run, at) => {
+    if (run.nodes) return <p key={at}><Kids node={{ ...node, children: run.nodes }} depth={depth} /></p>;
+    const figures = run.pictures.map((item, one) => <Picture key={one} item={item} strict={strict} />);
+    return figures.length === 2 ? <div key={at} className="bapair">{figures}</div> : figures;
+  });
+});
+
 const Node = memo(function Node({ node, depth, block }) {
   const { source, strict } = useContext(Source);
+  const pictureOf = usePictureOf();
   const show = strict ? visible : String;
   if (depth > DEPTH) return <Lines text={sourceOf(source, node)} />;
   const kids = <Kids node={node} depth={depth} />;
   switch (node.type) {
     case "root": return kids;
-    case "paragraph": return <p>{kids}</p>;
+    case "paragraph": return node.children.some(pictureOf) ? <Pictured node={node} depth={depth} pictureOf={pictureOf} /> : <p>{kids}</p>;
     case "heading": {
       const Tag = `h${Math.min(node.depth, 3) + 2}`;
       return <Tag>{kids}</Tag>;

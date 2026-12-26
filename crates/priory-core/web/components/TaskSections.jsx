@@ -9,6 +9,7 @@ import { Checks } from "./Checks.jsx";
 import { Icon, Tile } from "./Icon.jsx";
 import { CommentedPart, GoneDrafts, Resolved, SourceToggle } from "./PlanComments.jsx";
 import { Markdown } from "./Md.jsx";
+import { PicturesOf } from "./Pictures.jsx";
 import { Linked, Time } from "./Text.jsx";
 
 /** True inside a task's thread, where a section is one of its entries. */
@@ -103,10 +104,12 @@ const Plan = memo(function Plan({ task, ask }) {
     const meta = (part) => <><PlanMeta part={part} />{commented ? <SourceToggle part={part} ask={ask} /> : null}</>;
     return (
       <Section id="plan" icon="check" title="Plan" meta={meta(first)}>
-        {body(first)}
-        {others.map((part) => (
-          <PlanPart key={part.path || part.from} part={part} body={body} meta={meta} />
-        ))}
+        <PicturesOf pictures={task.plan_file.pictures}>
+          {body(first)}
+          {others.map((part) => (
+            <PlanPart key={part.path || part.from} part={part} body={body} meta={meta} />
+          ))}
+        </PicturesOf>
         {commented ? <><GoneDrafts ask={ask} paths={[first, ...others].map((part) => part.path ?? "")} /><Resolved comments={lostComments(task.plan_file, ask.revision)} /></> : null}
       </Section>
     );

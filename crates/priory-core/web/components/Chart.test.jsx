@@ -11,7 +11,8 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client } = await import("../queries.js");
-const { Chart, Figure, fitOf, zoomed } = await import("./Chart.jsx");
+const { Chart, Figure } = await import("./Chart.jsx");
+const { fitOf, zoomed } = await import("./Viewer.jsx");
 
 const DRAWN = { url: "blob:a", alt: "Flowchart: How a page loads", width: 800, height: 300 };
 const fence = (value, meta = null) => ({ type: "code", lang: "mermaid", meta, value, position: { start: { line: 7 } } });

@@ -177,6 +177,49 @@ approval". The match is narrow on purpose: on one history of 765 ended tasks it 
 whose plan waited, and none of the 63 others whose summary
 holds "approv".
 
+## Pictures in an ask
+
+An ask shows a picture or a video that its text names as a Markdown image beneath `.priory/`, such
+as `![Before: 12 rows](.priory/before.png)`. So does a plan it shows: an approval step's plan and
+a plan the asker attaches. Priory reads each file when the ask is stored, from the folder the
+[attached plans](#plans-an-asker-attaches) come from, or the task's worktree for an approval step.
+It keeps the bytes with that revision. The web view draws the stored bytes, never the file as it
+is now, so a person approves what they saw.
+
+The web view draws a picture where its text names it, in the Desk's card, on the ask page and in
+the task's thread. Its caption is the image's alt text, with the path under it. A tap opens it
+large, with a zoom. Two pictures in one paragraph draw side by side as a pair, in a panel 900 px
+wide or more. A video loads nothing until the person taps Play video. Until a picture loads, its
+box keeps the height of the size Priory measured, so the text under it does not move.
+
+A file shows when all of these hold, or the ask shows its caption and why in its place:
+
+1. Its path holds only letters, digits, dots, dashes, underscores and slashes.
+2. It is a regular file beneath `.priory/` of the folder after its links resolve, with no symlink
+   at its end, no FIFO and no symlinked `.priory/`.
+3. It is at most 10 MB, and the ask's pictures stay within 20 files and 50 MB.
+4. Its first bytes are a PNG, JPEG, WebP, GIF, MP4 or WebM file, whatever its name. An SVG or an
+   HTML file is refused, since it can carry script.
+
+The ask is stored all the same. The `ask` tool's reply, and `priory ask` on stderr, says `<path>
+shows no picture: <why>` for each file refused. An image on the web, an image inside a code fence
+and a path Markdown does not mark as an image stay text and are not read.
+
+An answer checks the pictures as it checks a plan. When one changed, went or can no longer be
+read, Priory refuses the answer and asks again as the next revision, with the new bytes. An
+outside ask asked again with other pictures gets a new revision. `priory asks --json` lists them
+as the ask's `pictures`, and `priory task ID --json` as its `plan_file`'s, and
+`/api/asks/{ask}/pictures/{n}` serves each ([serve.md](../reference/serve.md#an-asks-pictures)).
+
+Priory deletes the bytes 30 days after the task ends, or after an outside ask is answered or
+withdrawn.
+
+Known limits:
+
+- Another runner's ask shows no picture yet: its post carries none.
+- A video shows its length but no frame until it plays.
+- A release before schema 244 shows no picture and checks no answer against one.
+
 ## Comments on a plan
 
 A person can comment on a range of lines of the plan an open ask shows, in the web view of the
