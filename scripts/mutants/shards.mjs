@@ -30,7 +30,8 @@ export function runArgs(group, shard, shards, out) {
     "--shard", `${shard}/${shards}`, "--sharding", "slice",
     "--test-package", group.lib?.length ? "priory-core,priory" : "priory",
     "--test-tool", "nextest", "-o", out,
-    "--", ...targets, "-E", filter(group),
+    // Most runtime tests wait on the daemon rather than the CPU, so 16 at a time end sooner.
+    "--", "--test-threads", "16", ...targets, "-E", filter(group),
   ];
 }
 

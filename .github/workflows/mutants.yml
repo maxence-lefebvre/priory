@@ -55,6 +55,9 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     name: ${{ matrix.group }} ${{ matrix.shard }}/${{ matrix.shards }}
+    # At the job's level, so the cache's key and its builds see the same flags.
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned toolchain
@@ -66,9 +69,9 @@ jobs:
         with:
           shared-key: mutants
           save-if: ${{ matrix.shard == 0 }}
-      - name: Install tmux for the runtime tests
+      - name: Install tmux for the runtime tests, and mold to link each mutant sooner
         timeout-minutes: 3
-        run: command -v tmux || (sudo apt-get $APT update && sudo apt-get $APT install -y tmux)
+        run: sudo apt-get $APT update && sudo apt-get $APT install -y tmux mold
       - run: mkdir -p target/tmp
       # Ends a few minutes before the job does, so the outcomes so far are uploaded.
       - name: Test the shard's mutants
