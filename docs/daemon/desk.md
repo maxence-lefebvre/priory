@@ -530,7 +530,7 @@ change as `factory.task.snooze_ended`. The desk's rows carry the snooze's fields
 `priory ack KIND ID` records that a person saw an alarm or a warning, without resolving it. `ID` is
 the id the desk lists, a number or a name such as an outside ask's. `--person NAME` names who saw
 it, `me` by default, the same person `priory seen` takes. `POST /api/ack` does the same
-([serve.md](../reference/serve.md#writes)).
+([serve-writes.md](../reference/serve-writes.md#writes)).
 
 The item stays on the desk and keeps its priority, and an acknowledged `stall` row stays a `warning`
 after 5 minutes and sends no push. The item sorts after the unacknowledged items of that

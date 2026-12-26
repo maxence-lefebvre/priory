@@ -179,7 +179,7 @@ alarm.
 
 ### The endpoints
 
-Each write mirrors one `priory runbook` command, as the other [writes](../reference/serve.md#writes)
+Each write mirrors one `priory runbook` command, as the other [writes](../reference/serve-writes.md#writes)
 do. The server checks it against this machine's state and publishes it on the log itself, as
 `POST /api/memories/{id}/accept` does, so it needs no daemon. `{key}` is a batch id or a slug, as in
 the page's URL. `by` is `me`. Each answers `{"ok": "<what the CLI prints>"}`, with the new id for an

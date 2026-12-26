@@ -35,14 +35,14 @@ let seen = { location: null, ready: false, place: null };
 /**
  * Where the app stands at `location`: its address, its trail, and the address that replaces it when
  * the Desk opens an ask as the person arrives. The same location answers the same place, until the
- * Desk first has data.
+ * Desk first has its desk and asks read.
  */
-export function placeAt(location, desk) {
-  const ready = Boolean(desk);
+export function placeAt(location, desk, asks) {
+  const ready = Boolean(desk && asks);
   if (seen.location === location && seen.ready === ready) return seen.place;
   const href = hrefOf(location);
   trail = step(trail, href, location.state);
-  const card = ready ? arrive(desk, href) : null;
+  const card = ready ? arrive(desk, href, asks) : null;
   const to = card === null ? null : cardHref(card);
   if (to) trail = step(trail, to, location.state);
   seen = { location, ready, place: { href: to ?? href, trail, entry: location.state ?? {}, replace: to } };
