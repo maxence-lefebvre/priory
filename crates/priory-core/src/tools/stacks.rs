@@ -4,41 +4,32 @@ use super::*;
 /// sets `ci_timeout`.
 pub(crate) const CI_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-/// Asks a person about each done gate whose checks stayed pending for `timeout`, instead of letting
-/// its task sleep on forever. An answer ends the wait, since it withdraws the gate.
+/// Asks a person about each done gate whose checks stayed undecided at their head for `timeout`,
+/// or for `SPENT_BOUND` timeouts in all, instead of letting its task sleep on forever. An answer
+/// ends the wait, since it withdraws the gate.
 pub(crate) fn timed_out(
     tx: &Transaction,
     factory: &Factory,
     timeout: std::time::Duration,
 ) -> rusqlite::Result<()> {
-    let gates = tx
-        .prepare(
-            "SELECT waits.id, waits.task, waits.resource, waits.head_sha FROM waits
-             JOIN tasks ON tasks.id = waits.task
-             WHERE waits.daemon AND waits.kind = 'checks' AND waits.fired IS NULL
-               AND waits.withdrawn IS NULL AND waits.green IS NOT 1
-               AND waits.id NOT IN (SELECT wait FROM parked_gates)
-               AND tasks.state NOT IN ('done', 'failed', 'dropped')
-               AND waits.created <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
-             ORDER BY waits.id",
-        )?
-        .query_map([format!("-{} seconds", timeout.as_secs())], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let gates = super::clocks::overdue(tx, timeout, None)?;
     let after = crate::consult::span(timeout);
-    for (wait, task, resource, commit) in gates {
+    for super::clocks::Overdue { wait, .. } in gates {
         // The gate's stored events decide first: green or red checks fire it as usual.
         judge(tx, wait, factory)?;
-        // The first ask ends every gate of the task, so a stack asks once.
-        if !still_open(tx, wait)? {
+        // The first ask ends every gate of the task, so a stack asks once, and a new head restarts the clock.
+        let Some(gate) = super::clocks::overdue(tx, timeout, Some(wait))?.pop() else {
             continue;
-        }
+        };
+        let super::clocks::Overdue {
+            task,
+            resource,
+            commit,
+            head,
+            pending,
+            spent,
+            ..
+        } = gate;
         // GitHub decides before a person is asked: the intake may have missed a newer head.
         let mut moved_again = None;
         if let Some(commit) = &commit
@@ -82,10 +73,9 @@ pub(crate) fn timed_out(
             }
             moved_again = moved.map(str::to_owned);
         }
-        let at = commit
-            .as_deref()
-            .map(|sha| format!(" at {}", sha.chars().take(7).collect::<String>()))
-            .unwrap_or_default();
+        let short = |sha: &str| format!(" at {}", sha.chars().take(7).collect::<String>());
+        let at = commit.as_deref().map(short).unwrap_or_default();
+        let pending_at = head.as_deref().map(short).unwrap_or_default();
         let cancelled = match &commit {
             Some(commit) => lone_cancels(tx, &resource, commit)?,
             None => Vec::new(),
@@ -114,6 +104,14 @@ pub(crate) fn timed_out(
                 }
             }
         };
+        let (now, in_all) = (
+            super::clocks::span(pending),
+            super::clocks::span(pending + spent),
+        );
+        let in_all = match in_all == now {
+            true => String::new(),
+            false => format!(", and for {in_all} in all since the worker's result"),
+        };
         let pending = match &moved_again {
             Some(head) => format!(
                 "GitHub says the head of {resource} moved to {}, away from {}, and the worker \
@@ -122,8 +120,8 @@ pub(crate) fn timed_out(
                 at.trim_start_matches(" at "),
             ),
             None => format!(
-                "The checks of {resource}{at} are still pending after {after}.{cancelled} \
-                 What should the worker do?"
+                "The checks of {resource}{pending_at} have been pending at this commit for \
+                 {now}{in_all}.{cancelled} What should the worker do?"
             ),
         };
         let gate = (wait, task);
@@ -144,7 +142,7 @@ pub(crate) fn timed_out(
             params![task, resource],
         )?;
         let name = format!("ci-timeout-{task}-{wait}");
-        let title = format!("ci-timeout: {resource}{at}");
+        let title = format!("ci-timeout: {resource}{pending_at}");
         let ask = crate::breaker::Ask {
             task,
             run: None,
@@ -324,7 +322,7 @@ pub(super) fn stack_green(
     tx: &Transaction,
     wait: i64,
     task: i64,
-    green: bool,
+    (green, head): (bool, &str),
     stack: &[crate::stack::Pull],
 ) -> rusqlite::Result<bool> {
     let all_green = || -> rusqlite::Result<bool> {
@@ -336,10 +334,7 @@ pub(super) fn stack_green(
         )
     };
     let before = all_green()?;
-    tx.execute(
-        "UPDATE waits SET green = ?2 WHERE id = ?1",
-        params![wait, green],
-    )?;
+    super::clocks::set_green(tx, wait, green, head)?;
     let Some(bottom) = stack.iter().find(|pull| pull.state == "open") else {
         return Ok(false);
     };
