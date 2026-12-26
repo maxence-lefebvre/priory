@@ -254,13 +254,25 @@ test("a chain of planned holds is one Also waiting line in its oldest member's p
 
 const turn = (kind, id, party = "you", priority = "info") => ({ kind, id, priority, turn: { party } });
 
-test("the deck holds every ranked turn of the person once, in the server's order, and an alarm though it waits on the room", () => {
+test("the deck holds every ranked turn of the person once, and an alarm though it waits on the room", () => {
   const ranked = [turn("stall", 1, "room", "alarm"), turn("ask", 4, "you", "warning"), turn("held", 5, "world"), turn("report", 6, "nobody"), turn("todo", 2), turn("ask", 4, "you", "warning"), turn("unrouted", "events")];
   const deck = deckOf({ ranked, items: [] });
   assert.deepEqual(deck.map(cardKey), ["stall:1", "ask:4", "todo:2", "unrouted:events"]);
   assert.deepEqual(deckOf(undefined), []);
   assert.equal(landing({ ranked }), "stall:1");
   assert.equal(landing({ ranked: [turn("held", 5, "world")] }), null, "a Desk with no turn of the person lands on no card");
+});
+
+test("the deck runs in the list's order, so the card's place and J follow the rows the person sees", () => {
+  const ranked = [turn("todo", 2), turn("ask", 4), turn("failed", 3, "you", "alarm"), turn("ask", 5), turn("ask", 6), turn("report", 7)];
+  const asks = [4, 5, 6].map((id) => ({ id, state: "open", options: id === 5 ? [] : ["a", "b"] }));
+  const deck = deckOf({ ranked, items: [] }, asks);
+  const rows = deckGroups(deck, (item) => item.id !== 5).flatMap((group) => group.items);
+  assert.deepEqual(deck.map(cardKey), ["failed:3", "ask:4", "ask:6", "ask:5", "todo:2", "report:7"]);
+  assert.deepEqual(deck.map(cardKey), rows.map(cardKey), "the list draws the deck's order");
+  assert.equal(cardKey(cardIn(deck, "ask:6", null).next), "ask:5", "J from the third row opens the fourth");
+  assert.equal(landing({ ranked }, asks), "failed:3");
+  assert.equal(landing({ ranked: ranked.filter((item) => item.priority !== "alarm") }, asks), "ask:4", "with no alarm the Desk lands on the first quick ask, the list's first row");
 });
 
 test("the All view groups the deck: stopped work, quick asks, asks to read, then the rest, each in the server's order", () => {
