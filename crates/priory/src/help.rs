@@ -155,7 +155,12 @@ fn page(verb: &str) -> Option<String> {
             + 2;
         text.push_str("\nFlags:\n");
         for (flag, about) in &page.flags {
-            text.push_str(&format!("  {flag:<width$}{about}\n"));
+            let mut lines = wrap(about, 100usize.saturating_sub(width + 2).max(40)).into_iter();
+            let first = lines.next().unwrap_or_default();
+            text.push_str(&format!("  {flag:<width$}{first}\n"));
+            for line in lines {
+                text.push_str(&format!("  {:width$}{line}\n", ""));
+            }
         }
     }
     if !page.see.is_empty() {

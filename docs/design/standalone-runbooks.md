@@ -77,6 +77,37 @@ The parser reads one step from each line that is not blank:
 The list's order is the runbook's order. No gate is added: the order is the plan, and a person adds
 a gate where a step must wait, such as a review that waits on the backfill.
 
+### The command
+
+`priory runbook` writes a runbook from a shell. Its verbs follow these rules beside the ones above.
+
+- `show RUNBOOK [--json]` prints one row per step in order: its number, id, kind, environment,
+  status, title and the steps it waits on. A closed standalone runbook still shows, and without
+  `--json` a line on stderr says when it closed, by whom and why. On a machine that does not hold
+  the batch, it lists only the operational steps. When this machine holds batches and none has
+  that key, it also warns that the key matches no batch here: `priory batch show` lists the
+  batches.
+- `new` reads stdin only for a new key, with no `LINE` and stdin not a terminal. It waits until
+  stdin ends, so a script or a `while read` loop that runs it with no list gives it `</dev/null`.
+  A pull request line takes `https://github.com/owner/name/pull/12`, `owner/name#12`, or `#12` in
+  the repository `--repo` names. `#12` without `--repo` and a title over 200 bytes are refused,
+  and the error names the line.
+- `new` takes `DIR` only as a folder with a `factory.toml`; any other first word is a line. A key
+  this machine knows that is open takes the new title, and one that is closed reopens with its
+  steps; either refuses lines, since `priory runbook add` adds a step.
+- `new` prints the key before the daemon folds the open, so it cannot say whether the open held:
+  when two `new` pick one key before either folds, the later one is `refused` on the log, its
+  runbook is not opened, and `priory runbook show KEY` shows the first one's title and issue.
+- `close` makes the runbook leave `/api/runbooks`, and every write to it but `new` is refused. A
+  batch's runbook ends with its batch.
+- `add` takes the step's id from the message's own id, so two adds never share one. `edit` changes
+  the fields it names, and the step keeps its place: `--env ''` or `--command ''` clears that
+  field. `remove` removes the step and its gates.
+- `move` takes a step of either kind. Each runner places the one move in the order it holds, so a
+  move made at the same time elsewhere keeps its place too.
+- `gate` makes `STEP` wait on `OTHER`, at its start, or at its merge with `--merge`. A gate that
+  closes a loop is refused. `done` marks a step done, with the version a deploy shipped.
+
 ### Who owns it
 
 The owner is the person in the opening message's `by`: `me` from the view, `$USER` or `--by` from

@@ -17,9 +17,10 @@ exits 75 when its wait passes the factory's `[memory] give_up_after`."#,
         verb: "gate",
         summary: "Runs the factory's gate in the run's worktree",
         usage: &["priory gate"],
-        about: r#"Runs the factory's `gate` in the run's worktree, copies its output to the pane, and records its
-exit code and first error line for the branch's head. A second failure in a row with the same
-exit code and line asks a person."#,
+        about: r#"Runs the factory's `gate` in the run's worktree, and records its result for the branch's head.
+
+It copies the gate's output to the pane, and records its exit code and first error line. A second
+failure in a row with the same exit code and line asks a person."#,
         see: &["daemon/tools.md#proofs"],
         flags: &[],
     },
@@ -43,17 +44,17 @@ exit code and line asks a person."#,
         verb: "ask",
         summary: "Stores an ask from a session Priory did not start",
         usage: &["priory ask ID JSON [--link TITLE=URL]..."],
-        about: r#"Stores an ask from a session Priory did not start. Each `--link` adds a link after the ones
-`links` in `JSON` lists, split at the first `=`, its kind inferred. It checks the links only
-against the secrets of the factory its own `PRIORY_FACTORY` names, and warns on stderr when that
-names no factory that loads."#,
+        about: r#"Stores an ask from a session Priory did not start.
+
+It checks the links only against the secrets of the factory its own `PRIORY_FACTORY` names, and
+warns on stderr when that names no factory that loads."#,
         see: &[
             "reference/tools.md#asks-from-outside-priory",
             "reference/tools.md#links",
         ],
         flags: &[(
             "--link TITLE=URL",
-            "adds a link to the ask, its kind inferred",
+            "adds a link after the ones links in JSON lists, split at the first =, its kind inferred",
         )],
     },
     Command {
@@ -68,77 +69,57 @@ names no factory that loads."#,
             "priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME FILE]... [--again]",
             "priory journal export TRIGGER --into FOLDER",
         ],
-        about: r#"`priory journal append --kind KIND [--trigger NAME] [BODY]`: appends an entry to the journal of
-the run's task's trigger, as `journal_append` does, from the pane where `PRIORY_SESSION` is set.
-It reads the body from stdin when `BODY` is absent. A body that does not parse as JSON is
-Markdown text. With `--trigger NAME`, a person appends to trigger `NAME`'s journal from their
-own shell, as a one-entry `journal import --again` does: the message carries `$USER` and no
-task, and the command checks the size limits and the credential screen before it publishes. It
-loads the factory from `PRIORY_FACTORY` or the current folder. A run's shell refuses
-`--trigger`.
+        about: r#"Reads and writes a trigger's journal: its entries and its named documents.
 
-`priory journal read [--last N] [--since TIME] [--kind KIND] [--json] [--trigger NAME | --from
-NAME]`: prints the entries, one line each with its time, kind and body, as `journal_read`
-returns them. `--json` prints the reply as JSON. `--from NAME` reads trigger `NAME`'s journal
-through the daemon, which refuses it unless the run's trigger lists `NAME` in its `[journal] reads`. A person reads any trigger's journal from the state file with
-`--trigger`, which a run's pane, where `PRIORY_SESSION` is set, refuses.
+From a run's pane, where `PRIORY_SESSION` is set, each verb works on the journal of the run's
+task's trigger, as the journal tools do. `append` reads the body from stdin when `BODY` is absent,
+and a body that is not JSON is Markdown text. `put` replaces a document with stdin. `read` prints
+one line per entry with its time, kind and body, and `get` prints a document, or each document's
+name, size and time.
 
-`priory journal put NAME [--trigger NAME] < BODY`: replaces the document `NAME` with stdin, as
-`journal_put` does. `--trigger` writes trigger `NAME`'s journal as a person, as for `append`.
+A person reaches any trigger's journal with `--trigger` from their own shell, which loads the
+factory from `PRIORY_FACTORY` or the current folder. `import`, `prune` and `export` are a person's
+too. A run's shell refuses each of them.
 
-`priory journal get [NAME] [--json] [--trigger NAME | --from NAME]`: prints the document `NAME`
-as it was put, or each document's name, size and time without it, as `journal_get` returns them.
-`--from` and `--trigger` read another journal as for `read`. `--from` refuses `append` and
-`put`.
-
-`priory journal import [DIR] TRIGGER [--entries FILE [--kind KIND] [--skip N]] [--document NAME
-FILE]... [--again]`: a person moves an automation's files onto trigger `TRIGGER`'s journal. With
-`--kind`, each non-blank line of `--entries` is one JSON object and becomes an entry of kind
-`KIND`; without it, each line is `{"kind": KIND, "body": BODY}`, as `journal export` writes it.
-Each `--document` puts file `FILE` as document `NAME`. `--again` writes to a journal that
-already holds entries or a named document, and `--skip N` leaves out the file's first `N`
-entries. A run's shell, where `PRIORY_SESSION` is set, even to an empty value, refuses it.
-
-`priory journal prune [DIR] --trigger NAME`: a person applies trigger `NAME`'s `keep` from the
-factory on every runner at once, such as after shortening it. It publishes
-`priory.journal.pruned` with that keep, and for a duration the time now minus it, before which
-entries go. A run's shell refuses it.
-
-`priory journal export TRIGGER --into FOLDER`: a person writes trigger `TRIGGER`'s journal in
-the shape `journal import` reads. It writes the applied entries, oldest first, to
-`FOLDER/entries.jsonl`, one `{"kind", "body"}` line each, and each document to
-`FOLDER/documents/N`, numbered by name order. It prints the `priory journal import` command that
-puts them back, with each document's name. It reads this runner's tables, refuses a file that
-exists, and fails on a journal with no entry and no document. A run's shell refuses it."#,
+`import` moves an automation's files onto a journal, and `export` writes one in the shape `import`
+reads. `prune` applies the trigger's `keep` from the factory on every runner at once, such as after
+shortening it."#,
         see: &[
-            "reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger",
+            "journals.md",
             "journals.md#2-import-the-files",
+            "reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger",
             "reference/triggers.md#journal",
         ],
         flags: &[
             (
                 "--kind KIND",
-                "the entry's kind, or only entries of this kind",
+                "the entry's kind; for read, only entries of this kind; for import, the kind of each line of --entries",
             ),
-            ("--trigger NAME", "trigger NAME's journal, as a person"),
+            (
+                "--trigger NAME",
+                "trigger NAME's journal, as a person; a run's pane refuses it",
+            ),
             ("--last N", "only the last N entries"),
             ("--since TIME", "only entries since TIME"),
-            ("--json", "prints JSON"),
+            ("--json", "prints the reply as JSON"),
             (
                 "--from NAME",
-                "reads trigger NAME's journal through the daemon",
+                "reads trigger NAME's journal through the daemon, if the run's trigger lists it in [journal] reads",
             ),
             (
                 "--entries FILE",
                 "the entries to import, one JSON line each",
             ),
-            ("--skip N", "skips the first N entries"),
+            ("--skip N", "leaves out the file's first N entries"),
             (
                 "--document NAME FILE",
                 "imports FILE as document NAME; repeatable",
             ),
-            ("--again", "imports into a journal that already has entries"),
-            ("--into FOLDER", "where to write the journal"),
+            (
+                "--again",
+                "imports into a journal that already holds entries or a named document",
+            ),
+            ("--into FOLDER", "where export writes the journal"),
         ],
     },
     Command {
@@ -149,19 +130,15 @@ exists, and fails on a journal with no entry and no document. A run's shell refu
             "priory mcp --outside",
             "priory mcp --eval LOG [--describe TOOL TEXT]",
         ],
-        about: r#"`priory mcp --session ID [--debate] [--gives-up] [--consult | --investigator]`: the MCP server
-of one run, on stdio. `--gives-up` tells the agent what to do when the memory gate gives up.
-`--debate` adds the `position` tool, for a debate turn's run. `--consult` adds the `consult`
-tool; `--investigator` serves `result`, `memory` and `search` alone.
+        about: r#"Serves the MCP tools of one run, of a person's own session, or of `priory eval`, on stdio.
 
-`priory mcp --outside`: the MCP server of a person's own session, which Priory did not start, on
-stdio. It serves `desk`, `asks`, `task`, `ask`, `add`, `claim`, `answer` and `dismiss`. `answer`
-and `dismiss` decide only an ask a lead could answer, recorded as the session's decision. It
-exits 2 when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset or empty.
-The daemon refuses `claim`, `answer` and `dismiss` from a run's process, even one that writes
-the line to the socket itself.
+`--outside` serves `desk`, `asks`, `task`, `ask`, `add`, `claim`, `answer` and `dismiss` to a
+session Priory did not start. `answer` and `dismiss` decide only an ask a lead could answer,
+recorded as the session's decision.
 
-`priory mcp --eval LOG [--describe TOOL TEXT]`: the fake MCP server of `priory eval`."#,
+With `--outside`, it exits 2 when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is
+unset or empty. The daemon refuses `claim`, `answer` and `dismiss` from a run's process, even one
+that writes the line to the socket itself."#,
         see: &[
             "daemon/tools.md#the-mcp-server",
             "daemon/tools.md#the-outside-server",
@@ -170,7 +147,10 @@ the line to the socket itself.
         ],
         flags: &[
             ("--session ID", "serves this run's tools"),
-            ("--debate", "adds the position tool, for a debate turn"),
+            (
+                "--debate",
+                "adds the position tool, for a debate turn's run",
+            ),
             (
                 "--gives-up",
                 "tells the agent what to do when the memory gate gives up",
@@ -197,20 +177,22 @@ the line to the socket itself.
             "priory hook PreToolUse --outside",
             "priory hook SessionEnd --outside",
         ],
-        about: r#"`priory hook EVENT`: sends one of the harness's hook signals to the daemon.
+        about: r#"Sends one of the harness's hook signals to the daemon.
 
-`priory hook StatusLine`: the status line command of a Claude run. It sends the `rate_limits` of
-its input to the daemon as a usage cap's reading of the run in `PRIORY_SESSION`, and sends
-nothing without one. It prints nothing and always exits 0.
+`StatusLine` is the status line command of a Claude run. It sends the `rate_limits` of its input to
+the daemon as a usage cap's reading of the run in `PRIORY_SESSION`, and sends nothing without one.
+It prints nothing and always exits 0.
 
-`priory hook PreToolUse --outside`: the `PreToolUse` hook of a person's own session. It denies a
-shell call that runs a verb only a person runs, and asks no daemon.
+`PreToolUse --outside` is the `PreToolUse` hook of a person's own session. It denies a shell call
+that runs a verb only a person runs, and asks no daemon.
 
-`priory hook SessionEnd --outside`: the `SessionEnd` hook of a person's own session. It asks the
-daemon to release the keys the session claimed with the `claim` tool, prints nothing and always
-exits 0. Without a daemon, the claims lapse at their time. In a run, where `PRIORY_SESSION` is
-set, it does nothing, and the `priory-person` guard refuses it in a run's shell. The daemon
-refuses the release from a run's process too."#,
+`SessionEnd --outside` is the `SessionEnd` hook of a person's own session. It asks the daemon to
+release the keys the session claimed with the `claim` tool, prints nothing and always exits 0.
+Without a daemon, the claims lapse at their time.
+
+In a run, where `PRIORY_SESSION` is set, `SessionEnd --outside` does nothing, and the
+`priory-person` guard refuses it in a run's shell. The daemon refuses the release from a run's
+process too."#,
         see: &[
             "daemon/signals.md",
             "daemon/spend.md#where-the-reading-comes-from",
@@ -230,39 +212,36 @@ refuses the release from a run's process too."#,
             "priory upgrade probe DIR",
             "priory upgrade startable DIR [ADDR]",
         ],
-        about: r#"`priory upgrade PATH`: stages the build at `PATH`, which no attestation proves, and returns. The
-daemon installs it at its next quiet moment, as an automatic upgrade, even without `[upgrade]`.
-It refuses a version older than its own, and exits 1 when no daemon answers.
+        about: r#"Upgrades or rolls back this machine's `priory`, and runs the steps of an automatic upgrade.
 
-`priory upgrade --release VERSION`: downloads and verifies the release `VERSION` of any channel,
-as the daemon does, then stages it as `priory upgrade PATH` does.
+`upgrade PATH` stages the build at `PATH`, which no attestation proves, and returns. The daemon
+installs it at its next quiet moment, as an automatic upgrade, even without `[upgrade]`. It
+refuses a version older than its own, and exits 1 when no daemon answers.
 
-`priory upgrade --rollback [--yes]`: says which binary and backups the last upgrade to this
-version kept, and exits 1. With `--yes`, the upgrade's helper puts them back, refuses this
-version from then on, and the command waits until it ended.
+`retry` forgets that an automatic upgrade to `VERSION` was refused or put off, so the daemon
+tries it again. It exits 1 for a version that is neither. Only a person runs `priory upgrade`.
 
-`priory upgrade retry VERSION`: forgets that an automatic upgrade to the version was refused or
-put off, so the daemon tries it again. It exits 1 for a version that is neither. Only a person
-runs `priory upgrade`.
+`resume` is the helper of an automatic upgrade, which the daemon starts. It takes the upgrade in
+progress to its end, and does nothing without one. `probe` migrates the state and opens the log,
+on the copies an upgrade's rehearsal makes.
 
-`priory upgrade resume`: the helper of an automatic upgrade, which the daemon starts. It takes
-the upgrade in progress to its end, and does nothing without one.
-
-`priory upgrade probe DIR`: migrates the state and opens the log, on the copies an upgrade's
-rehearsal makes.
-
-`priory upgrade startable DIR [ADDR]`: exits 1 when a daemon could not start in this
-environment: the factory does not load, `PRIORY_DB` is unset, a token or a webhook secret is
-unset, or the `[serve]` address is taken. `ADDR` is the address the running daemon holds, which
-counts as free."#,
+`startable` exits 1 when a daemon could not start in this environment: the factory does not load,
+`PRIORY_DB` is unset, a token or a webhook secret is unset, or the `[serve]` address is taken.
+`ADDR` is the address the running daemon holds, which counts as free."#,
         see: &["daemon/upgrades.md#a-persons-upgrade", "daemon/upgrades.md"],
         flags: &[
             (
                 "--release VERSION",
-                "downloads and verifies the release VERSION",
+                "downloads and verifies the release VERSION of any channel, as the daemon does, then stages it as upgrade PATH does",
             ),
-            ("--rollback", "says what a rollback would put back"),
-            ("--yes", "with --rollback, rolls back"),
+            (
+                "--rollback",
+                "says which binary and backups the last upgrade to this version kept, and exits 1",
+            ),
+            (
+                "--yes",
+                "with --rollback, has the upgrade's helper put them back and refuse this version from then on; the command waits until it ended",
+            ),
         ],
     },
 ];

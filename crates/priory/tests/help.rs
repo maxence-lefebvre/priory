@@ -100,12 +100,14 @@ fn help_tasks_and_tasks_help_print_the_same_page() {
     assert!(
         page.contains(
             "\nFlags:\n  \
-         --all                     includes parked tasks\n  \
+         --all                     includes the tasks priory adopt parked\n  \
          --lane <lane>             only this lane's tasks\n  \
          --grade red|yellow|green  only tasks with this grade\n  \
-         --label KEY=VALUE         only tasks that carry this label; repeat for all\n  \
+         --label KEY=VALUE         only tasks that carry this label, another runner's included unless\n                            \
+         --lane or --grade is given; repeated, only tasks that carry every one,\n                            \
+         so `priory tasks --label focus=2026-12-04` lists the day's focus\n  \
          --json                    prints JSON\n  \
-         --graph                   draws the relations, of TASK or of every task\n  \
+         --graph                   draws the relations, of TASK or of every task, as a tree\n  \
          --mermaid                 draws them as a Mermaid flowchart\n\n"
         ),
         "{page}"

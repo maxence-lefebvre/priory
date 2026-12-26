@@ -2,9 +2,10 @@
 """Fill the reference pages from the JSON the Rust code makes.
 
 Each block between `<!-- keys: NAME -->` and `<!-- /keys -->` in a page of PAGES becomes the table
-of NAME: `top` for the schema's own keys, or else one of its definitions. The block between
-`<!-- commands -->` and `<!-- /commands -->` of COMMANDS' page becomes every command of the table
-that `priory help --json` prints. Run it after
+of NAME: `top` for the schema's own keys, or else one of its definitions. The blocks between
+`<!-- commands: groups -->` or `<!-- commands: each -->` and `<!-- /commands -->` of COMMANDS' page
+become the group tables or every command's section, from the table that `priory help --json`
+prints. Run it after
 `PRIORY_UPDATE_SCHEMAS=1 cargo test -p priory --test schemas` changes a schema or that table.
 `--check` writes nothing and exits 1 when a page differs.
 """
@@ -25,7 +26,7 @@ PAGES = {
 BLOCK = re.compile(r"<!-- keys: (\w+) -->\n.*?<!-- /keys -->", re.S)
 # The command reference, with the table it is built from.
 COMMANDS = ("docs/reference/cli.md", "docs/schemas/cli.json")
-COMMANDS_BLOCK = re.compile(r"<!-- commands -->\n.*?<!-- /commands -->", re.S)
+COMMANDS_BLOCK = re.compile(r"<!-- commands: (groups|each) -->\n.*?<!-- /commands -->", re.S)
 # Each anchor of the page before it was built from the table, with the group or command it now
 # leads to, so links from outside keep working.
 OLD_ANCHORS = {
@@ -132,8 +133,9 @@ def listed(items):
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
-def commands(table, page):
-    """The command reference: a table of each group, then each command's usage, text, flags and pages."""
+def commands(table, page, part):
+    """The command reference's `part`: `groups`, a table of each group, or `each`, every command's
+    usage, text, flags and pages."""
     old = {}
     for name, place in OLD_ANCHORS.items():
         old.setdefault(place, []).append(f'<a id="{name}"></a>')
@@ -143,7 +145,9 @@ def commands(table, page):
         out += old.get(group["title"], []) + [f"## {group['title']}", "", "| Command | What it does |", "| ------- | ------------ |"]
         out += [f"| [{heading(c['verb'])}](#{anchor(c['verb'])}) | {cell(prose(c['summary']))} |" for c in group["commands"]]
         out.append("")
-    out += ["## Each command", ""]
+    if part == "groups":
+        return "\n".join(out)
+    out = ["## Each command", ""]
     for group in table["groups"]:
         for c in group["commands"]:
             out += old.get(c["verb"], []) + [f"### {heading(c['verb'])}", ""]
@@ -160,10 +164,14 @@ def commands(table, page):
 
 
 def fill_commands(page, table, path=COMMANDS[0]):
-    """`page` with its commands block holding every command of `table`."""
-    filled, count = COMMANDS_BLOCK.subn(lambda _: f"<!-- commands -->\n{commands(table, path)}<!-- /commands -->", page)
+    """`page` with each commands block holding its part of every command of `table`."""
+
+    def block(match):
+        return f"<!-- commands: {match[1]} -->\n{commands(table, path, match[1])}<!-- /commands -->"
+
+    filled, count = COMMANDS_BLOCK.subn(block, page)
     if not count:
-        raise ValueError("the page has no `<!-- commands -->` block")
+        raise ValueError("the page has no `<!-- commands: groups -->` or `<!-- commands: each -->` block")
     return filled
 
 

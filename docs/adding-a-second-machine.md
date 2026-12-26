@@ -139,7 +139,18 @@ machine's runner reaches it through a relay of its own, the second machine's thr
    Set `HERDR_BUS_DB` to the file the daemon used: its value in the daemon's environment, or
    `~/.local/share/herdr-bus/bus.db` when it set none.
 
-   Add `--dry-run` first to see what it would copy. See [cli.md](reference/cli.md).
+   It copies the log the factory's `[log]` names, from its `url_env`, in one transaction. Each
+   message keeps its seq, id, body and published time, and each consumer keeps its cursor, so the
+   intake fires no schedule slot again and polls no baseline again. Later publishes get seqs past
+   the last copied one. It prints the messages per output and the cursor per consumer.
+
+   It refuses a Postgres log that holds any message or cursor, and a cursor past the last copied
+   message, which a reader that acked during the copy leaves. A failed copy writes nothing. It
+   skips taps, the bus's id, its outputs' descriptions and its requests' replies, which Postgres
+   has no place for.
+
+   Add `--dry-run` first: it prints the same counts and writes no message or cursor. See
+   [cli.md](reference/cli.md#priory-log).
 7. Start this machine's daemon first, then the second machine's, each with
    `priory daemon <factory folder>`.
 

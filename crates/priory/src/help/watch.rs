@@ -19,35 +19,33 @@ pub const COMMANDS: &[Command] = &[
             "priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]... [--json]",
             "priory tasks --graph [TASK] [--mermaid]",
         ],
-        about: r#"`priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]...
-[--json]`: lists tasks in start order. A task parked by `priory adopt` shows only with `--all`.
-It prints each task: id, key, workflow, step, state, band, lane, reason, position, generation,
-the retirement time of a retired task, grade and the grade's reason. In a factory of several
-runners, three more follow: runner, hold and when that runner was last alive. The position is
-the task's queue place, from 1, when it is `queued` or `ready`. `--lane L` prints only the tasks
-in lane `L`. `--label KEY=VALUE` prints only the tasks that carry that label, another runner's
-tasks included unless `--lane` or `--grade` is given. Repeated, it prints the tasks that carry
-every one, so `priory tasks --label focus=2026-12-04` lists the day's focus. `priory tasks
---json` prints every task, where `/api/tasks` leaves out the tasks that ended more than a week
-ago.
+        about: r#"Lists tasks in start order, or draws how they relate.
 
-`priory tasks --graph [TASK] [--mermaid]`: draws how tasks relate, as a tree or a Mermaid
-flowchart."#,
+It prints each task: id, key, workflow, step, state, band, lane, reason, position, generation, the
+retirement time of a retired task, grade and the grade's reason. In a factory of several runners,
+three more follow: runner, hold and when that runner was last alive. The position is the task's
+queue place, from 1, when it is `queued` or `ready`.
+
+`priory tasks --json` prints every task, where `/api/tasks` leaves out the tasks that ended more
+than a week ago."#,
         see: &[
             "daemon/sweep.md#retiring-asleep-tasks",
             "design/keep-busy.md#focus",
             "daemon/relations.md",
         ],
         flags: &[
-            ("--all", "includes parked tasks"),
+            ("--all", "includes the tasks priory adopt parked"),
             ("--lane <lane>", "only this lane's tasks"),
             ("--grade red|yellow|green", "only tasks with this grade"),
             (
                 "--label KEY=VALUE",
-                "only tasks that carry this label; repeat for all",
+                "only tasks that carry this label, another runner's included unless --lane or --grade is given; repeated, only tasks that carry every one, so `priory tasks --label focus=2026-12-04` lists the day's focus",
             ),
             ("--json", "prints JSON"),
-            ("--graph", "draws the relations, of TASK or of every task"),
+            (
+                "--graph",
+                "draws the relations, of TASK or of every task, as a tree",
+            ),
             ("--mermaid", "draws them as a Mermaid flowchart"),
         ],
     },
@@ -55,14 +53,17 @@ flowchart."#,
         verb: "task",
         summary: "Prints one task with its events",
         usage: &["priory task TASK [--json]"],
-        about: r#"`TASK` is a task's number, its key, or `RUNNER:KEY`. `RUNNER:KEY` reads as its key's current
-owner once another runner claimed it. A task another runner owns prints what the log knows of
-it: its owner and `last_seen`, workflow, step, state, hold and hold reason, and the runner to
-run `priory task KEY` on for its events and runs. With `--json`, it prints the task as
-`/api/tasks/<runner>:<key>` serves it. A task of this machine prints one task with the events
-routed to it, after a line for each time the daemon stopped its kept process and why. `--json`
-adds its brief, plan, pull request, runs, asks, consults and debates, with each debate's
-positions as they arrive."#,
+        about: r#"Prints one task with its events and runs.
+
+`TASK` is a task's number, its key, or `RUNNER:KEY`. `RUNNER:KEY` reads as its key's current owner
+once another runner claimed it.
+
+A task of this machine prints with the events routed to it, after a line for each time the daemon
+stopped its kept process and why.
+
+A task another runner owns prints what the log knows of it: its owner and `last_seen`, workflow,
+step, state, hold and hold reason, and the runner to run `priory task KEY` on for its events and
+runs."#,
         see: &[
             "daemon/sessions.md#when-a-kept-process-stops",
             "daemon/routing.md#the-tasks-inbox",
@@ -70,19 +71,23 @@ positions as they arrive."#,
         ],
         flags: &[(
             "--json",
-            "adds its brief, plan, pull request, runs, asks and consults",
+            "adds its brief, plan, pull request, runs, asks, consults and debates, with each debate's positions as they arrive; another runner's task prints as `/api/tasks/<runner>:<key>` serves it",
         )],
     },
     Command {
         verb: "queue",
         summary: "Prints the waiting tasks in start order",
         usage: &["priory queue [DIR] [--json]"],
-        about: r#"Prints the waiting tasks in start order, then the held ones: position, position in the band, id,
-key, workflow, step, state, band, the band `[queue] age` moved it up to or `-`, lane and reason.
-When a task is asleep, a blank line and an `asleep` table follow: id, key, since when it sleeps,
-and what each open wait waits on and since when, or `an ask`. `priory queue DIR` reads the
-factory in `DIR` too, so its up next includes schedule firings. After a blank line, it prints one
-line for each lane with a `max_running`, such as
+        about: r#"Prints the waiting tasks in start order, then the held ones.
+
+Each row holds: position, position in the band, id, key, workflow, step, state, band, the band
+`[queue] age` moved it up to or `-`, lane and reason. When a task is asleep, a blank line and an
+`asleep` table follow: id, key, since when it sleeps, and what each open wait waits on and since
+when, or `an ask`.
+
+`priory queue DIR` reads the factory in `DIR` too, so its up next includes schedule firings.
+
+After a blank line, it prints one line for each lane with a `max_running`, such as
 `lane OSS/priory: 2 of 2 running; max_running 2 mon-fri 08:00-18:00, no cap outside`. Outside the
 window, the line reads `3 running, no cap now` or `3 of 6 running`."#,
         see: &["daemon/runs.md#queue"],
@@ -98,26 +103,25 @@ window, the line reads `3 running, no cap now` or `3 of 6 running`."#,
             "priory pools off NAME [DIR]",
             "priory pools on NAME [DIR]",
         ],
-        about: r#"`priory pools [DIR] [--json]`: prints each pool's items in pick order, with each item's zone and
-why the picker passes over it, then `green: picked as green whoever set its label` when
-`[zones.green]` has `trust = "any"`, then the item it takes next. `--json` adds `picked_as`, the
-zone a green item is picked in once the picker read who set it, `green`, the `[zones.green]`
-`trust` or null, and per pool `off` and `down`, the reason the picker skips it while the intake
-fails to poll its source for longer than `[intake] alarm_after`, or null.
+        about: r#"Prints each pool's items in pick order, or keeps an item or a pool out of the picker's walk.
 
-`priory pools skip KEY [--until TIME]`: keeps the item of `KEY` out of the local runner's walk,
-for good or until `TIME`, an RFC 3339 time. A second skip replaces the time.
+`pools` prints each item with its zone and why the picker passes over it, then
+`green: picked as green whoever set its label` when `[zones.green]` has `trust = "any"`, then the
+item it takes next.
 
-`priory pools unskip KEY`: lets the local runner's picker take the item of `KEY` again after a
-person skipped it or dropped its task.
+`skip` keeps the item of `KEY` out of the local runner's walk, for good or until `TIME`. A second
+skip replaces the time. `unskip` lets the picker take it again after a person skipped it or dropped
+its task.
 
-`priory pools off NAME [DIR]` and `priory pools on NAME [DIR]`: stop and restart the picker's
-walk of pool `NAME` on the local runner. The pool keeps filling while it is off. Both fail for a
-name `keep-busy.toml` lacks, and for a pool another runner picks: run them on that runner. On a
-shared pool they act on the local runner only, and the other runners keep picking it."#,
+`off` and `on` stop and restart the picker's walk of pool `NAME` on the local runner, and the pool
+keeps filling while it is off. Both fail for a name `keep-busy.toml` lacks, and for a pool another
+runner picks: run them on that runner. On a shared pool, the other runners keep picking it."#,
         see: &["daemon/runs.md#keep-busy"],
         flags: &[
-            ("--json", "prints JSON"),
+            (
+                "--json",
+                "adds picked_as, the zone a green item is picked in once the picker read who set it, green, the [zones.green] trust or null, and per pool off and down, the reason the picker skips it while the intake fails to poll its source for longer than [intake] alarm_after, or null",
+            ),
             ("--until TIME", "skip: until this RFC 3339 time"),
         ],
     },
@@ -126,17 +130,20 @@ shared pool they act on the local runner only, and the other runners keep pickin
         summary: "Prints each runner's lease, features and room",
         usage: &["priory runners [DIR] [--json]"],
         about: r#"Prints one row per runner file: when this machine last read its alive message, the features its
-build names, its room and what it cannot start. The room comes from its newest want, with the
-want's age. Ages count from log time, the newest alive message this machine read, while its
-daemon runs and reaches the log, and from now while the daemon is stopped or cut off from the
-log. A runner whose want is 3 minutes old or older shows `no room: its want is 4m old`, and one
-with no want `no room: no want`. On a view-only machine and in a factory of one runner, every
-room shows as `unknown`, since that machine keeps no wants. `--json` gives `unknown`, its reason
-or null, and each runner `alive`, `alive_age_seconds`, `features`, `room`, true only for a live
-want and null when unknown, and `want` with `age_seconds`, `live`, `room`, `full` and `clones`,
-or null."#,
+build names, its room and what it cannot start.
+
+The room comes from its newest want, with the want's age. Ages count from log time, the newest
+alive message this machine read, while its daemon runs and reaches the log, and from now while the
+daemon is stopped or cut off from the log.
+
+A runner whose want is 3 minutes old or older shows `no room: its want is 4m old`, and one with no
+want `no room: no want`. On a view-only machine and in a factory of one runner, every room shows as
+`unknown`, since that machine keeps no wants."#,
         see: &["daemon/runners.md#room-on-the-log"],
-        flags: &[("--json", "prints JSON")],
+        flags: &[(
+            "--json",
+            "gives unknown, its reason or null, and each runner alive, alive_age_seconds, features, room, true only for a live want and null when unknown, and want with age_seconds, live, room, full and clones, or null",
+        )],
     },
     Command {
         verb: "inbox",
@@ -145,13 +152,12 @@ or null."#,
             "priory inbox [--unrouted] [--since SEQ] [--json]",
             "priory inbox read SEQ",
         ],
-        about: r#"`priory inbox [--unrouted] [--since SEQ] [--json]`: prints the inbox, or the events that reached
-no task. It prints each entry, oldest first: seq, type, subject, task, outcome and line.
+        about: r#"Prints the inbox, or the events that reached no task, oldest first: seq, type, subject, task,
+outcome and line.
 
-`priory inbox read SEQ`: marks a report line read, so it leaves the desk. On a runner of
-several, a note of its own leaves the desks of view-only machines too. On a view-only machine,
-the read goes through its daemon, and another runner's note leaves that runner's desk and every
-other view-only machine's."#,
+`inbox read` marks a report line read, so it leaves the desk. On a runner of several, a note of its
+own leaves the desks of view-only machines too. On a view-only machine, the read goes through its
+daemon, and another runner's note leaves that runner's desk and every other view-only machine's."#,
         see: &["daemon/routing.md#events-that-reach-no-task"],
         flags: &[
             ("--unrouted", "only the events that reached no task"),
@@ -163,12 +169,15 @@ other view-only machine's."#,
         verb: "post",
         summary: "Stores a report line on the inbox",
         usage: &["priory post [--title TITLE] SOURCE LINE"],
-        about: r#"Stores one report line on the inbox for a person to read. The desk row shows `TITLE`, one line
-of at most 80 characters, or the line's first sentence without one, cut at a word. Only Priory
-itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`, `linear`,
-`notify`, `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses those
-sources. `SOURCE` is 1 to 32 lowercase letters, digits or hyphens, and `LINE` is one line of at
-most 4,000 characters: a longer one is refused. It prints the line's inbox seq."#,
+        about: r#"Stores one report line on the inbox for a person to read, and prints the line's inbox seq.
+
+The desk row shows `TITLE`, or the line's first sentence without one, cut at a word. `SOURCE` is 1
+to 32 lowercase letters, digits or hyphens, and `LINE` is one line of at most 4,000 characters: a
+longer one is refused.
+
+Only Priory itself posts as `autopilot`, `cli`, `factory`, `github`, `intake`, `keep-busy`,
+`linear`, `notify`, `priory`, `schedule`, `slack`, `stall` or `upgrade`, so the command refuses
+those sources."#,
         see: &["daemon/desk.md#reports"],
         flags: &[(
             "--title TITLE",
@@ -182,15 +191,11 @@ most 4,000 characters: a longer one is refused. It prints the line's inbox seq."
             "priory attach (TASK | --run RUN) [--read-only] [--print]",
             "priory attach TASK --read-only --follow [--print]",
         ],
-        about: r#"`priory attach (TASK | --run RUN) [--read-only] [--print]`: attaches your terminal to a task's
-agent, or prints the command that would. It wakes an asleep task first. With `--read-only`, it
-fails on an asleep task and names the command that wakes it. On a kept run, it attaches only
-with `--read-only`, and wakes nothing. Only a person runs it without `--read-only`: the guard
-refuses it in a run's shell, and the daemon records no attach from a run's process.
+        about: r#"Attaches your terminal to a task's agent, or prints the command that would.
 
-`priory attach TASK --read-only --follow [--print]`: attaches read-only to each of the task's
-runs in turn, and prints what the task waits on between them. It exits 0 when the task ends or
-when you detach. It needs `--read-only`, and takes no `--run`."#,
+It wakes an asleep task first. On a kept run, it attaches only with `--read-only`, and wakes
+nothing. Only a person runs it without `--read-only`: the guard refuses it in a run's shell, and
+the daemon records no attach from a run's process."#,
         see: &[
             "daemon/sessions.md#attaching-to-a-run",
             "daemon/sessions.md#kept-runs",
@@ -201,10 +206,13 @@ when you detach. It needs `--read-only`, and takes no `--run`."#,
                 "--run RUN",
                 "attaches to this run instead of the task's latest",
             ),
-            ("--read-only", "watches without typing, and wakes nothing"),
+            (
+                "--read-only",
+                "watches without typing; it fails on an asleep task and names the command that wakes it",
+            ),
             (
                 "--follow",
-                "waits for the next run between runs, and exits when the task ends",
+                "with --read-only, attaches to each of the task's runs in turn and prints what the task waits on between them; it exits 0 when the task ends or when you detach, and takes no --run",
             ),
             ("--print", "prints the command instead"),
         ],
@@ -225,15 +233,21 @@ when you detach. It needs `--read-only`, and takes no `--run`."#,
         verb: "seen",
         summary: "Records a person's visit to the desk",
         usage: &["priory seen [--person NAME] [--at TIME] [--task ID]"],
-        about: r#"Records a person's visit to the desk, which each task's changed mark counts from, or with
-`--task` to one task, which clears its changed mark. An `--at` no later than the stored visit
-changes nothing, and one later than now counts as now. Without `--task` it feeds Since you looked. It counts as a look with a person behind
-it, which moves History's line."#,
+        about: r#"Records a person's visit to the desk, or to one task.
+
+A visit to the desk is what each task's changed mark counts from, and feeds Since you looked. It
+counts as a look with a person behind it, which moves History's line."#,
         see: &["daemon/desk.md#visits-and-changed-marks"],
         flags: &[
             ("--person NAME", "whose visit"),
-            ("--at TIME", "when, instead of now"),
-            ("--task ID", "records a visit to this task only"),
+            (
+                "--at TIME",
+                "when, instead of now: one no later than the stored visit changes nothing, and one later than now counts as now",
+            ),
+            (
+                "--task ID",
+                "records a visit to this task only, which clears its changed mark",
+            ),
         ],
     },
     Command {
@@ -267,9 +281,11 @@ number or an outside ask's name."#,
         verb: "ack",
         summary: "Acknowledges an alarm or a warning on the desk",
         usage: &["priory ack KIND ID [--person NAME]"],
-        about: r#"Records that `NAME`, `me` by default, saw a desk alarm or warning, without resolving it. `ID` is
-the id the desk lists. It refuses an item the desk does not list, a caution or an info item, and
-another runner's ask. An acknowledged item sorts after the unacknowledged items of its priority."#,
+        about: r#"Records that `NAME`, `me` by default, saw a desk alarm or warning, without resolving it.
+
+`ID` is the id the desk lists. It refuses an item the desk does not list, a caution or an info item,
+and another runner's ask. An acknowledged item sorts after the unacknowledged items of its
+priority."#,
         see: &["daemon/desk.md#acknowledge"],
         flags: &[("--person NAME", "who saw it, me by default")],
     },
@@ -277,9 +293,9 @@ another runner's ask. An acknowledged item sorts after the unacknowledged items 
         verb: "quiet",
         summary: "Silences every notification for a time",
         usage: &["priory quiet --for DURATION", "priory quiet --off"],
-        about: r#"Sends no notification and no repeat for `DURATION`, such as `1h`, at most 7 days, and
-acknowledges nothing. Each unacknowledged alarm notifies again once when it ends. A second quiet
-replaces the end. `priory quiet --off` ends it now. Only a
+        about: r#"Sends no notification and no repeat for a while, and acknowledges nothing.
+
+Each unacknowledged alarm notifies again once when it ends. A second quiet replaces the end. Only a
 person runs it: it refuses inside a run. It refuses any other argument."#,
         see: &["daemon/desk.md#quiet"],
         flags: &[
@@ -287,7 +303,7 @@ person runs it: it refuses inside a run. It refuses any other argument."#,
                 "--for DURATION",
                 "how long it lasts, such as 1h, at most 7 days",
             ),
-            ("--off", "ends the quiet now"),
+            ("--off", "ends it now"),
         ],
     },
     Command {

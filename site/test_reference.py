@@ -62,12 +62,16 @@ class Commands(unittest.TestCase):
             "see": ["reference/lanes.md", "reference/lanes.md#rule-keys"],
         }]}]}
         self.assertEqual(
-            reference.fill_commands("<!-- commands -->\nold\n<!-- /commands -->", table, "docs/reference/cli.md"),
-            "<!-- commands -->\n"
+            reference.fill_commands(
+                "<!-- commands: groups -->\nold\n<!-- /commands -->\n\nKept.\n\n<!-- commands: each -->\nold\n<!-- /commands -->",
+                table, "docs/reference/cli.md",
+            ),
+            "<!-- commands: groups -->\n"
             '<a id="the-factory"></a>\n\n'
             "## Set up\n\n"
             "| Command | What it does |\n| ------- | ------------ |\n"
-            "| [`priory check`](#priory-check) | Checks \\| files |\n\n"
+            "| [`priory check`](#priory-check) | Checks \\| files |\n"
+            "<!-- /commands -->\n\nKept.\n\n<!-- commands: each -->\n"
             "## Each command\n\n"
             "### `priory check`\n\n"
             "- `priory check [DIR] [--json]`\n\n"
@@ -83,7 +87,7 @@ class Commands(unittest.TestCase):
                 "verb": "x", "summary": "", "usage": [], "about": [], "flags": [], "see": [path],
             }]}]}
             with self.subTest(path=path), self.assertRaises(ValueError):
-                reference.commands(table, "docs/reference/cli.md")
+                reference.commands(table, "docs/reference/cli.md", "each")
 
 
 if __name__ == "__main__":

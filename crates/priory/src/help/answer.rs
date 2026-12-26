@@ -22,18 +22,18 @@ pub const COMMANDS: &[Command] = &[
         usage: &[
             "priory answer [--revision N | --expected N] [--run] [--comment FILE:LINES TEXT]... [--] [DIR] [RUNNER:]ASK OPTION-OR-TEXT",
         ],
-        about: r#"Answers an ask with one of its options or free text. `--run` confirms an answer that runs the ask's command. Each `--comment` stores
-a comment on lines `N` or `N-M` of a part of the plan the ask shows, such as `--comment
-.priory/plan.md:14-15 'Why a new table?'`, or of the result's summary with `summary:N`. The
-comments ride the answer, and a comment on lines the plan lacks refuses the whole answer. An
-option matches with case and surrounding spaces ignored. Text that is no option is a written
-answer: a human step's ask and a `plan` task's approval send it back to a model step, and a
-score gate's ask sends each task it holds back to its gated step. `RUNNER:ASK` answers another
-runner's ask. Without a revision (`--revision N` or `--expected N`), it says the ask needs the
-one `priory asks` prints, and exits 2. While this machine holds the ask open, the error ends
-with the command to run, the current revision filled in: `; run: priory answer --revision 1
-smoke.1 ok`. It shows no plan. The daemon refuses it, as every
-person's write, from a run's process."#,
+        about: r#"Answers an ask with one of its options or free text.
+
+An option matches with case and surrounding spaces ignored. Text that is no option is a written
+answer: a human step's ask and a `plan` task's approval send it back to a model step, and a score
+gate's ask sends each task it holds back to its gated step.
+
+`RUNNER:ASK` answers another runner's ask. It shows no plan. The daemon refuses it, as every
+person's write, from a run's process.
+
+Without a revision, it says the ask needs the one `priory asks` prints, and exits 2. While this
+machine holds the ask open, the error ends with the command to run, the current revision filled
+in: `; run: priory answer --revision 1 smoke.1 ok`."#,
         see: &[
             "daemon/asks.md#comments-on-a-plan",
             "daemon/waits.md#asks-and-answers",
@@ -48,7 +48,7 @@ person's write, from a run's process."#,
             ("--run", "confirms an answer that runs the ask's command"),
             (
                 "--comment FILE:LINES TEXT",
-                "comments on lines N or N-M of a plan part, such as .priory/plan.md, or summary; repeatable",
+                "stores a comment on lines N or N-M of a part of the plan the ask shows, such as `--comment .priory/plan.md:14-15 'Why a new table?'`, or of the result's summary with summary:N; the comments ride the answer, and one on lines the plan lacks refuses the whole answer; repeatable",
             ),
         ],
     },
@@ -56,9 +56,11 @@ person's write, from a run's process."#,
         verb: "dismiss",
         summary: "Closes an ask with no answer",
         usage: &["priory dismiss [--revision N | --expected N] [DIR] [RUNNER:]ASK"],
-        about: r#"Closes an ask with no answer. `RUNNER:ASK` needs a revision too, and exits 2 without it, as
-`answer` does, with the command to run when this machine's mirror holds the ask open. The daemon
-refuses it from a run's process, as it refuses `answer`."#,
+        about: r#"Closes an ask with no answer.
+
+`RUNNER:ASK` needs a revision too, and exits 2 without it, as `answer` does, with the command to run
+when this machine's mirror holds the ask open. The daemon refuses it from a run's process, as it
+refuses `answer`."#,
         see: &[],
         flags: &[
             ("--revision N", "the ask's revision that priory asks prints"),
@@ -70,9 +72,10 @@ refuses it from a run's process, as it refuses `answer`."#,
         summary: "Hands an ask to its task's lead",
         usage: &["priory handover [--revision N] ASK [--person NAME]"],
         about: r#"Hands this machine's open ask to the lead its task's trigger names, which answers it in the
-person's place, as under `hands-off`. You can still answer first. `--person NAME` names who handed it over, `me` by default. It refuses an ask
-that the `hands-off` rules keep for a person, naming the rule, such as a review ask or an ask
-that recommends `I closed #8`."#,
+person's place, as under `hands-off`.
+
+You can still answer first. It refuses an ask that the `hands-off` rules keep for a person, naming
+the rule, such as a review ask or an ask that recommends `I closed #8`."#,
         see: &["daemon/tools.md#hand-an-ask-to-the-lead"],
         flags: &[
             ("--revision N", "the ask's revision that priory asks prints"),
@@ -83,9 +86,11 @@ that recommends `I closed #8`."#,
         verb: "overturn",
         summary: "Says an auto answer was wrong",
         usage: &["priory overturn ASK TEXT"],
-        about: r#"Says the auto answer to this machine's ask `ASK` was wrong. It appends `factory.ask.overturned`
-to the trace and sends `TEXT` to the ask's task as `priory say` does. The stored answer stays.
-It refuses an open ask, an ask anyone but `auto` answered, and an ask already overturned."#,
+        about: r#"Says the auto answer to this machine's ask `ASK` was wrong.
+
+It appends `factory.ask.overturned` to the trace and sends `TEXT` to the ask's task as `priory say`
+does. The stored answer stays. It refuses an open ask, an ask anyone but `auto` answered, and an ask
+already overturned."#,
         see: &["daemon/waits.md#answered-by-auto"],
         flags: &[],
     },
@@ -104,19 +109,22 @@ It refuses an open ask, an ask anyone but `auto` answered, and an ask already ov
         verb: "consult",
         summary: "Asks an investigator one question",
         usage: &["priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION"],
-        about: r#"Asks the investigator `AGENT` one question, waits for its report, and prints it. It exits 0 with
-the report, and 1 with the line that says why no report came. The investigator works in an empty
-folder of its own. Its task takes `--repo`, else `triggers/cli.toml`'s `repo`, when one is set,
-and gets that repository's secrets. Any agent with `investigator = true` answers a person, and
-`[consult] deadline` and `cap` bound it. It exits 2 in a run's shell: where `PRIORY_SESSION` is
-set, under a process that sets it, or inside the agents slice, whatever its arguments. It reads
-the real `/proc`, so `PRIORY_PROC` or `PRIORY_SLICE` cannot hide a run. `--help` or `-h` prints
-its help, as `priory help consult` does, and exits 0 outside a run. A run consults with its
-`consult` tool, and the `priory-outside` guard denies the command to it."#,
+        about: r#"Asks the investigator `AGENT` one question, waits for its report, and prints it.
+
+It exits 0 with the report, and 1 with the line that says why no report came. The investigator
+works in an empty folder of its own. Any agent with `investigator = true` answers a person, and
+`[consult] deadline` and `cap` bound it.
+
+It exits 2 in a run's shell: where `PRIORY_SESSION` is set, under a process that sets it, or inside
+the agents slice, whatever its arguments. It reads the real `/proc`, so `PRIORY_PROC` or
+`PRIORY_SLICE` cannot hide a run. `--help` or `-h` prints its help, as `priory help consult` does,
+and exits 0 outside a run.
+
+A run consults with its `consult` tool, and the `priory-outside` guard denies the command to it."#,
         see: &["daemon/tools.md#a-consult-from-a-person"],
         flags: &[(
             "--repo OWNER/NAME",
-            "the repository whose secrets the investigator gets; triggers/cli.toml's repo when unset",
+            "the repository the investigator's task takes, and whose secrets it gets; triggers/cli.toml's repo when unset",
         )],
     },
     Command {
@@ -126,11 +134,9 @@ its help, as `priory help consult` does, and exits 0 outside a run. A run consul
             "priory memories [DIR] [--all] [--json]",
             "priory memories (accept | drop) [DIR] CANDIDATE",
         ],
-        about: r#"`priory memories [DIR] [--all] [--json]`: lists the memories agents saved that wait for a
-person.
+        about: r#"Lists the memories agents saved that wait for a person, or accepts or drops one.
 
-`priory memories (accept | drop) [DIR] CANDIDATE`: accepts or drops one. `drop` of an accepted
-one retires it."#,
+`drop` of an accepted one retires it."#,
         see: &["daemon/skills.md#memories-agents-write"],
         flags: &[
             ("--all", "includes accepted and dropped memories"),
@@ -147,19 +153,13 @@ one retires it."#,
             "priory patterns (close | dismiss) [DIR] ID",
             "priory patterns capture [DIR] ID --into FOLDER",
         ],
-        about: r#"`priory patterns [--all] [--json]`: lists the failure patterns on the desk, or every one with
-`--all`.
+        about: r#"Finds and handles failure patterns.
 
-`priory patterns find [DIR] [--since <instant-or-duration>]`: groups the window's failed,
-blocked, repaired and marked-wrong tasks into patterns.
+`patterns` lists the failure patterns on the desk. `find` groups the window's failed, blocked,
+repaired and marked-wrong tasks into patterns. `show` shows one pattern with its tasks.
 
-`priory patterns show ID [--json]`: shows one pattern with its tasks.
-
-`priory patterns (close | dismiss) [DIR] ID`: closes a pattern as fixed, or dismisses it as no
-pattern.
-
-`priory patterns capture [DIR] ID --into FOLDER`: captures each of the pattern's tasks as a
-benchmark case."#,
+`close` closes a pattern as fixed, and `dismiss` dismisses it as no pattern. `capture` captures each
+of the pattern's tasks as a benchmark case."#,
         see: &["daemon/patterns.md"],
         flags: &[
             ("--all", "includes closed and dismissed patterns"),
