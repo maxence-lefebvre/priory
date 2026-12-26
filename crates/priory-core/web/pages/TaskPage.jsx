@@ -70,7 +70,7 @@ const PullPin = memo(function PullPin({ pr }) {
 
 // The id of the say field the task's page draws, or null when it draws none: a done task keeps it while
 // a pull request is open, since a say reopens it there, and another runner's only while it is kept.
-const sayId = (task) => (task.id == null ? (task.hold === "kept" ? remoteId(task) : null)
+export const sayId = (task) => (task.id == null ? (task.hold === "kept" ? remoteId(task) : null)
   : !ENDED.includes(task.state) || (task.state === "done" && openPulls(task).length) ? task.id : null);
 
 // Each open pull request that conflicts with its base, beside the pin: what the daemon did about it,

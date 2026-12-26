@@ -33,13 +33,13 @@ function draw(t, { batch, tasks = [], size = "wide", error = null }) {
   if (batch) cache.setQueryData(batchRead("1").queryKey, batch);
   if (error) cache.getQueryCache().build(cache, { queryKey: batchRead("1").queryKey }).setState({ status: "error", error });
   t.after(() => cache.clear());
-  const place = { size, href: "/batches/1", at: { here: "batches", batch: "1" }, trail: { list: "desk", listUrl: "/" }, entry: { from: "/tasks" } };
+  const place = { size, href: "/batches/1", at: { here: "batches", batch: "1" }, trail: { list: "desk", listUrl: "/" }, entry: { from: "/work" } };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><BatchPage id="1" /></Place.Provider></QueryClientProvider>);
 }
 
 test("a batch page draws its head, stages, one lane row per entry and the issues it closes", (t) => {
   const html = draw(t, { batch: BATCH, tasks: [{ id: 7, key: "ENG-201", step: "merge", since: "2026-11-25T10:00:00Z", stack: [{ number: 12, state: "merged" }] }] });
-  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/tasks">/);
+  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/work">/);
   assert.match(html, /<h1 class="question">Invoice &lt;exports&gt;<\/h1>/);
   assert.match(html, /<p class="stagewords"><span><b>1<\/b> merged<\/span><span><b>2<\/b> waiting<\/span><\/p>/);
   assert.match(html, /<div class="sh"><svg[^>]*>.*?<\/svg>2 entries in start order<\/div>/);
@@ -51,7 +51,7 @@ test("a batch page draws its head, stages, one lane row per entry and the issues
 });
 
 test("a batch waits for the tasks, then says why it could not be read", (t) => {
-  assert.match(draw(t, { batch: null, tasks: null }), /^<div class="list page"><div class="top"><a class="back" href="\/tasks">.*<\/a><\/div><h1 class="sr">Batch 1<\/h1><\/div>$/, "the head draws while the tasks load");
+  assert.match(draw(t, { batch: null, tasks: null }), /^<div class="list page"><div class="top"><a class="back" href="\/work">.*<\/a><\/div><h1 class="sr">Batch 1<\/h1><\/div>$/, "the head draws while the tasks load");
   assert.match(draw(t, { batch: null, size: "compact" }), /^<div class="flat"><div class="top">.*<h1 class="sr">Batch 1<\/h1><\/div>$/, "the head draws while the batch loads");
   const failed = draw(t, { batch: null, error: Object.assign(new Error("/api/batches/1 answered 500"), { path: "/api/batches/1", status: 500 }) });
   assert.match(failed, /<h1 class="sr">Batch 1<\/h1><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load batch 1<\/h2><p>The server answered 500\./);

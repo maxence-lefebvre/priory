@@ -22,12 +22,12 @@ test("an ask opened from a list remembers the list, and Back to it restores the 
 });
 
 test("a task opened from a list remembers it for its back link, and Back and forward move the address", () => {
-  placeAt({ href: "/queue?view=held", state: {} }, { items: [] }, false);
-  go("/queue?view=held");
+  placeAt({ href: "/work?group=world", state: {} }, { items: [] }, false);
+  go("/work?group=world");
   go("/tasks/3");
-  assert.equal(history.location.state.from, "/queue?view=held");
+  assert.equal(history.location.state.from, "/work?group=world");
   history.back();
-  assert.equal(history.location.href, "/queue?view=held");
+  assert.equal(history.location.href, "/work?group=world");
   history.forward();
   assert.equal(history.location.href, "/tasks/3");
 });
