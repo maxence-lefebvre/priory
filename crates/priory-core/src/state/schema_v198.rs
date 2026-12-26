@@ -755,22 +755,35 @@ CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
 PRAGMA user_version = 242;
 ";
 
+// The systemd scope of each run that may still hold processes: written at the run's first sample,
+// and deleted once the run ended and its scope is gone, so an ended task's leftovers can be ended.
+// `owner` names the boot and the daemon's home, and `inode` the scope's cgroup folder, so a daemon
+// on a copied state file, or after a reboot, never signals a scope it did not record.
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
+  run   INTEGER PRIMARY KEY,
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  inode INTEGER NOT NULL
+);
+PRAGMA user_version = 243;
+";
+
 // The plan documents an asker attached to an ask of the `ask` tool or `priory ask`: the folder
 // each lies beneath, each path, what the ask shows of it and each one's hash.
-pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
   ask      INTEGER PRIMARY KEY,
   folder   TEXT NOT NULL,
   paths    TEXT NOT NULL,
   files    TEXT NOT NULL,
   contents TEXT NOT NULL
 );
-PRAGMA user_version = 243;
+PRAGMA user_version = 244;
 ";
 
 // The pictures and videos an ask shows: each one its question, text or plan names beneath
 // `.priory/`, with what Priory measured of it or why it shows none, and the bytes stored once
 // per content.
-pub(super) const SCHEMA_244: &str = concat!(
+pub(super) const SCHEMA_245: &str = concat!(
     "CREATE TABLE IF NOT EXISTS ask_pictures (
   ask         INTEGER NOT NULL,
   n           INTEGER NOT NULL,
@@ -794,6 +807,6 @@ CREATE TABLE IF NOT EXISTS picture_bytes (
 );
 ",
     bumps!("ask_pictures"),
-    "PRAGMA user_version = 244;
+    "PRAGMA user_version = 245;
 "
 );

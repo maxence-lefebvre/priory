@@ -502,9 +502,10 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
   words stay under its "Answered" line, in a read-only field to copy. Later, which
   snoozes an ask or a stopped task for 1 h; Open task, or Open ask for an ask with no task; and
   More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
-  Deploy to staging is back in 1 h, at 11:45." More opens a popover above it, which Esc and a tap
-  outside close: Snooze until tomorrow 09:00, Dismiss and Open ask, the ask's page with its history
-  and a note.
+  Deploy to staging is back in 1 h, at 11:45." More opens a menu above it, at its right edge:
+  Snooze until tomorrow 09:00, Dismiss and Open ask, the ask's page with its history and a note.
+  The arrow keys move through its acts. Esc and a tap outside close it and give the focus back to
+  More, and the tap that closes it presses nothing under it.
 - **A new card takes no tap for 600 ms** (`SHOWN_MS`) anywhere in its dock, and no key: a double
   tap's second tap or a key meant for the card before never answers, marks done, reads or puts off
   the next card. Options that change under the finger, with a new revision or a new list, take no

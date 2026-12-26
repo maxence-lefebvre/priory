@@ -164,7 +164,7 @@ Known limits:
 
 - The daemon reads an outside server's file again as its own user. A file only the session's user
   may read refuses each answer.
-- A release before schema 243 shows no attached plan and checks no answer against one.
+- A release before schema 244 shows no attached plan and checks no answer against one.
 
 ### A result that says a plan waits
 
@@ -218,7 +218,7 @@ Known limits:
 
 - Another runner's ask shows no picture yet: its post carries none.
 - A video shows its length but no frame until it plays.
-- A release before schema 244 shows no picture and checks no answer against one.
+- A release before schema 245 shows no picture and checks no answer against one.
 
 ## Comments on a plan
 
