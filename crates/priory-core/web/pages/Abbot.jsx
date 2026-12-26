@@ -1,6 +1,7 @@
 // An abbot (DESIGN.md, Abbot panel): its control room, what needs the person, what it closed and
 // what it watches, or its exchange with the person and a box to message it. A switch picks one;
 // the browser keeps it.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
@@ -40,7 +41,7 @@ export const Abbot = memo(function Abbot() {
   const thread = useThread(id, panel, view === "conversation" || panel?.state === "awake");
   return (
     <div className={listClass(size, "list page abbot")}>
-      {size === "compact" ? <div className="top"><a className="back" href="/more"><Icon name="chevron-left" size="s22" />More</a></div> : null}
+      {size === "compact" ? <BackTop href="/menu" label="Menu" /> : null}
       {panel ? <Header panel={panel} thread={thread.messages} view={view} onPick={pick} /> : null}
       {panel && view === "conversation" ? <Conversation panel={panel} thread={thread} />
         : <div className="scroll">

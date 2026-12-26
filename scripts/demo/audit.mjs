@@ -24,7 +24,7 @@ console.log(`  :hover rules: ${(css.match(/:hover/g) ?? []).length}`);
 console.log(`  skeleton rules: ${(css.match(/skeleton/g) ?? []).length}`);
 
 const { chromium } = await import(process.env.PLAYWRIGHT ?? "playwright");
-const PAGES = ["/", "/asks", "/tasks", "/tasks/1", "/runs", "/history", "/history?kind=unrouted", "/queue", "/history?kind=report", "/workflow", "/history?lens=costs", "/journals", "/memories", "/more", "/settings/appearance", "/terminal", "/batches/1", "/nowhere"];
+const PAGES = ["/", "/asks", "/tasks", "/tasks/1", "/runs", "/history", "/history?kind=unrouted", "/queue", "/history?kind=report", "/menu/workflows", "/history?lens=costs", "/menu/journals", "/menu/memories", "/menu", "/menu/appearance", "/terminal", "/batches/1", "/nowhere"];
 const browser = await chromium.launch({ executablePath: process.argv[2] });
 // A signed-in context at a size; with $WEB, the page loads that folder's bundle and app.css.
 async function open(width, height) {

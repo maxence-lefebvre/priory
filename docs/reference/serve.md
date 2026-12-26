@@ -1382,7 +1382,7 @@ returns `404` when the abbot has no avatar, or when the file grew past 64 KB aft
 
 ### Abbot order
 
-The rail and the phone's More page draw the abbots in the order the person saved, so every device
+The rail and the phone's factory menu draw the abbots in the order the person saved, so every device
 shows the same order. The state database keeps one list of ids for `me`.
 
 | Endpoint | Body | Answer |
@@ -1401,7 +1401,7 @@ list lacks after them, in factory order.
 | ----- | ---- | ------- |
 | `factory` | string | The factory's name |
 | `views` | object | Each view by name: the views Priory ships, each replaced by the factory's view of the same name, then the factory's other views. Each is the file's tree as JSON, such as `{ "layout": { "tabs": [{ "panel": "desk" }] } }`. See [views.md](views.md) |
-| `abbots` | list | Each abbot as `id`, `name` and `avatar`, the path of its avatar or `null`, by id. The rail and More list one item each. See [Abbots](#abbots) |
+| `abbots` | list | Each abbot as `id`, `name` and `avatar`, the path of its avatar or `null`, by id. The rail and the phone's factory menu list one item each. See [Abbots](#abbots) |
 
 The server reads the views when it starts and on each [reload](../daemon/reload.md). `priory views [DIR] --json` prints the same object from
 the factory's files, with no server running.

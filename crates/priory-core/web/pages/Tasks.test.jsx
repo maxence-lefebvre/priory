@@ -98,7 +98,7 @@ test("Tasks never reads the full runs listing, and a failed live read says so in
 
 test("Tasks on a phone draws rows, a picked facet and its older rows", (t) => {
   const html = draw(t, TasksPage, { href: "/tasks?view=ended&state=done", size: "compact", data: { [K("tasks")]: TASKS } });
-  assert.match(html, /^<div class="top"><h1>Tasks<\/h1><span class="sp"><\/span><\/div><div class="panel" role="region" aria-label="Tasks"><div class="scroll"><nav class="views"/);
+  assert.match(html, /^<div class="top"><h1>Tasks<\/h1><span class="sp"><\/span><button[^]*?data-action="menu-open"[^]*?<\/button><\/div><div class="panel" role="region" aria-label="Tasks"><div class="scroll"><nav class="views"/);
   assert.match(html, /<a href="\/tasks\?view=ended&amp;state=done" aria-current="true">Ended<span class="num">1<\/span><\/a>/);
   assert.match(html, /<a class="facet" aria-current="true" href="\/tasks\?view=ended" aria-label="State: done. Clear">done<svg/);
   assert.ok(html.includes(`<span class="meta"><a href="/tasks/3" aria-label="ENG-3" title="task 3">${key(3)}</a><span>build, implement</span><span>done</span><span>web</span><span>now</span></span><p class="turn"><span class="party">Done</span></p></div>`), html);

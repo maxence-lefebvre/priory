@@ -63,8 +63,8 @@ test("a pick sets the document's mode or theme and keeps both", (t) => {
   assert.equal(kept.get("priory.theme"), "slate");
 });
 
-test("a phone's Settings goes back to More, a wide screen's sits in a list", () => {
-  assert.match(at("appearance", "compact"), /^<div class="flat"><div class="top"><a class="back" href="\/more">/);
+test("a phone's Settings goes back to the factory menu, a wide screen's sits in a list", () => {
+  assert.match(at("appearance", "compact"), /^<div class="flat"><div class="top"><a class="back" href="\/menu">/);
   assert.match(at("appearance", "wide"), /^<div class="list "><div class="scroll"><div class="screen"><h1>Appearance<\/h1>/);
 });
 

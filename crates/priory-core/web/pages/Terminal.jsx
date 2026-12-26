@@ -1,4 +1,5 @@
 // The Terminal panel: each running task, whose page shows its terminal. It reads the tasks alone.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo } from "react";
 import { taskLabel } from "../tasks.js";
 import { Tile } from "../components/Icon.jsx";
@@ -24,5 +25,5 @@ export const TerminalList = memo(function TerminalList() {
 
 /** The panel alone on a phone. */
 export const TerminalPage = memo(function TerminalPage() {
-  return <><div className="top"><h1>Terminal</h1></div><Running /></>;
+  return <><BackTop title="Terminal" /><Running /></>;
 });

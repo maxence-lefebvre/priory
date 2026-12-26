@@ -1,5 +1,6 @@
 // The task page (DESIGN.md, Task detail): one thread, oldest first, under a pinned head that says whose
 // turn it is, with the pull request and the workflow's stages, and over a docked bar for the open turn.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useEffect, useMemo, useState } from "react";
 import { ENDED } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
@@ -180,7 +181,7 @@ export const TaskPage = memo(function TaskPage({ id }) {
   // With two open asks, the end shows the newer one's text: open at the entry of the one the dock answers.
   const docked = !target && open.length > 1 ? `ask-${dockAsk(open, null).id}` : null;
   const scroll = useKeptScroll(href, loaded && Boolean(asksRead), target || docked || true);
-  const top = <div className="top"><a className="back" href={back}><Icon name="chevron-left" size="s22" />{label}</a></div>;
+  const top = <BackTop href={back} label={label} />;
   if (!task) return <div className={listClass(size, "list page")}>{top}<h1 className="sr">Task {id}</h1><PageState what={`task ${id}`} error={error} shape="detail" /></div>;
   // A wide screen shows the live terminal in a pane beside the thread; a phone, as the thread's entry.
   const pane = wide && task.id != null && terminalRun(task);

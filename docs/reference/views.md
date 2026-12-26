@@ -87,7 +87,7 @@ History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrou
 
 ![History's unrouted events on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
 
-The Queue panel, under More on a phone, shows its sections on one page: Running, with each live
+The Queue panel, under the factory menu on a phone, shows its sections on one page: Running, with each live
 run's task, band, step, runner and age, then Waiting, Up next, Held and Last day. Each header opens
 or closes its section, and the browser keeps that choice. Waiting lists each band's tasks in the
 order they start, with why each one waits. Its Move menu moves a task to the top of its band, up or down
@@ -117,10 +117,11 @@ split, and a task's page lists each run's scores under it. See
 
 ![Costs on a phone in dark mode.](../images/web-view-costs-390-dark.png)
 
-The web view's Journals page is no panel of a view: it sits under More on a phone and above Settings
-on the rail. It lists each trigger's journal with its size against the 8 MB limit, and shows a
+The web view's Journals page is no panel of a view: it sits under the factory menu, at
+`/menu/journals`, and above Settings on the rail. It lists each trigger's journal with its size against the 8 MB limit, and shows a
 trigger's entries, newest first, and its documents, as `priory journal read` and `priory journal
-get` print them. It only reads. See [serve.md's Journals](serve.md#journals) and
+get` print them. A trigger no abbot owns has its journal at `/menu/journals/<trigger>`, and the menu
+lists it; an abbot's keeps `/journals/<trigger>`. It only reads. See [serve.md's Journals](serve.md#journals) and
 [docs/daemon/journals.md](../daemon/journals.md).
 
 ![A trigger's journal near its 8 MB limit, on a 1440 px screen in light mode.](../images/web-view-journal-1440-light.png)
@@ -128,13 +129,13 @@ get` print them. It only reads. See [serve.md's Journals](serve.md#journals) and
 ![A trigger's documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
 
 The web view's abbot page is no panel of a view either. Each [abbot](abbots.md) gets one at
-`/abbots/<id>`, and an item on the rail under the default view's panels, or a row under More on a
+`/abbots/<id>`, and an item on the rail under the default view's panels, or a row under the factory menu on a
 phone. Its Control room shows the open asks and stopped tasks of its items, its items closed in the
 last 7 days, and the triggers it owns with each schedule's next firing. Its Conversation shows the
 same items as messages. It only reads: a row opens the ask or the task, as the Desk's rows do. See
 [serve.md's Abbots](serve.md#abbots).
 
-The web view's Runbooks page is no panel of a view either: it sits under More on a phone and above
+The web view's Runbooks page is no panel of a view either: it sits under the factory menu and above
 Journals on the rail. It shows one tab per going batch, with how many of its steps are done, and
 each step: a stack of the batch's entries with every pull request, its review and its checks, and
 the status the stack waits on, such as "ready to review" or "lint failing". A person starts,
@@ -163,7 +164,7 @@ tabs = [
 ```
 
 On a phone, every leaf becomes a tab in the tree's order: the bottom bar shows the first four and
-More holds the rest. On a wide screen, a `tabs` root becomes the rail beside the list, and
+the factory menu, `/menu`, holds the rest. On a wide screen, a `tabs` root becomes the rail beside the list, and
 the drawer beside the Desk and Asks; any other root is laid out as written. See [DESIGN.md](../../DESIGN.md#layout).
 
 ## Example

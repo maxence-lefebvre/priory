@@ -99,7 +99,7 @@ test("offline, nothing can be picked, changed or sent", (t) => {
 });
 
 test("a phone draws the page's top, and an address with no report links to every report", (t) => {
-  assert.match(draw(t, { size: "compact" }), /^<div class="flat"><div class="top"><h1>Report<\/h1><span class="sp"><\/span><\/div><div class="panel report"/);
+  assert.match(draw(t, { size: "compact" }), /^<div class="flat"><div class="top"><h1>Report<\/h1><span class="sp"><\/span><button[^]*?data-action="menu-open"[^]*?<\/button><\/div><div class="panel report"/);
   assert.match(draw(t, { read: null }), /<div class="panel" role="region" aria-label="Report"><p class="empty">No report has this address\. <a href="\/history\?kind=report">See every report<\/a>\.<\/p><\/div><\/div>$/);
 });
 

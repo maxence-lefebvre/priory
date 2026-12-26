@@ -31,7 +31,7 @@ function draw(t, candidates, size = "wide", { pending = false, error = null } = 
 
 test("each candidate shows its text escaped, its tag, its writer and its actions", (t) => {
   const html = draw(t, [CANDIDATE]);
-  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/">/);
+  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/menu">/);
   assert.match(html, /<h1 class="question">1 memory candidate<\/h1>/);
   assert.match(html, /<section class="sect mem" aria-label="release-day"><div class="sh"><span class="tile wait sm" role="img" aria-label="memories">/);
   assert.match(html, /<span class="tag t-warn">replaces a memory runs get<\/span>/);
@@ -69,7 +69,7 @@ test("no candidate says how agents write them, and a phone's page has no box", (
 
 test("while the desk loads the page draws its head and no empty text", (t) => {
   const html = draw(t, null, "wide", { pending: true });
-  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/">.*<\/a><\/div><h1 class="sr">Memory candidates<\/h1><\/div>$/);
+  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/menu">.*<\/a><\/div><h1 class="sr">Memory candidates<\/h1><\/div>$/);
   assert.doesNotMatch(html, /No memory candidate waits/);
 });
 

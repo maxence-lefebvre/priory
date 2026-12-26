@@ -1,12 +1,13 @@
 // Journals (DESIGN.md, Journals panel): what each trigger's runs keep between them, read-only. A
 // journal's string bodies render as agent markdown, through Markdown; summaries stay text.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { Time } from "../components/Text.jsx";
 import { useStore } from "../hooks/useData.js";
-import { useJournalDocument, useJournalDocuments, useJournalEntries, useJournals } from "../hooks/useJournals.js";
+import { useJournalDocument, useJournalDocuments, useJournalEntries, useJournals, useOwners } from "../hooks/useJournals.js";
 import { arrive, bodyText, counts, journalHref, keepWords, size, summary, usage, writer } from "../journals.js";
 import { decoded } from "../pages.js";
 import { session } from "../session.js";
@@ -16,11 +17,16 @@ import { listClass, usePlace } from "./place.js";
 const CLIP_LINES = 4;
 const CLIP_CHARS = 240;
 
-/** The trigger and part an address such as `/journals/daily/documents` names. */
+/** The trigger and part an address such as `/journals/daily/documents` or `/menu/journals/daily` names. */
 function partsOf(href) {
-  const [, trigger, part] = href.split(/[?#]/)[0].split("/").filter(Boolean);
+  const path = href.split(/[?#]/)[0].split("/").filter(Boolean);
+  const [, trigger, part] = path[0] === "menu" ? path.slice(1) : path;
   return { trigger: trigger ? decoded(trigger) : null, part: part === "documents" ? "documents" : "entries" };
 }
+
+// What the abbots own, so each journal's link opens where it lives, or null before it is read.
+// What the abbots own needs every abbot, read in any order.
+const useIds = () => useOwners(usePlace().factoryAbbots);
 
 export const Journals = memo(function Journals() {
   const { size, href } = usePlace();
@@ -28,7 +34,7 @@ export const Journals = memo(function Journals() {
   return <div className={listClass(size, "list page")}>{trigger ? <Journal trigger={trigger} part={part} /> : <List size={size} />}</div>;
 });
 
-const Back = ({ href, label }) => <div className="top"><a className="back" href={href}><Icon name="chevron-left" size="s22" />{label}</a></div>;
+const Back = ({ href, label }) => <BackTop href={href} label={label} />;
 
 /** What a read says before its rows: the page's skeleton or its error until the first read lands, then whether it is stale. */
 const Status = memo(function Status({ read, what, shape = "rows" }) {
@@ -49,7 +55,7 @@ const List = memo(function List({ size }) {
   const n = listed.length;
   return (
     <>
-      {size === "compact" ? <Back href="/more" label="More" /> : null}
+      {size === "compact" ? <Back href="/menu" label="Menu" /> : null}
       <div className="jhead"><h1>Journals</h1>{read.data ? <span className="meta">{`${n} ${n === 1 ? "trigger" : "triggers"}`}</span> : null}</div>
       <div className="scroll">
         <p className="cap jcap">What each automation keeps between its runs. Runs write here; you read.</p>
@@ -62,10 +68,11 @@ const List = memo(function List({ size }) {
 });
 
 const Row = memo(function Row({ journal }) {
+  const ids = useIds();
   const use = usage(journal.bytes, journal.limit);
   const last = journal.summary ?? "No entries yet";
   return (
-    <li><a href={journalHref(journal.trigger)}>
+    <li><a href={journalHref(journal.trigger, "entries", ids)}>
       <Icon name="journal" size="s20" />
       <span className="jrow">
         <span className="l1"><span className="mono">{journal.trigger}</span><span className="sp" /><Time iso={journal.written} /></span>
@@ -77,25 +84,26 @@ const Row = memo(function Row({ journal }) {
 });
 
 const Journal = memo(function Journal({ trigger, part }) {
+  const ids = useIds();
   const listed = useJournals();
   const journal = listed.data?.journals.find((each) => each.trigger === trigger);
   const use = journal && usage(journal.bytes, journal.limit);
   const reads = journal?.reads ?? [];
   return (
     <>
-      <Back href="/journals" label="Journals" />
+      <Back href="/menu/journals" label="Journals" />
       <div className="jhead"><h1 className="mono">{trigger}</h1></div>
       <div className="scroll" data-journal="">
         {journal ? (
           <section className="jabout" aria-label="About this journal">
             <p className="jusage"><Bar use={use} wide /><span className={`num${use.near ? " t-warn" : ""}`}>{use.short}</span></p>
             {use.near ? <p className="note warn">{`${use.short}. Writes past ${size(journal.limit)} fail. Lower the trigger's keep, or prune with `}<code>priory journal prune</code>.</p> : null}
-            <p className="cap">{keepWords(journal.keep)}{reads.length ? <>{" Also reads the journal of "}{reads.map((name, at) => <span key={name}>{at ? ", " : ""}<a className="mono" href={journalHref(name)}>{name}</a></span>)}.</> : null}</p>
+            <p className="cap">{keepWords(journal.keep)}{reads.length ? <>{" Also reads the journal of "}{reads.map((name, at) => <span key={name}>{at ? ", " : ""}<a className="mono" href={journalHref(name, "entries", ids)}>{name}</a></span>)}.</> : null}</p>
           </section>
         ) : null}
         <div className="seg jtabs" role="tablist" aria-label="Journal parts">
-          <a role="tab" href={journalHref(trigger)} aria-selected={part === "entries"}>Entries {journal ? <span className="num">{journal.entries}</span> : null}</a>
-          <a role="tab" href={journalHref(trigger, "documents")} aria-selected={part === "documents"}>Documents {journal ? <span className="num">{journal.documents}</span> : null}</a>
+          <a role="tab" href={journalHref(trigger, "entries", ids)} aria-selected={part === "entries"}>Entries {journal ? <span className="num">{journal.entries}</span> : null}</a>
+          <a role="tab" href={journalHref(trigger, "documents", ids)} aria-selected={part === "documents"}>Documents {journal ? <span className="num">{journal.documents}</span> : null}</a>
         </div>
         {part === "documents" ? <Documents trigger={trigger} /> : <Entries trigger={trigger} />}
       </div>

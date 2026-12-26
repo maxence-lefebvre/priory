@@ -9,11 +9,11 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slices 0 to 7 and 10 are built: the look and its shared parts, the turn on
-every task and desk item, usual step durations and the tail on live runs, the history feed, give
-over HTTP, pending answers on the server for undo, the task as one thread with one-tap answers,
-the turn mark and sentence on every task row, and the History page. Slice 11a, search over HTTP,
-is built.
+Status: designed. Slices 0 to 7, 10, 11a and 11 are built: the look and its shared parts, the turn
+on every task and desk item, usual step durations and the tail on live runs, the history feed, give
+over HTTP, pending answers on the server for undo, the task as one thread with one-tap answers, the
+turn mark and sentence on every task row, the History page, search over HTTP, and the factory menu
+and the search over every page.
 
 ## What exists
 
@@ -478,7 +478,7 @@ time.
 | 9 | Work replaces Tasks, Queue, Runs and Terminal, with the queue's drag; quiet too long | New `pages/Work.jsx`, `entries/work.js`; deletes `pages/Tasks.jsx`, `Queue.jsx`, `Runs.jsx`, `Terminal.jsx` and their entries; `routes.jsx` | 10 |
 | 10 | Built: History replaces the Changed view, the Reports list and Inbox; Costs becomes its lens. History keeps the Inbox acts until slice 8 takes them, and the bundle rose 10,263 bytes, as Mark and Turn first enter it | New `pages/History.jsx`, `entries/history.js`; deletes `pages/Reports.jsx` list parts and `pages/Inbox.jsx`; `entries/costs.js` | 8, 9 |
 | 11a | Built: search over HTTP, server only: `GET /api/search` and its `typeahead` index | New `crates/priory-core/src/search/http.rs`, a migration in `state/`, `serve/routes.rs`; `serve.md` Search, `docs/daemon/search.md` | 11 |
-| 11 | The factory menu and search: More, Flows, Settings, Memories and Journals of triggers with no abbot go under it | New `pages/Menu.jsx`; deletes `pages/More.jsx`; `entries/more.js`, `flows.js`, `settings.js`, `memories.js`; `routes.jsx` | 12 |
+| 11 | Built: the factory menu and search: More, Flows, Settings, Memories and Journals of triggers with no abbot go under it. The bundle rose 18,045 bytes, as the search is new: its model, its dialog and what an abbot owns | New `pages/Menu.jsx`, `components/Search.jsx`, `search.js`; deletes `pages/More.jsx`; `entries/more.js`, `flows.js`, `settings.js`, `memories.js`; `routes.jsx`, `moved.js` | 12 |
 | 12 | Abbots as a tab; an abbot's journal moves under it | `pages/Abbot.jsx`, `components/RailAbbots.jsx`, `pages/Journals.jsx` | 11 |
 | 13 | Evidence: screenshots side by side, the diff by file | A migration and `evidence.rs` for viewport, mode and before; `listing/task.rs` `diff`; the thread's evidence entry | |
 | 14 | The now line | `pages/Shell.jsx` | |

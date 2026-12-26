@@ -69,11 +69,12 @@ your tailnet can connect.
 
 - iPhone or iPad: tap Share, then Add to Home Screen, and open Priory from the Home Screen. iOS
   lets only the installed view get notifications.
-- Android: tap Install Priory under More, then Notifications, or Install app in Chrome's menu.
+- Android: open the factory menu from its name, tap Notifications, then Install Priory, or Install app in Chrome's menu.
 
 ## 5. Turn on notifications
 
-Under More, then Notifications, tap Turn on notifications, and allow them.
+Open the factory menu from its name, or the Menu tab on a phone, tap Notifications, then Turn on
+notifications, and allow them.
 
 In a factory of several runners with a diocese, do this on the diocese's web view only: it
 notifies for every runner's asks, and the runners then leave asks to it

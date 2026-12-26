@@ -3,10 +3,13 @@ import { memo, useEffect, useMemo, useRef } from "react";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { AddSheet, openAdd } from "../components/AddSheet.jsx";
 import { KeysSheet } from "../components/KeysSheet.jsx";
+import { Search } from "../components/Search.jsx";
 import { Frame } from "../components/Frame.jsx";
 import { SHIPPED_LAYOUT, parts, pathOf, placed, shellOf, where } from "../frame.js";
 import { useDesk, useKeptTask, useKeptTasks, useLinks, useStore, useViews } from "../hooks/useData.js";
 import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
+import { menuShown } from "../components/MenuButton.jsx";
+import { useOwners } from "../hooks/useJournals.js";
 import { useShortcuts } from "../hooks/useShortcuts.js";
 import { useSize } from "../hooks/useScreen.js";
 import { pageTitle } from "../pages.js";
@@ -16,6 +19,8 @@ import { refresh } from "../data.js";
 import { firstAsk } from "../desk.js";
 import { taskLabel } from "../tasks.js";
 import { Icon } from "../components/Icon.jsx";
+import { moved } from "../moved.js";
+import { MenuSheet } from "./Menu.jsx";
 import { Place } from "./place.js";
 
 const submitToken = (event) => {
@@ -76,11 +81,20 @@ const Signed = memo(function Signed() {
   const list = place.trail.list;
   const shell = useMemo(() => shellOf(at, { size, list, layout }), [at, size, list, layout]);
   const section = parts(place.href)[1];
-  // Only the rail and More draw the abbots, so only they read the order.
-  const abbots = useOrderedAbbots(views?.abbots, size === "wide" || section === "more");
-  const value = useMemo(() => ({ href: place.href, entry: place.entry, trail: place.trail, at, size, shell, section, layout, abbots }), [place, at, size, shell, section, layout, abbots]);
+  // The rail and the factory menu draw the abbots in their order. A phone reads it only while the
+  // menu is open or is the page, so its other pages read no order on each refresh.
+  const menuOpen = useStore(menuShown);
+  const abbots = useOrderedAbbots(size === "wide" || section === "menu" || menuOpen ? views?.abbots : undefined);
+  // A journal's address moves under the menu once the abbots say none owns its trigger.
+  const owners = useOwners(views?.abbots, at.here === "journals");
+  useEffect(() => {
+    const to = owners && moved(place.href, owners);
+    if (to) replace(to);
+  }, [place.href, owners]);
+  const factory = views?.factory;
+  const value = useMemo(() => ({ href: place.href, entry: place.entry, trail: place.trail, at, size, shell, section, layout, abbots, factoryAbbots: views?.abbots, factory }), [place, at, size, shell, section, layout, abbots, views?.abbots, factory]);
   const open = desk?.items.filter((item) => item.kind === "ask").length;
-  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={views?.factory} abbots={abbots} here={section} layout={layout} open={open} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame></Place.Provider><AddSheet /><KeysSheet /></>;
+  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} abbots={abbots} here={section} layout={layout} open={open} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><MenuSheet /><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
 });
 
 export const Shell = memo(function Shell() {

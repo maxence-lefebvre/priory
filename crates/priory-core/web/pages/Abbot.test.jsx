@@ -12,7 +12,6 @@ Object.assign(globalThis, {
   location: { origin: "http://localhost" },
 });
 const { Abbot } = await import("./Abbot.jsx");
-const { More } = await import("./More.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { abbot } = await import("../reads/abbots.js");
@@ -190,12 +189,6 @@ test("the conversation sorts its notes and open asks by time, and leaves out wha
   assert.deepEqual(conversation(FULL, SAID).map((message) => message.id), ["j8", "j9", "n4-ask"]);
   assert.equal(conversation(FULL, SAID).at(-1).text, "Post the summary to the team channel?");
   assert.deepEqual(conversation(EMPTY, []), []);
-});
-
-test("More lists each abbot with its face before Runbooks", (t) => {
-  t.after(() => cache.clear());
-  const html = renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size: "compact", layout: { tabs: [] }, abbots: [{ id: "bonjour", name: "Bonjour", avatar: null }] }}><More /></Place.Provider></QueryClientProvider>);
-  assert.match(html, /<a href="\/abbots\/bonjour"><span class="face " aria-hidden="true">B<\/span>Bonjour<span class="chev">.*<a href="\/runbooks">/);
 });
 
 test("the view switch is one tab stop, and the arrow keys, Home and End move the choice", (t) => {
