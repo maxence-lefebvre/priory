@@ -123,6 +123,49 @@ class BuiltSite(unittest.TestCase):
         for address in ("start/first-task.html", "guides/using-the-web-view.html", "reference/index.html", "concepts/index.html"):
             self.assertIn(f'href="{address}"', text)
 
+    def test_every_page_has_the_bottom_bar_and_marks_its_own_section(self):
+        tabs = set(build.TABS)
+        for p in build.pages():
+            with self.subTest(page=p.staged):
+                bar = re.search(r'<nav class="tabbar" aria-label="Sections">(.*?)</nav>', page(build.html_of(p.staged)))[1]
+                self.assertEqual(len(re.findall(r"<a ", bar)), 4)
+                current = re.findall(r'aria-current="true"><svg[^>]*>.*?</svg>(\w+)</a>', bar)
+                self.assertEqual(current, [p.section] if p.section in tabs else [])
+        for address in ("index.html", "404.html"):
+            with self.subTest(page=address):
+                bar = re.search(r'<nav class="tabbar" aria-label="Sections">(.*?)</nav>', page(address))[1]
+                self.assertEqual(len(re.findall(r"<a ", bar)), 4)
+                self.assertNotIn("aria-current", bar)
+
+
+class SearchGroups(unittest.TestCase):
+    """site/theme/search.js sorts search results into the bottom bar's sections."""
+
+    def groups(self, addresses):
+        node = shutil.which("node")
+        if not node:
+            if os.environ.get("CI"):
+                raise RuntimeError("node is not on PATH")
+            self.skipTest("node is not on PATH")
+        script = (
+            "const { searchGroups } = require(process.argv[1]);"
+            "const sections = [['Start', 'start'], ['Guides', 'guides'], ['Reference', 'reference'], ['Concepts', 'concepts']];"
+            "console.log(JSON.stringify(searchGroups(JSON.parse(process.argv[2]), sections)));"
+        )
+        search = str(build.SITE / "theme" / "search.js")
+        out = subprocess.run([node, "-e", script, search, json.dumps(addresses)], check=True, capture_output=True, text=True)
+        return [(g["name"], g["items"]) for g in json.loads(out.stdout)]
+
+    def test_groups_follow_the_sections_order_and_keep_each_groups_rank_order(self):
+        addresses = ["concepts/waits.html#holds", "reference/factory.html#caps", "guides/journals.html", "concepts/spend-caps.html"]
+        self.assertEqual(self.groups(addresses), [("Start", []), ("Guides", [2]), ("Reference", [1]), ("Concepts", [0, 3])])
+
+    def test_the_landing_page_counts_as_start(self):
+        self.assertEqual(self.groups(["index.html#what-is-different", "start/install.html?highlight=x#before"])[0], ("Start", [0, 1]))
+
+    def test_a_result_outside_every_section_comes_last_under_other(self):
+        self.assertEqual(self.groups(["project/index.html", "reference/cli.html"])[-2:], [("Concepts", []), ("Other", [0])])
+
 
 if __name__ == "__main__":
     unittest.main()

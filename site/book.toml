@@ -13,7 +13,7 @@ use-default-preprocessors = false
 [output.html]
 theme = "theme"
 additional-css = ["theme/site.css"]
-additional-js = ["theme/site.js"]
+additional-js = ["theme/search.js", "theme/site.js"]
 git-repository-url = "https://github.com/maxence-lefebvre/priory"
 site-url = "/priory/"
 no-section-label = true

@@ -42,6 +42,13 @@ Page = namedtuple("Page", "path staged section group")
 KINDS = {"GETTING_STARTED.md": "Tutorial", "Start": "How-to", "Guides": "How-to", "Reference": "Reference",
          "Concepts": "Explanation", "Project": "Project"}
 ICON_EDIT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"></path></svg>'
+# The phone's bottom bar draws each section with the drawing's icon.
+TAB_ICONS = {
+    "Start": '<path d="M5 3v18M5 4h12l-2 4 2 4H5"></path>',
+    "Guides": '<path d="M4 6h16M4 12h16M4 18h10"></path>',
+    "Reference": '<rect x="4" y="4" width="16" height="16" rx="2"></rect><path d="M4 10h16M10 10v10"></path>',
+    "Concepts": '<circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="12" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><path d="M8.5 6.5 15.5 11M8.5 17.5l7-4.5"></path>',
+}
 ICON_LIST = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path></svg>'
 
 WEB_DIST = ROOT / "crates" / "priory-core" / "web" / "dist"
@@ -212,7 +219,7 @@ def when(paths, body):
 
 
 def theme_page(site_pages, tocs):
-    """Return site/theme/index.hbs with its markers replaced by the tabs, sidebar, crumbs and lists."""
+    """Return site/theme/index.hbs with its markers replaced by the tabs, bottom bar, sidebar, crumbs and lists."""
     where = addresses(site_pages)
     landing = lambda section: next(where[first] for name, _, first, _ in SECTIONS if name == section)
     link = lambda staged: f"{{{{ path_to_root }}}}{html_of(staged)}"
@@ -220,8 +227,19 @@ def theme_page(site_pages, tocs):
     tabs = "".join(
         f'<a href="{link(landing(name))}"{when(in_section(name), " aria-current=\"true\"")}>{name}</a>' for name in TABS
     )
-    places = "".join(f'<li><a href="{link(landing(name))}">{name}</a></li>' for name in TABS)
-    sidebar = [f'<ul class="places">{places}</ul>']
+    # The phone's bottom bar. Each link names its folder, so site.js can sort search results by section.
+    folder_of = {name: folder for name, folder, _, _ in SECTIONS}
+    tabbar = "".join(
+        f'<a href="{link(landing(name))}" data-folder="{folder_of[name]}"{when(in_section(name), " aria-current=\"true\"")}>'
+        f'<svg class="i" viewBox="0 0 24 24" aria-hidden="true">{TAB_ICONS[name]}</svg>{name}</a>'
+        for name in TABS
+    )
+    left_out = [
+        f'<a href="{link(next(p.staged for p in site_pages if p.group == group))}">{group.lower()}</a>'
+        for name, _, _, entries in SECTIONS if name in UNSEARCHED for group, _ in entries
+    ]
+    unsearched = ", ".join(left_out[:-1]) + " and " + left_out[-1] if len(left_out) > 1 else left_out[0]
+    sidebar = []
     for name, _, _, entries in SECTIONS:
         groups = []
         for group, _ in entries:
@@ -261,6 +279,8 @@ def theme_page(site_pages, tocs):
         "toc": "".join(asides),
         "toc-inline": "".join(folded),
         "project": f'<nav class="project" aria-label="The project">{project}</nav>',
+        "tabbar": f'<nav class="tabbar" aria-label="Sections">{tabbar}</nav>',
+        "unsearched": f'<p class="results-foot">Search leaves out the {unsearched}. The footer links them too.</p>',
     }
     for marker, body in parts.items():
         if f"<!-- {marker} -->" not in page:
@@ -470,7 +490,7 @@ def main():
     stage_markdown(out, site_pages)
     theme.mkdir(parents=True, exist_ok=True)
     (theme / "index.hbs").write_text(theme_page(site_pages, tocs), encoding="utf-8")
-    for name in ("site.css", "site.js"):
+    for name in ("site.css", "search.js", "site.js"):
         shutil.copy(SITE / "theme" / name, theme / name)
     (book / "book.toml").write_text(book_toml(site_pages), encoding="utf-8")
     assets = out / "assets"
