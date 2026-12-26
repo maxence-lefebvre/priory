@@ -833,8 +833,11 @@ The check keeps new work from starting beside open work. A task that already has
 pull request of its repository, such as a review or CI fix, is never held. It has such work when the
 pull request is recorded for it, when its key names it, with or without the `cli:` prefix, or when
 its branch and the pull request's branch are in one line: either holds every commit of the other.
-The daemon checks this only when it would place a hold, and never releases a hold already placed. A
-stacked batch entry never waits on a task it is stacked on (see [batches.md](batches.md)).
+An agent that opens its pull request inside its run can end the run before the daemon records that
+pull request, so the check may hold the task first. On each tick, the daemon releases an overlap
+hold it placed once the held task has such work, with `met_as` such as `task 2 has its own open
+pull request github:owner/repo#8`. A stacked batch entry never waits on a task it is stacked on
+(see [batches.md](batches.md)).
 
 A file that matches a glob of [`[queue] overlap_ignore`](../reference/factory.md#queue) never
 counts. List the generated files a rebase regenerates, such as `pnpm-lock.yaml` or
