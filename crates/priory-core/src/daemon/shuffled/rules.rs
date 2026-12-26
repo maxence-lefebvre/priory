@@ -14,6 +14,8 @@ pub(super) struct Before {
     delivered: usize,
     /// The state's digest, for a step that must leave the state as it was.
     digest: Option<String>,
+    /// The open `ci-timeout` asks, each with how many gates of its task had fired.
+    timeouts: BTreeMap<i64, i64>,
 }
 
 pub(super) fn before(shuffle: &Shuffle, digested: bool) -> Before {
@@ -22,7 +24,48 @@ pub(super) fn before(shuffle: &Shuffle, digested: bool) -> Before {
         reports: green_reports(&shuffle.db).len() as i64,
         delivered: shuffle.delivered.len(),
         digest: digested.then(|| digest(&shuffle.db)),
+        timeouts: shuffle
+            .db
+            .prepare(
+                "SELECT asks.id, (SELECT count(*) FROM waits WHERE waits.task = asks.task
+                   AND daemon AND fired IS NOT NULL)
+                 FROM asks WHERE name LIKE 'ci-timeout-%' AND answer IS NULL AND withdrawn IS NULL",
+            )
+            .expect("asks read")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("asks read")
+            .map(|row| row.expect("asks read"))
+            .collect(),
     }
+}
+
+/// A `ci-timeout` ask that an event withdraws on its own had a gate fire, or every gate of its
+/// task green: a red check anywhere in a stack still reaches the agent (waits.md, Checks that
+/// stay pending).
+pub(super) fn timeout_withdrawn(db: &Connection, before: &Before) -> Option<String> {
+    for (&ask, &fired) in &before.timeouts {
+        let (withdrawn, now, open, green): (bool, i64, i64, i64) = db
+            .query_row(
+                "SELECT asks.withdrawn_reason IS 'sibling-fired',
+                   (SELECT count(*) FROM waits WHERE waits.task = asks.task
+                     AND daemon AND fired IS NOT NULL),
+                   (SELECT count(*) FROM waits WHERE waits.task = asks.task AND daemon
+                     AND kind = 'checks' AND fired IS NULL AND withdrawn IS NULL),
+                   (SELECT count(*) FROM waits WHERE waits.task = asks.task AND daemon
+                     AND kind = 'checks' AND fired IS NULL AND withdrawn IS NULL AND green IS 1)
+                 FROM asks WHERE id = ?1",
+                [ask],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("asks read");
+        if withdrawn && now == fired && open != green {
+            return Some(format!(
+                "ask {ask} withdrew on green while {} of {open} gates are not green",
+                open - green
+            ));
+        }
+    }
+    None
 }
 
 fn states(db: &Connection) -> BTreeMap<i64, String> {

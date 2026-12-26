@@ -27,6 +27,8 @@ fn play(steps: &[Step]) -> Result<(), String> {
         let digested = matches!(step, Step::Restart | Step::Upgrade | Step::Again { .. });
         let before = rules::before(&shuffle, digested);
         let done = shuffle.apply(step);
+        // Before the pass, whose timeout re-judges each old gate and so hides a wrong judgment.
+        let broken = rules::timeout_withdrawn(&shuffle.db, &before);
         let unchanged = match step {
             Step::Restart | Step::Upgrade => Some(rules::digest(&shuffle.db)),
             Step::Again { .. } if done.again => Some(rules::digest(&shuffle.db)),
@@ -36,7 +38,9 @@ fn play(steps: &[Step]) -> Result<(), String> {
             true => skipped += 1,
             false => shuffle.pass(),
         }
-        let broken = rules::broken(&shuffle, &before, &done, unchanged.as_deref(), &mut applied);
+        let broken = broken.or_else(|| {
+            rules::broken(&shuffle, &before, &done, unchanged.as_deref(), &mut applied)
+        });
         if let Some(broken) = broken {
             return Err(format!(
                 "after step {at}, {step:?}: {broken}\n{}",
