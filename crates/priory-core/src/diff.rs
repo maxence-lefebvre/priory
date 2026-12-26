@@ -119,10 +119,11 @@ pub fn locate_pull(
 }
 
 /// The head the last fetch pinned for `located`, read without fetching.
-pub fn pinned_head(located: &Located) -> Option<String> {
+/// Its fetch's Unix second comes with it. A record of another pull request is none.
+pub fn pinned_head(located: &Located) -> Option<(String, i64)> {
     fetched::read(&located.wanted)
         .pinned
-        .map(|pinned| pinned.head)
+        .map(|pinned| (pinned.head, pinned.at))
 }
 
 fn located(

@@ -35,9 +35,10 @@ optional answer to the task's open ask. The daemon applies both or neither:
   the review in one transaction.
 - An answer that cannot be held, such as one that lets an irreversible step or a command run, needs
   a send with no `hold_ms`. It also needs the head the person read. The daemon compares it with
-  the head that the diff's last fetch pinned, which is the head the page shows. Only before any
-  fetch does it compare with the head the intake last read. When the two differ, or neither knows
-  a head, the review is refused with `409`, so no merge goes out on a diff the person never saw.
+  the head that the diff's last fetch pinned, which is the head the page shows. When the intake
+  read a head after that fetch, or no fetch ran yet, it compares with the intake's head instead.
+  When the two differ, or neither knows a head, the review is refused with `409`, so no merge goes
+  out on a diff the person never saw.
 - A review is refused with `422` when its body on GitHub, with every comment in it, would pass
   60,000 bytes. That count holds the summary and each comment's file, lines, quote and text, since
   a refused line puts them all in the body, and GitHub takes 65,536 characters there.
@@ -66,8 +67,9 @@ A sent review reaches the task's agent once, in one message, as a say does. It w
 agent, waits on an open step ask, and reopens a done task whose pull request is open. The message
 names each comment's file, lines, side and the head it was written on, with the quoted code, or the
 screenshot and the point. Quoted lines start with `>`, and the person's lines with `| `, so no line
-of theirs reads as a header. Each file's name is quoted, with a newline or a quote in it escaped,
-so a name never passes as the person's words. When no agent can take the message, the review still
+of theirs reads as a header. A line ends at each newline, carriage return, vertical tab, form feed
+or Unicode line break, so no quoted line can hold a line that starts with `| `. Each file's name
+is quoted, with a newline or a quote in it escaped, so a name never passes as the person's words. When no agent can take the message, the review still
 goes to GitHub, and a report line on the desk says why the agent did not hear it.
 
 Notes on screenshots go to the agent only.
@@ -83,20 +85,23 @@ review's body holds the summary. Its body and each of its comments end with the 
 
 Each read of GitHub and each post runs on a thread of its own, as a step's `record` command does,
 so a GitHub that hangs holds up no send, undo or answer. At most three copies run at once. A read
-for a copy takes at most 2 minutes in all, and each `gh` call takes at most the factory's
-`command_timeout`, up to 30 s.
+for a copy takes at most 2 minutes in all: each page's `gh` call gets what is left of them, up to
+30 s. A post takes at most the factory's `command_timeout`, up to 30 s.
 
 The post never loses the comments and never posts twice:
 
 1. Before the post, the review is marked `posting` in the state file, with the login it posts as.
 2. A post that GitHub answers with a review marks it `posted`.
-3. A post that runs past its time, or whose answer is unclear, marks it `unsure`. A daemon that
-   stopped during a post finds it `posting`, which counts as unsure.
-4. Before any new try of an unsure post, the daemon reads every page of the pull request's reviews.
+3. A post that runs past its time, or whose answer is unclear, marks it `unsure`.
+4. A stop or an upgrade waits for each running post, within its limit, and stores what it did.
+   After a crash, the next daemon finds the review `posting`, which counts as unsure. It reads
+   only 35 s after the post started, past the post's limit. On Linux, the post's `gh` also ends
+   when the daemon does.
+5. Before any new try of an unsure post, the daemon reads every page of the pull request's reviews.
    A review with the mark from the login that posted is the copy, and nothing more is posted.
-5. A try that does not reach GitHub waits 5 s, then twice as long after each next one, up to
+6. A try that does not reach GitHub waits 5 s, then twice as long after each next one, up to
    10 minutes.
-6. After 30 minutes, the review is `failed`. The read of step 4 comes first, so a desktop that
+7. After 30 minutes, the review is `failed`. The read of step 5 comes first, so a desktop that
    slept after GitHub took the post finds its copy. A report line on the desk says that the review
    did not reach GitHub, or that it may have when no read could say. It also says whether its
    comments reached the agent. The comments stay with the review, and
@@ -106,7 +111,8 @@ A clear refusal from GitHub, such as `403`, marks the review `failed` at once. A
 comment's line makes the next try put every comment in the body. A `422` on that try fails it.
 
 A post goes to the review's own pull request, on that pull request's branch, even after the task
-moves on to another branch of its stack.
+moves on to another branch of its stack. The diff's record names the pull request it pinned, so a
+record of the task's next pull request never gives a review another pull request's head.
 
 ## A moved head
 

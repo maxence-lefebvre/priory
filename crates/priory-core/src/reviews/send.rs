@@ -315,23 +315,26 @@ fn answerable(
     }
     let subject = format!("{repo}#{pull}");
     // The page shows the mirror's head, which a fetch pins: the intake may not have read a push
-    // yet. Only without a fetch does the intake's head stand in.
+    // yet. A head event the intake read after that fetch is newer, and so is its head; without a
+    // fetch, the intake's head stands in.
     let located = crate::diff::locate_pull(tx, &priory_runtime::runtime::home(), task, &subject)?;
     let pinned = located
         .and_then(Result::ok)
         .and_then(|located| crate::diff::pinned_head(&located));
-    let now = match pinned {
-        Some(pinned) => Some(pinned),
-        None => tx
-            .query_row(
-                "SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = ?1
-                   AND type LIKE 'github.pull_request%'
-                   AND json_extract(data, '$.head_sha') IS NOT NULL
-                 ORDER BY seq DESC LIMIT 1",
-                [&subject],
-                |row| row.get(0),
-            )
-            .optional()?,
+    let read_by_intake: Option<(String, Option<i64>)> = tx
+        .query_row(
+            "SELECT json_extract(data, '$.head_sha'), unixepoch(time) FROM inbox
+             WHERE subject = ?1 AND type LIKE 'github.pull_request%'
+               AND json_extract(data, '$.head_sha') IS NOT NULL
+             ORDER BY seq DESC LIMIT 1",
+            [&subject],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let now = match (pinned, read_by_intake) {
+        (Some((_, fetched)), Some((intake, Some(at)))) if at > fetched => Some(intake),
+        (Some((pinned, _)), _) => Some(pinned),
+        (None, intake) => intake.map(|(head, _)| head),
     };
     Ok(match now {
         None => Some(refused(
@@ -416,8 +419,12 @@ pub(super) fn message(repo: &str, pull: u64, summary: &str, comments: &[Sent]) -
         tools::SAYS,
         comments.len()
     );
-    let framed =
-        |text: &str| -> String { text.lines().map(|line| format!("| {line}\n")).collect() };
+    let framed = |text: &str| -> String {
+        super::broken(text)
+            .into_iter()
+            .map(|line| format!("| {line}\n"))
+            .collect()
+    };
     if !summary.trim().is_empty() {
         text.push_str("Summary:\n");
         text.push_str(&framed(summary));
@@ -445,7 +452,7 @@ pub(super) fn message(repo: &str, pull: u64, summary: &str, comments: &[Sent]) -
                     "Comment {number}, on {} {lines} ({side}) at commit {head}:\n",
                     super::quoted(path)
                 ));
-                for line in quote.lines() {
+                for line in super::broken(quote) {
                     text.push_str(&format!("> {line}\n"));
                 }
             }

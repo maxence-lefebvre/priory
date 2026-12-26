@@ -351,6 +351,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if runtime::stopping() {
             let trace = live.trace(&trace);
             adds.stop(&mut db, &trace, counting.get(&home))?;
+            crate::reviews::stop(&mut db, &mut posts)?;
             if let Some((line, _)) = lines.again.take() {
                 lines.waiting.push_front(line);
             }
@@ -726,7 +727,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             && summarizing.is_empty()
             && stalls.calls.is_empty()
             && deliveries.is_empty()
-            && !crate::cloud::polling());
+            && !crate::cloud::polling()
+            && !posts.posting());
         upgrader.tick(&mut db, &trace, &home, working);
         locked.passed();
         ticks::record(tick.elapsed());

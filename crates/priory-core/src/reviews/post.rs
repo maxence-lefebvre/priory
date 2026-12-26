@@ -39,6 +39,39 @@ pub(crate) fn marked(body: &str) -> impl Iterator<Item = &str> {
 #[derive(Default)]
 pub struct Posts {
     running: HashMap<String, JoinHandle<Done>>,
+    /// The reviews of `running` whose thread posts, rather than reads.
+    posting: std::collections::HashSet<String>,
+}
+
+impl Posts {
+    /// Whether a post runs, which an upgrade waits for.
+    pub fn posting(&self) -> bool {
+        !self.posting.is_empty()
+    }
+}
+
+/// On a stop: waits for each post that runs, within its limit, and stores what it did, so the
+/// next daemon never posts a review that GitHub takes after this one ends. A read is left to end
+/// with the process: it posts nothing.
+pub(crate) fn stop(db: &mut Connection, posts: &mut Posts) -> rusqlite::Result<()> {
+    let until = Instant::now() + runtime::loop_timeout() + Duration::from_secs(2);
+    let calls: Vec<String> = posts.posting.iter().cloned().collect();
+    for call in calls {
+        let Some(job) = posts.running.remove(&call) else {
+            continue;
+        };
+        posts.posting.remove(&call);
+        while !job.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if job.is_finished() {
+            let done = job
+                .join()
+                .unwrap_or_else(|_| Done::Later("its thread panicked".to_owned()));
+            ended(db, posts, &call, done)?;
+        }
+    }
+    Ok(())
 }
 
 /// How a thread of a copy ended.
@@ -65,6 +98,7 @@ pub(crate) fn tick(db: &mut Connection, home: &Path, posts: &mut Posts) -> rusql
         .collect();
     for call in finished {
         let job = posts.running.remove(&call).expect("a finished copy runs");
+        posts.posting.remove(&call);
         let done = job
             .join()
             .unwrap_or_else(|_| Done::Later("its thread panicked".to_owned()));
@@ -211,11 +245,15 @@ fn ended(db: &Connection, posts: &mut Posts, call: &str, done: Done) -> rusqlite
         Done::Later(why) => later(db, call, &why),
         Done::Failed { maybe, why } => failed(db, call, &due, maybe, &why),
         Done::Ready { login, body } => {
-            // Stored before the post starts: a restart in the post reads for the copy first.
+            // Stored before the post starts: a restart in the post reads for the copy first, and
+            // only once the post's limit has passed, so a `gh` that outlived a crash is done.
+            let after = runtime::loop_timeout().as_secs() + 5;
             db.execute(
                 &format!(
                     "UPDATE reviews SET github = 'posting', tries = tries + 1, login = ?2,
-                       first_try = coalesce(first_try, {NOW_MS}) WHERE call = ?1"
+                       first_try = coalesce(first_try, {NOW_MS}),
+                       next_try = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+{after} seconds')
+                     WHERE call = ?1"
                 ),
                 params![call, login],
             )?;
@@ -223,6 +261,7 @@ fn ended(db: &Connection, posts: &mut Posts, call: &str, done: Done) -> rusqlite
             let job =
                 std::thread::spawn(move || Done::Posted(runtime::post_review(&repo, pull, &body)));
             posts.running.insert(call.to_owned(), job);
+            posts.posting.insert(call.to_owned());
             Ok(())
         }
         Done::Posted(Ok(reply)) => {

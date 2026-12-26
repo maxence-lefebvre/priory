@@ -13,6 +13,7 @@ mod send;
 
 pub(crate) use listed::read;
 pub use post::Posts;
+pub(crate) use post::stop;
 pub(crate) use post::tick as post;
 pub use send::{Answered, Send};
 pub(crate) use send::{answered, tick, withdrawn_with};
@@ -440,8 +441,31 @@ pub(crate) fn code_span(path: &str) -> String {
 /// `quote` in a fenced block longer than any run of backticks in it: GitHub renders it as code,
 /// where `@name` mentions nobody and `#1` links nothing.
 pub(crate) fn fenced(quote: &str) -> String {
-    let fence = "`".repeat((ticks(quote) + 1).max(3));
+    let quote = broken(quote).join("\n");
+    let fence = "`".repeat((ticks(&quote) + 1).max(3));
     format!("{fence}\n{quote}\n{fence}")
+}
+
+/// The lines of `text`, split at every character a reader may take for a line's end: a newline, a
+/// carriage return alone or before a newline, a vertical tab, a form feed, and Unicode's next
+/// line, line and paragraph separators. So a line framed as code or as the person's never holds
+/// another that starts afresh.
+pub(crate) fn broken(text: &str) -> Vec<&str> {
+    let ends = [
+        '\n', '\r', '\u{0B}', '\u{0C}', '\u{85}', '\u{2028}', '\u{2029}',
+    ];
+    let mut lines = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(ends) {
+        lines.push(&rest[..at]);
+        let end = rest[at..].chars().next().map_or(1, char::len_utf8);
+        let crlf = rest[at..].starts_with("\r\n");
+        rest = &rest[at + if crlf { 2 } else { end }..];
+    }
+    if !rest.is_empty() {
+        lines.push(rest);
+    }
+    lines
 }
 
 /// A comment as the review's body on GitHub holds it: its file, lines and why it is not on a line,
@@ -496,6 +520,25 @@ mod tests {
                 false => side != "up" && first >= 1 && last >= first,
             };
             prop_assert_eq!(draft.anchor().is_ok(), fits);
+        }
+    }
+
+    #[test]
+    fn every_line_end_a_reader_may_see_breaks_a_line_and_none_stays_inside_one() {
+        let text = "a\r\nb\rc\nd\u{2028}e\u{0B}f\n";
+        assert_eq!(broken(text), ["a", "b", "c", "d", "e", "f"]);
+        assert_eq!(broken("a\n\nb"), ["a", "", "b"]);
+        assert!(broken("").is_empty());
+        assert_eq!(fenced("x\ry"), "```\nx\ny\n```");
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn no_broken_line_holds_a_line_end(text in "\\PC*|[\\r\\n\\u{2028}a`]*") {
+            for line in broken(&text) {
+                let ends = ['\n', '\r', '\u{2028}'];
+                proptest::prop_assert!(!line.contains(ends), "{:?}", line);
+            }
         }
     }
 

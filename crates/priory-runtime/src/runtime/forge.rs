@@ -662,6 +662,7 @@ pub fn post_review(repo: &str, number: u64, review: &[u8]) -> Result<String, Pos
         "--input",
         "-",
     ]);
+    ends_with_its_thread(&mut command);
     let posted = fed_raw_within(&mut command, Some(review.to_vec()), loop_timeout());
     posted
         .map(|out| String::from_utf8_lossy(&out).into_owned())
@@ -672,6 +673,34 @@ pub fn post_review(repo: &str, number: u64, review: &[u8]) -> Result<String, Pos
             },
             None => PostFailed::Unsure(why),
         })
+}
+
+/// Makes `command` end when the thread that starts it ends, as when the daemon crashes: it runs in
+/// a process group of its own, so nothing else would end it, and a post that GitHub took after the
+/// daemon that started it stopped would be posted again by the next. Linux only: elsewhere, the
+/// next try waits past the post's limit.
+fn ends_with_its_thread(command: &mut Command) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let parent = std::process::id() as libc::pid_t;
+        // SAFETY: between fork and exec, the closure calls only `prctl`, `getppid` and `_exit`,
+        // which are async-signal-safe, and allocates nothing.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                // The daemon died between the fork and the `prctl`.
+                if libc::getppid() != parent {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
 }
 
 /// Sets the commit status `context` of commit `sha` of `repo` to `state`, with `description`.

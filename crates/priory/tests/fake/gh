@@ -10,6 +10,7 @@
 # A review post on `api repos/<repo>/pulls/<n>/reviews` appends its body to FAKE_DIR/reviews-posted and lists the review
 # in FAKE_DIR/reviews-listed, which the first page of `api repos/<repo>/pulls/<n>/reviews?...` prints. FAKE_DIR/review-post-hang
 # makes the next post hang after GitHub took it, and FAKE_DIR/review-post-422 refuses each post with inline comments.
+# FAKE_DIR/review-post-slow holds seconds that each post waits before GitHub takes it.
 # FAKE_DIR/review-post-422-all refuses every post with 422, FAKE_DIR/review-post-403 with 403, and
 # FAKE_DIR/review-list-hang makes each read of the reviews hang, and FAKE_DIR/review-list-fail fail.
 set -u
@@ -22,6 +23,7 @@ case "$1 $2" in
     fi
     if [ -e "$FAKE_DIR/review-post-422-all" ]; then echo 'gh: Validation Failed (HTTP 422)' >&2; exit 1; fi
     if [ -e "$FAKE_DIR/review-post-403" ]; then echo 'gh: Resource not accessible by integration (HTTP 403)' >&2; exit 1; fi
+    if [ -e "$FAKE_DIR/review-post-slow" ]; then sleep "$(cat "$FAKE_DIR/review-post-slow")"; fi
     jq -c . <<<"$body" >> "$FAKE_DIR/reviews-posted"
     id=$((100 + $(wc -l < "$FAKE_DIR/reviews-posted")))
     jq -c --argjson id "$id" --arg login "$(cat "$FAKE_DIR/gh-user" 2>/dev/null || echo sam)" \
