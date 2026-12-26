@@ -462,7 +462,8 @@ request. See Holds in
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `reason` | string | yes | | Why the task waits, shown to a person | `"triage first"` |
 | `until` | string | no | | An RFC 3339 instant, or a duration such as `2 hours` after the hold | `"2 hours"` |
-| `after` | integer, string, or a list of them | no | | Other tasks' ids, until each ends, or Linear issues, until each is Done or Canceled | `[12, "ENG-7"]` |
+| `after` | integer, string, or a list of them | no | | Other tasks' ids or keys, until each ends, or Linear issues, until each is Done or Canceled | `[12, "cli:login", "ENG-7"]` |
+| `stack_on` | integer or string | no | | Another task's id or key: until it waits on its open pull request, then the task starts from its branch (see [runs.md](../daemon/runs.md#stacking-on-another-task)) | `"cli:login"` |
 | `after_merge` | integer, or a list of them | no | | Other tasks' ids: until every pull request of each merged, or it ended with none | `12` |
 | `merge` | string, or a list of them | no | | Pull requests, `owner/name#42` or `42` in the task's repository: until each merges | `"owner/name#42"` |
 | `if_closed` | `release`, `drop` or `ask` | no | `ask` | What a pull request closed without a merge does. With `merge` or `after_merge` only | `"drop"` |
