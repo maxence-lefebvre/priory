@@ -41,8 +41,11 @@ export function kindOf(file, read = null) {
   if (file.status === "deleted" && !lines) return { tag: "deleted", says: "Deleted an empty file." };
   if (!lines && file.old_mode !== file.new_mode) return { tag: "mode", says: `Only its mode changed, from ${file.old_mode} to ${file.new_mode}.` };
   if (!lines) return { tag: null, says: "No line changed." };
-  const tag = file.status === "added" ? "new" : file.status === "deleted" ? "deleted" : file.status === "renamed" ? `renamed, ${file.similarity}% alike` : file.status === "copied" ? `copied, ${file.similarity}% alike` : file.new_mode === LINK ? "symbolic link" : null;
-  return generated(file.path) ? { tag: "generated", says: null, hold: true } : { tag, says: null };
+  const moved = file.status === "renamed" || file.status === "copied";
+  const tag = file.status === "added" ? "new" : file.status === "deleted" ? "deleted" : moved ? `${file.status}, ${file.similarity}% alike` : file.new_mode === LINK ? "symbolic link" : null;
+  if (generated(file.path)) return { tag: "generated", says: null, hold: true };
+  // The tree has room for one word: the file's head keeps the detail.
+  return moved ? { tag, short: file.status, says: null } : { tag, says: null };
 }
 
 /** The file after `path` in `order`, or before it with `step` -1, or null at an end. */

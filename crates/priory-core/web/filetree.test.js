@@ -83,3 +83,9 @@ test("markup in a file's name stays its name", () => {
   const rows = rowsOf(treeOf([file("<img src=x onerror=alert(1)>/a.js"), file("b/\u202Egnp.js")]));
   assert.deepEqual(rows.map((row) => row.name), ["<img src=x onerror=alert(1)>", "a.js", "b", "\u202Egnp.js"]);
 });
+
+test("numbers in names sort by value, so step_2 comes before step_10", () => {
+  const tree = treeOf(["step_10.rs", "step_2.rs", "step_1.rs", "Step_3.rs"].map((path) => file(path)));
+  assert.deepEqual(shown(rowsOf(tree)), ["step_1.rs", "step_2.rs", "Step_3.rs", "step_10.rs"]);
+  assert.deepEqual(orderOf(tree), ["step_1.rs", "step_2.rs", "Step_3.rs", "step_10.rs"], "Next file walks the same order");
+});

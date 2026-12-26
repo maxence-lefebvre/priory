@@ -38,8 +38,8 @@ test("a broken token fails its pairs, named with their ratio", () => {
     "ink light: --syn-keyword on --ok-soft 2.42 < 4.5",
     "ink light: --syn-keyword on --danger-soft 2.26 < 4.5",
     "ink light: --syn-keyword on --you-soft 2.37 < 4.5",
-    "ink light: --syn-keyword on --diff-add-word 2.27 < 4.5",
-    "ink light: --syn-keyword on --diff-del-word 2.13 < 4.5",
+    "ink light: --syn-keyword on --diff-add-word 1.84 < 4.5",
+    "ink light: --syn-keyword on --diff-del-word 1.74 < 4.5",
   ]);
 });
 

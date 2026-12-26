@@ -3,13 +3,14 @@
 // text is untrusted, so it draws only through Markdown.
 import { memo, useCallback, useRef } from "react";
 import { namedFile, sectionsOf, summaryOf, unfolded } from "../reading.js";
+import { ago } from "../times.js";
 import { Markdown, OpenCode } from "./Md.jsx";
 import { Icon } from "./Icon.jsx";
 import { Time } from "./Text.jsx";
 
 const Source = memo(function Source({ found }) {
   const where = found.source === "stored" ? "as it stood when the pull request closed" : "from GitHub";
-  return <p className="ctx"><span>{`#${found.number} ${where}, `}<Time iso={found.at} />{found.head ? <>{", head "}<span className="mono">{String(found.head).slice(0, 7)}</span></> : null}</span></p>;
+  return <p className="ctx"><span>{`#${found.number} ${where}, read `}<Time iso={found.at} text={ago(found.at)} />{found.head ? <>{", head "}<span className="mono">{String(found.head).slice(0, 7)}</span></> : null}</span></p>;
 });
 
 /** `read` is the description's query; `order` the diff's paths, which a name in it opens with `onOpen`. */

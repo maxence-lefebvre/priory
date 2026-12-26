@@ -17,6 +17,7 @@ test("each kind of file says what it is", () => {
   assert.equal(kindOf(file({}), { too_large: true, hunks: [] }).tag, "too large");
   assert.equal(kindOf(file({ status: "renamed", old_path: "b.rs", added: 0, deleted: 0, similarity: 100 })).says, "Renamed from b.rs, with no change.");
   assert.equal(kindOf(file({ status: "renamed", old_path: "b.rs", similarity: 92 })).tag, "renamed, 92% alike");
+  assert.equal(kindOf(file({ status: "renamed", old_path: "b.rs", similarity: 92 })).short, "renamed", "the tree names the kind in one word");
   assert.equal(kindOf(file({ status: "deleted", added: 0, deleted: 3 })).tag, "deleted");
   assert.equal(kindOf(file({ added: 0, deleted: 0, new_mode: "100755" })).says, "Only its mode changed, from 100644 to 100755.");
   assert.equal(kindOf(file({ status: "added", added: 0, deleted: 0 })).says, "A new empty file.");

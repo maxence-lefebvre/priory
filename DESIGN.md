@@ -1258,7 +1258,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Phone**: the frame's tab bar hides. A header holds "‹" and three places as a segmented
   control: Diff, Files and Description. Each place keeps its own scroll. The diff is unified, with
   wrapped lines. The first place is the description, unless the address names a file. The foot
-  holds "Read the diff, N files" or "Next file: name", and Answer.
+  holds "Read the diff, N files" or "Next file: name", and Answer. The header's "‹" is the only way
+  back: the head drops "‹ Task".
 - **File card**: `--surface`, a `--line` edge, `--radius-card`. Its sticky head holds the path in
   mono with its folder in `--text-3`, a tag for what the file is ("new", "deleted", "renamed, 98%
   alike", "mode", "binary", "generated", "too large"), `+N` in `--ok-text`, `-N` in `--danger-text`,
@@ -1272,17 +1273,18 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Syntax**: `--syn-keyword`, `--syn-function`, `--syn-constant`, `--syn-string` and
   `--syn-comment` (italic), each at 4.5:1 or more on every line background, as `contrast.js`
   asserts. No gold: gold stays the person's. Colours come after the text with no change of layout.
-- **Tree**: folders first, each by name. A folder that holds one folder joins it in one row
-  (`crates/mailer/src`). A folder shows its viewed count over its files and its lines; on a phone it
-  says "2 files, 0 viewed" under its name. A file row holds a checkbox, its name and its lines, or
-  its tag. The file on screen sits on `--action-soft` with a 3 px `--action` edge. Above the tree,
+- **Tree**: folders first, each by name, with numbers by value: `step_2` before `step_10`. A folder
+  that holds one folder joins it in one row (`crates/mailer/src`). A folder's name takes the whole
+  row, and "2 files, 0 viewed" and its lines go under it. A file row holds a checkbox, its name and
+  its lines, or its tag in one word: "renamed", where the file's head says "renamed, 98% alike". The file on screen sits on `--action-soft` with a 3 px `--action` edge. Above the tree,
   a filter with its `/` key and "Fold all" or "Unfold all". Rows are 28 px on a fine pointer and
   44 px on a coarse one.
 - **Description**: the summary, the text before its first heading or else its first section, under "The description" and
   "its summary", then "Read all of it `D`". Read in full, it lists its sections as chips, draws
   GitHub's folds open under a dashed `--control-line` rule ("GitHub folds what follows under “Logs”.
   Here it is open."), and draws a file the diff holds, named in code, as a link that opens it. A
-  source line names where the text came from and when.
+  source line names where the text came from and when: "#212 from GitHub, read 2 min ago, head
+  abc1234".
 - **Hostile content**: names and lines stay text. A hidden direction or zero-width character
   shows as its code in `«U+202E»`, and the file's head warns in `--warn-text`. A line longer than
   4 KB ends with `«line cut at 4 KB»`, and the head counts such lines.
@@ -1295,7 +1297,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   the pull request on GitHub, fetched 2 min ago." When GitHub could not be read, the line turns to
   `--warn-text` with `triangle-alert`, in a `--line` border: "GitHub could not be read: why. This
   is the pull request on GitHub as fetched 14 min ago."
-- **Keys**: `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
+- **Keys**: a touch screen shows no key hints: no hint bar, and no `kbd` on a button or the filter.
+  `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
   viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
   In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
   No key on this page answers an ask.

@@ -1,7 +1,9 @@
 // The files of a diff as a tree by folder: folders first, then files, each by name. A folder that
 // holds only one folder joins it in one row, as `worker/src`.
 
-const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+// Numbers in names sort by value, so step_2 comes before step_10.
+const NAMES = new Intl.Collator("en", { numeric: true });
+const byName = (a, b) => NAMES.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 /** The tree of `files`, each a file of `GET /api/tasks/{id}/files`. */
 export function treeOf(files) {

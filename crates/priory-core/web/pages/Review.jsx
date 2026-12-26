@@ -30,13 +30,13 @@ const STYLES = [["split", "Split"], ["unified", "Unified"]];
 
 const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
 
-const Head = memo(function Head({ task, viewedCount, total }) {
+const Head = memo(function Head({ task, viewedCount, total, back }) {
   const pr = task.pull_request;
   const sum = checkSum(pr?.checks);
   const ask = openAsk(task);
   return (
     <div className="rvhead">
-      <p className="ctx"><a className="back" href={`/tasks/${task.id}`}><Icon name="chevron-left" size="s15" />Task</a><span className="mono">{taskLabel(task.key)}</span><span>{task.step}</span></p>
+      <p className="ctx">{back ? <a className="back" href={`/tasks/${task.id}`}><Icon name="chevron-left" size="s15" />Task</a> : null}<span className="mono">{taskLabel(task.key)}</span><span>{task.step}</span></p>
       <h1 className="question">{ask?.question ?? ask?.title ?? pr?.title ?? taskLabel(task.key)}</h1>
       {pr ? <a className="prpin" href={pr.url} rel="noopener noreferrer" target="_blank"><Icon name="workflow" size="s15" /><span><span className="mono">{`${pr.repo}#${pr.number}`}</span>{` ${pr.title ?? ""}`}</span><Icon name="external-link" size="s15" /></a> : null}
       <p className="rvchips">
@@ -200,7 +200,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const filesState = listed ? null : filesRead.isError || filesRead.data ? (
     <p className="note pad fail" role="status">{`Could not read the files: ${filesRead.data?.reason ?? filesRead.error?.message ?? "no answer"}. `}<button type="button" className="ghost" onClick={() => filesRead.refetch()}>Retry</button></p>
   ) : <div className="dfwait pad" aria-busy="true"><i /><i /><i /></div>;
-  const head = <Head task={task} viewedCount={viewedCount} total={files.length} />;
+  // A phone goes back with its header's arrow alone.
+  const head = <Head task={task} viewedCount={viewedCount} total={files.length} back={wide} />;
   const bars = <Bars push={push} onShow={() => setAt(push)} diff={task.diff} />;
   const list = filesState ?? (
     <>

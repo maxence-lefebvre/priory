@@ -13,7 +13,8 @@ const Lines = memo(function Lines({ added, deleted }) {
 const Row = memo(function Row({ row, on, current, folded, viewed, count, onOpen, onFold, onFocus, onViewed, onKeyDown }) {
   const shown = marked(row.name);
   const folder = row.kind === "folder";
-  const tag = folder ? null : kindOf(row.node).tag;
+  const kind = folder ? null : kindOf(row.node);
+  const tag = kind ? (kind.short ?? kind.tag) : null;
   return (
     <li role="treeitem" id={`ft-${row.path}`} aria-level={row.depth + 1} aria-expanded={folder ? !folded : undefined} aria-selected={current}
       aria-current={current ? "true" : undefined} tabIndex={on ? 0 : -1} data-depth={Math.min(row.depth, 8)} data-path={row.path}
@@ -21,9 +22,9 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, onOpen,
       onFocus={onFocus} onKeyDown={onKeyDown} onClick={() => (folder ? onFold(row.path, !folded) : onOpen(row.path))}>
       {folder ? <Icon name={folded ? "chevron-right" : "chevron-down"} size="s15" />
         : <input type="checkbox" tabIndex={-1} checked={viewed} aria-label={`Viewed ${shown.text}`} onClick={(event) => event.stopPropagation()} onChange={(event) => onViewed(row.node, event.target.checked)} />}
-      <span className="ftname mono"><span className="ftn">{shown.text}</span>{folder ? <span className="ftsub">{`${count.files} ${count.files === 1 ? "file" : "files"}, ${count.viewed} viewed`}</span> : null}</span>
-      {folder ? <span className="ftmeta" aria-hidden="true">{`${count.viewed}/${count.files}`}</span> : tag ? <span className="ftmeta">{tag}</span> : null}
-      <Lines added={folder ? count.added : row.node.added} deleted={folder ? count.deleted : row.node.deleted} />
+      <span className="ftname mono"><span className="ftn">{shown.text}</span>{folder ? <span className="ftsub">{`${count.files} ${count.files === 1 ? "file" : "files"}, ${count.viewed} viewed `}<Lines added={count.added} deleted={count.deleted} /></span> : null}</span>
+      {folder ? null : tag ? <span className="ftmeta">{tag}</span> : null}
+      {folder ? null : <Lines added={row.node.added} deleted={row.node.deleted} />}
     </li>
   );
 });

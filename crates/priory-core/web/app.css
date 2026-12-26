@@ -1899,9 +1899,12 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
   .ftfind .field.search input { height: var(--control); font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .rvfiles, .rvplace { scroll-behavior: auto; } }
-.ftrow .ftsub { display: none; font: 400 12px/16px var(--font-ui); color: var(--text-3); }
-.review.places .ftrow.folder .ftsub { display: block; }
-.review.places .ftrow.folder .ftmeta { display: none; }
+/* A folder's name takes the row; its counts go on a second line, so "crates/billing" shows whole. */
+.ftrow.folder .ftname { grid-column: 2 / -1; }
+.ftrow .ftsub { display: block; font: 400 12px/16px var(--font-ui); color: var(--text-3); }
+.ftrow .ftsub .rvlines { margin-left: 4px; vertical-align: -1px; }
+/* A touch screen has no keys to hint at. */
+@media (hover: none) and (pointer: coarse) { .review kbd, .review .rvhints { display: none; } }
 .review.places .ftrow { padding-top: 4px; padding-bottom: 4px; }
 .rvdesc .note.fail, .review .note.pad.fail { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
 .rvdesc .note.fail .ghost, .review .note.pad.fail .ghost { padding: 0 8px; }
