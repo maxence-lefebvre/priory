@@ -5,7 +5,9 @@ use std::time::Duration;
 
 mod revision;
 
-// shortcut: hand-written JSON-RPC over stdio for initialize, ping, tools/list and tools/call; switch to rmcp if Priory needs more of MCP.
+pub use revision::{REVISION, VERSION, modern};
+
+// shortcut: hand-written JSON-RPC over stdio for server/discover, initialize, ping, tools/list and tools/call; switch to rmcp if Priory needs more of MCP.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// What every agent learns on connecting: how to run a heavy command behind the memory gate, and,
@@ -159,7 +161,18 @@ pub fn respond(line: &str, tools: &Value, instructions: &str, call: &Call) -> Op
     };
     let id = request.get("id")?.clone();
     let params = &request["params"];
-    let result = match request["method"].as_str().unwrap_or_default() {
+    let method = request["method"].as_str().unwrap_or_default();
+    if revision::modern(params) || method == "server/discover" {
+        return Some(revision::respond(
+            id,
+            method,
+            params,
+            tools,
+            instructions,
+            call,
+        ));
+    }
+    let result = match method {
         "initialize" => {
             let asked = params["protocolVersion"].as_str().unwrap_or_default();
             let version = VERSIONS
