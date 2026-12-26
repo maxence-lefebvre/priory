@@ -497,7 +497,7 @@ impl Shuffle {
                     .iter()
                     .find(|pull| pull.resource() == resource);
                 let sha = pull.map_or_else(|| head.clone(), |pull| pull.head().to_owned());
-                let running = super::github::CHECKS
+                let names: Vec<String> = super::github::CHECKS
                     .iter()
                     .filter(|name| {
                         self.github
@@ -505,8 +505,13 @@ impl Shuffle {
                             .get(&sha)
                             .is_none_or(|checks| !checks.contains_key(*name))
                     })
-                    .count() as u64;
-                Ok(crate::head_reads::Head { sha, running })
+                    .map(|name| (*name).to_owned())
+                    .collect();
+                Ok(crate::head_reads::Head {
+                    sha,
+                    running: names.len() as u64,
+                    names,
+                })
             }
         };
         let trace = trace(&self.factory);
