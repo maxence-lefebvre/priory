@@ -32,8 +32,8 @@ const QUEUE = {
   revision: 9,
   bands: ["now", "later"],
   waiting: [
-    task(5, "queued", { band_position: 1, title: "First", turn: { party: "room", why: "first in the queue" } }),
-    task(6, "queued", { band_position: 2, title: "Second", turn: { party: "room", why: "queue position 2" } }),
+    task(5, "queued", { band_position: 1, title: "First", turn: { party: "room", why: "starts when a runner has room" } }),
+    task(6, "queued", { band_position: 2, title: "Second", turn: { party: "room", why: "behind ENG-5" } }),
     task(7, "held", { reason: "", turn: { party: "you", why: "held: until the release" } }),
   ],
   ended: [task(8, "done", { ended: SINCE })],
@@ -53,7 +53,7 @@ test("the Queue draws its sections in order, with Up next, lane caps, bands and 
   assert.match(html, /<div id="queue-up_next-body"><div class="strip"><ol><li><time [^>]*>now, when a runner has room<\/time><a href="\/tasks\/5" title="task 5"><span class="mono">ENG-5<\/span> first in the queue<\/a><\/li><\/ol><\/div>/);
   assert.match(html, /<div class="sec">Lane caps<span>runs per lane on this runner<\/span><\/div><ul class="strip caps"><li><span class="mono">web<\/span><span class="t-warn">2 of 2 running<\/span><span class="cap">max_running 2<\/span><\/li><\/ul>/);
   assert.match(html, /<div class="sec">Band now<span>2<\/span><\/div><div class="row trow" data-href="\/tasks\/5"><svg class="mk room" [^>]*aria-label="Waits for room">.*?<\/svg><span class="ti">First<\/span>.*?<span class="meta"><span class="num">#1<\/span><a href="\/tasks\/5" title="task 5">/);
-  assert.match(html, /<span class="ti">Second<\/span>.*?<p class="turn"><span class="party">Waits for room:<\/span> queue position 2<\/p><details class="move" data-move="6"><summary id="move-6" class="btn secondary" aria-label="Move ENG-6">Move<svg/);
+  assert.match(html, /<span class="ti">Second<\/span>.*?<p class="turn"><span class="party">Waits for room:<\/span> behind ENG-5<\/p><details class="move" data-move="6"><summary id="move-6" class="btn secondary" aria-label="Move ENG-6">Move<svg/);
   assert.match(html, /<div class="pick"><button type="button" id="move-6-0" data-action="move" data-task="6" data-option="0">To the top<\/button><button type="button" id="move-6-1" data-action="move" data-task="6" data-option="1">Up one<\/button><button type="button" id="move-6-2" data-action="move" data-task="6" data-option="2">To band later<\/button><\/div><\/details>/);
 });
 
@@ -110,7 +110,7 @@ test("an open Move menu stays open, and its refusal shows under its row", (t) =>
   t.after(() => moving.set({ busy: null, notices: new Map(), open: null }));
   moving.set({ busy: 5, notices: new Map([[5, "Not moved: the queue changed."]]), open: 5 });
   const html = draw(t, QueuePage, { href: "/queue", size: "compact", data: { [K("queue")]: QUEUE } });
-  assert.match(html, /<p class="turn"><span class="party">Waits for room:<\/span> first in the queue<\/p><details class="move" data-move="5" open="">/);
+  assert.match(html, /<p class="turn"><span class="party">Waits for room:<\/span> starts when a runner has room<\/p><details class="move" data-move="5" open="">/);
   assert.match(html, /id="move-5-0" data-action="move" data-task="5" data-option="0" aria-disabled="true">Down one/);
   assert.match(html, /<\/details><p class="note warn" role="status"><svg[^>]*>.*?<\/svg><span>Not moved: the queue changed.<\/span><\/p><\/div>/);
   assert.match(html, /<div class="sec">Band now<span>2<\/span><\/div><div class="row trow"/);

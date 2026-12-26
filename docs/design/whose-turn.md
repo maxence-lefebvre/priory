@@ -66,6 +66,7 @@ come from R4.1 (`docs/prd.md:438`) and the code.
 | `asleep` on an ask | From the ask, below | `asks.created` | The ask's question, first line |
 | `asleep` on waits | From the first open wait, below | `waits.created` | `waits on <on>`, as `priory waits` prints it |
 | `held` | From the hold, below | `holds.created` | `hold.rs` text for the kind (`crates/priory-core/src/hold.rs:530`) |
+| `asleep` or `held` on nothing open | `you` | `tasks.changed` | `asleep with nothing to wake it`, or `held with nothing to wake it` |
 | `blocked` | `you` | `tasks.changed` | The agent's blocked summary |
 | `failed` | `you` | `task_ends` time | `failed at <step>: <reason>`; revive or drop |
 | `done`, `dropped` | `nobody` | `task_ends` time | `done`, `dropped`, with the merged pull request when there is one |
@@ -140,7 +141,7 @@ A queued task's reason is the first check that holds it, in the order of
 | Shared agent busy | `agent` | `waits for agent X: its shared session serves task N` (`admission.rs:171`) |
 | Cloud | `room` | the four texts of `cloud.rs:280` |
 | Room, or behind the head | `room` | `waits for room...`, `waits behind task N` (`admission.rs:235`) |
-| None of these | `room` | `first in the queue`, `a band above it`, `queue position <n>` |
+| None of these | `room` | `behind <key>`, the task before it in start order; `starts when a runner has room` for the first |
 
 The spend cap and the review limit name the person. They are waits for room, but only a person
 can lift them: raise the cap, or review the open pull requests.
@@ -234,8 +235,9 @@ Slice 1 follows the code where it and the tables above disagree:
 - The queue has more reasons than the table. `waits for workflow <name>, which the factory lacks`
   and an abbot's breaker that waits for a person's answer are `you`. A red base branch and
   `waits to fetch` are `world`. Waiting for tmux, a connectors check and a worktree that waits to
-  be added back are `room`. A queued task with no reason says `first in the queue`, `queue position <n>`
-  or `waits in the queue`, never `a band above it`.
+  be added back are `room`. A queued task with no reason says `behind <key>`, naming the task
+  before it in start order without its scheme, and a schedule's firing by its trigger, or `starts when a runner has room` when it is first.
+  `waits in the queue` is left for a task the start order does not list.
 - An ask is autopilot's turn while a window covers its lane and autopilot has not judged its
   revision. The full eligibility needs the factory, which the listings do not read.
 - A running task's holds give no turn: it works now, and they apply after its turn.

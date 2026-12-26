@@ -1217,7 +1217,7 @@ open Priory window when there is one.
   `blocked` task has the `stopped` mark, and its sentence still says "Waits on you". Line 1 is the
   title in 600 `--type-body`, with the age at its right end in `--text-3`. Line 2, the meta line in
   `--type-caption` and `--text-3`, holds the [Key](#turn-marks), then workflow and step, state, the
-  PRs and batch tags, lane, band and the runner. Line 3 is the [Turn sentence](#turn-marks), from
+  PRs and batch tags, lane, band and the runner. A part with nothing to say is left out. Line 3 is the [Turn sentence](#turn-marks), from
   `turn.party` and `turn.why`. The page works out no turn of its own. A row has no chevron: a tap
   anywhere on it opens the task. A live run's row is the same, with the `agent` mark, and its meta
   line holds the key, step, agent and model, band, runner and run id.
@@ -1234,9 +1234,9 @@ open Priory window when there is one.
   duration, tokens and started (runs). On Tasks the state cell holds the turn mark and the state
   word, the Task column is 176 px so a key's date part fits whole, and the turn sentence sits under
   the title. Numbers are right aligned in `tabular-nums`.
-- **One line**: on the Tasks table a row takes one line, its title cut with an ellipsis and its
-  PRs and batch tags kept whole after it. The turn sentence and a Sent line each keep their own
-  line. A key or a step never truncates: a key part that does not fit moves whole to the next
+- **Title**: on the Tasks table a title wraps to two lines and is cut with an ellipsis only past
+  them, with its PRs and batch tags kept whole after it. The turn sentence and a Sent line each
+  keep their own line. A key or a step never truncates: a key part that does not fit moves whole to the next
   line, as on a phone. A step that does not fit moves whole under its workflow. A step
   equal to its workflow's name is written once. A narrow last column holds the `chevron-right`, so Age holds the
   time alone and shows a full date at 1440 px.

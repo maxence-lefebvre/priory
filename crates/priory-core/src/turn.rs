@@ -109,7 +109,7 @@ pub struct Unruled(pub String);
 /// The party a queued task's reason gives, in the order the start checks run, or none when no
 /// rule covers it.
 pub fn queue_party(reason: &str) -> Option<Party> {
-    const RULES: [(&str, Option<&str>, Party); 33] = [
+    const RULES: [(&str, Option<&str>, Party); 35] = [
         ("waits: priory is paused", None, Party::You),
         ("a person holds ", None, Party::You),
         ("waits: spend cap", None, Party::You),
@@ -144,6 +144,8 @@ pub fn queue_party(reason: &str) -> Option<Party> {
         ("waits for ", Some(" to turn green: "), Party::World),
         ("first in the queue", None, Party::Room),
         ("queue position ", None, Party::Room),
+        ("starts when a runner has room", None, Party::Room),
+        ("behind ", None, Party::Room),
         ("waits in the queue", None, Party::Room),
         ("runs its ", None, Party::Agent),
         ("runner ", Some("'s filter "), Party::Room),
@@ -178,6 +180,9 @@ struct Task {
     reason: Option<String>,
     changed: Option<String>,
     lane: Option<String>,
+    /// Its place in the start order, and the key of the task that starts before it.
+    place: Option<i64>,
+    ahead: Option<String>,
 }
 
 struct Ask {
@@ -459,15 +464,20 @@ impl Facts {
     }
 
     fn read_tasks(&mut self, db: &Connection, ids: &str) -> rusqlite::Result<()> {
-        let mut statement = db.prepare_cached(
-            "SELECT id, key, state, step, reason, changed, lane,
+        let mut statement = db.prepare_cached(&format!(
+            "WITH queue AS (SELECT id, row_number() OVER (ORDER BY {order}) AS place,
+               lag(key) OVER (ORDER BY {order}) AS ahead
+               FROM tasks WHERE state IN ('queued', 'ready'))
+             SELECT id, key, state, step, reason, changed, lane,
                CASE WHEN state IN ('done', 'failed', 'dropped') THEN
                  (SELECT max(ended) FROM task_ends WHERE task_ends.task = tasks.id) END,
                CASE WHEN state = 'done' THEN (SELECT resource FROM pull_requests
                  WHERE pull_requests.task = tasks.id AND pull_requests.state = 'merged'
-                 ORDER BY created DESC LIMIT 1) END
-             FROM tasks WHERE id IN (SELECT value FROM json_each(?1))",
-        )?;
+                 ORDER BY created DESC LIMIT 1) END,
+               queue.place, queue.ahead
+             FROM tasks LEFT JOIN queue USING (id) WHERE id IN (SELECT value FROM json_each(?1))",
+            order = crate::state::START_ORDER
+        ))?;
         let rows = statement.query_map(params![ids], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
@@ -478,6 +488,8 @@ impl Facts {
                     reason: row.get(4)?,
                     changed: row.get(5)?,
                     lane: row.get(6)?,
+                    place: row.get(9)?,
+                    ahead: row.get(10)?,
                 },
                 row.get::<_, Option<String>>(7)?,
                 row.get::<_, Option<String>>(8)?,
@@ -496,12 +508,12 @@ impl Facts {
         Ok(())
     }
 
-    /// Task `id`'s turn. `position` is its place in the start order, when it has one.
-    pub fn task(&self, id: i64, position: Option<i64>) -> Result<Turn, Unruled> {
-        self.turn(id, position, true)
+    /// Task `id`'s turn.
+    pub fn task(&self, id: i64) -> Result<Turn, Unruled> {
+        self.turn(id, true)
     }
 
-    fn turn(&self, id: i64, position: Option<i64>, follow: bool) -> Result<Turn, Unruled> {
+    fn turn(&self, id: i64, follow: bool) -> Result<Turn, Unruled> {
         let Some(task) = self.tasks.get(&id) else {
             return Err(Unruled(format!("task {id} is not in the state")));
         };
@@ -529,7 +541,7 @@ impl Facts {
                 let why = format!("failed at {}: {reason}", task.step);
                 return Ok(Turn::new(Party::You, ended, &why, Source::End, None));
             }
-            "queued" | "ready" => vec![self.queued(task, position)?],
+            "queued" | "ready" => vec![self.queued(task)],
             "running" => vec![match self.runs.get(&id) {
                 Some(run) => {
                     let elapsed = span(&run.started, self.now);
@@ -571,30 +583,31 @@ impl Facts {
             found.push(self.wait(wait, follow)?);
         }
         found.sort_by(|a, b| (a.party, &a.since).cmp(&(b.party, &b.since)));
-        found
-            .into_iter()
-            .next()
-            .ok_or_else(|| Unruled(format!("task {id} is {} on nothing", task.state)))
+        // A task asleep or held on nothing open waits on a person to look at it.
+        Ok(found.into_iter().next().unwrap_or_else(|| {
+            let why = format!("{} with nothing to wake it", task.state);
+            Turn::new(Party::You, since, &why, Source::End, None)
+        }))
     }
 
-    fn queued(&self, task: &Task, position: Option<i64>) -> Result<Turn, Unruled> {
+    fn queued(&self, task: &Task) -> Turn {
         let mut since = task.changed.as_deref();
-        let reason = match (task.reason.as_deref(), task.state.as_str(), position) {
+        let reason = match (task.reason.as_deref(), task.state.as_str(), &task.ahead) {
             (Some(reason), _, _) if !reason.is_empty() => reason.to_owned(),
             (_, "ready", _) => "woken, waits to run".to_owned(),
-            (_, _, Some(1)) => "first in the queue".to_owned(),
-            (_, _, Some(place)) => format!("queue position {place}"),
-            (_, _, None) => "waits in the queue".to_owned(),
+            (_, _, Some(ahead)) if task.place != Some(1) => format!("behind {}", label(ahead)),
+            _ if task.place.is_some() => "starts when a runner has room".to_owned(),
+            _ => "waits in the queue".to_owned(),
         };
         if task.state == "ready" && reason == "woken, waits to run" {
-            return Ok(Turn::new(Party::Room, since, &reason, Source::Queue, None));
+            return Turn::new(Party::Room, since, &reason, Source::Queue, None);
         }
         if reason.starts_with("waits: priory is paused") {
             since = self.pause.as_deref().or(since);
         }
         // A reason no rule covers still waits for the queue to move it.
         let party = queue_party(&reason).unwrap_or(Party::Room);
-        Ok(Turn::new(party, since, &reason, Source::Queue, None))
+        Turn::new(party, since, &reason, Source::Queue, None)
     }
 
     fn ask(&self, ask: &Ask, lane: Option<&str>) -> Turn {
@@ -713,7 +726,7 @@ impl Facts {
         let Some(target) = target.filter(|_| follow) else {
             return;
         };
-        let Ok(other) = self.turn(target, None, false) else {
+        let Ok(other) = self.turn(target, false) else {
             return;
         };
         if other.on.task.is_none() && other.party != Party::Nobody {
@@ -751,6 +764,20 @@ fn later<'t>(a: Option<&'t str>, b: Option<&'t str>) -> Option<&'t str> {
 }
 
 /// A resource as a person reads it, without its source: `owner/name#12`, `ENG-7`.
+/// A key as a sentence names it: without a tracker's or the CLI's scheme, and a schedule's firing
+/// by its trigger, so `schedule:bonjour@2026-12-25T06:00:00Z` reads `bonjour`.
+fn label(key: &str) -> &str {
+    if let Some(firing) = key.strip_prefix("schedule:") {
+        return firing
+            .split_once('@')
+            .map_or(firing, |(trigger, _)| trigger);
+    }
+    ["linear:", "github:", "slack:", "cli:"]
+        .iter()
+        .find_map(|scheme| key.strip_prefix(scheme))
+        .unwrap_or(key)
+}
+
 fn resource(text: &str) -> &str {
     text.split_once(':').map_or(text, |(_, rest)| rest)
 }

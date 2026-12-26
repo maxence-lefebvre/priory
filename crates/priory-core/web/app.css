@@ -169,6 +169,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 /* Each part moves whole to the next line, and breaks inside only when wider than the line. */
 .trow > .meta > * { flex: none; width: max-content; max-width: 100%; overflow-wrap: break-word; }
 .trow > .meta > a { color: inherit; text-decoration: none; }
+.trow > .meta > :empty { display: none; }
 .tbl td.q > .turn { margin-top: 2px; }
 .tbl td.q > p.turn span { display: inline; }
 /* A task that changed since the person looked: a --text dot in the gutter and a semibold title. */
@@ -1050,7 +1051,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .row .l1 a.mono { text-decoration: none; }
 .tbl td.mono a { color: inherit; text-decoration: none; }
 .row[data-href] .l3 > span { overflow: hidden; text-overflow: ellipsis; }
-.row .l3 .tag .ico, .tbl .tag .ico { margin-right: 3px; vertical-align: -2px; }
+.row .l3 .tag .ico, .tbl .tag .ico, .trow > .meta > .tag .ico { margin-right: 3px; vertical-align: -2px; }
 .tbl .t3 { color: var(--text-3); }
 .tbl td.q span.why { font-size: 13px; margin-top: 2px; }
 /* Widths by column name: the Runner column comes and goes with a factory's runners. */
@@ -1063,7 +1064,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* Tasks: one line per row on wide screens; a reason or a Sent line adds its own.
    The ellipsis cuts the title alone, so a batch tag after it stays whole. */
 .tbl.tasks td.q > span.line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.tbl.tasks td.q > .line > span { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbl.tasks td.q > .line > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: break-word; }
 .tbl.tasks td.q > .line > .tag { flex: none; }
 /* On every wide table, a key and a step never truncate: a part that does not fit moves whole to the next line, as on a phone. */
 .tbl td:is(.mono, .wf) { white-space: normal; text-overflow: clip; padding-top: 9px; padding-bottom: 9px; }

@@ -2,7 +2,7 @@ import { TaskListRow, TaskTableRow } from "./TaskRows.jsx";
 
 const since = new Date(Date.now() - 7 * 60_000).toISOString();
 const turn = (party, why) => ({ party, why, since, on: { kind: "task", id: null, task: null } });
-const task = (fields) => ({ state: "queued", lane: "ops/reports", band: "later", since, turn: turn("room", "queue position 3"), ...fields });
+const task = (fields) => ({ state: "queued", lane: "ops/reports", band: "later", since, turn: turn("room", "behind ENG-231"), ...fields });
 const rows = [
   task({ id: 60, key: "schedule:mutation-cleanup@2026-12-25T01:00:00Z", workflow: "mutation-cleanup", step: "mutation-cleanup", title: "Mutation cleanup, 25 Dec 02:00" }),
   task({ id: 61, key: "ENG-231", workflow: "implement", step: "implement", state: "asleep", lane: "search", title: "Paginate the order history endpoint", turn: turn("you", "Should the order history cursor encode the order id or the created time?") }),

@@ -22,9 +22,7 @@ pub fn attach(
     }
     for row in rows.iter_mut() {
         row["turn"] = match row[field].as_i64() {
-            Some(id) => facts
-                .task(id, row["position"].as_i64())
-                .map_or_else(unruled, |turn| turn.json()),
+            Some(id) => facts.task(id).map_or_else(unruled, |turn| turn.json()),
             None => remote(row, state, &mut leases)?.map_or_else(unruled, |turn| turn.json()),
         };
     }
