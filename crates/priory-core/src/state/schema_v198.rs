@@ -617,10 +617,29 @@ pub(super) const SCHEMA_234: &str = "CREATE TABLE IF NOT EXISTS delivery_answere
 PRAGMA user_version = 234;
 ";
 
+// Each outside ask a session asked as an MCP task: `owner` is the session that may poll it, and a
+// cancelled one is followed no more. A delivery a poll collected gets a `delivery_collections` row.
+pub(super) const SCHEMA_235: &str = "CREATE TABLE IF NOT EXISTS ask_tasks (
+  id        TEXT PRIMARY KEY,
+  ask       INTEGER NOT NULL,
+  owner     TEXT NOT NULL,
+  created   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  cancelled TEXT
+);
+CREATE INDEX IF NOT EXISTS ask_tasks_followed ON ask_tasks (ask) WHERE cancelled IS NULL;
+CREATE INDEX IF NOT EXISTS deliveries_of_ask ON deliveries (ask, revision);
+CREATE TABLE IF NOT EXISTS delivery_collections (
+  delivery  INTEGER PRIMARY KEY,
+  task      TEXT NOT NULL,
+  collected TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 235;
+";
+
 // The index `GET /api/search` reads: `search`'s columns, with a prefix index on terms of 1 to 3
 // characters, so a word still being typed matches in one read instead of a merge of every term
 // it starts. FTS5 cannot add one to `search`, and dropping it would shut out the releases before.
-pub(super) const SCHEMA_235: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS typeahead USING fts5 (
+pub(super) const SCHEMA_236: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS typeahead USING fts5 (
   title, request, tldr, results, tokenize = 'porter unicode61', prefix = '1 2 3');
 INSERT INTO typeahead (rowid, title, request, tldr, results) SELECT * FROM task_text
   WHERE task NOT IN (SELECT rowid FROM typeahead);
@@ -638,5 +657,5 @@ CREATE TRIGGER IF NOT EXISTS typeahead_result_stored AFTER INSERT ON results BEG
   INSERT INTO typeahead (rowid, title, request, tldr, results)
     SELECT * FROM task_text WHERE task = NEW.task;
 END;
-PRAGMA user_version = 235;
+PRAGMA user_version = 236;
 ";

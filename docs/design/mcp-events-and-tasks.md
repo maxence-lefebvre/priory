@@ -5,7 +5,7 @@ Code session: `io.modelcontextprotocol/tasks` (SEP-2663) and `io.modelcontextpro
 (SEP-3415). It says what each would give, what each costs, and which should come first. It builds
 nothing itself. A person approved building tasks for the outside `ask` on 2026-12-26.
 
-Status: slice 1 is on `main`.
+Status: slices 1 and 2 are on `main`.
 
 The short answer: build tasks first, for the outside `ask`. A probe showed that Claude Code
 follows an MCP task by itself and wakes an idle session when the task completes, with no beta flag
@@ -96,6 +96,25 @@ What the log and the pane showed:
 So the main claim holds for tasks: an MCP task wakes a person's idle Claude Code session with the
 answer, in any terminal. For events it holds only as far as discovery and the approval gate.
 
+## Slice 2's proof
+
+The real `claude` 2.1.358 ran against a scratch daemon, with a logging wrapper around
+`priory mcp --outside`. The run showed four things beyond the tests:
+
+1. An interactive session declared the tasks extension on every `tools/call` and `tasks/get`.
+   `claude -p` declared it on `server/discover` and `tools/list`, but not on its `tools/call`.
+   So the server decides per call, and `claude -p` gets today's reply.
+2. The idle session polled every 10 seconds and woke by itself when `priory answer` came:
+   "MCP task ask-2-... (proof/ask) completed. The desk answer to proof.ship (revision 1) is ship."
+3. A server from before slice 1 answered `server/discover` with `-32601`, and Claude Code fell back
+   to `initialize`. The next start, on the new binary at the same path, sent `server/discover`
+   again: no 7-day memory followed that error. The memory comes after a server that exits or
+   takes more than 3 seconds on the probe, as Claude Code's changelog says.
+4. The daemon stopped for 2 minutes while the session followed an ask. Its 12 polls got
+   `working` with "Priory is not answering", and the footer still showed "1 MCP task". After the
+   restart and the answer, the session woke: "MCP task ask-3-... (proof/ask) completed. The
+   answer to proof.outage is yes".
+
 ## Tasks out
 
 ### `ask`
@@ -139,9 +158,13 @@ Claude Code, in any terminal, Codex aside.
 ### When the session ends first
 
 A Priory ask can wait for days and outlive the session. When the session exits, its server exits,
-and Claude Code stops polling. The handle is then dead in practice: the probe did not test whether a
-resumed session polls an old task again, and the docs do not say. Nothing is lost, since the ask is a row on the desk: the answer goes to
-`[asks] deliver` when one is set up, and otherwise waits for `asks`. `ttlMs` should be `null`, the ask's own
+and Claude Code stops polling. The handle lives on, since the daemon keeps it. Slice 2's proof
+showed what a resumed session does with it. A session quit with an open task, a person answered,
+and `claude --resume` started the session again with a new server and the same
+`CLAUDE_CODE_SESSION_ID`. Claude Code sent `tasks/get` for the old task right after `tools/list`,
+got `completed`, and woke the session with the answer. A session that never resumes loses nothing
+either, since the ask is a row on the desk: the answer goes to `[asks] deliver` when one is set
+up, and otherwise waits for `asks`. `ttlMs` should be `null`, the ask's own
 lifetime, since the daemon keeps the ask anyway. A `tasks/get` for an ask that is gone gets
 `-32602`, as the specification asks.
 
@@ -258,7 +281,8 @@ needs a person's yes either way.
    `-32022`, keeping the older revisions. Tests: `respond` answers discover, a tool call on each
    revision, and an unknown version. A person sees nothing new. All three servers move, and the
    gateway checks the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers.
-2. Not built. The outside `ask` as an MCP task: `mcp.rs`, `crates/priory-core/src/outside.rs` and
+2. Built: [An ask as an MCP task](../daemon/tools.md#an-ask-as-an-mcp-task) describes it. The
+   outside `ask` as an MCP task: `mcp.rs`, `crates/priory-core/src/outside.rs` and
    `deliver.rs`. Tests: a `tools/call` with the extension returns a task, `tasks/get` turns
    `completed` after `priory answer`, a dismissal completes it, and a collected answer starts no
    delivery. A person answers on the desk, and their Claude Code session in any terminal wakes

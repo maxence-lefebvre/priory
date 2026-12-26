@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 const TIMEOUT: Duration = Duration::from_secs(180);
 /// How many times a delivery runs its command before it fails.
 const TRIES: i64 = 5;
+/// How long the delivery of an ask a session follows as an MCP task waits for that session's poll
+/// to collect it: 3 poll intervals. Past it, the session is taken to be gone.
+pub(crate) const COLLECT_SECONDS: u64 = 3 * priory_runtime::mcp::tasks::POLL_MS / 1000;
 
 /// Stores the delivery of ask `ask`'s answer, or of its dismissal when `answer` is none, if the
 /// factory delivers answers and the ask is an outside one with a session. `by` is who decided, as
@@ -34,12 +37,44 @@ pub(crate) fn queue(
         params![ask, answer],
     )?;
     if queued == 1 {
+        let delivery = db.last_insert_rowid();
         db.execute(
             "INSERT INTO delivery_answerers (delivery, by) VALUES (?1, ?2)",
-            params![db.last_insert_rowid(), answerer(by)],
+            params![delivery, answerer(by)],
+        )?;
+        db.execute(
+            &format!(
+                "UPDATE deliveries SET due = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+{COLLECT_SECONDS} seconds')
+                 WHERE id = ?1 AND EXISTS (SELECT 1 FROM ask_tasks
+                   WHERE ask_tasks.ask = deliveries.ask AND ask_tasks.cancelled IS NULL)"
+            ),
+            [delivery],
         )?;
     }
     Ok(())
+}
+
+/// Who decided, at the start of a sentence, as `adapters/herdr/deliver` words `PRIORY_ANSWERED_BY`.
+pub(crate) fn decider(by: Option<&str>) -> String {
+    let by = answerer(by);
+    let (kind, name) = by.split_once(':').unwrap_or((by, ""));
+    match (kind, name) {
+        ("session", name) if !name.is_empty() => format!("Session {name}"),
+        ("agent", name) if !name.is_empty() => format!("Lead {name}"),
+        ("autopilot", _) => "Autopilot".to_owned(),
+        ("auto", _) => "Priory's auto answer".to_owned(),
+        _ => "A person".to_owned(),
+    }
+}
+
+/// The message `adapters/herdr/deliver` types for ask `name`'s answer, or its dismissal when
+/// `answer` is none, decided by `by`.
+pub(crate) fn message(name: &str, revision: i64, answer: Option<&str>, by: Option<&str>) -> String {
+    let by = decider(by);
+    match answer {
+        Some(answer) => format!("{by} answered ask {name} (revision {revision}): {answer}"),
+        None => format!("{by} dismissed ask {name} without an answer. Continue your task."),
+    }
 }
 
 /// What `PRIORY_ANSWERED_BY` says of `by`: `session:<name>`, `agent:<name>`, `autopilot`, `auto`,
