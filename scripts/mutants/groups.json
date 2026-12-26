@@ -23,7 +23,8 @@
           "lessons",
           "batches",
           "batch_entries",
-          "picks"
+          "picks",
+          "command_asks"
         ],
         "serve": [
           "undo",
