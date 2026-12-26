@@ -41,6 +41,7 @@ mod after_merge;
 mod agent_asks;
 mod answers;
 mod approvals;
+mod ask_tasks;
 mod attach;
 mod batch_entries;
 mod batch_held;

@@ -65,8 +65,9 @@ Built: [claude-plugin.md](../adapters/claude-plugin.md) describes it.
 
 1. Not built. The `search` and `todo` tools, and the Codex setup: `priory plugin codex`, and the
    skills as files.
-2. Not built. Delivery beyond hc and Claude Code: the session registers how to reach it when the
-   server starts, and a `deliver` script for Codex resumes its thread.
+2. Built for Claude Code: the outside `ask` is an MCP task, so an answer reaches an interactive
+   session in any terminal ([An ask as an MCP task](../daemon/tools.md#an-ask-as-an-mcp-task)).
+   Not built for Codex: a `deliver` script that resumes its thread.
 3. Not built. The factory's own skills for a person's session: `priory plugin sync` writes the kit's
    plugin folder where the person's Claude Code loads it, so a person works with the skills their
    agents have.
@@ -76,8 +77,8 @@ Built: [claude-plugin.md](../adapters/claude-plugin.md) describes it.
 5. Built:
    [Show the desk in the status line](../using-priory-from-your-own-session.md#show-the-desk-in-the-status-line)
    describes it.
-6. Not built. `ask` with `wait`: the tool holds for up to a few minutes for an answer, for a person
-   who answers at once on their phone. See open question 1.
+6. Built another way: the outside `ask` never blocks, and its MCP task wakes the session when the
+   person answers, after minutes or days ([mcp-events-and-tasks.md](mcp-events-and-tasks.md)).
 7. Built: [tools.md](../daemon/tools.md#answers-from-the-session) describes it.
 
 ## Open questions

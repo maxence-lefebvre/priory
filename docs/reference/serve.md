@@ -48,6 +48,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/grades?since=WINDOW` | `priory grades --json --since WINDOW` | an object: [Grades](#grades) |
 | `/api/attention?since=WINDOW&by=SPLIT` | `priory report attention --json --since WINDOW --by SPLIT` | an object: [Attention](#attention) |
 | `/api/history?since=TIME&before=CURSOR&limit=N` | | a page of what was done for `me`, newest first. See [History](#history) |
+| `/api/search?q=TEXT&limit=N` | | what `TEXT` names: tasks first, then abbots, runbooks and workflows. See [Search](#search) |
 | `/api/journals` | | `journals`: each trigger whose journal holds an entry or a document. See [Journals](#journals) |
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
@@ -116,7 +117,7 @@ or a reason, is untrusted: render it as text.
 | ---- | ---- |
 | `200` | The endpoint answered |
 | `202` | A signed webhook delivery was taken: published, or dropped on purpose |
-| `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; `/api/runbooks` has a parameter other than `folded`, or more than 64 ids or one that is not a message id; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since` and `by`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), or a `by` other than the six [below](#costs); `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; a write's body is not the shape [below](#writes); a keys body whose text or key the [Keyboard](#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
+| `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; `/api/runbooks` has a parameter other than `folded`, or more than 64 ids or one that is not a message id; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since` and `by`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), or a `by` other than the six [below](#costs); `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; `/api/search` lacks `q` or has a parameter out of range, as [Search](#search) lists; a write's body is not the shape [below](#writes); a keys body whose text or key the [Keyboard](#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
 | `401` | The token is missing or wrong on a path under `/api`; for a webhook, the signature is |
 | `403` | A `POST` or `DELETE` carries an `Origin` whose host and port differ from its `Host`, such as a page on another site, and that is not one of [`[serve] extension_origins`](factory.md#serve). Or a keys or keyboard return request whose secret matches no open grant of the run |
 | `404` | No such path, task, report, ask, batch, memory candidate, evidence item, abbot, avatar or web view file; a run screen whose run ended or does not exist; any run screen with `[serve] terminal = "off"`; any [keyboard](#keyboard) path, for any method, unless `[serve] terminal = "type"` |
@@ -129,7 +130,7 @@ or a reason, is untrusted: render it as text.
 | `422` | The daemon refused a write for another reason, such as an option a step does not take, or a request's unknown workflow or bad `repo`, or a push subscription it does not take. A request the bus could not take gets `422` too, with the bus's error |
 | `431` | The request head is over 8 KiB or 32 headers |
 | `500` | The state could not be read, a delivery could not be published, or Priory failed while answering. The server keeps serving |
-| `503` | 128 requests already wait on `/api/events` and this one would wait too; or every worker of the request's kind stayed busy for 10 seconds, or 64 requests already wait for one; or a write found no daemon on its socket, as under `priory serve` alone; or `/api/push/key` before a daemon made the key pair; or 2 run screens are already being read; or a memory verdict could not be published because the log cannot be reached; or a live run's screen whose pane this server cannot find or read within 2 seconds, or that holds a secret redaction cannot hide. It comes with `Retry-After: 1` |
+| `503` | 128 requests already wait on `/api/events` and this one would wait too; or every worker of the request's kind stayed busy for 10 seconds, or 64 requests already wait for one; or a write found no daemon on its socket, as under `priory serve` alone; or `/api/push/key` before a daemon made the key pair; or 2 run screens are already being read; or a search ran past 200 ms; or a memory verdict could not be published because the log cannot be reached; or a live run's screen whose pane this server cannot find or read within 2 seconds, or that holds a secret redaction cannot hide. It comes with `Retry-After: 1` |
 | `504` | A write reached the daemon, which did not reply within 10 seconds. It may have applied it. Or a write for another runner's ask or task failed as it was published, and the log may hold it |
 
 An error's body is `{"error": "<why>"}`.
@@ -1257,6 +1258,51 @@ sentence to show. `kind` is one of these:
 
 The answers, failures and reports are this machine's own. Another runner's tasks show only their
 merges and journal entries.
+
+## Search
+
+`/api/search` finds what a person's text names, quick enough to ask on each keystroke. It reads
+this machine's tasks only: another runner's tasks are not in its index.
+
+| Parameter | Value |
+| --------- | ----- |
+| `q` | The text, percent-encoded: 1 to 200 characters after trimming. Only its first 8 words are matched |
+| `limit` | The most tasks, from 1 to 50; 20 by default |
+
+`q` missing or out of range, a `limit` out of range, a parameter given twice, a broken escape or
+another parameter gets `400`. A search that runs past 200 ms gets `503`. No text breaks the index's
+query syntax: each word is matched as a quoted term.
+
+Tasks come first, in this order:
+
+1. A task whose key is the text, in any case and spacing: `ENG-212`, `eng212` and `eng 212` all
+   name `linear:ENG-212`, and `owner/repo#212` names `github:owner/repo#212`.
+2. For `#212` or `212`: each task whose key ends in that number after a `-` or `#`, then task 212.
+3. Each task whose key starts with the text, when the text has 2 letters or digits or more.
+4. The tasks the index ranks by bm25: every word, the last one as a prefix, so `invo` matches
+   `invoices` while a person types. When no task holds every word, any word.
+
+Newer tasks come first within each of the first three. Up to 5 abbots, then 5 open runbooks, then 5
+workflows follow the tasks: each one whose id or name holds every word, in any case.
+
+| Field | Value |
+| ----- | ----- |
+| `results` | The matches, best first |
+
+Each result has `kind`, `title` and `href`, the web view address it opens. A `task` result also has:
+
+| Field | Value |
+| ----- | ----- |
+| `task` | This machine's task number |
+| `key` | Its key, such as `linear:ENG-212` |
+| `state` | Its state |
+| `at` | Its last change, or null |
+| `passage` | Up to 16 words of its best matching field, as a list of `text` and `match`, where `match` is `true` for a matched word. Empty when only its key matched. It is data: render it as text, never as HTML |
+| `turn` | Its [turn](#turn) |
+
+An `abbot`, `runbook` or `workflow` result has `id`: the abbot's id, the runbook's key or the
+workflow's name. The index holds nothing [Task in detail](#task-in-detail) does not show:
+[search.md](../daemon/search.md#keyword-search) lists what it reads.
 
 ## Journals
 

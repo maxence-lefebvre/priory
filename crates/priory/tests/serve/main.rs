@@ -940,6 +940,7 @@ mod requests;
 mod revisions;
 mod runbooks;
 mod schedules;
+mod search;
 mod sentry;
 mod stall;
 mod startup;

@@ -416,6 +416,7 @@ pub(super) fn route(
             (Err(refusal), _) => return Reply::error(400, &refusal),
             (_, Err(error)) => return Reply::error(500, &error),
         },
+        "/api/search" => return search(db, served, query),
         "/api/costs" => return costs(db, served, query),
         "/api/grades" => return grades(db, query),
         "/api/attention" => return attention(db, query),
@@ -446,5 +447,30 @@ pub(super) fn route(
         Ok(None) if path.starts_with("/api/reports/") => Reply::error(404, "no such report"),
         Ok(None) => Reply::error(404, "no such task"),
         Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.
+fn search(db: &Connection, served: &Served, query: &str) -> Reply {
+    use crate::search::http::{self, Asked, Names, Refused};
+    let asked = match Asked::of(query) {
+        Ok(asked) => asked,
+        Err(error) => return Reply::error(400, &error),
+    };
+    let workflows = served.flows["workflows"].as_array().into_iter().flatten();
+    let names = Names {
+        abbots: served
+            .abbots
+            .names()
+            .map(|(id, name)| (id.to_owned(), name.to_owned()))
+            .collect(),
+        workflows: workflows
+            .filter_map(|workflow| workflow["name"].as_str().map(str::to_owned))
+            .collect(),
+    };
+    match http::search(db, &asked, &names) {
+        Ok(found) => Reply::json(200, found.to_string()),
+        Err(Refused::Slow) => Reply::error(503, "the search ran out of time: type more of it"),
+        Err(Refused::Failed(error)) => Reply::error(500, &error),
     }
 }
