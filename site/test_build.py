@@ -56,6 +56,18 @@ class RewriteTarget(unittest.TestCase):
         self.assertEqual(out[3], "[c](DESIGN.md)")
         self.assertEqual(out[6], "    [d](DESIGN.md)")
 
+    def test_rewrites_a_link_whose_text_wraps_or_holds_brackets(self):
+        out = build.rewrite_links(
+            "See [agents\nslice](daemon/room.md#agents-slice) and [`[log]`](reference/factory.md#log).",
+            "docs/running-as-services.md",
+            WHERE,
+        ).split("\n")
+        self.assertEqual(out, ["See [agents", "slice](../concepts/room.md#agents-slice) and [`[log]`](../reference/factory.md#log)."])
+
+    def test_rewrites_a_link_after_a_code_span_that_wraps(self):
+        out = build.rewrite_links("Text `a code\nspan`, [plan](../daemon/tools.md#plan)", "docs/reference/tools.md", WHERE)
+        self.assertTrue(out.endswith("[plan](../concepts/tools.md#plan)"), out)
+
     def rewrite(self, *lines):
         return build.rewrite_links("\n".join(lines), "docs/design/README.md", WHERE).split("\n")
 

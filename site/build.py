@@ -25,8 +25,9 @@ REPO = "https://github.com/maxence-lefebvre/priory"
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 
-LINK = re.compile(r"(!?\[[^\]]*\]\()([^)\s]+)((?:\s+\"[^\"]*\")?\))")
-REF_DEF = re.compile(r"^(\s{0,3}\[[^\]]+\]:\s+)(\S+)(.*)$")
+# The target only: a link's text may wrap onto an earlier line or hold brackets of its own.
+LINK = re.compile(r"(\]\()([^)\s]+)((?:\s+\"[^\"]*\")?\))")
+REF_DEF = re.compile(r"^( {0,3}\[[^\]]+\]:\s+)(\S+)(.*)$", re.M)
 FENCE = re.compile(r"`{3,}|~{3,}")
 LIST_ITEM = re.compile(r"([-*+]|\d{1,9}[.)])( +|$)")
 BLOCK_BREAK = re.compile(r"^ {0,3}(#{1,6}(\s|$)|([-*_])( *\3){2,} *$)")
@@ -340,17 +341,31 @@ def code_lines(lines):
 
 
 def rewrite_links(text, source, where):
-    """Rewrite link targets outside code: fenced blocks, indented blocks and code spans."""
+    """Rewrite link targets outside code: fenced blocks, indented blocks and code spans.
+
+    Each paragraph is read whole, since a code span or a link's text can wrap onto the next line.
+    """
     swap = lambda m: m[1] + rewrite_target(m[2], source, where) + m[3]
     lines = text.split("\n")
-    out = []
+    out, paragraph = [], []
+
+    def flush():
+        joined = "\n".join(paragraph)
+        spans = [m.span() for m in CODE_SPAN.finditer(joined)]
+        inside = lambda m: any(a <= m.start() < b for a, b in spans)
+        joined = LINK.sub(lambda m: m[0] if inside(m) else swap(m), joined)
+        out.extend(REF_DEF.sub(swap, joined).split("\n"))
+        paragraph.clear()
+
     for line, code in zip(lines, code_lines(lines)):
-        if not code:
-            spans = [m.span() for m in CODE_SPAN.finditer(line)]
-            inside = lambda m: any(a <= m.start() < b for a, b in spans)
-            line = LINK.sub(lambda m: m[0] if inside(m) else swap(m), line)
-            line = REF_DEF.sub(swap, line)
-        out.append(line)
+        if code or not line.strip():
+            if paragraph:
+                flush()
+            out.append(line)
+        else:
+            paragraph.append(line)
+    if paragraph:
+        flush()
     return "\n".join(out)
 
 
