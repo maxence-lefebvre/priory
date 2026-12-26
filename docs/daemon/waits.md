@@ -398,8 +398,9 @@ wait that is asked or set again clears all three. The reason is one of:
 
 A task owns a pull request when its `open-pr` opened it, when one of its `checks` or `review`
 waits named it, even a withdrawn one, when an event it kept or that woke it comes from a pull
-request on its branch, or when its key names one: a pull request event created it, or
-`priory adopt` parked it on one. A `pull_request` wait names a pull request the task waits on, such
+request on its branch, when it pushed the pull request's head (see [A pull request on a branch of
+any name](#a-pull-request-on-a-branch-of-any-name)), or when its key names one: a pull request event
+created it, or `priory adopt` parked it on one. A `pull_request` wait names a pull request the task waits on, such
 as another task's, so it gives no ownership for the gate. One the task opened, one on
 its branch, or its key comes first while an event reads it open, so a task whose work moved to a
 new pull request owns that one. A waited one never jumps ahead, since a task may wait on another
@@ -411,6 +412,32 @@ no process, at that result's step, so the agent that made it fixes what the chec
 neither commit is blocked. A task with no result at all changed nothing, such as a runbook a label
 started, so it is done with no gate. The `result` tool refuses an outcome that leads to `done`, or
 to a step with `after = "merged"`, without `commit` while the task owns an unmerged pull request.
+
+A task from a schedule with a fixed `key` reaches `done` with no gate. A gate would keep the task
+active, and the next firing would be coalesced into it (see
+[Schedule firings](routing.md#schedule-firings)), so a slow or red CI would skip that firing. Red CI
+reopens the done task instead (see [Red checks with no wait](#red-checks-with-no-wait)).
+
+### A pull request on a branch of any name
+
+An agent may open a pull request with `gh pr create` from a branch it named itself, such as
+`cleanup/2026-12-26`. The task owns that pull request, and gets its row in `pull_requests`, when all
+of these hold:
+
+- A result of one of its pushing steps names the pull request's head as its `commit`. A pushing
+  step is one whose `effect` is `irreversible` in the task's workflow.
+- The pull request is in a repository the task checked out, and its head is not in a fork.
+- The task's worktree holds the head as the tip of the pull request's branch or of the task's own
+  branch. A head a person pushed fails this test.
+- No task has a row for the pull request yet. A task that already has one keeps it.
+
+Either order works. When the intake saw the pull request first, the result records the row before
+it decides the gate, so `done` gates on the pull request's checks. When the result came first, the
+pull request's next event records the row, and that event also reaches a done task whose result
+named the head. Such a task stays done with no gate, and red CI reopens it.
+
+A result of a `read`, `reversible` or `none` step may name the commit it reviewed, so it owns
+nothing.
 
 The `result` tool also refuses a `commit` that belongs to another pull request. The intake must
 have seen the commit as the head of another pull request and never as the head of the gated one,
@@ -700,8 +727,9 @@ opened or took over, or subscribe to them: it pushes, sends its result, and Prio
 CI turns red. An agent that needs the checks of any other pull request uses a `checks` wait.
 
 The owner is the task that made the pull request or took it over: the newest task, active first,
-whose `pull_requests` row holds it open. That row comes from the `open-pr` action, a stack or the
-task's branch opening the pull request. A task that handed its work over with `hand_over` is
+whose `pull_requests` row holds it open. That row comes from the `open-pr` action, a stack, the
+task's branch opening the pull request, or a result at its head (see [A pull request on a branch of
+any name](#a-pull-request-on-a-branch-of-any-name)). A task that handed its work over with `hand_over` is
 replaced by the task that took it up: the active one, else the newest done one, which reopens. A
 key, a subscription or a `checks` or `review` wait makes no owner by itself: a task that reviews a
 person's pull request, or waits on another task's, has no work in its red CI. When no task made

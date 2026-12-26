@@ -300,8 +300,10 @@ pub(super) fn step_in(
         return finish("blocked");
     }
     // A task with no result changed nothing, as a runbook keyed by a pull request, so its done
-    // has no change for the checks to gate.
-    let gated = after.is_some() || (target == "done" && has_result(tx, task)?);
+    // has no change for the checks to gate. A gate on a fixed schedule key would coalesce its next
+    // firing, so red CI reopens that task instead.
+    let gated = after.is_some()
+        || (target == "done" && has_result(tx, task)? && !fixed_schedule(tx, task, factory)?);
     if gated
         && !all_merged(tx, task)?
         && let Some(resource) = owned
@@ -542,6 +544,17 @@ pub(super) fn step_in(
 }
 
 /// Whether any run of `task` ended with a result.
+/// Whether `task` came from a schedule with a fixed `key`, which names one task every firing.
+fn fixed_schedule(tx: &Transaction, task: i64, factory: &Factory) -> rusqlite::Result<bool> {
+    let trigger: Option<String> =
+        tx.query_row("SELECT trigger FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })?;
+    Ok(trigger
+        .and_then(|trigger| factory.triggers.get(&trigger))
+        .is_some_and(|trigger| trigger.value.source == "schedule" && trigger.value.key.is_some()))
+}
+
 fn has_result(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM results WHERE task = ?1)",
