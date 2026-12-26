@@ -79,6 +79,12 @@ the one CI uses.
   stale draw, or on a page that reads what it does not show. With `WEB=crates/priory-core/web` it
   checks that folder's bundle and `app.css`, with no Rust build. It needs the `sqlite3` command. Paste its output in the pull request, since CI has no
   browser.
+- Give a new or changed control a story whose `play` function presses it, with a late and a
+  failed reply from `.storybook/server.js`. A fault that a browser review finds gets a failing
+  story first. Tap with `tap` from `.storybook/hands.js`, which misses a control that moves, as a
+  phone does. `corepack pnpm web:stories` runs every story in headless Chromium and fails on a
+  console error. Run `node_modules/.bin/playwright install chromium` once in
+  `crates/priory-core/web`, or set `PRIORY_CHROMIUM` to a Chromium you have.
 - Before its pull request is ready, verify a web view change with agent-browser against its stories
   in `corepack pnpm web:storybook` and against the demo that `scripts/demo/serve.sh` serves, with
   screenshots at 390 px and 1280 px wide.

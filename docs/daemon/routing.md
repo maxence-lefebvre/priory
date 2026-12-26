@@ -381,7 +381,14 @@ next call can withdraw them, as `moved-on` (see [waits.md](waits.md#why-an-ask-o
 A firing never withdraws an open ask.
 
 A firing that finds the task in any other state, such as running, asleep at a human step or on the
-checks gate, is `coalesced`, and nothing is typed. So firings never stack up.
+checks gate, is `coalesced`, and nothing is typed. So firings never stack up. A task of a fixed
+`key` reaches `done` with no checks gate, so its pull request's CI never coalesces the next firing
+(see [Done and checks](waits.md#done-and-checks)).
+
+Without a `key`, each firing is a task of its own, so a task asleep on its checks gate leaves the
+next firing to start. With the workflow's [`overlap`](../reference/workflows.md#top-level-keys)
+on, the next task can still be held on files they both change until the earlier pull request merges
+or closes (see [Overlapping files](runs.md#overlapping-files)). With `overlap = false` it runs.
 
 ## Feedback reopens a done task
 
