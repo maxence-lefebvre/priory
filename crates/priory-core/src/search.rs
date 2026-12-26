@@ -1,3 +1,5 @@
+pub mod http;
+
 use crate::embed::{Counter, Lazy};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;

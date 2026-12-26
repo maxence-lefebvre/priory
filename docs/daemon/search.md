@@ -48,6 +48,12 @@ match first, 10 rows unless `--limit` says otherwise. The daemon answers the `se
 thread of its own, with its own state connection and embedder, so a slow embedder holds up searches
 alone, never another tool call or a hook.
 
+The web view's search, [`/api/search`](../reference/serve.md#search), reads a second index of the
+same columns, `typeahead`. It adds a prefix index on terms of 1 to 3 characters, so a word still
+being typed matches without merging every term it starts. On a state of 20,000 tasks, `f` takes 18
+ms with it and 51 ms without. FTS5 cannot add a prefix index to an existing table, and replacing
+`search` would stop the releases before it from opening the state, so both indexes are kept.
+
 ## Embeddings
 
 Embeddings are opt-in, with `[search] embeddings = true`. They use the in-process `model` or a

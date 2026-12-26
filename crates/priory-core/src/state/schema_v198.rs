@@ -616,3 +616,29 @@ pub(super) const SCHEMA_234: &str = "CREATE TABLE IF NOT EXISTS delivery_answere
 );
 PRAGMA user_version = 234;
 ";
+
+// The index `GET /api/search` reads: `search`'s columns, with a prefix index on terms of 1 to 3
+// characters, so a word still being typed matches in one read instead of a merge of every term
+// it starts. FTS5 cannot add one to `search`, and dropping it would shut out the releases before.
+// `tasks_keys` lets the search read every key without the rows' text.
+pub(super) const SCHEMA_235: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS typeahead USING fts5 (
+  title, request, tldr, results, tokenize = 'porter unicode61', prefix = '1 2 3');
+INSERT INTO typeahead (rowid, title, request, tldr, results) SELECT * FROM task_text
+  WHERE task NOT IN (SELECT rowid FROM typeahead);
+CREATE TRIGGER IF NOT EXISTS typeahead_task_created AFTER INSERT ON tasks BEGIN
+  INSERT INTO typeahead (rowid, title, request, tldr, results)
+    SELECT * FROM task_text WHERE task = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS typeahead_tldr_changed AFTER UPDATE OF tldr ON tasks BEGIN
+  DELETE FROM typeahead WHERE rowid = NEW.id;
+  INSERT INTO typeahead (rowid, title, request, tldr, results)
+    SELECT * FROM task_text WHERE task = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS typeahead_result_stored AFTER INSERT ON results BEGIN
+  DELETE FROM typeahead WHERE rowid = NEW.task;
+  INSERT INTO typeahead (rowid, title, request, tldr, results)
+    SELECT * FROM task_text WHERE task = NEW.task;
+END;
+CREATE INDEX IF NOT EXISTS tasks_keys ON tasks (key);
+PRAGMA user_version = 235;
+";

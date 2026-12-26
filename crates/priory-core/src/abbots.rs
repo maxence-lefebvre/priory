@@ -110,6 +110,13 @@ impl Abbots {
         self.read(db, &desk, &ledger, id, now)
     }
 
+    /// Each abbot's id and name.
+    pub fn names(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0
+            .iter()
+            .map(|(id, abbot)| (id.as_str(), abbot.name.as_str()))
+    }
+
     /// The abbot `id`'s avatar bytes and content type, checked again on this read, or none without
     /// an avatar, or why the file no longer passes.
     /// Whether the factory has an abbot `id`.
