@@ -59,7 +59,7 @@ macro_rules! undo_scheduled_sweeps {
 /// pending requests.
 macro_rules! undo_pre {
     () => {
-        concat!(undo_labels!(), undo_scheduled_sweeps!(), "DROP TRIGGER IF EXISTS an_ended_task_withdraws_its_asks; ALTER TABLE asks DROP COLUMN confidence; ALTER TABLE asks DROP COLUMN rationale;
+        concat!(undo_labels!(), undo_scheduled_sweeps!(), "DROP TRIGGER IF EXISTS an_ended_task_clears_its_timeouts; DROP TRIGGER IF EXISTS a_spent_gate_clears_its_timeout; DROP TRIGGER IF EXISTS an_ended_task_withdraws_its_asks; ALTER TABLE asks DROP COLUMN confidence; ALTER TABLE asks DROP COLUMN rationale;
   ALTER TABLE tasks DROP COLUMN auto_answer; ALTER TABLE tasks DROP COLUMN added_by; DROP VIEW task_text; CREATE VIEW task_text AS SELECT tasks.id AS task,
     coalesce(json_extract(inbox.data, '$.title'), '') AS title,
     coalesce(json_extract(inbox.data, '$.text'), json_extract(inbox.data, '$.body'),
@@ -110,6 +110,7 @@ pub(crate) const UNDO_SINCE_SEARCH: &str = concat!(undo_pre!(), "ALTER TABLE cla
   ALTER TABLE tasks DROP COLUMN grade_reason;
   DROP TRIGGER typeahead_task_created; DROP TRIGGER typeahead_tldr_changed;
   DROP TRIGGER typeahead_result_stored; DROP TABLE typeahead; DROP TABLE visit_lines;
+  DROP TABLE gate_timeouts; DROP TABLE moved_wakes;
   DROP TRIGGER search_task_created; DROP TRIGGER search_tldr_changed; DROP TRIGGER search_result_stored;
   DROP VIEW task_text; DROP TABLE search; DROP TABLE summaries;
   DROP TABLE embedder; DROP TABLE vectors; ALTER TABLE tasks DROP COLUMN tldr; DROP TABLE dispatches;

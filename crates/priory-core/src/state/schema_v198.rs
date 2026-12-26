@@ -671,10 +671,35 @@ pub(super) const SCHEMA_237: &str = "CREATE TABLE IF NOT EXISTS visit_lines (
 PRAGMA user_version = 237;
 ";
 
+// When each checks gate timed out, so its read of the pull request's head counts only after it,
+// and the pull requests whose timeout woke a task for a moved head since a person was last asked.
+pub(super) const SCHEMA_238: &str = "CREATE TABLE IF NOT EXISTS gate_timeouts (
+  wait INTEGER PRIMARY KEY,
+  seq  INTEGER NOT NULL,
+  at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS moved_wakes (
+  task     INTEGER NOT NULL,
+  resource TEXT NOT NULL,
+  PRIMARY KEY (task, resource)
+);
+CREATE TRIGGER IF NOT EXISTS an_ended_task_clears_its_timeouts AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM moved_wakes WHERE task = NEW.id;
+  DELETE FROM gate_timeouts WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_timeout AFTER UPDATE OF fired, withdrawn
+  ON waits WHEN NEW.fired IS NOT NULL
+  OR (NEW.withdrawn IS NOT NULL AND NEW.withdrawn_reason IS NOT 'asked') BEGIN
+  DELETE FROM gate_timeouts WHERE wait = NEW.id;
+END;
+PRAGMA user_version = 238;
+";
+
 // What each screenshot or recording was made at: its viewport, its colour scheme, and the item it
 // replaces, a before beside its after. A side table, since `evidence` refuses every update, and so
 // the upgrade tests can run it again. Each row is written with its item, which bumps the revision.
-pub(super) const SCHEMA_238: &str = "CREATE TABLE IF NOT EXISTS evidence_shots (
+pub(super) const SCHEMA_239: &str = "CREATE TABLE IF NOT EXISTS evidence_shots (
   evidence INTEGER PRIMARY KEY,
   width    INTEGER CHECK (width BETWEEN 1 AND 10000),
   height   INTEGER CHECK (height BETWEEN 1 AND 10000),
@@ -684,5 +709,5 @@ pub(super) const SCHEMA_238: &str = "CREATE TABLE IF NOT EXISTS evidence_shots (
 );
 CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON evidence_shots
   BEGIN SELECT RAISE(ABORT, 'evidence is never changed'); END;
-PRAGMA user_version = 238;
+PRAGMA user_version = 239;
 ";

@@ -41,7 +41,7 @@ fn migrate(dir: &Path) {
 
 /// Sets the state file back to version 57: `withdrawn` holds the reason as a sentinel.
 fn as_version_57(db: &rusqlite::Connection) {
-    db.execute_batch("DROP TRIGGER an_ended_task_withdraws_its_asks;")
+    db.execute_batch("DROP TRIGGER an_ended_task_withdraws_its_asks; DROP TRIGGER a_spent_gate_clears_its_timeout;")
         .unwrap();
     let added: bool = db
         .query_row(
