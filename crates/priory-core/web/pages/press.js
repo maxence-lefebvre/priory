@@ -156,7 +156,10 @@ export function makeDocument() {
   document.documentElement.dataset = {};
   document.body = document.documentElement.appendChild(new Element(document, "body"));
   document.activeElement = document.body;
-  document.defaultView = { document, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {}, event: undefined };
+  // Base UI's Menu tells elements apart with instanceof against the window's classes.
+  const classes = { Node, Element, HTMLElement: Element, HTMLIFrameElement: class {}, ShadowRoot: class {} };
+  document.defaultView = { document, ...classes, addEventListener() {}, removeEventListener() {}, event: undefined };
+  for (const [name, type] of Object.entries(classes)) globalThis[name] ??= type;
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
   return document;
 }

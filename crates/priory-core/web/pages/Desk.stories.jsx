@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
 import { later, middle, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
+import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
@@ -175,6 +176,187 @@ export const SendTakesTheFirstTapAboveTheKeyboard = {
       await tap(await page.findByRole("button", { name: "Send" }));
       await waitFor(() => expect(posts(server)).toEqual(["/api/asks/4/answer"]));
       await expect(server.sent.find((request) => request.method === "POST").body.text).toBe("use the order id");
+    });
+  },
+};
+
+// The card's More is a menu: a tap opens it above its button, inside the screen, arrow keys walk
+// its acts, Esc and a tap outside close it and give the focus back, and a tap outside presses nothing.
+const menuOf = () => within(document.body).findByRole("menu");
+const closed = () => waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
+const inside = (element) => {
+  const box = element.getBoundingClientRect();
+  return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+};
+const moreStory = (viewport) => ({
+  globals: { viewport: { value: viewport } },
+  args: { href: "/?card=ask:3" },
+  parameters: {
+    seed: seeded(desk(TURNS)),
+    server: { "POST /api/snooze": late({}), "POST /api/asks/3/dismiss": fail(500, { error: "the daemon is restarting" }) },
+  },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const more = await page.findByRole("button", { name: "More" });
+    await later(600);
+    // The story's frame lets the card's three options push its dock past a short screen's foot.
+    more.scrollIntoView({ block: "nearest" });
+    await expect(more).toHaveAttribute("aria-haspopup", "menu");
+    await step("a tap opens the menu above its button, inside the screen", async () => {
+      await tap(more);
+      const menu = await menuOf();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Snooze until tomorrow 09:00", "Dismiss", "Open ask 3: its history and a note"]);
+      await waitFor(() => expect(inside(menu)).toBe(true));
+      await expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(more.getBoundingClientRect().top);
+    });
+    await step("Esc closes it and gives the focus back to More", async () => {
+      await userEvent.keyboard("{Escape}");
+      await closed();
+      await waitFor(() => expect(more).toHaveFocus());
+    });
+    await step("from the keyboard, the arrow keys walk its acts", async () => {
+      await userEvent.keyboard("{Enter}");
+      const menu = await menuOf();
+      const items = within(menu).getAllByRole("menuitem");
+      await waitFor(() => expect(items[0]).toHaveFocus());
+      await userEvent.keyboard("{ArrowDown}");
+      await waitFor(() => expect(items[1]).toHaveFocus());
+      await userEvent.keyboard("{ArrowDown}");
+      await waitFor(() => expect(items[2]).toHaveFocus());
+      await expect(items[2]).toHaveAttribute("href", "/asks/3");
+      await userEvent.keyboard("{Escape}");
+      await closed();
+    });
+    await step("a tap outside closes it, presses nothing and sends nothing", async () => {
+      await tap(more);
+      await menuOf();
+      await tap({ x: 20, y: 20 });
+      await closed();
+      await expect(posts(server)).toEqual([]);
+    });
+    await step("Snooze closes the menu at once and waits for its late reply", async () => {
+      await tap(more);
+      await tap(within(await menuOf()).getByRole("menuitem", { name: "Snooze until tomorrow 09:00" }));
+      await closed();
+      await waitFor(() => expect(posts(server)).toEqual(["/api/snooze"]));
+      await expect(server.sent.find((request) => request.path === "/api/snooze").body).toMatchObject({ kind: "ask", id: 3 });
+      server.release();
+    });
+    await step("Dismiss, refused, leaves the card on screen", async () => {
+      await tap(more);
+      await tap(within(await menuOf()).getByRole("menuitem", { name: "Dismiss" }));
+      await closed();
+      await waitFor(() => expect(posts(server)).toContain("/api/asks/3/dismiss"));
+      await expect(page.getByRole("button", { name: "More" })).toBeVisible();
+    });
+  },
+});
+
+/** More on a phone. */
+export const MoreIsAMenu = moreStory("phone");
+
+/** More above a phone's keyboard, with half the height. */
+export const MoreIsAMenuAboveTheKeyboard = moreStory("keyboard");
+
+/** More on a wide screen, where the card is the drawer beside the list. */
+export const MoreIsAMenuWide = moreStory("wide");
+
+// A double tap on one of More's acts: the menu closes on the first tap, so the second lands on what
+// lay under it. That tap presses nothing, whether the deck moved on to the next card or still waits
+// for the act's reply on this one.
+const snoozingTwice = (reply) => {
+  let snoozed = false;
+  return {
+    render: ({ href }) => <Following href={href} />,
+    globals: { viewport: { value: "phone" } },
+    args: { href: "/?card=ask:3" },
+    parameters: {
+      seed: seeded(desk(TURNS)),
+      server: {
+        "GET /api/desk": () => desk(TURNS.filter((turn) => !(snoozed && turn.kind === "ask" && turn.id === 3))),
+        "GET /api/asks": { asks: ASKS, bands: [], older: { answered: 0, withdrawn: 0 } },
+        "GET /api/queue": QUEUE,
+        "GET /api/tasks": { tasks: TASKS, older: 0 },
+        "POST /api/snooze": reply(() => { snoozed = true; return {}; }),
+      },
+    },
+  };
+};
+const snoozeTwice = async ({ canvasElement, server, step }, moved) => {
+  const page = within(canvasElement);
+  const more = await page.findByRole("button", { name: "More" });
+  await later(600);
+  await tap(more);
+  const point = middle(within(await menuOf()).getByRole("menuitem", { name: "Snooze until tomorrow 09:00" }));
+  await step("the first tap snoozes the ask and closes the menu", async () => {
+    await tap(point);
+    await closed();
+    await waitFor(() => expect(posts(server)).toEqual(["/api/snooze"]));
+    if (moved) await page.findByRole("heading", { name: /order history cursor/ });
+  });
+  await step("the second tap, 250 ms later at the same point, presses nothing", async () => {
+    stopClock();
+    await wait(250);
+    const under = document.elementFromPoint(point.x, point.y)?.closest("button");
+    // While the reply waits, the tap lands on one of this card's options.
+    if (!moved) await expect(under).toHaveAttribute("data-answer");
+    const drawn = under?.className;
+    await tap(point);
+    await wait(100);
+    await expect(posts(server)).toEqual(["/api/snooze"]);
+    await expect(under?.className).toBe(drawn);
+  });
+};
+
+/** Snooze tapped twice, its reply at once: the next card takes no tap yet. */
+export const SnoozeTwiceSnoozesOnce = { ...snoozingTwice((answer) => answer), play: (context) => snoozeTwice(context, true) };
+
+/** Snooze tapped twice while its reply waits: the card's options under the closed menu take no tap yet. */
+export const SnoozeTwiceWhileItSendsSnoozesOnce = { ...snoozingTwice(late), play: (context) => snoozeTwice(context, false) };
+
+// An ask with five long options: on a phone its dock scrolls, and More sits at the dock's end. The
+// menu still opens above More, inside the screen and outside the dock's clip, and follows More as
+// the dock scrolls.
+const LONG = { ...ASKS[0], id: 6, task: 6, key: "ENG-266", question: "Which way should the search tests reach a cluster?", options: ["use staging-b, which runs an older index, and rerun the two tests it fails", "skip the integration tests until staging-a is back, and say so in the pull request", "wait for staging-a, which the platform team expects back this afternoon", "start a throwaway cluster from the nightly snapshot, which takes about 20 minutes", "stop the task, and write up what the tests need from a cluster"], recommendation: null };
+const LONG_TURN = item({ kind: "ask", id: 6, task: 6, key: LONG.key, step: LONG.step, what: LONG.question, since: LONG.since, priority: "warning", turn: you("an ask waits") });
+const seededLong = (cache) => {
+  seeded(desk([LONG_TURN, ...TURNS]))(cache);
+  cache.setQueryData(keyOf("asks"), { asks: [LONG, ...ASKS], bands: [], older: { answered: 0, withdrawn: 0 } });
+};
+
+export const MoreInADockThatScrolls = {
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/?card=ask:6" },
+  parameters: { seed: seededLong },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    const more = await page.findByRole("button", { name: "More" });
+    const dock = more.closest(".tdock");
+    await later(600);
+    await step("the dock scrolls, and More is at its end", async () => {
+      await waitFor(() => expect(dock.scrollHeight).toBeGreaterThan(dock.clientHeight));
+      dock.scrollTop = dock.scrollHeight;
+      await waitFor(() => expect(more.getBoundingClientRect().bottom).toBeLessThanOrEqual(dock.getBoundingClientRect().bottom));
+    });
+    await step("a tap opens the menu above More, inside the screen", async () => {
+      await tap(more);
+      const menu = await menuOf();
+      await waitFor(() => expect(inside(menu)).toBe(true));
+      await expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(more.getBoundingClientRect().top);
+      await expect(dock.contains(menu)).toBe(false);
+    });
+    await step("the menu follows More as the dock scrolls", async () => {
+      const before = more.getBoundingClientRect().top;
+      dock.scrollTop = dock.scrollHeight - dock.clientHeight - 40;
+      await waitFor(() => expect(more.getBoundingClientRect().top).toBeGreaterThan(before + 30));
+      const menu = await menuOf();
+      await waitFor(() => expect(Math.abs(menu.getBoundingClientRect().bottom + 4 - more.getBoundingClientRect().top)).toBeLessThan(2));
+    });
+    await step("Esc closes it and gives the focus back to More", async () => {
+      await userEvent.keyboard("{Escape}");
+      await closed();
+      await waitFor(() => expect(more).toHaveFocus());
     });
   },
 };

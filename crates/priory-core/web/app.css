@@ -1758,10 +1758,11 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .cmore .ghost { padding: 0 10px; color: var(--text-2); font-weight: 500; white-space: nowrap; }
 .wide .cmore { justify-content: flex-start; gap: 8px; }
 .cmore > .iconbtn { width: var(--control); padding: 0; justify-content: center; }
-/* The card's More, in the top layer: its script sets right and bottom from the button. */
-.cpick { position: fixed; inset: auto; margin: 0; border: 0; min-width: 240px; max-width: calc(100vw - 16px); padding: 4px; border-radius: var(--radius-card); background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px -12px var(--scrim); }
-.cpick:popover-open { display: flex; flex-direction: column; }
-.cpick > :hover { background: var(--action-soft); }
+/* The card's More: Base UI places .cpos above its button, with inline styles set from script. Its
+   backdrop, which takes the tap that closes the menu, lies over the sticky top and tab bars. */
+.cportal > [data-base-ui-inert], .cpos { z-index: 10; }
+.cpick { display: flex; flex-direction: column; min-width: 240px; max-width: calc(100vw - 16px); padding: 4px; border-radius: var(--radius-card); background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px -12px var(--scrim); outline: 0; }
+.cpick > :hover, .cpick > [data-highlighted] { background: var(--action-soft); outline: 0; }
 .cpick > * { display: flex; align-items: center; min-height: var(--control); padding: 0 12px; border-radius: var(--radius-md); text-align: left; font: 500 var(--type-small) var(--font-ui); color: var(--text); }
 .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .gone b { color: var(--text); font-weight: 600; }
