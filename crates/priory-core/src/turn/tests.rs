@@ -1133,7 +1133,7 @@ fn another_runners_task_on_an_open_ask_waits_on_a_person_or_its_lead() {
 }
 
 fn desk_of(db: &Connection, items: &mut [Value]) {
-    attach_desk(db, items).unwrap();
+    attach_desk(db, &mut [items]).unwrap();
 }
 
 #[test]
@@ -1186,4 +1186,5 @@ fn a_retired_worktree_and_a_claimed_key_take_the_turn_that_acts_on_them() {
         [json!("world"), json!("world"), json!("you"), json!("you")]
     );
 }
+mod holds;
 mod queue;
