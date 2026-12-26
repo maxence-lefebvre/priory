@@ -413,3 +413,98 @@ fn green_checks_at_a_result_after_a_say_end_the_task_done() {
     ];
     assert_eq!(play(&steps), Ok(()));
 }
+
+#[test]
+fn a_timeout_ask_on_a_stack_stays_while_a_gate_is_not_green() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Elapse { seconds: 3700 },
+        Step::AllGreen { task: 0, pull: 0 },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_late_red_check_of_a_replaced_head_reopens_no_done_task() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Green {
+            task: 0,
+            pull: 0,
+            check: 1,
+        },
+        Step::Green {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Push { task: 0, pull: 0 },
+        Step::Late {
+            task: 0,
+            pull: 0,
+            check: 0,
+            red: true,
+        },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_late_red_check_of_an_answered_head_keeps_a_restacked_task_asleep() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::Close { task: 0, pull: 1 },
+        Step::Late {
+            task: 0,
+            pull: 0,
+            check: 0,
+            red: true,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}

@@ -462,8 +462,9 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
             continue;
         }
         // A lower pull request's head is one the daemon cannot pin, so only a pinned one counts.
+        // A gate pinned to a commit not on its pull request waits for the head to reach it.
         let pinned = |pull: &Pull| match gate_pin(shuffle, pull) {
-            Some(pin) => pin.is_some(),
+            Some(pin) => pin.is_some_and(|pin| pull.heads.contains(&pin)),
             None => shuffle
                 .results
                 .iter()
@@ -485,7 +486,12 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
                 .rev()
                 .filter(|message| message.data["pull_request"].as_u64() == Some(pull.number))
                 .find_map(|message| message.data["head_sha"].as_str());
-            if last.is_some_and(|last| last != head) {
+            // A head the inbox saw before the result is one the result answered.
+            let seen = shuffle.delivered[..after].iter().any(|message| {
+                message.data["pull_request"].as_u64() == Some(pull.number)
+                    && message.data["head_sha"].as_str() == Some(head.as_str())
+            });
+            if seen || last.is_some_and(|last| last != head) {
                 continue;
             }
             let mut heard = BTreeMap::new();
