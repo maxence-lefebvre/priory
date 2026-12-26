@@ -6,6 +6,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { directive } from "micromark-extension-directive";
 import { directiveFromMarkdown } from "mdast-util-directive";
+import { HIDDEN, codeOf } from "./hidden.js";
 
 // `now`: the worst shape measured at 1 KiB parses in 28 ms on a server, at 2 KiB in 91 ms.
 export const LIMITS = { chars: 64 * 1024, now: 1024, ms: 1000, loads: 3 };
@@ -132,9 +133,5 @@ export function subscribe(listener) {
 export const sourceOf = (source, node) => (node.position ? source.slice(node.position.start.offset, node.position.end.offset) : plain(node));
 export const plain = (node) => node.value ?? (node.children ?? []).map(plain).join("");
 
-// A character that shows nothing or reorders text, such as a zero-width space, a variation selector,
-// a Hangul filler, a blank Braille cell or a bidirectional override. An emoji keeps its own
-// presentation selector and the joiners between its parts.
-const HIDDEN = /(?![\n\t])(?!(?<=\p{Emoji})\uFE0F)(?!(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)\u200D(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 /** `text` with each hidden character written as its code point, such as `<U+200B>`, for a plan ask. */
-export const visible = (text) => text.replace(HIDDEN, (char) => `<U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
+export const visible = (text) => text.replace(HIDDEN, (char) => `<${codeOf(char)}>`);

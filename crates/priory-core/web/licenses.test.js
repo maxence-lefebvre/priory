@@ -61,6 +61,18 @@ test("fails naming each bundled package that has no license file", () => {
   }
 });
 
+test("takes the license section of a README when a package has no license file", () => {
+  const readme = "# lru\n\nUse it.\n\n# MIT license\n\nCopyright (c) 2010 A. Person\n\nPermission is hereby granted.\n\n# Later\n\nmore";
+  const root = folder({ "node_modules/lru": { "package.json": manifest("lru", "0.4.1", "MIT"), "README.md": readme } });
+  try {
+    const text = licensesOf([{ inputs: { "node_modules/lru/index.js": {} } }], root);
+    assert.match(text, /lru 0\.4\.1 \(MIT\)\n={80}\n\n# MIT license\n\nCopyright \(c\) 2010 A\. Person\n\nPermission is hereby granted\.\n/);
+    assert.doesNotMatch(text, /Later/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("adds each copied work that the bundles hold, after the packages, with its license text", () => {
   const root = folder({
     "node_modules/kept": { "package.json": manifest("kept", "1.0.0", "MIT"), "LICENSE": "MIT kept" },

@@ -28,6 +28,7 @@ import { useMinute } from "../hooks/useScreen.js";
 import { closePlanEdit } from "./Batch.jsx";
 import { usePlace } from "./place.js";
 import { LinkCards } from "../components/LinkCards.jsx";
+import { reviewHref, reviewable } from "../review.js";
 import { AskSections, CommandBlock, Recommended, RiskLine, RunnerNotes, useAskTask, useGoBatch } from "../components/AskSections.jsx";
 import { Line1 } from "../components/Lists.jsx";
 
@@ -808,6 +809,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const decided = ask.state !== "open"
     ? <>{noticeLine}{sentShown}<div className="rec">{ask.state === "answered" ? <span><b>{`Answered: ${ask.answer}.`}</b>{` ${ask.answered_at ? ago(ask.answered_at) : ""}${byLine(ask) ? ` By ${answeredBy(ask.answered_by)}.` : ""}`}</span> : <span><b>{`Withdrawn${ask.withdrawn_why ? `: ${ask.withdrawn_why}` : ""}.`}</b></span>}</div><Ran ran={ask.ran} /><LinkCards links={ask.links} /></>
     : <>{noticeLine}{sentShown}{routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}<Recommended ask={ask} />
+      {reviewable(task) ? <a className="btn secondary review-link" href={reviewHref(task.id)}><Icon name="file-text" size="s15" />{`Review the diff, ${task.diff.files} ${task.diff.files === 1 ? "file" : "files"}`}</a> : null}
       <HeldOr ask={ask}><OptionGroup ask={ask} wide={wide} locked={locked} bound={bound} /></HeldOr><LinkCards links={ask.links} heading="Open these before you answer" /><LockedNote ask={ask} task={task} locked={locked} error={planError} id="answer-locked" />{commented}{more}
       {choiceOnly ? <p className="note" id="write-locked"><Icon name="lock" size="s15" /><span>{CHOICE_ONLY}</span></p> : null}
       <RunnerNotes ask={ask} owner={owner} /></>;

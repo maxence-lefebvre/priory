@@ -18,8 +18,9 @@ With `web = true`, the server sends these without the token:
 | `/tokens/structure.css` | `text/css; charset=utf-8` |  |
 | `/tokens/themes.css` | `text/css; charset=utf-8` |  |
 | `/fonts/<file>.woff2` | `font/woff2` | Each font file |
+| `/diff.<hash>/<name>.js` | `text/javascript; charset=utf-8` | The review page's own code, its diff library, the library's worker and one grammar a language, such as `/diff.<hash>/rust.js`, under the first 12 hex digits of the SHA-256 of all of them, so these files under any other hash are a 404 |
 | `/sw.js` | `text/javascript; charset=utf-8` | The service worker |
-| `/licenses.txt` | `text/plain; charset=utf-8` | The license text of each package that `/app.js`, `/md-worker.js` and `/chart.<hash>.js` bundle, of the Lucide icons they inline and of each font the server serves |
+| `/licenses.txt` | `text/plain; charset=utf-8` | The license text of each package that `/app.js`, `/md-worker.js`, `/chart.<hash>.js` and the review page's files bundle, of the Lucide icons they inline and of each font the server serves |
 | `/manifest.webmanifest` | `application/manifest+json` |  |
 | `/favicon.ico` | the image's type |  |
 | `/favicon.svg` | the image's type |  |
@@ -44,7 +45,7 @@ above 0:
 
 | Header | On a web view file |
 | ------ | ------------------ |
-| `Content-Encoding` | `br` for `/app.js`, `/md-worker.js`, `/chart.<hash>.js`, `/sw.js`, `/licenses.txt`, `/app.css` and both `/tokens/` files, to a browser that takes Brotli. Absent otherwise, and on every other file. `build.rs` compresses them at build time |
+| `Content-Encoding` | `br` for `/app.js`, `/md-worker.js`, `/chart.<hash>.js`, the `/diff.<hash>/` files, `/sw.js`, `/licenses.txt`, `/app.css` and both `/tokens/` files, to a browser that takes Brotli. Absent otherwise, and on every other file. `build.rs` compresses them at build time |
 | `Vary` | `Accept-Encoding` on each file that has a Brotli form, whichever form goes out |
 | `ETag` | The first 16 hex digits of the SHA-256 of the file's plain bytes, quoted. The Brotli form's tag adds `-br` inside the quotes |
 | `Cache-Control` | `no-cache`: the browser keeps the file and asks again before each use. Every reply under `/api` carries `no-store` |

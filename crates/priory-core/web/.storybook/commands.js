@@ -58,4 +58,34 @@ export const commands = {
   async keyUp(context, key) {
     await context.page.keyboard.up(key);
   },
+  // A key pressed once, as a person's key does: the browser scrolls for PageDown, Space and End.
+  // The story's frame takes the key, also after a touch, which does not focus the frame.
+  async press(context, key) {
+    await (await (await context.frame()).frameElement()).focus();
+    await context.page.keyboard.press(key);
+  },
+  // A turn of the mouse wheel over a point of the story, which the browser scrolls smoothly.
+  async wheel(context, x, y, width, deltaY) {
+    const at = await inPage(context, x, y, width);
+    await context.page.mouse.move(at.x, at.y);
+    await context.page.mouse.wheel(0, deltaY);
+  },
+  // A click at a point of the story.
+  async click(context, x, y, width) {
+    const at = await inPage(context, x, y, width);
+    await context.page.mouse.click(at.x, at.y);
+  },
+  // A finger that lands at a point of the story, swipes `distance` px up in `ms` and lifts: the page
+  // scrolls with it and flings on after it lifts. Resolves when the finger lifts.
+  async fling(context, x, y, width, distance, ms) {
+    const session = await cdp(context.page);
+    const at = await inPage(context, x, y, width);
+    const steps = Math.max(2, Math.round(ms / 16));
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    for (let step = 1; step <= steps; step += 1) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - (distance * step) / steps }] });
+      await new Promise((resolve) => setTimeout(resolve, ms / steps));
+    }
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  },
 };

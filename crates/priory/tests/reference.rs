@@ -838,16 +838,32 @@ fn the_serve_pages_list_every_endpoint_and_nothing_else() {
 /// The path of each `asset!` in the server's web view table, outside its tests.
 fn served_web_files() -> BTreeSet<String> {
     let source = server_source();
-    let mut files: BTreeSet<String> = source
-        .split("asset!(")
-        .skip(1)
-        .map(|call| call.split('"').nth(1).unwrap().to_owned())
-        .collect();
+    let paths = |text: &str| -> Vec<String> {
+        text.split("asset!(")
+            .skip(1)
+            .map(|call| call.split('"').nth(1).unwrap().to_owned())
+            .collect()
+    };
+    // The review page's files are served under /diff.<hash>/ alone.
+    let (before, rest) = source
+        .split_once("const DIFF: &[files::File] = &[")
+        .unwrap();
+    let (diff, after) = rest.split_once("];").unwrap();
+    let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/web/dist");
+    let diff_hash = fs::read_to_string(dist.join("diff.hash")).unwrap();
+    let mut files: BTreeSet<String> = paths(before).into_iter().chain(paths(after)).collect();
+    files.extend(
+        paths(diff)
+            .iter()
+            .map(|name| format!("/diff.{diff_hash}{name}")),
+    );
     // chart.js is served under the hash of its bytes alone, and the page under every other path.
     files.remove("/chart.js");
     files.remove("/index.html");
-    let hash = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/web/dist/chart.hash");
-    files.insert(format!("/chart.{}.js", fs::read_to_string(hash).unwrap()));
+    files.insert(format!(
+        "/chart.{}.js",
+        fs::read_to_string(dist.join("chart.hash")).unwrap()
+    ));
     files
 }
 
@@ -870,13 +886,36 @@ fn the_serve_web_page_lists_every_web_view_file_and_nothing_else() {
     let page = fs::read_to_string(reference().join("serve-web.md")).unwrap();
     let documented = documented_web_files(&page);
     let served = served_web_files();
-    // A path with a `<placeholder>` covers every served path with its prefix and suffix.
-    let covers = |path: &str, file: &str| match path.split_once('<') {
-        Some((prefix, rest)) => {
-            let suffix = rest.split_once('>').unwrap().1;
-            file.starts_with(prefix) && file.ends_with(suffix)
+    // A path with `<placeholder>`s covers every served path with its literal parts in order.
+    let covers = |path: &str, file: &str| {
+        let parts: Vec<&str> = path
+            .split('<')
+            .enumerate()
+            .map(|(at, part)| {
+                if at == 0 {
+                    part
+                } else {
+                    part.split_once('>').unwrap().1
+                }
+            })
+            .collect();
+        let Some((first, rest)) = parts.split_first() else {
+            return false;
+        };
+        let Some(mut left) = file.strip_prefix(first) else {
+            return false;
+        };
+        if rest.is_empty() {
+            return left.is_empty();
         }
-        None => path == file,
+        let (last, middle) = rest.split_last().unwrap();
+        for part in middle {
+            match left.find(part) {
+                Some(at) => left = &left[at + part.len()..],
+                None => return false,
+            }
+        }
+        left.ends_with(last)
     };
     let missing: Vec<_> = served
         .iter()
