@@ -1583,6 +1583,16 @@ keeps it there while late parts draw, until the person scrolls, touches or types
 - **Pull request**, pinned: one bordered link to it on GitHub, with `--radius-card`: the
   `workflow` icon, `acme/shop#212` in mono and 600, its state and its checks' sum, "open, 1 check
   failing, 1 passed", and `external-link`. A failed sum turns the edge `--danger-text`.
+- **Rebase and resolve conflicts**: a `.btn secondary` that puts "Update #212 to the latest main
+  and resolve the conflicts. Rebase, or merge main if this repository forbids force-pushes. Then run
+  the checks again." in Say, on a line of its own after any draft, and moves the focus there. It
+  sends nothing, and a second tap adds nothing. An open pull request that conflicts with its base
+  draws "Conflicts with main" in `--warn-text` with `triangle-alert` under the pin, and the button
+  beside it. Once the daemon woke the agent for that conflict, the line adds "The agent was woken
+  to resolve it." and the button moves to the dock. Without a conflict it is one of the dock's
+  quiet acts. With several open pull requests each has its own, named "Rebase #213 and resolve
+  conflicts". It shows only where Say does: a done task keeps Say while a pull request is open,
+  since a say reopens it on the pull request its text names.
 - **Stage rail**: one cell per step of the task's workflow, in equal columns, each a 3 px top line
   over its name in 12 px. A done step's line is `--text`, the current step's is its turn's colour
   with its name in 600 and `aria-current="step"`, and a later step's is `--line`. An irreversible
@@ -1620,8 +1630,10 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   the address. The line names the ask too once its options took another ask's place, and new
   options in the dock, or a new revision of the same ask's, ignore taps for 0.5 s, so a late tap
   meant for the options before answers nothing. An abbot's dock shares this rule. A
-  `--line` hairline sets the answer apart from the task's own say field and acts below it. On a
-  phone the say field fills its row, and under it the acts are a quiet row of text buttons in
+  `--line` hairline sets the answer apart from the task's own say field and acts below it. The say
+  field grows with its text up to 40dvh, then scrolls inside, and shrinks again after the send. As
+  the dock grows, a thread read to its end keeps its newest entry above it. On a phone the say field
+  fills its row, and under it the acts are a quiet row of text buttons in
   `--text-2`, "Cancel task" in `--danger-text`, as in the drawing. On a wide screen the say field,
   Say and the acts share one row, the acts as `.btn secondary` and "Cancel task" with a
   `--danger-text` edge.

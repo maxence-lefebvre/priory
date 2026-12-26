@@ -1,13 +1,14 @@
 // The task page (DESIGN.md, Task detail): one thread, oldest first, under a pinned head that says whose
 // turn it is, with the pull request and the workflow's stages, and over a docked bar for the open turn.
 import { BackTop } from "../components/PhonePage.jsx";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ENDED } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
 import { askHeading, cardOptions, heldOf, openAsksOf, snoozed } from "../asks.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
 import { Mark, PARTY_MARK } from "../components/Mark.jsx";
 import { PageState } from "../components/PageState.jsx";
+import { Rebase } from "../components/Rebase.jsx";
 import { RemoteActs, Say } from "../components/RemoteActs.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { IssueTitle, Section } from "../components/TaskSections.jsx";
@@ -22,8 +23,9 @@ import { backTo, visitDue, visitSince } from "../pages.js";
 import { replace } from "../router.js";
 import { post } from "../session.js";
 import { shown } from "../shown.js";
+import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
-import { taskLabel, workStep } from "../tasks.js";
+import { remoteId, taskLabel, workStep } from "../tasks.js";
 import { CardOptions } from "./Asks.jsx";
 import { listClass, usePlace } from "./place.js";
 
@@ -66,6 +68,31 @@ const PullPin = memo(function PullPin({ pr }) {
   );
 });
 
+// The id of the say field the task's page draws, or null when it draws none: a done task keeps it while
+// a pull request is open, since a say reopens it there, and another runner's only while it is kept.
+const sayId = (task) => (task.id == null ? (task.hold === "kept" ? remoteId(task) : null)
+  : !ENDED.includes(task.state) || (task.state === "done" && openPulls(task).length) ? task.id : null);
+
+// Each open pull request that conflicts with its base, beside the pin: what the daemon did about it,
+// else the button that puts the line in Say.
+const Conflicts = memo(function Conflicts({ task }) {
+  const pulls = openPulls(task);
+  const say = sayId(task);
+  return pulls.filter((pull) => pull.conflict).map((pull) => (
+    <p key={pull.url ?? pull.number} className="conflict"><Icon name="triangle-alert" size="s15" /><span>{`${pulls.length > 1 ? `${pullName(pull, task.repo)} conflicts` : "Conflicts"} with ${pull.conflict.base ?? "its base"}`}{pull.conflict.woken ? ". The agent was woken to resolve it." : ""}</span>
+      {say == null || pull.conflict.woken ? null : <Rebase id={say} pull={pull} repo={task.repo} named={pulls.length > 1} />}</p>
+  ));
+});
+
+// In the dock's quiet acts: the button for each open pull request the head does not already offer it for.
+const QuietRebase = memo(function QuietRebase({ task }) {
+  const pulls = openPulls(task);
+  const say = sayId(task);
+  const quiet = pulls.filter((pull) => !pull.conflict || pull.conflict.woken);
+  if (say == null || !quiet.length) return null;
+  return <span className="task-acts">{quiet.map((pull) => <Rebase key={pull.url ?? pull.number} id={say} pull={pull} repo={task.repo} named={pulls.length > 1} />)}</span>;
+});
+
 /** The task's workflow steps as a rail: done, the current one in its turn's colour, and a lock on each irreversible one. */
 const Stages = memo(function Stages({ task }) {
   const steps = useFlows().data?.workflows?.find((workflow) => workflow.name === task.workflow)?.steps;
@@ -97,6 +124,7 @@ export const TaskHead = memo(function TaskHead({ task }) {
         {task.reason && task.reason !== turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
         {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
         <PullPin pr={task.pull_request} />
+        <Conflicts task={task} />
         <Stages task={task} />
       </div>
     </>
@@ -151,13 +179,29 @@ export const DockFor = memo(function DockFor({ ask, open, to = (next) => `#ask-$
 export const Dock = memo(function Dock({ task, open, target }) {
   // Once the dock answered one ask, any other it moves to is named.
   const { ask, named } = useDocked(open, target);
+  // As the dock grows, such as Say with a long draft, a thread read to its end keeps that end above it.
+  const dock = useRef(null);
+  useEffect(() => {
+    const box = dock.current;
+    const thread = document.getElementById("task-scroll");
+    if (!box || !thread) return undefined;
+    let height = box.offsetHeight;
+    const watch = new ResizeObserver(() => {
+      const grew = box.offsetHeight - height;
+      height = box.offsetHeight;
+      if (grew > 0 && thread.scrollHeight - thread.scrollTop - thread.clientHeight <= grew + 2) thread.scrollTop = thread.scrollHeight;
+    });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   const answer = !ask ? null : cardOptions(ask)
     ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;
   return (
-    <div className="tdock" tabIndex={-1}>
+    <div className="tdock" tabIndex={-1} ref={dock}>
       {named ? <DockFor ask={ask} open={open} /> : null}{answer}
-      {task.id == null ? <RemoteActs task={task} /> : <>{ENDED.includes(task.state) ? null : <Say id={task.id} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
+      {task.id == null ? <RemoteActs task={task} /> : <>{sayId(task) == null ? null : <Say id={task.id} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
+      <QuietRebase task={task} />
     </div>
   );
 });
