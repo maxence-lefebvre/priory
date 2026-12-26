@@ -192,6 +192,14 @@ fn sent(home: &Path, verb: guide::Verb) -> Result<Result<String, String>, Reply>
 /// Starts the guide at the current head, unless it has one that is queued, running or ready. A
 /// valid block for this head in the description is stored as it is, with no run.
 fn start(db: &Connection, home: &Path, id: i64) -> Reply {
+    // Before any read, which can wait on a stalled fetch: starts at once hold one write worker.
+    let Some(_reading) = Reading::take(id) else {
+        return Reply::json(
+            202,
+            json!({ "state": "starting", "reason": "another start of this task's guide reads its diff" })
+                .to_string(),
+        );
+    };
     let at = match at(db, home, id) {
         Ok(Ok(at)) => at,
         Ok(Err(none)) => return Reply::json(409, none.to_string()),
@@ -212,11 +220,6 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
     if taken && current["stale"] == false {
         return Reply::json(200, current.to_string());
     }
-    let key = format!("{}#{}@{}", at.repo, at.pr, at.head);
-    let Some(_reading) = Reading::take(key) else {
-        // Another start reads this head's diff: it queues the guide, which a read then shows.
-        return Reply::json(202, current.to_string());
-    };
     let read = diff_read(&at);
     let description = match priory_intake::intake::pull_description(&at.repo, at.pr) {
         Ok(description) => description,
@@ -231,18 +234,33 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
     };
     let described = format::in_description(&description)
         .filter(|block| block_head(block).is_some_and(|head| at.head.starts_with(&head)))
-        .and_then(
-            |block| match format::check(block, &pull, &at.head, Some(&read.shown)) {
+        .and_then(|block| {
+            let shown = block_shown(&at, &read.shown, block);
+            match format::check(block, &pull, &at.head, Some(&shown), format::Writer::Block) {
                 Ok(checked) => Some(guide::stored(&checked)),
                 // The reason quotes the block, which its authors wrote: the log says no more.
                 Err(_) => {
                     eprintln!("priory: guide: the description's block fails its checks: a run writes the guide");
                     None
                 }
-            },
-        );
+            }
+        });
     let input = match described {
         Some(_) => None,
+        // A run that reads no line of the diff could only make a guide up.
+        None if !read.read_any() => {
+            let first = read.shown.files.iter().find_map(|(file, seen)| match seen {
+                format::Seen::Unread(why) => Some(format!("{file}: {why}")),
+                _ => None,
+            });
+            let why = first.unwrap_or_else(|| "it changes no text file".to_owned());
+            let reason =
+                format!("no run starts: the guide could read no text file of the diff ({why})");
+            return Reply::json(
+                409,
+                json!({ "state": "none", "reason": reason }).to_string(),
+            );
+        }
         None => {
             let task = match task_text(db, at.task) {
                 Ok(task) => task,
@@ -270,22 +288,22 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
     }
 }
 
-/// The heads a start reads the diff and the description of now. One start reads a head at a
-/// time, so starts at once take one write worker and not all of them.
-static READING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// The tasks whose guide a start reads the diff and the description of now. One start reads a
+/// task's at a time, so starts at once take one write worker and not all of them.
+static READING: Mutex<BTreeSet<i64>> = Mutex::new(BTreeSet::new());
 
-/// A head that one start reads, until it drops.
-struct Reading(String);
+/// A task whose guide one start reads, until it drops.
+struct Reading(i64);
 
 impl Reading {
-    /// Takes `key`, unless another start holds it.
-    fn take(key: String) -> Option<Reading> {
+    /// Takes `task`, unless another start holds it.
+    fn take(task: i64) -> Option<Reading> {
         let taken = READING
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.clone());
+            .insert(task);
         // Built only when taken, once the lock is let go: a `Reading` that drops locks it again.
-        if taken { Some(Reading(key)) } else { None }
+        if taken { Some(Reading(task)) } else { None }
     }
 }
 
@@ -316,23 +334,65 @@ fn diff_read(at: &At) -> prompt::Read {
         let Some(path) = file["path"].as_str() else {
             continue;
         };
-        if file["readable"] != true || file["binary"] == true {
+        if file["readable"] != true || file["binary"] == true || !read.fits(file) {
             continue;
         }
-        let asked = diff::Asked {
-            path,
-            base,
-            head,
-            from: 0,
-        };
-        if let Ok(hunks) = diff::hunks(Ok(at.located.clone()), &asked)
-            && hunks["state"] == "ready"
-        {
-            read.add(&hunks);
+        match file_read(at, path, base, head) {
+            Ok(hunks) => read.add(&hunks),
+            Err(why) => read.failed(file, &why),
         }
     }
     read.finish();
     read
+}
+
+/// One file's first page of hunks, or why the read did not answer them.
+fn file_read(at: &At, path: &str, base: &str, head: &str) -> Result<Value, String> {
+    let asked = diff::Asked {
+        path,
+        base,
+        head,
+        from: 0,
+    };
+    match diff::hunks(Ok(at.located.clone()), &asked) {
+        Ok(hunks) if hunks["state"] == "ready" => Ok(hunks),
+        Ok(hunks) => Err(format!(
+            "{}, {}",
+            hunks["state"].as_str().unwrap_or("not ready"),
+            hunks["reason"].as_str().unwrap_or("with no reason")
+        )),
+        Err((status, why)) => Err(format!("{status}, {why}")),
+    }
+}
+
+/// What the description's `block` is checked against: what the run read, with the hunks of each
+/// text file the block names that the budget left out, so a block is checked whatever the budget.
+fn block_shown(at: &At, shown: &format::Shown, block: &str) -> format::Shown {
+    let mut shown = shown.clone();
+    let (base, head) = (
+        at.files["base"].as_str().unwrap_or_default(),
+        at.files["head"].as_str().unwrap_or_default(),
+    );
+    for name in format::named_files(block) {
+        let left_out = matches!(
+            shown.files.get(&name),
+            Some(format::Seen::Unread(why)) if why.starts_with(prompt::PAST_BUDGET)
+        );
+        let listed = at.files["files"].as_array().into_iter().flatten();
+        let file = listed
+            .into_iter()
+            .find(|file| file["readable"] == true && prompt::key(file) == name);
+        let (true, Some(file)) = (left_out, file) else {
+            continue;
+        };
+        let path = file["path"].as_str().unwrap_or_default();
+        let seen = match file_read(at, path, base, head) {
+            Ok(hunks) => prompt::seen(&hunks),
+            Err(why) => format::Seen::Unread(format!("its diff could not be read: {why}")),
+        };
+        shown.files.insert(name, seen);
+    }
+    shown
 }
 
 /// The task's request and its last result, which the run reads beside the diff.
@@ -359,15 +419,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_start_reads_a_head_at_a_time_and_lets_it_go_when_done() {
-        let first = Reading::take("owner/repo#7@aaa".to_owned());
-        let again = Reading::take("owner/repo#7@aaa".to_owned());
-        let other = Reading::take("owner/repo#7@bbb".to_owned());
+    fn one_start_reads_a_tasks_guide_at_a_time_and_lets_it_go_when_done() {
+        let first = Reading::take(7001);
+        let again = Reading::take(7001);
+        let other = Reading::take(7002);
         drop(first);
-        let after = Reading::take("owner/repo#7@aaa".to_owned());
+        let after = Reading::take(7001);
 
-        assert!(again.is_none(), "a second start of the head reads nothing");
-        assert!(other.is_some(), "another head reads at the same time");
-        assert!(after.is_some(), "the head is free once its start ends");
+        assert!(again.is_none(), "a second start of the task reads nothing");
+        assert!(other.is_some(), "another task reads at the same time");
+        assert!(after.is_some(), "the task is free once its start ends");
     }
 }

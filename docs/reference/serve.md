@@ -1059,7 +1059,7 @@ read never starts a run. It answers, with `200`:
 | `model`, `asked`, `started`, `ended` | The run's model and its times |
 | `guide` | The checked guide, in the [block's format](../adapters/github.md#the-review-guide-block), or null |
 | `outside` | The diff's files that no step shows, and every file the run did not read |
-| `unread` | Each file the run did not read, as `{"file", "why"}`: its name is not UTF-8, it is over the diff's size limit, or it is past the guide's text budget |
+| `unread` | Each file the run did not read, as `{"file", "why"}`: its name is not UTF-8, it is over the diff's size limit, it is past the guide's text budget, its diff is cut after 2,000 lines, or its read failed |
 | `unlisted` | How many files the diff's list left out, past its first 3,000. They are outside the guide too |
 | `dropped` | Each step or question dropped, and why, such as `step "X": a.txt:90-95 is not in a hunk of the diff` |
 | `answers` | This machine's quiz answers by question id: `option`, counted from 0, and `right` |
@@ -1074,8 +1074,10 @@ control or invisible character in it reads as `\u{..}`, such as `\u{202e}`.
 
 Body `{}`. Starts the guide at the current head, unless that head has one that is `queued`,
 `running` or `ready`: then it answers that guide and starts nothing. One start at a time reads a
-head's diff: a start while another reads it answers `202` with the read it finds, and the
-guide shows on a later read. After `failed` or `stopped` it starts again, with the same `id`. A
+task's diff: a start while another reads it answers `202` with
+`{"state": "starting", "reason": ...}`, and the guide shows on a later read. When the run would
+read no line of any text file, no run starts, and it answers `409` with `state` `none` and a
+`reason` that names the first file left out and why. After `failed` or `stopped` it starts again, with the same `id`. A
 start stops the pull request's guides at older heads that have not started yet, which then read
 `stopped: a newer head was asked for`. When the
 description holds [a block](../adapters/github.md#the-review-guide-block) for this head that

@@ -431,6 +431,7 @@ fn ended(
             &pull,
             &head,
             Some(&shown),
+            format::Writer::Run,
         ),
     };
     // The trace keeps a fixed status: the reason holds the run's text, so it stays on the row.
@@ -541,7 +542,8 @@ pub(crate) fn read(db: &Connection, repo: &str, pr: i64, head: &str) -> rusqlite
     // The text is a model's or a description's: it reads back through the same check.
     let guide = match &stored["guide"] {
         Value::Null => Ok(Value::Null),
-        guide => format::check(&guide.to_string(), &pull, &at, None).map(|checked| checked.guide),
+        guide => format::check(&guide.to_string(), &pull, &at, None, format::Writer::Block)
+            .map(|checked| checked.guide),
     };
     let (state, reason, guide) = match guide {
         Ok(guide) => (state, reason, guide),

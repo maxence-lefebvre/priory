@@ -22,8 +22,34 @@ pub(crate) enum Seen {
     Hunks(Vec<(u32, u32)>),
     /// A binary file, named with no lines.
     Binary,
+    /// A text file whose diff read stopped at its first page: the hunks of that page, which the
+    /// run read, and none of the rest.
+    Cut(Vec<(u32, u32)>),
     /// A text file it did not read, and why.
     Unread(String),
+}
+
+/// Why a cut file is unread past its first page.
+pub(crate) const CUT: &str =
+    "its diff is cut after its first 2,000 lines, and the rest was not read";
+
+impl Seen {
+    /// Why the run did not read the whole file, if it did not.
+    fn unread(&self) -> Option<&str> {
+        match self {
+            Seen::Hunks(_) | Seen::Binary => None,
+            Seen::Cut(_) => Some(CUT),
+            Seen::Unread(why) => Some(why),
+        }
+    }
+}
+
+/// Who wrote a guide: a run, whose text file steps name lines, or a description's block, whose
+/// lines are optional (docs/adapters/github.md).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Writer {
+    Run,
+    Block,
 }
 
 /// What the run read of the diff, by file, and how many files the diff's list left out.
@@ -35,16 +61,18 @@ pub(crate) struct Shown {
 
 impl Shown {
     /// Why `file` at `lines` is not something the diff shows, if it is not.
-    fn refuses(&self, file: &str, lines: Option<(u32, u32)>) -> Option<String> {
+    fn refuses(&self, file: &str, lines: Option<(u32, u32)>, writer: Writer) -> Option<String> {
         let Some(seen) = self.files.get(file) else {
             return Some(format!("{file} is not a file of the diff"));
         };
         match (seen, lines) {
-            (Seen::Hunks(hunks), None) if !hunks.is_empty() => {
+            (Seen::Hunks(hunks) | Seen::Cut(hunks), None)
+                if !hunks.is_empty() && writer == Writer::Run =>
+            {
                 Some(format!("{file} names no lines of a text file"))
             }
-            (Seen::Hunks(_) | Seen::Binary | Seen::Unread(_), None) => None,
-            (Seen::Hunks(hunks), Some((first, last))) => {
+            (Seen::Hunks(_) | Seen::Cut(_) | Seen::Binary | Seen::Unread(_), None) => None,
+            (Seen::Hunks(hunks) | Seen::Cut(hunks), Some((first, last))) => {
                 let inside = hunks
                     .iter()
                     .any(|&(start, end)| start <= first && last <= end);
@@ -159,6 +187,7 @@ pub(crate) fn check(
     pull: &Pull,
     head: &str,
     shown: Option<&Shown>,
+    writer: Writer,
 ) -> Result<Checked, String> {
     if written.len() > MAX_BYTES {
         return Err(format!("the guide is over {} KiB", MAX_BYTES / 1024));
@@ -170,7 +199,7 @@ pub(crate) fn check(
     };
     let guide: Value = serde_json::from_str(json)
         .map_err(|error| format!("the guide's JSON does not parse ({error})"))?;
-    let refuses = |file: &str, at| shown.and_then(|shown| shown.refuses(file, at));
+    let refuses = |file: &str, at| shown.and_then(|shown| shown.refuses(file, at, writer));
     let mut dropped = Vec::new();
     let map: Vec<String> = guide["map"]
         .as_array()
@@ -206,7 +235,7 @@ pub(crate) fn check(
                 });
                 kept["more"] = more.collect();
             }
-            named.extend(ranges.into_iter().map(|(file, _)| file));
+            named.extend(ranges.into_iter().map(|(file, at)| (file, at.is_some())));
             Ok::<_, String>(kept)
         })();
         match kept {
@@ -251,13 +280,21 @@ pub(crate) fn check(
             .clamp(1, kept.len() as u64);
         out.insert("quiz".into(), json!({ "pass": pass, "questions": kept }));
     }
-    // A step names a file it did not read only as a pointer: the file stays outside the guide.
+    // A step shows a text file by its lines, and a binary or unchanged one by its name. A file
+    // the run did not read in full stays outside the guide, even when a step names it.
     let (mut outside, mut unread) = (Vec::new(), Vec::new());
     for (file, seen) in shown.map(|shown| &shown.files).into_iter().flatten() {
-        if let Seen::Unread(why) = seen {
+        let by_lines = named.contains(&(file.clone(), true));
+        let by_name = named.contains(&(file.clone(), false));
+        let shows = match seen {
+            Seen::Hunks(hunks) if !hunks.is_empty() => by_lines,
+            Seen::Hunks(_) | Seen::Binary => by_lines || by_name,
+            Seen::Cut(_) | Seen::Unread(_) => false,
+        };
+        if let Some(why) = seen.unread() {
             unread.push(json!({ "file": file, "why": why }));
         }
-        if !named.contains(file) || matches!(seen, Seen::Unread(_)) {
+        if !shows {
             outside.push(file.clone());
         }
     }
@@ -298,7 +335,7 @@ fn quiz_question(question: &Value, pull: &Pull, shown: Option<&Shown>) -> Result
     let Some((file, at)) = cited else {
         return Err(format!("question {id} cites no lines as path:N-M"));
     };
-    if let Some(why) = shown.and_then(|shown| shown.refuses(&file, Some(at))) {
+    if let Some(why) = shown.and_then(|shown| shown.refuses(&file, Some(at), Writer::Run)) {
         return Err(format!("question {id}: {why}"));
     }
     let (first, last) = at;
@@ -321,6 +358,23 @@ pub(crate) fn right_option(pull: &Pull, question: &Value) -> Option<usize> {
             .as_str()
             .is_some_and(|option| answer_hash(pull, id, option) == question["answer"])
     })
+}
+
+/// The files `written` names in its steps, their `more` ranges and its questions' `cite`, as
+/// `check` reads them.
+pub(crate) fn named_files(written: &str) -> BTreeSet<String> {
+    let Ok(guide) = serde_json::from_str::<Value>(written) else {
+        return BTreeSet::new();
+    };
+    let steps = guide["steps"].as_array().into_iter().flatten();
+    let ranges = steps.flat_map(|step| {
+        let more = step["more"].as_array().into_iter().flatten();
+        std::iter::once(&step["file"]).chain(more.map(|more| &more["file"]))
+    });
+    let mut files: BTreeSet<String> = ranges.filter_map(|file| Some(path(&text(file)?))).collect();
+    let questions = guide["quiz"]["questions"].as_array().into_iter().flatten();
+    files.extend(questions.filter_map(|question| Some(cite(question["cite"].as_str()?)?.0)));
+    files
 }
 
 /// The description block's JSON in a pull request's description, between its markers.
@@ -375,7 +429,14 @@ mod tests {
             ]},
         });
 
-        let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown())).unwrap();
+        let checked = check(
+            &written.to_string(),
+            &PULL,
+            "abc1234",
+            Some(&shown()),
+            Writer::Run,
+        )
+        .unwrap();
 
         let titles: Vec<&Value> = checked.guide["steps"]
             .as_array()
@@ -419,7 +480,14 @@ mod tests {
             step("Gone too", "a.txt", "30"),
         ]});
 
-        let failed = check(&written.to_string(), &PULL, "abc1234", Some(&shown())).unwrap_err();
+        let failed = check(
+            &written.to_string(),
+            &PULL,
+            "abc1234",
+            Some(&shown()),
+            Writer::Run,
+        )
+        .unwrap_err();
 
         assert_eq!(
             failed,
@@ -431,7 +499,14 @@ mod tests {
     fn the_files_no_step_shows_are_outside_the_guide() {
         let written = json!({ "steps": [step("Only one", "a.txt", "41-45")] });
 
-        let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown())).unwrap();
+        let checked = check(
+            &written.to_string(),
+            &PULL,
+            "abc1234",
+            Some(&shown()),
+            Writer::Run,
+        )
+        .unwrap();
 
         assert_eq!(checked.outside, ["added.txt", "bin.dat"]);
     }
@@ -457,7 +532,14 @@ mod tests {
             json!({ "title": "The big one", "file": "big.txt" }),
         ]});
 
-        let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown)).unwrap();
+        let checked = check(
+            &written.to_string(),
+            &PULL,
+            "abc1234",
+            Some(&shown),
+            Writer::Run,
+        )
+        .unwrap();
 
         assert_eq!(
             checked.dropped,
@@ -475,13 +557,73 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_file_takes_only_lines_that_were_read_and_stays_outside_the_guide() {
+        let mut shown = shown();
+        shown
+            .files
+            .insert("long.txt".to_owned(), Seen::Cut(vec![(1, 2_000)]));
+        let written = json!({ "steps": [
+            step("The edit", "a.txt", "8-12"),
+            step("Read", "long.txt", "100-120"),
+            step("Never read", "long.txt", "4000-4100"),
+        ]});
+
+        let checked = check(
+            &written.to_string(),
+            &PULL,
+            "abc1234",
+            Some(&shown),
+            Writer::Run,
+        )
+        .unwrap();
+
+        assert_eq!(
+            checked.dropped,
+            ["step \"Never read\": long.txt:4000-4100 is not in a hunk of the diff"]
+        );
+        assert!(checked.outside.contains(&"long.txt".to_owned()));
+        assert_eq!(checked.unread, [json!({ "file": "long.txt", "why": CUT })]);
+    }
+
+    #[test]
+    fn a_blocks_step_on_a_text_file_may_leave_its_lines_out_and_a_runs_may_not() {
+        let written = json!({ "steps": [
+            step("The edit", "a.txt", "8-12"),
+            json!({ "title": "The whole file", "file": "added.txt" }),
+        ]})
+        .to_string();
+
+        let block = check(&written, &PULL, "abc1234", Some(&shown()), Writer::Block).unwrap();
+        let run = check(&written, &PULL, "abc1234", Some(&shown()), Writer::Run).unwrap();
+
+        assert_eq!(block.guide["steps"].as_array().unwrap().len(), 2);
+        assert!(block.dropped.is_empty(), "{:?}", block.dropped);
+        assert_eq!(
+            block.outside,
+            ["added.txt", "bin.dat"],
+            "added.txt is named, but none of its lines shown"
+        );
+        assert_eq!(
+            run.dropped,
+            ["step \"The whole file\": added.txt names no lines of a text file"]
+        );
+    }
+
+    #[test]
     fn a_second_question_of_one_id_is_dropped_so_the_first_grades_right() {
         let written = json!({ "steps": [step("t", "a.txt", "8-12")], "quiz": { "questions": [
             { "id": "1", "question": "First?", "options": ["a", "b"], "right": 1, "cite": "a.txt:9" },
             { "id": "1", "question": "Second?", "options": ["b", "a"], "right": 1, "cite": "a.txt:9" },
         ]}});
 
-        let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown())).unwrap();
+        let checked = check(
+            &written.to_string(),
+            &PULL,
+            "abc1234",
+            Some(&shown()),
+            Writer::Run,
+        )
+        .unwrap();
 
         let questions = checked.guide["quiz"]["questions"].as_array().unwrap();
         assert_eq!(questions.len(), 1);
@@ -500,8 +642,22 @@ mod tests {
                 "answer": hash, "cite": "a.txt:9" }]},
         });
 
-        let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown())).unwrap();
-        let again = check(&checked.guide.to_string(), &PULL, "abc1234", None).unwrap();
+        let checked = check(
+            &written.to_string(),
+            &PULL,
+            "abc1234",
+            Some(&shown()),
+            Writer::Run,
+        )
+        .unwrap();
+        let again = check(
+            &checked.guide.to_string(),
+            &PULL,
+            "abc1234",
+            None,
+            Writer::Run,
+        )
+        .unwrap();
 
         assert_eq!(checked.guide["map"][0], r"Adds \u{202e}txet\u{202c} here.");
         assert_eq!(checked.guide["steps"][0]["title"], r"Look\u{2066}");
@@ -523,7 +679,7 @@ mod tests {
         );
 
         let block = in_description(&body).unwrap();
-        let checked = check(block, &PULL, "9f3c2e1aa", None).unwrap();
+        let checked = check(block, &PULL, "9f3c2e1aa", None, Writer::Block).unwrap();
 
         assert_eq!(checked.guide["steps"][0]["lines"], "40-56");
         let question = &checked.guide["quiz"]["questions"][0];
@@ -533,7 +689,7 @@ mod tests {
     proptest! {
         #[test]
         fn check_reads_any_text_without_panicking(text in "\\PC{0,400}") {
-            let _ = check(&text, &PULL, "abc1234", Some(&shown()));
+            let _ = check(&text, &PULL, "abc1234", Some(&shown()), Writer::Run);
         }
 
         #[test]
@@ -547,7 +703,7 @@ mod tests {
             let at = at % bytes.len();
             bytes[at] = byte;
             bytes.truncate(cut.max(1).min(bytes.len()));
-            let _ = check(&String::from_utf8_lossy(&bytes), &PULL, "abc1234", Some(&shown()));
+            let _ = check(&String::from_utf8_lossy(&bytes), &PULL, "abc1234", Some(&shown()), Writer::Run);
         }
     }
 }

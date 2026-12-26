@@ -416,6 +416,60 @@ fn a_newer_heads_start_drops_the_older_queued_guide_and_the_page_can_stop_the_ru
 }
 
 #[test]
+fn a_diff_the_run_could_read_no_line_of_starts_no_run_and_a_block_is_checked_past_the_budget() {
+    let mut setup = Setup::new("guide-huge", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let huge: String = (1..=8_000).map(|n| format!("{n}\n")).collect();
+    repo.commit(&repo.worktree, &[("huge.txt", huge.as_bytes())], "huge");
+    repo.push();
+    let head = git(&repo.worktree, &["rev-parse", "HEAD"]);
+    let address = daemon(&mut setup);
+
+    let (refused, none) = post(&address, "/api/tasks/1/guide", "", "{}");
+    let block = json!({ "version": 1, "head": &head[..12], "map": ["Counts to 8,000."],
+    "steps": [
+        { "title": "The start", "file": "huge.txt", "lines": "10-20" },
+        { "title": "The whole file", "file": "huge.txt" },
+    ]});
+    fs::write(
+        setup.dir.join("fake/pull-body"),
+        format!("Why.\n\n<!-- priory-guide -->\n```json\n{block}\n```\n<!-- /priory-guide -->\n"),
+    )
+    .unwrap();
+    let described = posted(&address, "/api/tasks/1/guide", "{}");
+
+    assert_eq!(refused, 409, "{none}");
+    let none: Value = serde_json::from_str(&none).unwrap();
+    assert_eq!(none["state"], "none");
+    assert!(
+        none["reason"].as_str().unwrap().starts_with(
+            "no run starts: the guide could read no text file of the diff (huge.txt: past the guide's text budget"
+        ),
+        "{none}"
+    );
+    assert_eq!(calls(&setup), 0, "no run makes a guide up");
+    assert_eq!(
+        (&described["state"], &described["source"]),
+        (&json!("ready"), &json!("description")),
+        "{described}"
+    );
+    let titles: Vec<&Value> = described["guide"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| &step["title"])
+        .collect();
+    assert_eq!(titles, [&json!("The start"), &json!("The whole file")]);
+    assert_eq!(described["outside"], json!(["huge.txt"]));
+    assert_eq!(
+        described["unread"],
+        json!([{ "file": "huge.txt",
+            "why": "its diff is cut after its first 2,000 lines, and the rest was not read" }])
+    );
+}
+
+#[test]
 fn a_quiz_answer_is_graded_and_kept_on_this_machine_only() {
     let mut setup = Setup::new("guide-quiz", SERVE);
     setup.seed();

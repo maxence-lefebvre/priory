@@ -19,8 +19,9 @@ A guide belongs to a repository, a pull request number and a head commit. The ta
 optional link: it adds the task's request and its last result to what the run reads. A read of
 the guide never starts anything. `POST /api/tasks/{id}/guide` starts it, and a second start at the
 same head answers the first guide. Two starts at the same time make one guide, since the state
-holds one row per head. One start at a time reads a head's diff and description, so a burst of
-starts takes one of the web server's write workers and not all of them.
+holds one row per head. One start at a time reads a task's diff and description, from before
+its first read, so a burst of starts takes one of the web server's write workers and not all of
+them, even while a fetch stalls.
 
 A push leaves the old guide in place and marks it `stale` with the new head beside it. Nothing
 starts until a person asks again. A start at the new head stops the older heads' guides that have
@@ -53,9 +54,20 @@ binary against a stand-in API, and the run has both.
 It reads one message on its standard input. The message holds the diff, with each line's old and
 new number, up to 100 KB. It also holds the description and, for a task's pull request, the
 task's request and its last result. Each part sits between markers that carry a random id, and
-the system prompt says that everything between them is data. Once a file does not fit in the
-100 KB, the daemon reads no more files, and the message names each file it did not read, and
-why.
+the system prompt says that everything between them is data.
+
+The daemon reads the files in the diff's order:
+
+- A file whose added and deleted counts cannot fit in what is left is left out with no git read.
+- A file whose diff turns out not to fit is left out too, and the next files are still read.
+- The reads stop once less than 2 KB of the budget is left.
+- A file whose diff read stops at its first 2,000 lines is cut: the message says so after its
+  lines, and only the lines read count.
+- A file whose read failed or found the mirror busy says what happened.
+
+The message names each file it did not read, and why. When it would hold no line of any text
+file, no run starts, and the start answers why: a run with no line to read could only make a
+guide up.
 
 The model and the effort are the `[review] guide` agent's. Without one, the run uses `haiku` with
 the harness's default effort. One guide runs at a time on a machine, for at most 10 minutes. The
@@ -75,8 +87,9 @@ format, with three optional fields: a step's `text` and `more`, and a question's
 
 - A step keeps a title, a file and its lines, `N` or `N-M`, plus up to 4 more ranges. Every range
   must name a file of the diff, and its lines must sit inside one hunk: the new side's lines, or
-  the old side's for a deleted file. A binary file takes a range without lines, and a text file
-  with hunks takes none without lines.
+  the old side's for a deleted file. A binary file takes a range without lines. A run's step on a
+  text file with hunks must name lines. A block's may leave them out, as the block's format
+  allows, and its file then stays in `outside`.
 - A question keeps 2 to 6 options, its right option and the lines that show it, as `path:N-M`. A
   run names the right option by its number, and the daemon stores the block's hash of it. A
   second question with the same id is dropped, since an answer names its question by id.
@@ -84,7 +97,11 @@ format, with three optional fields: a step's `text` and `more`, and a question's
 - A guide that keeps no step, or less than half of its steps, fails with the first reason.
 - `outside` lists the diff's files that no step shows, and every file the run did not read, even
   one a step names. `unread` says why for each: its name is not UTF-8, it is over the diff's size
-  limit, or it is past the text budget. `unlisted` counts the files past the diff's list of 3,000.
+  limit, it is past the text budget, its diff is cut, or its read failed. A name that is not
+  UTF-8 has a key of its own, so it never shares one with a real name. `unlisted` counts the
+  files past the diff's list of 3,000.
+- A description's block is checked against the diff whatever the budget: the daemon reads each
+  text file the block names that the budget left out.
 - Each control, bidirectional control or invisible character of the text is written out as
   `\u{..}`, so it cannot hide words or reorder them.
 
