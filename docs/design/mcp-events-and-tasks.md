@@ -5,7 +5,7 @@ Code session: `io.modelcontextprotocol/tasks` (SEP-2663) and `io.modelcontextpro
 (SEP-3415). It says what each would give, what each costs, and which should come first. It builds
 nothing itself. A person approved building tasks for the outside `ask` on 2026-12-26.
 
-Status: slice 1 is on `main`.
+Status: slices 1 and 2 are on `main`.
 
 The short answer: build tasks first, for the outside `ask`. A probe showed that Claude Code
 follows an MCP task by itself and wakes an idle session when the task completes, with no beta flag
@@ -258,7 +258,8 @@ needs a person's yes either way.
    `-32022`, keeping the older revisions. Tests: `respond` answers discover, a tool call on each
    revision, and an unknown version. A person sees nothing new. All three servers move, and the
    gateway checks the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers.
-2. Not built. The outside `ask` as an MCP task: `mcp.rs`, `crates/priory-core/src/outside.rs` and
+2. Built: [An ask as an MCP task](../daemon/tools.md#an-ask-as-an-mcp-task) describes it. The
+   outside `ask` as an MCP task: `mcp.rs`, `crates/priory-core/src/outside.rs` and
    `deliver.rs`. Tests: a `tools/call` with the extension returns a task, `tasks/get` turns
    `completed` after `priory answer`, a dismissal completes it, and a collected answer starts no
    delivery. A person answers on the desk, and their Claude Code session in any terminal wakes

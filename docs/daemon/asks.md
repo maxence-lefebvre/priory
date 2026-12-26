@@ -4,8 +4,9 @@ An ask from a session Priory did not start
 ([outside asks](../reference/tools.md#asks-from-outside-priory)) waits on a person like any ask,
 but its answer has no task to wake. Instead, the daemon hands it to the factory's
 [`[asks] deliver`](../reference/factory.md#asks) command, which brings it to the session that
-asked. Core knows nothing of that session's terminal: the command does. Without `deliver`, an
-answer is only stored. [Autopilot](waits.md#autopilot) never answers an outside ask.
+asked. Core knows nothing of that session's terminal: the command does. A session that asked as an
+[MCP task](tools.md#an-ask-as-an-mcp-task) collects the answer itself, in any terminal. Without
+either, an answer is only stored. [Autopilot](waits.md#autopilot) never answers an outside ask.
 
 ## When the command runs
 
@@ -33,6 +34,24 @@ dismissed the ask. A command that ignores it keeps working. A delivery keeps thi
 
 A daemon older than schema 234 sets no value. The Herdr `deliver` command then writes `Someone
 answered`, since it cannot tell a person from an agent.
+
+The Herdr command types `A person answered ask ID (revision N): ANSWER`, or `A person dismissed
+ask ID without an answer. Continue your task.`. It names a session as `Session <name>` and a lead as
+`Lead <name>` in place of `A person`. A task's result uses the same words.
+
+## When the session follows the ask as a task
+
+A session that asked as an [MCP task](tools.md#an-ask-as-an-mcp-task) polls for the answer itself,
+so the same answer could reach it twice. The delivery of an ask that a session follows waits 30
+seconds, 3 poll intervals, before it is due. A poll that reads the answer in that time marks the
+delivery `delivered`, and the command never runs. When no poll comes, the session is gone: the
+command runs as above and resumes it.
+
+A poll that comes after the command ran gets no second copy. Its result says "The answer to ask ID
+(revision N) already reached this session as a message: act on it once." So a session that
+`deliver` resumed, and that follows its old task again, acts on the answer once. A failed delivery
+did not reach the session, so a later poll still gets the answer. A `tasks/cancel` makes a waiting
+delivery due at once.
 
 ## Retries and failure
 

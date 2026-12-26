@@ -9,6 +9,8 @@ use priory_factory::outside::OutsideTool;
 use rusqlite::{Connection, TransactionBehavior};
 use serde_json::{Value, json};
 
+mod tasks;
+
 /// The socket's line: `{"outside": {"tool": ..., "session": ..., "arguments": ...}}`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +28,10 @@ pub struct Call {
     pub session: Option<String>,
     #[serde(default)]
     pub arguments: Value,
+    /// The session that follows an ask as an MCP task, or reads or cancels its task. The server
+    /// names it, from its environment, only when the client declared the tasks extension.
+    #[serde(default)]
+    pub task: Option<String>,
 }
 
 /// What a task added by a session with no hc terminal names as the session that added it.
@@ -127,6 +133,8 @@ pub fn apply(
         OutsideTool::SessionEnded => {
             crate::person_claims::session_ended(db, call.session.as_deref())
         }
+        OutsideTool::TaskGet => tasks::get(db, call),
+        OutsideTool::TaskCancel => tasks::cancel(db, call),
         // The daemon sends them to `request` and `decide`.
         OutsideTool::Add | OutsideTool::Answer | OutsideTool::Dismiss => {
             Ok(Err(format!("unknown tool {}", call.tool)))
@@ -161,6 +169,12 @@ fn ask(
         Ok(ignored) => ignored,
         Err(refused) => return Ok(Err(refused)),
     };
+    if let Some(owner) = &call.task {
+        let ask = db.query_row("SELECT id FROM asks WHERE name = ?1", [&id], |row| {
+            row.get(0)
+        })?;
+        return Ok(Ok(tasks::create(db, ask, owner)?));
+    }
     let reach = match (factory.deliver(), &call.session) {
         (Some(_), Some(session)) if session.contains(' ') => {
             "the answer will arrive as a message".to_owned()

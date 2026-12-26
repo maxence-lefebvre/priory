@@ -4,10 +4,11 @@ use std::io::{BufRead, Write};
 use std::time::Duration;
 
 mod revision;
+pub mod tasks;
 
 pub use revision::{REVISION, VERSION, modern};
 
-// shortcut: hand-written JSON-RPC over stdio for server/discover, initialize, ping, tools/list and tools/call; switch to rmcp if Priory needs more of MCP.
+// shortcut: hand-written JSON-RPC over stdio for server/discover, initialize, ping, tools/list, tools/call, tasks/get and tasks/cancel; switch to rmcp if Priory needs more of MCP.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// What every agent learns on connecting: how to run a heavy command behind the memory gate, and,
@@ -135,15 +136,29 @@ fn position() -> Value {
 /// A tool call's result, or the JSON-RPC error message of a call to a tool the server lacks.
 pub type Call<'a> = dyn Fn(&Value) -> Result<Value, String> + 'a;
 
+/// The result of a `tasks/get` or `tasks/cancel`, named by its method, or its JSON-RPC error.
+pub type Tasks<'a> = dyn Fn(&str, &Value) -> Result<Value, (i64, String)> + 'a;
+
 /// Serves `tools` over MCP on stdin and stdout, answering each `tools/call` with `call`.
 pub(crate) fn serve_with(tools: &Value, instructions: &str, call: &Call) -> Result<(), String> {
+    serve_tasks(tools, instructions, call, None)
+}
+
+/// `serve_with` for a server that also follows tasks, answering `tasks/get` and `tasks/cancel`
+/// with `tasks`.
+fn serve_tasks(
+    tools: &Value,
+    instructions: &str,
+    call: &Call,
+    tasks: Option<&Tasks>,
+) -> Result<(), String> {
     let stdout = std::io::stdout();
     for line in std::io::stdin().lock().lines() {
         let line = line.map_err(|error| error.to_string())?;
         if line.trim().is_empty() {
             continue;
         }
-        let Some(reply) = respond(&line, tools, instructions, call) else {
+        let Some(reply) = respond_tasks(&line, tools, instructions, call, tasks) else {
             continue;
         };
         let mut out = stdout.lock();
@@ -156,6 +171,17 @@ pub(crate) fn serve_with(tools: &Value, instructions: &str, call: &Call) -> Resu
 
 /// The reply to one JSON-RPC message, or `None` for a notification.
 pub fn respond(line: &str, tools: &Value, instructions: &str, call: &Call) -> Option<Value> {
+    respond_tasks(line, tools, instructions, call, None)
+}
+
+/// `respond` for a server that follows tasks with `tasks`, on revision 2026-07-28 only.
+pub fn respond_tasks(
+    line: &str,
+    tools: &Value,
+    instructions: &str,
+    call: &Call,
+    tasks: Option<&Tasks>,
+) -> Option<Value> {
     let Ok(request) = serde_json::from_str::<Value>(line) else {
         return Some(error(Value::Null, -32700, "parse error"));
     };
@@ -170,6 +196,7 @@ pub fn respond(line: &str, tools: &Value, instructions: &str, call: &Call) -> Op
             tools,
             instructions,
             call,
+            tasks,
         ));
     }
     let result = match method {
@@ -238,7 +265,21 @@ pub fn serve_outside(session: Option<&str>) -> Result<(), String> {
     let instructions = format!(
         "These tools reach the Priory factory on this machine. {DATA} {WRITING} Answer or dismiss an ask only when the person tells you to: Priory records that this session decided it, not a person, and refuses an ask that only a person answers. Claim a key only when the person tells you to."
     );
-    serve_with(&outside_tools(), &instructions, &|params| {
+    let daemon = |line: Value| {
+        runtime::call_for_run(&runtime::home(), &line.to_string(), runtime::REPLY).and_then(
+            |reply| {
+                serde_json::from_str::<Result<String, String>>(&reply)
+                    .map_err(|error| format!("unreadable reply {reply:?}: {error}"))?
+            },
+        )
+    };
+    let follow = |method: &str, params: &Value| {
+        let Some(owner) = tasks::owner(session) else {
+            return Err((-32602, tasks::UNKNOWN.to_owned()));
+        };
+        tasks::result(daemon(tasks::line(method, params, session, &owner)))
+    };
+    let call = |params: &Value| {
         let name = params["name"].as_str().unwrap_or_default();
         if !OUTSIDE_TOOLS.contains(&name) {
             return Err(format!("unknown tool {name}"));
@@ -248,22 +289,25 @@ pub fn serve_outside(session: Option<&str>) -> Result<(), String> {
             "claim" => claim_session(session),
             _ => session.map(str::to_owned),
         };
-        let line = json!({ "outside": {
+        let mut line = json!({ "outside": {
             "tool": name,
             "session": session,
             "arguments": params["arguments"],
         } });
-        let reply = runtime::call_for_run(&runtime::home(), &line.to_string(), runtime::REPLY)
-            .and_then(|reply| {
-                serde_json::from_str::<Result<String, String>>(&reply)
-                    .map_err(|error| format!("unreadable reply {reply:?}: {error}"))?
-            });
-        let reply = match reply {
+        let owner = (name == "ask" && tasks::declares(params))
+            .then(|| tasks::owner(session.as_deref()))
+            .flatten();
+        if let Some(owner) = owner {
+            line["outside"]["task"] = json!(owner);
+            return Ok(tasks::created(daemon(line)));
+        }
+        let reply = match daemon(line) {
             Ok(text) if READS.contains(&name) => Ok(format!("{DATA}\n{text}")),
             reply => reply,
         };
         Ok(content(reply))
-    })
+    };
+    serve_tasks(&outside_tools(), &instructions, &call, Some(&follow))
 }
 
 /// The session a claim records: the hc terminal and Claude session the server names, or the Claude
@@ -380,7 +424,7 @@ pub fn outside_tools() -> Value {
         },
         {
             "name": "ask",
-            "description": "Ask the person a question that outlives this session. It goes to the desk, and the reply says whether the answer will arrive here as a message or must be read with asks. It does not wait: go on with the work that does not depend on the answer.",
+            "description": "Ask the person a question that outlives this session. It goes to the desk. In a client that follows MCP tasks, the call becomes a background task that completes with the answer, which wakes this session. Otherwise the reply says whether the answer will arrive here as a message or must be read with asks. It does not wait: go on with the work that does not depend on the answer.",
             "inputSchema": {
                 "type": "object",
                 "properties": ask_properties,

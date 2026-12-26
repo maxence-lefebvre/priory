@@ -55,6 +55,35 @@ blocks, and its reply says whether the answer will reach the session ([asks.md](
 | An hc terminal only, with `deliver` | `stored as ask ID; the answer will be typed into this terminal while it stays open; once it closes, read the answer with asks` |
 | No hc terminal, or no `deliver` | `stored as ask ID; no delivery is set up for this session, so read the answer with asks` |
 
+### An ask as an MCP task
+
+A client that speaks MCP revision `2026-07-28` and declares the `io.modelcontextprotocol/tasks`
+extension on a `tools/call` of `ask` gets a task instead of the reply above. The server advertises
+the extension in `server/discover`, and checks each call: Claude Code declares it on a call from an
+interactive session and leaves it out of one that cannot run in the background, such as `claude -p`.
+Every other call, and every client on an older revision, gets the reply above, unchanged.
+
+The task's id is `ask-<number>-<random>`, with 128 random bits. Its `ttlMs` is `null`, since the
+ask lasts as long as the desk keeps it, and its `pollIntervalMs` is 10,000. The client polls it
+with `tasks/get`:
+
+- While the ask is open, the task is `working`, with "Ask ID waits for a person on the desk." A new
+  revision of the ask keeps it `working`, and the answer to that revision completes it.
+- An answer or a dismissal makes it `completed`. Its result is the text the Herdr `deliver` command
+  types ([asks.md](asks.md#when-the-command-runs)), with no data line, since it is the decision the
+  session waited for.
+- `tasks/cancel` makes it `cancelled`. The session stops following the ask, and the ask stays on
+  the desk.
+
+Only the session that asked reads its task: the task records the server's `CLAUDE_CODE_SESSION_ID`,
+or its hc terminal without one. A foreign or guessed id gets `-32602`, the specification's error for
+an unknown task. A `tasks/get` or `tasks/cancel` that does not declare the extension gets `-32021`.
+
+The daemon keeps the task, so it outlives a daemon restart and a restart of the session's server.
+A poll stores no call id: it costs the daemon one read by primary key, and one write when it
+collects the answer. Asking the same ask again as a task from the same session ends the older task,
+so a revised ask wakes the session once.
+
 An `add` takes the same request as [`POST /api/request`](../reference/serve.md#writes). The task
 records the session as `added_by`, or `outside` without an hc terminal, which `priory tasks
 --json` lists.
