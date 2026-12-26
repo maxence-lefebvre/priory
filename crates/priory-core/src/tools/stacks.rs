@@ -40,6 +40,7 @@ pub(crate) fn timed_out(
             continue;
         }
         // GitHub decides before a person is asked: the intake may have missed a newer head.
+        let mut moved_again = None;
         if let Some(commit) = &commit
             && let Some(seq) = newest_check(tx, &resource)?
         {
@@ -79,6 +80,7 @@ pub(crate) fn timed_out(
                 fire(tx, wait, task, &reason, None)?;
                 continue;
             }
+            moved_again = moved.map(str::to_owned);
         }
         let at = commit
             .as_deref()
@@ -112,10 +114,18 @@ pub(crate) fn timed_out(
                 }
             }
         };
-        let pending = format!(
-            "The checks of {resource}{at} are still pending after {after}.{cancelled} \
-             What should the worker do?"
-        );
+        let pending = match &moved_again {
+            Some(head) => format!(
+                "GitHub says the head of {resource} moved to {}, away from {}, and the worker \
+                 was already woken once for a moved head. What should the worker do?",
+                head.chars().take(7).collect::<String>(),
+                at.trim_start_matches(" at "),
+            ),
+            None => format!(
+                "The checks of {resource}{at} are still pending after {after}.{cancelled} \
+                 What should the worker do?"
+            ),
+        };
         let gate = (wait, task);
         let Some(question) = timed_out_repair(
             tx,
@@ -171,77 +181,100 @@ fn newest_check(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<i64
         .map(|event| event.seq))
 }
 
-/// Judges again the gates that each open `ci-timeout` ask about the pull request of `message`
-/// ended. When one fires, as on red checks at its head, a moved head or a close, or turns green, the
-/// ask is withdrawn as `sibling-fired` and the gates stay open. Otherwise they stay ended. Returns
-/// the tmux sessions to kill.
+/// Judges again the gates that each open `ci-timeout` ask ended, when one of them is on the pull
+/// request `resource`, from the news the inbox holds now and never from a green they stored. The
+/// asked gate goes last, and the first that fires ends the ask: red checks, a moved head or a close.
+/// So does `read`, a read of the head made after the timeout, when it names a moved head. When every
+/// gate is green, the ask is withdrawn and the gates stay open, waiting as they would have. Else
+/// they stay ended. The ask is withdrawn as `sibling-fired`. Returns the tmux sessions to kill.
 pub(crate) fn timeouts_ended(
     tx: &Transaction,
     factory: &Factory,
-    message: &herdr_bus::Message,
+    resource: &str,
+    read: Option<&Value>,
 ) -> rusqlite::Result<Vec<String>> {
-    let Some(resource) = message.data["repo"]
-        .as_str()
-        .zip(message.data["pull_request"].as_u64())
-        .map(|(repo, number)| route::pull_request(repo, number))
-    else {
-        return Ok(Vec::new());
-    };
     let asks = tx
         .prepare(
-            "SELECT asks.id, asks.task, waits.id, waits.withdrawn_at FROM asks
-             JOIN tasks ON tasks.id = asks.task
-             JOIN waits ON 'ci-timeout-' || waits.task || '-' || waits.id = asks.name
-             WHERE asks.answer IS NULL AND asks.withdrawn IS NULL AND waits.resource = ?1
-               AND waits.withdrawn_reason = 'asked' AND waits.fired IS NULL
+            "SELECT asks.id, asks.task, asked.id, asked.withdrawn_at, asked.resource, asked.head_sha
+             FROM asks JOIN tasks ON tasks.id = asks.task
+             JOIN waits AS asked ON 'ci-timeout-' || asked.task || '-' || asked.id = asks.name
+             WHERE asks.answer IS NULL AND asks.withdrawn IS NULL
+               AND asked.withdrawn_reason = 'asked' AND asked.fired IS NULL
                AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               AND EXISTS (SELECT 1 FROM waits WHERE task = asked.task AND daemon
+                 AND withdrawn_reason = 'asked' AND withdrawn_at = asked.withdrawn_at
+                 AND resource = ?1)
              ORDER BY asks.id",
         )?
-        .query_map([&resource], |row| {
+        .query_map([resource], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, i64>(1)?,
                 row.get::<_, i64>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(5)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut kill = Vec::new();
-    for (ask, task, gate, ended) in asks {
+    for (ask, task, asked, ended, on, commit) in asks {
         // The ask ended every gate of its task in one statement, so they share its time.
         let gates = tx
             .prepare(
                 "SELECT id FROM waits WHERE task = ?1 AND daemon AND withdrawn_reason = 'asked'
-                   AND withdrawn_at = ?2 AND fired IS NULL ORDER BY id = ?3 DESC, id",
+                   AND withdrawn_at = ?2 AND fired IS NULL ORDER BY id = ?3, id",
             )?
-            .query_map(params![task, ended, gate], |row| row.get::<_, i64>(0))?
+            .query_map(params![task, ended, asked], |row| row.get::<_, i64>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let ids = serde_json::json!(gates).to_string();
         tx.execute(
-            "UPDATE waits SET withdrawn = NULL, withdrawn_reason = NULL
+            "UPDATE waits SET withdrawn = NULL, withdrawn_reason = NULL, green = NULL
              WHERE id IN (SELECT value FROM json_each(?1))",
             [&ids],
         )?;
-        let mut decided = false;
-        for gate in &gates {
+        let moved = read
+            .filter(|read| on == resource && read["red_head"].as_str() == commit.as_deref())
+            .and_then(|read| read["head_sha"].as_str())
+            .zip(commit.as_deref())
+            .filter(|(head, commit)| head != commit);
+        let mut fired = false;
+        if let Some((head, commit)) = moved
+            && tx.execute(
+                "INSERT OR IGNORE INTO moved_wakes (task, resource) VALUES (?1, ?2)",
+                params![task, on],
+            )? == 1
+        {
+            let reason = format!(
+                "wait {asked} fired: the head of {on} moved to {head}, away from your result's commit {commit}"
+            );
+            fire(tx, asked, task, &reason, None)?;
+            fired = true;
+        }
+        for gate in gates.iter().filter(|_| !fired) {
             let judged = judge(tx, *gate, factory)?;
             kill.extend(judged.1);
-            // Green checks decide too where the gate waits on for a merge or a person's turn.
-            let green: bool = tx.query_row(
-                "SELECT green IS 1 AND fired IS NULL AND withdrawn IS NULL FROM waits WHERE id = ?1",
-                [gate],
-                |row| row.get(0),
-            )?;
-            if judged.0 || green {
-                decided = true;
+            if judged.0 {
+                fired = true;
                 break;
             }
         }
-        if decided {
+        let green: bool = tx.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM json_each(?1) JOIN waits ON waits.id = value
+               WHERE waits.fired IS NULL AND waits.withdrawn IS NULL AND waits.green IS NOT 1)",
+            [&ids],
+            |row| row.get(0),
+        )?;
+        if fired || green {
             tx.execute(
                 "UPDATE asks SET withdrawn = 1, withdrawn_reason = 'sibling-fired'
                  WHERE id = ?1 AND answer IS NULL AND withdrawn IS NULL",
                 [ask],
+            )?;
+            // A gate that times out again reads the head again.
+            tx.execute(
+                "DELETE FROM gate_timeouts WHERE wait IN (SELECT value FROM json_each(?1))",
+                [&ids],
             )?;
             continue;
         }

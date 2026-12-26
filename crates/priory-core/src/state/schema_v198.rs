@@ -683,5 +683,15 @@ CREATE TABLE IF NOT EXISTS moved_wakes (
   resource TEXT NOT NULL,
   PRIMARY KEY (task, resource)
 );
+CREATE TRIGGER IF NOT EXISTS an_ended_task_clears_its_timeouts AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM moved_wakes WHERE task = NEW.id;
+  DELETE FROM gate_timeouts WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_timeout AFTER UPDATE OF fired, withdrawn
+  ON waits WHEN NEW.fired IS NOT NULL
+  OR (NEW.withdrawn IS NOT NULL AND NEW.withdrawn_reason IS NOT 'asked') BEGIN
+  DELETE FROM gate_timeouts WHERE wait = NEW.id;
+END;
 PRAGMA user_version = 238;
 ";

@@ -103,7 +103,7 @@ pub(crate) fn found(
     }
     // Each read is news of its own: a later read at the same check may name another head.
     let id = uuid::Uuid::new_v4();
-    let message = Message::new(HEAD_READ, data)
+    let message = Message::new(HEAD_READ, data.clone())
         .id(id)
         .subject(subject(resource));
     crate::state::record(&tx, &message, None, "ignored", None)?;
@@ -132,6 +132,13 @@ pub(crate) fn found(
     for gate in gates {
         kill.extend(crate::tools::judge(&tx, gate, trace.factory)?.1);
     }
+    // A read that came after its timeout asked still ends that ask when it names a moved head.
+    kill.extend(crate::tools::timeouts_ended(
+        &tx,
+        trace.factory,
+        resource,
+        Some(&data),
+    )?);
     tx.commit()?;
     Ok(kill)
 }

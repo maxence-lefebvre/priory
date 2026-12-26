@@ -332,7 +332,13 @@ fn replaced_head_a_second_moved_head_in_a_row_asks_a_person() {
     setup.just_timed_out(3);
 
     setup.until("asks", |rows| rows.len() == 1);
-    assert_eq!(open_asks(&setup)[0]["id"], "ci-timeout-1-3");
+    let asks = open_asks(&setup);
+    assert_eq!(asks[0]["id"], "ci-timeout-1-3");
+    assert_eq!(
+        asks[0]["question"],
+        "GitHub says the head of github:owner/repo#7 moved to def0000, away from abc0000, and \
+         the worker was already woken once for a moved head. What should the worker do?"
+    );
     assert_eq!(
         setup.rows("runs").len(),
         3,
@@ -376,4 +382,62 @@ fn replaced_head_green_checks_during_a_say_turn_withdraw_the_timeout_ask_and_fin
     setup.release("hold-call");
 
     setup.until("tasks", |rows| rows[0][4] == "done");
+}
+
+impl Setup {
+    /// How many rows the table `table` of the state file holds.
+    fn count(&self, table: &str) -> i64 {
+        rusqlite::Connection::open(self.dir.join("priory.db"))
+            .unwrap()
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    }
+}
+
+#[test]
+fn replaced_head_a_task_done_after_a_moved_head_wake_keeps_no_timeout_rows() {
+    let setup = woken_by_a_moved_head("timeout-rows-cleared", DEF);
+    assert_eq!(
+        setup.count("gate_timeouts"),
+        0,
+        "the fired gate keeps no row"
+    );
+    assert_eq!(setup.count("moved_wakes"), 1);
+
+    setup.publish(&check_at(2, 0, DEF));
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    assert_eq!(setup.count("moved_wakes"), 0, "a reopened task wakes again");
+    assert_eq!(setup.count("gate_timeouts"), 0);
+}
+
+#[test]
+fn replaced_head_a_read_that_comes_after_the_ask_and_names_a_moved_head_ends_it() {
+    let setup = gated("timeout-late-read");
+    setup.calls(&[passed_at(DEF)]);
+    setup.publish(&check_at(1, 2, ABC));
+    stays_asleep_after(&setup, 2);
+    fs::write(setup.dir.join("fake/pr-head-hold"), "").unwrap();
+    setup.on_github(DEF, 0);
+    setup.just_timed_out(2);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while setup.count("gate_timeouts") == 0 {
+        assert!(Instant::now() < deadline, "the timeout recorded no read");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The read has taken longer than the bound, so the timeout asks without it.
+    setup.edit("UPDATE gate_timeouts SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-6 minutes')");
+    setup.until("asks", |rows| rows.len() == 1);
+
+    fs::remove_file(setup.dir.join("fake/pr-head-hold")).unwrap();
+
+    setup.until("runs", |rows| rows.len() == 3);
+    setup.until("outbox", |_| {
+        setup.typed().iter().any(|typed| typed.contains(&format!(
+            "wait 2 fired: the head of github:owner/repo#7 moved to {DEF}, away from your result's commit {ABC}"
+        )))
+    });
+    assert!(open_asks(&setup).is_empty());
 }

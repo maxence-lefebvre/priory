@@ -315,8 +315,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 237 only adds `visit_lines`: a release before it moves no line, so History counts from the
     // line it last saw, and leaves the rows.
     Kind::Additive,
-    // 238 only adds `gate_timeouts` and `moved_wakes`: a release before it asks at a timeout with
-    // no read of the head, as before, and leaves the rows.
+    // 238 only adds `gate_timeouts`, `moved_wakes` and the triggers that clear them, which write
+    // only them: a release before it asks at a timeout with no read of the head, as before.
     Kind::Additive,
 ];
 

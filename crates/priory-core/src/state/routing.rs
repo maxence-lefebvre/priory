@@ -676,7 +676,13 @@ pub(crate) fn route_in(
             [seq, reopened],
         )?;
     }
-    kill.extend(crate::tools::timeouts_ended(tx, factory, message)?);
+    if let Some(pull) = message.data["repo"]
+        .as_str()
+        .zip(message.data["pull_request"].as_u64())
+        .map(|(repo, number)| route::pull_request(repo, number))
+    {
+        kill.extend(crate::tools::timeouts_ended(tx, factory, &pull, None)?);
+    }
     // After the delivery above, so the close reaches its subscribers.
     if [CLOSED, ISSUE_CLOSED].contains(&message.kind.as_str()) {
         tx.execute(
