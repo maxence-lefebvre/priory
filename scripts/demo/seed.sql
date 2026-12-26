@@ -372,6 +372,9 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 ('q5','github.pull_request.opened','acme/shop#252',strftime('%Y-%m-%dT%H:%M:%SZ','now','-60 minutes'),'{"repo":"acme/shop","pull_request":252,"head_sha":"c41a90","head_branch":"eng-282-enforce-quotas","base_branch":"eng-281-quota-model","title":"Enforce quotas at the API","state":"open"}','[]','routed',17),
 ('q6','github.check_run.completed','acme/shop#252',strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 minutes'),'{"repo":"acme/shop","pull_request":252,"head_sha":"c41a90","name":"test","conclusion":"success"}','[]','routed',17),
 ('q7','github.check_run.completed','acme/shop#252',strftime('%Y-%m-%dT%H:%M:%SZ','now','-20 minutes'),'{"repo":"acme/shop","pull_request":252,"head_sha":"c41a90","name":"lint","conclusion":"failure"}','[]','routed',17);
+-- ENG-281's pull request conflicts with main: its page offers Rebase and resolve conflicts beside the pin
+INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
+('q8','github.pull_request.conflicted','acme/shop#251',strftime('%Y-%m-%dT%H:%M:%SZ','now','-15 minutes'),'{"repo":"acme/shop","pull_request":251,"head_sha":"b7e2d1","head_branch":"eng-281-quota-model","base_branch":"main","base_sha":"e09c44","url":"https://github.com/acme/shop/pull/251"}','[]','routed',16);
 -- ENG-224 came from a Linear issue with a description: its ask and task pages show the Issue tab
 INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 ('seed-3','linear.issue.state_changed','ENG-224',strftime('%Y-%m-%dT%H:%M:%SZ','now','-9 hours'),json_object('issue','ENG-224','title','Search ignores product tags','url','https://linear.app/acme/issue/ENG-224','team','ENG','state','In Progress','labels',json_array('agent'),'issue_description','Searching "vegan" finds no product tagged **vegan**.'||char(10)||char(10)||'- Index each product''s tags with its name.'||char(10)||'- Reindex the catalog once.'),'[]','task',3);
