@@ -371,7 +371,10 @@ fn the_help_says_that_daemon_once_starts_no_run() {
         "{page}"
     );
     assert!(
-        page.contains("  --once       routes what is pending, grades the tasks a held scorer is due to grade, starts no run and exits\n"),
+        page.contains(
+            "  --once       routes what is pending, grades the tasks a held scorer is due to grade, posts the\n               \
+             attention notices that are due, starts no run and exits\n"
+        ),
         "{page}"
     );
 }
