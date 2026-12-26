@@ -37,7 +37,7 @@ test("Enter opens at once a row the person moved to, or a page whose name starts
   assert.deepEqual(entered(view, asking, now), { pick: now[1] });
   const queue = typed(shown, "queue", true);
   const queued = list(queue, "queue");
-  assert.equal(queued[0].href, "/queue");
+  assert.equal(queued[0].href, "/work");
   assert.deepEqual(entered(viewed(VIEW, { type: "type", text: "queue" }), queue, queued), { pick: queued[0] });
 });
 
@@ -109,7 +109,7 @@ test("a held Enter never opens Add: after an empty reply, a 500, a lost connecti
 test("Enter opens the row the pointer selected, not the page the text names, and waits for it while a reply is out", () => {
   const settled = answered(typed(START, "queue", true), 1, { results: [task(9, "Drain the queue")] });
   const now = list(settled, "queue");
-  assert.equal(now[0].href, "/queue", "the Queue page ranks first");
+  assert.equal(now[0].href, "/work", "Work's queue ranks first");
   const pointed = viewed(viewed(VIEW, { type: "type", text: "queue" }), { type: "point", key: itemKey(now.find((item) => item.href === "/tasks/9")) });
   assert.equal(entered(pointed, settled, now).pick.href, "/tasks/9");
   const asking = typed(settled, "queue", true);
