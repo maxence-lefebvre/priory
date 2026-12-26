@@ -18,7 +18,7 @@ export const Framed = ({ href, abbots: factory, children }) => {
   return (
     <div id="app">
       <Place.Provider value={place}>
-        <Frame shell={shell} size={size} factory="shop" abbots={abbots} here={here} layout={SHIPPED_LAYOUT} open={1} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
+        <Frame shell={shell} size={size} factory="shop" abbots={abbots} tab={Boolean(factory?.length)} here={here} layout={SHIPPED_LAYOUT} open={1} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
       </Place.Provider>
     </div>
   );

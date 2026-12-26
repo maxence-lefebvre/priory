@@ -19,9 +19,9 @@ test("the bar turns ochre over 80 % and says how much of the limit is used", () 
 });
 
 test("keep, counts, writers and bodies read as words", () => {
-  assert.equal(keepWords(500), "Keeps its newest 500 entries.");
-  assert.equal(keepWords("7776000s"), "Keeps 90 days of entries.");
-  assert.equal(keepWords("7200s"), "Keeps 2 hours of entries.");
+  assert.equal(keepWords(500), ", keeps its newest 500 entries");
+  assert.equal(keepWords("7776000s"), ", keeps 90 days");
+  assert.equal(keepWords("7200s"), ", keeps 2 hours");
   assert.equal(counts({ entries: 1, documents: 0 }), "1 entry");
   assert.equal(counts({ entries: 214, documents: 2 }), "214 entries, 2 documents");
   assert.equal(writer({ task: "github:o/r#1" }), "task github:o/r#1");

@@ -174,7 +174,10 @@ fn the_desk_endpoint_takes_no_parameter() {
     for path in ["/api/desk?person=Ana%20Li", "/api/desk?who=me"] {
         assert_eq!(get(&address, path, Some(TOKEN)).0, 400, "{path}");
     }
-    assert_eq!(api(&address, "/api/desk"), json_of(&setup, "desk"));
+    let mut served = api(&address, "/api/desk");
+    // Only the endpoint counts by abbot, from the factory `serve` reads.
+    served.as_object_mut().unwrap().remove("abbots");
+    assert_eq!(served, json_of(&setup, "desk"));
 }
 
 #[test]

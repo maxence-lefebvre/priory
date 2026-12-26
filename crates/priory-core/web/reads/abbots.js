@@ -1,5 +1,8 @@
-// One abbot's panel, and its avatar as an object URL, since an image request carries no token.
+// The abbots' panels, one abbot's panel, and its avatar as an object URL, since an image request carries no token.
 import { session } from "../session.js";
+
+/** Every abbot's panel, as `/api/abbots/{id}` gives each one. */
+export const abbotList = { queryKey: ["abbots"], meta: { read: (api, signal) => api("/api/abbots", signal) } };
 
 export const abbot = (id) => ({ queryKey: ["abbot", id], meta: { read: (api, signal) => api(`/api/abbots/${encodeURIComponent(id)}`, signal) } });
 

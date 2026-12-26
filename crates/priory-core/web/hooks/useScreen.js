@@ -15,6 +15,18 @@ const watchSize = (changed) => {
 /** "compact", "medium" or "wide". */
 export const useSize = () => useSyncExternalStore(watchSize, size, () => "compact");
 
+// A phone with its keyboard open: the page asks the layout to resize for it (index.html).
+const SHORT = "(max-height: 600px)";
+const short = () => matchMedia(SHORT).matches;
+const watchShort = (changed) => {
+  const query = matchMedia(SHORT);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+
+/** Whether the screen is short, as a phone's is above its keyboard. */
+export const useShort = () => useSyncExternalStore(watchShort, short, () => false);
+
 const minute = () => Math.floor(Date.now() / 60000);
 // One clock for every component that shows an age, stopped while the tab is hidden.
 const clocks = new Set();
