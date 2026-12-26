@@ -865,7 +865,7 @@ differences:
 | Condition | Effect |
 | --------- | ------ |
 | Green checks at the head | the task sleeps on: a stack is done only once every pull request merged. When every open gate is green, the daemon posts one report, such as `the stack of task 1 (github:owner/repo#42) is green: merge #57 first` |
-| Merged, and every pull request of the stack merged | marks the task done and starts no run |
+| Merged, and no pull request of the stack is open | marks the task done and starts no run, also when a person dropped a closed one with `restack onto <base>` |
 | Merged, with open pull requests above it | wakes the agent: `#57 merged; rebase #58 and #59 onto main`, where `main` is the merged pull request's base |
 | Merged, with none open above it | the task sleeps on |
 | Feedback on a pull request of the stack that already merged | fires the lowest open gate, with the feedback's line and the pull request's place, such as `(#57, 1 of 3)` |

@@ -270,3 +270,44 @@ fn found_a_stack_is_green_while_its_bottom_has_a_newer_head() {
         "the bottom's newest head has no check yet"
     );
 }
+
+#[test]
+fn a_merged_top_ends_a_stack_whose_closed_bottom_was_restacked() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Close { task: 0, pull: 0 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Cancelled {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Elapse { seconds: 2 },
+        Step::Merge { task: 0, pull: 0 },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
