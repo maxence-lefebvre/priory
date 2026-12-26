@@ -604,9 +604,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .tbl th:nth-child(5) { width: 150px; } .tbl th:nth-child(6) { width: 64px; }
 .tbl td.q { white-space: normal; padding-top: 8px; padding-bottom: 8px; }
 .tbl td.q span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.keys { display: flex; gap: 18px; align-items: center; font: 400 12.5px/1 var(--font-ui); color: var(--text-3); padding: 0 var(--gutter); height: 40px; border-top: 1px solid var(--line); flex: none; }
-.keys span { display: inline-flex; gap: 6px; align-items: center; }
-.keys button { display: inline-flex; gap: 6px; align-items: center; height: 32px; padding: 0 6px; margin-left: -6px; font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.keys { display: flex; gap: 12px; align-items: center; font: 400 12.5px/1 var(--font-ui); color: var(--text-3); padding: 0 var(--gutter); height: 40px; border-top: 1px solid var(--line); flex: none; }
+.keys span { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.keys button { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; height: 32px; padding: 0 6px; margin-left: -6px; font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
 .keys button:hover { color: var(--text-2); }
 .drawer { background: var(--surface); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .drawer .jump { background: var(--surface); }
@@ -1704,13 +1704,13 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .tail { margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--term-bg); color: var(--term-fg); font: 400 12.5px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #card-why { display: flex; flex-direction: column; gap: 12px; max-width: var(--measure); }
 /* A quiet Desk: what runs, what comes next and what happened since the person looked. */
-.quiet { display: flex; flex-direction: column; gap: 4px; padding-bottom: 24px; overflow-y: auto; }
+.dquiet { display: flex; flex-direction: column; gap: 4px; padding-bottom: 24px; overflow-y: auto; }
 .dhero { padding: 20px var(--gutter) 2px; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
-.quiet > .dline { padding: 0 var(--gutter); color: var(--text-2); max-width: var(--measure); }
-.quiet > .add { align-self: flex-start; margin: 12px var(--gutter) 4px; }
-.quiet > .newturn { margin-top: 8px; }
+.dquiet > .dline { padding: 0 var(--gutter); color: var(--text-2); max-width: var(--measure); }
+.dquiet > .add { align-self: flex-start; margin: 12px var(--gutter) 4px; }
+.dquiet > .newturn { margin-top: 8px; }
 .dsec .dline { padding: 4px var(--gutter); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
-.dsec .dline a, .quiet > .dline a { min-height: var(--control); display: inline-flex; align-items: center; color: var(--action-text); font-weight: 500; }
+.dsec .dline a, .dquiet > .dline a { min-height: var(--control); display: inline-flex; align-items: center; color: var(--action-text); font-weight: 500; }
 .dsec .strip { margin-top: 4px; }
 .dsec .empty { padding: 4px var(--gutter) 8px; }
 .wide .drawer .deck { padding-top: 12px; }

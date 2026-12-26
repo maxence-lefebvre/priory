@@ -176,8 +176,15 @@ export function turnLine(item, ask, tasks, title = turnTitle(item, ask, tasks)) 
   if (item.kind === "comment") return commentWords(item.what).line;
   // An ask's other words repeat its question; its runner is on the meta line.
   if (item.kind === "ask") return null;
-  return [item.what, item.turn?.why].find((text) => text && text !== title) ?? null;
+  const words = item.kind === "report" ? noteView(item).text : item.what;
+  return [words, item.turn?.why].find((text) => text && !repeats(text, title)) ?? null;
 }
+
+// Whether `text` only says `title` again, as a note's text that opens with its cut title does.
+const repeats = (text, title) => {
+  const plain = (words) => String(words).replace(/^priory: /, "").replace(/…$/, "").trim().toLowerCase();
+  return plain(text).startsWith(plain(title)) || plain(title).startsWith(plain(text));
+};
 
 /** A turn's meta line: its task key, step and runner, else what kind of turn it is. */
 export const TurnMeta = ({ item, ask }) => {
@@ -212,7 +219,7 @@ export const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
   const left = useLeft(`${item.kind}-${item.id}`);
   if (item.kind === "memories") return <MemoriesRow item={item} />;
   const kind = itemTile(item);
-  const { line, next } = item.kind === "batch" ? batchParts(item.what) : { line: item.what, next: null };
+  const { line, next } = item.kind === "batch" ? batchParts(item.what) : { line: item.kind === "ask" ? questionOf(item) : item.what, next: null };
   const repo = taskRepo(tasks, item.task);
   return (
     <div className="row" inert={left}>

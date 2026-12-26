@@ -75,7 +75,7 @@ test("a phone Desk shows the card its address names: context and the question on
 
 test("each kind of turn has its card: a stopped task's reason, time and act, a to-do's Done, a command and a non-quick ask's Answer…", (t) => {
   const stopped = draw(t, DeskPage, { search: "?card=blocked:7" });
-  assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Split the invoice model<\/h2><p class="dline t-danger">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>[^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
+  assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Split the invoice model<\/h2><p class="dline t-danger">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>on Nov 25, [^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
   assert.match(stopped, /<p class="fact">.*?Resume makes it ready: its next run resumes the agent&#x27;s session and tells it why it stopped\./, "what Resume does");
   assert.match(stopped, /id="card-act-7-resume"/);
   assert.match(stopped, /data-action="later" aria-label="Later, back in 1 h"[^>]*>Later/, "a stopped task can wait an hour");
@@ -114,7 +114,7 @@ test("a quiet Desk says nothing waits on the person, then what runs, Up next, Ad
   assert.match(html, /<a href="\/tasks\/8" title="task 8"><span class="mono">ENG-8<\/span> first in the queue<\/a>/);
   assert.match(html, /<a href="\/tasks">1 task asleep on waits<\/a>/);
   const busy = draw(t, DeskPage, { search: "?card=" });
-  assert.match(busy, /<h1 class="dhero" tabindex="-1">3 turns wait on you now\.<\/h1><p class="newturn" role="status"><span>New: Split the invoice model<\/span><a href="\/\?card=blocked%3A7">Show it<\/a><\/p>/, "turns that came in later change the title, and the page stays still");
+  assert.match(busy, /<h1 class="dhero" tabindex="-1">3 turns wait on you now\.<\/h1><p class="newturn" role="status"><span>First: Split the invoice model<\/span><a href="\/\?card=blocked%3A7">Show it<\/a><\/p>/, "turns that came in later change the title, and the page stays still");
   assert.doesNotMatch(busy, /Nothing waits on you/);
 });
 
@@ -167,7 +167,7 @@ test("the asks lists keep the Asks list's facets, groups and Older asks, under t
 test("a wide Desk lists the turns beside the card the address names, and a list alone asks to select one", (t) => {
   const list = draw(t, DeskList, { size: "wide", search: "?card=ask:3" });
   assert.match(list, /<a class="row trow turnrow" href="\/\?card=ask%3A3" aria-current="true"/);
-  assert.match(list, /<div class="keys"><span><kbd>J<\/kbd><kbd>K<\/kbd>next, previous turn<\/span><span><kbd>1<\/kbd>to<kbd>9<\/kbd>answer<\/span><span><kbd>Z<\/kbd>undo, 5 s<\/span><span><kbd>L<\/kbd>later<\/span><span><kbd>T<\/kbd>open task<\/span>/, "the bar names the deck's own keys");
+  assert.match(list, /<div class="keys"><span><kbd>J<\/kbd><kbd>K<\/kbd>next, previous<\/span><span><kbd>1<\/kbd>to<kbd>9<\/kbd>answer<\/span><span><kbd>Z<\/kbd>undo<\/span><span><kbd>L<\/kbd>later<\/span><span><kbd>T<\/kbd>task<\/span>/, "the bar names the deck's own keys");
   assert.match(draw(t, DeskDrawer, { size: "wide", search: "?card=ask:3" }), /<aside class="drawer" aria-label="Your turn"><div class="deck">.*Which cluster\?/);
   assert.match(draw(t, DeskDrawer, { size: "wide", search: "?list=asks" }), /Select a turn or an ask to read it here\./);
 });

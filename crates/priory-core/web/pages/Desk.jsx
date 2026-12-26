@@ -29,7 +29,7 @@ import { useHistory } from "../hooks/useHistory.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { CardOptions, Command, HeldAnswer, SHOWN_MS, answers, dismiss, snooze, useAsksList, useListSearch, writeAnswer } from "./Asks.jsx";
+import { CardOptions, Command, HeldAnswer, SHOWN_MS, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, writeAnswer } from "./Asks.jsx";
 import { ItemKey, TodoText, askOfItem, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { DeskLists, listOf, turnsWords } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
@@ -226,9 +226,9 @@ const Quiet = memo(function Quiet({ data, waiting, phone }) {
   const running = queue.running ?? [];
   const Heading = phone ? "h1" : "h2";
   return (
-    <div className="quiet">
+    <div className="dquiet">
       <Heading className="dhero" tabIndex={-1}>{waiting ? `${plural(waiting.length, "turn waits", "turns wait")} on you now.` : "Nothing waits on you."}</Heading>
-      {waiting ? <p className="newturn" role="status"><span>{`New: ${turnTitle(waiting[0], null, tasks)}`}</span><a href={cardHref(cardKey(waiting[0]))}>Show it</a></p> : null}
+      {waiting ? <p className="newturn" role="status"><span>{`First: ${turnTitle(waiting[0], null, tasks)}`}</span><a href={cardHref(cardKey(waiting[0]))}>Show it</a></p> : null}
       <p className="dline">{[words.elsewhere, words.last ? `Your last answer went out ${ago(words.last)}.` : null].filter(Boolean).join(" ")}</p>
       <button type="button" className="btn primary add" data-action="add-open" aria-haspopup="dialog" onClick={openAdd}><Icon name="plus" size="s15" />Add a task</button>
       <section className="dsec" aria-labelledby="agents"><h2 className="gh" id="agents">With agents<span className="count">{plural(running.length, "running", "running")}</span></h2>
@@ -253,9 +253,9 @@ const StoppedBody = memo(function StoppedBody({ item, tasks, repo, title }) {
   return (
     <>
       {reason === title ? null : <p className="dline t-danger"><Linked text={reason} repo={repo} /></p>}
-      <p className="dline t2">{`${item.kind === "blocked" ? "Blocked" : "Failed"} `}<Time iso={item.since} />{item.step ? ` at ${item.step}.` : "."}</p>
+      <p className="dline t2">{`${item.kind === "blocked" ? "Blocked" : "Failed"} `}<Time iso={item.since} text={ago(item.since)} />{item.step ? ` at ${item.step}.` : "."}</p>
       {view.tail ? <figure className="tailfig"><figcaption>{`The last lines of ${view.tailOf}`}</figcaption><pre className="tail">{view.tail}</pre></figure> : null}
-      {view.result ? <div className="note-body"><Markdown text={view.result} repo={repo} /></div> : null}
+      {view.result ? <figure className="tailfig"><figcaption>Its last result</figcaption><div className="note-body"><Markdown text={view.result} repo={repo} /></div></figure> : null}
       <p className="fact"><Icon name="rotate-ccw" size="s15" /><span>{view.act}</span></p>
     </>
   );
@@ -409,7 +409,9 @@ const Deck = memo(function Deck({ data, phone }) {
   const item = shown.item ?? kept.get(key) ?? listedItem(key, byId);
   const askOf = (each) => (each?.kind === "ask" ? byId.get(String(each.id)) ?? askOfItem(each, shown.gone ? "gone" : "open") : null);
   const { held: heldId, said } = useStore(deck);
-  const heldAsk = heldId != null && String(heldId) !== String(item?.id) ? byId.get(String(heldId)) : null;
+  // The answer this tab holds, else any the listing shows held, as after a reload or in a second tab.
+  const others = data.listing.asks.filter((each) => String(each.id) !== String(item?.id));
+  const heldAsk = others.find((each) => String(each.id) === String(heldId)) ?? others.find((each) => heldOf(each)) ?? null;
   const order = deckList.map(cardKey);
   const head = useRef(null);
   const failed = useStore(session).failed;
@@ -425,7 +427,7 @@ const Deck = memo(function Deck({ data, phone }) {
     <div className="deck" ref={head}>
       <Banners desk={data.desk} />
       {said?.on === key ? <p className="note said" role="status">{said.text}</p> : null}
-      {heldAsk ? <div className="dstrip"><HeldAnswer ask={heldAsk} onUndone={() => go(cardHref(`ask:${heldAsk.id}`))} /></div> : null}
+      {heldAsk ? <div className="dstrip"><HeldAnswer ask={heldAsk} onUndone={() => goKeepingFocus(cardHref(`ask:${heldAsk.id}`))} /></div> : null}
       {quiet ? <Quiet data={data} waiting={deckList.length ? deckList : null} phone={phone} /> : <>
         <Head deckList={deckList} at={shown.at} phone={phone} Heading={Heading} />
         {fresh.length ? <p className="newturn" role="status"><span>{`${plural(fresh.length, "new turn")} before this one: ${turnTitle(fresh[0], askOf(fresh[0]), data.tasks)}`}</span><a href={cardHref(cardKey(fresh[0]))}>Show it</a></p> : null}
@@ -523,4 +525,4 @@ export function deskKey(event) {
 }
 
 /** The deck's keys under the list on a wide screen. */
-export const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>next, previous turn</span><span><kbd>1</kbd>to<kbd>9</kbd>answer</span><span><kbd>Z</kbd>undo, 5 s</span><span><kbd>L</kbd>later</span><span><kbd>T</kbd>open task</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;
+export const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>next, previous</span><span><kbd>1</kbd>to<kbd>9</kbd>answer</span><span><kbd>Z</kbd>undo</span><span><kbd>L</kbd>later</span><span><kbd>T</kbd>task</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;

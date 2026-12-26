@@ -136,7 +136,7 @@ const listedNow = () => {
  */
 export const listedOpen = (desk, asks, picks) => {
   const byId = new Map(asks.map((ask) => [ask.id, ask]));
-  const open = deckOf(desk).filter((item) => item.kind === "ask").map((item) => byId.get(item.id) ?? { ...item, question: item.what, options: [] });
+  const open = deckOf(desk).filter((item) => item.kind === "ask").map((item) => byId.get(item.id) ?? { ...item, question: item.question ?? item.what, options: [] });
   return faceted(open.filter((ask) => !ask.state || ask.state === "open"), picks);
 };
 
@@ -195,6 +195,12 @@ history.subscribe(() => {
   focusUndo = null;
   focusOption = null;
 });
+/** Goes to `href`, keeping the focus an Undo gives back to its option: the Desk's strip undoes on another card. */
+export function goKeepingFocus(href) {
+  const kept = focusOption;
+  go(href);
+  focusOption = kept;
+}
 // The focus moves only from where the answer left it: the tapped option, its strip, or nowhere. A
 // person who went on to type keeps the focus.
 const focusFree = () => {

@@ -537,6 +537,7 @@ Each item:
 | `lane` | string or null | The task's lane |
 | `since` | string or null | When the item started waiting |
 | `what` | string | What the item is about |
+| `question` | string or null | An `ask` item's question alone: its `what` ends with the options, as `priory desk` prints them. Other kinds have no `question` |
 | `routed_to` | string or null | An `ask` item's lead, which answers it in the person's place, or null. Other kinds have no `routed_to` |
 | `confidence`, `rationale` | string or null | An `ask` item's stated confidence and its rationale, or null, as for an open audit sample. Other kinds have neither |
 | `autopilot_left` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left an `ask` item to the person, or null. Other kinds have none |

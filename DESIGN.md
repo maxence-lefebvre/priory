@@ -472,27 +472,38 @@ server's order: work stopped first, then asks, reports and to-dos, then the fact
 - **Head.** "Your turn" with "2 of 9" in `--text-3`, Previous and Next turn as icon buttons, a
   disabled link at either end, and on a phone "All 9", which opens the Yours list. Under them the
   turn strip: one tick a turn, the current one in `--you` with `--you-line`, an alarm in `--danger`.
-- **Card.** The context line (key, step, runner, lane and how long it waits), the question or
-  reason in `--type-question`, then what it rests on: an ask's [Why](#ask-detail) sections, a
-  report's text as [Markdown](#markdown), a stopped task's reason or the daemon's sentence. A
-  "Then" line names the turn after it. The dock at the bottom holds the answer: an ask of 1 to 4
+  The Desk tab, the rail, the head and the app icon's badge show one number: the person's turns.
+- **Card.** The context line (key, step, runner, lane and how long it waits), then the title in
+  `--type-question`. Each thing shows once. An ask's title is its question; under it come the
+  agent's words only when they say more, then the trade-off, what waits and the command its answer
+  runs, with no heading. A report shows its text as [Markdown](#markdown). A stopped task shows its
+  task's title, its reason in `--danger-text`, "Blocked 3 h ago at implement.", the last 8 lines its
+  last code step left in `--term-bg`, else its last result, and what Resume or Revive does. A
+  comment that reached no agent says who wrote it and why, then its events with their words and
+  the acts the [unrouted card](#unrouted-events) has for its task. A "Then" line names the turn
+  after it. The dock at the bottom holds the answer: an ask of 1 to 4
   options with no command and no plan shows its options, which answer as
   [Principle 8](#principles) says; any other ask shows Answer… (`--action`), which opens the ask.
   A stopped task shows the task page's acts, a to-do Done, a report Read, a held task Release, the
   memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
-- **Under the dock**, as ghost buttons in `--text-2`: Write an answer, which opens a field under
-  the options whose draft stays with the ask while offline; Later, "back in 1 h", which snoozes an
-  ask or a stopped task; and Open task, or Open ask for an ask with no task. More holds Snooze until
-  tomorrow 09:00, Dismiss and Open ask, the ask's page with its history and a note.
+- **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: Write an answer,
+  which opens a field under the options whose draft stays with the ask while offline; Later, which
+  snoozes an ask or a stopped task for 1 h; Open task, or Open ask for an ask with no task; and
+  More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
+  Deploy to staging is back in 1 h, at 11:45." More holds Snooze until tomorrow 09:00, Dismiss and
+  Open ask, the ask's page with its history and a note.
 - **A new card takes no tap for 600 ms** (`SHOWN_MS`), so a double tap's second tap or a held key
   never answers the next card. An answer goes with the card's ask id and revision, and a reply that
   lands after the person moved on moves nothing.
 - **A held answer** stays above the next card as the [held strip](#ask-detail), with Undo and its
-  countdown. Undo brings its card back.
+  countdown, after a reload and in a second tab too. Undo brings its card back, with the focus on
+  the option it withdrew. An Undo too late says "Too late to undo: order id was sent."
 - **A card that left** the deck, as one answered on another device, stays drawn with what became of
   it, "Answered: staging-b. By a person 2 min ago.", and Next turn. A notification opens such a card too.
-- **Keys.** `1` to `9` press the card's options, `Z` its Undo and `L` its Later. A key held down
-  presses nothing.
+- **Keys.** `J` and `K` step to the next and previous turn, `1` to `9` press the card's options,
+  `Z` its Undo, `L` its Later and `T` opens its task. A key held down presses nothing, and a digit
+  presses nothing for 600 ms after a sheet or the search closes. On a wide screen the bar under
+  the list names these keys.
 
 With no turn, the Desk is quiet. "Nothing waits on you." in `--type-hero`, a line naming how many
 tasks are with agents or the world and when the person's last answer went out, then Add a task
@@ -508,26 +519,33 @@ tasks are with agents or the world and when the person's last answer went out, t
 - **Since you looked**: how much History holds since the person's line, and "Open History".
 - **Asleep**: "9 tasks asleep on waits", which opens the Tasks list.
 
+When turns come in while the person reads a quiet Desk, its title becomes "15 turns wait on you
+now." and a `.newturn` bar names the first, with Show it. Nothing else on the page moves.
+
 The banners sit above the card and the quiet Desk:
 
-- **Banners**: a `--line` edge on `--surface` with `--radius-card`, an icon, and the daemon's
-  sentence. The intake banner has the `unplug` icon: which source fails to poll, since when and
+- **Banners** that say nothing starts, the pause, the intake and a spend cap reached: a `--line`
+  edge on `--surface` with `--radius-card`, an icon, and the daemon's sentence. Each other banner
+  is one line in `--text-2` over a `--line` rule, its sentence cut with an ellipsis and its act at
+  its end, and several stack as lines. The intake banner has the `unplug` icon: which source fails to poll, since when and
   why, or since when the intake has not polled. The pause banner has the `pause` icon and the
   desk's `paused` line, and one banner per day or week spend cap reached has the `hourglass` icon
   and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Also waiting says
   what is short, by how much, and the waiting task. While `keep_busy.green` is `any`, one
   banner with the `shield` icon says "Green labels are trusted from any setter." The order is
-  autopilot, pause, intake, the caps, then the green trust. The autopilot banner, with the
-  `bot` icon in `--text`, says "Autopilot is on until 08:00 (high, every lane). It answered 3 and
-  left 1." over Turn off in `.btn secondary`.
+  pause, intake and the caps, then the lines: autopilot, the reclaim and the green trust. The
+  autopilot line, with the `bot` icon, says "Autopilot is on until 08:00 (high, every lane). It
+  answered 3 and left 1." with Turn off as a ghost button at its end.
   A tap reads "Turning off" until the reply, and the banner goes once off. When no other runner was
   told, its sentence turns `--danger-text`, "Autopilot is off here, and no other runner was told:
-  <why>.", over Tell them again. A refused off keeps the banner, with why in its note. Offline it
+  <why>.", with Tell them again at its end. A refused off keeps the banner, with why in its note. Offline it
   says "Autopilot was on 4 min ago, until 08:00 (high, every lane)." and its button is disabled.
 
 **Lists.** The chips Yours, Snoozed, Answered and All asks name the list, as `/?list=yours`.
 Yours groups the person's turns as Work stopped, Quick, To read, and From abbots and the
-factory, each row opening its card. Under them, **Waiting on others** lists the rest of the desk
+factory. Each row is the [task row](#task-row-and-run-row) and opens its card: the title and age,
+then the key, step and runner, then one sentence, such as "The agent recommends staging-b", the
+command its answer runs, or why its task stopped. An ask's options never show in a row. Under them, **Waiting on others** lists the rest of the desk
 with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and
 worktrees that stay.
 
