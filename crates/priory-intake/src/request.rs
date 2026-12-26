@@ -3,7 +3,7 @@ use crate::log::{self, Log};
 use crate::pre;
 use herdr_bus::{Message, Timestamp};
 use priory_factory::factory::{
-    self, Confidence, EventLog, Factory, FilterValue, Hold, Intervention, Pre, Trigger,
+    self, After, Confidence, EventLog, Factory, FilterValue, Hold, Intervention, Pre, Trigger,
 };
 use priory_factory::filters;
 use priory_runtime::script::Cancel;
@@ -107,6 +107,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
     let (mut after, mut merge, mut relates) = (vec![], vec![], vec![]);
     let (mut labels, mut after_merge) = (vec![], vec![]);
     let (mut blockers, mut again, mut alongside) = (false, false, false);
+    let mut stack_on: Option<After> = None;
     let mut positional = vec![];
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -132,6 +133,13 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
             }
             "--after-merge" => {
                 after_merge.push(args.next()?.parse().ok()?);
+                continue;
+            }
+            "--stack-on" if stack_on.is_none() => {
+                stack_on = match args.next()?.parse().ok()? {
+                    After::Issue(_) => return None,
+                    task => Some(task),
+                };
                 continue;
             }
             "--merge" => {
@@ -201,9 +209,14 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
             blockers,
             parked: false,
             deployed,
+            stack_on,
         }),
         None if conditions || if_closed.is_some() => return None,
-        None => None,
+        None => stack_on.map(|stack_on| Hold {
+            reason: format!("stacks on {}", named(&stack_on)),
+            stack_on: Some(stack_on),
+            ..Hold::default()
+        }),
     };
     let request = Request {
         workflow: workflow?,
@@ -803,6 +816,14 @@ fn issue_key(factory: &Factory, issue: &str) -> Result<(String, Vec<String>), St
     Err(format!(
         "`{issue}` is not an issue: give ENG-7, owner/name#42 or a URL"
     ))
+}
+
+/// The task `stack_on` names, as a person reads it: `task 12` or `cli:login`.
+fn named(stack_on: &After) -> String {
+    match stack_on {
+        After::Task(task) => format!("task {task}"),
+        After::Issue(key) | After::Key(key) => key.clone(),
+    }
 }
 
 /// `issue` with its team part uppercased, as Linear writes identifiers: `eng-7` is `ENG-7`.
@@ -1516,6 +1537,7 @@ mod tests {
             Just("--until".to_owned()),
             Just("--after".to_owned()),
             Just("--after-merge".to_owned()),
+            Just("--stack-on".to_owned()),
             Just("--merge".to_owned()),
             Just("--relates".to_owned()),
             Just("--if-closed".to_owned()),

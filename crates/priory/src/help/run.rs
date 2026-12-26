@@ -99,7 +99,7 @@ pub const COMMANDS: &[Command] = &[
         verb: "request",
         summary: "Asks for a task with a key of your own",
         usage: &[
-            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--hold <reason> [CONDITION]...] <text>",
+            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--hold <reason> [CONDITION]...] <text>",
         ],
         about: "Asks for a task with a key of your own, and every field as a flag. A second request with the same key, or about the same tracker issue, reaches the same task. A request about an issue that another workflow's active task holds starts nothing. Inside a run on a Postgres log, the daemon publishes it for the run's task.",
         flags: &[
@@ -136,6 +136,10 @@ pub const COMMANDS: &[Command] = &[
             (
                 "--hold <reason>",
                 "holds the task until its conditions are met",
+            ),
+            (
+                "--stack-on <task>",
+                "starts from that task's branch once it waits on its open pull request; an id or cli:KEY",
             ),
         ],
     },
@@ -441,11 +445,18 @@ pub const COMMANDS: &[Command] = &[
             "priory say [--generation N] TASK TEXT",
             "priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT",
         ],
-        about: "Sends a task's agent a message, and wakes it if it sleeps. It reopens a done task whose pull request is open, and refuses any other ended task. KEY reaches the task on whichever runner holds it.",
+        about: "Sends a task's agent a message, and wakes it if it sleeps. A task that has not started keeps it for its first run's prompt. It reopens a done task whose pull request is open, and refuses any other ended task. KEY reaches the task on whichever runner holds it.",
         flags: &[(
             "--generation N",
             "refuses it once the task's generation differs",
         )],
+    },
+    Command {
+        verb: "unsay",
+        summary: "Takes back a say a task keeps for its next run",
+        usage: &["priory unsay TASK PROMPT"],
+        about: "Takes back the say PROMPT, as priory say and priory task TASK --json number it, before the task's next run reads it.",
+        flags: &[],
     },
     Command {
         verb: "claim",

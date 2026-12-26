@@ -17,6 +17,7 @@ $PRIORY_HOME/
   news/<session>/news          news waits for the run's hook, removed with the run (see routing.md)
   repos/owner/name/            Priory's clone of owner/name, with no checkout
   partial/owner/name/          a clone in progress, renamed into repos/ once complete
+  diffs/owner/name.git/        the commits of task diffs, fetched from GitHub (see reference/serve.md#diff)
   worktrees/owner/name/3/      the worktree of task 3, on branch priory/3
   checkouts/<session>/         a detached checkout of a live run, removed once the run ends
   prompts/                     Codex first prompts (see codex.md)

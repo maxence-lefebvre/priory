@@ -16,6 +16,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::thread::JoinHandle;
 
 mod abbots;
+mod diffs;
 mod files;
 mod lines;
 mod relay;

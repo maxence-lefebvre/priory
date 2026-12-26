@@ -2536,17 +2536,20 @@ it differs from the view:
   216 px "On this page" list on the right. From 900 px, the list folds under the title. Below
   900 px, the navigation and the search open over the page, and the tabs hide: the navigation's
   groups carry the same sections.
-- **Section tabs.** Tutorial, How-to guides, Reference and Explanation, one per Diátaxis type, in
-  the order `GROUPS` in `site/build.py` lists the docs. Each links to its first page; Explanation
-  holds every group after Reference. The current tab is in `--text` with a 2 px `--emph` rule
-  under it.
+- **Section tabs.** Start, Guides, Reference and Concepts, the sections of `site/sections.py`.
+  Each links to its landing page. The tab of the current page's section is in `--text` with a
+  2 px `--emph` rule under it. The Project section has no tab: the footer links its groups, and
+  search leaves its pages out.
 - **Copy as Markdown.** A 28 px `--line` button right of "Edit on GitHub" copies the page's source
   Markdown. `site/build.py` writes each page's source beside it as `<page>.md.txt`, so the site
   needs no server. It shows only once the script can reach the clipboard, and it is 44 px tall
   below 900 px.
-- **Navigation.** One group per docs folder, its head a caption in `--text`. The current page sits
-  on `--raised`. In "On this page", a hairline runs beside the list and the current heading takes a
-  2 px `--wait` rule.
+- **Navigation.** The current section's name as a caption in `--text-3`, then its groups. Each
+  group is a `<details>` whose summary shows its name and page count, and only the current page's
+  group is open. The current page sits on `--raised`. Below 900 px, the four sections head the
+  navigation. `site/build.py` writes the sidebar, the crumbs and "On this page" into each page, so
+  they work with no script; with none, the sidebar follows the page below 900 px. In "On this
+  page", a hairline runs beside the list and the current heading takes a 2 px `--wait` rule.
 - **Reference tables.** They scroll in their own box with the key column sticky. Below 900 px, each
   row stacks into one block: key, type and "yes" when required, then meaning, default and example.
 - **Code** follows the mode: `--raised` with a `--line` edge and `--radius-card`, and a copy button.
