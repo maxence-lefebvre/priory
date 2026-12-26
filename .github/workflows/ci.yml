@@ -22,10 +22,12 @@ env:
 
 jobs:
   # A pull request that changes only docs/, outside docs/schemas/, runs only the tests that read docs/.
+  # One that changes nothing the web view's stories draw from skips the stories.
   changes:
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.diff.outputs.rust }}
+      web: ${{ steps.diff.outputs.web }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +40,40 @@ jobs:
             && ! git diff --name-only HEAD^1 HEAD | grep -qE '^docs/schemas/'; then
             rust=false
           fi
+          web=true
+          if [ "${{ github.event_name }}" = pull_request ] \
+            && ! git diff --name-only HEAD^1 HEAD \
+              | grep -qE '^(crates/priory-core/web/|design/|patches/|package\.json$|pnpm-(lock|workspace)\.yaml$|\.github/workflows/ci\.yml$)'; then
+            web=false
+          fi
           echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
+          echo "web=$web" | tee -a "$GITHUB_OUTPUT"
+
+  # Every story in headless Chromium, with its play function. The browser is cached by Playwright's version.
+  stories:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: corepack pnpm install --frozen-lockfile
+      - id: playwright
+        run: echo "version=$(node -p "require('./crates/priory-core/web/node_modules/playwright/package.json').version")" | tee -a "$GITHUB_OUTPUT"
+      - id: browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        if: steps.browser.outputs.cache-hit != 'true'
+        run: crates/priory-core/web/node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Install Chromium's system libraries
+        if: steps.browser.outputs.cache-hit == 'true'
+        run: crates/priory-core/web/node_modules/.bin/playwright install-deps chromium-headless-shell
+      - run: corepack pnpm web:stories
 
   lint:
     runs-on: ubuntu-latest
@@ -214,10 +249,10 @@ jobs:
       - run: scripts/live-upgrade.sh
 
   # The required status check: it fails when any job above failed or was cancelled, or was skipped
-  # other than by the docs-only gate.
+  # other than by the docs-only gate or the stories' gate.
   check:
     if: always()
-    needs: [changes, lint, build, test, docs, postgres, live-upgrade]
+    needs: [changes, lint, stories, build, test, docs, postgres, live-upgrade]
     runs-on: ubuntu-latest
     # A `gh` call that hangs would hold the summary for the 6 h default.
     timeout-minutes: 10
@@ -234,6 +269,9 @@ jobs:
             gated='["test","postgres","live-upgrade"]'
           else
             gated='["docs"]'
+          fi
+          if [ "$(jq -r .changes.outputs.web <<<"$NEEDS")" = false ]; then
+            gated=$(jq -c '. + ["stories"]' <<<"$gated")
           fi
           passed='.value.result == "success"
             or (.value.result == "skipped" and (.key as $job | $gated | index($job) != null))'

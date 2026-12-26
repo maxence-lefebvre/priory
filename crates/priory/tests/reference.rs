@@ -830,7 +830,9 @@ fn served_web_files() -> BTreeSet<String> {
         .skip(1)
         .map(|call| call.split('"').nth(1).unwrap().to_owned())
         .collect();
-    // chart.js is served under the hash of its bytes, outside the asset table.
+    // chart.js is served under the hash of its bytes alone, and the page under every other path.
+    files.remove("/chart.js");
+    files.remove("/index.html");
     let hash = Path::new(env!("CARGO_MANIFEST_DIR")).join("../priory-core/web/dist/chart.hash");
     files.insert(format!("/chart.{}.js", fs::read_to_string(hash).unwrap()));
     files

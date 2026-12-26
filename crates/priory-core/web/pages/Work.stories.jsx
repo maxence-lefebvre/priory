@@ -1,4 +1,7 @@
+import { expect, waitFor } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
+import { letGo, moveTo, pressAt } from "../.storybook/hands.js";
+import { HOLD } from "../hold.js";
 import { keyOf } from "../queries.js";
 import { liveRuns } from "../reads/live.js";
 import { runbooks } from "../reads/runbooks.js";
@@ -70,3 +73,33 @@ export const Failed = { parameters: { seed: seeded(null, { error: Object.assign(
 
 /** A read that has not answered yet. */
 export const Slow = { parameters: { seed: seeded(null, { queue: null }) } };
+
+// A fault a browser review found: a drag across bands crashed the page on the drop. The row moves
+// into the band under the pointer while it is carried, and the drop sends the move.
+const firstIn = (canvas, band) => canvas.querySelector(`#work-room [role=list][aria-label="Band ${band}"] [role=listitem]:not([hidden])`);
+// A point on a row's own surface, left of its links.
+const grip = (row, down = 20) => ({ x: row.getBoundingClientRect().x + 80, y: row.getBoundingClientRect().y + down });
+
+export const DragIntoAnotherBand = {
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: { "POST /api/tasks/62/move": { ok: true } } },
+  play: async ({ canvasElement, server, step }) => {
+    await step("the row of Band later is held, then carried over Band now", async () => {
+      await waitFor(() => expect(firstIn(canvasElement, "later")).not.toBeNull());
+      const row = firstIn(canvasElement, "later");
+      await expect(row.dataset.taskId).toBe("62");
+      await pressAt(grip(row));
+      // The hold before a drag is the product's own timer: one as long, set after it, ends after it.
+      await new Promise((done) => setTimeout(done, HOLD));
+      await moveTo(grip(firstIn(canvasElement, "now"), 12));
+      await waitFor(() => expect(canvasElement.querySelector('#work-room [data-task-id="62"]').closest("[role=list]")).toHaveAttribute("aria-label", "Band now"));
+    });
+    await step("the drop sends the move into Band now, and the page stays drawn", async () => {
+      await letGo();
+      await waitFor(() => expect(server.sent.filter((request) => request.method === "POST")).toHaveLength(1));
+      await expect(server.sent.find((request) => request.method === "POST").body.band).toBe("now");
+      // React draws the row in its new band once the drop settles.
+      await waitFor(() => expect(canvasElement.querySelector('#work-room [data-task-id="62"]')).toHaveAttribute("data-band", "now"));
+    });
+  },
+};
