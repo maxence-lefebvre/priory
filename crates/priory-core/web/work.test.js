@@ -36,8 +36,11 @@ test("a task with a place in the queue stays there, in its order, whatever its t
   assert.equal(queueHeld(groups.room), null, "two reasons: each row says its own");
   assert.deepEqual(queueHeld(groups.room.slice(0, 2)), paused, "one reason holds the whole queue");
   assert.equal(queueHeld([row(task(5, { position: 1, band: "now", turn: { party: "room", why: "queue position 1" } }))]), null);
+  const asked = task(6, { position: 3, band: "now", turn: { party: "you", why: "ask 4: which region?", on: { kind: "ask", id: 4, task: null } } });
+  assert.deepEqual(queueHeld([...groups.room.slice(0, 2), row(asked)]), paused, "a row that waits on its own ask leaves the head to the others");
   const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
-  assert.match(css, /\.whold ~ \* \.drag \.turn \{ display: none; \}/, "under the group's head, each queued row leaves its reason out");
+  const rule = css.indexOf(".work .whold ~ * .drag:not(.ask) .turn { display: none; }");
+  assert.ok(rule > css.indexOf(".work .trow > .turn {"), "under the group's head, each queued row leaves its reason out, past the rule that draws it");
 });
 
 test("a run is quiet too long past twice its step's usual time, and never under ten minutes", () => {

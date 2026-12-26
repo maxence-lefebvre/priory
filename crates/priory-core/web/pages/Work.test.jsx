@@ -219,3 +219,19 @@ test("Give offers this machine when no machine but the silent one holds a task",
   assert.match(html, /Give to workstation/);
   assert.doesNotMatch(html, /Give to desktop/, "never to the machine that holds it");
 });
+
+test("a done task's pane keeps Say while its pull request is open, so Rebase fills a draft the person sees", (t) => {
+  const pull = { repo: "acme/shop", number: 212, url: "https://github.com/acme/shop/pull/212", base: "main", state: "open", checks: [], conflict: { base: "main", head: "abc", woken: null } };
+  const done = { ...TASKS.tasks[5], revision: 4, repo: "acme/shop", pull_request: pull, pull_requests: [pull] };
+  const pane = (task) => { const html = draw(t, { href: "/work?task=9", data: withTask(9, task) }); return html.slice(html.indexOf('class="wpane"')); };
+  const open = pane(done);
+  assert.match(open, /Rebase and resolve conflicts/);
+  assert.match(open, /id="say"/, "the draft has a field");
+  assert.doesNotMatch(pane({ ...done, pull_request: { ...pull, state: "merged" }, pull_requests: [{ ...pull, state: "merged" }] }), /id="say"/, "a done task with no open pull request has none");
+});
+
+test("a view-only machine offers no Give to itself, which the server refuses", (t) => {
+  const remote = TASKS.tasks.filter((each) => each.runner === "desktop");
+  const html = draw(t, { href: "/work?view=machine", data: { ...DATA, [K("tasks")]: { ...TASKS, tasks: remote }, [K("queue")]: { ...QUEUE, runner: "viewer", view_only: true } } });
+  assert.doesNotMatch(html, /Give to viewer/);
+});

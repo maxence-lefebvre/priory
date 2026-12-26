@@ -17,7 +17,7 @@ import { linkedRun, runHref } from "../runs.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
 import { remoteId, rowKey, searched, taskFacets, taskHref, taskLabel, filtered } from "../tasks.js";
-import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
+import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, ownAsk, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
 import { Icon } from "../components/Icon.jsx";
 import { Facets, facetPicks } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -36,7 +36,8 @@ import { useRunbooks } from "../hooks/useRunbooks.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { runbooksKey } from "../runbookkeys.js";
 import { Runbooks } from "./Runbooks.jsx";
-import { Terminal, TaskHead } from "./TaskPage.jsx";
+import { Terminal, TaskHead, sayId } from "./TaskPage.jsx";
+import { openPulls } from "../rebase.js";
 import { usePlace } from "./place.js";
 
 // The task whose move is in flight, each task's last refusal, the open Move menu, and a move the
@@ -138,7 +139,7 @@ const Row = memo(function Row({ task, run, quiet, current, query, pane, place, c
 const QueueRow = memo(function QueueRow({ task, run, quiet, current, hidden, index, band, above, below, query, pane }) {
   const { ref } = useSortable({ id: task.id, index, group: band, transition: { ...SLIDE, idle: true } });
   return (
-    <div ref={ref} role="listitem" className="drag" hidden={hidden} data-task-id={task.id} data-band={band} data-index={index} data-above={above} data-below={below} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
+    <div ref={ref} role="listitem" className={ownAsk(task) ? "drag ask" : "drag"} hidden={hidden} data-task-id={task.id} data-band={band} data-index={index} data-above={above} data-below={below} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
       <Row task={task} run={run} quiet={quiet} current={current} query={hidden ? undefined : query} pane={pane} place={<span className="num">{`#${index + 1}`}</span>}><MoveMenu task={task} /><MoveNote task={task} /></Row>
     </div>
   );
@@ -353,8 +354,10 @@ const Give = memo(function Give({ task, to }) {
 // The groups by machine: what each runs, and when another was last seen. A silent one may still run.
 function machineGroups({ machines, every, queue, wide, props, keep }) {
   // Give offers each machine that answers, whatever the filters leave in view.
-  // This machine always answers, with or without an active task of its own.
-  const names = [...new Set([queue?.runner, ...byMachine(every, queue?.unheard).filter((machine) => machine.name && !machine.silent).map((machine) => machine.name)].filter(Boolean))];
+  // This machine always answers, with or without an active task of its own, unless it is view-only:
+  // it runs nothing, and the server refuses a give to it.
+  const self = queue?.view_only ? null : queue?.runner;
+  const names = [...new Set([self, ...byMachine(every, queue?.unheard).filter((machine) => machine.name && !machine.silent && !(queue?.view_only && machine.name === queue.runner)).map((machine) => machine.name)].filter(Boolean))];
   return machines.map((machine) => {
     const running = machine.rows.filter((row) => row.run).length;
     const title = machine.name === null ? "No runner accepts it yet" : machine.name || "This machine";
@@ -399,7 +402,7 @@ const Pane = memo(function Pane({ id }) {
         <>
           <TaskHead task={task} />
           <div className="wacts"><a className="btn primary" href={taskHref(task.id, task.key, task.runner)}>Open the task</a>
-            {task.id == null ? <RemoteActs task={task} /> : <>{ENDED.includes(task.state) ? null : <Say id={task.id} />}<TaskActs task={task.id} state={task.state} revision={task.revision} prefix="pane-" /></>}</div>
+            {task.id == null ? <RemoteActs task={task} /> : <>{sayId(task) == null ? null : <Say id={task.id} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} />}<TaskActs task={task.id} state={task.state} revision={task.revision} prefix="pane-" /></>}</div>
           <Terminal task={task} />
         </>
       )}
@@ -567,29 +570,32 @@ const Head = memo(function Head({ at, meta, ended, children }) {
   );
 });
 
-// The width a slot needs for the board's columns and the side pane.
+// The width a slot beside other panels needs for the board's columns and the side pane. Work alone in
+// the page takes them from DESIGN.md's 1024 px wide screen, whatever room the rail leaves it.
 const BOARD_PX = 1000;
 
 /**
  * Work in its slot: the board, or a runbook under `/work/runbooks`. A phone's top bar leads it, as
- * each phone page's does. The board takes its columns and side pane on a wide screen only where its
- * own slot is wide enough, so a view file's column draws it as on a phone.
+ * each phone page's does. The board takes its columns and side pane on a wide screen where it fills the
+ * page or its own slot is wide enough, so a view file's narrow column draws it as on a phone.
  */
 export const Work = memo(function Work() {
   const { href, size } = usePlace();
   const slot = useRef(null);
-  const [room, setRoom] = useState(null);
+  const [fits, setFits] = useState(null);
   useLayoutEffect(() => {
     const node = slot.current;
     if (!node || size !== "wide") return undefined;
-    const measure = () => setRoom(node.getBoundingClientRect().width);
+    // Work fills the page when its slot takes the whole of the page's main area past the rail.
+    const page = node.closest("main");
+    const measure = () => { const width = node.getBoundingClientRect().width; setFits(width >= BOARD_PX || width >= (page?.clientWidth ?? 0) - (page?.querySelector(":scope > .rail")?.offsetWidth ?? 0) - 1); };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(node);
     return () => watch.disconnect();
   }, [size]);
   if (parts(href)[1] === "runbooks") return <Runbooks />;
-  const wide = size === "wide" && (room ?? BOARD_PX) >= BOARD_PX;
+  const wide = size === "wide" && fits !== false;
   // .flat draws no box of its own on a wide screen: .work is the slot's width.
   return <div className="flat">{size === "compact" ? <PageTop title="Work" /> : null}<div className={wide ? "work wide-board" : "work"} ref={slot}><Board wide={wide} /></div></div>;
 });

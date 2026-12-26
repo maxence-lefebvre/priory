@@ -20,9 +20,7 @@ const BASE = process.env.BASE ?? "http://127.0.0.1:7391";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const profile = mkdtempSync(join(tmpdir(), "priory-refresh-"));
-// No back/forward cache: a page it keeps holds its 25 s event poll, and six of them take every
-// connection to the demo, so the next page waits for its scripts.
-const browser = spawn(chromium, ["--headless=new", "--no-sandbox", "--disable-features=BackForwardCache", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+const browser = spawn(chromium, ["--headless=new", "--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 // A check that throws would leave the browser polling the server, which holds only four waits.
 process.on("exit", () => browser.kill());
 const address = await new Promise((resolve, reject) => {
@@ -46,8 +44,10 @@ const PAGE = ["index.html", "text/html"];
 socket.addEventListener("message", ({ data }) => {
   const message = JSON.parse(data);
   if (message.method === "Fetch.requestPaused") {
+    // no-store, as the daemon sends: without it Chrome keeps each page it leaves, and its 25 s event poll
+    // with it, until six such polls take every connection to the demo and the next page waits.
     const [file, type] = message.params.resourceType === "Document" ? PAGE : served[new URL(message.params.request.url).pathname];
-    page("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type }], body: readFileSync(join(web, file)).toString("base64") });
+    page("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type }, { name: "Cache-Control", value: "no-store" }], body: readFileSync(join(web, file)).toString("base64") });
   }
   if (waiting.has(message.id)) {
     const { resolve, reject } = waiting.get(message.id);
