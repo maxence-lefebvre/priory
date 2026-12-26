@@ -47,11 +47,18 @@ seconds, 3 poll intervals, before it is due. A poll that reads the answer in tha
 delivery `delivered`, and the command never runs. When no poll comes, the session is gone: the
 command runs as above and resumes it.
 
-A poll that comes after the command ran gets no second copy. Its result says "The answer to ask ID
-(revision N) already reached this session as a message: act on it once." So a session that
-`deliver` resumed, and that follows its old task again, acts on the answer once. A failed delivery
-did not reach the session, so a later poll still gets the answer. A `tasks/cancel` makes a waiting
-delivery due at once.
+A poll that comes after the command started follows the delivery's state:
+
+| Delivery | The poll answers |
+| -------- | ---------------- |
+| `running` | `working`, with "The answer to ask ID is being typed into this session as a message." The command may still fail |
+| `delivered` | `completed`, with "The answer to ask ID (revision N) already reached this session as a message: act on it once." |
+| `failed` | `completed`, with the answer itself, since it never reached the session |
+
+So a session that `deliver` resumed, and that follows its old task again, acts on the answer once.
+The poll reads the state after its own update: when the command starts between the poll's read
+and its collection, the poll answers as for `running`. A `tasks/cancel` makes a waiting delivery
+due at once.
 
 ## Retries and failure
 

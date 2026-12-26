@@ -152,34 +152,74 @@ fn read(db: &Connection, id: &str, owner: &str) -> rusqlite::Result<Option<Value
         )),
         (None, None) => None,
     };
-    let Some((at, mut text)) = decided else {
+    let Some((at, text)) = decided else {
         task["status"] = json!("working");
         task["statusMessage"] = json!(format!("Ask {name} waits for a person on the desk."));
         return Ok(Some(task));
     };
-    match (
-        row.delivery,
-        row.delivery_state.as_deref(),
-        &row.collected_by,
-    ) {
-        (Some(delivery), Some("queued"), None) => collect(db, delivery, id)?,
-        (Some(_), Some("running" | "delivered"), None) => {
-            text = format!(
-                "The answer to ask {name} (revision {}) already reached this session as a message: act on it once.",
-                row.revision
-            );
+    let reached = match (row.delivery, row.delivery_state, row.collected_by) {
+        (_, _, Some(_)) | (None, _, _) => Reached::NotYet,
+        (Some(delivery), Some(state), None) if state == "queued" => {
+            match collect(db, delivery, id)? {
+                true => Reached::NotYet,
+                // The delivery started after this poll read it: answer as for its state now.
+                false => Reached::of(&delivery_state(db, delivery)?),
+            }
         }
-        _ => {}
-    }
+        (Some(_), state, None) => Reached::of(&state.unwrap_or_default()),
+    };
+    let text = match reached {
+        Reached::NotYet => text,
+        Reached::Typing => {
+            task["status"] = json!("working");
+            task["statusMessage"] = json!(format!(
+                "The answer to ask {name} is being typed into this session as a message."
+            ));
+            return Ok(Some(task));
+        }
+        Reached::Already => format!(
+            "The answer to ask {name} (revision {}) already reached this session as a message: act on it once.",
+            row.revision
+        ),
+    };
     task["status"] = json!("completed");
     task["lastUpdatedAt"] = json!(at.unwrap_or(row.created));
     task["result"] = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
     Ok(Some(task))
 }
 
+/// Whether the `deliver` command brought a decided ask's answer to the session.
+enum Reached {
+    /// It did not, and will not: no delivery, a collected one, or a failed one. The poll gives the
+    /// answer.
+    NotYet,
+    /// Its command runs, and may still fail: the task waits for its end.
+    Typing,
+    /// It typed the answer: the poll gives no second copy.
+    Already,
+}
+
+impl Reached {
+    fn of(state: &str) -> Reached {
+        match state {
+            "delivered" => Reached::Already,
+            "failed" => Reached::NotYet,
+            _ => Reached::Typing,
+        }
+    }
+}
+
+fn delivery_state(db: &Connection, delivery: i64) -> rusqlite::Result<String> {
+    db.query_row(
+        "SELECT state FROM deliveries WHERE id = ?1",
+        [delivery],
+        |row| row.get(0),
+    )
+}
+
 /// Marks the queued delivery `delivery` delivered by the poll of task `task`, so `deliver` never
-/// types it. A delivery that started meanwhile is left to run.
-fn collect(db: &Connection, delivery: i64, task: &str) -> rusqlite::Result<()> {
+/// types it, and says whether it did. A delivery that started meanwhile is left to run.
+fn collect(db: &Connection, delivery: i64, task: &str) -> rusqlite::Result<bool> {
     let taken = db.execute(
         &format!(
             "UPDATE deliveries SET state = 'delivered', ended = {NOW}, error = NULL
@@ -193,11 +233,70 @@ fn collect(db: &Connection, delivery: i64, task: &str) -> rusqlite::Result<()> {
             params![delivery, task],
         )?;
     }
-    Ok(())
+    Ok(taken == 1)
 }
 
 #[cfg(test)]
 mod tests {
+    use rusqlite::Connection;
+
+    /// A state with ask 1 answered, followed by task `t` of session `s`, and its queued delivery.
+    fn answered() -> Connection {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO asks (id, kind, name, question, options, session, answer, answered, answered_by)
+               VALUES (1, 'outside', 'cache.ship', 'Ship?', '[]', 't9', 'ship', '2026-12-26T00:00:00Z', 'person');
+             INSERT INTO ask_tasks (id, ask, owner) VALUES ('t', 1, 's');
+             INSERT INTO deliveries (ask, revision, session, answer) VALUES (1, 1, 't9', 'ship');",
+        )
+        .unwrap();
+        db
+    }
+
+    fn polled(db: &Connection) -> serde_json::Value {
+        super::read(db, "t", "s").unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_poll_collects_a_queued_delivery_and_says_the_answer() {
+        let db = answered();
+
+        let task = polled(&db);
+
+        assert_eq!(task["status"], "completed");
+        assert_eq!(
+            task["result"]["content"][0]["text"],
+            "A person answered ask cache.ship (revision 1): ship"
+        );
+        let state: String = db
+            .query_row("SELECT state FROM deliveries", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(state, "delivered");
+    }
+
+    #[test]
+    fn a_delivery_that_starts_while_the_poll_reads_it_keeps_the_task_working() {
+        let db = answered();
+        // The deliver command starts between the poll's read and its update.
+        db.execute_batch(
+            "CREATE TEMP TRIGGER started BEFORE UPDATE OF state ON deliveries
+               WHEN NEW.state = 'delivered' AND OLD.state = 'queued'
+             BEGIN
+               UPDATE deliveries SET state = 'running' WHERE id = OLD.id;
+               SELECT RAISE(IGNORE);
+             END;",
+        )
+        .unwrap();
+
+        let task = polled(&db);
+
+        assert_eq!(task["status"], "working", "{task}");
+        assert_eq!(
+            task["statusMessage"],
+            "The answer to ask cache.ship is being typed into this session as a message."
+        );
+    }
+
     #[test]
     fn a_poll_reads_the_task_by_its_key_and_the_delivery_by_its_index() {
         let db = crate::state::memory();

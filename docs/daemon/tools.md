@@ -80,6 +80,12 @@ or its hc terminal without one. A foreign or guessed id gets `-32602`, the speci
 an unknown task. A `tasks/get` or `tasks/cancel` that does not declare the extension gets `-32021`.
 
 The daemon keeps the task, so it outlives a daemon restart and a restart of the session's server.
+A poll waits for no daemon restart, since another one comes 10 seconds later. When the daemon does
+not answer it, the server answers `working`, with the task as it last read it and "Priory is not
+answering. This session goes on following the ask, and gets the answer once the daemon is back."
+So a stopped daemon or a slow migration never ends the following. A server that restarted during
+the outage has read nothing, and answers `working` with the current time: that promises no answer,
+and the daemon's next reply corrects it, with `-32602` for an id it does not know.
 A poll stores no call id: it costs the daemon one read by primary key, and one write when it
 collects the answer. Asking the same ask again as a task from the same session ends the older task,
 so a revised ask wakes the session once.

@@ -193,3 +193,139 @@ fn a_collected_answer_is_never_typed_and_one_no_poll_collects_is_delivered_once(
     );
     assert_eq!(setup.answered(&env, &collected), text);
 }
+
+const NOT_ANSWERING: &str = "Priory is not answering. This session goes on following the ask, and gets the answer once the daemon is back.";
+
+/// A session's server that stays up across requests, as Claude Code keeps it.
+struct Server {
+    child: Child,
+    replies: std::io::Lines<std::io::BufReader<std::process::ChildStdout>>,
+}
+
+impl Server {
+    fn start(setup: &Setup, env: &[(&str, &str)]) -> Server {
+        let mut child = setup
+            .command(env!("CARGO_BIN_EXE_priory"))
+            .args(["mcp", "--outside"])
+            .env_remove("PRIORY_SESSION")
+            .env_remove("HC_TERMINAL_ID")
+            .envs(env.iter().copied())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let replies = std::io::BufRead::lines(std::io::BufReader::new(stdout));
+        Server { child, replies }
+    }
+
+    fn send(&mut self, request: serde_json::Value) -> serde_json::Value {
+        let stdin = self.child.stdin.as_mut().unwrap();
+        std::io::Write::write_all(stdin, format!("{request}\n").as_bytes()).unwrap();
+        serde_json::from_str(&self.replies.next().unwrap().unwrap()).unwrap()
+    }
+
+    fn poll(&mut self, task: &serde_json::Value) -> serde_json::Value {
+        let params = json!({ "taskId": task["taskId"] });
+        self.send(modern("tasks/get", params, true))["result"].clone()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn a_poll_the_daemon_does_not_answer_keeps_the_task_working_until_it_is_back() {
+    let mut setup = Setup::new("ask-task-outage");
+    setup.start();
+    listening(&setup);
+    let mut server = Server::start(&setup, &SESSION);
+    let params = json!({ "name": "ask", "arguments": mcp_ask("cache.ship", &["ship", "wait"]) });
+    let task = server.send(modern("tools/call", params, true))["result"].clone();
+    let mut guessed = task.clone();
+    guessed["taskId"] = json!("ask-1-00000000000000000000000000000000");
+
+    setup.crash();
+    let followed = server.poll(&task);
+    let restarted = setup.poll_task(&SESSION, &task)["result"].clone();
+
+    assert_eq!(followed["status"], "working", "{followed}");
+    assert_eq!(followed["statusMessage"], NOT_ANSWERING);
+    assert_eq!(followed["createdAt"], task["createdAt"]);
+    assert_eq!(restarted["status"], "working", "{restarted}");
+    assert_eq!(restarted["statusMessage"], NOT_ANSWERING);
+    assert_eq!(restarted["ttlMs"], serde_json::Value::Null);
+
+    setup.start();
+    setup.answer_ask(&["--expected", "1", "--", "cache.ship", "ship"]);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let woken = loop {
+        let polled = server.poll(&task);
+        if polled["status"] == "completed" {
+            break polled;
+        }
+        assert!(Instant::now() < deadline, "{polled}");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+
+    assert_eq!(
+        woken["result"]["content"][0]["text"],
+        "A person answered ask cache.ship (revision 1): ship"
+    );
+    let params = json!({ "taskId": guessed["taskId"] });
+    let unknown = server.send(modern("tasks/get", params, true));
+    assert_eq!(unknown["error"]["code"], -32602, "{unknown}");
+}
+
+#[test]
+fn a_running_delivery_keeps_the_task_working_and_a_failed_one_gives_the_answer() {
+    let mut setup = delivering(
+        "ask-task-typing",
+        "case \"$1\" in cache.run) while [ -e \"$FAKE_DIR/hold\" ]; do sleep 0.1; done;; cache.fail) exit 1;; esac",
+    );
+    fs::write(setup.dir.join("fake/hold"), "").unwrap();
+    setup.start();
+    listening(&setup);
+    let env = [
+        ("HC_TERMINAL_ID", "t9"),
+        ("CLAUDE_CODE_SESSION_ID", "8f3c2a10"),
+    ];
+    let running = setup.ask_task(&env, "cache.run", &["ship", "wait"]);
+    let failing = setup.ask_task(&env, "cache.fail", &["ship", "wait"]);
+    setup.answer_ask(&["--expected", "1", "--", "cache.run", "ship"]);
+    setup.answer_ask(&["--expected", "1", "--", "cache.fail", "wait"]);
+
+    let wait_for = |name: &str, state: &str| {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while delivery(&setup, name, |_| true)["state"] != state {
+            assert!(Instant::now() < deadline, "{name} never {state}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    wait_for("cache.run", "running");
+    let typing = setup.poll_task(&env, &running)["result"].clone();
+    wait_for("cache.fail", "failed");
+    let failed = setup.answered(&env, &failing);
+
+    assert_eq!(typing["status"], "working", "{typing}");
+    assert_eq!(
+        typing["statusMessage"],
+        "The answer to ask cache.run is being typed into this session as a message."
+    );
+    assert_eq!(
+        failed,
+        "A person answered ask cache.fail (revision 1): wait"
+    );
+
+    fs::remove_file(setup.dir.join("fake/hold")).unwrap();
+    wait_for("cache.run", "delivered");
+
+    assert_eq!(
+        setup.answered(&env, &running),
+        "The answer to ask cache.run (revision 1) already reached this session as a message: act on it once."
+    );
+}

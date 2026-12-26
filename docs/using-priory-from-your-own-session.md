@@ -117,3 +117,9 @@ the footer shows no task.
 3. Ask again. The footer shows `1 MCP task`.
 
 To keep it, set `MCP_PROTOCOL_NEGOTIATION=auto` in your shell's profile.
+
+### If you answer after a week
+
+Claude Code stops following a task after 7 days. The ask stays on the desk, and your answer is
+stored, but the session does not wake. Tell the session that you answered: the model reads your
+answer with the `asks` tool.

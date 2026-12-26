@@ -273,11 +273,22 @@ pub fn serve_outside(session: Option<&str>) -> Result<(), String> {
             },
         )
     };
+    let seen = tasks::Seen::default();
     let follow = |method: &str, params: &Value| {
-        let Some(owner) = tasks::owner(session) else {
+        let (Some(owner), Some(id)) = (tasks::owner(session), params["taskId"].as_str()) else {
             return Err((-32602, tasks::UNKNOWN.to_owned()));
         };
-        tasks::result(daemon(tasks::line(method, params, session, &owner)))
+        let line = tasks::line(method, params, session, &owner);
+        if method != "tasks/get" {
+            return tasks::result(daemon(line));
+        }
+        let line = line.to_string();
+        // A poll comes again in 10 seconds, so it waits for no restart.
+        let reply = runtime::call(&runtime::home(), &line, runtime::REPLY).and_then(|reply| {
+            serde_json::from_str::<Result<String, String>>(&reply)
+                .map_err(|error| format!("unreadable reply {reply:?}: {error}"))?
+        });
+        seen.poll(id, reply)
     };
     let call = |params: &Value| {
         let name = params["name"].as_str().unwrap_or_default();
@@ -299,7 +310,9 @@ pub fn serve_outside(session: Option<&str>) -> Result<(), String> {
             .flatten();
         if let Some(owner) = owner {
             line["outside"]["task"] = json!(owner);
-            return Ok(tasks::created(daemon(line)));
+            let created = tasks::created(daemon(line));
+            seen.keep(&created);
+            return Ok(created);
         }
         let reply = match daemon(line) {
             Ok(text) if READS.contains(&name) => Ok(format!("{DATA}\n{text}")),
