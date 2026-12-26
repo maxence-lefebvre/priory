@@ -304,3 +304,90 @@ fn the_clones_config_runs_nothing_and_points_the_fetch_nowhere_else() {
         fs::read_to_string(&ran).unwrap_or_default()
     );
 }
+
+#[test]
+fn a_fifo_in_the_clones_refs_holds_no_read_past_a_second() {
+    let mut setup = Setup::new("diff-clone-fifo", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let head = repo.change();
+    // Git blocks on opening a FIFO for reading, as a jailed run can plant one.
+    let packed = repo.clone.join(".git/packed-refs");
+    let _ = fs::remove_file(&packed);
+    let made = harness::command("mkfifo").arg(&packed).status().unwrap();
+    assert!(made.success());
+    let address = serve(&mut setup);
+
+    let started = std::time::Instant::now();
+    let reads: Vec<Value> = (0..3)
+        .map(|_| api(&address, "/api/tasks/1/files"))
+        .collect();
+
+    // Before the clone's read had its own 1 s and its failure kept, each read took 10 s.
+    assert!(started.elapsed().as_secs() < 6, "{:?}", started.elapsed());
+    for read in reads {
+        assert_eq!(
+            (&read["head"], &read["github"]["compared"]),
+            (&json!(head), &json!(false)),
+            "{read}"
+        );
+    }
+}
+
+#[test]
+fn a_pack_a_cut_fetch_left_is_deleted_before_the_next_fetch() {
+    let mut setup = Setup::new("diff-partial-pack", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let head = repo.change();
+    let address = serve(&mut setup);
+    assert_eq!(api(&address, "/api/tasks/1/files")["head"], json!(head));
+    let partial = repo.mirror.join("objects/pack/tmp_pack_cut");
+    fs::write(&partial, vec![0; 1 << 20]).unwrap();
+    intake_reads(&setup, "pushed", &"f".repeat(40));
+
+    let files = api(&address, "/api/tasks/1/files");
+
+    assert_eq!(files["head"], json!(head), "{files}");
+    assert!(!partial.exists(), "the partial pack is still there");
+}
+
+#[test]
+fn an_old_history_with_a_zero_padded_mode_is_fetched() {
+    let mut setup = Setup::new("diff-zero-padded", SERVE);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    // A tree git before 1.5 could write: a folder's mode as 040000.
+    let tree = git(&repo.clone, &["rev-parse", "main^{tree}"]);
+    let mut raw = b"040000 sub\0".to_vec();
+    raw.extend((0..20).map(|at| u8::from_str_radix(&tree[2 * at..2 * at + 2], 16).unwrap()));
+    let entry = setup.dir.join("old-tree");
+    fs::write(&entry, raw).unwrap();
+    let padded = git(
+        &repo.clone,
+        &[
+            "hash-object",
+            "--literally",
+            "-t",
+            "tree",
+            "-w",
+            entry.to_str().unwrap(),
+        ],
+    );
+    let old = git(
+        &repo.clone,
+        &["commit-tree", &padded, "-p", "main", "-m", "old"],
+    );
+    git(&repo.clone, &["update-ref", "refs/heads/main", &old]);
+    repo.publish();
+    let head = repo.change();
+    let address = serve(&mut setup);
+
+    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+
+    assert_eq!(
+        (&diff["state"], &diff["head"]),
+        (&json!("ready"), &json!(head)),
+        "{diff}"
+    );
+}

@@ -139,9 +139,13 @@ pub fn commit_of(git_dir: &Path, name: &str) -> Option<String> {
 }
 
 /// The object each ref of `refs`, a full name such as `refs/heads/main`, points to in `git_dir`,
-/// in one git process; none for a ref it lacks.
-pub fn ref_targets(git_dir: &Path, refs: &[&str]) -> Result<Vec<Option<String>>, DiffFailed> {
-    let listed = read(
+/// in one git process that may take `time`; none for a ref it lacks.
+pub fn ref_targets(
+    git_dir: &Path,
+    refs: &[&str],
+    time: Duration,
+) -> Result<Vec<Option<String>>, DiffFailed> {
+    let listed = capped(
         reading(git_dir, None)
             .args([
                 "for-each-ref",
@@ -149,8 +153,10 @@ pub fn ref_targets(git_dir: &Path, refs: &[&str]) -> Result<Vec<Option<String>>,
                 "--end-of-options",
             ])
             .args(refs),
+        Instant::now() + time,
         1 << 20,
-    )?
+    )
+    .map_err(failed)?
     .ok_or_else(|| failed("git for-each-ref printed too much".to_owned()))?;
     let listed = String::from_utf8_lossy(&listed);
     let found: Vec<(&str, &str)> = listed
@@ -240,8 +246,66 @@ fn fetching(mirror: &Path) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .args(["-c", "core.bare=true", "-c", "transfer.fsckObjects=true"])
-        .args(["-c", "gc.autoDetach=false"]);
+        .args(["-c", "gc.autoDetach=false"])
+        // A transfer under 1 KB/s for a minute ends, so no fetch outlives its server for long.
+        .args([
+            "-c",
+            "http.lowSpeedLimit=1000",
+            "-c",
+            "http.lowSpeedTime=60",
+        ]);
+    for (id, _why) in HARMLESS {
+        command.args(["-c", &format!("fetch.fsck.{id}=ignore")]);
+    }
     command
+}
+
+/// The object checks a fetch skips: old tools wrote these into real histories, and none of them
+/// changes what a diff reads.
+const HARMLESS: [(&str, &str); 5] = [
+    (
+        "zeroPaddedFilemode",
+        "git before 1.5 wrote tree modes such as 040000",
+    ),
+    (
+        "badTimezone",
+        "old importers wrote zones such as +5000 into a commit's date",
+    ),
+    (
+        "zeroPaddedDate",
+        "old importers wrote dates with leading zeros",
+    ),
+    (
+        "missingSpaceBeforeDate",
+        "cvs and svn importers left no space before a date",
+    ),
+    (
+        "missingTaggerEntry",
+        "git before 0.99.9 wrote tags with no tagger",
+    ),
+];
+
+/// Whether `mirror` holds a ref under `prefix`: none before its first fetch succeeds.
+pub fn holds_refs(mirror: &Path, prefix: &str) -> bool {
+    let found = read(
+        reading(mirror, None)
+            .args(["for-each-ref", "--count=1", "--format=%(refname)", "--"])
+            .arg(prefix),
+        4096,
+    );
+    found.ok().flatten().is_some_and(|found| !found.is_empty())
+}
+
+/// Deletes the packs a fetch that was cut short left in `mirror`.
+pub fn drop_partial_packs(mirror: &Path) {
+    let Ok(packs) = fs::read_dir(mirror.join("objects/pack")) else {
+        return;
+    };
+    for pack in packs.flatten() {
+        if pack.file_name().as_encoded_bytes().starts_with(b"tmp_") {
+            let _ = fs::remove_file(pack.path());
+        }
+    }
 }
 
 fn until(command: &mut Command, deadline: Instant) -> Result<String, String> {

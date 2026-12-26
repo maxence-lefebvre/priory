@@ -908,17 +908,25 @@ GitHub's default branch. A branch that is not on GitHub has no diff.
 
 The server fetches those commits from `https://github.com/<owner>/<name>.git` into a mirror under
 Priory home, `diffs/<owner>/<name>.git` (see [home.md](../daemon/home.md)), and reads the diff
-there. No jailed run can write the mirror, and git checks every object the fetch brings. The fetch
-uses the daemon's environment and the person's system and global git config, which hold the
-credentials the clone's fetch uses. It never reads the task's clone, its objects or its config. The
-clone gives only its branch's head, to say what is not pushed. A run outside a jail can still write
-the mirror and the person's git config.
+there. A jail hides the mirror, even when a sandbox path covers Priory home, so no jailed run can
+write it. Git checks every object the fetch brings, except five checks of what old tools wrote
+into real histories, which change nothing a diff reads: `zeroPaddedFilemode`, `badTimezone`,
+`zeroPaddedDate`, `missingSpaceBeforeDate` and `missingTaggerEntry`. The fetch uses the daemon's
+environment and the person's system and global git config, which hold the credentials the
+clone's fetch uses. It never reads the task's clone, its objects or its config. The clone gives
+only its branch's head, to say what is not pushed. Git may take 1 s for that read, and a failure
+is kept 30 s, so a clone whose refs block git holds no reader. A run outside a jail can still
+write the mirror and the person's git config.
 
 A read fetches when the task's last fetch is 30 s old, and when the intake names a head it has not
 fetched, as after a push. One fetch per repository runs at a time, on its own thread, never on the
 daemon's loop. The detail waits for it up to 2 s and a read below up to 10 s, then answers from
-the last fetch. A later fetch may take 30 s. A first fetch takes the repository's history, so it
-may take [`command_timeout`](factory.md#top-level-keys) when that is longer. On this repository,
+the last fetch, or says `busy` with the time the fetch started. A first fetch, while the mirror
+holds no task's commits, takes the repository's history: it may take 30 minutes, since 1.3 GB at
+10 Mbit/s takes about 17. A later fetch may take 30 s. A transfer under 1 KB/s for a minute ends.
+Before each fetch, the packs a fetch cut short left are deleted. After a fetch that ran past its
+limit, the next waits 30 s, then twice as long after each next one, up to 10 minutes, and may take
+twice as long, up to 2 hours. The read's reason names the next try's time. On this repository,
 of 1,107 commits, a first fetch from GitHub took 5.8 to 6.5 s and 46 MB, a later one 0.27 s and an
 unchanged one 0.22 s. Each task's two commits keep a ref in the mirror, so a later fetch sends
 only what is new. After each fetch, the refs of the repository's tasks that have neither a

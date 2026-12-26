@@ -38,6 +38,8 @@ const READERS: usize = 2;
 const DETAIL_WAIT: Duration = Duration::from_secs(2);
 /// How long a read of files or hunks waits for one.
 const READ_WAIT: Duration = Duration::from_secs(10);
+/// How long git may read the clone's head of the branch.
+const CLONE_WAIT: Duration = Duration::from_secs(1);
 
 /// Where a task's diff is read from, before git runs.
 #[derive(Debug, Clone)]
@@ -298,7 +300,7 @@ fn kept<T: Clone>(
 /// `located`'s commits, as the last fetch from GitHub pinned them, and their merge base. A read
 /// waits at most `wait` for a fetch that is due.
 fn read_at(located: &Located, wait: Duration) -> Result<At, Missing> {
-    let record = fetched::current(&located.wanted, located.hint.as_deref(), wait);
+    let (record, running) = fetched::current(&located.wanted, located.hint.as_deref(), wait);
     let problem = record.problem.map(|problem| Missing {
         state: if problem.state == "none" {
             "none"
@@ -308,10 +310,27 @@ fn read_at(located: &Located, wait: Duration) -> Result<At, Missing> {
         reason: problem.reason,
     });
     let Some(pinned) = record.pinned else {
-        return Err(problem.unwrap_or_else(|| Missing {
+        let busy = |running: fetched::Running| Missing {
             state: "busy",
-            reason: "fetching the diff from GitHub: read it again in a few seconds".to_owned(),
-        }));
+            reason: match running.first {
+                true => format!(
+                    "the first fetch of this repository from GitHub runs since {:.0}: read it again later",
+                    running.since
+                ),
+                false => format!(
+                    "fetching the diff from GitHub since {:.0}: read it again in a few seconds",
+                    running.since
+                ),
+            },
+        };
+        return Err(match (running, problem) {
+            (Some(running), _) => busy(running),
+            (None, Some(problem)) => problem,
+            (None, None) => Missing {
+                state: "busy",
+                reason: "fetching the diff from GitHub: read it again in a few seconds".to_owned(),
+            },
+        });
     };
     let git_dir = &located.wanted.mirror;
     let key = (
@@ -333,9 +352,21 @@ fn read_at(located: &Located, wait: Duration) -> Result<At, Missing> {
         )));
     };
     let branch_ref = format!("refs/heads/{}", located.branch);
-    let clone_head = runtime::ref_targets(&located.clone, &[&branch_ref])
-        .ok()
-        .and_then(|found| found.into_iter().next().flatten());
+    // An agent can make the clone's refs block git, so this read is short and its failure kept.
+    let key = (
+        located.clone.clone(),
+        "refs",
+        String::new(),
+        branch_ref.clone(),
+    );
+    let clone_head = kept(
+        &Mutex::new(Kept::new()),
+        key,
+        |_| 0,
+        || runtime::ref_targets(&located.clone, &[&branch_ref], CLONE_WAIT).map_err(failed),
+    )
+    .ok()
+    .and_then(|found| found.into_iter().next().flatten());
     Ok(At {
         git_dir: git_dir.clone(),
         onto: pinned.onto.clone(),

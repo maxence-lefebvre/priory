@@ -16,6 +16,12 @@ use std::time::{Duration, Instant};
 const FRESH_FOR: Duration = Duration::from_secs(30);
 /// How long a fetch may take, once the mirror holds the repository's history.
 const FETCH_TIME: Duration = Duration::from_secs(30);
+/// How long a first fetch may take: 1.3 GB at 10 Mbit/s takes about 17 minutes, plus GitHub's
+/// time to pack it.
+const FIRST_FETCH_TIME: Duration = Duration::from_secs(30 * 60);
+/// After fetches that ran past their limit, the longest wait before the next and its longest limit.
+const MOST_WAIT: Duration = Duration::from_secs(10 * 60);
+const MOST_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
 /// Where the mirror keeps each task's commits.
 const PINS: &str = "refs/priory/tasks/";
 
@@ -71,19 +77,55 @@ struct Tried {
     hint: Option<String>,
 }
 
-#[derive(Default)]
+/// A repository whose last fetch ran past its limit: when the next may start, after what wait, and
+/// how long it may take.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Slow {
+    again: Instant,
+    wait: Duration,
+    limit: Duration,
+}
+
+/// A fetch that runs: since when, and whether it is the repository's first.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Running {
+    pub since: jiff::Timestamp,
+    pub first: bool,
+}
+
 struct Fetches {
-    running: BTreeSet<PathBuf>,
+    running: BTreeMap<PathBuf, Running>,
     tried: BTreeMap<(PathBuf, i64), Tried>,
+    slow: BTreeMap<PathBuf, Slow>,
 }
 
 static FETCHES: (Mutex<Fetches>, Condvar) = (
     Mutex::new(Fetches {
-        running: BTreeSet::new(),
+        running: BTreeMap::new(),
         tried: BTreeMap::new(),
+        slow: BTreeMap::new(),
     }),
     Condvar::new(),
 );
+
+/// How long a fetch of `mirror` may take. A first one takes the repository's history: no fetch
+/// succeeded while the mirror holds no task's commits.
+fn limit(mirror: &Path, slow: Option<&Slow>) -> (Duration, bool) {
+    let first = !runtime::holds_refs(mirror, PINS);
+    let base = if first { FIRST_FETCH_TIME } else { FETCH_TIME };
+    (slow.map_or(base, |slow| slow.limit.max(base)), first)
+}
+
+/// After a fetch that ran past `limit`: the next waits twice as long as the last wait, from 30 s,
+/// and may take twice as long.
+fn slowed(slow: Option<&Slow>, limit: Duration, now: Instant) -> Slow {
+    let wait = slow.map_or(FRESH_FOR, |slow| (slow.wait * 2).min(MOST_WAIT));
+    Slow {
+        again: now + wait,
+        wait,
+        limit: (limit * 2).min(MOST_LIMIT),
+    }
+}
 
 /// Whether a read fetches again: never fetched, fetched over `FRESH_FOR` ago, or the intake names
 /// a new head, as after a push.
@@ -97,9 +139,12 @@ fn due(tried: Option<&Tried>, hint: Option<&str>, pinned: Option<&str>, now: Ins
     hint.is_some_and(|hint| Some(hint) != pinned && Some(hint) != tried.hint.as_deref())
 }
 
-/// `wanted`'s record, after the fetch it is due, waiting for that fetch at most `wait`. `hint` is
-/// the head the intake last read from GitHub.
-pub fn current(wanted: &Wanted, hint: Option<&str>, wait: Duration) -> Record {
+/// What ran past its limit, and how long that limit was.
+type Outcome = (Record, Option<Duration>);
+
+/// `wanted`'s record, after the fetch it is due, waiting for that fetch at most `wait`, and the
+/// fetch of its repository that still runs. `hint` is the head the intake last read from GitHub.
+pub fn current(wanted: &Wanted, hint: Option<&str>, wait: Duration) -> (Record, Option<Running>) {
     awaited(wanted, hint, wait, fetch)
 }
 
@@ -107,28 +152,45 @@ fn awaited(
     wanted: &Wanted,
     hint: Option<&str>,
     wait: Duration,
-    run: fn(&Wanted) -> Record,
-) -> Record {
+    run: fn(&Wanted, Duration) -> Outcome,
+) -> (Record, Option<Running>) {
     let deadline = Instant::now() + wait;
     let (lock, done) = &FETCHES;
     let key = (wanted.mirror.clone(), wanted.task);
     let mut fetches = lock.lock().unwrap_or_else(PoisonError::into_inner);
     loop {
-        let running = fetches.running.contains(&wanted.mirror);
+        let running = fetches.running.contains_key(&wanted.mirror);
         let pinned = read(wanted).pinned.map(|pinned| pinned.head);
         let now = Instant::now();
-        if !running && due(fetches.tried.get(&key), hint, pinned.as_deref(), now) {
+        let slow = fetches.slow.get(&wanted.mirror).copied();
+        let waits = slow.is_some_and(|slow| slow.again > now);
+        if !running && !waits && due(fetches.tried.get(&key), hint, pinned.as_deref(), now) {
             let tried = Tried {
                 at: now,
                 hint: hint.map(str::to_owned),
             };
             fetches.tried.insert(key.clone(), tried);
-            fetches.running.insert(wanted.mirror.clone());
+            let (limit, first) = limit(&wanted.mirror, slow.as_ref());
+            let since = jiff::Timestamp::now();
+            let started = Running { since, first };
+            fetches.running.insert(wanted.mirror.clone(), started);
             let wanted = wanted.clone();
             std::thread::spawn(move || {
-                let record = run(&wanted);
-                write(&wanted, &record);
+                let (mut record, timed_out) = run(&wanted, limit);
                 let mut fetches = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                match timed_out {
+                    Some(limit) => {
+                        let last = fetches.slow.get(&wanted.mirror);
+                        let next = slowed(last, limit, Instant::now());
+                        if let Some(problem) = &mut record.problem {
+                            let at = jiff::Timestamp::now() + next.wait;
+                            problem.reason += &format!(": the next try starts at {at:.0}");
+                        }
+                        fetches.slow.insert(wanted.mirror.clone(), next);
+                    }
+                    None => drop(fetches.slow.remove(&wanted.mirror)),
+                }
+                write(&wanted, &record);
                 fetches.running.remove(&wanted.mirror);
                 done.notify_all();
             });
@@ -144,8 +206,9 @@ fn awaited(
             .unwrap_or_else(PoisonError::into_inner)
             .0;
     }
+    let running = fetches.running.get(&wanted.mirror).copied();
     drop(fetches);
-    read(wanted)
+    (read(wanted), running)
 }
 
 fn record_path(wanted: &Wanted, task: i64) -> PathBuf {
@@ -168,21 +231,23 @@ fn write(wanted: &Wanted, record: &Record) {
     }
 }
 
-/// Fetches `wanted`'s commits from GitHub under a lock on the repository, which another Priory
-/// process on the same home takes too. A failure keeps the commits fetched before it.
-fn fetch(wanted: &Wanted) -> Record {
-    // A first fetch takes the repository's whole history.
-    let first = !wanted.mirror.join("HEAD").is_file();
-    let limit = match first {
-        true => runtime::command_timeout().max(FETCH_TIME),
-        false => FETCH_TIME,
-    };
+/// Fetches `wanted`'s commits from GitHub within `limit`, under a lock on the repository, which
+/// another Priory process on the same home takes too. A failure keeps the commits fetched before
+/// it, and a fetch that ran past `limit` says so.
+fn fetch(wanted: &Wanted, limit: Duration) -> Outcome {
     let _locked = lock_file(&wanted.mirror);
+    // A fetch cut short leaves its pack, which the next would never finish.
+    runtime::drop_partial_packs(&wanted.mirror);
     let deadline = Instant::now() + limit;
     let pinned = pin(wanted, deadline, limit);
+    let timed_out = matches!(&pinned, Err(problem) if problem.reason.contains("ran past"));
     if let Err(why) = tidy(wanted, deadline) {
         eprintln!("priory: tidying {}: {why}", wanted.mirror.display());
     }
+    (recorded(wanted, pinned), timed_out.then_some(limit))
+}
+
+fn recorded(wanted: &Wanted, pinned: Result<Pinned, Problem>) -> Record {
     match pinned {
         Ok(pinned) => Record {
             pinned: Some(pinned),
@@ -322,23 +387,81 @@ mod tests {
         assert!(!due(Some(&tried(1, None)), Some("a"), Some("a"), now));
     }
 
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("priory-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+
+    #[test]
+    fn a_fetch_is_a_first_one_until_one_pinned_a_tasks_commits() {
+        let dir = scratch("first");
+        let mirror = dir.join("repo.git");
+        fs::create_dir_all(&mirror).unwrap();
+        // `git init` wrote HEAD, as before the first fetch.
+        git(&mirror, &["init", "--quiet", "--bare"]);
+        let first = limit(&mirror, None);
+        let tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+        git(&mirror, &["hash-object", "-w", "-t", "tree", "/dev/null"]);
+        let commit = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&mirror)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["commit-tree", tree, "-m", "pinned"])
+            .output()
+            .unwrap();
+        let commit = String::from_utf8(commit.stdout).unwrap();
+        git(
+            &mirror,
+            &["update-ref", "refs/priory/tasks/1/head", commit.trim()],
+        );
+
+        assert_eq!(first, (FIRST_FETCH_TIME, true));
+        assert_eq!(limit(&mirror, None), (FETCH_TIME, false));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn each_fetch_past_its_limit_waits_and_may_take_twice_as_long_up_to_a_cap() {
+        let now = Instant::now();
+        let mut slow = slowed(None, FETCH_TIME, now);
+        assert_eq!((slow.wait, slow.limit), (FRESH_FOR, 2 * FETCH_TIME));
+        assert_eq!(slow.again, now + FRESH_FOR);
+        let mut waits = vec![slow.wait.as_secs()];
+        for _ in 0..12 {
+            slow = slowed(Some(&slow), slow.limit, now);
+            waits.push(slow.wait.as_secs());
+        }
+
+        assert_eq!(waits[..6], [30, 60, 120, 240, 480, 600]);
+        assert_eq!((slow.wait, slow.limit), (MOST_WAIT, MOST_LIMIT));
+    }
+
     static RUNS: AtomicUsize = AtomicUsize::new(0);
     static AT_ONCE: AtomicUsize = AtomicUsize::new(0);
     static MOST: AtomicUsize = AtomicUsize::new(0);
 
-    fn slow(_: &Wanted) -> Record {
+    fn slow(_: &Wanted, _: Duration) -> Outcome {
         let running = AT_ONCE.fetch_add(1, Ordering::SeqCst) + 1;
         MOST.fetch_max(running, Ordering::SeqCst);
         RUNS.fetch_add(1, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(200));
         AT_ONCE.fetch_sub(1, Ordering::SeqCst);
-        Record::default()
+        (Record::default(), None)
     }
 
-    #[test]
-    fn one_fetch_runs_per_repository_and_each_task_waits_for_it() {
-        let dir = std::env::temp_dir().join(format!("priory-fetched-{}", std::process::id()));
-        let wanted = |task| Wanted {
+    fn wanted(dir: &Path, task: i64) -> Wanted {
+        Wanted {
             mirror: dir.join("owner/repo.git"),
             url: String::new(),
             task,
@@ -346,11 +469,16 @@ mod tests {
                 branch: format!("priory/{task}"),
             },
             keep: BTreeSet::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn one_fetch_runs_per_repository_and_each_task_waits_for_it() {
+        let dir = scratch("fetched");
 
         let reads: Vec<_> = (1..=4)
             .map(|task| {
-                let wanted = wanted(task % 2);
+                let wanted = wanted(&dir, task % 2);
                 std::thread::spawn(move || awaited(&wanted, None, Duration::from_secs(5), slow))
             })
             .collect();
@@ -361,6 +489,26 @@ mod tests {
         // Tasks 0 and 1 of one repository: one fetch each, never two at once.
         assert_eq!(RUNS.load(Ordering::SeqCst), 2);
         assert_eq!(MOST.load(Ordering::SeqCst), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn stalled(_: &Wanted, _: Duration) -> Outcome {
+        std::thread::sleep(Duration::from_millis(300));
+        (Record::default(), None)
+    }
+
+    #[test]
+    fn a_read_that_stops_waiting_names_the_first_fetch_that_runs_and_since_when() {
+        let dir = scratch("running");
+        let before = jiff::Timestamp::now();
+
+        let (record, running) = awaited(&wanted(&dir, 1), None, Duration::from_millis(20), stalled);
+
+        assert_eq!(record, Record::default());
+        let running = running.expect("the fetch still runs");
+        assert!(running.first);
+        assert!(running.since >= before, "{running:?}");
+        std::thread::sleep(Duration::from_millis(400));
         let _ = fs::remove_dir_all(&dir);
     }
 }
