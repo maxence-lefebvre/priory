@@ -70,6 +70,7 @@ mod decision_gate;
 mod decision_scorer;
 mod deliveries;
 mod detached;
+mod dialogs;
 mod direnv;
 mod done_gate;
 mod dream;

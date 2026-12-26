@@ -647,7 +647,7 @@ fn say_into_a_dialog(name: &str) -> Setup {
     let mut setup = Setup::new(name);
     fs::write(
         setup.dir.join("fake/panel-2"),
-        "Install this LSP plugin?\n\u{276f} 1. Not now\n  2. Install\nenter to confirm \u{b7} esc to cancel\n",
+        "\u{2500}\u{2500}\u{2500}\u{2500}\nInstall this LSP plugin?\n\u{276f} 1. Not now\n  2. Install\nenter to confirm \u{b7} esc to cancel\n",
     )
     .unwrap();
     setup.publish(&requested(42));
@@ -683,9 +683,21 @@ fn a_say_waits_while_a_dialog_shows_and_the_desk_names_the_wait() {
 
     held_back_on_the_desk(
         &setup,
-        "a dialog on the agent's pane holds this prompt back",
+        "a dialog on the agent's pane holds this prompt back: Install this LSP plugin?",
     );
 
+    let desk = setup.priory(&["desk", "--json"]);
+    let desk: serde_json::Value = serde_json::from_slice(&desk.stdout).unwrap();
+    let prompt = desk["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == "prompt");
+    assert_eq!(
+        prompt.unwrap()["turn"]["why"],
+        "task github:owner/repo#42: a dialog asks: Install this LSP plugin?",
+        "the push's title names the task and the dialog's question"
+    );
     let outbox = setup.rows("outbox");
     let say = outbox.iter().find(|row| row[4].contains("README")).unwrap();
     assert_eq!(say[3], "queued", "{outbox:?}");

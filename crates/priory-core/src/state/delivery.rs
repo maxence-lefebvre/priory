@@ -524,73 +524,6 @@ pub(crate) fn resend(db: &Connection, outbox: i64) -> rusqlite::Result<Option<i6
     Ok(copy)
 }
 
-/// How long a dialog, or a pane tmux cannot read, holds a run's prompts back before the desk shows
-/// it and a push says so.
-pub(crate) const HELD_BACK: &str = "30 seconds";
-
-/// Notes that the prompts of `run` wait: a dialog shows on its pane, or tmux cannot read the pane
-/// when `unread`. Once they waited `HELD_BACK`, queues one push for the oldest, as the desk then
-/// shows it as an alarm. Returns whether the wait is new or its reason changed.
-pub(crate) fn held_back(db: &Connection, run: i64, unread: bool) -> rusqlite::Result<bool> {
-    let known: Option<bool> = db
-        .query_row(
-            "SELECT unread FROM run_dialogs WHERE run = ?1",
-            [run],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match known {
-        None => {
-            db.execute(
-                &format!("INSERT INTO run_dialogs (run, since, unread) VALUES (?1, {NOW}, ?2)"),
-                params![run, unread],
-            )?;
-        }
-        Some(was) if was != unread => {
-            db.execute(
-                "UPDATE run_dialogs SET unread = ?2 WHERE run = ?1",
-                params![run, unread],
-            )?;
-        }
-        Some(_) => {}
-    }
-    let due: bool = db.query_row(
-        &format!(
-            "SELECT EXISTS (SELECT 1 FROM run_dialogs WHERE run = ?1 AND pushed = 0
-               AND julianday(since) <= julianday('now', '-{HELD_BACK}'))"
-        ),
-        [run],
-        |row| row.get(0),
-    )?;
-    if due {
-        db.execute("UPDATE run_dialogs SET pushed = 1 WHERE run = ?1", [run])?;
-        db.execute(
-            "INSERT INTO push_queue (kind, item, state)
-             SELECT 'alarm', min(outbox.id), 'prompt' FROM outbox JOIN runs ON runs.task = outbox.task
-             WHERE runs.id = ?1 AND outbox.state = 'queued' AND EXISTS (SELECT 1 FROM push_subscriptions)
-             HAVING min(outbox.id) IS NOT NULL",
-            [run],
-        )?;
-    }
-    Ok(known != Some(unread))
-}
-
-/// Notes that nothing holds back the prompts of `run`.
-pub(crate) fn dialog_gone(db: &Connection, run: i64) -> rusqlite::Result<()> {
-    delete_any(db, "run_dialogs WHERE run = ?1", &[&run]).map(drop)
-}
-
-/// Forgets the waits of runs that ended or have no queued prompt left, so the desk stops asking.
-pub(crate) fn dialogs_settled(db: &Connection) -> rusqlite::Result<()> {
-    delete_any(
-        db,
-        "run_dialogs WHERE run NOT IN (SELECT runs.id FROM runs JOIN outbox
-           ON outbox.task = runs.task AND outbox.state = 'queued' WHERE runs.ended IS NULL)",
-        &[],
-    )
-    .map(drop)
-}
-
 /// Marks the task's oldest queued prompt `attempted` by `run`, which takes it as its first prompt
 /// at launch, and returns its text.
 pub(crate) fn claim(db: &mut Connection, run: i64) -> rusqlite::Result<Option<String>> {
@@ -999,35 +932,70 @@ mod tests {
         assert_eq!(typed.text, "A person says: rebase onto main.");
     }
 
-    #[test]
-    fn a_wait_on_a_dialog_pushes_once_after_it_held_a_prompt_back_and_a_turn_clears_it() {
-        let mut db = pasted();
+    fn dialog(question: &str, shown: &str) -> priory_runtime::runtime::Dialog {
+        priory_runtime::runtime::Dialog {
+            question: question.to_owned(),
+            shown: shown.to_owned(),
+            resume: None,
+        }
+    }
+
+    fn alarms(db: &Connection) -> Vec<(i64, String)> {
+        db.prepare("SELECT item, state FROM push_queue WHERE kind = 'alarm'")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// A run whose second prompt waits, with a push subscription.
+    fn waiting() -> Connection {
+        let db = pasted();
         db.execute_batch(
             "INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES ('e', '', '');
              UPDATE outbox SET state = 'confirmed' WHERE id = 1; UPDATE runs SET idle = 1;",
         )
         .unwrap();
-        let pushes = |db: &Connection| -> Vec<(i64, String)> {
-            db.prepare("SELECT item, state FROM push_queue WHERE kind = 'alarm'")
-                .unwrap()
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-                .unwrap()
-                .collect::<rusqlite::Result<_>>()
-                .unwrap()
-        };
-        assert!(held_back(&db, 1, false).unwrap(), "new");
-        assert!(!held_back(&db, 1, false).unwrap());
-        assert!(held_back(&db, 1, true).unwrap(), "now for another reason");
-        assert_eq!(pushes(&db), [], "not yet {HELD_BACK} old");
+        db
+    }
 
-        db.execute_batch("UPDATE run_dialogs SET since = '2026-01-01T00:00:00Z'")
-            .unwrap();
-        held_back(&db, 1, false).unwrap();
-        held_back(&db, 1, false).unwrap();
+    #[test]
+    fn a_wait_on_a_dialog_pushes_after_it_held_a_prompt_back_and_a_turn_clears_it() {
+        let mut db = waiting();
+        let lsp = dialog("Install this LSP plugin?", "❯ 1. Not now");
+        assert!(held_back(&db, 1, Hold::Dialog(&lsp)).unwrap(), "new");
+        assert!(!held_back(&db, 1, Hold::Dialog(&lsp)).unwrap());
+        assert!(
+            held_back(&db, 1, Hold::Unread).unwrap(),
+            "now for another reason"
+        );
+        assert_eq!(alarms(&db), [], "not yet {HELD_BACK} old");
+
+        db.execute_batch(&format!(
+            "UPDATE run_dialogs SET since = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-{HELD_BACK}')"
+        ))
+        .unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
         assert_eq!(
-            pushes(&db),
+            alarms(&db),
             [(2, "prompt".to_owned())],
             "once, for the prompt held back"
+        );
+
+        db.execute_batch(&format!(
+            "UPDATE run_dialogs SET since = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-{HELD_BACK}', '-{PUSHED_AGAIN}')"
+        ))
+        .unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        db.execute_batch("UPDATE run_dialogs SET since = '2026-01-01T00:00:00Z'")
+            .unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        assert_eq!(
+            alarms(&db),
+            [(2, "prompt".to_owned()), (2, "prompt".to_owned())],
+            "once more {PUSHED_AGAIN} later, and no more"
         );
 
         hook(&mut db, "UserPromptSubmit", Some("A person says: hello."));
@@ -1035,5 +1003,52 @@ mod tests {
             .query_row("SELECT count(*) FROM run_dialogs", [], |row| row.get(0))
             .unwrap();
         assert_eq!(left, 0, "a turn started");
+        let screens: i64 = db
+            .query_row("SELECT count(*) FROM run_dialog_screens", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(screens, 0, "its screen went with it");
+    }
+
+    #[test]
+    fn a_dialog_runs_out_only_once_its_screen_stood_unchanged_for_the_timeout() {
+        let db = waiting();
+        let hour = Duration::from_secs(3600);
+        let lsp = dialog("Install this LSP plugin?", "❯ 1. Not now\n  2. Install");
+        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        assert_eq!(dialog_ran_out(&db, 1, hour).unwrap(), None, "just shown");
+
+        let aged = "UPDATE run_dialog_screens SET moved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')";
+        db.execute_batch(aged).unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        assert_eq!(
+            dialog_ran_out(&db, 1, hour).unwrap(),
+            Some((1, "Install this LSP plugin?".to_owned()))
+        );
+
+        let moved = dialog("Install this LSP plugin?", "  1. Not now\n❯ 2. Install");
+        held_back(&db, 1, Hold::Dialog(&moved)).unwrap();
+        assert_eq!(
+            dialog_ran_out(&db, 1, hour).unwrap(),
+            None,
+            "a person moved its selection"
+        );
+
+        db.execute_batch(aged).unwrap();
+        dialog_watched(&db, 1).unwrap();
+        assert_eq!(
+            dialog_ran_out(&db, 1, hour).unwrap(),
+            None,
+            "a person watched it"
+        );
+
+        db.execute_batch(aged).unwrap();
+        held_back(&db, 1, Hold::Unread).unwrap();
+        assert_eq!(
+            dialog_ran_out(&db, 1, hour).unwrap(),
+            None,
+            "a pane tmux cannot read never runs out"
+        );
     }
 }

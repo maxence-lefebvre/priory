@@ -466,7 +466,7 @@ pub(super) fn tend(
         // the desk shows its wait as for a pane tmux cannot capture.
         let pane = runtime::pane(&found.tmux, &found.session);
         if let runtime::Found::Unknown(error) = &pane {
-            if state::held_back(db, found.run, true)? {
+            if state::held_back(db, found.run, state::Hold::Unread)? {
                 eprintln!(
                     "priory daemon: run {} waits: tmux cannot list its pane: {error}",
                     found.run
@@ -479,21 +479,24 @@ pub(super) fn tend(
         {
             // A paste and its Enter would answer a dialog, so its prompts wait for a person, and
             // so they do while tmux cannot read the pane, as a dialog may show there.
-            let unread = match runtime::shows_dialog(live) {
-                Ok(false) => None,
-                Ok(true) => Some(false),
-                Err(_) => Some(true),
+            let shown = runtime::shows_dialog(live);
+            let hold = match &shown {
+                Ok(None) => None,
+                Ok(Some(dialog)) => Some(state::Hold::Dialog(dialog)),
+                Err(_) => Some(state::Hold::Unread),
             };
-            match unread {
+            match hold {
                 None => state::dialog_gone(db, found.run)?,
-                Some(unread) => {
-                    if state::held_back(db, found.run, unread)? {
-                        let why = if unread {
-                            "tmux cannot read its pane"
-                        } else {
-                            "its pane shows a dialog"
+                Some(hold) => {
+                    if state::held_back(db, found.run, hold)? {
+                        let why = match hold {
+                            state::Hold::Unread => "tmux cannot read its pane",
+                            state::Hold::Dialog(_) => "its pane shows a dialog",
                         };
                         eprintln!("priory daemon: run {} waits: {why}", found.run);
+                    }
+                    if let state::Hold::Dialog(dialog) = hold {
+                        answer(db, trace, factory, &found, live, dialog)?;
                     }
                     waiting.push(found.run);
                     continue;
@@ -518,6 +521,74 @@ pub(super) fn tend(
             }
         }
     }
+    Ok(())
+}
+
+/// Answers the dialog that holds back the prompts of `found`'s run on `pane`, when no person can
+/// type there: the offer to resume from a summary gets the factory's `[sessions] resume` key once,
+/// and a dialog left unchanged past `[sessions] dialog_timeout` ends the run and blocks its task,
+/// which keeps the prompt queued.
+fn answer(
+    db: &mut Connection,
+    trace: &Trace,
+    factory: &Factory,
+    found: &state::Attempt,
+    pane: &str,
+    dialog: &runtime::Dialog,
+) -> Result<(), Error> {
+    if watched(&found.tmux) {
+        return state::dialog_watched(db, found.run).map_err(Error::from);
+    }
+    let choice = factory.resume();
+    if let Some(keys) = &dialog.resume
+        && state::resume_answered(db, found.run, choice)?
+    {
+        let (key, words) = match choice {
+            priory_factory::factory::Resume::Summary => (&keys.summary, "summary"),
+            priory_factory::factory::Resume::Full => (&keys.full, "full"),
+        };
+        match runtime::press(pane, key) {
+            Ok(()) => {
+                eprintln!(
+                    "priory daemon: run {} resumes its session: {words}",
+                    found.run
+                );
+                let tx = db.transaction()?;
+                let fields = serde_json::json!({ "choice": words });
+                crate::trace::terminal(&tx, trace, "factory.context.resumed", found.run, fields)?;
+                tx.commit()?;
+            }
+            Err(error) => {
+                eprintln!(
+                    "priory daemon: run {} waits on its offer to resume from a summary, as pressing \
+                     {key} failed: {error}",
+                    found.run
+                );
+                if let runtime::Unpressed::Refused(_) = error {
+                    state::resume_unanswered(db, found.run)?;
+                }
+            }
+        }
+        return Ok(());
+    }
+    let timeout = factory.dialog_timeout();
+    let Some((task, question)) = state::dialog_ran_out(db, found.run, timeout)? else {
+        return Ok(());
+    };
+    let asked = if question.is_empty() {
+        "a dialog on the agent's pane".to_owned()
+    } else {
+        format!("a dialog asked \"{question}\"")
+    };
+    let reason = format!(
+        "run {} ended, as {asked} and nobody answered it within {}. Its prompt stays queued: \
+         resume the task, then answer the dialog",
+        found.run,
+        crate::consult::span(timeout),
+    );
+    // Committed first, so a crash before the kill leaves an ended run, not a lost one.
+    state::block(db, trace, task, "blocked", &reason)?;
+    runtime::kill(&found.tmux);
     Ok(())
 }
 

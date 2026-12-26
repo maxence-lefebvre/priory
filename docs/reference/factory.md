@@ -332,6 +332,15 @@ See [serve.md](../daemon/serve.md#repeats).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `repeat` | duration | no | `"30m"` | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat. At least `"1m"` | `"1h"` |
 
+## `[sessions]`
+
+See [outbox.md](../daemon/outbox.md#dialogs-the-daemon-answers).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `resume` | `"summary"` or `"full"` | no | `"summary"` | How Claude Code resumes a session it offers to resume from a summary: from the summary, or the full session as it was | `"full"` |
+| `dialog_timeout` | duration | no | `"1h"` | How long a dialog may hold a run's prompts back before the daemon ends the run and blocks its task | `"30m"` |
+
 ## `[attention]`
 
 See [trace.md](../daemon/trace.md#attention-notices).

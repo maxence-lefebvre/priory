@@ -2,12 +2,12 @@
 
 use super::{
     Agent, AutoAnswer, BANDS, Backend, BatchDefaults, BlockerCloses, CloudwatchWebhook, Consult,
-    DESK_REPEAT, Decision, EventLog, Factory, Fair, FigmaWebhook, GithubWebhook, HoneycombWebhook,
-    IntercomWebhook, JAM_AFTER, LINKS, LinearWebhook, Link, Moment, PATTERN_LEAST,
-    REVIEW_LIMIT_NOTICE, Recipe, RequestDefaults, Sandbox, Search, SentryWebhook, Serve,
-    SlackShortcut, Sweep, Telemetry, Upgrade, VIEWS, View, app_token_env, cloudwatch_secret_env,
-    figma_secret_env, honeycomb_secret_env, intercom_secret_env, linear_secret_env, secret_env,
-    sentry_secret_env, token_env,
+    DESK_REPEAT, DIALOG_TIMEOUT, Decision, EventLog, Factory, Fair, FigmaWebhook, GithubWebhook,
+    HoneycombWebhook, IntercomWebhook, JAM_AFTER, LINKS, LinearWebhook, Link, Moment,
+    PATTERN_LEAST, REVIEW_LIMIT_NOTICE, Recipe, RequestDefaults, Resume, Sandbox, Search,
+    SentryWebhook, Serve, SlackShortcut, Sweep, Telemetry, Upgrade, VIEWS, View, app_token_env,
+    cloudwatch_secret_env, figma_secret_env, honeycomb_secret_env, intercom_secret_env,
+    linear_secret_env, secret_env, sentry_secret_env, token_env,
 };
 use crate::lanes::Lanes;
 use std::collections::BTreeMap;
@@ -233,6 +233,22 @@ impl Factory {
             .as_ref()
             .and_then(|settings| settings.value.desk.repeat)
             .unwrap_or(DESK_REPEAT)
+    }
+
+    /// How Claude Code resumes a session it offers to resume from a summary.
+    pub fn resume(&self) -> Resume {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.sessions.resume)
+            .unwrap_or_default()
+    }
+
+    /// How long a dialog may hold a run's prompts back before the daemon ends the run.
+    pub fn dialog_timeout(&self) -> Duration {
+        self.settings
+            .as_ref()
+            .and_then(|settings| settings.value.sessions.dialog_timeout)
+            .unwrap_or(DIALOG_TIMEOUT)
     }
 
     /// Whether Priory records folder trust for its own worktrees and clones.

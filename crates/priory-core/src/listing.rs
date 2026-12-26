@@ -202,6 +202,15 @@ const DESK_TITLE: &str = concat!(
              WHERE inbox.seq = desk.id)
          WHEN desk.kind = 'comment' THEN (SELECT 'a comment on ' || subject
            || ' reached no agent' FROM inbox WHERE inbox.seq = desk.id)
+         WHEN desk.kind = 'prompt' AND desk.what LIKE 'a dialog on the agent''s pane %'
+           THEN (SELECT 'task ' || tasks.key || coalesce(' ' || nullif((SELECT substr(coalesce(
+               nullif(task_text.tldr, ''), ",
+    first_line!("task_text.request"),
+    "), 1, 50) FROM task_text WHERE task_text.task = tasks.id), ''), '')
+             || coalesce(': a dialog asks: ' || nullif(screens.question, ''), ': a dialog holds its prompt back')
+           FROM tasks JOIN runs ON runs.task = tasks.id AND runs.ended IS NULL
+           LEFT JOIN run_dialog_screens AS screens ON screens.run = runs.id
+           WHERE tasks.id = desk.task)
          WHEN desk.task IS NOT NULL THEN (SELECT ",
     task_name!(),
     " FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
@@ -303,9 +312,11 @@ const DESK: &str = concat!(
                UNION ALL
                SELECT 0, run_dialogs.since, 'prompt', min(outbox.id), runs.task, tasks.lane,
                  iif(run_dialogs.unread, 'tmux cannot read the agent''s pane, so no prompt is typed: ',
-                   'a dialog on the agent''s pane holds this prompt back; answer it: priory attach '
-                     || runs.task || ': ') || outbox.text
-               FROM run_dialogs JOIN runs ON runs.id = run_dialogs.run AND runs.ended IS NULL
+                   'a dialog on the agent''s pane holds this prompt back'
+                     || coalesce(': ' || nullif(screens.question, ''), '')
+                     || '; answer it: priory attach ' || runs.task || ': ') || outbox.text
+               FROM run_dialogs LEFT JOIN run_dialog_screens AS screens USING (run)
+               JOIN runs ON runs.id = run_dialogs.run AND runs.ended IS NULL
                JOIN tasks ON tasks.id = runs.task
                JOIN outbox ON outbox.task = runs.task AND outbox.state = 'queued'
                WHERE julianday(run_dialogs.since) <= julianday('now', '-30 seconds')
