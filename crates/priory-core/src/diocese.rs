@@ -19,6 +19,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod headers;
+
 /// A runner made a run grant: the cloud session it binds, or a token's hash for a grant made by
 /// hand, and how long it lasts from when the log took it.
 pub const GRANTED: &str = "priory.run.granted";
@@ -471,6 +473,16 @@ impl Gate {
             self.audit(Some(id), None, Some(429), &why);
             return limited(429, &why);
         }
+        let modern = mcp::modern(&message["params"]);
+        if let Some(why) = modern
+            .then(|| headers::mismatch(request, &message))
+            .flatten()
+        {
+            self.audit(Some(id), None, Some(400), &why);
+            let reply = json!({ "jsonrpc": "2.0", "id": message["id"],
+                "error": { "code": -32020, "message": why } });
+            return Reply::json(400, reply.to_string());
+        }
         let tool = match message["method"].as_str() {
             Some("tools/call") => message["params"]["name"].as_str(),
             method => method,
@@ -511,7 +523,11 @@ impl Gate {
                     // The error may echo the method name: keep as much of it as of a tool's.
                     |error| format!("error: {}", cut(error, TOOL + 32)),
                 );
-                (200, reply.to_string(), outcome)
+                let status = match reply["error"]["code"].as_i64() {
+                    Some(code) if modern => headers::status(code),
+                    _ => 200,
+                };
+                (status, reply.to_string(), outcome)
             }
         };
         self.audit(Some(id), tool, Some(status), &outcome);
@@ -744,8 +760,11 @@ impl Gate {
             .map(|tool| cut(tool, TOOL));
         self.audit(Some(grant), tool, Some(200), "ended");
         let text = format!("{ENDED}. (Run grant {grant} ended.)");
-        let reply = json!({ "jsonrpc": "2.0", "id": message["id"], "result": {
+        let mut reply = json!({ "jsonrpc": "2.0", "id": message["id"], "result": {
             "content": [{ "type": "text", "text": text }], "isError": true } });
+        if mcp::modern(&message["params"]) {
+            reply["result"]["resultType"] = json!("complete");
+        }
         Reply::json(200, reply.to_string())
     }
 

@@ -3,9 +3,9 @@
 This note weighs two MCP extensions for `priory mcp --outside`, the server of a person's own Claude
 Code session: `io.modelcontextprotocol/tasks` (SEP-2663) and `io.modelcontextprotocol/events`
 (SEP-3415). It says what each would give, what each costs, and which should come first. It builds
-nothing, and a person has not approved a build.
+nothing itself. A person approved building tasks for the outside `ask` on 2026-12-26.
 
-Status: designed. No slice is on `main`.
+Status: slice 1 is on `main`.
 
 The short answer: build tasks first, for the outside `ask`. A probe showed that Claude Code
 follows an MCP task by itself and wakes an idle session when the task completes, with no beta flag
@@ -16,9 +16,10 @@ and only after a person approves each subscription at the session's own prompt.
 ## What exists
 
 - [`crates/priory-runtime/src/mcp.rs`](../../crates/priory-runtime/src/mcp.rs) is a hand-written
-  JSON-RPC server over stdio. It answers `initialize`, `ping`, `tools/list` and `tools/call`, and
-  nothing else. It negotiates 4 revisions, the newest `2025-11-25`, and its `initialize` declares
-  `capabilities: { tools: {} }` alone. It reads one line, answers it, and reads the next: it never
+  JSON-RPC server over stdio. It answers `server/discover`, `initialize`, `ping`, `tools/list` and
+  `tools/call`, and nothing else. A request whose `_meta` names a protocol version gets revision
+  `2026-07-28`, and any other request gets the older 4, the newest `2025-11-25`, as before. Both
+  declare `capabilities: { tools: {} }` alone. It reads one line, answers it, and reads the next: it never
   writes a message nobody asked for.
 - `priory mcp --outside` serves 8 tools: `desk`, `asks`, `task`, `ask`, `add`, `claim`, `answer`
   and `dismiss` ([tools.md](../daemon/tools.md#the-outside-server)). Its `ask` never blocks.
@@ -253,9 +254,10 @@ needs a person's yes either way.
 
 ## Later slices
 
-1. Not built. Revision `2026-07-28` in `mcp.rs`: `server/discover`, `_meta`, `resultType` and
+1. Built. Revision `2026-07-28` in `mcp.rs`: `server/discover`, `_meta`, `resultType` and
    `-32022`, keeping the older revisions. Tests: `respond` answers discover, a tool call on each
-   revision, and an unknown version. A person sees nothing new. All three servers move.
+   revision, and an unknown version. A person sees nothing new. All three servers move, and the
+   gateway checks the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers.
 2. Not built. The outside `ask` as an MCP task: `mcp.rs`, `crates/priory-core/src/outside.rs` and
    `deliver.rs`. Tests: a `tools/call` with the extension returns a task, `tasks/get` turns
    `completed` after `priory answer`, a dismissal completes it, and a collected answer starts no
