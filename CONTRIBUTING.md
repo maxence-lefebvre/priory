@@ -107,7 +107,8 @@ the one CI uses.
 - Retake every picture the docs show with `scripts/demo/shots.sh [PRIORY_BIN]`, after
   `corepack pnpm install`. It serves the demo on `PORT`, 7391 by default, gives the running task a
   terminal in a tmux server of its own, and writes each PNG that `scripts/demo/shoot.mjs` lists into
-  `docs/images`. It fails on a PNG over 400 KB. Look at each picture before you commit it. When a page
+  `docs/images`. The README's Desk comes from `scripts/demo/desk.sql`, a seed of its own, and every
+  other picture from `seed.sql`. It fails on a PNG over 400 KB. Look at each picture before you commit it. When a page
   shows a new picture, add its row to `shoot.mjs`, and delete a picture that no page shows.
 
 ## Writing

@@ -12,7 +12,7 @@
 </div>
 </div>
 <figure>
-<img class="shot" src="docs/images/web-view-desk-1440-dark.png" alt="The Desk on a 1440 px screen in dark mode: the rail, the 15 turns that wait on a person, and the turn Choose the pagination cursor with its trade-off and the options order id and created time.">
+<img class="shot" src="docs/images/web-view-desk-1440-dark.png" alt="The Desk on a 1440 px screen in dark mode: the rail, the 6 turns that wait on a person, and the open turn Pick the retry policy for webhooks, with a table of three policies, its trade-off and three options.">
 <figcaption>The Desk in the web view, dark mode, with synthetic data.</figcaption>
 </figure>
 </section>

@@ -33,9 +33,9 @@ shows its options on that card: the first tap arms one and the second sends it. 
 asks show their options the same way. Any other ask keeps Answer…, which opens it. Under Asks, Notes lists each unread report with its title on one line and Read, before Up
 next. A click or `Enter` on a note opens its whole text in a modal. Opening the Desk records the visit as `priory seen` does, which the changed marks count from.
 
-![The Desk on a 1440 px screen in dark mode: the list of 15 turns grouped as Work stopped, Quick and To read, and beside it the card "Choose the pagination cursor", 8 of 15, with its trade-off and the options order id, recommended, and created time.](../images/web-view-desk-1440-dark.png)
+![The Desk on a 1440 px screen in dark mode: the list of 6 turns grouped as Work stopped and Quick, and beside it the card "Pick the retry policy for webhooks", 6 of 6, with a table of three policies, its trade-off and three options, the first recommended.](../images/web-view-desk-1440-dark.png)
 
-![The same card on a phone in light mode: Your turn, 8 of 15, the question and its trade-off, and the options order id and created time above Write an answer, Later and Open task.](../images/web-view-desk-390-light.png)
+![The same card on a phone in light mode: Your turn, 6 of 6, the question and its table, and the three options above Write an answer, Later and Open task.](../images/web-view-desk-390-light.png)
 
 The web view's Asks panel has the saved views Open, Snoozed, Answered and All. A snoozed ask leaves
 Open and waits in Snoozed. On a phone, once the options scroll out of view, the answer bar's

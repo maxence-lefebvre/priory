@@ -421,3 +421,5 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 ('seed-60','factory.task.requested','schedule:mutation-cleanup@2026-12-25T01:00:00Z','2026-12-25T01:00:00Z',json_object('trigger','mutation-cleanup','scheduled','2026-12-25T01:00:00Z','due','2026-12-25T02:00:00'),'[]','task',60),
 ('seed-61','factory.task.requested','schedule:bonjour@2026-12-25T06:00:00Z','2026-12-25T06:00:00Z',json_object('trigger','bonjour','scheduled','2026-12-25T06:00:00Z','due','2026-12-25T07:00:00'),'[]','task',61),
 ('seed-62','cli.task.requested','cli:check-replaced-head',strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),json_object('repo','example/shop','text','# A red check on a replaced head stops the task'||char(10)||char(10)||'Keep it running when the head moved.'),'[]','task',62);
+-- the abbot Lookout's tasks
+UPDATE tasks SET labels = '{"abbot":"lookout"}' WHERE id IN (1, 5, 6);
