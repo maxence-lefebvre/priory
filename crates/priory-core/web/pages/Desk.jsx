@@ -3,7 +3,7 @@
 // runs. A wide screen draws the list beside the card. The deck never moves by itself: only the
 // person's own act or answer moves it, and a new turn above says it is there.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { answeredBy, askHeading, cardOptions, dismissable, heldOf, routedNote, runnerOf, sentNote, snoozeShortcut } from "../asks.js";
+import { answeredBy, askHeading, dismissable, heldOf, runnerOf, snoozeShortcut } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
 import { autopilotView, batchParts, cardAfter, cardHref, cardIn, cardKey, commentWords, deckOf, deskBanners, noteView, onRoom, plural, quietWords, stoppedView, taskRepo } from "../desk.js";
 import { searchOf, where } from "../frame.js";
@@ -28,7 +28,7 @@ import { useHistory } from "../hooks/useHistory.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { AskNotice, CardOptions, Command, HeldAnswer, SHOWN_MS, SentLine, heldDue, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, useShownGuard, writeAnswer } from "./Asks.jsx";
+import { AskDock, AskNotice, AskPanel, HeldAnswer, SHOWN_MS, heldDue, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, useShownGuard, writeAnswer } from "./Asks.jsx";
 import { ItemKey, TodoText, askOfItem, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { DeskLists, listOf, turnsWords } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
@@ -294,25 +294,6 @@ const ItemBody = memo(function ItemBody({ item, tasks, title }) {
   return <>{line === title ? null : <p className={`dline t-${role(itemTile(item))}`}><Linked text={line} repo={repo} /></p>}{next ? <p className="dline"><Linked text={next} repo={repo} /></p> : null}{why ? <p className="dline">{why}</p> : null}</>;
 });
 
-// The same words, but for case, spaces and the closing mark.
-const same = (a, b) => String(a ?? "").trim().replace(/[.?!:]+$/, "").toLowerCase() === String(b ?? "").trim().replace(/[.?!:]+$/, "").toLowerCase();
-
-// An ask's card under its title: the agent's words when they say more than the title, then the
-// trade-off, what waits and the command its answer runs. No heading: the title is the question.
-const CardWhy = memo(function CardWhy({ ask, title }) {
-  const texts = [ask.question, ask.text].filter((text, at, all) => text && !same(text, title) && all.indexOf(text) === at);
-  return (
-    <div id="card-why">
-      {sentNote(ask) ? <p className="sentline"><SentLine ask={ask} /></p> : null}
-      {routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}
-      {texts.map((text) => <Markdown key={text} text={text} repo={ask.repo} />)}
-      {ask.tradeoff ? <p className="fact"><Icon name="scale" size="s15" /><span><b>Trade-off.</b>{` ${ask.tradeoff}`}</span></p> : null}
-      {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}
-      {ask.command ? <Command ask={ask} owner={runnerOf(ask)} /> : null}
-    </div>
-  );
-});
-
 // The written answer of the card's ask: its draft stays with the ask, on the card or the ask's page.
 const WriteForm = memo(function WriteForm({ ask, onSent }) {
   const { drafts, pending } = useStore(answers);
@@ -441,11 +422,10 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
   // Words being written stay to copy once the ask is answered elsewhere.
   const draft = useStore(answers).drafts.get(ask?.id)?.trim();
   const repo = ask?.repo || taskRepo(tasks, item.task);
-  const quick = ask && cardOptions(ask);
   const title = turnTitle(item, ask, tasks);
   const dock = gone ? <><p className="gone"><span><GoneWords item={item} ask={ask} tasks={tasks} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
     {draft ? <div className="keptdraft"><label htmlFor="deck-kept">Your words were not sent. Copy them from here:</label><textarea id="deck-kept" readOnly rows="3" value={draft} /></div> : null}</>
-    : ask ? <>{quick ? <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold notice={false} label={`Options for ${askHeading(ask)}`} onSend={(sent) => tried.set(String(sent.id), sent)} onAnswered={answered} /> : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer…</a>}
+    : ask ? <><AskDock ask={ask} onSend={(sent) => tried.set(String(sent.id), sent)} onAnswered={answered} />
       {writing ? <WriteForm ask={ask} onSent={moved} /> : null}</>
       : itemActs(item, desk.revision, "card-", moved);
   return (
@@ -453,10 +433,10 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
       <div className="scroll" data-sections>
         <Context item={item} ask={ask} />
         <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
-        {ask ? <CardWhy ask={ask} title={title} /> : <ItemBody item={item} tasks={tasks} title={title} />}
+        {ask ? <AskPanel ask={ask} /> : <ItemBody item={item} tasks={tasks} title={title} />}
         {next && !gone ? <p className="then"><span>Then</span><Tile state={itemTile(next)} size="sm" /><span>{turnTitle(next, null, tasks)}</span></p> : null}
       </div>
-      <div className="tdock" onClickCapture={guard} onMouseDownCapture={guard}>{dock}{ask && !gone ? (quick ? <AskNotice id={ask.id} /> : <HeldAnswer ask={ask} />) : null}{gone ? null : <CardMore item={item} ask={ask} order={order} title={title} writing={writing} setWriting={setWriting} />}</div>
+      <div className="tdock" onClickCapture={guard} onMouseDownCapture={guard}>{dock}{ask && !gone ? (ask.options?.length ? <AskNotice id={ask.id} /> : <HeldAnswer ask={ask} />) : null}{gone ? null : <CardMore item={item} ask={ask} order={order} title={title} writing={writing} setWriting={setWriting} />}</div>
     </article>
   );
 });
@@ -595,14 +575,24 @@ if (typeof document !== "undefined") document.addEventListener("close", () => { 
 // answer's Undo, L Later and T the card's task.
 const DECK_KEYS = { j: '.deck .dhead a[aria-label="Next turn"]', k: '.deck .dhead a[aria-label="Previous turn"]', z: ".deck .sent .btn", l: '.deck [data-action="later"]', t: '.deck [data-action="open-task"]' };
 
+// Page Down, Page Up and Space read on in the card's scroll, whatever holds the focus outside a field or control.
+const PAGE_KEYS = { PageDown: 1, PageUp: -1, " ": 1 };
+
 /**
- * The deck's keys, on the Desk's card: 1 to 9 press the card's options, and DECK_KEYS. A key held
+ * The deck's keys, on the Desk's card: Page Down, Page Up and Space scroll it, 1 to 9 press its options, and DECK_KEYS. A key held
  * down does nothing, and a digit does nothing for SHOWN_MS after a sheet closes. Off the card, J and K
  * walk the list.
  */
 export function deskKey(event) {
   const { here, ask } = where(hrefOf(history.location));
   if (here !== "desk" || ask) return false;
+  const page = PAGE_KEYS[event.key];
+  const card = document.querySelector(".deck .card > .scroll");
+  if (page && card && !event.target?.closest?.("button, a, summary")) {
+    event.preventDefault();
+    card.scrollBy({ top: (event.shiftKey ? -page : page) * card.clientHeight * 0.9 });
+    return true;
+  }
   const digit = /^[1-9]$/.test(event.key);
   const name = event.key.toLowerCase();
   if (!digit && !DECK_KEYS[name]) return false;
@@ -613,4 +603,4 @@ export function deskKey(event) {
 }
 
 /** The deck's keys under the list on a wide screen. */
-export const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>next, previous</span><span><kbd>1</kbd>to<kbd>9</kbd>answer</span><span><kbd>Z</kbd>undo</span><span><kbd>L</kbd>later</span><span><kbd>T</kbd>task</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;
+const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>next, previous</span><span><kbd>1</kbd>to<kbd>9</kbd>answer</span><span><kbd>Z</kbd>undo</span><span><kbd>L</kbd>later</span><span><kbd>T</kbd>task</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>all keys</button></div>;

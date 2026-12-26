@@ -475,16 +475,24 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
   turn strip: one tick a turn, the current one in `--you` with `--you-line`, an alarm in `--danger`.
   The Desk tab, the rail, the head and the app icon's badge show one number: the person's turns.
 - **Card.** The context line (key, step, runner, lane and how long it waits), then the title in
-  `--type-question`. Each thing shows once. An ask's title is its question; under it come the
-  agent's words only when they say more, then the trade-off, what waits and the command its answer
-  runs, with no heading. A report shows its text as [Markdown](#markdown). A stopped task shows its
+  `--type-question`. Each thing shows once. An ask's title is its question; under it comes what the
+  [ask's page](#ask-detail) shows, drawn by the same components: what this desk sent another
+  runner, the routed note, the History line, the recommendation, What the agent asks when it says
+  more than the title, the links and pictures, the plan or brief with its comments, the go ask's
+  batch plan, the command its answer runs, and the answer history once there is a second revision.
+  The sections line up with the title, with no inset, since a phone needs the width for the plan.
+  While the plan loads, its section keeps a place 40 % of the screen tall, so nothing moves under a
+  tap. A plan that cannot be read says why, with Retry. A report shows its text as [Markdown](#markdown). A stopped task shows its
   task's title, its reason in `--danger-text`, "Blocked 3 h ago at implement.", the last 8 lines its
   last code step left in `--term-bg`, else its last result, and what Resume or Revive does. A
   comment that reached no agent says who wrote it and why, then its events with their words and
   the acts the [unrouted card](#unrouted-events) has for its task. A "Then" line names the turn
-  after it. The dock at the bottom holds the answer: an ask of 1 to 4
-  options with no command and no plan shows its options, which answer as
-  [Principle 8](#principles) says; any other ask shows Answer… (`--action`), which opens the ask.
+  after it, at the end of the scroll. The dock at the bottom holds the answer: every ask shows all
+  its options, which answer as [Principle 8](#principles) says. A plan approval's options wait for
+  its plan, and the comments on the plan go with the answer. A command's option shows its command
+  once armed. The dock takes a third of the screen at most and scrolls the options that do not fit.
+  Options of 24 characters or fewer stand two to a row, so the plan shows more; a longer label
+  stacks them.
   A stopped task shows the task page's acts, a to-do Done, a report Read, a held task Release, the
   memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
 - **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: Write an answer,
@@ -972,12 +980,14 @@ A section the task lacks, such as a plan, is left out.
 An open ask that **approves a plan** puts Plan first, before Why, as the section the detail opens on.
 Its options are disabled until the plan of its revision on screen is read, under a `layers` note,
 "Reading the plan of revision 2 before you answer.", or "Could not read the plan: ..." when the read
-fails. The answer bar shows the same note. When a file is cut, a `.note.warn` under the options, in the
+fails. The answer bar shows the same note. While the plan is read, the Plan section holds its
+place with "Reading the plan of revision 2."; a failed read says "Could not read the plan of
+revision 2: ..." with Retry, which reads it again. When a file is cut, a `.note.warn` under the options, in the
 answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest at ... before you
 answer.".
 
 While such an ask is open and its plan is read, the Plan section draws each part as **rendered
-blocks** that take comments, through [Markdown](#markdown), with no line numbers beside them. Each
+blocks** that take comments, under a one-line note, "Tap a block to comment, another for a range.", through [Markdown](#markdown), with no line numbers beside them. Each
 heading, paragraph, fence and top-level list item is a row, and a table is one row whose own rows
 each select alone. A tap or click on a block's own content selects its source lines, except on a
 link, a control or text being selected; a tap on its comment box or its comments selects nothing.
@@ -993,7 +1003,7 @@ name is its own text. Cancel, `Esc` in an empty field and a sent comment return 
 block's button without scrolling the page. Cancel keeps the words as a draft of those lines: the
 next pick of the same lines brings them back, a pick of other lines starts empty, and a cancelled
 draft holds no keys. "Source lines", a ghost toggle with
-`file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
+`file-text` on the part's heading row, beside its file name, shows the part as **numbered lines** instead, the same way, one
 number per line; a part that does not parse, or that is still parsing, shows only those. A
 selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
 plan: a link with a title or an empty label, and every image, show as their source; any other link
@@ -1068,7 +1078,7 @@ otherwise.
 - **Every option arms first.** The first tap arms an option: it turns solid `--emph` with a 3 px
   `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "Cancels in 4 s", and a
   24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. Under reduced
-  motion it stays full. The other options dim. A second tap on it within the 4 s sends at
+  motion it stays full. The other options dim their text to `--text-3`. A second tap on it within the 4 s sends at
   once, with no undo bar. A second tap within 250 ms of the first does nothing, so an accidental
   double tap cannot send. A held key does not repeat into a send. A tap on another option moves the arm there. After the 4 s the option
   disarms, and the next tap arms it again. A new revision of the ask disarms it, so a second tap
@@ -2537,8 +2547,24 @@ turn marks, and it reads on its own, so it differs from the view:
 - **Layout.** The view's 52 px top bar with the lockup, the section tabs, search and a light or
   dark toggle. From 1200 px, a 264 px navigation on the left, the page at most `--measure` wide,
   and a 216 px "On this page" list on the right. From 900 px, the list folds under the title.
-  Below 900 px, the navigation and the search open over the page, and the tabs hide: the
-  navigation's groups carry the same sections.
+  Below 900 px, the navigation and the search open over the page, the tabs hide, and a bottom bar
+  carries the sections.
+- **Bottom bar.** Below 900 px, the four sections sit in a 60 px bar fixed at the foot of the page,
+  as in the view's phone layout: an icon over a 12 px label in `--text-2`, on `--bar` with a
+  `--line` edge above. The current section sits on `--raised` in `--text` at 600. Each target is
+  at least 44 px tall, and the bar adds the phone's safe area below it. `site/build.py` writes it
+  into each page, so it works with no script. It does not print. `contrast.js` holds `--text-2`
+  on `--bar` and `--text` on `--raised` to 4.5:1.
+- **Search.** Results sort into the four sections. The group that holds the best result comes
+  first, so a search for a page's subject opens on that page. Each group opens with its name and
+  count in `--text-3`, such as "Concepts, 3", and keeps mdBook's ranking inside. Headings weigh 3
+  times their text, and the landing is left out of the index, since it only repeats other pages.
+  A row of pill chips above the list, "All" and one per section with its count in the bar's
+  order, shows one group; the chosen chip is `--emph` with `--on-emph` text, and a section with no
+  result is disabled. Below the list, a line says that search leaves out the requirements,
+  decisions and design notes and links each; from 900 px, a line of keys follows: arrows,
+  Enter, Esc, `/` or Ctrl K. Ctrl K or Cmd K opens search as `/` and `s` do. Each chip is 44 px
+  tall below 900 px.
 - **Section tabs.** Start, Guides, Reference and Concepts, the sections of `site/sections.py`,
   drawn as the view's places: 36 px tall, 15 px at 500 in `--text-2`. Each links to its landing
   page. The tab of the current page's section sits on `--raised` in `--text` at 600. The Project
@@ -2560,8 +2586,8 @@ turn marks, and it reads on its own, so it differs from the view:
   below 900 px. The not-found page has neither crumbs nor this button.
 - **Navigation.** The current section's name as a caption in `--text-3`, then its groups. Each
   group is a `<details>` whose summary shows a chevron, its name and page count, and only the
-  current page's group is open. The current page sits on `--raised`. Below 900 px, the four
-  sections head the navigation. `site/build.py` writes the sidebar, the crumbs and "On this page"
+  current page's group is open. The current page sits on `--raised`. Below 900 px, the bottom bar
+  carries the four sections. `site/build.py` writes the sidebar, the crumbs and "On this page"
   into each page, so they work with no script; with none, the sidebar follows the page below
   900 px. In "On this page", a hairline runs beside the list and the current heading takes a
   2 px `--emph` rule.

@@ -499,7 +499,8 @@ pub(super) fn merged(
     stack: &[crate::stack::Pull],
     factory: &Factory,
 ) -> rusqlite::Result<Fired> {
-    if stack.iter().all(|pull| pull.state == "merged") {
+    // A pull request a person dropped with a restack stays closed, so it ends the stack too.
+    if stack.iter().all(|pull| pull.state != "open") {
         return done(tx, wait, task, close.seq, factory);
     }
     let above = stack

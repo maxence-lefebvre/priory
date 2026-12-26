@@ -397,7 +397,7 @@ older build posts nothing, so its reports show on its own machine only until it 
 ### Picking and commenting on another runner's report
 
 `priory report pick`, `comment`, `reply`, `resolve` and `reopen`, and their
-[endpoints](../reference/serve.md#writes), act on the report they name, with `--task TASK` or
+[endpoints](../reference/serve-writes.md#writes), act on the report they name, with `--task TASK` or
 the endpoint's `report`. Unnamed, they act on this machine's report when only it holds the pick or
 row, else on the newest report of the one runner that holds it. Pick ids and row keys are unique
 on one machine only, so when reports of more than one machine hold it, the write is refused and
@@ -514,7 +514,7 @@ share one read the log as one consumer and each miss what the other read.
 ## Answering another runner's ask
 
 `priory answer <runner>:<ask>`, `priory dismiss <runner>:<ask>` and their
-[endpoints](../reference/serve.md#writes) publish the write on the log instead of sending it to this
+[endpoints](../reference/serve-writes.md#writes) publish the write on the log instead of sending it to this
 machine's daemon. Each first checks this runner's copy of the ask: one that copy shows closed, or at
 another revision, is refused at once, and nothing is published. Only the named runner applies the
 write, through the same check as a local one: the first answer to a revision stands, and a later
@@ -540,7 +540,7 @@ this machine whose name is `<runner>:<ask>` is answered here first.
 ## Acting on another runner's task
 
 `priory resume`, `cancel`, `release`, `revive` and `say` with `<runner>:<key>`, and their
-[endpoints](../reference/serve.md#writes), publish the action on the log for that runner to apply.
+[endpoints](../reference/serve-writes.md#writes), publish the action on the log for that runner to apply.
 Each names the task by its key and its generation, never by its number, which only its runner
 knows. Without `--generation`, the command sends the generation this runner last read for the key.
 
@@ -609,7 +609,7 @@ runner of the ask or consult it answers. A runner this machine saw alive whose r
 gets `runner <runner> left the factory: its runner file is gone`.
 
 The web view gives a task through
-[`POST /api/tasks/{runner}:{key}/give`](../reference/serve.md#giving-another-runners-task). It
+[`POST /api/tasks/{runner}:{key}/give`](../reference/serve-writes.md#giving-another-runners-task). It
 never forces a give, and it also refuses a runner whose filters refuse the task now. The claim
 records `by`: `cli` or `serve`.
 

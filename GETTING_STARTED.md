@@ -1,4 +1,4 @@
-# Getting started
+# Run your first task
 
 In this tutorial, you build Priory, write a factory with one agent, one workflow and one
 [trigger](docs/concepts.md), run it, and answer an agent's first question in the web view on your
@@ -46,7 +46,7 @@ priory --version
 
 `cargo install` builds Priory and puts `priory` in `~/.cargo/bin`, which `rustup` added to your
 `PATH`, so every terminal you open finds it. The last command prints the version, such as
-`priory 1.3.137`.
+`priory 1.3.138`.
 
 ## 2. Write a factory
 
