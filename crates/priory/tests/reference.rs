@@ -1182,7 +1182,8 @@ fn page_parts(page: &str) -> (Vec<Section>, Vec<Table>) {
             fenced = !fenced;
             continue;
         }
-        if fenced {
+        // A `<!-- keys: NAME -->` marker of site/reference.py keeps the paragraph before its table.
+        if fenced || line.starts_with("<!--") {
             continue;
         }
         if line.starts_with('#') {

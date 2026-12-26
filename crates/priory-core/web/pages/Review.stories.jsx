@@ -429,7 +429,7 @@ const lastFiles = (phone) => async ({ canvasElement }) => {
 };
 
 /** At 1440 px: a click on each of the last files, then V, marks it, and ] walks to the end. */
-export const LastFilesDesk = { globals: { viewport: { value: "desk" } }, play: lastFiles(false) };
+export const LastFilesDesk = { globals: { viewport: { value: "desktop" } }, play: lastFiles(false) };
 
 /** At 390 px: the same, with the tree in its own place. */
 export const LastFilesPhone = { globals: { viewport: { value: "phone" } }, play: lastFiles(true) };

@@ -483,7 +483,7 @@ const Head = memo(function Head({ deckList, at, phone, Heading }) {
 /** The card the address names in the deck, with the strip of a held answer and the turns that came in above it. */
 const Deck = memo(function Deck({ data, phone }) {
   const { href } = usePlace();
-  const deckList = deckOf(data.desk);
+  const deckList = deckOf(data.desk, data.listing.asks);
   const key = cardOf(searchOf(href)) ?? "";
   if (!known.has(key)) known.set(key, new Set(deckList.map(cardKey)));
   const shown = cardIn(deckList, key, known.get(key));
@@ -543,7 +543,7 @@ const ListBody = memo(function ListBody({ data, list, phone }) {
   const { at } = usePlace();
   const scroll = useKeptScroll(`desk ${phone} ${useListSearch()}`);
   useRowClicks(scroll);
-  const deckList = deckOf(data.desk);
+  const deckList = deckOf(data.desk, data.listing.asks);
   const current = cardOf(useListSearch());
   const Heading = phone ? "h1" : "h2";
   return (
