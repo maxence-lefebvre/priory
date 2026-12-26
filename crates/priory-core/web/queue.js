@@ -1,4 +1,4 @@
-// The web Queue panel's pure parts: its sections, its bands, why each task waits and the Move menu. No drawing.
+// The web Queue panel's pure parts: its sections, its bands, its empty texts and the Move menu. No drawing.
 
 /** The Queue's collapsible sections, in drawing order. `?view=` names one, as the saved views did. */
 export const QUEUE_SECTIONS = ["running", "waiting", "up_next", "held", "ended"];
@@ -33,14 +33,19 @@ export function queueBands(queue) {
 
 const names = (list) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
 
-/** A sentence on the tasks `/api/queue` holds that wait for no room, held then asleep, or "". @param {any} queue */
-function parked(queue) {
-  const held = queue.waiting.filter((/** @type {any} */ task) => task.state === "held").length;
-  const asleep = (queue.asleep ?? []).length;
-  if (!held && !asleep) return "";
-  const parts = [held ? `${held} held` : "", asleep ? `${asleep} asleep` : ""].filter(Boolean).join(", ");
-  const total = held + asleep;
-  return `${total} ${total === 1 ? "task waits" : "tasks wait"} for a person or a condition: ${parts}.`;
+const ON = { you: "on you", world: "on the world", room: "for room", agent: "on an agent" };
+
+/** A sentence on the held and asleep tasks of `/api/queue` by whose turn each is, or "". @param {any} queue */
+function heldOrAsleep(queue) {
+  const tasks = [...queue.waiting.filter((/** @type {any} */ task) => task.state === "held"), ...(queue.asleep ?? [])];
+  if (!tasks.length) return "";
+  const counts = new Map();
+  // A server from before `turn` says nothing of whose turn.
+  for (const task of tasks) {
+    const on = ON[task.turn?.party] ?? "on a person or a condition";
+    counts.set(on, (counts.get(on) ?? 0) + 1);
+  }
+  return `${tasks.length} held or asleep ${tasks.length === 1 ? "task waits" : "tasks wait"}: ${[...counts].map(([on, count]) => `${count} ${on}`).join(", ")}.`;
 }
 
 /**
@@ -56,14 +61,14 @@ export function idleText(queue) {
   // A task runs with no live run at a script or gate step, and a blocked task waits for its answer.
   const { running = 0, blocked = 0 } = queue.busy ?? {};
   if (running || blocked) return `No agent runs ${where} now, but the factory is not idle: ${running} running at a step with no agent, ${blocked} blocked.`;
-  const waits = parked(queue);
+  const waits = heldOrAsleep(queue);
   if (waits) return `No task runs ${where} now. ${waits}`;
   return "The factory is idle: no task runs or waits. Add a task, or wait for the next schedule below.";
 }
 
 /** The Waiting section's text when no task waits for room, counting the held and asleep ones. @param {any} queue */
 export function noneWaitText(queue) {
-  const waits = parked(queue);
+  const waits = heldOrAsleep(queue);
   if (waits) return `No task waits for room. ${waits}`;
   return "Nothing waits. A new task starts as soon as a runner has room.";
 }
@@ -77,21 +82,6 @@ export function laneCap(lane) {
   const outside = lane.max_running_outside === null ? "no cap outside" : `${lane.max_running_outside} outside`;
   const cap = lane.window === null ? `max_running ${lane.max_running}` : `max_running ${lane.max_running} ${lane.window}, ${outside}`;
   return { lane: lane.lane, now, cap, full: lane.cap !== null && lane.running >= lane.cap };
-}
-
-/**
- * Why a waiting task has not started: the daemon's reason, room for a ready task, a band ahead
- * with tasks, or the task ahead in its band. @param {any} task @param {{ band: string, tasks: any[] }[]} bands
- */
-export function waitReason(task, bands) {
-  if (task.reason) return task.reason;
-  if (task.state === "ready") return "Ready: starts when a runner has room.";
-  const at = bands.findIndex((group) => group.band === task.band);
-  const tasks = bands[at]?.tasks ?? [];
-  const ahead = tasks[tasks.indexOf(task) - 1];
-  if (ahead) return `Waits behind ${ahead.key} in band ${task.band}.`;
-  if (at > 0) return `Waits behind band ${bands[at - 1].band}.`;
-  return `Waits for its turn: first in band ${task.band}.`;
 }
 
 /**

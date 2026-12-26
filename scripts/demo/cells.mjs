@@ -33,3 +33,45 @@ export const CELLS = (table, key = LONG_KEY) => `(() => {
   }
   return bad.length ? [...new Set(bad)].slice(0, 5) : true;
 })()`;
+
+// Every task row's meta line: the parts that overlap or pass the row's edge, a step word that breaks,
+// and a key part that breaks inside though it fits the line. It fails when no row shows `key` whole.
+export const ROWS = (key = LONG_KEY) => `(() => {
+  const bad = [];
+  const lines = [...document.querySelectorAll("#app .trow[data-href] > .meta")];
+  if (!lines.some((line) => line.querySelector(".key")?.textContent === ${JSON.stringify(key)})) return "no row shows " + ${JSON.stringify(key)};
+  const linesOf = (node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size;
+  };
+  for (const line of lines) {
+    const key = line.querySelector(".key")?.textContent;
+    const parts = [...line.children];
+    const width = line.getBoundingClientRect().width;
+    const edge = line.getBoundingClientRect().right + 0.5;
+    const boxes = parts.map((part) => [...part.getClientRects()]);
+    const meets = (one, two) => Math.min(one.right, two.right) - Math.max(one.left, two.left) > 0.5 && Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top) > 0.5;
+    boxes.forEach((part, at) => {
+      if (part.some((box) => box.right > edge)) bad.push(key + ": " + parts[at].textContent + " passes the edge");
+      for (const other of boxes.slice(at + 1)) {
+        if (part.some((box) => other.some((next) => meets(box, next)))) bad.push(key + ": " + parts[at].textContent + " overlaps");
+      }
+    });
+    for (const part of line.querySelectorAll(".key > span")) {
+      if (linesOf(part) > 1 && part.getBoundingClientRect().width < width - 1) bad.push(key + ": the key part " + part.textContent + " breaks though it fits");
+    }
+    const step = parts.find((part) => part.tagName === "SPAN" && !part.classList.contains("num"));
+    const texts = step ? document.createTreeWalker(step, NodeFilter.SHOW_TEXT) : null;
+    for (let text = texts?.nextNode(); text; text = texts.nextNode()) {
+      for (const word of text.data.matchAll(/\\S+/g)) {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        const rows = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+        if (rows.size > 1) bad.push(key + ": the step word " + word[0] + " breaks over " + rows.size + " lines");
+      }
+    }
+  }
+  return bad.length ? bad.slice(0, 5) : true;
+})()`;

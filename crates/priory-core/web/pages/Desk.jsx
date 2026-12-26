@@ -11,7 +11,7 @@ import { selecting } from "../router.js";
 import { post, refuse, session, writeRefusal } from "../session.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
-import { rowKey, runKey, taskHref, taskLabel, workStep } from "../tasks.js";
+import { rowKey, runKey, taskLabel } from "../tasks.js";
 import { age, ago, clock, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
 import { Connection } from "../components/Frame.jsx";
@@ -30,7 +30,7 @@ import { useMinute } from "../hooks/useScreen.js";
 import { AskRow, AskTableRow, CardOptions, Fold, KeyHints, OlderRow, RunnerTag, SentLine, StepFold, useListSearch } from "./Asks.jsx";
 import { usePlace } from "./place.js";
 import { Line1 } from "../components/Lists.jsx";
-import { Hit } from "../components/TaskRows.jsx";
+import { Hit, RunningListRow, TaskListRow } from "../components/TaskRows.jsx";
 
 // What the page holds beyond the reads: the row or to-do whose action is in flight, each one's last
 // refusal, and the rows leaving, as `report-9` or `todo-5`. A row folds away as the person presses,
@@ -380,36 +380,8 @@ const TodoRow = memo(function TodoRow({ item }) {
   );
 });
 
-// An asleep task with what each of its open waits waits on, and since when.
-const AsleepRow = memo(function AsleepRow({ task, tasks }) {
-  const waits = (task.waits || []).map((wait) => `${wait.kind} ${wait.on}, ${age(wait.since)}`).join("; ");
-  return (
-    <a className="row" href={taskHref(task.id, task.key, task.runner)}>
-      <Tile state="asleep" />
-      <Line1 age={<span className="age"><Time iso={task.since} /></span>}><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>asleep</span><PrsTag task={task} tasks={tasks} /></Line1>
-      <span className="l2 r">{task.title || task.lane || ""}</span>
-      <span className="l3"><span>{waits ? `Waits on ${waits}` : "Waits on an ask"}</span></span>
-      <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>
-  );
-});
-
-const TaskRow = memo(function TaskRow({ task, tasks }) {
-  return (
-    <div className="row">
-      <Tile state={task.state} />
-      <Line1 age={<span className="age"><Time iso={task.since} /></span>}><span className="mono">{taskLabel(task.key)}</span><span>{workStep(task)}</span><span>{task.state}</span><PrsTag task={task} tasks={tasks} /></Line1>
-      <span className={`l2 r ${task.reason ? `t-${role(task.state)}` : ""}`}><Linked text={task.reason || task.tldr || task.title || task.lane || ""} repo={task.repo} /></span></div>
-  );
-});
-
-const RunRow = memo(function RunRow({ run }) {
-  return (
-    <div className="row">
-      <Tile state="running" />
-      <Line1 age={<span className="age"><Time iso={run.started} /></span>}><span className="mono">{taskLabel(run.key)}</span><span>{run.step}</span><span>running</span></Line1>
-      <span className="l2 r">{`${run.agent}, run ${run.run}${run.runner && run.task == null ? ` on ${run.runner}` : ""}`}</span></div>
-  );
-});
+// A desk row of a task reads its pull requests from the tasks listing.
+const TaskRow = ({ task, tasks }) => <TaskListRow task={task} stack={task.stack ?? tasks.find((each) => each.id === task.id)?.stack} />;
 
 const Empty = ({ children }) => <p className="empty">{children}</p>;
 
@@ -567,9 +539,9 @@ function useDeskBody({ model, data, olderTasks }, wide) {
   const banner = [<Autopilot key="autopilot" autopilot={data.desk.autopilot} />, ...model.banners.map(({ text, icon, intake }) => <div key={text} className="banner" role="status" id={intake ? "intake" : undefined}><Icon name={icon} size="s20" /><span>{text}</span></div>)];
   const { tasks } = data;
   let rows;
-  if (current === "running") rows = model.running.length ? model.running.map((run) => <RunRow key={runKey(run)} run={run} />) : <Empty>No run is live. Runs show here while an agent works.</Empty>;
+  if (current === "running") rows = model.running.length ? model.running.map((run) => <RunningListRow key={runKey(run)} run={run} />) : <Empty>No run is live. Runs show here while an agent works.</Empty>;
   else if (current === "queue") rows = model.queue.length ? model.queue.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>The queue is empty. A task waits here for its turn; see <code>priory queue</code>.</Empty>;
-  else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <AsleepRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
+  else if (current === "asleep") rows = model.asleepTasks.length ? model.asleepTasks.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />) : <Empty>No task is asleep. A task sleeps here while it waits on an event.</Empty>;
   else if (current === "all") rows = model.tasks.length || olderTasks ? [...model.tasks.map((task) => <TaskRow key={rowKey(task)} task={task} tasks={tasks} />), <OlderRow key="older" listing="tasks" count={olderTasks} wide={false} />] : <Empty>No tasks yet. Add one with the + button, or run <code>priory add</code>.</Empty>;
   else rows = <NeedsMe model={model} data={data} wide={wide} selected={at.ask} />;
   return { views, banner, rows, current, search, settled: useSettled(search) };

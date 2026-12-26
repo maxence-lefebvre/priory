@@ -9,9 +9,10 @@ where the drawings show what Priory does not have, break a rule, or lose what a 
 It covers structure, data and order. Colour, type and spacing are still under review and are not
 part of this note. It builds nothing.
 
-Status: designed. Slices 0 to 6 are built: the look and its shared parts, the turn on every task
+Status: designed. Slices 0 to 7 are built: the look and its shared parts, the turn on every task
 and desk item, usual step durations and the tail on live runs, the history feed, give over HTTP,
-pending answers on the server for undo, and the task as one thread with one-tap answers.
+pending answers on the server for undo, the task as one thread with one-tap answers, and the turn
+mark and sentence on every task row.
 
 ## What exists
 
@@ -462,7 +463,7 @@ time.
 | 4 | Built: give over HTTP | `serve/remote.rs`, `runners/acts.rs`; `serve.md` Writes | 1, 2, 3 |
 | 5 | Built: pending answers on the server, for undo | A migration in `state/`, `serve/writes.rs`, `tools/answers.rs`, `autopilot.rs`; `serve.md` Writes, `docs/daemon/waits.md`; `DESIGN.md` Principle 8 and Ask detail | 1, 2, 3, 4 |
 | 6 | Built: the thread: a task as one page, oldest first, the ask as its last entry, one tap with server undo in its dock; `/asks/{id}` with a task redirects | `pages/TaskPage.jsx`, `components/TaskSections.jsx`, `components/Activity.jsx`, `activity.js`, `entries/asks.js`, `router.js`, `listing.rs` `ask_page`, `sw.js`; `DESIGN.md` Task detail | 7 |
-| 7 | The row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
+| 7 | Built: the row: the turn mark and the "waits on" sentence in today's Desk, Tasks and Queue lists. The Queue's waiting and running tables became rows, as the drawing has them | `components/TaskRows.jsx`, `queue.js` `waitReason` and `parked`, `pages/Queue.jsx` rows; `DESIGN.md` Task row | 6 |
 | 8 | The Desk as a deck: first decision first, the turn strip, the unrouted item, one tap with server undo | `pages/Desk.jsx`, `desk.js`, `frame.js`, `pages/Asks.jsx` list parts, `entries/desk.js`; `DESIGN.md` Desk | 10 |
 | 9 | Work replaces Tasks, Queue, Runs and Terminal, with the queue's drag; quiet too long | New `pages/Work.jsx`, `entries/work.js`; deletes `pages/Tasks.jsx`, `Queue.jsx`, `Runs.jsx`, `Terminal.jsx` and their entries; `routes.jsx` | 10 |
 | 10 | History replaces the Changed view, the Reports list and Inbox; Costs becomes its lens | New `pages/History.jsx`, `entries/history.js`; deletes `pages/Reports.jsx` list parts and `pages/Inbox.jsx`; `entries/costs.js` | 8, 9 |
