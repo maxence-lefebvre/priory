@@ -143,6 +143,13 @@ pub fn processes(path: &str) -> Option<Vec<u32>> {
     )
 }
 
+/// The inode of the cgroup `path`'s folder, which a new cgroup of the same name does not share.
+pub fn inode(path: &str) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let folder = root().join(path.trim_start_matches('/'));
+    std::fs::metadata(folder).ok().map(|meta| meta.ino())
+}
+
 /// The `rbytes` and `wbytes` of every device in the text of an `io.stat` file, summed.
 fn io_of(text: &str) -> (u64, u64) {
     let mut sum = (0u64, 0u64);

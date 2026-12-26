@@ -741,10 +741,14 @@ PRAGMA user_version = 241;
 ";
 
 // The systemd scope of each run that may still hold processes: written at the run's first sample,
-// and deleted once the run ended and its scope is gone, so an ended run's leftovers can be ended.
+// and deleted once the run ended and its scope is gone, so an ended task's leftovers can be ended.
+// `owner` names the boot and the daemon's home, and `inode` the scope's cgroup folder, so a daemon
+// on a copied state file, or after a reboot, never signals a scope it did not record.
 pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
   run   INTEGER PRIMARY KEY,
-  scope TEXT NOT NULL
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  inode INTEGER NOT NULL
 );
 PRAGMA user_version = 242;
 ";

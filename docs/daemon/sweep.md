@@ -104,8 +104,9 @@ commits shows `untracked files` until the file goes, then `unpushed commits`.
 5. The processes: `a process runs in it`, with the first one's name and pid and whose it is, such
    as `a process runs in it: node 505656 (run 12 of task 7)`. A process outside any run's scope
    shows `(not a run's)`, and one in a scope of the agents slice that no run of this daemon
-   recorded shows `(in <scope>, of no run Priory recorded)`. The daemon ends a run's own leftovers
-   (see [room.md](room.md#ending-what-a-run-left)), so a reason that names a run lasts a few seconds.
+   recorded shows `(in <scope>, of no run Priory recorded)`. The daemon ends an ended task's own
+   leftovers (see [room.md](room.md#ending-what-a-run-left)), so a reason that names a run lasts
+   until they exit, about 10 seconds.
    On macOS the reason names no process.
 6. The merge: a branch in `origin/HEAD`, or the head of its merged pull request, passes. Off its
    branch, the head of any merged pull request of the repository passes too. Otherwise
@@ -279,6 +280,12 @@ retires only when its worktree passes the sweep's checks other than the merge: P
 branch, clean, with no process, no memory grant, and nothing a removal never takes. The daemon marks
 the task before it moves the worktree, so a crash in between leaves a mark on a folder that the
 next sweep checks again.
+
+The daemon ends no process of an asleep task (see [room.md](room.md#ending-what-a-run-left)). A
+process whose working folder is in the worktree, such as a dev server, keeps the task from
+retiring, with the reason `cannot retire: a process runs in it: ...`, and stays running. The
+[build-output reclaim](#reclaiming-build-output) can still take a build folder that no process
+works in, runs from or holds a file in, while that process runs.
 
 Its commits need not be pushed: the branch stays in Priory's clone on the same disk, and no sweep
 deletes an active task's branch. Requiring a push would keep most asleep tasks, since an agent

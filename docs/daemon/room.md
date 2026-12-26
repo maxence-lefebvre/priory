@@ -428,15 +428,28 @@ task TASK --json` show the values (see [cli.md](../reference/cli.md)), and the
 
 ### Ending what a run left
 
-The daemon records each run's scope at its first read, as the scope its pane's process is in. Once
-the run has ended, a process still in that scope is the run's leftover, such as a `storybook dev`
-or an `esbuild` the agent started. The daemon logs `run <id> of task <id> ended and left <name>
-<pid>, ... in <scope>: ending them`, sends `SIGTERM` to every process of the scope with `systemctl
---user kill`, and `SIGKILL` 5 seconds later to what remains. It forgets the scope once it is gone.
+The daemon records each run's scope at its first read, as the scope its pane's process is in, with
+the boot, the daemon's home and the inode of the scope's cgroup folder. Once the task has ended,
+`done`, `failed` or `dropped`, a process still in the scope of one of its runs is a leftover, such
+as a `storybook dev` or an `esbuild` the agent started. A task that is asleep, ready, queued or held
+keeps its processes, so a dev server that an ask points a person at stays up, and a script that
+runs one `priory memory acquire` after another is not ended between its grants.
+
+The daemon waits 5 seconds after it first sees the ended run, so an agent that is closing exits by
+itself. Then it logs `run <id> of task <id> ended and left <name> <pid>, ... in <scope>: ending
+them`, and sends `SIGTERM` to every process of the scope with `systemctl --user kill`. Once that
+call succeeded, it sends `SIGKILL` 5 seconds later to what remains, and again every 30 seconds
+while a process stays. A call that failed or timed out sent nothing: the daemon logs it and sends
+the same signal again 30 seconds later. It forgets the scope once it is empty or gone.
+
+The calls run on threads, at most 2 at once and one per scope, so a hung systemd user manager never
+holds the daemon's tick.
 
 It signals only a scope it recorded for one of its own runs, never a process found by its name or
 its folder, so a person's process, another task's and another daemon's run in the same slice stay.
-It leaves the scope alone while:
+A scope recorded under another boot or another home, as a daemon on a copied state file finds, or
+whose cgroup folder is a new one with the same name, is forgotten unsignalled. It also leaves the
+scope alone while:
 
 - the task holds a [memory grant](#memory-gate), waiting or held, since a grant's command runs in
   the scope of the run that acquired it and may outlive that run;
