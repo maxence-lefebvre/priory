@@ -48,6 +48,10 @@ the one CI uses.
 - Cover each parser of outside text (JSON, request heads, shell commands) with a `proptest` test
   that feeds it random and mutated input and asserts it returns or refuses without panicking.
   `proptest` is a dev-dependency only. Keep each test to a few seconds in a debug build.
+- When you change how runners claim, keep or move a task, in `crates/priory-core/src/runners/` or the
+  start's claims test in `state/admission.rs`, name the TLA+ model in the pull request: say whether
+  [`docs/daemon/claims.tla`](docs/daemon/claims-model.md) still stands for the code, or change it
+  and run TLC again.
 - Write a comment only for a reason the code cannot show, in one line.
 - Keep each source and test file under about 1,000 lines. Split `xyz.rs` into a folder `xyz/`
   with one file per topic, such as `xyz/asks.rs` and `xyz/holds.rs`, as
