@@ -314,7 +314,7 @@ closes. In the code, that loses answers in three of the five cases:
 | Two tabs | Not doubled. Each tab makes its own call id, the first answer stands, and the second tab gets `409`. Neither tab shows the other's pending answer while it counts down |
 
 No case doubles an answer, because the first answer stands and the call id makes a resend
-idempotent for 7 days ([serve.md](../reference/serve.md#writes)). But a held answer can be lost
+idempotent for 7 days ([serve-writes.md](../reference/serve-writes.md#writes)). But a held answer can be lost
 when the page closes or the phone sleeps. On a phone, that is the usual way to leave.
 
 **The better design holds the answer on the server.** `POST /api/asks/{id}/answer` takes
@@ -367,7 +367,7 @@ client sends `hold_ms`, so every option still arms first. If a person says yes, 
 principle and the decision with the client.
 
 **What slice 5 built differs from this design in six ways.** The details are in
-[waits.md](../daemon/waits.md#held-answers) and [serve.md](../reference/serve.md#writes).
+[waits.md](../daemon/waits.md#held-answers) and [serve-writes.md](../reference/serve-writes.md#writes).
 
 - `hold_ms` runs from 1 to 10,000 ms, and needs `call`, which the withdraw names.
 - The HTTP gate checked the origin and read a body only for `POST`. `DELETE` now passes the same
@@ -384,7 +384,7 @@ principle and the decision with the client.
 
 ## Old addresses
 
-The server serves the page for every path outside `/hooks` ([serve.md](../reference/serve.md#web-view-files)),
+The server serves the page for every path outside `/hooks` ([serve-web.md](../reference/serve-web.md#web-view-files)),
 so the redirects live in the router and need no server change. Each redirect replaces the history
 entry, so Back does not land on it again.
 

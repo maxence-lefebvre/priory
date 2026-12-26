@@ -4,7 +4,7 @@ A Honeycomb Trigger can start a task when it fires. This page explains how a Hon
 becomes a `honeycomb.trigger.fired` message, and what Priory checks first. The key is under
 [`[webhooks.honeycomb]`](../reference/factory.md#webhookshoneycomb), the trigger under
 [`honeycomb`](../reference/triggers.md#honeycomb), the endpoint in
-[serve.md](../reference/serve.md#post-hookshoneycomb) and the message in
+[serve-writes.md](../reference/serve-writes.md#post-hookshoneycomb) and the message in
 [events.md](../reference/events.md#honeycombtriggerfired).
 
 ## Webhook only

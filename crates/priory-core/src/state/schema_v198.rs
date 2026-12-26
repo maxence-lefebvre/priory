@@ -740,11 +740,26 @@ END;
 PRAGMA user_version = 241;
 ";
 
+/// A person's say to a done task whose pull request no event named yet, kept until `until`.
+pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
+  id       INTEGER PRIMARY KEY,
+  task     INTEGER NOT NULL,
+  text     TEXT NOT NULL,
+  until    TEXT NOT NULL,
+  ended    TEXT,
+  ended_as TEXT CHECK (ended_as IN ('sent', 'refused')),
+  reply    TEXT,
+  CHECK ((ended IS NULL) = (ended_as IS NULL))
+);
+CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
+PRAGMA user_version = 242;
+";
+
 // A person's review comments on a pull request, inside Priory: each draft on a range of lines of a
 // file at a head, or on a point of a screenshot, and each review that sends some of them. They are
 // keyed by repository, pull request and head, with the task an optional link, so a teammate's pull
 // request can take them later. A review with an answer holds it in `pending_answers` under its call.
-pub(super) const SCHEMA_242: &str = concat!(
+pub(super) const SCHEMA_243: &str = concat!(
     "CREATE TABLE IF NOT EXISTS review_drafts (
   id       INTEGER PRIMARY KEY,
   call     TEXT,
@@ -804,6 +819,6 @@ CREATE INDEX IF NOT EXISTS reviews_posts ON reviews (next_try)
 CREATE INDEX IF NOT EXISTS reviews_of_pull ON reviews (repo, pull, by, created);
 ",
     bumps!("review_drafts", "reviews"),
-    "PRAGMA user_version = 242;
+    "PRAGMA user_version = 243;
 "
 );

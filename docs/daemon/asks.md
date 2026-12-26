@@ -129,7 +129,7 @@ Known limits:
 ## Comments on a plan
 
 A person can comment on a range of lines of the plan an open ask shows, in the web view of the
-runner that holds the ask, with [`POST /api/asks/{id}/comments`](../reference/serve.md#writes), or
+runner that holds the ask, with [`POST /api/asks/{id}/comments`](../reference/serve-writes.md#writes), or
 with the answer itself: [`priory answer --comment FILE:LINES TEXT`](../reference/cli.md).
 
 A comment quotes its lines, since the stored plan keeps only the latest revision. The daemon
