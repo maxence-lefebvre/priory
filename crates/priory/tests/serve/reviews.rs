@@ -916,7 +916,7 @@ fn github_refusing_a_line_puts_each_comment_in_the_body_and_a_refusal_says_what_
 /// Stops the daemon as `systemctl stop` and an upgrade do, and waits for it to end.
 fn terminate(setup: &mut Setup) {
     let mut server = setup.server.take().expect("a daemon runs");
-    let killed = Command::new("kill")
+    let killed = harness::command("kill")
         .args(["-TERM", &server.id().to_string()])
         .status()
         .unwrap();
