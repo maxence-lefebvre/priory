@@ -25,6 +25,7 @@ postgres = ["priory-intake/postgres"]
 [dev-dependencies]
 aes-gcm.workspace = true
 base64ct.workspace = true
+brotli.workspace = true
 hkdf.workspace = true
 p256.workspace = true
 proptest.workspace = true

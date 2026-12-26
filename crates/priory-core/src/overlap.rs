@@ -15,7 +15,7 @@ use std::sync::Mutex;
 /// counts. A task whose pull requests all merged is never held and holds no other, and an overlap
 /// hold that now names one is released, even with the check off.
 pub(crate) fn tick(db: &mut Connection, factory: &Factory, home: &Path) -> rusqlite::Result<()> {
-    release_stale(db)?;
+    release_stale(db, home)?;
     if !factory.overlap() {
         return Ok(());
     }
@@ -155,8 +155,10 @@ fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, i6
 }
 
 /// Meets each open condition the overlap check placed whose held task, or the task it names, has every
-/// pull request merged, or whose named task changed no file: none of them can conflict at merge.
-fn release_stale(db: &mut Connection) -> rusqlite::Result<()> {
+/// pull request merged, or whose named task changed no file: none of them can conflict at merge. It
+/// also meets one whose held task has work on an open pull request, which the check may have
+/// learned of only after it placed the hold.
+fn release_stale(db: &mut Connection, home: &Path) -> rusqlite::Result<()> {
     let open: Vec<(i64, i64, i64)> = db
         .prepare(
             "SELECT holds.id, holds.task, overlap_holds.other FROM holds
@@ -175,6 +177,10 @@ fn release_stale(db: &mut Connection) -> rusqlite::Result<()> {
             format!("task {task} merged")
         } else if changed_nothing(db, other)? {
             format!("task {other} changed no file")
+        } else if let Some(resource) = own_open(db, task)? {
+            format!("task {task} has its own open pull request {resource}")
+        } else if works_on_open(db, home, task)? == Some(true) {
+            format!("task {task} works on an open pull request")
         } else {
             continue;
         };
@@ -188,6 +194,19 @@ fn release_stale(db: &mut Connection) -> rusqlite::Result<()> {
         hold::meet(&tx, id, &how)?;
     }
     tx.commit()
+}
+
+/// The open pull request recorded for `task`, or that its key names, with or without `cli:`.
+fn own_open(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT resource FROM pull_requests JOIN tasks ON tasks.id = ?1
+         WHERE pull_requests.state = 'open'
+         AND (pull_requests.task = tasks.id OR tasks.key IN (resource, 'cli:' || resource))
+         ORDER BY pull_requests.created, resource LIMIT 1",
+        [task],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 /// Whether `task` is gone or its latest recorded run left its branch with no changed file.
@@ -529,7 +548,7 @@ mod tests {
             held_on(&mut db, task, target, true);
         }
 
-        release_stale(&mut db).unwrap();
+        release_stale(&mut db, Path::new("/home")).unwrap();
 
         assert_eq!(
             states(&db),
@@ -593,7 +612,7 @@ mod tests {
         held_on(&mut db, 2, 1, true);
         merged(&db, 2);
 
-        release_stale(&mut db).unwrap();
+        release_stale(&mut db, Path::new("/home")).unwrap();
 
         assert_eq!(states(&db)[1], (2, "queued".to_owned()));
         assert_eq!(met(&db), [Some("task 2 merged".to_owned())]);
@@ -605,7 +624,7 @@ mod tests {
         merged(&db, 1);
         held_on(&mut db, 2, 1, false);
 
-        release_stale(&mut db).unwrap();
+        release_stale(&mut db, Path::new("/home")).unwrap();
 
         assert_eq!(states(&db)[1], (2, "held".to_owned()));
         assert_eq!(met(&db), [None]);
