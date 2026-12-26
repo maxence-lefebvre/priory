@@ -54,7 +54,7 @@ test("Tasks draws its views, facets and table rows as before React", (t) => {
   // A runner facet shows in a factory of several runners, and names no runner here.
   assert.match(html, /<summary aria-label="Filter by runner">Runner/);
   // Another runner's task opens its own page, and names its runner in the Runner column.
-  assert.match(html, /<tr data-href="\/tasks\/laptop:linear%3AENG-262"><td><span class="sti"><svg class="mk you" [^>]*>.*?<\/svg>kept<\/span>/);
+  assert.match(html, /<tr class="remote" data-href="\/tasks\/laptop:linear%3AENG-262"><td><span class="sti"><svg class="mk you" [^>]*>.*?<\/svg>kept<\/span>/);
   assert.ok(html.includes(`<td class="mono"><a href="/tasks/laptop:linear%3AENG-262" title="task on laptop">${key(262)}</a></td>`), html);
   assert.match(html, /<p class="turn"><span class="party">Waits on you:<\/span> laptop&#x27;s lease lapsed<\/p><p class="turn t-action">Sent to laptop: cancel<\/p><\/td><td class="wf">build<\/td><td>laptop<span class="t-warn"> last seen [^<]+<\/span><\/td>/);
   assert.match(html, /<td class="r"><time [^>]*>[^<]*<\/time><\/td><td class="go"><svg/);
@@ -122,14 +122,14 @@ test("Tasks list rows tag a stack, and a blocked task shows the stopped mark and
   const html = draw(t, TasksList, { size: "medium", data: { [K("tasks")]: TASKS } });
   assert.match(html, /<span>running<\/span><span class="tag">2 PRs<\/span><span>web<\/span>/);
   assert.match(html, /<svg class="mk stopped" [^>]*>.*?<\/svg><span class="ti t3">No title yet<\/span>.*?<span>blocked<\/span><a class="tag" href="\/batches\/4">.*?<p class="turn"><span class="party">Waits on you:<\/span> needs a key<\/p><\/div>/);
-  assert.match(html, /<div class="row trow" data-href="\/tasks\/laptop:linear%3AENG-262"><svg class="mk you" .*?<span>laptop<span class="t-warn"> last seen [^<]+<\/span><\/span><\/span><p class="turn"><span class="party">Waits on you:<\/span> laptop&#x27;s lease lapsed<\/p><p class="turn t-action">Sent to laptop: cancel<\/p><\/div>/);
+  assert.match(html, /<div class="row trow remote" data-href="\/tasks\/laptop:linear%3AENG-262"><svg class="mk you" .*?<span>laptop<span class="t-warn"> last seen [^<]+<\/span><\/span><\/span><p class="turn"><span class="party">Waits on you:<\/span> laptop&#x27;s lease lapsed<\/p><p class="turn t-action">Sent to laptop: cancel<\/p><\/div>/);
 });
 
 test("a row from a server before turn keeps its state's tile and the daemon's reason, with no party guessed", (t) => {
   const older = { ...TASKS, tasks: TASKS.tasks.map(({ turn: _turn, ...one }) => one) };
   const phone = draw(t, TasksPage, { size: "compact", data: { [K("tasks")]: older } });
   assert.match(phone, /<div class="row trow" data-href="\/tasks\/2"><span class="tile [a-z]+ " role="img" aria-label="blocked">.*?<p class="turn">needs a key<\/p><\/div>/);
-  assert.match(phone, /<div class="row trow" data-href="\/tasks\/laptop:linear%3AENG-262"><span class="tile [a-z]+ " role="img" aria-label="elsewhere">/);
+  assert.match(phone, /<div class="row trow remote" data-href="\/tasks\/laptop:linear%3AENG-262"><span class="tile [a-z]+ " role="img" aria-label="elsewhere">/);
   assert.ok(!phone.includes('class="mk') && !phone.includes('class="party"'), phone);
   const wide = draw(t, TasksList, { data: { [K("tasks")]: older } });
   assert.match(wide, /<td><span class="sti"><span class="tile [a-z]+ sm" role="img" aria-label="blocked">.*?<p class="turn">needs a key<\/p><\/td>/);
@@ -147,7 +147,7 @@ test("Tasks draws its title, then why its own read failed, and keeps its rows th
 });
 
 const chipsOf = (html) => [...html.matchAll(/aria-current="(?:true|false)">(Active|Blocked|Ended)<span class="num">(\d+)<\/span>/g)].map(([, view, count]) => `${view} ${count}`);
-const rowsOf = (html) => [...html.matchAll(/<tr data-(?:href|action)="([^"]+)"(?: data-task="([^"]+)")?/g)].map(([, href, task]) => task ?? href);
+const rowsOf = (html) => [...html.matchAll(/<tr (?:class="remote" )?data-(?:href|action)="([^"]+)"(?: data-task="([^"]+)")?/g)].map(([, href, task]) => task ?? href);
 
 test("a search filters each view in its order, counts the loaded tasks only and marks what it found", (t) => {
   const all = draw(t, TasksList, { href: "/tasks?q=eng", data: { [K("tasks")]: TASKS } });
