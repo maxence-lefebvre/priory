@@ -382,3 +382,34 @@ fn a_late_check_of_a_head_before_the_result_moves_no_head() {
     ];
     assert_eq!(play(&steps), Ok(()));
 }
+
+#[test]
+fn green_checks_at_a_result_after_a_say_end_the_task_done() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Say { task: 0 },
+        Step::Elapse { seconds: 2 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::AllGreen { task: 0, pull: 0 },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}

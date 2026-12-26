@@ -2,8 +2,8 @@
 //! rule as a line, or None.
 
 use super::driver::{Done, Shuffle};
-use super::github::{Pull, State};
-use rusqlite::{Connection, OptionalExtension};
+use super::github::{Pull, REPO, State};
+use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -156,6 +156,21 @@ fn stack(shuffle: &Shuffle, task: i64) -> Vec<&Pull> {
 
 /// The newest head of `pull` the daemon could know: the head of an event delivered after the
 /// task's last result that no result of the task named, else that result's commit on its branch.
+/// The commit the newest gate of `pull` is pinned to, or `Some(None)` for a lower gate, which the
+/// daemon judges at its newest head. None before any gate.
+fn gate_pin(shuffle: &Shuffle, pull: &Pull) -> Option<Option<String>> {
+    shuffle
+        .db
+        .query_row(
+            "SELECT head_sha FROM waits WHERE task = ?1 AND daemon AND kind = 'checks'
+               AND resource = ?2 ORDER BY id DESC LIMIT 1",
+            params![pull.task, format!("github:{REPO}#{}", pull.number)],
+            |row| row.get(0),
+        )
+        .optional()
+        .expect("waits read")
+}
+
 fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
     let results: Vec<_> = shuffle
         .results
@@ -172,10 +187,14 @@ fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
             .filter_map(|message| message.data["head_sha"].as_str())
             .filter_map(|head| at(head).map(|place| (place, head)))
     };
-    let pinned = pull
-        .heads
-        .iter()
-        .rposition(|head| results.iter().any(|pushed| &pushed.commit == head));
+    let pinned = match gate_pin(shuffle, pull) {
+        Some(None) => None,
+        Some(Some(sha)) => at(&sha),
+        None => pull
+            .heads
+            .iter()
+            .rposition(|head| results.iter().any(|pushed| &pushed.commit == head)),
+    };
     match pinned {
         // A head pushed after the result's commit, that an event since the result named. A late
         // event of an older head moves nothing.
@@ -443,11 +462,12 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
             continue;
         }
         // A lower pull request's head is one the daemon cannot pin, so only a pinned one counts.
-        let pinned = |pull: &Pull| {
-            shuffle
+        let pinned = |pull: &Pull| match gate_pin(shuffle, pull) {
+            Some(pin) => pin.is_some(),
+            None => shuffle
                 .results
                 .iter()
-                .any(|pushed| pushed.task == task && pull.heads.contains(&pushed.commit))
+                .any(|pushed| pushed.task == task && pull.heads.contains(&pushed.commit)),
         };
         for pull in stack(shuffle, task).into_iter().filter(|pull| pinned(pull)) {
             let head = known_head(shuffle, pull);
