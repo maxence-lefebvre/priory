@@ -2,16 +2,16 @@
 // the drawer or alone on a phone, and the answer sheet. The first tap on an option arms it, and a
 // second within ARM_MS sends it with the revision drawn. A draft outlives the page.
 import { placePick } from "../facets.js";
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ARM_MS, ASK_VIEWS, answerComments, answeredBy, commentsNote, askBody, askGroups, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeLock, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, ASK_VIEWS, HOLD_MS, answerComments, answeredBy, heldOf, holdable, threadOfAsk, commentsNote, askBody, askGroups, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shownGroups, shrunkHead, snoozeShortcut, snoozed, submitted, writeLock, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deskModel, plural } from "../desk.js";
 import { searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
-import { go, history, hrefOf, selecting } from "../router.js";
+import { go, history, hrefOf, replace, selecting, toHash } from "../router.js";
 import { keepOpen, keysHeld, plansHeldNote, unsent } from "../plandrafts.js";
 import { onSignOut, post, refuse, session } from "../session.js";
 import { store } from "../store.js";
@@ -24,17 +24,16 @@ import { PageState, readError } from "../components/PageState.jsx";
 import { PageTop, Panel } from "../components/PhonePage.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Countdown } from "../components/Countdown.jsx";
-import { IssueTitle, TaskSections, sectionsOf } from "../components/TaskSections.jsx";
+import { IssueTitle, Section, TaskSections } from "../components/TaskSections.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { usePageReads, useAsks, useDesk, useStore, useTasks } from "../hooks/useData.js";
 import { useBatch } from "../hooks/useBatch.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
-import { useLit } from "../hooks/useLit.js";
 import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
-import { Closes, LaneGraph, LaneKey, PlanNote, Splits, closePlanEdit, splitsOf } from "./Batch.jsx";
+import { Closes, LaneGraph, LaneKey, PlanNote, Splits, closePlanEdit } from "./Batch.jsx";
 import { usePlace } from "./place.js";
 import { LinkCards } from "../components/LinkCards.jsx";
 import { Line1 } from "../components/Lists.jsx";
@@ -267,14 +266,14 @@ const shownId = () => where(hrefOf(history.location)).ask;
 
 // An answer leaves at once: a tapped option was already confirmed by its second tap, and Send is a
 // deliberate press of its own. "Sending" shows only while the request is in flight.
-function answer(ask, text, written, run = false) {
+function answer(ask, text, written, run = false, hold = false) {
   disarm();
   if (answers.get().pending) return;
   const notices = new Map(answers.get().notices);
   notices.delete(ask.id);
   // An open answer sheet stays while the answer sends, and after a refusal, so both show where the person pressed.
   set({ pending: { id: ask.id, text }, notices });
-  send(ask, text, written, run);
+  send(ask, text, written, run, hold);
 }
 
 /** The first tap on an option arms it; the second, within ARM_MS, sends it. */
@@ -293,13 +292,30 @@ export function disarm() {
 // The call id of each press: a resend of the same answer to the same revision carries it again,
 // so the daemon stores it once. A stored answer forgets it.
 const calls = new Map();
+// The options of each revision the daemon would not hold: they arm first instead.
+const unheld = new Set();
+// When each held answer of this tab applies by this device's clock, which may differ from the server's.
+const deadlines = new Map();
 
-async function send(ask, text, written, run) {
+const oneTap = (ask, option) => holdable(ask, option) && !unheld.has(JSON.stringify([ask.id, ask.revision, false, option]));
+
+/** When a held answer applies, in this device's milliseconds. */
+export const heldDue = (held) => deadlines.get(held.call) ?? Date.parse(held.due);
+
+async function send(ask, text, written, run, hold) {
   const key = JSON.stringify([ask.id, ask.revision, written, text]);
   if (!calls.has(key)) calls.set(key, crypto.randomUUID());
   const body = { [written ? "text" : "option"]: text, revision: ask.revision, call: calls.get(key) };
   if (run) body.run = true;
+  if (hold) body.hold_ms = HOLD_MS;
+  const at = Date.now();
   const sent = await write(ask, `/api/asks/${encodeURIComponent(ask.id)}/answer`, body, text);
+  if (sent === null) {
+    unheld.add(key);
+    set({ pending: null, notices: new Map(answers.get().notices).set(ask.id, "This answer cannot be undone. Tap it again to send it.") });
+    return arm({ id: ask.id, revision: ask.revision, text, at: Date.now() });
+  }
+  if (sent && hold) deadlines.set(body.call, at + HOLD_MS);
   // A refused or lost answer keeps an open answer sheet, which shows its note.
   set(sent ? { pending: null, sheet: false } : { pending: null });
   if (!sent) return;
@@ -318,12 +334,13 @@ export async function answered(ask, stored) {
 // The reply's body once the daemon applied the write, else false: the reason shows on the ask and the draft stays.
 // One write at a time: a second tap on Snooze or Dismiss while the first is in flight sends nothing.
 let inFlight = false;
-async function write(ask, path, body, draft) {
+// A hold the daemon refused gives null: nothing was stored, and the answer arms instead.
+async function write(ask, path, body, draft, method) {
   if (inFlight) return false;
   inFlight = true;
   let reply;
   try {
-    reply = await post(path, body);
+    reply = await post(path, body, method);
   } catch {
     reply = { status: 0, body: { error: "the connection dropped" } };
   } finally {
@@ -343,6 +360,7 @@ async function write(ask, path, body, draft) {
     refuse();
     return false;
   }
+  if (status === 422 && body?.hold_ms) return null;
   if (draft) {
     nextDrafts.set(ask.id, draft);
     nextWriting.add(ask.id);
@@ -388,10 +406,23 @@ async function dismiss(ask) {
   if (await write(ask, `/api/asks/${encodeURIComponent(ask.id)}/dismiss`, { revision: ask.revision }, null)) next(ask);
 }
 
+/** Undo of the held answer on the ask: the daemon withdraws it, and a reply too late says it applied. */
+export async function undo(ask) {
+  const held = heldOf(ask);
+  if (!held || answers.get().pending) return;
+  set({ pending: { id: ask.id, text: null } });
+  const sent = await write(ask, `/api/asks/${encodeURIComponent(ask.id)}/answer/${held.call}`, undefined, null, "DELETE");
+  set({ pending: null });
+  if (sent) await acceptAsk(sent.ask);
+}
+
 // A press of an option, by its index: the detail's, the bar's, the sheet's, the cards' and the keys' own.
-export function pressOption(ask, index, off) {
+// With `hold`, an option that can be undone sends on the first press.
+export function pressOption(ask, index, off, hold = false) {
   if (off || answers.get().pending) return;
-  const pressed = press(answers.get().armed, ask, ask.options[index], Date.now());
+  const option = ask.options[index];
+  if (hold && oneTap(ask, option)) return answer(ask, option, false, false, true);
+  const pressed = press(answers.get().armed, ask, option, Date.now());
   if (pressed.send) answer(ask, pressed.send.text, false, pressed.send.run);
   else if (pressed.arm) arm(pressed.arm);
 }
@@ -436,7 +467,7 @@ function sayHeld() {
   plansHeldNote.set(true);
   const holder = () => document.querySelector(".cform, [data-plan-keys], .gonedraft");
   if (inView(holder())) return;
-  if (holder()?.checkVisibility?.() === false || !holder()) document.querySelector('.jump a[href="#plan"]')?.click();
+  if (holder()?.checkVisibility?.() === false || !holder()) toHash("#plan");
   globalThis.requestAnimationFrame?.(() => holder()?.scrollIntoView({ block: "center" }));
 }
 
@@ -517,11 +548,30 @@ export function leaveCard(id) {
   if (answers.get().armed?.id === id) disarm();
 }
 
+// The answer the daemon holds on the ask, on every tab that shows it: the answer, the seconds left, and Undo.
+const Held = memo(function Held({ ask, held }) {
+  const { pending } = useStore(answers);
+  const [, tick] = useState(0);
+  const due = heldDue(held);
+  const left = Math.ceil((due - now()) / 1000);
+  useEffect(() => {
+    if (left <= 0) return undefined;
+    const timer = setTimeout(() => tick((n) => n + 1), Math.min(1000, due - Date.now()));
+    return () => clearTimeout(timer);
+  });
+  const busy = pending?.id === ask.id ? "true" : undefined;
+  return (
+    <div className="sent" role="status"><span><b>Answered</b>{` ${held.answer}. `}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
+      {left > 0 ? <button type="button" className="btn" aria-disabled={busy} aria-busy={busy} onClick={() => undo(ask)}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo</button> : null}</div>
+  );
+});
+
 /**
- * The options of an ask on the Desk's next card or a task's open ask row (DESIGN.md, Desk): each arms
- * on the first tap and sends on the second, as in the detail. A note goes through the detail.
+ * The options of an ask on the Desk's next card or in a task's answer bar (DESIGN.md, Desk and Task
+ * detail): each arms on the first tap and sends on the second, as in the detail. With `hold`, an
+ * answer that can be undone sends on one tap, and the daemon holds it 5 s for Undo. A note goes through the detail.
  */
-export const CardOptions = memo(function CardOptions({ ask, label = "Options" }) {
+export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false }) {
   // Offline disables the options.
   useStore(session);
   const id = ask.id;
@@ -531,15 +581,18 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options" })
   const armed = armedOn(armedAny, ask);
   const off = offline();
   const notice = notices.get(ask.id);
+  const kept = hold && heldOf(ask);
   return (
     <>
-      <div className="opts card-opts" role="group" aria-label={label}>{ask.options.map((option, i) => {
+      {kept ? <Held ask={ask} held={kept} /> : <div className="opts card-opts" role="group" aria-label={label}>{ask.options.map((option, i) => {
         const on = armed?.text === option;
-        return <AskOption key={i} option={option} index={i} recommended={option === ask.recommendation} sending={pending?.text === option} armed={on} off={off || Boolean(pending)} label={on ? <ArmedLabel option={option} runs={false} at={armed.at} /> : undefined} onPress={() => pressOption(ask, i, off)} />;
-      })}</div>
+        const recommended = option === ask.recommendation;
+        const note = hold ? [recommended && "Recommended", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ") : undefined;
+        return <AskOption key={i} option={option} index={i} recommended={recommended} note={note} sending={pending?.text === option} armed={on} off={off || Boolean(pending)} label={on ? <ArmedLabel option={option} runs={false} at={armed.at} /> : undefined} onPress={() => pressOption(ask, i, off, hold)} />;
+      })}</div>}
       {off ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
       {notice ? <p className="warnline" role="status">{notice}</p> : null}
-      <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer with a note…</a>
+      {kept ? null : <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer with a note…</a>}
     </>
   );
 });
@@ -580,14 +633,15 @@ const AskHistory = memo(function AskHistory({ ask }) {
   return <section className="sect" id="history"><div className="sh"><Icon name="history" size="s15" />Answer history</div><ol className="hist">{items}</ol></section>;
 });
 
-const Why = memo(function Why({ ask }) {
+/** What the agent asks, on the ask's page and as the open ask's entry of its task's thread, after `head`. */
+export const Why = memo(function Why({ ask, id = "why", head, children }) {
   const body = askBody(ask);
   return (
-    <section className="sect" id="why"><div className="sh"><Icon name="message-text" size="s15" />What the agent asks<span className="meta">{ask.run ? <>run <span className="mono">{ask.run}</span></> : null}</span></div>
-      {body ? <Markdown text={body} repo={ask.repo} /> : null}
+    <Section id={id} icon="message-text" title="What the agent asks" meta={ask.run ? <>run <span className="mono">{ask.run}</span></> : null}>
+      {head}{body ? <Markdown text={body} repo={ask.repo} /> : null}
       {ask.text || !body ? <Markdown text={ask.text || ask.question} repo={ask.repo} /> : null}
       {ask.tradeoff ? <p className="fact"><Icon name="scale" size="s15" /><span><b>Trade-off.</b>{` ${ask.tradeoff}`}</span></p> : null}
-      {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}</section>
+      {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}{children}</Section>
   );
 });
 
@@ -705,7 +759,6 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   // Offline locks the options.
   useStore(session);
   const { pending: held, armed: armedAny, notices, writing, drafts } = useStore(answers);
-  const tasks = useTasks(useStore(asked)).data?.tasks;
   const { data: task, error: taskError } = useAskTask(ask);
   const { batch, read: batchRead, error: batchError } = useGoBatch(ask);
   const scroll = useKeptScroll(`ask ${wide} ${compact} ${id}`);
@@ -728,13 +781,8 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     const { armed: now } = answers.get();
     if (now && (now.id !== ask.id || now.revision !== ask.revision)) disarm();
   }, [ask.id, ask.revision]);
-  const sectionsRead = (task ? sectionsOf(task, tasks) : []).filter(([key]) => key !== "plan" || (!batch && !planUnread(ask, task)));
-  // Why leads, then the plan, then what the task's page reads.
-  const lead = sectionsRead.filter(([key]) => key === "plan");
-  const read = sectionsRead.filter((section) => !lead.includes(section));
-  const planned = batch ? [["batchplan", "Plan"], ...(batch.closes?.length ? [["closes", "Closes"]] : []), ...(splitsOf(batch).length ? [["splits", "Splits"]] : [])] : [];
-  const chips = [["why", "Why"], ...planned, ...lead, ...read, ["history", "History"], ...(ask.command ? [["command", "Command"]] : [])];
-  const lit = useLit(scroll);
+  // Why leads, then the plan; the task's thread holds the rest of the task.
+  const lead = (task?.plan_file || task?.plan) && !batch && !planUnread(ask, task);
   // A resize moves the options in or out of the scroll.
   useBar(part, scroll, `${wide} ${options.length}`);
   const header = (
@@ -793,13 +841,11 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
       <Closes batch={batch} /><Splits batch={batch} />
     </>
   ) : null;
-  const jump = <nav className="jump" aria-label="Sections">{chips.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={(lit ?? chips[0][0]) === key ? "true" : "false"}>{label}</a>)}</nav>;
   // A task read again that failed keeps its last read, and says so (DESIGN.md, Error). Offline, the strip says it.
   const unread = task && taskError && !offline() ? <p className="note" role="status">{`Could not read task ${ask.task} again: ${taskError.message}. This is its last read.`}</p> : null;
   const sections = (
     <>
-      {jump}<Why ask={ask} />{plan}{unread}{lead.length ? <TaskSections task={task} tasks={tasks} only={["plan"]} ask={ask} /> : null}
-      {task ? <TaskSections task={task} tasks={tasks} only={read.map(([key]) => key)} /> : null}<AskHistory ask={ask} /><Command ask={ask} owner={owner} />
+      <Why ask={ask} />{plan}{unread}{lead ? <TaskSections task={task} only={["plan"]} ask={ask} /> : null}<AskHistory ask={ask} /><Command ask={ask} owner={owner} />
     </>
   );
   if (wide) return <><div className="pinned">{header}{top}</div><div className="scroll" data-sections ref={scroll}>{sections}</div></>;
@@ -835,7 +881,7 @@ function useListed(picks) {
 
 /** One ask, in the drawer or alone on a phone. `part` holds the element it draws in. */
 function AskDetail({ id, wide, compact, part }) {
-  const { trail } = usePlace();
+  const { trail, entry } = usePlace();
   const asksResult = useAsksList();
   const picks = picksOf(searchOf(trail.listUrl));
   const listed = useListed(picks);
@@ -849,6 +895,11 @@ function AskDetail({ id, wide, compact, part }) {
   useEffect(() => {
     if (list && !ask && older) loadOlder("asks");
   }, [list, ask, older]);
+  // An ask of a task opened from outside the app, as an older notification does, opens in its task's thread.
+  const thread = threadOfAsk(ask, entry);
+  useEffect(() => {
+    if (thread) replace(thread);
+  }, [thread]);
   // Leaving the ask disarms its option and closes the plan's menus.
   useEffect(() => () => {
     disarm();

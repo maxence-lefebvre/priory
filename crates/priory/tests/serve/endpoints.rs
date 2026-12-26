@@ -339,7 +339,7 @@ fn a_day_cap_reached_pushes_its_line_once() {
                 "title": "spend cap reached: factory spent $2.00 of its day cap of $1.00; its new runs wait for the next day",
                 "url": "/"
             }),
-            json!({ "title": "Merge the docs fix?", "url": format!("/asks/{ask}") }),
+            json!({ "title": "Merge the docs fix?", "url": format!("/tasks/1#ask-{ask}") }),
         ]
     );
 }

@@ -16,7 +16,7 @@ built: the options of an ask on the Desk's next card and on the task page's open
 then removed with the desk's Since you looked section, so change 4 and slice 14 are dropped. Slice
 18 is built: `GET /api/usage`, which the rail
 meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
-the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid)). The other slices
+the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail)). The other slices
 are not built.
 
 The source is two pages: [desktop.html](https://quaresc.github.io/cockpit/desktop.html), the app,
@@ -288,7 +288,8 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
 - **Runbooks live on the log.** Every runner and the diocese read the same steps, and a runner that
   starts later reads the history.
 - **An answer from the Desk still arms first.** A command ask keeps Answer… only, since its command
-  needs reading.
+  needs reading. Since whose-turn slice 6, an answer in a task's thread goes out on one tap with 5 s
+  to undo, held on the server ([whose-turn.md](whose-turn.md#undo)). The Desk follows in slice 8.
 - **The recap reuses the agent's own words.** What a task did is its latest Progress change, and
   what it waits for is its open ask or wait. No summary is generated for the Desk.
 - **Phones keep the tab bar.** The palette, the Needs you column, the usage bars and the next-ask
@@ -347,7 +348,7 @@ reviews the boards. Smallest first within each change; change 1 first.
 10. Built. Keyboard, change 3: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)).
 11. Built. Desk, change 2: the next card's options ([DESIGN.md, Desk](../../DESIGN.md#desk)).
 12. Built. Task page, change 2: the same options on each open ask's row
-    ([DESIGN.md, Task detail](../../DESIGN.md#task-detail-and-workflow-grid)).
+    ([DESIGN.md, Task detail](../../DESIGN.md#task-detail)).
 13. Removed. Desk, change 4: `since_tasks` on the desk listing was built, then removed with Since
     you looked.
 14. Dropped. Desk, change 4: the group head and the folded events in Since you looked, a section
@@ -363,5 +364,5 @@ reviews the boards. Smallest first within each change; change 1 first.
     on a phone.
 21. Not built. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
 22. Built. Task page, change 8: the Say box lists the queued prompts
-    ([DESIGN.md](../../DESIGN.md#task-detail-and-workflow-grid),
+    ([DESIGN.md](../../DESIGN.md#task-detail),
     [serve.md](../reference/serve.md#task-in-detail)).

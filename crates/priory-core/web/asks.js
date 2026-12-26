@@ -152,6 +152,25 @@ export const cardOptions = (ask) =>
 /** An agent's command runs on the options in its `runs`; an outside ask's string command never runs. */
 export const runsCommand = (ask, option) => Array.isArray(ask.command?.runs) && ask.command.runs.includes(option);
 
+// How long the daemon holds a one-tap answer, so Undo can withdraw it (DESIGN.md, Principle 8).
+export const HOLD_MS = 5000;
+
+/**
+ * Whether `option` goes out on one tap, held for Undo: not for irreversible risk, a command, a
+ * review ask or another runner's ask. The daemon refuses a hold for the rest it cannot undo.
+ */
+export const holdable = (ask, option) => !runnerOf(ask) && !ask.review && !ask.risk?.includes("irreversible") && !runsCommand(ask, option);
+
+/**
+ * Where `/asks/<id>` sends a person who arrived from outside the app, as an older notification
+ * does: the ask's entry in its task's thread. An ask opened from a list, an outside ask and another
+ * runner's ask keep their page, so this is null. @param {any} ask @param {{ list?: string }} entry
+ */
+export const threadOfAsk = (ask, entry) => (ask?.task != null && !runnerOf(ask) && !entry.list ? `/tasks/${ask.task}#ask-${ask.id}` : null);
+
+/** The held answer still waiting on this revision of an open ask, else null. */
+export const heldOf = (ask) => (ask.state === "open" && ask.pending ? ask.pending : null);
+
 /** Whether `armed` still arms `option` of this revision of the ask */
 export const stillArmed = (armed, ask, option, now) =>
   armed != null && armed.id === ask.id && armed.revision === ask.revision && armed.text === option && now - armed.at < ARM_MS;

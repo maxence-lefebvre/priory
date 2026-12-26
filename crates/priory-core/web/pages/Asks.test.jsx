@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClientProvider } from "@tanstack/react-query";
 
 // The data modules read the device's storage and the page as they load.
-const sheet = { addEventListener() {}, open: false };
+const sheet = { addEventListener() {}, scrollIntoView() {}, open: false };
 Object.assign(globalThis, {
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   document: { hidden: false, addEventListener() {}, getElementById: () => sheet, querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {} } },
@@ -68,25 +68,24 @@ test("an ask whose task changed since the visit has a dot and a bold question, i
   assert.match(draw(t, AsksPage, { size: "compact", asks }), /<a class="row  changed" href="\/asks\/5"[^>]*><span class="sr">Changed\. <\/span><span class="tile/);
 });
 
-test("an ask reads top to bottom: title, recommendation, options, the action row with Snooze, chips, then sections", (t) => {
+test("an ask reads top to bottom: title, recommendation, options, the action row with Snooze, then Why and its history, and leaves its task to the task's thread", (t) => {
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } });
   const at = (part) => html.indexOf(part);
-  const order = ['<h1 class="question">', '<div class="rec"><span><b>Recommended: staging-b.</b>', '<div class="opts" role="group" aria-label="Options">', "Snooze 1 h", '<nav class="jump" aria-label="Sections">', '<section class="sect" id="why">', '<section class="sect" id="brief">', '<section class="sect" id="trace">', '<section class="sect" id="history">'];
+  const order = ['<h1 class="question">', '<div class="rec"><span><b>Recommended: staging-b.</b>', '<div class="opts" role="group" aria-label="Options">', "Snooze 1 h", '<section class="sect" id="why">', '<section class="sect" id="history">'];
   assert.ok(order.every((part) => at(part) >= 0), order.filter((part) => at(part) < 0).join(", "));
   assert.deepEqual(order.map(at), [...order.map(at)].sort((a, b) => a - b));
   assert.match(html, /^<div class="flat"><h1 class="sr">Ask #3<\/h1><div class="ahead">/);
   assert.match(html, /<a class="autolink" href="https:\/\/linear.app\/acme\/issue\/ENG-3"[^>]*>ENG-3<\/a>/, "the question links its keys");
   assert.match(html, /<b>Trade-off.<\/b> &lt;b&gt;older&lt;\/b&gt; index/, "agent text stays escaped");
-  assert.match(html, /<a href="#why" aria-current="true">Why<\/a><a href="#brief" aria-current="false">Brief<\/a><a href="#trace" aria-current="false">Trace<\/a><a href="#history" aria-current="false">History<\/a>/);
+  assert.doesNotMatch(html, /class="jump"|id="brief"|id="trace"/, "no section chips, and the task's own parts are in its thread");
   assert.match(html, /<div class="abar" hidden="">/, "the bar waits for the options to scroll away");
   assert.match(html, /<button type="button" id="bar-answer" class="btn primary " data-answer="0" aria-disabled="false"><span>staging-b<\/span><small>Recommended<\/small><\/button>/);
 });
 
-test("Why leads, then the plan, then the brief, and the plan reads as Markdown paragraphs", (t) => {
+test("Why leads, then the plan, then the history, and the plan reads as Markdown paragraphs", (t) => {
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, task: { ...TASK, plan: { step: "plan", run: 8, summary: "Adds one file.\n\n- infra/readonly.tf" } } });
-  assert.match(html, /<a href="#why" aria-current="true">Why<\/a><a href="#plan" aria-current="false">Plan<\/a><a href="#brief" aria-current="false">Brief<\/a>/);
   const at = (part) => html.indexOf(part);
-  assert.ok(at('<section class="sect" id="why">') < at('id="plan"') && at('id="plan"') < at('<section class="sect" id="brief">'));
+  assert.ok(at('<section class="sect" id="why">') < at('id="plan"') && at('id="plan"') < at('<section class="sect" id="history">'));
   assert.match(html, /<p>Adds one file\.<\/p><ul><li>infra\/readonly\.tf<\/li><\/ul>/);
 });
 
@@ -465,15 +464,13 @@ test("T on an open ask opens its task, and does nothing while single-key shortcu
   }
 });
 
-test("an ask from an issue shows the issue's title under its heading and an Issue tab with its description as text", (t) => {
+test("an ask from an issue shows the issue's title under its heading, and leaves the issue's description to the task's thread", (t) => {
   const asks = ASKS.map((one) => (one.id === 3 ? { ...one, question: "Which cluster?\nPick one.", task_title: "Fix <i>search</i>" } : one));
   const task = { ...TASK, brief: { ...TASK.brief, title: "Fix <i>search</i>", description: "Steps <img src=x onerror=alert(1)>", url: "javascript:alert(1)" } };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks, task });
 
   assert.match(html, />ENG-3<\/a> asks at implement<\/h1><p class="issuetitle">Fix &lt;i&gt;search&lt;\/i&gt;<\/p>/);
-  assert.match(html, /<a href="#why" aria-current="true">Why<\/a><a href="#issue" aria-current="false">Issue<\/a><a href="#brief"/);
-  assert.match(html, /<section class="sect" id="issue">.*<p>Steps &lt;img src=x onerror=alert\(1\)&gt;<\/p>/);
-  assert.doesNotMatch(html, /<img|javascript:/, "the description and its link stay inert");
+  assert.doesNotMatch(html, /id="issue"|Steps|<img|javascript:/);
 });
 
 test("an ask without a task title or description draws neither", (t) => {

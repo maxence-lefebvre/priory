@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "./md.js";
-import { ASK_VIEWS, answerComments, lostComments, moveSelection, planLines, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX } from "./asks.js";
+import { ASK_VIEWS, answerComments, lostComments, moveSelection, planLines, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX, heldOf, holdable, threadOfAsk } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -571,4 +571,31 @@ test("an ask's own number is its id here, and the number after the runner for an
   assert.equal(ownAskId({ id: 4 }), 4);
   assert.equal(ownAskId({ id: "laptop:4", runner: "laptop", submissions: [] }), 4);
   assert.equal(ownAskId({ id: "lap:top:12", runner: "lap:top", submissions: [] }), 12);
+});
+
+test("an answer goes out on one tap, held for Undo, unless it is irreversible, runs a command, answers a review ask or another runner's ask", () => {
+  const open = ask(3, { revision: 2, options: ["go", "stop"], risk: [] });
+  assert.equal(holdable(open, "go"), true);
+  assert.equal(holdable({ ...open, risk: ["irreversible"] }, "go"), false);
+  assert.equal(holdable({ ...open, risk: ["high"] }, "go"), true, "only irreversible risk keeps two taps");
+  assert.equal(holdable({ ...open, command: { argv: ["make"], runs: ["go"] } }, "go"), false);
+  assert.equal(holdable({ ...open, command: { argv: ["make"], runs: ["go"] } }, "stop"), true, "an option the command does not run");
+  assert.equal(holdable({ ...open, review: true }, "go"), false);
+  assert.equal(holdable({ ...open, id: "laptop:3", runner: "laptop", submissions: [] }, "go"), false);
+});
+
+test("an ask holds its pending answer only while it is open", () => {
+  const pending = { call: "c", answer: "go", by: "serve", due: "2026-11-20T12:00:05.000Z" };
+  assert.equal(heldOf(ask(3, { pending })), pending);
+  assert.equal(heldOf(ask(3, { pending: null })), null);
+  assert.equal(heldOf(ask(3, { state: "answered", pending })), null);
+});
+
+test("an ask of a task opened from outside the app opens in its task's thread, and one opened from a list keeps its page", () => {
+  assert.equal(threadOfAsk(ask(3, { task: 7 }), {}), "/tasks/7#ask-3");
+  assert.equal(threadOfAsk(ask("gate-1-1", { task: 7 }), {}), "/tasks/7#ask-gate-1-1");
+  assert.equal(threadOfAsk(ask(3, { task: 7 }), { list: "desk" }), null);
+  assert.equal(threadOfAsk(ask("notify.go", { task: null }), {}), null, "an outside ask keeps its page");
+  assert.equal(threadOfAsk(ask("laptop:3", { task: 4, runner: "laptop", submissions: [] }), {}), null, "another runner's ask keeps its page");
+  assert.equal(threadOfAsk(null, {}), null);
 });

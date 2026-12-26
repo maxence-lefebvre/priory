@@ -1,51 +1,74 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activityOf, foldActivity, queuedPrompts } from "./activity.js";
+import { foldThread, foldWords, queuedPrompts, targetOf, threadOf } from "./activity.js";
 
-const at = (minute) => `2026-12-04T10:${String(minute).padStart(2, "0")}:00Z`;
+const at = (minute) => new Date(Date.UTC(2026, 11, 4, 10, minute)).toISOString();
 const event = (id, minute) => ({ id, type: "github.check_run.completed", subject: "acme/shop#212", time: at(minute), outcome: "routed", task: 7 });
 const run = (id, minute) => ({ id, step: "implement", started: at(minute) });
 const ask = (id, minute, fields) => ({ id, task: 7, state: "answered", question: `Ask ${id}?`, answer: "yes", answered_by: "serve", answered_at: at(minute), ...fields });
 
-test("the timeline merges answered asks, inbox events and runs, newest first", () => {
+const result = (run, minute, fields) => ({ run, step: "implement", outcome: "done", summary: "Done.", created: at(minute), ...fields });
+
+test("the thread merges results, runs, answered asks and inbox events, oldest first", () => {
   const task = {
     id: 7,
     asks: [ask(1, 30), ask(2, 50, { state: "open" }), ask(3, 10, { task: 8 })],
     inbox: [event("e1", 5), event("e2", 40)],
     runs: [run(101, 20), run(102, 45)],
+    results: [result(101, 25)],
   };
-  assert.deepEqual(activityOf(task).map((row) => row.key), ["run 102", "event e2", "ask 1", "run 101", "event e1"]);
-  assert.deepEqual(activityOf(task).map((row) => row.kind), ["run", "event", "ask", "run", "event"]);
-  assert.deepEqual(activityOf({ id: 7 }), [], "a bare task has no activity");
-});
-
-test("every inbox event the task holds is on the timeline, past the old cap of 20", () => {
-  const inbox = Array.from({ length: 25 }, (_, index) => event(`e${index}`, index));
-  assert.equal(activityOf({ id: 7, inbox }).length, 25);
+  assert.deepEqual(threadOf(task).map((row) => row.key), ["event e1", "run 101", "result 101 implement", "ask 1", "event e2", "run 102"]);
+  assert.deepEqual(threadOf(task).map((row) => row.id), ["event-e1", "run-101", "result-101", "ask-1", "event-e2", "run-102"]);
+  assert.deepEqual(threadOf({ id: 7 }), [], "a bare task has an empty thread");
 });
 
 const keys = (parts) => parts.map((part) => (part.kind === "fold" ? `fold ${part.rows.length}` : part.key));
+const NONE = new Set();
 
-test("more than 5 events in a row fold behind their newest 3", () => {
-  const inbox = Array.from({ length: 8 }, (_, index) => event(`e${index}`, index));
-  assert.deepEqual(keys(foldActivity(activityOf({ id: 7, inbox }))), ["event e7", "event e6", "event e5", "fold 5"]);
-  const five = inbox.slice(0, 5);
-  assert.deepEqual(keys(foldActivity(activityOf({ id: 7, inbox: five }))), ["event e4", "event e3", "event e2", "event e1", "event e0"], "5 in a row do not fold");
+test("a finished stretch folds what led to its result, and the open stretch after the last result stays", () => {
+  const task = { id: 7, runs: [run(1, 1), run(2, 10)], inbox: [event("e1", 2), event("e2", 3), event("e3", 11)], results: [result(1, 5)] };
+  const parts = foldThread(threadOf(task), NONE, null);
+  assert.deepEqual(keys(parts), ["fold 3", "result 1 implement", "run 2", "event e3"]);
+  assert.equal(foldWords(parts[0].rows), "1 run, 2 events");
+  const short = { id: 7, runs: [run(1, 1)], inbox: [event("e1", 2)], results: [result(1, 5)] };
+  assert.deepEqual(keys(foldThread(threadOf(short), NONE, null)), ["run 1", "event e1", "result 1 implement"], "two rows before a result do not fold");
 });
 
-test("an answered ask never folds and splits a stretch of events", () => {
-  const inbox = [...Array.from({ length: 6 }, (_, index) => event(`a${index}`, 40 + index)), ...Array.from({ length: 3 }, (_, index) => event(`b${index}`, index))];
-  const parts = foldActivity(activityOf({ id: 7, inbox, asks: [ask(1, 20)] }));
-  assert.deepEqual(keys(parts), ["event a5", "event a4", "event a3", "fold 3", "ask 1", "event b2", "event b1", "event b0"]);
-  assert.deepEqual(parts[3].rows.map((row) => row.key), ["event a2", "event a1", "event a0"]);
+test("a fold a person opened, or one that holds the entry a link names, stays open", () => {
+  const task = { id: 7, runs: [run(1, 1)], inbox: [event("e1", 2), event("e2", 3)], results: [result(1, 5)] };
+  const rows = threadOf(task);
+  const [fold] = foldThread(rows, NONE, null);
+  assert.deepEqual(keys(foldThread(rows, new Set([fold.key]), null)), ["run 1", "event e1", "event e2", "result 1 implement"]);
+  assert.deepEqual(keys(foldThread(rows, NONE, "event-e2")), ["run 1", "event e1", "event e2", "result 1 implement"]);
 });
 
-test("a run never folds, a failed older one included: it ends a stretch of events", () => {
+test("in the open stretch, more than 5 events in a row fold behind their newest 3, and a run ends the row", () => {
   const inbox = Array.from({ length: 8 }, (_, index) => event(`e${index}`, 10 + index));
-  const runs = [{ ...run(1, 5), ended: at(8), end: "failed" }, run(2, 20)];
-  const parts = foldActivity(activityOf({ id: 7, inbox, runs }));
-  assert.deepEqual(keys(parts), ["run 2", "event e7", "event e6", "event e5", "fold 5", "run 1"]);
-  assert.ok(parts[4].rows.every((row) => row.kind === "event"), "the fold holds events only");
+  assert.deepEqual(keys(foldThread(threadOf({ id: 7, inbox, runs: [run(1, 5)] }), NONE, null)), ["run 1", "fold 5", "event e5", "event e6", "event e7"]);
+  assert.deepEqual(keys(foldThread(threadOf({ id: 7, inbox: inbox.slice(0, 5) }), NONE, null)), ["event e0", "event e1", "event e2", "event e3", "event e4"], "5 in a row do not fold");
+});
+
+test("an old section's anchor lands on its first entry, and #asks on the open ask, else the newest answered one", () => {
+  const task = { id: 7, runs: [run(1, 1)], inbox: [event("e1", 2)], results: [result(1, 5, { links: [{ title: "a", url: "https://a.com" }] })], asks: [ask(4, 6), ask(5, 7)] };
+  const rows = threadOf(task);
+  assert.deepEqual(["steps", "links", "inbox", "trace", "plan"].map((id) => targetOf(id, rows, [])), ["result-1", "result-1", "event-e1", "run-1", "plan"]);
+  assert.equal(targetOf("asks", rows, []), "ask-5");
+  assert.equal(targetOf("asks", rows, [{ id: 9 }]), "ask-9");
+  assert.equal(targetOf("steps", [], []), "steps", "with no result the anchor stays as it is");
+});
+
+test("a 2,000 entry thread folds to a few dozen rows in well under a frame's CPU time", async () => {
+  const { cpu } = await import("./fixtures/cpu.js");
+  const task = { id: 7, runs: [], inbox: [], results: [] };
+  for (let step = 0; step < 100; step += 1) {
+    task.runs.push(run(step, step * 20));
+    for (let n = 0; n < 18; n += 1) task.inbox.push(event(`e${step}-${n}`, step * 20 + 1));
+    task.results.push(result(step, step * 20 + 19));
+  }
+  const parts = foldThread(threadOf(task), NONE, null);
+  assert.equal(task.runs.length + task.inbox.length + task.results.length, 2000);
+  assert.equal(parts.length, 200, "each finished step shows one fold and its result");
+  assert.ok((await cpu(() => foldThread(threadOf(task), NONE, null), 5)) < 16);
 });
 
 test("the Say box lists the queued and held prompts oldest first, a say in the person's own words", () => {

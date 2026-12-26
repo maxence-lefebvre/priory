@@ -41,8 +41,10 @@ puts the decision first and everything to read after it.
 6. **State is a stroke icon and a word, then color.** Every state has an icon and its daemon
    name. Color only reinforces it, and no state draws a filled square.
 7. **One structure, many themes.** A theme changes colors and the three font roles, nothing else.
-8. **Never answer by accident.** No gesture answers an ask. Answers to command asks need a second,
-   deliberate tap.
+8. **Never answer by accident.** No gesture answers an ask. In a task's thread, an answer that
+   can be undone goes out on one tap, held 5 s on the server for Undo. An answer that cannot be
+   undone needs a second, deliberate tap: an irreversible ask's, a command's, a review ask's and
+   another runner's.
 9. **Agent text is untrusted.** Render questions, options, summaries and terminal output as text
    or sanitized Markdown. Never as HTML.
 10. **Offline is normal.** Show the last known state with its age when the connection drops.
@@ -195,7 +197,7 @@ The view sets two attributes on `<html>`:
 | `--bar`                                     | the tab bar, the rail, the answer bar and the fade behind the capsule  |
 | `--scrim`                                   | the dimmed backdrop behind a sheet; alpha over the page                |
 | `--text`, `--text-2`, `--text-3`            | primary, secondary and metadata text                                   |
-| `--emph`, `--on-emph`, `--on-emph-2`        | solid ink: the active saved view, the current workflow step, an armed command option |
+| `--emph`, `--on-emph`, `--on-emph-2`        | solid ink: the active saved view, an armed command option, a held answer's strip |
 | `--action`, `--on-action`                   | primary buttons, the Answer capsule, the recommended option's outline  |
 | `--action-soft`, `--action-text`            | selected rows, set facet chips, links, ghost buttons, the focus ring   |
 | `--wait`, `--on-wait`                       | what waits on a person: the ask tile in a pane, stripes in charts |
@@ -788,25 +790,21 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
    answer". Dismiss closes the ask with no answer and sends at once, with no undo bar, as
    `priory dismiss` does. Snooze shows only on an ask that belongs to a task.
 
-**Read** (below, in the order a doubt follows): a row of section chips (Why, Issue, Brief, Plan, PR,
-Trace, History, and Command in the drawer) jumps to each part and marks the one in view. The
-chips read as tabs: words in `--text-2`, and the one in view in `--text` over a 2 px `--text`
-underline, with no fill.
+**Read** (below, in the order a doubt follows). The ask page holds the ask's own parts; the task's
+issue, brief, pull request and runs are entries of its [thread](#task-detail). An ask of a task
+here, opened from outside the app, as an older notification does, opens in that thread at
+`/tasks/<task>#ask-<id>`. One opened from a list keeps this page, as do another runner's ask and
+an ask outside a task.
 
 1. **Why**: the full question in `--type-read`, with its line breaks and links, when the heading
    does not show all of it; then what the agent says, as Markdown, with the run that asked; then "Trade-off." and
    "What waits." as two facts with the `scale` and `hourglass` icons.
-2. **Issue**: the description of the issue the task came from, as escaped Markdown like Why, then
-   an "Open the issue" link with `external-link` to its page. It shows only with a description.
-3. **Brief**: the task's brief file as Markdown, with its file name and an open link.
-4. **Plan**: the task's plan as Markdown; a checklist shows done items with `check` in
+2. **Plan**: the task's plan as Markdown; a checklist shows done items with `check` in
    `--ok-text`. Each file of it has its own `.sh` line with its path.
-5. **PR**: the pull request summary (below).
-6. **Trace**: the runs that led to the ask, as a waterfall (below).
-7. **History**: the answer history (below).
-8. **Command**: for a command ask, the command and its target (below).
+3. **History**: the answer history (below).
+4. **Command**: for a command ask, the command and its target (below).
 
-A section the task lacks, such as a plan, is left out with its chip.
+A section the task lacks, such as a plan, is left out.
 
 An open ask that **approves a plan** puts Plan first, before Why, as the section the detail opens on.
 Its options are disabled until the plan of its revision on screen is read, under a `layers` note,
@@ -866,8 +864,8 @@ adds ", whose text now repeats", and one on a dropped file names it and shows af
 `corner-down-right` note beside the options says "2 comments go with your answer, whichever option
 you pick." The options keep their labels.
 
-A **go ask**, the human step of a batch's planning task, reads the batch first. Its chips start with
-Plan, Closes and Splits, then Why and the task's other sections. Plan is the [lane graph](#batch-page-and-lane-graph) with
+A **go ask**, the human step of a batch's planning task, reads the batch first: Plan, Closes and
+Splits, then Why. Plan is the [lane graph](#batch-page-and-lane-graph) with
 numbered circles and each entry's files, under "Plan, 8 tasks in start order" and the plan revision.
 Closes lists each issue the go closes, with why and its evidence; Splits each split issue, its parts
 and why. The task's own plan result is left out, since the batch plan says the same. While the batch
@@ -888,7 +886,6 @@ did not show. Until then the options are disabled under a `layers` note, "Readin
   such as "ENG-212, approve-pr, revision 1", once the options scroll above the view. Options still
   below the fold leave the header whole. The back link keeps its chevron and drops its word, at
   `--control` width, and the position leaves. Scrolling the options back restores the header.
-- The section chips stick under the header.
 - A **sticky answer bar** on `--bar`, `--answer-bar` tall, holds two buttons with
   `--radius-card`: a secondary "3 options" with `chevron-up`, and the recommended option as a
   primary button with "Recommended" under its label. The recommended button arms on the first
@@ -1378,39 +1375,66 @@ scrolls to it.
 - On wide screens Running is a table: state, key, title, band, step, runner and running for. Waiting
   is a table too: place, state, key, title with why it waits, and the Move menu, grouped by band.
 
-### Task detail and workflow grid
+### Task detail
+
+The task page is one thread: what happened to the task, oldest first, with whose turn it is above
+it and the open turn docked under it. It has no tabs. The task keeps one address, `/tasks/<id>`,
+and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<run>` and
+`#event-<id>` open the page at that entry, with its fold open. `#steps`, `#links`, `#inbox` and
+`#trace`, from older links, open the first result, result with links, event or run.
 
 - The back link names the list the person came from and returns to it, view included: Desk,
   Queue, Tasks or Inbox. A task page opened first goes back to Tasks. The batch page does the same.
-- **Pinned head**: under the back link, the context line, the title and a row of section tabs stay
-  in view while the page scrolls. On a phone the title clamps to two lines.
+- **Head**: the context line, the title, and then the part that stays in view: whose turn it is, the
+  pull request and the stage rail. On a wide screen the whole head stays; on a phone the title
+  scrolls away with the thread, and its turn, pull request and rail stay.
 - Context line: task key in mono, the task's state tile and word, workflow, lane, band, and
-  "batch 4" linking to the batch page when the task is a batch's entry or planning task.
+  "batch 4" linking to the batch page when the task is a batch's entry or planning task. It ends
+  with "Answers asks itself at **high**" when the task has an `auto_answer` level.
 - Title in `--type-task`, then the issue's title in `--type-small` and `--text-2` when the task came
-  from an issue and the title does not already say it. The task's reason, in its role's text color,
-  opens the scroll below.
-- **Section tabs**: the ask detail's section chips, as in-page links: Task, Issue, Asks, PR,
-  Activity, Runs and Terminal. A tab jumps to its section and marks the one in view. The task keeps one address,
-  `/tasks/<id>`. Task always shows. Each other tab shows only when its section does, and Terminal
-  only on a wide screen. Runs jumps to the newest run in the Activity timeline. Each run row there
-  has the id `run-<id>`, so `/tasks/<task>#run-<id>` opens the page at that run. With no open ask,
-  Asks jumps to the newest answered ask there.
-- A tab's counter follows its label in 400 weight. Asks counts open asks in `--count`, with no
-  counter at 0. PR reads passed of the checks that ran, "2/2", in the checks' sum state color, and a
-  screen reader hears "PR, 2 of 2 checks passed". Activity counts its rows and Runs counts runs,
-  both in `--text-3`. Task and Terminal have no counter.
-- **Open asks**, before the actions: one bordered row per open ask of the task, snoozed ones too,
-  oldest first. Each shows the ask tile, its title, its age and a primary "Answer…" link to
-  `/asks/<id>`, so a person who follows the Desk's "Open task" can still answer. An ask the
-  [next thing](#desk) card would answer in place, of 1 to 4 options with no command or plan to
-  read, shows its options under its title instead, armed then sent as on the card, and a ghost
-  "Answer with a note…". A screen reader hears each group as "Options for" and the ask's heading.
-- The context line ends with "Answers asks itself at **high**" when the task has an `auto_answer`
-  level.
-- **Answered asks** are rows of the Activity timeline (below). Each has a 16 px icon for
-  who answered (`cog` for auto, autopilot or a lead agent, `terminal` for a session, `user` for a person),
-  the ask's title, "Answered **40** by a person. Recommended 50." with the recommendation only when
-  another option won, and the age at the right. A session reads "by session `7f3c2a`" in mono.
+  from an issue and the title does not already say it.
+- **Turn**: the task's [Mark](#mark) and its turn sentence, "Waits on you: which cluster?", on
+  `--raised` with `--radius-md`. The task's reason follows in `--text-2` when the turn does not
+  already say it.
+- **Pull request**, pinned: one bordered link to it on GitHub, with `--radius-card`: the
+  `workflow` icon, `acme/shop#212` in mono and 600, its state and its checks' sum, "open, 1 check
+  failing, 1 passed", and `external-link`. A failed sum turns the edge `--danger-text`.
+- **Stage rail**: one cell per step of the task's workflow, in equal columns, each a 3 px top line
+  over its name in 12 px. A done step's line is `--text`, the current step's is its turn's colour
+  with its name in 600 and `aria-current="step"`, and a later step's is `--line`. An irreversible
+  step has `lock` in `--danger-text` before its name. A finished task did every step. A task at no
+  known step, as another runner may post it, draws no rail.
+- **Thread**: a list of entries on one rail, a 1 px `--line` from each entry's 16 px mark to the
+  next. An entry is its mark, a `--text-3` caption line of who or what and its time, then what it
+  says. It opens with the issue and the brief, then each run, result, answered ask and event, in
+  time order, then the progress and the pull request, the terminal, the prompts not typed yet, and
+  the open asks last.
+- **Folds**: every finished stretch folds into one entry, "Show 2 runs, 9 events, 1 answer", a
+  ghost button with `chevron-down` that opens it in place and moves the focus to the first entry it
+  revealed. A stretch ends at each result. The last stretch stays open, but more than 5 events in a
+  row there show their newest 3 after a fold of the rest. The two stretches before the open one
+  stay open. A fold that holds the entry an address names opens.
+- The page opens where the person left it, else at its end, where the open turn is. New entries
+  join at the end and a fold opens in place, so nothing moves what the person reads.
+- **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. For the
+  oldest open ask that the [next thing](#desk) card would answer in place, its options, then
+  "Answer with a note…"; for any other, a primary "Answer: " and its heading, to the ask page. Then
+  Say and the actions on one line on a wide screen, and Say under the actions on a phone.
+- **One tap** answers an ask when its answer can be undone: the option sends with a 5 s hold on the
+  server ([whose-turn.md](docs/design/whose-turn.md#undo)). A `.sent` strip replaces the options:
+  on `--emph` in `--on-emph`, "Answered stop. Sends in 4 s." and an Undo button whose ring counts
+  the 5 s down. Every tab and a reload show the same strip, from the ask's `pending`. Past its
+  deadline it reads "Sending…" with no Undo. These keep the second tap, with "Tap twice" under each
+  option: an irreversible ask, an option that runs the ask's command, a review ask and another
+  runner's ask. When the daemon will not hold an answer, the notice says "This answer cannot be
+  undone. Tap it again to send it." and the option arms.
+- **Panes**: on a wide screen with a live terminal here, the thread and its dock fill the left, and
+  the terminal fills a right pane of at least 320 px, 44 % of the page. Otherwise the terminal is an
+  entry of the thread.
+- An **answered ask** is an entry with a [Mark](#mark) for who answered: auto for auto, autopilot
+  or a lead agent, you for a person or a session. It reads "Answered by a person" and its time,
+  the ask's title, then the answer in 600 on `--you-soft`, or in a dashed `--control-line` outline
+  for an auto answer, and "Recommended 50." only when another option won. A session reads "by session `7f3c2a`" in mono.
   When the agent stated a confidence, a `--text-3` caption shows it as three bars, filled in
   `--text` up to its level (high 3, medium 2, low 1), then "medium: " and the rationale. An auto
   answer's row opens wider: its title in 600, "**high** confidence, the agent's own. The task
@@ -1426,47 +1450,41 @@ scrolls to it.
   command option does: the button turns `--emph`, reads "Tap again to cancel" over its verb, and a
   ring counts 4 s down. The second tap sends. After it, a `--text-2` note says the verb and the
   daemon's sentence: "Cancelled: task 3 dropped."
-- **Say**: for an active task, a text box "Say to the agent" and a primary Say button under the
-  actions. The draft stays on this device until the daemon takes it. Under the box, the prompts
-  not typed yet, oldest first, as history rows: a person's say in their own words, any other prompt
-  by its first line. A queued prompt has the `queued` tile and "queued: typed once the agent is
-  idle"; a held one has the `asleep` tile and "held for the next run". With none, nothing shows.
+- **Say**: for an active task, a text box "Say to the agent" and a primary Say button. The draft
+  stays on this device until the daemon takes it. The prompts not typed yet are entries near the
+  thread's end, oldest first: a person's say in their own words, any other prompt by its first
+  line. A queued prompt has the `queued` tile and "queued: typed once the agent is idle"; a held
+  one has the `asleep` tile and "held for the next run".
 - **Progress**, when the task's agent or a person published one: the goal, the acceptance
   criteria as rows of id in mono, description and a Required or Optional tag, then the latest
-  change and the next action. Each part hides when unset. A **Plan** section follows when the
-  task has a `plan` result.
-- **Workflow grid**: one cell per step in a row of equal columns with `--radius-md` and hairlines
-  between cells. Each cell holds the step name and its decider with an icon: `cog` for model and
-  code steps, `user` for human steps. Done steps show a check in `--ok-text`. The current step is
-  solid `--emph` with a live dot. Future steps are in `--text-3`. An irreversible step has a
-  1.5 px `--danger-text` edge and the `lock` icon.
+  change and the next action. Each part hides when unset. The **plan** entry follows the result of
+  the run that planned it, or the brief when no such result is in the thread.
 - **Feedback**, in the pull request section: each review feedback item the agent sorted, as a
   history row with its link and its class in plain words: "trivial", "nothing to do" or "your call".
   On wide screens each check's result and each item's class sit beside its name, in one column,
   not at the row's right edge.
 - **Issue**, when the task came from an issue: a Linear task's state opens it, "In **In Review**
   since 2 h ago", and the section's meta names the state. A state alone, with no description, still
-  shows the section and its tab.
+  shows the entry.
 - **Brief**: a request over 1,200 characters shows its start, then the whole request behind a
   `details` "Show the whole brief".
-- **Steps**, after the plan: each step's result, oldest first, as history rows: the outcome's state
-  tile, the step in 600 and its outcome, the summary's first line in `--text-3`, and its time.
-- **No live terminal**: an ended task whose last run ended shows a Terminal section with one note:
+- **Brief**: a request over 1,200 characters shows its start, then the whole request behind a
+  `details` "Show the whole brief".
+- A **result** entry shows the outcome's state tile, the step and its outcome, the summary's first
+  paragraph as Markdown, and the links the step gave as link cards.
+- **No live terminal**: an ended task whose last run ended shows a Terminal entry with one note:
   "No live terminal: the task is done and its last run, run 640, ended 2 days ago."
 - **Another runner's task** has the same page at `/tasks/<runner>:<key>`, read from the story its
-  runner posts on the log. The context line adds "on laptop", and the body opens with "As laptop
-  last posted it, 40 s ago.". Its open asks come from that post, named `<runner>:<ask>`. The remote
-  task actions above replace the actions and Say. Its Terminal section, and tab on a wide screen,
-  holds one note: "This terminal runs on laptop. Its screen is not on the log, so this machine
-  cannot show it. Open the task on laptop's web view, or run `priory attach TASK --read-only` on
-  laptop."
-- **Activity**, after the pull request: one timeline of the task's answered asks, the events
-  routed to it and its runs, as history rows, newest first. The section's meta reads "newest
-  first". More than 5 events in a row show their newest 3, then a ghost button with a
-  `chevron-down` icon, "10 older events", which opens the rest in place and moves the focus to the
-  first row it revealed. Only events fold: an answered ask or a run, failed or running, ends a
-  stretch. The ask detail keeps its own Inbox and Trace sections.
-- An **event** row shows a tile for its prompt (`done` delivered, `queued` still queued, `running`
+  runner posts on the log. The context line adds "on laptop", and the head says "As laptop last
+  posted it, 40 s ago.". Its open asks come from that post and from the asks that runner posted
+  for its key, named `<runner>:<ask>`. The remote task actions above replace the actions. Its
+  Terminal entry holds one note: "This terminal runs on laptop. Its screen is not on the log, so
+  this machine cannot show it. Open the task on laptop's web view, or run
+  `priory attach TASK --read-only` on laptop." It draws no pane, and no part that has nothing.
+- An **open ask** entry is What the agent asks: the ask's heading in 500, then its Why as on the
+  ask page, its links under "Open these before you answer", and "Open ask 3: its history, a note,
+  snooze or dismiss", a link to the ask page.
+- An **event** entry shows a tile for its prompt (`done` delivered, `queued` still queued, `running`
   being typed, `prompt` unconfirmed, `dropped` withdrawn, `asleep` kept for the next run, `ready`
   otherwise), the type
   in plain words in bold, as in Unrouted events, and the subject, then what it did under them in `--text-2`, worded as `priory task ID`
@@ -1477,7 +1495,12 @@ scrolls to it.
   After them, one plain text row per context record, with no tile and its time in mono: "Context
   at 86%: told the agent to finish its step", "Compacted from 871k to 62k tokens", or, in
   `--warn-text`, "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway".
-- The terminal of the selected run follows the Activity.
+- A **run** entry shows its step, its id, its agent and model, its minutes, outcome and tokens. Under it, one row per scorer
+  with the run's latest score: its verdict tile, the scorer in mono, the verdict word in its role's
+  text color, and the reason under them in `--text-2`. A run with no score shows no row.
+  After them, one plain text row per context record, with no tile and its time in mono: "Context
+  at 86%: told the agent to finish its step", "Compacted from 871k to 62k tokens", or, in
+  `--warn-text`, "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway".
 - The full workflow diagram (steps as nodes, outcome edges) keeps the same encodings, top to
   bottom on compact and left to right on wide, with pinch, drag and a "Fit" button.
 
@@ -2148,7 +2171,7 @@ every duration is zero, so each change below happens in place.
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still
   do.
 - The sheet over `--scrim` is a modal `dialog`: focus moves into it, stays there, and returns to
-  the answer bar when it closes. The section chips are a `nav` of in-page links.
+  the answer bar when it closes.
 - Each panel is a `region` labelled by its title. The tab bar is a `nav`.
 - Each page has one `h1`: the panel's title, or a detail page's question or title. The phone
   Desk's `h1` is visually hidden. In a drawer, the ask's question is an `h2` under the list's `h1`.

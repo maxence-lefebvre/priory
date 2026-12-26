@@ -11,12 +11,12 @@ export const TurnSentence = memo(function TurnSentence({ party, why }) {
 });
 
 /** A group of rows: its title and a count, or a short note such as "4, drag to reorder". */
-export const GroupHeader = memo(function GroupHeader({ title, count }) {
+export const GroupHeader = /* @__PURE__ */ memo(function GroupHeader({ title, count }) {
   return <h2 className="gh">{title}{count == null ? null : <span className="count">{count}</span>}</h2>;
 });
 
 /** A key in mono: its name in full ink, its scheme, team and date quieter, each part whole on a line. */
-export const Key = memo(function Key({ value }) {
+export const Key = /* @__PURE__ */ memo(function Key({ value }) {
   return (
     <span className="key">{keyParts(value).map(({ text, quiet }, at) => (
       <Fragment key={at}>{at ? <wbr /> : null}<span className={quiet ? "quiet" : undefined}>{text}</span></Fragment>
