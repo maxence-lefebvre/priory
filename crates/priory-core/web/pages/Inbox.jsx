@@ -21,7 +21,7 @@ import { addOpen, adding, changeAdd, keepDraft, openAdd, readAddDefaults } from 
 export const subscribing = store({ busy: null, notices: new Map() });
 
 // Subscribes a task to the resource, as `priory subscribe`, with the revision the page showed.
-export async function subscribeTask(resource, task, label, revision) {
+async function subscribeTask(resource, task, label, revision) {
   subscribing.set({ ...subscribing.get(), busy: resource });
   let reply;
   try {
@@ -46,7 +46,7 @@ export async function subscribeTask(resource, task, label, revision) {
 }
 
 // The Add sheet with the server's text, whose URL keys the new task by the group's resource.
-export async function requestTask(text, workflow) {
+async function requestTask(text, workflow) {
   await readAddDefaults();
   // The person may have opened the sheet and typed while the read ran.
   if (addOpen()) return;

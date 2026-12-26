@@ -114,7 +114,7 @@ export function watchLooks(node, look) {
 }
 
 /** The saved view of the Desk on screen. */
-export const deskViewOf = (search) => {
+const deskViewOf = (search) => {
   const name = new URLSearchParams(search).get("view");
   return DESK_VIEWS.includes(name) ? name : "needs";
 };
@@ -466,7 +466,7 @@ const DeskTable = memo(function DeskTable({ model, tasks, revision, selected }) 
 
 // A chain of planned holds (DESIGN.md, Desk): one line that asks for nothing, which opens to its
 // held rows and their Release buttons.
-export const PlannedRow = memo(function PlannedRow({ chain, tasks, revision }) {
+const PlannedRow = memo(function PlannedRow({ chain, tasks, revision }) {
   const [open, setOpen] = useState(false);
   return (
     <>

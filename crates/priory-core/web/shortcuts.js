@@ -9,7 +9,7 @@
 /** G then one of these letters opens its panel: [address, name]. */
 export const GO = { d: ["/", "Desk"], a: ["/asks", "Asks"], w: ["/work", "Work"], h: ["/history", "History"], b: ["/work/runbooks", "Runbooks"] };
 /** How long G waits for its letter, in ms. */
-export const CHORD_MS = 1500;
+const CHORD_MS = 1500;
 let chordAt = -Infinity;
 
 /** The asks the list draws, as `rows`, from its elements in page order. A link inside a wide row is that row's, not another. */
@@ -18,7 +18,7 @@ export const rowsOf = (elements) => elements
   .map((row) => ({ href: row.getAttribute("href") || row.dataset.href, current: row.getAttribute("aria-current") === "true" }));
 
 /** The elements a key typed into is the element's own, never a shortcut. */
-export const FIELD = "input, textarea, select, [contenteditable]";
+const FIELD = "input, textarea, select, [contenteditable]";
 /** Whether `event` is a key typed into a field. */
 export const inField = (event) => Boolean(event.target?.closest?.(FIELD));
 

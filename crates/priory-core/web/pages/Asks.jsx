@@ -279,7 +279,7 @@ function arm(armed) {
   set({ armed: { ...armed, timer: setTimeout(() => set({ armed: null }), ARM_MS) } });
 }
 
-export function disarm() {
+function disarm() {
   const { armed } = answers.get();
   if (!armed) return;
   clearTimeout(armed.timer);
@@ -313,7 +313,7 @@ const focusFree = () => {
 const oneTap = (ask, option) => holdable(ask, option) && !unheld.has(JSON.stringify([ask.id, ask.revision, false, option]));
 
 /** When a held answer applies, in this device's milliseconds. */
-export const heldDue = (held) => deadlines.get(held.call) ?? held.until ?? Date.parse(held.due);
+const heldDue = (held) => deadlines.get(held.call) ?? held.until ?? Date.parse(held.due);
 
 async function send(ask, text, written, run, hold) {
   const key = JSON.stringify([ask.id, ask.revision, written, text]);

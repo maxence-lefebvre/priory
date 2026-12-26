@@ -30,7 +30,7 @@ function useUnread(cache) {
   return useSyncExternalStore(watch, words, words);
 }
 
-export const StaleStrip = memo(function StaleStrip({ onRetry }) {
+const StaleStrip = memo(function StaleStrip({ onRetry }) {
   const { failed } = useStore(session);
   const cache = useQueryClient();
   const page = useUnread(cache);
@@ -67,7 +67,7 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
  * The navigation: a rail on a wide screen, else a bar of the first four panels, Abbots in a factory
  * that has one, and the factory menu.
  */
-export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false }) {
+const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false }) {
   const panels = navPanels(layout);
   const shown = rail ? panels : panels.slice(0, 4);
   // Runbooks live under Work: on a wide screen their own link is the current one.

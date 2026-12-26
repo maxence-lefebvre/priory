@@ -135,7 +135,7 @@ export const writeShown = (writing, locked, pending) => (writing && !locked ? "f
 // How long a first tap on an option stays armed for the second.
 export const ARM_MS = 4000;
 // How soon after the first tap a second one counts, so a double tap does not send by accident.
-export const SETTLE_MS = 250;
+const SETTLE_MS = 250;
 
 // The most options the Desk's next card and a task's open ask row draw (DESIGN.md, Desk).
 export const CARD_MAX = 4;
@@ -227,10 +227,10 @@ export const shrunkHead = (ask) => ({
 });
 
 /** Who answered, as the answered row's icon: auto, autopilot, session, agent or person; null when unrecorded. @param {string | null | undefined} by */
-export const answererOf = (by) => (!by ? null : by === "auto" || by === "autopilot" ? by : by.startsWith("session:") ? "session" : by.startsWith("agent:") ? "agent" : "person");
+const answererOf = (by) => (!by ? null : by === "auto" || by === "autopilot" ? by : by.startsWith("session:") ? "session" : by.startsWith("agent:") ? "agent" : "person");
 
 /** A confidence's bars, of three. */
-export const CONFIDENCE_BARS = { high: 3, medium: 2, low: 1 };
+const CONFIDENCE_BARS = { high: 3, medium: 2, low: 1 };
 
 /**
  * The answered asks of this runner's task `task`, newest answer first, as its page shows them: who
