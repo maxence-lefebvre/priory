@@ -44,9 +44,9 @@ export async function api(path, signal) {
 /** A kept body at the revision a 304 names: only other rows changed. */
 export const unchanged = (body, revision) => (revision == null ? body : { ...body, revision: Number(revision) });
 
-export async function post(path, body) {
+export async function post(path, body, method = "POST") {
   const response = await fetch(path, {
-    method: "POST",
+    method,
     headers: { Authorization: `Bearer ${session.get().token}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store",

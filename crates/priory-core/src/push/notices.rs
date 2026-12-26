@@ -56,7 +56,7 @@ pub(super) fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<Strin
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
-                    ask_page(&row.get::<_, String>(1)?),
+                    ask_page(&row.get::<_, String>(1)?, None),
                 ))
             },
         )
@@ -71,7 +71,7 @@ pub(super) fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<Strin
             &format!(
                 // A question can hold a result's summary, so an untitled ask names its task and step.
                 "SELECT coalesce(asks.title, {TASK_NAME} || ' asks at ' || asks.step,
-                   'ask ' || asks.name), CAST({ASK_ID} AS TEXT), tasks.key FROM asks
+                   'ask ' || asks.name), CAST({ASK_ID} AS TEXT), tasks.key, asks.task FROM asks
                  LEFT JOIN tasks ON tasks.id = asks.task
                  WHERE asks.id = ?1 AND asks.revision IS ?2
                  AND asks.answer IS NULL AND asks.withdrawn IS NULL
@@ -85,7 +85,7 @@ pub(super) fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<Strin
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
-                    ask_page(&row.get::<_, String>(1)?),
+                    ask_page(&row.get::<_, String>(1)?, row.get(3)?),
                     row.get::<_, Option<String>>(2)?,
                 ))
             },
@@ -153,7 +153,7 @@ pub(super) fn notice(db: &Connection, row: i64) -> rusqlite::Result<Option<Strin
             .flatten();
         match name {
             Some(name) => crate::listing::alarm(db, "delivery", &serde_json::json!(name), now)?
-                .map(|(title, _)| (title, ask_page(&name))),
+                .map(|(title, _)| (title, ask_page(&name, None))),
             None => None,
         }
     } else if let Some(state @ ("report" | "landed" | "prompt" | "command")) = state.as_deref() {
@@ -214,7 +214,7 @@ fn repeated(
     });
     Ok(item.map(|item| {
         let url = match (kind.as_str(), item["task"].as_i64()) {
-            ("ask", _) => ask_page(&id),
+            ("ask", task) => ask_page(&id, task),
             ("stall" | "jam", _) => "/queue".to_owned(),
             (_, Some(task)) => task_page(task),
             _ => "/".to_owned(),
@@ -334,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_ask_opens_the_page_the_asks_list_links() {
+    fn a_task_ask_opens_its_entry_in_its_task_thread() {
         let (home, db) = setup("task-ask", 0);
         db.execute(
             "INSERT INTO asks (task, step, kind, question, options) VALUES (1, 'code', 'agent', 'which way?', '[]')",
@@ -355,9 +355,8 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
 
-        assert_eq!(read(&db, rows[0])["url"], listed(&db, "which way?"));
-        assert_eq!(read(&db, rows[1])["url"], "/asks/gate-1-1");
-        assert_eq!(read(&db, rows[1])["url"], listed(&db, "grade again?"));
+        assert_eq!(read(&db, rows[0])["url"], "/tasks/1#ask-1");
+        assert_eq!(read(&db, rows[1])["url"], "/tasks/1#ask-gate-1-1");
         priory_runtime::runtime::remove_sealed(&home);
     }
 
@@ -395,7 +394,7 @@ mod tests {
             read(&db, rows[0])["title"],
             "3 plans wait at approve-plan; task cli:c"
         );
-        assert_eq!(read(&db, rows[0])["url"], "/asks/3");
+        assert_eq!(read(&db, rows[0])["url"], "/tasks/3#ask-3");
         priory_runtime::runtime::remove_sealed(&home);
     }
 
