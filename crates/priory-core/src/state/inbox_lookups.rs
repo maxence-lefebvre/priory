@@ -280,6 +280,27 @@ fn a_result_looks_up_the_pull_request_a_commit_headed_by_head() {
 }
 
 #[test]
+fn an_adoption_looks_up_a_head_by_the_head_index_and_a_commit_by_the_results_index() {
+    let db = memory();
+    let plan = |sql: &str| -> String {
+        db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .raw_query()
+            .mapped(|row| row.get::<_, String>(3))
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+            .join("; ")
+    };
+
+    let at_head = plan(crate::adopt::AT_HEAD);
+    let named = plan(crate::adopt::NAMED);
+
+    assert!(at_head.contains("INDEX inbox_by_head "), "{at_head}");
+    assert!(named.contains("INDEX results_by_commit "), "{named}");
+    assert!(!named.contains("SCAN results"), "{named}");
+}
+
+#[test]
 fn an_upgrade_from_128_keeps_old_runs_with_no_usage() {
     let mut db = Connection::open_in_memory().unwrap();
     db.execute_batch(&MIGRATIONS[..128].concat()).unwrap();

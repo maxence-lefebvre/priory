@@ -695,3 +695,10 @@ CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_timeout AFTER UPDATE OF fir
 END;
 PRAGMA user_version = 238;
 ";
+
+// The results that name a commit, so an event at a pull request's head finds the task that pushed it.
+pub(super) const SCHEMA_239: &str =
+    "CREATE INDEX IF NOT EXISTS results_by_commit ON results (commit_sha)
+  WHERE commit_sha IS NOT NULL;
+PRAGMA user_version = 239;
+";
