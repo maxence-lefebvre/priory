@@ -2,18 +2,22 @@
 // that its runner applies them when it reads the log (DESIGN.md, Task detail).
 import { memo, useEffect } from "react";
 import { acts, disarmTask, draft, writeTask } from "../acts.js";
+import { namedPull } from "../rebase.js";
 import { remoteActs, remoteId, remoteSent } from "../tasks.js";
 import { useStore } from "../hooks/useData.js";
 import { Icon } from "./Icon.jsx";
 import { TaskActs } from "./TaskActs.jsx";
 
-/** Say to the agent of task `id`, here or on another runner, whose `generation` the write carries. React keeps the textarea across refreshes. */
-export const Say = memo(function Say({ id, generation }) {
+/**
+ * Say to the agent of task `id`, here or on another runner, whose `generation` the write carries. A done
+ * task's say reopens it on the one of its open `pulls` the text names. React keeps the textarea across refreshes.
+ */
+export const Say = memo(function Say({ id, generation, pulls, repo }) {
   const { busy, drafts } = useStore(acts);
   const text = drafts.get(id) ?? "";
   const submit = (event) => {
     event.preventDefault();
-    if (text.trim() && busy === null) writeTask(id, "say", { text: text.trim(), generation });
+    if (text.trim() && busy === null) writeTask(id, "say", { text: text.trim(), generation, pull_request: pulls && namedPull(text, pulls, repo) });
   };
   return (
     <form className="writeform say" onSubmit={submit}>

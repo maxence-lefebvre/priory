@@ -17,6 +17,7 @@ const { Thread } = await import("../components/Thread.jsx");
 const { Dock, TaskHead, Terminal, openOf } = await import("./TaskPage.jsx");
 const { answers, CardOptions, pressOption, undo } = await import("./Asks.jsx");
 const { heldUntil } = await import("../asks.js");
+const { Rebase } = await import("../components/Rebase.jsx");
 
 const TASK = { id: 7, revision: 281, key: "ENG-7", workflow: "build", step: "implement", state: "blocked", lane: "web", band: "now", tldr: "Fix <b>it</b>", reason: "waits on #3", repo: "acme/shop", asks: [], runs: [], inbox: [] };
 const at = (minute) => new Date(Date.UTC(2026, 10, 25, 10, minute)).toISOString();
@@ -150,6 +151,64 @@ test("the dock holds Say with its draft and the task's actions; an ended task ha
   assert.match(html, /<textarea id="say" name="text" rows="1" placeholder="Say to the agent">a &lt;\/textarea&gt; draft<\/textarea>/);
   assert.deepEqual([...html.matchAll(/id="act-7-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel"]);
   assert.doesNotMatch(dock(draw(t, { state: "done" })), /id="say"/);
+});
+
+const PULL = { repo: "acme/shop", number: 212, url: "https://github.com/acme/shop/pull/212", base: "main", state: "open", checks: [], conflict: null };
+const CONFLICT = { base: "main", head_sha: "a1", since: at(0), woken: false };
+const page = (t, task) => head(t, task) + draw(t, task);
+const rebases = (html) => [...html.matchAll(/class="btn secondary act rebase">([^<]*)</g)].map(([, label]) => label);
+
+test("an open pull request that conflicts says so beside its pin with the button, and without a conflict the button is a quiet act of the dock", (t) => {
+  const conflicted = { ...PULL, conflict: CONFLICT };
+  const html = head(t, { pull_request: conflicted, pull_requests: [conflicted] });
+  assert.match(html, /<\/a><p class="conflict"><svg[^>]*>.*?<\/svg><span>Conflicts with main<\/span><button type="button" class="btn secondary act rebase">Rebase and resolve conflicts<\/button><\/p>/);
+  assert.deepEqual(rebases(dock(draw(t, { pull_request: conflicted, pull_requests: [conflicted] }))), [], "the head offers it, so the dock does not");
+  const calm = dock(draw(t, { pull_request: PULL, pull_requests: [PULL] }));
+  assert.match(calm, /<span class="task-acts"><button type="button" class="btn secondary act rebase">Rebase and resolve conflicts<\/button><\/span>/);
+  assert.doesNotMatch(head(t, { pull_request: PULL, pull_requests: [PULL] }), /class="conflict"/);
+});
+
+test("a conflict the daemon woke the agent for says so instead of the button, which stays a quiet act; a merged pull request has none", (t) => {
+  const woken = { ...PULL, conflict: { ...CONFLICT, woken: true } };
+  const task = { pull_request: woken, pull_requests: [woken] };
+  assert.match(head(t, task), /<span>Conflicts with main. The agent was woken to resolve it.<\/span><\/p>/);
+  assert.deepEqual(rebases(head(t, task)), []);
+  assert.deepEqual(rebases(dock(draw(t, task))), ["Rebase and resolve conflicts"]);
+  const merged = { ...PULL, state: "merged" };
+  assert.deepEqual(rebases(page(t, { pull_request: merged, pull_requests: [merged] })), []);
+});
+
+test("with several open pull requests each has its own button, named, where it conflicts or in the dock", (t) => {
+  const other = { ...PULL, number: 213, base: "priory/1", conflict: { ...CONFLICT, base: "priory/1" } };
+  const task = { pull_request: other, pull_requests: [other, PULL] };
+  assert.match(head(t, task), /<span>#213 conflicts with priory\/1<\/span><button type="button" class="btn secondary act rebase">Rebase #213 and resolve conflicts</);
+  assert.deepEqual(rebases(dock(draw(t, task))), ["Rebase #212 and resolve conflicts"]);
+});
+
+test("a done task keeps Say while a pull request is open, so a say reopens it, and has neither once it merged", (t) => {
+  assert.match(dock(draw(t, { state: "done", pull_request: PULL, pull_requests: [PULL] })), /id="say".*Rebase and resolve conflicts/);
+  const merged = { ...PULL, state: "merged" };
+  assert.doesNotMatch(dock(draw(t, { state: "done", pull_request: merged, pull_requests: [merged] })), /id="say"|rebase/);
+  assert.deepEqual(rebases(dock(draw(t, { state: "failed", pull_request: PULL }))), [], "no Say, no button");
+});
+
+test("the button puts the line after the draft, focuses Say and sends nothing, and a second tap adds nothing", (t) => {
+  const focused = [];
+  Object.assign(element, { focus: () => focused.push("focus"), setSelectionRange: (start) => focused.push(start) });
+  globalThis.requestAnimationFrame = (run) => run();
+  globalThis.fetch = () => assert.fail("the button sends nothing");
+  t.after(() => {
+    draft(7, "");
+    delete element.focus;
+    delete globalThis.fetch;
+  });
+  draft(7, "Keep the API.");
+  const press = () => Rebase.type({ id: 7, pull: PULL, repo: "acme/shop" }).props.onClick();
+  press();
+  press();
+  const line = "Update #212 to the latest main and resolve the conflicts. Rebase, or merge main if this repository forbids force-pushes. Then run the checks again.";
+  assert.equal(acts.get().drafts.get(7), `Keep the API.\n${line}`);
+  assert.deepEqual(focused, ["focus", 14 + line.length, "focus", 14 + line.length]);
 });
 
 test("an armed Cancel asks for a second tap, and an action in flight disables them all", (t) => {

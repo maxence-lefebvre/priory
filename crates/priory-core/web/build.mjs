@@ -33,8 +33,9 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // then 18 KB for the factory menu and the search over every page (slice 11): the search's model and
 // dialog, the menu's sheet and rows past what More held, its Autopilot row, the old page names the
 // search finds, and its view: an Enter that waits for the newest reply and a selection that keeps
-// its row.
-const BUDGET = 986 * 1024;
+// its row, then 2 KB for the task page's Rebase and resolve conflicts: its line, its button beside a
+// conflicting pull request and in the dock, and Say kept for a done task with an open pull request.
+const BUDGET = 988 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;
