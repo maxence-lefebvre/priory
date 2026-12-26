@@ -332,6 +332,10 @@ export const BelowALongFile = {
 export const KeysOnScreen = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
+    // The files that draw lines have drawn, so no height above the third changes after the scroll.
+    for (const path of ["crates/mailer/src/lib.rs", "crates/mailer/src/retry.rs", "docs/<img src=x onerror=alert(1)>.md"]) {
+      await waitFor(() => expect(drawnLines(sectionOf(canvasElement, path))).toBeGreaterThan(0), { timeout: 5000 });
+    }
     const scroller = canvasElement.querySelector(".rvfiles");
     const third = sectionOf(canvasElement, "docs/<img src=x onerror=alert(1)>.md");
     await waitFor(() => {
