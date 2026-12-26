@@ -569,7 +569,7 @@ fn a_file_at_230_keeps_its_paste_failures_and_gains_the_comment_index_the_head_r
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!((version, VERSION), (233, 233));
+    assert_eq!(version, VERSION);
     let index: i64 = db
         .query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name = 'inbox_pull_comments'",

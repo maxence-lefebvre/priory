@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Delivers an outside ask's answer to the Claude session that asked, through hc.
 
-Priory runs it as `deliver ASK REVISION SESSION (answered|dismissed) ANSWER`. SESSION is the hc
-terminal that asked, optionally followed by a space and its Claude session id. The answer is typed
+Priory runs it as `deliver ASK REVISION SESSION (answered|dismissed) ANSWER`, with who decided in
+`PRIORY_ANSWERED_BY`. SESSION is the hc terminal that asked, optionally followed by a space and its
+Claude session id. The answer is typed
 into that terminal while it runs claude in that session, as `~/.claude/sessions/PID.json` names it;
 otherwise `claude --resume` starts in a new hc tab with the answer as its prompt. Exit 0 means hc
 took the text.
@@ -44,11 +45,29 @@ def running_session(pid):
         return None
 
 
+def decider(by):
+    """Who decided, at the start of a sentence, from `PRIORY_ANSWERED_BY`."""
+    kind, _, name = by.partition(":")
+    if by == "person":
+        return "A person"
+    if kind == "session" and name:
+        return f"Session {name}"
+    if kind == "agent" and name:
+        return f"Lead {name}"
+    if by == "autopilot":
+        return "Autopilot"
+    if by == "auto":
+        return "Priory's auto answer"
+    # An older daemon passes no value: it may have been an agent, so never say a person.
+    return "Someone"
+
+
 def main(ask, revision, session, state, answer):
+    by = decider(os.environ.get("PRIORY_ANSWERED_BY", ""))
     if state == "dismissed":
-        message = f"A person dismissed ask {ask} without an answer. Continue your task."
+        message = f"{by} dismissed ask {ask} without an answer. Continue your task."
     else:
-        message = f"A person answered ask {ask} (revision {revision}): {answer}"
+        message = f"{by} answered ask {ask} (revision {revision}): {answer}"
     terminal, _, claude = session.partition(" ")
     found = hc("get", terminal, "--json")
     live = {}
