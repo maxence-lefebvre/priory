@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Before {
     states: BTreeMap<i64, String>,
     reports: i64,
+    delivered: usize,
     /// The state's digest, for a step that must leave the state as it was.
     digest: Option<String>,
 }
@@ -19,6 +20,7 @@ pub(super) fn before(shuffle: &Shuffle, digested: bool) -> Before {
     Before {
         states: states(&shuffle.db),
         reports: green_reports(&shuffle.db).len() as i64,
+        delivered: shuffle.delivered.len(),
         digest: digested.then(|| digest(&shuffle.db)),
     }
 }
@@ -171,6 +173,43 @@ fn done_on_checks(shuffle: &Shuffle, before: &Before) -> Option<String> {
     None
 }
 
+/// A red check of a head that GitHub already replaced reopens no done task: the daemon reads the
+/// head first, and tells only when the read fails (waits.md, Red checks with no wait).
+fn replaced_red(shuffle: &Shuffle, before: &Before) -> Option<String> {
+    let now = states(&shuffle.db);
+    for message in &shuffle.delivered[before.delivered..] {
+        if message.kind != priory_intake::intake::CHECKED || message.data["conclusion"] != "failure"
+        {
+            continue;
+        }
+        let number = message.data["pull_request"].as_u64();
+        let Some(pull) = shuffle
+            .github
+            .pulls
+            .iter()
+            .find(|pull| Some(pull.number) == number)
+        else {
+            continue;
+        };
+        let sha = message.data["head_sha"].as_str().unwrap_or_default();
+        let reopened = before
+            .states
+            .get(&pull.task)
+            .is_some_and(|was| was == "done")
+            && now.get(&pull.task).is_some_and(|state| state != "done");
+        if reopened && pull.head() != sha {
+            return Some(format!(
+                "task {} reopened on a red check at {}, while GitHub's head of #{} is {}",
+                pull.task,
+                &sha[..12],
+                pull.number,
+                &pull.head()[..12]
+            ));
+        }
+    }
+    None
+}
+
 /// A stack's green report comes only when every open pull request of it is green.
 fn green_report(shuffle: &Shuffle, before: &Before) -> Option<String> {
     for line in green_reports(&shuffle.db)
@@ -268,6 +307,26 @@ fn held_answers(db: &Connection) -> Option<String> {
     .expect("held answers read")
 }
 
+/// A held answer that applied is stored at the revision it was given to.
+fn held_applied(db: &Connection) -> Option<String> {
+    let mut statement = db
+        .prepare("SELECT ask, revision, answer FROM pending_answers WHERE outcome = 'applied'")
+        .expect("held answers read");
+    let applied: Vec<(i64, i64, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .expect("held answers read")
+        .collect::<rusqlite::Result<_>>()
+        .expect("held answers read");
+    applied.into_iter().find_map(|(ask, revision, answer)| {
+        let stored = stored_answer(db, ask, revision);
+        (stored.as_deref() != Some(answer.as_str())).then(|| {
+            format!(
+                "the held answer {answer:?} to ask {ask} applied, and revision {revision} stores {stored:?}"
+            )
+        })
+    })
+}
+
 /// A task that has not ended waits on something that can end the wait: a run, a place in the
 /// queue, an open wait, an open ask, a hold, or a held answer. A blocked task waits on a person
 /// who sees it.
@@ -349,8 +408,10 @@ pub(super) fn broken(
     }
     done_on_checks(shuffle, before)
         .or_else(|| green_report(shuffle, before))
+        .or_else(|| replaced_red(shuffle, before))
         .or_else(|| answered(shuffle, done, applied))
         .or_else(|| held_answers(&shuffle.db))
+        .or_else(|| held_applied(&shuffle.db))
         .or_else(|| stuck(&shuffle.db))
         .or_else(|| twice(&shuffle.db))
 }
