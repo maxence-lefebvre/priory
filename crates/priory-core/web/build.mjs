@@ -49,8 +49,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // put off with Bring back, then 1 KB between the guard that counts new options' first 600 ms from
 // the frame that draws them and from the finger, not the handler, and the faults the docs' pictures
 // showed: a deck in the order its list shows, and a tab strip that keeps its picked tab whole in
-// view. 1009 KiB is the merged bundle's size, rounded up.
-const BUDGET = 1009 * 1024;
+// view, then 3 KB for the whole ask on the Desk's card: the ask page's sections and every option in
+// its dock, the plan's place while it loads with Retry, Source lines on the plan's heading, and Page
+// Down and Space in the card. 1012 KiB is the merged bundle's size, rounded up.
+const BUDGET = 1012 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

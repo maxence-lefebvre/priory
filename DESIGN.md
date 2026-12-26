@@ -475,16 +475,24 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
   turn strip: one tick a turn, the current one in `--you` with `--you-line`, an alarm in `--danger`.
   The Desk tab, the rail, the head and the app icon's badge show one number: the person's turns.
 - **Card.** The context line (key, step, runner, lane and how long it waits), then the title in
-  `--type-question`. Each thing shows once. An ask's title is its question; under it come the
-  agent's words only when they say more, then the trade-off, what waits and the command its answer
-  runs, with no heading. A report shows its text as [Markdown](#markdown). A stopped task shows its
+  `--type-question`. Each thing shows once. An ask's title is its question; under it comes what the
+  [ask's page](#ask-detail) shows, drawn by the same components: what this desk sent another
+  runner, the routed note, the History line, the recommendation, What the agent asks when it says
+  more than the title, the links and pictures, the plan or brief with its comments, the go ask's
+  batch plan, the command its answer runs, and the answer history once there is a second revision.
+  The sections line up with the title, with no inset, since a phone needs the width for the plan.
+  While the plan loads, its section keeps a place 40 % of the screen tall, so nothing moves under a
+  tap. A plan that cannot be read says why, with Retry. A report shows its text as [Markdown](#markdown). A stopped task shows its
   task's title, its reason in `--danger-text`, "Blocked 3 h ago at implement.", the last 8 lines its
   last code step left in `--term-bg`, else its last result, and what Resume or Revive does. A
   comment that reached no agent says who wrote it and why, then its events with their words and
   the acts the [unrouted card](#unrouted-events) has for its task. A "Then" line names the turn
-  after it. The dock at the bottom holds the answer: an ask of 1 to 4
-  options with no command and no plan shows its options, which answer as
-  [Principle 8](#principles) says; any other ask shows Answer… (`--action`), which opens the ask.
+  after it, at the end of the scroll. The dock at the bottom holds the answer: every ask shows all
+  its options, which answer as [Principle 8](#principles) says. A plan approval's options wait for
+  its plan, and the comments on the plan go with the answer. A command's option shows its command
+  once armed. The dock takes a third of the screen at most and scrolls the options that do not fit.
+  Options of 24 characters or fewer stand two to a row, so the plan shows more; a longer label
+  stacks them.
   A stopped task shows the task page's acts, a to-do Done, a report Read, a held task Release, the
   memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
 - **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: Write an answer,
@@ -972,12 +980,14 @@ A section the task lacks, such as a plan, is left out.
 An open ask that **approves a plan** puts Plan first, before Why, as the section the detail opens on.
 Its options are disabled until the plan of its revision on screen is read, under a `layers` note,
 "Reading the plan of revision 2 before you answer.", or "Could not read the plan: ..." when the read
-fails. The answer bar shows the same note. When a file is cut, a `.note.warn` under the options, in the
+fails. The answer bar shows the same note. While the plan is read, the Plan section holds its
+place with "Reading the plan of revision 2."; a failed read says "Could not read the plan of
+revision 2: ..." with Retry, which reads it again. When a file is cut, a `.note.warn` under the options, in the
 answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest at ... before you
 answer.".
 
 While such an ask is open and its plan is read, the Plan section draws each part as **rendered
-blocks** that take comments, through [Markdown](#markdown), with no line numbers beside them. Each
+blocks** that take comments, under a one-line note, "Tap a block to comment, another for a range.", through [Markdown](#markdown), with no line numbers beside them. Each
 heading, paragraph, fence and top-level list item is a row, and a table is one row whose own rows
 each select alone. A tap or click on a block's own content selects its source lines, except on a
 link, a control or text being selected; a tap on its comment box or its comments selects nothing.
@@ -993,7 +1003,7 @@ name is its own text. Cancel, `Esc` in an empty field and a sent comment return 
 block's button without scrolling the page. Cancel keeps the words as a draft of those lines: the
 next pick of the same lines brings them back, a pick of other lines starts empty, and a cancelled
 draft holds no keys. "Source lines", a ghost toggle with
-`file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
+`file-text` on the part's heading row, beside its file name, shows the part as **numbered lines** instead, the same way, one
 number per line; a part that does not parse, or that is still parsing, shows only those. A
 selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
 plan: a link with a title or an empty label, and every image, show as their source; any other link
