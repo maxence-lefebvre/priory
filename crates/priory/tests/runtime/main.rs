@@ -99,6 +99,7 @@ mod keys;
 mod kit;
 mod late_says;
 mod later_checks;
+mod leftovers;
 mod lessons;
 mod links;
 mod mcp_plugins;
