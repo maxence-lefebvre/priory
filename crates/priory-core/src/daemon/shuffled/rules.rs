@@ -456,6 +456,15 @@ fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
                 .rev()
                 .find(|pushed| pushed.task == pull.task)
                 .map_or(0, |pushed| pushed.after);
+            // The daemon follows the head its inbox saw last, even a late one of an older push.
+            let last = shuffle.delivered[after..]
+                .iter()
+                .rev()
+                .filter(|message| message.data["pull_request"].as_u64() == Some(pull.number))
+                .find_map(|message| message.data["head_sha"].as_str());
+            if last.is_some_and(|last| last != head) {
+                continue;
+            }
             let mut heard = BTreeMap::new();
             for message in &shuffle.delivered[after..] {
                 let data = &message.data;
