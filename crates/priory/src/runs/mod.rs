@@ -114,6 +114,9 @@ pub(crate) fn ask(name: &str, fields: &str, links: &[String], plans: &[String]) 
                     "priory ask: the ask names {path} but attaches no plan, so the person cannot open it: pass --plan {path} to show it in the ask's Plan section"
                 );
             }
+            for line in stored.unshown {
+                eprintln!("priory ask: {line}");
+            }
             println!("{name}");
         });
     exit("ask", stored)

@@ -74,6 +74,7 @@ mod panes;
 pub mod patterns;
 pub mod pending;
 pub mod person_claims;
+mod pictures;
 mod plan;
 pub mod plan_usage;
 mod planned;

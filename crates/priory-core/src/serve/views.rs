@@ -40,6 +40,24 @@ pub(super) fn evidence(db: &Connection, home: &Path, id: &str) -> Reply {
     }
 }
 
+/// `GET /api/asks/{id}/pictures/{n}`: the bytes Priory stored of the ask's picture when it was
+/// asked, with its content type, served as evidence is.
+pub(super) fn ask_picture(db: &Connection, ask: &str, n: &str) -> Reply {
+    let (Ok(ask), Ok(n)) = (ask.parse(), n.parse()) else {
+        return Reply::error(404, "no such path");
+    };
+    match crate::pictures::served(db, ask, n) {
+        Ok(Some((media, body))) => Reply {
+            status: 200,
+            kind: crate::pictures::media(&media),
+            headers: Cow::Borrowed(EVIDENCE_INLINE),
+            body: body.into(),
+        },
+        Ok(None) => Reply::error(404, "no such picture"),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
 /// Every batch, or the one `which` names, as `priory batch show --json` prints it.
 /// `GET /api/runs/{id}/screen`: the run's screen, read by at most `SNAPSHOTS` requests at once.
 pub(super) fn terminal(db: &Connection, served: &Served, run: &str, query: &str) -> Reply {

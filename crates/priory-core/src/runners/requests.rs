@@ -35,15 +35,20 @@ pub(super) fn post(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Resu
             continue;
         };
         // The post carries the plan once, beside the listing.
+        // Its pictures stay on this runner: their addresses name this server's ask.
         if let Some(listed) = listed.as_object_mut() {
             listed.remove("plan_file");
+            listed.remove("pictures");
         }
         // Only an open ask carries its plan, so a closed one does not resend up to 128 KB.
-        let plan_file = if listed["state"] == "open" {
+        let mut plan_file = if listed["state"] == "open" {
             crate::listing::ask_plan(tx, ask)?
         } else {
             Value::Null
         };
+        if let Some(plan_file) = plan_file.as_object_mut() {
+            plan_file.remove("pictures");
+        }
         let data = json!({
             "runner": me, "ask": ask, "version": version, "kind": kind, "listed": listed,
             "plan_file": plan_file,

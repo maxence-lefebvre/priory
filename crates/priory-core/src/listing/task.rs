@@ -338,6 +338,7 @@ fn plan_file(db: &Connection, task: i64) -> rusqlite::Result<Value> {
     if let Some(ask) = plan["ask"].as_i64() {
         plan["comments"] = crate::plan::listed(db, ask)?;
         plan["earlier_comments"] = crate::plan::earlier(db, task, ask)?;
+        plan["pictures"] = crate::pictures::listed(db, ask)?;
     }
     Ok(plan)
 }
@@ -357,6 +358,7 @@ pub(crate) fn ask_plan(db: &Connection, ask: i64) -> rusqlite::Result<Value> {
     let mut plan = parsed_plan(found);
     if !plan.is_null() {
         plan["comments"] = crate::plan::listed(db, ask)?;
+        plan["pictures"] = crate::pictures::listed(db, ask)?;
     }
     Ok(plan)
 }

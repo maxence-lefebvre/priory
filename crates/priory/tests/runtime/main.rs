@@ -42,6 +42,7 @@ mod after_merge;
 mod agent_asks;
 mod answers;
 mod approvals;
+mod ask_media;
 mod ask_tasks;
 mod attach;
 mod attached_plans;

@@ -212,9 +212,10 @@ const WEB: &[files::File] = &[
 ];
 
 /// Agent text reaches the page, so the page runs and loads only its own files. `blob:` images
-/// are the avatars the page reads with its token.
+/// are the avatars and an ask's pictures, and `blob:` media its videos, that the page reads with
+/// its token.
 const WEB_HEADERS: &str = "Content-Security-Policy: default-src 'none'; script-src 'self'; \
-    style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; \
+    style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self'; manifest-src 'self'; \
     worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\n\
     Referrer-Policy: no-referrer\r\n";
 
