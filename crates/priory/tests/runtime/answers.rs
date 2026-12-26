@@ -165,6 +165,21 @@ fn a_blank_or_mistyped_answer_on_a_human_step_is_refused_and_the_ask_stays_open(
 }
 
 #[test]
+fn an_answer_of_exactly_the_size_limit_is_taken() {
+    let mut setup = Setup::with_workflow("written-at-limit", STEPS);
+    setup.calls(&[result("unsure")]);
+    setup.publish(&requested(42));
+    setup.start();
+    debate::until_state(&setup, "asleep");
+
+    let text = "a".repeat(16_384);
+    let answered = setup.priory(&["answer", "1", &text, "--revision", "1"]);
+
+    assert!(answered.status.success(), "{:?}", answered.stderr);
+    assert_eq!(asks_json(&setup)["asks"][0]["answer"], text);
+}
+
+#[test]
 fn a_blank_answer_on_an_agents_ask_is_refused() {
     let mut setup = Setup::with_workflow("blank-agent", STEPS);
     setup.calls(&[ask()]);

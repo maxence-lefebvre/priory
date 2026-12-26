@@ -46,7 +46,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 corepack pnpm install --frozen-lockfile && corepack pnpm web:check && corepack pnpm github:check
-node --test adapters/github/test/*.test.js adapters/claude-plugin/test/*.test.js crates/priory-core/web/*.test.js
+node --test adapters/github/test/*.test.js adapters/claude-plugin/test/*.test.js crates/priory-core/web/*.test.js scripts/mutants/*.test.mjs
 ```
 
 CI runs the same five commands on every push to `main` and every pull request.

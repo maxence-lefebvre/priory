@@ -17,6 +17,16 @@ the tests that wait on the daemon's 60 s timers first. To run the tests as CI do
 names it in the log. Keep each test well under it, and keep a test that loads the CPU passing
 beside 15 others, or give it `threads-required` in that file.
 
+The Mutants workflow runs [cargo-mutants](https://mutants.rs/) on the code that decides once a
+week. It blocks nothing, and its run summary lists the mutants that no test caught, new ones first.
+`scripts/mutants/groups.json` names each group's files and the test modules that cover them. To test
+one file with the tests of its group, here `answers`:
+
+```sh
+cargo mutants -p priory-core -f crates/priory-core/src/tools/undo.rs --test-package priory \
+  --test-tool nextest -- --test runtime -E 'test(/^(answers|stalls|auto_answer)::/)'
+```
+
 A pull request that changes only files under `docs/`, outside `docs/schemas/`, runs only the tests
 that read `docs/`. The required `check` job still reports on it.
 
