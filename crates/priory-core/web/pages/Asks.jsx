@@ -3,8 +3,7 @@
 // second within ARM_MS sends it with the revision drawn. A draft outlives the page.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useQuery } from "@tanstack/react-query";
-import { ARM_MS, HOLD_MS, answerComments, answeredBy, heldOf, holdable, threadOfAsk, undoNote, commentsNote, askBody, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planElsewhere, planUnread, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shrunkHead, snoozeShortcut, snoozed, submitted, writeLock, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, HOLD_MS, answerComments, answeredBy, byLine, heldOf, holdable, threadOfAsk, undoNote, commentsNote, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planLocked, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shrunkHead, snoozeShortcut, snoozed, writeLock, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deckOf, plural } from "../desk.js";
 import { pathOf, searchOf, where } from "../frame.js";
@@ -20,17 +19,16 @@ import { AskOption, Busy, keyOnce } from "../components/AskOption.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
 import { Countdown } from "../components/Countdown.jsx";
-import { IssueTitle, Section, TaskSections } from "../components/TaskSections.jsx";
-import { Markdown } from "../components/Md.jsx";
+import { IssueTitle } from "../components/TaskSections.jsx";
 import { Linked, Time } from "../components/Text.jsx";
-import { usePageReads, useAsks, useDesk, useStore, useTasks } from "../hooks/useData.js";
-import { useBatch } from "../hooks/useBatch.js";
+import { useAsks, useDesk, useStore, useTasks } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { Closes, LaneGraph, LaneKey, PlanNote, Splits, closePlanEdit } from "./Batch.jsx";
+import { closePlanEdit } from "./Batch.jsx";
 import { usePlace } from "./place.js";
 import { LinkCards } from "../components/LinkCards.jsx";
+import { AskSections, CommandBlock, Recommended, RiskLine, RunnerNotes, useAskTask, useGoBatch } from "../components/AskSections.jsx";
 import { Line1 } from "../components/Lists.jsx";
 
 // What the page holds beyond the reads: the answer in flight, { id, text }; the option the first tap
@@ -85,7 +83,6 @@ export const SentLine = memo(function SentLine({ ask }) {
   const note = sentNote(ask);
   return note ? <span className={note.refused ? "t-warn" : "t-action"}>{note.text}</span> : null;
 });
-const byLine = (ask) => (answeredBy(ask.answered_by) ? ` by ${answeredBy(ask.answered_by)}` : "");
 const snoozedUntil = (ask) => `Snoozed until ${today(ask.snoozed_until) ? clock(ask.snoozed_until) : date(ask.snoozed_until)}`;
 
 export const AskRow = memo(function AskRow({ ask, current }) {
@@ -440,15 +437,6 @@ const Ran = memo(function Ran({ ran }) {
   return <p className={ran.status === "uncertain" ? "warnline" : "note"} role="status"><Icon name="terminal" size="s15" /><span>{text}</span></p>;
 });
 
-// The argv word by word, each in its own box, so a space, a quote or an empty word shows as it is.
-const CommandBlock = memo(function CommandBlock({ ask, note }) {
-  const { argv, target, dir } = ask.command;
-  return (
-    <div className="cmd"><ol className="argv" aria-label="Command, word by word">{argv.map((word, at) => <li key={at}><code>{word}</code></li>)}</ol>
-      <small>In <span className="mono">{dir}</span>{` (${target}). ${note}`}</small></div>
-  );
-});
-
 // An armed option: what the second tap does, the option, and the ring that drains over ARM_MS.
 const ArmedLabel = ({ option, runs, at }) => <><span><small>{`Tap again to ${runs ? "run" : "send"}`}</small>{`Confirm: ${option}`}<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Countdown at={at} /></>;
 
@@ -579,9 +567,10 @@ export const AskNotice = memo(function AskNotice({ id }) {
  * detail): each arms on the first tap and sends on the second, as in the detail. With `hold`, an
  * answer that can be undone sends on one tap, and the daemon holds it 5 s for Undo; new options
  * take no tap for SHOWN_MS. `onAnswered` hears each answer stored. Without `notice`, the place
- * that draws the card shows the ask's notice itself, so it outlives the card.
+ * that draws the card shows the ask's notice itself, so it outlives the card. `locked` disables
+ * them, an armed command option shows its command with `bound`, and `pairs` sets short options two to a row.
  */
-export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false, named = false, notice = true, onSend, onAnswered }) {
+export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false, named = false, notice = true, locked = null, bound = "", pairs = false, onSend, onAnswered }) {
   // Offline disables the options.
   useStore(session);
   const id = ask.id;
@@ -589,7 +578,8 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
   const { pending: held, armed: armedAny } = useStore(answers);
   const pending = held?.id === ask.id ? held : null;
   const armed = armedOn(armedAny, ask);
-  const off = offline();
+  const away = offline();
+  const off = away || Boolean(locked);
   // Every place that offers the options shows a held answer instead, with its Undo.
   const kept = heldOf(ask);
   const group = useRef(null);
@@ -602,18 +592,24 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
   };
   return (
     <>
-      <HeldOr ask={ask} named={named}><div ref={group} className="opts card-opts" role="group" aria-label={label} data-ask={ask.id}>{ask.options.map((option, i) => {
+      <HeldOr ask={ask} named={named}><div ref={group} className={`opts card-opts${pairs && paired(ask.options) ? " pair" : ""}`} role="group" aria-label={label} data-ask={ask.id}>{ask.options.map((option, i) => {
         const on = armed?.text === option;
         const recommended = option === ask.recommendation;
-        const note = hold ? [recommended && "Recommended", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ") : undefined;
-        return <AskOption key={i} option={option} index={i} recommended={recommended} note={note} sending={pending?.text === option} armed={on} off={off || Boolean(held)} label={on ? <ArmedLabel option={option} runs={false} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
+        const runs = runsCommand(ask, option);
+        const note = hold ? [recommended && "Recommended", runs && "Runs a command", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ") : undefined;
+        const button = <AskOption key={i} option={option} index={i} recommended={recommended} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
+        return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
       })}</div></HeldOr>
-      {off ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
+      {away ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
       {notice ? <AskNotice id={ask.id} /> : null}
       {kept || !notice ? null : <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer with a note…</a>}
     </>
   );
 });
+
+// Short options stand two to a row on a card, so its dock takes a row less: each label fits two lines of half the width.
+const PAIRED_CHARS = 24;
+const paired = (options) => options.length > 1 && options.every((option) => option.length <= PAIRED_CHARS);
 
 const CutNote = memo(function CutNote({ ask, task }) {
   const cut = planCut(ask, task);
@@ -624,58 +620,13 @@ const CutNote = memo(function CutNote({ ask, task }) {
 // revision, so no answer approves a plan the page did not show.
 function lockOf(ask, task, batch) {
   if (offline()) return "offline";
-  if (planUnread(ask, task)) return "plan";
-  if (runnerOf(ask)) return null;
-  return ask.state === "open" && ask.key?.startsWith("batch:") && !batch ? "plan" : null;
+  return planLocked(ask, task, batch) ? "plan" : null;
 }
 
 const LockedNote = memo(function LockedNote({ ask, task, locked, error, id }) {
   if (locked === "offline") return <p className="note" id={id}><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p>;
   if (locked) return <p className="note" id={id}><Icon name="layers" size="s15" /><span>{planWait(ask, error)}</span></p>;
   return <CutNote ask={ask} task={task} />;
-});
-
-// History: every revision and refused answer, newest first; an ask listed before Priory kept them shows its current revision.
-const AskHistory = memo(function AskHistory({ ask }) {
-  const dated = [
-    ...(ask.revisions || [{ revision: ask.revision, at: ask.since, answer: ask.answer, answered_at: ask.answered_at }]).flatMap((revision) => [
-      [revision.at, <li key={`r${revision.revision}`}><Tile state="ask" size="sm" /><span>Asked revision <b>{revision.revision}</b>{revision.question ? `: ${revision.question}` : ""}</span><Time iso={revision.at} /></li>],
-      ...(revision.answer == null ? [] : [[revision.answered_at || revision.at, <li key={`a${revision.revision}`}><Tile state="answered" size="sm" /><span>Answered <b>{revision.answer}</b>{ask.state === "answered" && revision.revision === ask.revision ? byLine(ask) : ""}</span><Time iso={revision.answered_at || revision.at} /></li>]]),
-    ]),
-    ...(ask.refused || []).map((refusal, at) => [refusal.at, <li key={`x${at}`}><Tile state="refused" size="sm" /><span className="t-warn"><b>Refused:</b>{` ${refusal.answer}, sent for revision ${refusal.revision} from ${refusal.by}: ${refusal.why}`}</span><Time iso={refusal.at} /></li>]),
-    ...submitted(ask).map((sent, at) => [sent.at, <li key={`s${at}`}><Tile state={sent.tile} size="sm" /><span className={sent.tile === "refused" ? "t-warn" : ""}>{sent.text}</span><Time iso={sent.at} /></li>]),
-  // Built oldest first; reversed, entries of the same second stay newest first through the stable sort.
-  ].reverse().sort(([a], [b]) => b.localeCompare(a));
-  const items = dated.map(([, item]) => item);
-  if (ask.state === "withdrawn") items.unshift(<li key="w"><Tile state="withdrawn" size="sm" /><span>{`Withdrawn${ask.withdrawn_why ? `: ${ask.withdrawn_why}` : ""}`}</span><span /></li>);
-  return <section className="sect" id="history"><div className="sh"><Icon name="history" size="s15" />Answer history</div><ol className="hist">{items}</ol></section>;
-});
-
-/** What the agent asks, on the ask's page and as the open ask's entry of its task's thread, after `head`. */
-export const Why = memo(function Why({ ask, id = "why", head, children }) {
-  const body = askBody(ask);
-  return (
-    <Section id={id} icon="message-text" title="What the agent asks" meta={ask.run ? <>run <span className="mono">{ask.run}</span></> : null}>
-      {head}{body ? <Markdown text={body} repo={ask.repo} /> : null}
-      {ask.text || !(body || head) ? <Markdown text={ask.text || ask.question} repo={ask.repo} /> : null}
-      {ask.tradeoff ? <p className="fact"><Icon name="scale" size="s15" /><span><b>Trade-off.</b>{` ${ask.tradeoff}`}</span></p> : null}
-      {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}{children}</Section>
-  );
-});
-
-/** The command an answer of `ask` runs, or the one an outside asker attached. */
-export const Command = memo(function Command({ ask, owner }) {
-  if (!ask.command) return null;
-  if (typeof ask.command === "string") {
-    return (
-      <section className="sect" id="command"><div className="sh"><Icon name="terminal" size="s15" />Command the asker attached</div>
-        <div className="cmd"><span className="mono">{`$ ${ask.command}`}</span><small>Priory stores this command and never runs it: the ask came from outside Priory.</small></div></section>
-    );
-  }
-  return (
-    <section className="sect" id="command"><div className="sh"><Icon name="terminal" size="s15" />Command an answer runs</div>
-      <CommandBlock ask={ask} note={`${owner ? `Runs on ${owner} when` : "Runs when"} answered ${ask.command.runs.join(" or ")}. Bound to revision ${ask.revision}. Runs at most once.`} /></section>
-  );
 });
 
 // The answer bar shows once the options scroll away; only options scrolled past shrink the header.
@@ -752,26 +703,42 @@ const AnswerSheet = memo(function AnswerSheet({ ask, task, locked, bound }) {
   );
 });
 
-/** The go ask's batch, once the batch names this ask as its go, read for this revision of the ask. */
-function useGoBatch(ask) {
-  // Another runner's batch lives on that runner; this server cannot read its plan.
-  const which = ask?.key?.startsWith("batch:") && !runnerOf(ask) ? ask.key : null;
-  const result = useBatch(which, ask?.revision ?? null);
-  const enabled = Boolean(which);
-  const batch = enabled && result.data?.ask === ask.id ? result.data : null;
-  return { batch, read: enabled ? result.data ?? null : null, error: enabled ? result.error : null };
-}
+/** The Desk card's scroll part for `ask`: what the ask's page shows under its question, from the same parts. */
+export const AskPanel = memo(function AskPanel({ ask }) {
+  const { data: task, error: taskError } = useAskTask(ask);
+  const { batch, read, error: batchError } = useGoBatch(ask);
+  const owner = runnerOf(ask);
+  const notes = <><LinkCards links={ask.links} heading="Open these before you answer" /><RunnerNotes ask={ask} owner={owner} /></>;
+  return (
+    <div id="card-why">
+      {sentNote(ask) ? <p className="sentline"><SentLine ask={ask} /></p> : null}
+      {routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}
+      <RiskLine ask={ask} /><Recommended ask={ask} />
+      <AskSections ask={ask} task={task} taskError={taskError} batch={batch} batchRead={read} batchError={batchError} card notes={notes} />
+    </div>
+  );
+});
 
-// The ask's task as /api/tasks/{id} serves it, read again with each refresh.
-// Like a page's own read, it waits while the session failed: the listings' reads heal it.
-// Another runner's task lives there, so its ask brings only the plan it posted.
-function useAskTask(ask) {
-  const id = ask?.task && !runnerOf(ask) ? ask.task : null;
-  const reads = usePageReads();
-  const result = useQuery({ queryKey: ["task", id], enabled: reads && id !== null });
-  if (id) return result;
-  return { data: runnerOf(ask) && ask.plan_file ? { plan_file: ask.plan_file, repo: ask.repo } : undefined, error: null };
-}
+/**
+ * The Desk card's dock for `ask`: every option, one tap for an answer the daemon can hold and two
+ * for the rest, locked until its plan is read, and the comments that go with the answer.
+ */
+export const AskDock = memo(function AskDock({ ask, onSend, onAnswered }) {
+  const { data: task, error: taskError } = useAskTask(ask);
+  const { read, error: batchError } = useGoBatch(ask);
+  const locked = lockOf(ask, task, read);
+  if (!ask.options?.length) return null;
+  const owner = runnerOf(ask);
+  const bound = `${owner ? `Runs on ${owner}. ` : ""}Bound to revision ${ask.revision}.`;
+  const comments = commentsNote(answerComments(ask, task));
+  return (
+    <>
+      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold pairs notice={false} locked={locked === "plan" ? locked : null} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
+      <LockedNote ask={ask} task={task} locked={locked === "plan" ? locked : null} error={(ask.approves_plan ? taskError : batchError)?.message} />
+      {comments ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{comments}</span></p> : null}
+    </>
+  );
+});
 
 const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, listed, part }) {
   useMinute();
@@ -800,8 +767,6 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     const { armed: now } = answers.get();
     if (now && (now.id !== ask.id || now.revision !== ask.revision)) disarm();
   }, [ask.id, ask.revision]);
-  // Why leads, then the plan; the task's thread holds the rest of the task.
-  const lead = (task?.plan_file || task?.plan) && !batch && !planUnread(ask, task);
   // A resize moves the options in or out of the scroll.
   // A held answer takes the options away, and an Undo brings them back.
   useBar(part, scroll, `${wide} ${options.length} ${Boolean(heldOf(ask))}`);
@@ -842,32 +807,17 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const noticeLine = notice ? <p className="warnline" role="status">{notice}</p> : null;
   const decided = ask.state !== "open"
     ? <>{noticeLine}{sentShown}<div className="rec">{ask.state === "answered" ? <span><b>{`Answered: ${ask.answer}.`}</b>{` ${ask.answered_at ? ago(ask.answered_at) : ""}${byLine(ask) ? ` By ${answeredBy(ask.answered_by)}.` : ""}`}</span> : <span><b>{`Withdrawn${ask.withdrawn_why ? `: ${ask.withdrawn_why}` : ""}.`}</b></span>}</div><Ran ran={ask.ran} /><LinkCards links={ask.links} /></>
-    : <>{noticeLine}{sentShown}{routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}{ask.recommendation ? <div className="rec"><span><b>{`Recommended: ${ask.recommendation}.`}</b></span>
-        {ask.next_action ? <span className="then"><Icon name="corner-down-right" size="s15" /><span>{ask.next_action}</span></span> : null}</div> : null}
+    : <>{noticeLine}{sentShown}{routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}<Recommended ask={ask} />
       <HeldOr ask={ask}><OptionGroup ask={ask} wide={wide} locked={locked} bound={bound} /></HeldOr><LinkCards links={ask.links} heading="Open these before you answer" /><LockedNote ask={ask} task={task} locked={locked} error={planError} id="answer-locked" />{commented}{more}
       {choiceOnly ? <p className="note" id="write-locked"><Icon name="lock" size="s15" /><span>{CHOICE_ONLY}</span></p> : null}
-      {planElsewhere(ask) ? <p className="note"><Icon name="layers" size="s15" /><span>{planElsewhere(ask)}</span></p> : null}
-      {owner ? <p className="note"><Icon name="corner-down-right" size="s15" /><span>{`This ask belongs to ${owner}. Your answer goes there through the log, and ${owner} applies it when it reads it. Snooze stays on ${owner}.`}</span></p> : null}</>;
+      <RunnerNotes ask={ask} owner={owner} /></>;
   const top = (
     <div className="ask">
       <p className="ctx">{wide ? null : <Tile state="ask" size="sm" />}<TaskKey ask={ask} owner={owner} /><span>{ask.step}</span><span>{ask.lane || ""}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} />{wide ? null : <><span><Time iso={ask.since} /></span><span>{`revision ${ask.revision}`}</span></>}</p>
-      {ask.risk_estimate ? <p className="note"><Icon name="lock" size="s15" /><span>{ask.risk_estimate.line}</span></p> : null}
+      <RiskLine ask={ask} />
       {compact ? <h1 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h1> : <h2 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h2>}<IssueTitle title={ask.task_title} heading={askHeading(ask)} />{decided}</div>
   );
-  // A go ask reads its batch's plan first; the planning task's own plan result says the same.
-  const plan = batch ? (
-    <>
-      <section className="sect" id="batchplan"><div className="sh"><Icon name="layers" size="s15" />{`Plan, ${plural(batch.entries.length, "task")} in start order`}<span className="meta">{`rev ${batch.plan_revision}`}</span></div><LaneKey /><LaneGraph batch={batch} editable={editable} /><PlanNote batch={batch} /></section>
-      <Closes batch={batch} /><Splits batch={batch} />
-    </>
-  ) : null;
-  // A task read again that failed keeps its last read, and says so (DESIGN.md, Error). Offline, the strip says it.
-  const unread = task && taskError && !offline() ? <p className="note" role="status">{`Could not read task ${ask.task} again: ${taskError.message}. This is its last read.`}</p> : null;
-  const sections = (
-    <>
-      <Why ask={ask} />{plan}{unread}{lead ? <TaskSections task={task} only={["plan"]} ask={ask} /> : null}<AskHistory ask={ask} /><Command ask={ask} owner={owner} />
-    </>
-  );
+  const sections = <AskSections ask={ask} task={task} taskError={taskError} batch={batch} batchRead={batchRead} batchError={batchError} editable={editable} />;
   if (wide) return <><div className="pinned">{header}{top}</div><div className="scroll" data-sections ref={scroll}>{sections}</div></>;
   const recommended = options.find((option) => option === ask.recommendation) || options[0];
   const barArmed = armed !== null && armed.text === recommended;

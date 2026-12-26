@@ -1,0 +1,171 @@
+import { expect, waitFor, within } from "storybook/test";
+import { Framed } from "../.storybook/framed.jsx";
+import { later, tap } from "../.storybook/hands.js";
+import { fail, late } from "../.storybook/server.js";
+import { useSize } from "../hooks/useScreen.js";
+import { keyOf } from "../queries.js";
+import { history } from "../reads/history.js";
+import { DeskDrawer, DeskList, DeskPage } from "./Desk.jsx";
+
+// The Desk's card for each kind of ask: the card shows what the ask's page shows, and its dock
+// answers it. A text over 1 KiB parses in the built Markdown worker, which Storybook does not
+// serve, so the demo's pictures show the long plan and the chart.
+const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+const SHORT_PLAN = `# Plan: retry a failed export
+
+1. Keep each failed export in the queue with its reason.
+2. Retry it at most twice, an hour apart.
+`;
+const PLAN = `# Plan: export invoices as PDF
+
+## Measured
+
+- An export of 400 invoices takes 38 s and holds 1.2 GB.
+- 3 of 12 customers asked for a per-month file.
+
+## The change
+
+1. Stream each invoice to the PDF writer, page by page.
+2. Add a month filter to the export dialog.
+3. Keep the CSV export as it is.
+
+## How I prove it
+
+- A test exports 400 invoices under 300 MB.
+- A story for the month filter at 390 and 1280 px.
+`;
+const planFile = (text, ask = 3) => ({ ask, revision: 1, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: false }], comments: [] });
+const task = (text) => ({ id: 3, key: "ENG-412", title: "Export invoices as PDF", repo: "acme/shop", state: "asked", brief: { request: "Export invoices as PDF." }, plan_file: planFile(text), runs: [] });
+const ask = (fields) => ({ id: 3, task: 3, key: "ENG-412", step: "plan", state: "open", revision: 1, since: ago(40), question: "Approve the plan for the invoice export?", options: ["approve", "revise"], recommendation: "approve", dismissable: false, ...fields });
+const TODO = { kind: "todo", id: 5, what: "Renew the staging certificate", priority: "info", since: ago(30), turn: { party: "you", why: "a to-do" } };
+const itemOf = (one) => ({ kind: "ask", id: one.id, task: one.task, key: one.key, step: one.step, what: one.question, since: one.since, priority: "warning", turn: { party: "you", why: "an ask waits" } });
+const deskOf = (one) => ({ revision: 4, counts: {}, items: [itemOf(one), TODO], ranked: [itemOf(one), TODO], next: null });
+
+const seeded = (one, read = null) => (cache) => {
+  cache.setQueryData(keyOf("links"), []);
+  cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
+  cache.setQueryData(keyOf("desk"), deskOf(one));
+  cache.setQueryData(keyOf("asks"), { asks: [one], bands: [], older: { answered: 0, withdrawn: 0 } });
+  cache.setQueryData(keyOf("queue"), { running: [], waiting: [], asleep: [], up_next: [] });
+  cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
+  cache.setQueryData(history(null).queryKey, { pages: [{ since: Date.now() - 9 * 3600_000, items: [], failures: [], more: false, next: null, revision: 1 }], pageParams: [null] });
+  if (read) cache.setQueryData(["task", 3], read);
+};
+
+const Deck = () => (useSize() === "compact" ? <DeskPage /> : <><DeskList /><DeskDrawer /></>);
+
+export default {
+  title: "Desk/Asks",
+  render: ({ href }) => <Framed href={href}><Deck /></Framed>,
+  args: { href: "/?card=ask:3" },
+  parameters: { layout: "fullscreen" },
+};
+
+const PLAN_ASK = ask({ approves_plan: true });
+const posts = (server) => server.sent.filter((request) => request.method === "POST" && request.path !== "/api/seen");
+
+// A plan approval with no text: the card shows the whole plan, and approve goes on one tap, held 5 s for Undo.
+export const PlanApproval = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(PLAN_ASK, task(PLAN)), server: { "POST /api/asks/3/answer": late({ ok: "held", ask: { ...PLAN_ASK, pending: { call: "c1", answer: "approve", by: "serve", left_ms: 5000 } } }) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const approve = await page.findByRole("button", { name: /^approve/ });
+    await later(600);
+    await step("the dock takes a third of the screen at most", async () => {
+      const dock = canvasElement.querySelector(".card .tdock");
+      await expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(innerHeight * 0.34);
+    });
+    await step("one tap on approve sends it, held for Undo, while the reply is late", async () => {
+      await tap(approve);
+      await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ option: "approve", revision: 1, hold_ms: 5000 })]));
+      server.release();
+    });
+  },
+};
+
+// The same on a wide screen: the list beside the card.
+export const PlanApprovalWide = { globals: { viewport: { value: "wide" } }, parameters: { seed: seeded(PLAN_ASK, task(PLAN)) } };
+
+// Another runner's plan approval: its plan comes with the ask, and its answer takes two taps.
+const RUNNER_ASK = ask({ id: "laptop:3", approves_plan: true, runner: "laptop", submissions: [], plan_file: planFile(SHORT_PLAN, 3), last_seen: ago(1) });
+export const AnotherRunnersPlan = {
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/?card=ask:laptop%3A3" },
+  parameters: { seed: seeded(RUNNER_ASK), server: { "POST /api/asks/laptop%3A3/answer": fail(409, { error: "a newer revision" }) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await page.findByText(/This ask belongs to laptop/);
+    const approve = await page.findByRole("button", { name: /^approve/ });
+    await later(600);
+    await step("the first tap arms, the second sends, and a refusal says why", async () => {
+      await tap(approve);
+      await page.findByText(/Tap again to send/);
+      await later(600);
+      await tap(approve);
+      await waitFor(() => expect(posts(server)).toHaveLength(1));
+      await waitFor(() => expect(canvasElement.querySelector(".card .tdock .warnline")).not.toBeNull());
+    });
+  },
+};
+
+// A plan that cannot be read says so and offers Retry; the options wait for it.
+export const PlanFailsToLoad = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(PLAN_ASK), server: { "GET /api/tasks/3": [fail(500, { error: "the state database is busy" }), task(SHORT_PLAN)] } },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    const retry = await page.findByRole("button", { name: "Retry" });
+    await waitFor(() => expect(page.getByRole("button", { name: /^approve/ })).toHaveAttribute("aria-disabled", "true"));
+    await later(600);
+    await step("Retry reads the plan again, and the options open", async () => {
+      await tap(retry);
+      await page.findByText("Keep each failed export in the queue with its reason.");
+      await waitFor(() => expect(page.getByRole("button", { name: /^approve/ })).not.toHaveAttribute("aria-disabled", "true"));
+    });
+  },
+};
+
+// A command ask: the card shows the command, and its option runs it on the second tap.
+const COMMAND_ASK = ask({ step: "deploy", question: "Deploy ENG-412 to staging?", options: ["deploy", "wait"], recommendation: "deploy", command: { argv: ["./deploy", "staging", "--service", "mailer"], target: "worktree", dir: "/srv/shop", runs: ["deploy"] } });
+export const Command = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(COMMAND_ASK), server: { "POST /api/asks/3/answer": [late({ ok: "answered", ask: { ...COMMAND_ASK, state: "answered", answer: "deploy" } })] } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const deploy = await page.findByRole("button", { name: /^deploy/ });
+    await later(600);
+    await step("the first tap arms and shows the command, the second runs it", async () => {
+      await tap(deploy);
+      await page.findByText(/Tap again to run/);
+      await later(600);
+      await tap(await page.findByRole("button", { name: /Confirm: deploy/ }));
+      await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ option: "deploy", run: true })]));
+      server.release();
+    });
+  },
+};
+
+// A review ask with pictures and links: two taps, never held.
+export const ReviewAsk = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(ask({ step: "review", review: true, question: "Do the new pictures look right?", text: "The panel at 390 px and 1280 px, light and dark.\n\n![The card at 390 px](https://example.com/390.png)", options: ["looks right", "change it"], recommendation: "looks right", links: [{ title: "Screenshots, light and dark", url: "https://example.com/shots" }, { title: "The approved mockup", url: "https://example.com/mockup" }] })) },
+};
+
+// Five options: the dock scrolls them, at a third of the screen at most.
+export const FiveOptions = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(ask({ step: "implement", question: "Which staging cluster should the search tests use?", text: "The default cluster refused the connection twice.", options: ["staging-a", "staging-b", "staging-c, with the older index", "skip the integration tests", "wait an hour and ask again"], recommendation: "staging-b" })) },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: /^wait an hour/ });
+    const dock = canvasElement.querySelector(".card .tdock");
+    await expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(innerHeight * 0.34);
+    await expect(dock.scrollHeight).toBeGreaterThan(dock.clientHeight);
+  },
+};
+
+// A long text with pictures, as an agent writes it.
+export const LongTextWithPictures = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(ask({ step: "implement", question: "Keep the old export dialog for a release?", text: `${"The new dialog streams each invoice, so an export of 400 invoices holds under 300 MB. ".repeat(8)}\n\n![The old dialog](https://example.com/old.png)\n\n![The new dialog](https://example.com/new.png)\n\n${"Three customers asked for a per-month file, and the new dialog gives it. ".repeat(6)}`, tradeoff: "Keeping both doubles the dialog's tests for one release.", what_waits: "The release notes.", options: ["keep both", "new only"], recommendation: "new only" })) },
+};
