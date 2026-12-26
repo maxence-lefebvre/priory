@@ -34,7 +34,8 @@ pub(crate) fn read(db: &Connection, home: &Path, task: i64) -> rusqlite::Result<
         .query_map(params![repo, pull as i64, PERSON], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let diff = Diff::now(db, home, task, &paths)?;
+    let subject = format!("{repo}#{pull}");
+    let diff = Diff::now(crate::diff::locate_pull(db, home, task, &subject)?, &paths);
     let mut drafts = Vec::new();
     let mut statement = db.prepare(
         "SELECT id, kind, head, path, side, first, last, quote, evidence, x, y, body, at

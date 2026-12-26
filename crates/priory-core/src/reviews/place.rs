@@ -122,25 +122,22 @@ pub(super) struct Diff {
 }
 
 impl Diff {
-    /// Task `task`'s diff at its current commits with the shown lines of `paths`, read with one
-    /// git call, or why it has none to read now.
+    /// The diff `located` at its current commits with the shown lines of `paths`, read with one
+    /// git call, or why it has none to read now. It runs git, so the daemon calls it off its loop.
     pub(super) fn now(
-        db: &rusqlite::Connection,
-        home: &std::path::Path,
-        task: i64,
+        located: Option<Result<crate::diff::Located, crate::diff::Missing>>,
         paths: &[&str],
-    ) -> rusqlite::Result<Result<Diff, String>> {
-        let located = match crate::diff::locate(db, home, task)? {
-            Some(located) => located,
-            None => return Ok(Err(format!("there is no task {task}"))),
+    ) -> Result<Diff, String> {
+        let Some(located) = located else {
+            return Err("the review's task is gone".to_owned());
         };
         let listed = match crate::diff::files(located.clone(), None, None) {
             Ok(listed) => listed,
-            Err((_, why)) => return Ok(Err(why)),
+            Err((_, why)) => return Err(why),
         };
         let (Some(base), Some(head)) = (listed["base"].as_str(), listed["head"].as_str()) else {
             let reason = listed["reason"].as_str().unwrap_or("the diff is not ready");
-            return Ok(Err(reason.to_owned()));
+            return Err(reason.to_owned());
         };
         let read = match paths.is_empty() {
             true => Ok(BTreeMap::new()),
@@ -153,10 +150,10 @@ impl Diff {
                 })
                 .map_err(|(_, why)| why),
         };
-        Ok(Ok(Diff {
+        Ok(Diff {
             head: head.to_owned(),
             read,
-        }))
+        })
     }
 
     /// The lines the diff shows of `path`: none for a file it does not change.

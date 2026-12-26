@@ -580,9 +580,15 @@ mod tests {
     }
 }
 
-/// The login `gh` runs as, which the runners post as, or `None` while `gh` cannot say.
+/// The login `gh` runs as, which the runners post as, or `None` while `gh` cannot say. Kept for
+/// the process's life, as the intake keeps it.
 pub fn login() -> Option<&'static str> {
     viewer()
+}
+
+/// The login `gh` runs as now, asked again on each call, since a person can switch it.
+pub fn login_now() -> Option<String> {
+    gh::<Login>("user", &[]).ok().map(|user| user.login)
 }
 
 #[derive(Deserialize)]
@@ -595,14 +601,21 @@ struct Review {
 }
 
 /// The review of pull request `number` of `repo` that `login` wrote with `mark` in its body: its id
-/// and URL, read from every page. A page that fails makes the answer unknown, never `None`.
+/// and URL, read from every page. A page that fails, or a read past `deadline`, makes the answer
+/// unknown, never `None`.
 pub fn review_with(
     repo: &str,
     number: u64,
     mark: &str,
     login: &str,
+    deadline: std::time::Instant,
 ) -> Result<Option<(u64, String)>, String> {
     for page in 1.. {
+        if std::time::Instant::now() >= deadline {
+            return Err(format!(
+                "reading page {page} of the reviews ran past its time"
+            ));
+        }
         let path = format!("repos/{repo}/pulls/{number}/reviews?per_page={PAGE}&page={page}");
         let batch: Vec<Review> = gh(&path, &[])?;
         let found = batch.iter().find(|review| {

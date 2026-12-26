@@ -204,34 +204,23 @@ fn checked(
         )));
     }
     let mut seen = std::collections::BTreeSet::new();
-    let mut bytes = sent.summary.len();
+    let mut found = Vec::new();
     for draft in &sent.drafts {
         if !seen.insert(draft) {
             return Ok(Some(refused(422, format!("draft {draft} is named twice"))));
         }
-        let found: Option<(String, i64, String, Option<String>, i64)> = tx
+        let draft_of: Option<(String, i64, String, Option<String>)> = tx
             .query_row(
-                "SELECT repo, pull, by, review, length(CAST(body AS BLOB))
-                   + coalesce(length(CAST(quote AS BLOB)), 0) FROM review_drafts WHERE id = ?1",
+                "SELECT repo, pull, by, review FROM review_drafts WHERE id = ?1",
                 [draft],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
-        match found {
-            Some((of, number, by, None, size))
-                if of == repo && number == pull as i64 && by == PERSON =>
-            {
-                bytes += size as usize;
+        match draft_of {
+            Some((of, number, by, None)) if of == repo && number == pull as i64 && by == PERSON => {
+                found.push(*draft);
             }
-            Some((_, _, _, Some(review), _)) => {
+            Some((_, _, _, Some(review))) => {
                 return Ok(Some(refused(
                     409,
                     format!("draft {draft} went with review {review}"),
@@ -245,13 +234,44 @@ fn checked(
             }
         }
     }
+    let bytes = flat_size(&sent.summary, &comments_of(tx, &found)?);
     if bytes > REVIEW {
         return Ok(Some(refused(
             422,
-            format!("the review holds {bytes} bytes, over {REVIEW}: send it in two reviews"),
+            format!(
+                "the review would be {bytes} bytes on GitHub with every comment in its body, over {REVIEW}: send it in two reviews"
+            ),
         )));
     }
     Ok(None)
+}
+
+/// The bytes of the review's body on GitHub when every comment goes in it, as after GitHub
+/// refuses a comment's line: the most the body can hold, counted before anything goes out.
+pub(super) fn flat_size(summary: &str, comments: &[Sent]) -> usize {
+    let mark = super::post::mark(&uuid::Uuid::nil().to_string());
+    let mut bytes = summary.len() + mark.len() + 2;
+    for comment in comments {
+        if let super::Anchor::Line {
+            path,
+            first,
+            last,
+            quote,
+            ..
+        } = &comment.anchor
+        {
+            let entry = super::in_body(
+                path,
+                *first,
+                *last,
+                "on an older commit",
+                quote,
+                &comment.body,
+            );
+            bytes += entry.len() + 2;
+        }
+    }
+    bytes
 }
 
 /// Why `answer` cannot go with a review of `task`: its ask is another task's, moved or closed, or
@@ -294,21 +314,38 @@ fn answerable(
         return Ok(None);
     }
     let subject = format!("{repo}#{pull}");
-    let now: Option<String> = tx
-        .query_row(
-            "SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = ?1
-               AND type LIKE 'github.pull_request%' AND json_extract(data, '$.head_sha') IS NOT NULL
-             ORDER BY seq DESC LIMIT 1",
-            [&subject],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(now.filter(|now| now != read).map(|now| {
-        refused(
+    // The page shows the mirror's head, which a fetch pins: the intake may not have read a push
+    // yet. Only without a fetch does the intake's head stand in.
+    let located = crate::diff::locate_pull(tx, &priory_runtime::runtime::home(), task, &subject)?;
+    let pinned = located
+        .and_then(Result::ok)
+        .and_then(|located| crate::diff::pinned_head(&located));
+    let now = match pinned {
+        Some(pinned) => Some(pinned),
+        None => tx
+            .query_row(
+                "SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = ?1
+                   AND type LIKE 'github.pull_request%'
+                   AND json_extract(data, '$.head_sha') IS NOT NULL
+                 ORDER BY seq DESC LIMIT 1",
+                [&subject],
+                |row| row.get(0),
+            )
+            .optional()?,
+    };
+    Ok(match now {
+        None => Some(refused(
             409,
-            format!("{subject} moved to {now} since the page read {read}: read the diff again before this answer"),
-        )
-    }))
+            format!("Priory knows no head of {subject} yet: read the diff, then answer"),
+        )),
+        Some(now) if now != read => Some(refused(
+            409,
+            format!(
+                "{subject} moved to {now} since the page read {read}: read the diff again before this answer"
+            ),
+        )),
+        Some(_) => None,
+    })
 }
 
 /// The comments `drafts`, in the order the message and the post list them.
@@ -405,7 +442,8 @@ pub(super) fn message(repo: &str, pull: u64, summary: &str, comments: &[Sent]) -
                 };
                 let head = &comment.head[..12.min(comment.head.len())];
                 text.push_str(&format!(
-                    "Comment {number}, on {path} {lines} ({side}) at commit {head}:\n"
+                    "Comment {number}, on {} {lines} ({side}) at commit {head}:\n",
+                    super::quoted(path)
                 ));
                 for line in quote.lines() {
                     text.push_str(&format!("> {line}\n"));
@@ -625,20 +663,30 @@ pub(super) fn withdraw(
 }
 
 /// Ends the hold of each review whose time passed and whose answer, if any, is not held: a held
-/// answer's tick applies its review. One transaction each, so an undo takes the same lock.
+/// answer's tick applies its review. One transaction each, so an undo takes the same lock. A held
+/// answer that ended without its review, as a release before reviews ends it, decides the review:
+/// it goes only with an answer that applied.
 pub(crate) fn tick(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
     let due = db
         .prepare(&format!(
-            "SELECT call FROM reviews WHERE outcome IS NULL AND due <= {NOW_MS}
+            "SELECT call, (SELECT outcome FROM pending_answers
+                 WHERE pending_answers.call = reviews.call)
+             FROM reviews WHERE outcome IS NULL AND due <= {NOW_MS}
              AND NOT EXISTS (SELECT 1 FROM pending_answers WHERE pending_answers.call = reviews.call
                AND pending_answers.outcome IS NULL)
              ORDER BY due"
         ))?
-        .query_map([], |row| row.get::<_, String>(0))?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for call in due {
+    for (call, answer) in due {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        apply(&tx, trace, &call)?;
+        match answer.as_deref() {
+            None => apply(&tx, trace, &call)?,
+            Some("withdrawn") => withdrawn_with(&tx, &call)?,
+            Some(outcome) => answered(&tx, trace, &call, outcome == "applied")?,
+        }
         tx.commit()?;
     }
     Ok(())

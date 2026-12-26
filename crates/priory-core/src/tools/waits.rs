@@ -419,7 +419,9 @@ pub(crate) fn event(
         let data: Value = serde_json::from_str(&data).expect("inbox data is JSON");
         // It reaches the task with the next prompt that wakes it for another reason.
         // A person's review that Priory copied to GitHub reached the task when it was sent.
-        if crate::decision::settled(&data) || data["copy"] == true {
+        let copy = priory_intake::intake::FEEDBACK.contains(&kind_of_event.as_str())
+            && data["copy"] == true;
+        if crate::decision::settled(&data) || copy {
             continue;
         }
         let on = data["repo"]

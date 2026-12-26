@@ -12,6 +12,7 @@ mod post;
 mod send;
 
 pub(crate) use listed::read;
+pub use post::Posts;
 pub(crate) use post::tick as post;
 pub use send::{Answered, Send};
 pub(crate) use send::{answered, tick, withdrawn_with};
@@ -20,8 +21,9 @@ pub(crate) use send::{answered, tick, withdrawn_with};
 pub const DRAFTS: i64 = 200;
 /// The most bytes of a comment's text, of its quote, and of a review's summary.
 pub const TEXT: usize = 4 * 1024;
-/// The most bytes of a review's summary and comments together: GitHub takes 65,536 characters in
-/// a review's body, where the comments outside the diff go.
+/// The most bytes of a review's body on GitHub with every comment in it, as a refused line puts
+/// them: its summary, and each comment's file, lines, quote and text. GitHub takes 65,536
+/// characters in a review's body.
 pub const REVIEW: usize = 60_000;
 /// Who writes from the web view.
 pub(crate) const PERSON: &str = crate::listing::ME;
@@ -181,12 +183,14 @@ pub fn status(refusal: &str) -> (u16, &str) {
     }
 }
 
-/// The pull request of `task`'s own branch, else its newest one: its repository and number.
+/// The pull request of `task`'s own branch, as `diff::locate` reads it: its repository and number.
+/// In a stack, another branch's pull request is never this task's to review now.
 pub(crate) fn pull_of(db: &Connection, task: i64) -> rusqlite::Result<Option<(String, u64)>> {
     let resource: Option<String> = db
         .query_row(
             "SELECT resource FROM pull_requests WHERE task = ?1
-             ORDER BY branch IS (SELECT branch FROM tasks WHERE id = ?1) DESC, rowid DESC LIMIT 1",
+               AND branch = (SELECT branch FROM tasks WHERE id = ?1)
+             ORDER BY rowid DESC LIMIT 1",
             [task],
             |row| row.get(0),
         )
@@ -374,6 +378,91 @@ fn no_pull(tx: &Transaction, task: i64) -> rusqlite::Result<String> {
 
 pub(crate) fn is_sha(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Whether the GitHub feedback of type `kind` with `data` is a person's review that Priory copied
+/// to GitHub: the intake marked it, or its mark names a review this state posted and its author is
+/// the login that posted it. The second holds when `gh`'s login changed after the intake read it.
+pub(crate) fn copied(
+    db: &Connection,
+    kind: &str,
+    data: &serde_json::Value,
+) -> rusqlite::Result<bool> {
+    if !priory_intake::intake::FEEDBACK.contains(&kind) {
+        return Ok(false);
+    }
+    if data["copy"] == true {
+        return Ok(true);
+    }
+    let (Some(body), Some(actor)) = (data["body"].as_str(), data["actor"].as_str()) else {
+        return Ok(false);
+    };
+    for call in post::marked(body) {
+        let ours: bool = db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM reviews WHERE call = ?1 AND login = ?2)",
+            params![call, actor],
+            |row| row.get(0),
+        )?;
+        if ours {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// A file's name as the agent reads it: quoted, with a newline or a quote escaped, so a name
+/// never passes as the person's words.
+pub(crate) fn quoted(path: &str) -> String {
+    format!("{path:?}")
+}
+
+/// The longest run of backticks in `text`.
+fn ticks(text: &str) -> usize {
+    text.split(|letter| letter != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or(0)
+}
+
+/// `path` as GitHub's Markdown shows it: escaped, in a code span longer than any run of backticks
+/// in it, so it renders as one line of code and mentions nobody.
+pub(crate) fn code_span(path: &str) -> String {
+    let escaped = path.escape_debug().to_string();
+    let fence = "`".repeat(ticks(&escaped) + 1);
+    // A space keeps a name that starts or ends with a backtick from joining the fence.
+    let pad = match escaped.starts_with('`') || escaped.ends_with('`') {
+        true => " ",
+        false => "",
+    };
+    format!("{fence}{pad}{escaped}{pad}{fence}")
+}
+
+/// `quote` in a fenced block longer than any run of backticks in it: GitHub renders it as code,
+/// where `@name` mentions nobody and `#1` links nothing.
+pub(crate) fn fenced(quote: &str) -> String {
+    let fence = "`".repeat((ticks(quote) + 1).max(3));
+    format!("{fence}\n{quote}\n{fence}")
+}
+
+/// A comment as the review's body on GitHub holds it: its file, lines and why it is not on a line,
+/// its quote as code, then the person's text.
+pub(crate) fn in_body(
+    path: &str,
+    first: i64,
+    last: i64,
+    why: &str,
+    quote: &str,
+    body: &str,
+) -> String {
+    let lines = match first == last {
+        true => format!("line {first}"),
+        false => format!("lines {first} to {last}"),
+    };
+    format!(
+        "{} {lines}, {why}:\n\n{}\n\n{body}",
+        code_span(path),
+        fenced(quote)
+    )
 }
 
 #[cfg(test)]

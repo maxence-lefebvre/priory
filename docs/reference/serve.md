@@ -1087,8 +1087,8 @@ needs a JSON body of at most 16 KiB, as the other [writes](#writes) do. A task n
 | ----- | ---- |
 | `400` | a body that does not parse, a send with no `call`, or an answer with both or neither of `option` and `text` |
 | `404` | no such task, draft or review of the task, or another runner's task |
-| `409` | the draft went with another review; a review of the pull request is held; the call already sent a review, or its undo came first; the ask is answered or asked again; an irreversible answer on a head that moved; an undo after the review was sent |
-| `422` | a field past its cap or out of range; 200 drafts already; a task with no pull request; a review no agent can hear; an answer the daemon refuses, or one that takes no hold sent with `hold_ms` |
+| `409` | the draft went with another review; a review of the pull request is held; the call already sent a review, or its undo came first; the ask is answered or asked again; an irreversible answer on a head other than the one the diff's last fetch pinned, or before Priory knows any head; an undo after the review was sent |
+| `422` | a field past its cap or out of range; 200 drafts already; a review whose body on GitHub, with every comment in it, would pass 60,000 bytes; a task whose own branch has no pull request; a review no agent can hear; an answer the daemon refuses, or one that takes no hold sent with `hold_ms` |
 
 A resend with the same `call` gets the same reply.
 

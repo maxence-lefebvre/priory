@@ -215,7 +215,7 @@ fn record_path(wanted: &Wanted, task: i64) -> PathBuf {
     wanted.mirror.join("priory").join(format!("{task}.json"))
 }
 
-fn read(wanted: &Wanted) -> Record {
+pub(super) fn read(wanted: &Wanted) -> Record {
     let text = fs::read(record_path(wanted, wanted.task)).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }

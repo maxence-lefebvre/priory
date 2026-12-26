@@ -1,6 +1,7 @@
 //! The copy of a sent review on GitHub: one review of plain comments, posted with the `gh` login
 //! of this runner. A post that may have reached GitHub is found by its mark before any new try,
-//! so a review is never posted twice and never lost.
+//! so a review is never posted twice and never lost. Every `gh` and `git` call runs on a thread of
+//! its own, as `evidence::tick` runs its commands, so a GitHub that hangs never stops the loop.
 
 use super::place::{self, Diff, Placed};
 use super::send::{Sent, sent_with};
@@ -8,29 +9,85 @@ use super::{Anchor, NOW_MS, refused};
 use priory_runtime::runtime::{self, PostFailed, REVIEW_MARK};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::Path;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 /// How long a review keeps trying to reach GitHub before the desk says it did not.
 const TRYING: &str = "-30 minutes";
-/// The most reviews one tick posts or looks for.
-const PER_TICK: usize = 3;
+/// The most copies that read or post at once.
+const RUNNING: usize = 3;
+/// The most time one look takes in all: its reads of the reviews, of `gh`'s login and of the diff.
+const LOOK: Duration = Duration::from_secs(120);
 
 /// The line that marks the copy of review `call`.
 pub(crate) fn mark(call: &str) -> String {
     format!("{REVIEW_MARK}{call} -->")
 }
 
-/// Posts, or looks for, each review whose copy is due on GitHub.
-pub(crate) fn tick(db: &mut Connection, home: &Path) -> rusqlite::Result<()> {
+/// The review ids that a mark in `body` names.
+pub(crate) fn marked(body: &str) -> impl Iterator<Item = &str> {
+    body.match_indices(REVIEW_MARK).filter_map(|(at, _)| {
+        let rest = &body[at + REVIEW_MARK.len()..];
+        let call = rest.split_once(" -->")?.0;
+        uuid::Uuid::parse_str(call).is_ok().then_some(call)
+    })
+}
+
+/// The copies that read or post now, by review.
+#[derive(Default)]
+pub struct Posts {
+    running: HashMap<String, JoinHandle<Done>>,
+}
+
+/// How a thread of a copy ended.
+enum Done {
+    /// The copy is on GitHub, at this address.
+    Found(String),
+    /// Nothing went out, and the copy tries again later, for this reason.
+    Later(String),
+    /// The copy stops trying: it did not reach GitHub, or `maybe` it did and no read can say.
+    Failed { maybe: bool, why: String },
+    /// The review to post, as `login`.
+    Ready { login: String, body: Vec<u8> },
+    /// What the post did.
+    Posted(Result<String, PostFailed>),
+}
+
+/// Stores what each finished copy did, then starts the copies that are due, up to `RUNNING`.
+pub(crate) fn tick(db: &mut Connection, home: &Path, posts: &mut Posts) -> rusqlite::Result<()> {
+    let finished: Vec<String> = posts
+        .running
+        .iter()
+        .filter(|(_, job)| job.is_finished())
+        .map(|(call, _)| call.clone())
+        .collect();
+    for call in finished {
+        let job = posts.running.remove(&call).expect("a finished copy runs");
+        let done = job
+            .join()
+            .unwrap_or_else(|_| Done::Later("its thread panicked".to_owned()));
+        ended(db, posts, &call, done)?;
+    }
+    if posts.running.len() >= RUNNING {
+        return Ok(());
+    }
     let due = db
         .prepare(&format!(
             "SELECT call FROM reviews WHERE github IN ('due', 'posting', 'unsure')
-             AND next_try <= {NOW_MS} ORDER BY next_try LIMIT {PER_TICK}"
+             AND next_try <= {NOW_MS} ORDER BY next_try LIMIT {}",
+            RUNNING * 2
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for call in due {
-        copy(db, home, &call)?;
+        if posts.running.len() >= RUNNING {
+            break;
+        }
+        if !posts.running.contains_key(&call) {
+            start(db, home, posts, &call)?;
+        }
     }
     Ok(())
 }
@@ -47,8 +104,8 @@ struct Due {
     why: Option<String>,
 }
 
-fn copy(db: &mut Connection, home: &Path, call: &str) -> rusqlite::Result<()> {
-    let due = db.query_row(
+fn due(db: &Connection, call: &str) -> rusqlite::Result<Due> {
+    db.query_row(
         &format!(
             "SELECT repo, pull, task, summary, github, login, flat,
                first_try IS NOT NULL AND first_try < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '{TRYING}'),
@@ -69,36 +126,67 @@ fn copy(db: &mut Connection, home: &Path, call: &str) -> rusqlite::Result<()> {
                 why: row.get(8)?,
             })
         },
-    )?;
-    if due.late {
-        let why = due.why.as_deref().unwrap_or("GitHub did not answer");
-        return failed(db, call, &due, &format!("for 30 minutes: {why}"));
-    }
-    let Some(login) = due
-        .login
-        .clone()
-        .or_else(|| priory_intake::intake::github_login().map(str::to_owned))
-    else {
-        return later(db, call, "gh names no login to post as");
-    };
-    let mark = mark(call);
-    // A post that may have reached GitHub posts nothing new until a read of every page says no.
-    if due.github != "due" {
-        match priory_intake::intake::review_with(&due.repo, due.pull, &mark, &login) {
-            Ok(Some((_, url))) => return posted(db, call, &url),
-            Ok(None) => {}
-            Err(why) => return later(db, call, &format!("reading the reviews failed: {why}")),
-        }
-    }
+    )
+}
+
+/// Reads what the copy of review `call` needs from the state, then looks on a thread.
+fn start(db: &Connection, home: &Path, posts: &mut Posts, call: &str) -> rusqlite::Result<()> {
+    let due = due(db, call)?;
     let Some(task) = due.task else {
-        return failed(
-            db,
-            call,
-            &due,
-            "it names no task, whose diff places its comments",
-        );
+        let why = "it names no task, whose diff places its comments";
+        return failed(db, call, &due, false, why);
     };
     let comments = sent_with(db, call)?;
+    // The review's own pull request, even once its task works on another branch of a stack.
+    let subject = format!("{}#{}", due.repo, due.pull);
+    let located = crate::diff::locate_pull(db, home, task, &subject)?;
+    let mark = mark(call);
+    let job = std::thread::spawn(move || look(&due, located, &comments, &mark));
+    posts.running.insert(call.to_owned(), job);
+    Ok(())
+}
+
+/// Off the loop: whether GitHub holds the copy already, else the review to post.
+fn look(
+    due: &Due,
+    located: Option<Result<crate::diff::Located, crate::diff::Missing>>,
+    comments: &[Sent],
+    mark: &str,
+) -> Done {
+    let deadline = Instant::now() + LOOK;
+    // A post that may have reached GitHub posts nothing new until a read of every page says no.
+    // The read comes before the 30 minutes count, so a desktop that slept finds its copy.
+    if due.github != "due" {
+        let Some(login) = due
+            .login
+            .clone()
+            .or_else(priory_intake::intake::github_login_now)
+        else {
+            let why = "gh names no login to read the reviews as".to_owned();
+            return match due.late {
+                true => Done::Failed { maybe: true, why },
+                false => Done::Later(why),
+            };
+        };
+        match priory_intake::intake::review_with(&due.repo, due.pull, mark, &login, deadline) {
+            Ok(Some((_, url))) => return Done::Found(url),
+            Ok(None) => {}
+            Err(why) if due.late => {
+                let why = format!("reading its reviews failed: {why}");
+                return Done::Failed { maybe: true, why };
+            }
+            Err(why) => return Done::Later(format!("reading the reviews failed: {why}")),
+        }
+    }
+    if due.late {
+        let why = due.why.as_deref().unwrap_or("GitHub did not answer");
+        let why = format!("for 30 minutes: {why}");
+        return Done::Failed { maybe: false, why };
+    }
+    // Asked again for each post: a person can switch `gh`'s login.
+    let Some(login) = priory_intake::intake::github_login_now() else {
+        return Done::Later("gh names no login to post as".to_owned());
+    };
     let paths: Vec<&str> = comments
         .iter()
         .filter_map(|comment| match &comment.anchor {
@@ -106,33 +194,47 @@ fn copy(db: &mut Connection, home: &Path, call: &str) -> rusqlite::Result<()> {
             Anchor::Shot { .. } => None,
         })
         .collect();
-    let diff = match Diff::now(db, home, task, &paths)? {
-        Ok(diff) => diff,
-        Err(why) => return later(db, call, &format!("the diff is not ready: {why}")),
-    };
-    let review = match payload(&diff, &due, &comments, &mark) {
-        Ok(review) => review,
-        Err(why) => return later(db, call, &format!("the diff is not ready: {why}")),
-    };
-    db.execute(
-        &format!(
-            "UPDATE reviews SET github = 'posting', tries = tries + 1, login = ?2,
-               first_try = coalesce(first_try, {NOW_MS}) WHERE call = ?1"
-        ),
-        params![call, login],
-    )?;
-    let body = serde_json::to_vec(&review).expect("a review serializes");
-    match runtime::post_review(&due.repo, due.pull, &body) {
-        Ok(reply) => {
+    let review = Diff::now(located, &paths).and_then(|diff| payload(&diff, due, comments, mark));
+    match review {
+        Ok(review) => Done::Ready {
+            login,
+            body: serde_json::to_vec(&review).expect("a review serializes"),
+        },
+        Err(why) => Done::Later(format!("the diff is not ready: {why}")),
+    }
+}
+
+fn ended(db: &Connection, posts: &mut Posts, call: &str, done: Done) -> rusqlite::Result<()> {
+    let due = due(db, call)?;
+    match done {
+        Done::Found(url) => posted(db, call, &url),
+        Done::Later(why) => later(db, call, &why),
+        Done::Failed { maybe, why } => failed(db, call, &due, maybe, &why),
+        Done::Ready { login, body } => {
+            // Stored before the post starts: a restart in the post reads for the copy first.
+            db.execute(
+                &format!(
+                    "UPDATE reviews SET github = 'posting', tries = tries + 1, login = ?2,
+                       first_try = coalesce(first_try, {NOW_MS}) WHERE call = ?1"
+                ),
+                params![call, login],
+            )?;
+            let (repo, pull) = (due.repo.clone(), due.pull);
+            let job =
+                std::thread::spawn(move || Done::Posted(runtime::post_review(&repo, pull, &body)));
+            posts.running.insert(call.to_owned(), job);
+            Ok(())
+        }
+        Done::Posted(Ok(reply)) => {
             let reply: Value = serde_json::from_str(&reply).unwrap_or(Value::Null);
             match reply["html_url"].as_str() {
                 Some(url) => posted(db, call, url),
                 None => unsure(db, call, "GitHub's answer named no review"),
             }
         }
-        Err(PostFailed::Unsure(why)) => unsure(db, call, &why),
+        Done::Posted(Err(PostFailed::Unsure(why))) => unsure(db, call, &why),
         // Nothing was posted: the next try puts every comment in the review's body.
-        Err(PostFailed::Refused { why, lines: true }) if !due.flat => {
+        Done::Posted(Err(PostFailed::Refused { why, lines: true })) if !due.flat => {
             db.execute(
                 &format!(
                     "UPDATE reviews SET github = 'due', flat = 1, next_try = {NOW_MS}, github_why = ?2
@@ -142,7 +244,7 @@ fn copy(db: &mut Connection, home: &Path, call: &str) -> rusqlite::Result<()> {
             )?;
             Ok(())
         }
-        Err(PostFailed::Refused { why, .. }) => failed(db, call, &due, &why),
+        Done::Posted(Err(PostFailed::Refused { why, .. })) => failed(db, call, &due, false, &why),
     }
 }
 
@@ -178,15 +280,8 @@ fn payload(diff: &Diff, due: &Due, comments: &[Sent], mark: &str) -> Result<Valu
                 Placed::Older => "on an older commit",
                 _ => "outside the diff",
             };
-            let lines = match first == last {
-                true => format!("line {first}"),
-                false => format!("lines {first} to {last}"),
-            };
-            let quoted: String = quote.lines().map(|line| format!("> {line}\n")).collect();
-            outside.push(format!(
-                "`{path}` {lines}, {why}:\n\n{quoted}\n{}",
-                comment.body
-            ));
+            let entry = super::in_body(path, *first, *last, why, quote, &comment.body);
+            outside.push(entry);
             continue;
         };
         let mut posted = json!({
@@ -251,14 +346,29 @@ fn later(db: &Connection, call: &str, why: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// The copy did not reach GitHub: the desk says so, and the comments stay with their review.
-fn failed(db: &Connection, call: &str, due: &Due, why: &str) -> rusqlite::Result<()> {
+/// The copy stops trying: the desk says whether it did not reach GitHub or may have, and whether
+/// its comments reached the agent. The comments stay with their review.
+fn failed(db: &Connection, call: &str, due: &Due, maybe: bool, why: &str) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE reviews SET github = 'failed', github_why = ?2, next_try = NULL WHERE call = ?1",
         params![call, why],
     )?;
+    let (prompt, unheard): (Option<i64>, Option<String>) = db.query_row(
+        "SELECT prompt, unheard FROM reviews WHERE call = ?1",
+        [call],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let reached = match maybe {
+        true => "may have reached GitHub, but no read can say",
+        false => "did not reach GitHub",
+    };
+    let agent = match (prompt, unheard) {
+        (Some(prompt), _) => format!("Its comments reached the agent in prompt {prompt}"),
+        (None, Some(unheard)) => format!("Its comments reached no agent either: {unheard}"),
+        (None, None) => "Its comments reached no agent either".to_owned(),
+    };
     let line = format!(
-        "the review of {}#{} did not reach GitHub: {why}. Its comments reached the agent; retry it from the review page",
+        "the review of {}#{} {reached}: {why}. {agent}. Retry it from the review page, which reads GitHub first",
         due.repo, due.pull
     );
     crate::post::report(db, "priory", &line)
@@ -298,5 +408,22 @@ pub(super) fn retry(
             404,
             format!("task {task} sent no review {call}"),
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_names_its_review_and_text_that_only_looks_like_one_names_none() {
+        let call = "0a1b2c3d-0000-4000-8000-0000000000b1";
+        let body = format!(
+            "x {} y <!-- priory-review:nope --> {}",
+            mark(call),
+            mark(call)
+        );
+        assert_eq!(marked(&body).collect::<Vec<_>>(), [call, call]);
+        assert_eq!(marked("<!-- priory-review:").count(), 0);
     }
 }

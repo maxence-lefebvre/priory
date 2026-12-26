@@ -104,6 +104,33 @@ pub fn locate(
     home: &Path,
     task: i64,
 ) -> rusqlite::Result<Option<Result<Located, Missing>>> {
+    located(db, home, task, None)
+}
+
+/// Where the diff of task `task`'s pull request `subject`, such as `owner/repo#7`, is: that pull
+/// request's branch, even once the task works on another branch of its stack.
+pub fn locate_pull(
+    db: &Connection,
+    home: &Path,
+    task: i64,
+    subject: &str,
+) -> rusqlite::Result<Option<Result<Located, Missing>>> {
+    located(db, home, task, Some(subject))
+}
+
+/// The head the last fetch pinned for `located`, read without fetching.
+pub fn pinned_head(located: &Located) -> Option<String> {
+    fetched::read(&located.wanted)
+        .pinned
+        .map(|pinned| pinned.head)
+}
+
+fn located(
+    db: &Connection,
+    home: &Path,
+    task: i64,
+    subject: Option<&str>,
+) -> rusqlite::Result<Option<Result<Located, Missing>>> {
     let found: Option<(Option<String>, Option<String>)> = db
         .query_row(
             "SELECT repo, branch FROM tasks WHERE id = ?1",
@@ -111,9 +138,24 @@ pub fn locate(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some((repo, branch)) = found else {
+    let Some((repo, mut branch)) = found else {
         return Ok(None);
     };
+    if let Some(subject) = subject {
+        branch = db
+            .query_row(
+                "SELECT branch FROM pull_requests WHERE task = ?1 AND resource = 'github:' || ?2
+                 ORDER BY rowid DESC LIMIT 1",
+                rusqlite::params![task, subject],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        if branch.is_none() {
+            return Ok(Some(Err(none(format!(
+                "task {task} has no branch of {subject}"
+            )))));
+        }
+    }
     let (Some(repo), Some(branch)) = (repo, branch) else {
         return Ok(Some(Err(none("the task has no branch yet".to_owned()))));
     };

@@ -34,7 +34,7 @@ mod webhook;
 
 pub use cloudwatch::CloudwatchWebhook;
 pub use figma::FigmaWebhook;
-pub use gh::{login as github_login, review_with};
+pub use gh::{login as github_login, login_now as github_login_now, review_with};
 pub use honeycomb::HoneycombWebhook;
 pub use intercom::IntercomWebhook;
 pub use linear::state as linear_state;
@@ -1579,7 +1579,7 @@ fn mark_own(message: &mut Message, viewer: Option<&str>, thread: &[serde_json::V
 }
 
 /// The types `mark_own` marks.
-const FEEDBACK: [&str; 4] = [COMMENTED, THREAD_COMMENTED, REVIEWED, ISSUE_COMMENTED];
+pub const FEEDBACK: [&str; 4] = [COMMENTED, THREAD_COMMENTED, REVIEWED, ISSUE_COMMENTED];
 
 /// The login `gh` runs as, asked only when one of `kinds` is feedback.
 fn viewer(mut kinds: impl Iterator<Item = &'static str>) -> Option<&'static str> {
