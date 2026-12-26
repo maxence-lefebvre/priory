@@ -218,7 +218,6 @@ fn asks_in(
     let mut asks = asks_of(db, None, None, since)?;
     // Another runner's ask names that runner's task, so only this runner's asks are marked.
     mark_changed(db, &mut asks, "task")?;
-    with_attached(db, &mut asks)?;
     let local = asks.as_array().map_or(0, Vec::len);
     crate::runners::with_remote_asks(db, &mut asks, since)?;
     for ask in asks.as_array_mut().into_iter().flatten().skip(local) {
@@ -247,7 +246,6 @@ fn asks_in(
 pub fn listed_ask(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     let mut asks = asks_of(db, None, Some(id), None)?;
     mark_changed(db, &mut asks, "task")?;
-    with_attached(db, &mut asks)?;
     Ok(asks.as_array().and_then(|asks| asks.first()).cloned())
 }
 
@@ -320,6 +318,7 @@ pub(super) fn asks_of(
     if let Some(asks) = asks.as_array_mut() {
         risk_estimates(db, asks);
     }
+    with_attached(db, &mut asks)?;
     Ok(asks)
 }
 
