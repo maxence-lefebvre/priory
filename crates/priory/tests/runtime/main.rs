@@ -152,6 +152,7 @@ mod shared_sessions;
 mod skills;
 mod slack;
 mod slice;
+mod stack_on;
 mod stacks;
 mod staged_secrets;
 mod staged_writes;
