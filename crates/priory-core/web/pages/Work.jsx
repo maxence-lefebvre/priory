@@ -155,7 +155,12 @@ const Queue = memo(function Queue({ rows, shown, factoryBands, revision, props }
     const { groups: lifted, revision: seen } = held, from = source.initialGroup, rowsOf = (band) => lifted.find((group) => group.band === band)?.rows ?? [];
     const task = rowsOf(from).find((row) => row.task.id === source.id)?.task;
     const body = task && dropMove(rowsOf(source.group), task.id, source.group, source.index, from, seen);
-    if (body) moveTask(task, body, { id: task.id, band: source.group, index: source.index, revision: seen });
+    if (!body) return;
+    // The held rows take the place dnd-kit moved the row to, so a refusal that lands before the drop
+    // settles still draws the row back where it was.
+    const spec = { id: task.id, band: source.group, index: source.index, revision: seen };
+    setHeld({ ...held, groups: placed(lifted, spec) });
+    moveTask(task, body, spec);
   };
   const settled = () => {
     if (!held) return;

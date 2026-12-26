@@ -70,6 +70,22 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
     const moved = sent.posts.length === 1 && sent.posts[0][0].endsWith("/move") && typeof sent.posts[0][1].revision === "number";
     return moved && !sent.open && sent.focus === sent.menu && sent.note.startsWith("The state changed since this page loaded.") && closed ? true : { ...sent, closed };
   });
+  // A refusal that lands before the drop settles, as the hook's does, still draws the row back.
+  await hooked("a drag the server refuses puts the row back where it was", "/work", 'document.querySelectorAll("#work-room [role=listitem]").length > 2', { reply: { error: "refused by the check" } }, async () => {
+    await sleep(1500);
+    const at = await evaluate('(() => { const rows = [...document.querySelectorAll("#work-room [role=listitem]")]; const box = (row) => row.getBoundingClientRect(); return { x: box(rows[0]).x + 80, y: box(rows[0]).y + 20, to: box(rows[2]).y + 20, before: rows.map((row) => row.dataset.taskId).join() }; })()');
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", buttons: 1, clickCount: 1 });
+    await sleep(300);
+    for (let step = 1; step <= 10; step++) {
+      await page("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y + ((at.to - at.y) * step) / 10, button: "left", buttons: 1 });
+      await sleep(30);
+    }
+    await page("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.to, button: "left", buttons: 0, clickCount: 1 });
+    await until("posts.length", "the move");
+    await sleep(1500);
+    const after = await evaluate('[...document.querySelectorAll("#work-room [role=listitem]")].map((row) => row.dataset.taskId).join()');
+    return after === at.before || { ...at, after };
+  });
   await hooked("Work whose first read fails says why in its place, and draws its rows once it reads", "/work", 'document.querySelector("#app .pagestate")', { cold: true, fails: ["/api/tasks"] }, async () => {
     const said = await evaluate('document.querySelector("#app .pagestate")?.innerText ?? ""');
     await evaluate("hook.fails = []");
