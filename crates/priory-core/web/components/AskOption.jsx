@@ -4,10 +4,15 @@
 export const Busy = () => <span className="busy" aria-hidden="true" />;
 
 /** `label` replaces the option's words, as an armed option does; `hint` is its key. */
+/** A held key presses once: Enter held on an option answers it and does not go on to press Undo. */
+export const keyOnce = (event) => {
+  if (event.repeat) event.preventDefault();
+};
+
 export function AskOption({ option, index, recommended, runs, sending, armed, off, note, label, hint, describedBy, onPress }) {
   const notes = sending ? "Sending…" : note ?? [recommended && "Recommended", runs && "Runs a command"].filter(Boolean).join(". ");
   return (
-    <button type="button" className={`opt ${recommended ? "rec-opt" : ""} ${sending ? "chosen" : ""} ${armed ? "armed" : ""}`} data-option={index} data-answer={index} aria-disabled={off ? "true" : undefined} aria-busy={sending ? "true" : undefined} aria-describedby={describedBy} onClick={onPress}>
+    <button type="button" className={`opt ${recommended ? "rec-opt" : ""} ${sending ? "chosen" : ""} ${armed ? "armed" : ""}`} data-option={index} data-answer={index} aria-disabled={off ? "true" : undefined} aria-busy={sending ? "true" : undefined} aria-describedby={describedBy} onKeyDown={keyOnce} onClick={onPress}>
       {sending ? <Busy /> : null}{label ?? <span>{option}{notes ? <small>{notes}</small> : null}</span>}{hint ? <kbd>{hint}</kbd> : null}
     </button>
   );

@@ -104,6 +104,7 @@ mod mcp_tools;
 mod memories;
 mod memory_index;
 mod messages;
+mod newer_heads;
 mod news;
 mod outside_asks;
 mod outside_events;

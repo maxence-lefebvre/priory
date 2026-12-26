@@ -1,29 +1,20 @@
-// The abbot panel's view model (DESIGN.md, Abbot panel): its view, kept per browser, the header's
-// count, each automation's line, and the conversation built from its journal notes and asks.
+// The abbot panel's view model (DESIGN.md, Abbot panel): its parts, whose turn it is, each
+// automation's line, and the conversation built from its journal notes and asks.
 import { money } from "./costs.js";
 import { clock, date, today } from "./times.js";
 
-const KEY = "priory.abbot.view";
-export const VIEWS = [["control", "Control room"], ["conversation", "Conversation"]];
+/** The parts of an abbot's page: a phone switches among Talk, Work and Journal, a wide screen's side among Work, Journal and Watching. */
+export const PHONE_TABS = [["talk", "Talk"], ["work", "Work"], ["journal", "Journal"]];
+export const SIDE_TABS = [["work", "Work"], ["journal", "Journal"], ["watching", "Watching"]];
 
-/** The view this browser last picked, the control room by default. */
-export function keptView() {
-  try {
-    return localStorage.getItem(KEY) === "conversation" ? "conversation" : "control";
-  } catch {
-    return "control";
-  }
+/** The part an address's `hash` opens: an entry or the documents open the journal, and each screen has its own first part. */
+export function tabOf(hash, wide) {
+  const name = String(hash ?? "").replace(/^#/, "");
+  if (name === "journal" || name === "documents" || name.startsWith("entry-")) return "journal";
+  if (name === "work") return "work";
+  if (name === "watching") return wide ? "watching" : "work";
+  return wide ? "work" : "talk";
 }
-
-export function keepView(view) {
-  try {
-    localStorage.setItem(KEY, view);
-  } catch {
-    // A private window may refuse; the view then lasts as long as the page.
-  }
-}
-
-export const needsLine = (count) => (count ? `${count} needs you` : "Nothing needs you");
 
 /** "16:00" today, else "Mon 09:00". */
 export function nextLabel(iso) {
@@ -77,7 +68,7 @@ const byLog = (a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || moment(a.at
 export function conversation(panel, said, heard = [], sent = []) {
   const notes = said.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id }));
   const mine = heard.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id, mine: true }));
-  const asked = (panel.needs ?? []).map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: withoutOptions(item.what), task: item.task, open: true, item }));
+  const asked = (panel.needs ?? []).filter((item) => item.kind === "ask").map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: withoutOptions(item.what), task: item.task, open: true, item }));
   const held = new Set(heard.map((entry) => entry.id));
   const waiting = sent.filter((message) => !held.has(message.key) && !held.has(message.heard)).map((message) => ({ ...message, id: message.key, mine: true }));
   const known = [];
@@ -126,6 +117,29 @@ export function fromLine(from, now, ago) {
   return { words, stale: now - Date.parse(from.at) > STALE_MS };
 }
 
+/**
+ * Whose turn an abbot's row says: what waits on the person, why it waits, what it does now, or what
+ * it last did and when it wakes next. `word` is the rail's short form and `at` the row's time.
+ */
+export function turnOf(abbot, now) {
+  const needs = abbot.needs ?? [];
+  const wake = abbot.wakes?.[0];
+  // Its daily compaction is no wake.
+  const next = (abbot.automations ?? []).filter((each) => each.trigger !== `${abbot.journal}-compact`).map((each) => each.next).filter(Boolean).sort()[0];
+  if (abbot.state === "paused") return { word: "paused", words: "Paused by its breaker until you answer its ask.", at: abbot.state_since };
+  if (needs.length) return { word: `${needs.length} yours`, yours: needs.length, words: withoutOptions(needs[0].what), at: needs[0].since };
+  if (abbot.state == null) return { word: "elsewhere", words: "Its state shows on the machine that runs it." };
+  if (abbot.from && now - Date.parse(abbot.from.at) > STALE_MS) return { word: "silent", words: `${abbot.from.runner} is silent since ${shortTime(abbot.from.at)}. It may still run there.`, at: abbot.from.at };
+  if (abbot.state === "capped") return { word: "capped", words: abbot.state_until ? `It spent its day. Its wakes wait until ${endTime(abbot.state_until)}.` : "It spent its day." };
+  if (abbot.state === "awake") return { word: "awake", words: wake?.what ? `Awake: ${wake.what}` : "Awake.", at: abbot.state_since };
+  if (abbot.state === "retired") return { word: "retired", words: "Retired. A message still wakes it." };
+  const last = wake ? `Last: ${String(wake.what || wake.trigger).replace(/\.$/, "")}.` : "It has not woken yet.";
+  return { word: "asleep", words: `${last} ${next ? `Next wake ${nextLabel(next)}.` : "No schedule: a message or a trigger wakes it."}` };
+}
+
+/** Dollars as the factory counts them: a share of the week once a usage rate prices its plan, else dollars. */
+export const amount = (dollars, rate) => (rate ? `${+(dollars / rate).toFixed(dollars / rate < 1 ? 2 : 1)}%` : money(dollars));
+
 /** A stored moment as the header says it: "04:31" today, else "Dec 18". */
 const shortTime = (iso) => (today(iso) ? clock(iso) : new Date(iso).toLocaleDateString("en", { month: "short", day: "numeric" }));
 
@@ -138,22 +152,24 @@ const endTime = (iso) => (today(iso) ? clock(iso) : date(iso));
  */
 export function meter(spend) {
   if (!spend) return null;
+  const sum = (dollars) => amount(dollars, spend.rate);
   const bars = [];
-  if (spend.day != null) bars.push(gauge("Today", spend.today, spend.day, "day"));
-  if (spend.burn != null) bars.push(gauge("Last hour", spend.hour, spend.burn, "hour"));
-  const line = bars.length ? null : `${money(spend.today)} today, ${money(spend.hour)} in the last hour. No caps set.`;
+  if (spend.day != null) bars.push(gauge("Today", spend.today, spend.day, "day", sum));
+  if (spend.burn != null) bars.push(gauge("Last hour", spend.hour, spend.burn, "hour", sum));
+  const week = spend.rate ? " of the week" : "";
+  const line = bars.length ? null : `${sum(spend.today)}${week} today, ${sum(spend.hour)} in the last hour. No caps set.`;
   const unpriced = spend.unpriced ? "Its percent caps hold nothing until a usage reading prices them." : null;
   return { bars, line, unpriced };
 }
 
-function gauge(label, spent, cap, per) {
+function gauge(label, spent, cap, per, sum) {
   const share = cap > 0 ? spent / cap : 1;
   const percent = Math.min(100, Math.round(share * 100));
-  const of = per === "day" ? `its ${money(cap)} day` : `its ${money(cap)} an hour`;
+  const of = per === "day" ? `its ${sum(cap)} day` : `its ${sum(cap)} an hour`;
   // Past `day` the abbot waits for the next day; past `burn` its breaker trips, which is worse.
   const level = share >= 1 ? (per === "day" ? "near" : "over") : share >= 0.8 ? "near" : "";
   const note = share >= 1 ? (per === "day" ? "It spent its day." : `Over ${of}.`) : level ? `${percent}% of ${per === "day" ? "its day" : "its hour"}.` : null;
-  return { label, spent: money(spent), cap: money(cap), percent, level, note, name: `${money(spent)} of ${of}` };
+  return { label, spent: sum(spent), cap: sum(cap), percent, level, note, name: `${sum(spent)} of ${of}` };
 }
 
 /** A wake's second line: when, and what woke it. */
@@ -165,8 +181,8 @@ export function wakeLine(wake) {
 /** The icon of a wake's source. */
 export const sourceIcon = (source) => (source === "schedule" ? "clock" : source === "message" ? "message-text" : "inbox");
 
-/** Whether Enter sends: off a touch screen, without Shift, outside an input method's composition, which only React's `nativeEvent` carries. */
-export const entersSend = (event, fine) => event.key === "Enter" && !event.shiftKey && !(event.nativeEvent ?? event).isComposing && fine;
+/** Whether Enter sends: off a touch screen, without Shift, outside an input method's composition. */
+export const entersSend = (event, fine) => fine && event.key === "Enter" && !event.shiftKey && !(event.nativeEvent ?? event).isComposing && event.keyCode !== 229;
 
 /**
  * The abbots in the order the person saved: the ids it lists first, in its order, then the

@@ -740,3 +740,106 @@ fn a_pull_request_the_task_waits_on_below_its_own_is_not_its_pull_request() {
     let (stored, error) = reply(&setup.replies()[1]);
     assert_eq!((shown, error), (json!(8), false), "{stored}");
 }
+
+/// Task 1's stack 7, 8 and 9 with 7 and 8 green and 9 pending past `ci_timeout`, its ask open.
+fn stack_timed_out_at_the_top(name: &str) -> Setup {
+    let setup = opened_stack(name);
+    setup.publish(&stack_check(7, 701, "success", 0));
+    setup.publish(&stack_check(8, 801, "success", 0));
+    setup.publish(&top_check(&setup, 901, 2));
+    stays_asleep_after(&setup, 1);
+    setup.edit(
+        "UPDATE waits SET created = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE daemon",
+    );
+    setup.until("asks", |rows| rows.len() == 1);
+    setup
+}
+
+/// A check `ci` of pull request `number` of the stack, at its head, GitHub's check run `id`.
+fn stack_check(number: u64, id: u64, conclusion: &str, pending: u64) -> Message {
+    let failing = u64::from(conclusion == "failure");
+    on_stack(
+        number,
+        "github.check_run.completed",
+        json!({ "name": "ci", "conclusion": conclusion, "github_id": id, "pending": pending, "failing": failing }),
+    )
+}
+
+/// A green check `ci` of the top of the stack, at the commit the result pinned, with `pending`
+/// checks still running there.
+fn top_check(setup: &Setup, id: u64, pending: u64) -> Message {
+    let worktree = setup.dir.join("home/worktrees/owner/repo/1");
+    let top = git(&worktree)
+        .args(["rev-parse", "priory/1"])
+        .output()
+        .unwrap();
+    let mut check = stack_check(9, id, "success", pending);
+    check.data["head_sha"] = json!(String::from_utf8(top.stdout).unwrap().trim());
+    check
+}
+
+/// The reports the desk shows.
+fn desk_reports(setup: &Setup) -> Vec<serde_json::Value> {
+    let desk = setup.priory(&["desk", "--json"]);
+    let desk: serde_json::Value = serde_json::from_slice(&desk.stdout).unwrap();
+    desk["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["kind"] == "report")
+        .map(|item| item["what"].clone())
+        .collect()
+}
+
+#[test]
+fn a_stack_timeout_ask_hears_a_red_check_below_and_posts_no_green_stack() {
+    let setup = stack_timed_out_at_the_top("stack-timeout-red-below");
+
+    setup.publish(&stack_check(7, 702, "failure", 0));
+    setup.until("runs", |rows| rows.len() == 2);
+    setup.publish(&top_check(&setup, 902, 0));
+
+    setup.until("outbox", |_| {
+        setup
+            .typed()
+            .iter()
+            .any(|typed| typed.contains("check ci at 7") && typed.contains("concluded failure"))
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(open_asks(&setup).is_empty());
+    assert_eq!(desk_reports(&setup), Vec::<serde_json::Value>::new());
+}
+
+#[test]
+fn a_stack_timeout_ask_stays_at_its_revision_while_the_top_stays_pending() {
+    let setup = stack_timed_out_at_the_top("stack-timeout-pending");
+
+    for id in 902..905 {
+        setup.publish(&top_check(&setup, id, 1));
+    }
+
+    setup.until("inbox", |rows| rows.len() >= 7);
+    std::thread::sleep(Duration::from_millis(3000));
+    let asks = open_asks(&setup);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert_eq!(asks[0]["revision"], 1, "{asks:?}");
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn a_stack_timeout_ask_hears_a_red_check_below_that_a_rerun_turned_green_again() {
+    let setup = stack_timed_out_at_the_top("stack-timeout-red-green");
+
+    setup.publish(&stack_check(7, 702, "failure", 0));
+    setup.publish(&stack_check(7, 703, "success", 0));
+
+    setup.until("runs", |rows| rows.len() == 2);
+    setup.until("outbox", |_| {
+        setup
+            .typed()
+            .iter()
+            .any(|typed| typed.contains("concluded failure"))
+    });
+    assert!(open_asks(&setup).is_empty());
+    assert_eq!(desk_reports(&setup), Vec::<serde_json::Value>::new());
+}

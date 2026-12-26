@@ -11,6 +11,23 @@ use std::path::Path;
 /// An avatar is an image, never a page: it runs no script, even opened alone.
 const AVATAR: &str = "X-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n";
 
+/// `GET /api/abbots`: every abbot's panel, by id.
+pub(super) fn abbots(db: &Connection, home: &Path, served: &Served) -> Reply {
+    let now = match intake::now() {
+        Ok(now) => now,
+        Err(error) => return Reply::error(500, &error),
+    };
+    let read = listing::revised(db, "abbots", |db| {
+        let abbots = served.abbots.panels(db, home, now)?;
+        Ok(Some(serde_json::json!({ "abbots": abbots })))
+    });
+    match read {
+        Ok(Some(body)) => crate::shared::tagged(body),
+        Ok(None) => Reply::error(404, "no abbots"),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
 /// `GET /api/abbots/{id}`, the abbot's panel, and `GET /api/abbots/{id}/avatar`, its image.
 pub(super) fn abbot(db: &Connection, home: &Path, served: &Served, rest: &str) -> Reply {
     if let Some(id) = rest.strip_suffix("/avatar") {

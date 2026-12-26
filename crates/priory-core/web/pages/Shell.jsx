@@ -81,12 +81,12 @@ const Signed = memo(function Signed() {
   const list = place.trail.list;
   const shell = useMemo(() => shellOf(at, { size, list, layout }), [at, size, list, layout]);
   const section = parts(place.href)[1];
-  // The rail and the factory menu draw the abbots in their order. A phone reads it only while the
-  // menu is open or is the page, so its other pages read no order on each refresh.
+  // The rail, the Abbots page and the factory menu draw the abbots in their order. A phone reads it
+  // only on those pages or while the menu is open, so its other pages read no order on each refresh.
   const menuOpen = useStore(menuShown);
-  const abbots = useOrderedAbbots(size === "wide" || section === "menu" || menuOpen ? views?.abbots : undefined);
-  // A journal's address moves under the menu once the abbots say none owns its trigger.
-  const owners = useOwners(views?.abbots, at.here === "journals");
+  const abbots = useOrderedAbbots(size === "wide" || at.here === "menu" || at.here === "abbots" || menuOpen ? views?.abbots : undefined);
+  // A journal's address moves under its abbot, or under the menu, once the abbots are read.
+  const owners = useOwners(at.here === "journals");
   useEffect(() => {
     const to = owners && moved(place.href, owners);
     if (to) replace(to);
@@ -99,7 +99,7 @@ const Signed = memo(function Signed() {
     if (open === undefined || !("setAppBadge" in navigator)) return;
     (open ? navigator.setAppBadge(open) : navigator.clearAppBadge()).catch(() => {});
   }, [open]);
-  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} abbots={abbots} here={section} layout={layout} open={open} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><MenuSheet /><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
+  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} abbots={abbots} tab={Boolean(views?.abbots?.length)} here={section} layout={layout} open={open} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><MenuSheet /><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
 });
 
 export const Shell = memo(function Shell() {

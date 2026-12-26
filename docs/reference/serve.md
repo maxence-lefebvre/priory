@@ -53,6 +53,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/journals/{trigger}?before=SEQ&kind=KIND` | `priory journal read --trigger NAME --json` | a page of the trigger's entries, newest first. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents` | `priory journal get --trigger NAME --json` | the trigger's documents, without their bodies. See [Journals](#journals) |
 | `/api/journals/{trigger}/documents/{name}` | `priory journal get NAME --trigger NAME --json` | one document with its body. See [Journals](#journals) |
+| `/api/abbots` | | `abbots`: every abbot's panel, by id, as `/api/abbots/{id}` gives each one. See [Abbots](#abbots) |
 | `/api/abbots/order` | | `order`: the abbot ids `me` saved, in their order. See [Abbot order](#abbot-order) |
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
@@ -521,6 +522,7 @@ conversation that lacks its `id` or `created_at`, gets `400`.
 | `planned` | array | One entry per chain of [planned holds](../daemon/desk.md#planned-holds), in the order of its oldest `held` item: `root`, what the chain waits on (a task's key without its source, a pull request such as `owner/name#12`, an issue such as `ENG-7`, or `time`); `task`, the root's task when it is one of this runner's, else null; `line`, such as `4 tasks wait on cli:42`; `since`, its oldest member's; and `tasks`, the held tasks. Each member stays in `items` with `planned` set, and leaves `ranked` |
 | `next` | object or null | The first item of `ranked` that is an alarm, a warning or a to-do; null when there is none |
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. Its last item is the `unrouted` one, when events reached no task. See [desk.md](../daemon/desk.md#the-next-thing) |
+| `abbots` | object | Only on `/api/desk`, which reads the factory: each abbot's id to how many of these items wait on the person for it: its asks and its stopped tasks, as its panel's `needs` lists them. The web view's rail shows these counts. See [Abbots](#abbots) |
 
 `/api/desk` takes no parameter: one gets `400`.
 
@@ -1340,8 +1342,10 @@ a `/` in a trigger or document name.
 
 ## Abbots
 
-The web view's abbot panel reads `/api/abbots/{id}`, where `id` is the abbot's file name
-([abbots.md](abbots.md)). It returns `404` for an id the factory has no abbot for. Its fields:
+The web view's abbot page reads `/api/abbots/{id}`, where `id` is the abbot's file name
+([abbots.md](abbots.md)). It returns `404` for an id the factory has no abbot for. The Abbots page
+and the rail read `/api/abbots`, which returns `abbots`, each abbot's panel by id, read against one
+desk and one caps ledger, and `revision`. Its fields:
 
 | Field | Meaning |
 | ----- | ------- |

@@ -105,7 +105,7 @@ export function rowOf(item) {
     case "merge": return { mark: "done", label: "Merged", title: item.line, parts: on(item), href: task ?? (item.runner && item.key ? taskHref(null, item.key, item.runner) : null) };
     case "dossier": return { icon: "reports", title: item.line, parts: [item.date, ...on(item)].filter(Boolean), href: `/history?report=${encodeURIComponent(item.task)}` };
     case "report": return { icon: "message-text", title: item.line, parts: [item.read ? "read" : "unread"], href: task };
-    case "journal": return { icon: "journal", title: item.line, parts: [item.trigger], href: `/journals/${encodeURIComponent(item.trigger)}` };
+    case "journal": return { icon: "journal", title: item.line, parts: [item.trigger], href: `/journals/${encodeURIComponent(item.trigger)}#entry-${encodeURIComponent(item.entry)}` };
     default: return { mark: "auto", label: `Answered by ${answerer(item)}`, title: item.line, parts: [`Answered “${item.answer}” by ${answerer(item)}`, item.why].filter(Boolean), href: `/asks/${item.ask}` };
   }
 }

@@ -16,7 +16,7 @@ import { onSignOut, post, refuse, session } from "../session.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
-import { AskOption, Busy } from "../components/AskOption.jsx";
+import { AskOption, Busy, keyOnce } from "../components/AskOption.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
 import { Countdown } from "../components/Countdown.jsx";
@@ -524,7 +524,7 @@ const Held = memo(function Held({ ask, held, named, onUndone }) {
   const busy = pending?.id === ask.id ? "true" : undefined;
   return (
     <div className="sent"><span><b>Answered</b>{` ${held.answer}`}{named ? <> to <q>{askHeading(ask)}</q></> : null}{". "}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
-      <button ref={button} type="button" className="btn" aria-disabled={busy} aria-busy={busy} onClick={() => undo(ask).then((undone) => undone && onUndone?.(ask))}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo</button></div>
+      <button ref={button} type="button" className="btn" aria-disabled={busy} aria-busy={busy} onKeyDown={keyOnce} onClick={() => undo(ask).then((undone) => undone && onUndone?.(ask))}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo</button></div>
   );
 });
 
@@ -575,6 +575,9 @@ export const AskNotice = memo(function AskNotice({ id }) {
  * take no tap for SHOWN_MS. `onAnswered` hears each answer stored. Without `notice`, the place
  * that draws the card shows the ask's notice itself, so it outlives the card.
  */
+/** What the options show: another ask, another revision of it, or its held answer's coming or going. */
+export const shownKey = (ask, holding) => `${ask.id} ${ask.revision} ${holding}`;
+
 export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false, named = false, notice = true, onAnswered }) {
   // Offline disables the options.
   useStore(session);
