@@ -167,7 +167,8 @@ of them are met. Its keys are in [triggers.md](../reference/triggers.md#hold).
 | Condition | Met when |
 | --------- | -------- |
 | `until` | an RFC 3339 instant, or a duration such as `2 hours`, passes |
-| `after` | another task, named by its id, is done, failed or dropped; or a Linear issue, such as `"ENG-7"`, is Done or Canceled. One value or a list |
+| `after` | another task, named by its id or its key such as `"cli:login"`, is done, failed or dropped; or a Linear issue, such as `"ENG-7"`, is Done or Canceled. One value or a list |
+| `stack_on` | another task, named by its id or its key, waits on its open pull request. The task then starts from that task's branch (see [Stacking on another task](../daemon/runs.md#stacking-on-another-task)) |
 | `after_merge` | every pull request of another task, named by its id, merged, or that task ended with none. One value or a list. `if_closed` says what a close without a merge does |
 | `merge` | a pull request, `owner/name#42` or `42` in the task's repository, merges. One value or a list. `if_closed` says what a close without a merge does: `release`, `drop` or `ask`, the default |
 | `blockers = true` | the task's Linear issue has no open blocker left (see [when a blocker closes](linear.md#blockers)) |
