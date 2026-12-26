@@ -170,7 +170,9 @@ pub struct Guided<'a> {
 }
 
 /// Starts a headless `claude -p` that writes a review guide: no tool, no MCP server, no settings
-/// of the user's and no session kept, in an empty folder of its own under `dir`. Its files are
+/// of the user's, no session kept and no attachment, in an empty folder of its own under `dir`.
+/// `CLAUDE_CODE_DISABLE_ATTACHMENTS` keeps `claude -p` from reading a file that an `@path` of the
+/// prompt names, which it does even with no tools. Its files are
 /// named by `id` in `dir`, as [`ask_claude`]'s, and [`answer`] reads its JSON.
 pub fn guide_claude(
     dir: &Path,
@@ -192,7 +194,8 @@ pub fn guide_claude(
         .map(|effort| format!("--effort {} ", quote(Path::new(effort))))
         .unwrap_or_default();
     let run = format!(
-        "exec env {unset}claude -p --output-format json --model {} {effort}--tools '' \
+        "exec env {unset}CLAUDE_CODE_DISABLE_ATTACHMENTS=1 claude -p --output-format json \
+         --model {} {effort}--tools '' \
          --no-session-persistence --strict-mcp-config --setting-sources project \
          --append-system-prompt \"$(cat {})\" < {} > {}",
         quote(Path::new(guided.model)),

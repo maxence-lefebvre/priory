@@ -40,11 +40,12 @@ pub enum Verb {
     /// Queues a run, or stores a description's guide, unless the head has one that is not failed
     /// or stopped.
     Start(Start),
-    Stop {
-        id: i64,
-    },
+    /// Stops guide `id` of `task`'s pull request.
+    Stop { id: i64, task: i64 },
+    /// Keeps an answer to a question of guide `id` of `task`'s pull request.
     Answer {
         id: i64,
+        task: i64,
         question: String,
         option: usize,
     },
@@ -91,13 +92,24 @@ pub(crate) fn model(factory: &Factory) -> (&str, Option<&str>) {
 pub(crate) fn apply(db: &mut Connection, line: &Line) -> rusqlite::Result<Result<String, String>> {
     match &line.guide {
         Verb::Start(start) => started(db, start).map(Ok),
-        Verb::Stop { id } => stop(db, *id),
+        Verb::Stop { id, task } => stop(db, *id, *task),
         Verb::Answer {
             id,
+            task,
             question,
             option,
-        } => answer(db, *id, question, *option),
+        } => answer(db, *id, *task, question, *option),
     }
+}
+
+/// Whether guide `id` is a guide of `task`'s pull request.
+fn of_task(db: &Connection, id: i64, task: i64) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT count(*) FROM guides WHERE id = ?1 AND task = ?2",
+        params![id, task],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|found| found == 1)
 }
 
 fn started(db: &mut Connection, start: &Start) -> rusqlite::Result<String> {
@@ -150,12 +162,25 @@ fn started(db: &mut Connection, start: &Start) -> rusqlite::Result<String> {
         |row| row.get(0),
     )?;
     tx.execute("DELETE FROM guide_answers WHERE guide = ?1", [id])?;
+    // A newer head makes a guide of an older one that has not started yet moot. One that runs
+    // keeps running, and a person can stop it.
+    tx.execute(
+        &format!(
+            "UPDATE guides SET state = 'stopped', reason = 'stopped: a newer head was asked for',
+               input = NULL, ended = {NOW}
+             WHERE repo = ?1 AND pr = ?2 AND head != ?3 AND state = 'queued'"
+        ),
+        params![start.repo, start.pr, start.head],
+    )?;
     tx.commit()?;
     Ok(json!({ "id": id, "started": true }).to_string())
 }
 
-fn stop(db: &mut Connection, id: i64) -> rusqlite::Result<Result<String, String>> {
+fn stop(db: &mut Connection, id: i64, task: i64) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !of_task(&tx, id, task)? {
+        return Ok(Err(format!("guide {id} is not a guide of this task")));
+    }
     let found: Option<(String, Option<u32>, Option<i64>)> = tx
         .query_row(
             "SELECT state, pid, pid_started FROM guides WHERE id = ?1",
@@ -188,10 +213,14 @@ fn stop(db: &mut Connection, id: i64) -> rusqlite::Result<Result<String, String>
 fn answer(
     db: &mut Connection,
     id: i64,
+    task: i64,
     question: &str,
     option: usize,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !of_task(&tx, id, task)? {
+        return Ok(Err(format!("guide {id} is not a guide of this task")));
+    }
     let found: Option<(String, i64, String)> = tx
         .query_row(
             "SELECT repo, pr, guide FROM guides WHERE id = ?1 AND state = 'ready'",
@@ -255,7 +284,7 @@ pub(crate) fn tick(
     if let Some((id, mut script)) = running.take() {
         let Some((status, log)) = script.poll() else {
             *running = Some((id, script));
-            return Ok(());
+            return behind(db, id);
         };
         let status = match status == "exit 0" || log.is_empty() {
             true => status,
@@ -279,6 +308,7 @@ pub(crate) fn tick(
     let Some((id, input)) = queued else {
         return Ok(());
     };
+    behind(db, id)?;
     let usage = crate::plan_usage::verdicts(trace.factory);
     let short = || -> rusqlite::Result<Option<String>> {
         let promised = crate::state::promised(db, trace.factory)?;
@@ -329,6 +359,17 @@ pub(crate) fn tick(
             failed(db, id, &format!("the run could not start: {error}"))
         }
     }
+}
+
+/// Says on each queued guide but `first`, the one that runs or starts next, that it waits behind
+/// it: one guide runs at a time on a machine.
+fn behind(db: &Connection, first: i64) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE guides SET reason = 'waits behind guide ' || ?1
+         WHERE state = 'queued' AND id != ?1 AND reason IS NOT 'waits behind guide ' || ?1",
+        [first],
+    )
+    .map(drop)
 }
 
 fn failed(db: &Connection, id: i64, reason: &str) -> rusqlite::Result<()> {
@@ -392,17 +433,15 @@ fn ended(
             Some(&shown),
         ),
     };
-    let recorded = match &checked {
-        Ok(_) => "written".to_owned(),
-        Err(why) => why.clone(),
+    // The trace keeps a fixed status: the reason holds the run's text, so it stays on the row.
+    let recorded = match (&checked, crate::handler::succeeded(&parsed, status)) {
+        (Ok(_), _) => "written",
+        (Err(_), true) => "refused",
+        (Err(_), false) => "failed",
     };
     match checked {
         Ok(checked) => {
-            let stored = json!({
-                "guide": checked.guide,
-                "outside": checked.outside,
-                "dropped": checked.dropped,
-            });
+            let stored = stored(&checked);
             tx.execute(
                 &format!(
                     "UPDATE guides SET state = 'ready', guide = ?2, input = NULL, ended = {NOW}
@@ -415,9 +454,20 @@ fn ended(
     }
     if let Some(task) = task {
         let model = model.as_deref().unwrap_or(MODEL);
-        trace::guided(&tx, trace, task, &recorded, model, usage)?;
+        trace::guided(&tx, trace, task, recorded, model, usage)?;
     }
     tx.commit()
+}
+
+/// A checked guide as its row stores it.
+pub(crate) fn stored(checked: &format::Checked) -> Value {
+    json!({
+        "guide": checked.guide,
+        "outside": checked.outside,
+        "unread": checked.unread,
+        "unlisted": checked.unlisted,
+        "dropped": checked.dropped,
+    })
 }
 
 /// Fails each guide a stopped daemon left running, after it kills its process, so a person can
@@ -529,8 +579,29 @@ pub(crate) fn read(db: &Connection, repo: &str, pr: i64, head: &str) -> rusqlite
         "ended": ended,
         "guide": guide,
         "outside": stored["outside"].as_array().cloned().unwrap_or_default(),
+        "unread": stored["unread"].as_array().cloned().unwrap_or_default(),
+        "unlisted": stored["unlisted"].as_u64().unwrap_or(0),
         "dropped": stored["dropped"].as_array().cloned().unwrap_or_default(),
         "answers": answers,
+        "others": others(db, repo, pr, id)?,
         "video": video,
     }))
+}
+
+/// The guides of the pull request but `id` that wait or run, which a person can stop.
+fn others(db: &Connection, repo: &str, pr: i64, id: i64) -> rusqlite::Result<Vec<Value>> {
+    let mut statement = db.prepare_cached(
+        "SELECT id, head, state, reason FROM guides
+         WHERE repo = ?1 AND pr = ?2 AND id != ?3 AND state IN ('queued', 'running') ORDER BY id",
+    )?;
+    statement
+        .query_map(params![repo, pr, id], |row| {
+            Ok(json!({
+                "id": row.get::<_, i64>(0)?,
+                "head": row.get::<_, String>(1)?,
+                "state": row.get::<_, String>(2)?,
+                "reason": row.get::<_, Option<String>>(3)?,
+            }))
+        })?
+        .collect()
 }

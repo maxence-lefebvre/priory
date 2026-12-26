@@ -520,7 +520,7 @@ and usage count it. Priory writes these as [guides](daemon/guides.md) describes.
 
 | Field      | Required | Meaning |
 | ---------- | -------- | ------- |
-| `status`   | yes      | `written`, or why the run left no guide |
+| `status`   | yes      | `written`; `refused` when the guide failed its checks; `failed` when the run failed or was stopped. Why stays on the guide, since it quotes the run's text |
 | `cost_usd` | no       | The cost the harness reported for the run |
 
 ```json

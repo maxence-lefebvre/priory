@@ -19,11 +19,15 @@ A guide belongs to a repository, a pull request number and a head commit. The ta
 optional link: it adds the task's request and its last result to what the run reads. A read of
 the guide never starts anything. `POST /api/tasks/{id}/guide` starts it, and a second start at the
 same head answers the first guide. Two starts at the same time make one guide, since the state
-holds one row per head.
+holds one row per head. One start at a time reads a head's diff and description, so a burst of
+starts takes one of the web server's write workers and not all of them.
 
 A push leaves the old guide in place and marks it `stale` with the new head beside it. Nothing
-starts until a person asks again. A guide that failed or was stopped says why, and the next start
-tries again under the same number. A person can stop a guide that waits or runs.
+starts until a person asks again. A start at the new head stops the older heads' guides that have
+not started yet, so five pushes make one run and not five. A guide that already runs keeps
+running, and the read lists it under `others`, so a person can stop it. A guide that failed or
+was stopped says why, and the next start tries again under the same number. Stop and answer
+refuse a guide of another task's pull request.
 
 When the description holds the [review guide block](../adapters/github.md#the-review-guide-block)
 for this head, and the block passes the checks below, it is used as it is, with no run. A block
@@ -38,20 +42,30 @@ reopens or waits on the task's agent. The run gets:
 - no MCP server and no settings of the person's (`--strict-mcp-config --setting-sources project`);
 - no secret: the daemon's environment without the factory's own secrets and without any declared
   secret;
-- an empty folder of its own, `guides/<id>/` under Priory home, and no session kept.
+- an empty folder of its own, `guides/<id>/` under Priory home, and no session kept;
+- no attachment: `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`.
+
+`claude -p` reads the file that an `@path` of its prompt names, and sends its contents with the
+prompt, even with no tools. So the run sets that variable, and its message writes each `@` of the
+quoted text as `＠`, which names no file. Either alone kept the files out in a run of the real
+binary against a stand-in API, and the run has both.
 
 It reads one message on its standard input. The message holds the diff, with each line's old and
 new number, up to 100 KB. It also holds the description and, for a task's pull request, the
 task's request and its last result. Each part sits between markers that carry a random id, and
-the system prompt says that everything between them is data. Past 100 KB a file is named with
-its counts and no lines.
+the system prompt says that everything between them is data. Once a file does not fit in the
+100 KB, the daemon reads no more files, and the message names each file it did not read, and
+why.
 
 The model and the effort are the `[review] guide` agent's. Without one, the run uses `haiku` with
-the harness's default effort. One guide runs at a time on a machine, for at most 10 minutes. A
+the harness's default effort. One guide runs at a time on a machine, for at most 10 minutes. The
+next queued guide reads `waits behind guide <id>`. A
 queued guide waits while a [usage cap](spend.md) holds runs, or while the
 [room check](room.md) has no 1 GB of memory to spare. Its `reason` then says why, as a task's
 does. Its tokens go into a `factory.guide.called` trace record, so
-[costs](trace.md#costs), spend caps and usage count them as any run's do. A daemon that stopped
+[costs](trace.md#costs), spend caps and usage count them as any run's do. The record's status is
+`written`, `refused` or `failed`: why stays on the guide, since it quotes the run's text, and the
+daemon's log says no more. A daemon that stopped
 while a guide ran fails that guide when it starts again, so a person can ask for it again.
 
 ## The checks
@@ -61,12 +75,18 @@ format, with three optional fields: a step's `text` and `more`, and a question's
 
 - A step keeps a title, a file and its lines, `N` or `N-M`, plus up to 4 more ranges. Every range
   must name a file of the diff, and its lines must sit inside one hunk: the new side's lines, or
-  the old side's for a deleted file. A binary file takes a range without lines.
+  the old side's for a deleted file. A binary file takes a range without lines, and a text file
+  with hunks takes none without lines.
 - A question keeps 2 to 6 options, its right option and the lines that show it, as `path:N-M`. A
-  run names the right option by its number, and the daemon stores the block's hash of it.
+  run names the right option by its number, and the daemon stores the block's hash of it. A
+  second question with the same id is dropped, since an answer names its question by id.
 - A step or a question that names a line outside the diff is dropped, and `dropped` says why.
 - A guide that keeps no step, or less than half of its steps, fails with the first reason.
-- `outside` lists the diff's files that no step shows.
+- `outside` lists the diff's files that no step shows, and every file the run did not read, even
+  one a step names. `unread` says why for each: its name is not UTF-8, it is over the diff's size
+  limit, or it is past the text budget. `unlisted` counts the files past the diff's list of 3,000.
+- Each control, bidirectional control or invisible character of the text is written out as
+  `\u{..}`, so it cannot hide words or reorder them.
 
 The text is checked again each time it is read back, and a client shows it as text. So the worst
 that text in a diff can do is write a wrong guide: it cannot run a command, reach a secret or

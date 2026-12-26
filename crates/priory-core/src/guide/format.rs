@@ -13,24 +13,71 @@ const MAX_TEXT: usize = 500;
 /// The most of a guide's JSON that is read, from a run or a description.
 pub(crate) const MAX_BYTES: usize = 32 * 1024;
 
-/// The lines a diff shows, by file: each hunk's first and last line, on the new side, or on the old
-/// side for a deleted file. `None` when its lines were not read: a binary, too large or cut file.
+/// What the run read of one file of the diff.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Seen {
+    /// Its hunks: each one's first and last line, on the new side, or on the old side for a
+    /// deleted file. A file with no lines changed, such as a rename, has none.
+    Hunks(Vec<(u32, u32)>),
+    /// A binary file, named with no lines.
+    Binary,
+    /// A text file it did not read, and why.
+    Unread(String),
+}
+
+/// What the run read of the diff, by file, and how many files the diff's list left out.
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Shown(pub BTreeMap<String, Option<Vec<(u32, u32)>>>);
+pub(crate) struct Shown {
+    pub files: BTreeMap<String, Seen>,
+    pub unlisted: u64,
+}
 
 impl Shown {
     /// Why `file` at `lines` is not something the diff shows, if it is not.
     fn refuses(&self, file: &str, lines: Option<(u32, u32)>) -> Option<String> {
-        let Some(hunks) = self.0.get(file) else {
+        let Some(seen) = self.files.get(file) else {
             return Some(format!("{file} is not a file of the diff"));
         };
-        let (first, last) = lines?;
-        let inside = hunks
-            .iter()
-            .flatten()
-            .any(|&(start, end)| start <= first && last <= end);
-        (!inside).then(|| format!("{file}:{first}-{last} is not in a hunk of the diff"))
+        match (seen, lines) {
+            (Seen::Hunks(hunks), None) if !hunks.is_empty() => {
+                Some(format!("{file} names no lines of a text file"))
+            }
+            (Seen::Hunks(_) | Seen::Binary | Seen::Unread(_), None) => None,
+            (Seen::Hunks(hunks), Some((first, last))) => {
+                let inside = hunks
+                    .iter()
+                    .any(|&(start, end)| start <= first && last <= end);
+                (!inside).then(|| format!("{file}:{first}-{last} is not in a hunk of the diff"))
+            }
+            (Seen::Binary, Some(_)) => Some(format!("{file} is binary and has no lines")),
+            (Seen::Unread(_), Some(_)) => Some(format!("{file} was not read, so no line of it")),
+        }
     }
+}
+
+/// Whether a reader cannot see `c`, or it reorders the text around it: a control other than a
+/// newline or a tab, a bidirectional control, or an invisible format character.
+fn hidden(c: char) -> bool {
+    (c.is_control() && c != '\n' && c != '\t')
+        || matches!(c,
+            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// `text` with each hidden character written out as `\u{..}`, so it shows where it was.
+pub(crate) fn marked(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains(hidden) {
+        return text.into();
+    }
+    let mut written = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        match hidden(c) {
+            true => written.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
+            false => written.push(c),
+        }
+    }
+    written.into()
 }
 
 /// The pull request a quiz's answers are hashed with, as the description block hashes them.
@@ -51,14 +98,18 @@ pub(crate) fn answer_hash(pull: &Pull, id: &str, option: &str) -> String {
 pub(crate) struct Checked {
     pub guide: Value,
     pub outside: Vec<String>,
+    /// The files the run did not read, each with why.
+    pub unread: Vec<Value>,
+    /// How many files the diff's list left out.
+    pub unlisted: u64,
     pub dropped: Vec<String>,
 }
 
-fn text(value: &Value) -> Option<&str> {
-    value
-        .as_str()
-        .map(str::trim)
-        .filter(|text| !text.is_empty() && text.chars().count() <= MAX_TEXT)
+/// A string of the guide, trimmed and with its hidden characters marked, if it is not empty and
+/// stays under `MAX_TEXT` characters.
+fn text(value: &Value) -> Option<String> {
+    let text = marked(value.as_str()?.trim()).into_owned();
+    (!text.is_empty() && text.chars().count() <= MAX_TEXT).then_some(text)
 }
 
 /// `N` or `N-M` with `1 <= N <= M`.
@@ -70,21 +121,26 @@ fn lines(value: &str) -> Option<(u32, u32)> {
 
 /// A file and its optional lines, or why they are not a range.
 fn range(file: &Value, at: &Value) -> Result<(String, Option<(u32, u32)>), String> {
-    let file = text(file).ok_or("a range names no file")?;
+    let file = path(&text(file).ok_or("a range names no file")?);
     let at = match at {
         Value::Null => None,
-        Value::String(at) => {
-            Some(lines(at).ok_or_else(|| format!("{file}: {at} is not N or N-M"))?)
-        }
+        Value::String(at) => Some(
+            lines(at).ok_or_else(|| format!("{file}: {} is not N or N-M", marked(at)))?,
+        ),
         _ => return Err(format!("{file}: its lines are not N or N-M")),
     };
-    Ok((file.to_owned(), at))
+    Ok((file, at))
 }
 
 /// `path:N` or `path:N-M`.
 fn cite(value: &str) -> Option<(String, (u32, u32))> {
     let (file, at) = value.rsplit_once(':')?;
-    Some((file.trim().to_owned(), lines(at)?))
+    Some((path(&marked(file.trim())), lines(at)?))
+}
+
+/// A path as the diff names it: the run reads each `@` as `＠` (`prompt::inert`).
+fn path(file: &str) -> String {
+    file.replace('＠', "@")
 }
 
 fn shown_lines(at: Option<(u32, u32)>) -> Value {
@@ -116,7 +172,7 @@ pub(crate) fn check(
         .map_err(|error| format!("the guide's JSON does not parse ({error})"))?;
     let refuses = |file: &str, at| shown.and_then(|shown| shown.refuses(file, at));
     let mut dropped = Vec::new();
-    let map: Vec<&str> = guide["map"]
+    let map: Vec<String> = guide["map"]
         .as_array()
         .into_iter()
         .flatten()
@@ -176,9 +232,13 @@ pub(crate) fn check(
     let questions = guide["quiz"]["questions"]
         .as_array()
         .map_or(&[][..], Vec::as_slice);
-    let mut kept = Vec::new();
+    let mut kept: Vec<Value> = Vec::new();
     for question in questions.iter().take(MAX_QUESTIONS) {
         match quiz_question(question, pull, shown) {
+            // An answer names its question by id, so a second question of that id is dropped.
+            Ok(question) if kept.iter().any(|other| other["id"] == question["id"]) => {
+                dropped.push(format!("question {} repeats an id", question["id"]));
+            }
             Ok(question) => kept.push(question),
             Err(why) => dropped.push(why),
         }
@@ -191,18 +251,21 @@ pub(crate) fn check(
             .clamp(1, kept.len() as u64);
         out.insert("quiz".into(), json!({ "pass": pass, "questions": kept }));
     }
-    let outside = match shown {
-        Some(shown) => shown
-            .0
-            .keys()
-            .filter(|file| !named.contains(*file))
-            .cloned()
-            .collect(),
-        None => Vec::new(),
-    };
+    // A step names a file it did not read only as a pointer: the file stays outside the guide.
+    let (mut outside, mut unread) = (Vec::new(), Vec::new());
+    for (file, seen) in shown.map(|shown| &shown.files).into_iter().flatten() {
+        if let Seen::Unread(why) = seen {
+            unread.push(json!({ "file": file, "why": why }));
+        }
+        if !named.contains(file) || matches!(seen, Seen::Unread(_)) {
+            outside.push(file.clone());
+        }
+    }
     Ok(Checked {
         guide: Value::Object(out),
         outside,
+        unread,
+        unlisted: shown.map_or(0, |shown| shown.unlisted),
         dropped,
     })
 }
@@ -216,26 +279,23 @@ fn quiz_question(
 ) -> Result<Value, String> {
     let id = text(&question["id"]).ok_or("a question has no id")?;
     let asked = text(&question["question"]).ok_or_else(|| format!("question {id} has no text"))?;
-    let options: Vec<&str> = question["options"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(text)
-        .collect();
-    if !(2..=6).contains(&options.len()) {
+    let given = question["options"].as_array().map_or(&[][..], Vec::as_slice);
+    let options: Vec<String> = given.iter().filter_map(text).collect();
+    if options.len() != given.len() || !(2..=6).contains(&options.len()) {
         return Err(format!("question {id} does not have 2 to 6 options"));
     }
-    let hashes: Vec<String> = options
-        .iter()
-        .map(|option| answer_hash(pull, id, option))
-        .collect();
-    let answer = match (&question["answer"], question["right"].as_u64()) {
-        (Value::String(hash), _) if hashes.contains(hash) => hash.clone(),
-        (_, Some(right)) if (1..=options.len() as u64).contains(&right) => {
-            hashes[right as usize - 1].clone()
-        }
+    // A block hashes the options as written; the stored guide hashes them as marked.
+    let raw = question["id"].as_str().unwrap_or_default().trim();
+    let written = given.iter().position(|option| {
+        let option = option.as_str().unwrap_or_default().trim();
+        question["answer"] == answer_hash(pull, raw, option)
+    });
+    let right = match (written, question["right"].as_u64()) {
+        (Some(right), _) => right,
+        (None, Some(right)) if (1..=options.len() as u64).contains(&right) => right as usize - 1,
         _ => return Err(format!("question {id} names no right option")),
     };
+    let answer = answer_hash(pull, &id, &options[right]);
     let cited = question["cite"].as_str().and_then(cite);
     let Some((file, at)) = cited else {
         return Err(format!("question {id} cites no lines as path:N-M"));
@@ -285,11 +345,14 @@ mod tests {
     };
 
     fn shown() -> Shown {
-        Shown(BTreeMap::from([
-            ("a.txt".to_owned(), Some(vec![(7, 13), (40, 52)])),
-            ("added.txt".to_owned(), Some(vec![(1, 1)])),
-            ("bin.dat".to_owned(), None),
-        ]))
+        Shown {
+            files: BTreeMap::from([
+                ("a.txt".to_owned(), Seen::Hunks(vec![(7, 13), (40, 52)])),
+                ("added.txt".to_owned(), Seen::Hunks(vec![(1, 1)])),
+                ("bin.dat".to_owned(), Seen::Binary),
+            ]),
+            unlisted: 0,
+        }
     }
 
     fn step(title: &str, file: &str, lines: &str) -> Value {
@@ -373,6 +436,82 @@ mod tests {
         let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown())).unwrap();
 
         assert_eq!(checked.outside, ["added.txt", "bin.dat"]);
+    }
+
+    #[test]
+    fn a_text_file_named_with_no_lines_or_a_file_not_read_hides_nothing() {
+        let mut shown = shown();
+        let unread = [
+            ("big.txt", "over the diff's size limit"),
+            ("late.txt", "past the guide's text budget"),
+            ("\u{fffd}.txt", "its name is not UTF-8"),
+        ];
+        for (file, why) in unread {
+            shown
+                .files
+                .insert(file.to_owned(), Seen::Unread(why.to_owned()));
+        }
+        shown.unlisted = 12;
+        let written = json!({ "steps": [
+            step("The edit", "a.txt", "8-12"),
+            json!({ "title": "The whole file", "file": "added.txt" }),
+            json!({ "title": "The binary", "file": "bin.dat" }),
+            json!({ "title": "The big one", "file": "big.txt" }),
+        ]});
+
+        let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown)).unwrap();
+
+        assert_eq!(
+            checked.dropped,
+            ["step \"The whole file\": added.txt names no lines of a text file"]
+        );
+        assert_eq!(
+            checked.outside,
+            ["added.txt", "big.txt", "late.txt", "\u{fffd}.txt"]
+        );
+        assert_eq!(
+            checked.unread,
+            unread.map(|(file, why)| json!({ "file": file, "why": why }))
+        );
+        assert_eq!(checked.unlisted, 12);
+    }
+
+    #[test]
+    fn a_second_question_of_one_id_is_dropped_so_the_first_grades_right() {
+        let written = json!({ "steps": [step("t", "a.txt", "8-12")], "quiz": { "questions": [
+            { "id": "1", "question": "First?", "options": ["a", "b"], "right": 1, "cite": "a.txt:9" },
+            { "id": "1", "question": "Second?", "options": ["b", "a"], "right": 1, "cite": "a.txt:9" },
+        ]}});
+
+        let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown())).unwrap();
+
+        let questions = checked.guide["quiz"]["questions"].as_array().unwrap();
+        assert_eq!(questions.len(), 1);
+        assert_eq!(questions[0]["question"], "First?");
+        assert_eq!(right_option(&PULL, &questions[0]), Some(0));
+        assert_eq!(checked.dropped, ["question \"1\" repeats an id"]);
+    }
+
+    #[test]
+    fn hidden_and_right_to_left_characters_are_written_out_where_they_were() {
+        let hash = answer_hash(&PULL, "q", "y\u{200b}es");
+        let written = json!({
+            "map": ["Adds \u{202e}txet\u{202c} here."],
+            "steps": [{ "title": "Look\u{2066}", "file": "a.txt", "lines": "8", "text": "a\u{feff}b" }],
+            "quiz": { "questions": [{ "id": "q", "question": "?", "options": ["y\u{200b}es", "no"],
+                "answer": hash, "cite": "a.txt:9" }]},
+        });
+
+        let checked = check(&written.to_string(), &PULL, "abc1234", Some(&shown())).unwrap();
+        let again = check(&checked.guide.to_string(), &PULL, "abc1234", None).unwrap();
+
+        assert_eq!(checked.guide["map"][0], r"Adds \u{202e}txet\u{202c} here.");
+        assert_eq!(checked.guide["steps"][0]["title"], r"Look\u{2066}");
+        assert_eq!(checked.guide["steps"][0]["text"], r"a\u{feff}b");
+        let question = &checked.guide["quiz"]["questions"][0];
+        assert_eq!(question["options"][0], r"y\u{200b}es");
+        assert_eq!(right_option(&PULL, question), Some(0));
+        assert_eq!(again.guide, checked.guide, "a marked guide reads back as it is");
     }
 
     #[test]

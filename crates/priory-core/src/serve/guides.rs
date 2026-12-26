@@ -8,7 +8,9 @@ use crate::{diff, runners};
 use priory_runtime::http::Reply;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 /// A guide write: `POST .../guide` starts it, `.../guide/stop` stops it, `.../guide/answers`
 /// keeps a quiz answer.
@@ -157,12 +159,16 @@ pub(super) fn write(db: &Connection, home: &Path, task: &str, act: Act, body: &[
             return start(db, home, id);
         }
         Act::Stop => match serde_json::from_slice::<Stopped>(body) {
-            Ok(stopped) => guide::Verb::Stop { id: stopped.guide },
+            Ok(stopped) => guide::Verb::Stop {
+                id: stopped.guide,
+                task: id,
+            },
             Err(error) => return bad(error),
         },
         Act::Answer => match serde_json::from_slice::<Answered>(body) {
             Ok(answered) => guide::Verb::Answer {
                 id: answered.guide,
+                task: id,
                 question: answered.question,
                 option: answered.option,
             },
@@ -206,6 +212,11 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
     if taken && current["stale"] == false {
         return Reply::json(200, current.to_string());
     }
+    let key = format!("{}#{}@{}", at.repo, at.pr, at.head);
+    let Some(_reading) = Reading::take(key) else {
+        // Another start reads this head's diff: it queues the guide, which a read then shows.
+        return Reply::json(202, current.to_string());
+    };
     let read = diff_read(&at);
     let description = match priory_intake::intake::pull_description(&at.repo, at.pr) {
         Ok(description) => description,
@@ -222,11 +233,10 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
         .filter(|block| block_head(block).is_some_and(|head| at.head.starts_with(&head)))
         .and_then(
             |block| match format::check(block, &pull, &at.head, Some(&read.shown)) {
-                Ok(checked) => Some(json!({
-                    "guide": checked.guide, "outside": checked.outside, "dropped": checked.dropped,
-                })),
-                Err(why) => {
-                    eprintln!("priory: the description's guide is not used: {why}");
+                Ok(checked) => Some(guide::stored(&checked)),
+                // The reason quotes the block, which its authors wrote: the log says no more.
+                Err(_) => {
+                    eprintln!("priory: guide: the description's block fails its checks: a run writes the guide");
                     None
                 }
             },
@@ -257,6 +267,28 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
         Ok(Ok(_)) => reread(db),
         Ok(Err(refused)) => Reply::error(409, &refused),
         Err(reply) => reply,
+    }
+}
+
+/// The heads a start reads the diff and the description of now. One start reads a head at a
+/// time, so starts at once take one write worker and not all of them.
+static READING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// A head that one start reads, until it drops.
+struct Reading(String);
+
+impl Reading {
+    /// Takes `key`, unless another start holds it.
+    fn take(key: String) -> Option<Reading> {
+        let mut reading = READING.lock().unwrap_or_else(PoisonError::into_inner);
+        reading.insert(key.clone()).then_some(Reading(key))
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let mut reading = READING.lock().unwrap_or_else(PoisonError::into_inner);
+        reading.remove(&self.0);
     }
 }
 
@@ -316,4 +348,22 @@ fn task_text(db: &Connection, task: i64) -> rusqlite::Result<Option<prompt::Task
         )
         .optional()?;
     Ok(request.map(|request| prompt::Task { request, result }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_start_reads_a_head_at_a_time_and_lets_it_go_when_done() {
+        let first = Reading::take("owner/repo#7@aaa".to_owned());
+        let again = Reading::take("owner/repo#7@aaa".to_owned());
+        let other = Reading::take("owner/repo#7@bbb".to_owned());
+        drop(first);
+        let after = Reading::take("owner/repo#7@aaa".to_owned());
+
+        assert!(again.is_none(), "a second start of the head reads nothing");
+        assert!(other.is_some(), "another head reads at the same time");
+        assert!(after.is_some(), "the head is free once its start ends");
+    }
 }
