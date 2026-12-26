@@ -35,7 +35,7 @@ function mdbook_something_else_has_focus(e) {
     covered.forEach((el) => { if (el) el.inert = open; });
     navButton.setAttribute("aria-expanded", String(open));
     navButton.setAttribute("aria-label", open ? "Close the navigation" : "Open the navigation");
-    const current = nav.querySelector("a.active") || nav.querySelector("a");
+    const current = nav.querySelector('a[aria-current="page"]') || nav.querySelector("a");
     if (open && current) {
       current.focus({ preventScroll: true });
       current.scrollIntoView({ block: "center" });
@@ -80,15 +80,6 @@ function mdbook_something_else_has_focus(e) {
     pre.prepend(button);
   });
 
-  // Section tabs: the current one holds the active sidebar link's group.
-  const activeLink = document.querySelector("#mdbook-sidebar a.active");
-  let groupItem = activeLink && activeLink.closest("li");
-  while (groupItem && !groupItem.classList.contains("part-title")) groupItem = groupItem.previousElementSibling;
-  const group = groupItem ? groupItem.textContent.trim() : null;
-  document.querySelectorAll(".tabs a").forEach((tab) => {
-    if (group && tab.dataset.groups.split("|").includes(group)) tab.setAttribute("aria-current", "true");
-  });
-
   // Copy as Markdown: build.py writes each page's source beside it as <page>.md.txt.
   const copyMarkdown = document.querySelector(".copy-md");
   if (copyMarkdown && navigator.clipboard) {
@@ -111,32 +102,55 @@ function mdbook_something_else_has_focus(e) {
     copyMarkdown.hidden = false;
   }
 
+  // Charts: the web view's chart.js draws each mermaid fence in the page's colours. Its source
+  // stays below, folded, and the page's "In words" list serves a reader without JavaScript.
+  const fences = [...document.querySelectorAll("main pre > code.language-mermaid")];
+  if (fences.length) {
+    const charts = fences.map((code) => {
+      const pre = code.parentElement;
+      const figure = document.createElement("figure");
+      figure.className = "chart";
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Chart source";
+      pre.replaceWith(figure);
+      details.append(summary, pre);
+      figure.append(details);
+      return { figure, details, source: code.textContent };
+    });
+    let module;
+    const draw = () => {
+      module = module || import(`${path_to_root}assets/chart.js`);
+      module.then(({ render }) => Promise.all(charts.map(async (chart) => {
+        const drawn = await render(chart.source, 0);
+        chart.figure.querySelector(":scope > img, :scope > .chart-error")?.remove();
+        if (chart.url) URL.revokeObjectURL(chart.url);
+        chart.url = drawn.url;
+        if (drawn.error) {
+          const note = document.createElement("p");
+          note.className = "chart-error";
+          note.textContent = `This chart does not draw: ${drawn.error}.`;
+          chart.details.open = true;
+          chart.figure.prepend(note);
+          return;
+        }
+        const img = document.createElement("img");
+        Object.assign(img, { src: drawn.url, alt: drawn.alt, width: drawn.width, height: drawn.height });
+        chart.figure.prepend(img);
+      }))).catch(() => {
+        charts.forEach((chart) => { chart.details.open = true; });
+      });
+    };
+    draw();
+    modeButton.addEventListener("click", draw);
+    dark.addEventListener("change", () => { if (html.dataset.mode === "system") draw(); });
+  }
+
   if (html.classList.contains("is-home")) return;
 
-  // Breadcrumb and page kind from the active sidebar link's group.
-  const KINDS = {
-    "Start": "Guide",
-    "Reference": "Reference",
-    "The daemon": "How it works",
-    "The intake": "How it works",
-    "Adapters": "How it works",
-    "Decisions": "Decision",
-    "Architecture decisions": "Decision",
-    "Design notes": "Explanation",
-  };
-  const active = activeLink;
-  if (group) {
-    document.getElementById("crumb-group").textContent = group;
-    const kind = document.getElementById("page-kind");
-    if (KINDS[group]) {
-      kind.textContent = KINDS[group];
-      kind.hidden = false;
-    }
-  }
-  if (active) active.setAttribute("aria-current", "page");
-
   // Tables: a box that scrolls on its own, and reference tables that stack on a phone.
-  const REF = "key,type,required,default,meaning,example";
+  // The hand-kept tables add Default and Example; the tables site/reference.py builds have neither.
+  const REF = /^key,type,required,(default,)?meaning(,example)?$/;
   document.querySelectorAll(".prose table").forEach((table) => {
     let box = table.parentElement;
     if (!box.classList.contains("table-wrapper")) {
@@ -146,39 +160,21 @@ function mdbook_something_else_has_focus(e) {
     }
     box.classList.add("tbl");
     const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim().toLowerCase());
-    if (heads.join(",") !== REF) return;
+    if (!REF.test(heads.join(","))) return;
     box.classList.add("ref");
+    if (heads.length === 4) box.classList.add("ref-short");
     table.querySelectorAll("tbody tr").forEach((row) => {
       const required = row.children[2];
       if (required && required.textContent.trim() === "no") required.classList.add("opt");
     });
   });
 
-  // On this page: the h2 and h3 headings, on the right from 1200 px and folded under the title below.
-  const headings = [...document.querySelectorAll(".prose h2[id], .prose h3[id]")];
-  if (headings.length < 2) return;
-  const entry = (h) => {
-    const li = document.createElement("li");
-    if (h.tagName === "H3") li.className = "sub";
-    const a = document.createElement("a");
-    a.href = `#${h.id}`;
-    a.append(h.textContent.trim());
-    li.append(a);
-    return li;
-  };
-  const list = document.getElementById("toc-list");
-  headings.forEach((h) => list.append(entry(h)));
-  list.closest(".toc").hidden = false;
-
-  const inline = document.createElement("details");
-  inline.className = "toc-inline";
-  inline.innerHTML = '<summary><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path></svg>On this page</summary><ul></ul>';
-  headings.filter((h) => h.tagName === "H2").forEach((h) => inline.querySelector("ul").append(entry(h)));
-  const title = document.querySelector(".prose h1");
-  if (title) title.after(inline);
-  else document.querySelector(".prose").prepend(inline);
-
-  const links = [...list.querySelectorAll("a")];
+  // On this page: build.py writes the list; this marks the heading the reader is at.
+  const list = document.querySelector(".toc ul");
+  if (!list) return;
+  const target = (a) => document.getElementById(a.getAttribute("href").slice(1));
+  const links = [...list.querySelectorAll("a")].filter(target);
+  const headings = links.map(target);
   const markCurrent = () => {
     const line = 120;
     let current = 0;

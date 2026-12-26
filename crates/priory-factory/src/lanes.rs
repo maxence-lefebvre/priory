@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 #[schemars(title = "lanes")]
 pub struct Lanes {
-    /// A lane, in which `{team}` stands for the task's team, or `none` without one.
+    /// A lane, in which `{team}` stands for the task's team, or `none` without one. Default
+    /// `"{team}/misc"`.
     pub fallback: Option<String>,
     /// The rules, tried in order: the first that matches gives the lane.
     #[serde(default)]
@@ -25,23 +26,25 @@ pub struct Lanes {
 #[serde(deny_unknown_fields)]
 pub struct Lane {
     /// The most of the lane's tasks that may have a live run at once; new starts past it wait.
-    /// With `when`, only inside that window.
+    /// With `when`, only inside that window. In every band: the cap is hard.
     #[serde(default, deserialize_with = "crate::factory::max_running")]
     #[schemars(range(min = 1))]
     pub max_running: Option<u32>,
-    /// When `max_running` holds; always when unset.
+    /// When `max_running` holds; always when unset. It takes the `days`, `hours` and `timezone` of
+    /// a runner filter's `when`, in the runner's own time zone without `timezone`.
     pub when: Option<Window>,
     /// The most that may run at once outside `when`; no cap when unset.
     #[serde(default, deserialize_with = "crate::factory::max_running")]
     #[schemars(range(min = 1))]
     pub max_running_outside: Option<u32>,
     /// How many turns the lane takes under `[queue] fair = "lane"` for each turn of a lane of
-    /// weight 1: from 1 to 10.
+    /// weight 1: from 1 to 10. Default 1.
     #[serde(default, deserialize_with = "weight")]
     #[schemars(range(min = 1, max = 10))]
     pub weight: Option<u32>,
     /// How many of the lane's pull requests may wait for a person before its new tasks wait to
-    /// start; `[queue] review_limit` when unset.
+    /// start; `[queue] review_limit` when unset. It replaces the factory's `[queue] review_limit`
+    /// for this lane.
     pub review_limit: Option<std::num::NonZeroU32>,
 }
 
@@ -84,7 +87,7 @@ impl Lane {
 pub struct Rule {
     /// The task's key, exactly.
     pub key: Option<String>,
-    /// The team of the task's source event, exactly.
+    /// The team of the task's source event, exactly. Linear events carry one.
     pub team: Option<String>,
     /// The project of the task's source event, exactly.
     pub project: Option<String>,

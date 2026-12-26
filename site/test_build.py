@@ -6,24 +6,28 @@ from pathlib import Path
 
 import build
 
-PAGES = {p for _, ps in build.chapters() for p in ps}
+PAGES = build.pages()
+WHERE = build.addresses(PAGES)
 
 
 class RewriteTarget(unittest.TestCase):
     def check(self, target, source, expected):
-        self.assertEqual(build.rewrite_target(target, source, PAGES), expected)
+        self.assertEqual(build.rewrite_target(target, source, WHERE), expected)
 
-    def test_keeps_a_link_between_pages_of_the_book(self):
+    def test_points_a_link_between_pages_at_the_new_address_of_each(self):
         self.check("../reference/events.md#envelope", "docs/intake/envelope.md", "../reference/events.md#envelope")
+        self.check("../daemon/waits.md#waits", "docs/intake/slack.md", "../../concepts/waits.md#waits")
+        self.check("docs/daemon/room.md#agents-slice", "GETTING_STARTED.md", "../concepts/room.md#agents-slice")
 
     def test_points_a_link_to_a_folder_at_its_readme(self):
-        self.check("docs/reference/", "README.md", "docs/reference/README.md")
+        self.check("docs/reference/", "README.md", "reference/index.md")
 
     def test_points_the_root_readme_at_the_home_page(self):
         self.check("../README.md", "docs/prd.md", "../index.md")
 
     def test_keeps_a_copied_file_under_docs(self):
         self.check("docs/images/web-view-ask-390-light.png", "README.md", "docs/images/web-view-ask-390-light.png")
+        self.check("../images/diagrams/ask.svg", "docs/daemon/waits.md", "../docs/images/diagrams/ask.svg")
 
     def test_points_a_file_outside_the_book_at_github(self):
         self.check("DESIGN.md#copy", "README.md", f"{build.REPO}/blob/main/DESIGN.md#copy")
@@ -34,7 +38,7 @@ class RewriteTarget(unittest.TestCase):
         self.check("#log", "docs/reference/factory.md", "#log")
 
     def test_keeps_a_query_apart_from_the_path(self):
-        self.check("GETTING_STARTED.md?mode=print#concepts", "README.md", "GETTING_STARTED.md?mode=print#concepts")
+        self.check("GETTING_STARTED.md?mode=print#concepts", "README.md", "start/first-task.md?mode=print#concepts")
 
     def test_skips_code(self):
         text = "\n".join([
@@ -46,14 +50,26 @@ class RewriteTarget(unittest.TestCase):
             "````",
             "    [d](DESIGN.md)",
         ])
-        out = build.rewrite_links(text, "README.md", PAGES).split("\n")
+        out = build.rewrite_links(text, "README.md", WHERE).split("\n")
         design = f"{build.REPO}/blob/main/DESIGN.md"
         self.assertEqual(out[0], f"[a]({design}) and `[b](DESIGN.md)` and [`e`]({design})")
         self.assertEqual(out[3], "[c](DESIGN.md)")
         self.assertEqual(out[6], "    [d](DESIGN.md)")
 
+    def test_rewrites_a_link_whose_text_wraps_or_holds_brackets(self):
+        out = build.rewrite_links(
+            "See [agents\nslice](daemon/room.md#agents-slice) and [`[log]`](reference/factory.md#log).",
+            "docs/running-as-services.md",
+            WHERE,
+        ).split("\n")
+        self.assertEqual(out, ["See [agents", "slice](../concepts/room.md#agents-slice) and [`[log]`](../reference/factory.md#log)."])
+
+    def test_rewrites_a_link_after_a_code_span_that_wraps(self):
+        out = build.rewrite_links("Text `a code\nspan`, [plan](../daemon/tools.md#plan)", "docs/reference/tools.md", WHERE)
+        self.assertTrue(out.endswith("[plan](../concepts/tools.md#plan)"), out)
+
     def rewrite(self, *lines):
-        return build.rewrite_links("\n".join(lines), "docs/design/note.md", PAGES).split("\n")
+        return build.rewrite_links("\n".join(lines), "docs/design/README.md", WHERE).split("\n")
 
     def test_rewrites_a_link_on_a_list_items_continuation_line(self):
         out = self.rewrite(
@@ -113,33 +129,21 @@ class Tokens(unittest.TestCase):
 
 
 class Tabs(unittest.TestCase):
-    def test_the_top_bar_has_one_tab_per_diataxis_type_in_groups_order(self):
-        tabs = build.tabs(build.chapters())
-        self.assertEqual([t for t, _, _ in tabs], ["Tutorial", "How-to guides", "Reference", "Explanation"])
-        self.assertEqual([first for _, first, _ in tabs], [
-            "GETTING_STARTED.md",
-            "docs/starting-from-a-starter.md",
-            "docs/reference/README.md",
-            "docs/concepts.md",
-        ])
-        grouped = [g for _, _, gs in tabs for g in gs]
-        self.assertEqual(grouped, [title for title, _, _ in build.GROUPS])
-
-    def test_the_staged_theme_links_each_tab_to_its_first_page(self):
-        page = build.theme_page(build.tabs(build.chapters()))
-        self.assertNotIn("<!-- tabs -->", page)
-        self.assertIn('<nav class="tabs" aria-label="Sections">', page)
-        self.assertIn('<a href="{{ path_to_root }}GETTING_STARTED.html" data-groups="Tutorial">Tutorial</a>', page)
-        self.assertIn('<a href="{{ path_to_root }}docs/concepts.html" data-groups="How it works|The intake', page)
+    def test_the_top_bar_has_one_tab_per_section_and_marks_the_current_one_with_no_script(self):
+        page = build.theme_page(PAGES, {})
+        tabs = re.search(r'<nav class="tabs" aria-label="Sections">(.*?)</nav>', page)[1]
+        self.assertEqual(re.findall(r">(\w+)</a>", tabs), ["Start", "Guides", "Reference", "Concepts"])
+        self.assertIn('<a href="{{ path_to_root }}start/first-task.html"{{#if (or (eq path "start/install.md")', tabs)
+        self.assertNotIn("<!--", page)
 
 
 class CopyAsMarkdown(unittest.TestCase):
     def test_build_stages_each_page_source_beside_it_as_text(self):
         out = Path(tempfile.mkdtemp())
         try:
-            build.stage_markdown(out, {"docs/concepts.md"})
+            build.stage_markdown(out, [p for p in PAGES if p.path == "docs/concepts.md"])
             self.assertEqual(
-                (out / "docs/concepts.md.txt").read_text(encoding="utf-8"),
+                (out / "concepts/index.md.txt").read_text(encoding="utf-8"),
                 (build.ROOT / "docs/concepts.md").read_text(encoding="utf-8"),
             )
         finally:
@@ -158,42 +162,62 @@ class OnThisPage(unittest.TestCase):
         self.assertIn("border-left: 2px solid var(--wait)", rule[1])
 
 
-class Chapters(unittest.TestCase):
-    def test_every_doc_page_is_listed_once(self):
-        listed = [p for _, ps in build.chapters() for p in ps]
+class Pages(unittest.TestCase):
+    def test_every_doc_page_has_one_address(self):
+        listed = [p.path for p in PAGES]
         self.assertEqual(len(listed), len(set(listed)))
+        self.assertEqual(len({p.staged for p in PAGES}), len(PAGES))
         docs = build.ROOT / "docs"
         on_disk = {p.relative_to(build.ROOT).as_posix() for p in docs.glob("*/*.md")} | {
             p.relative_to(build.ROOT).as_posix() for p in docs.glob("*.md")
         }
         self.assertEqual(on_disk - set(listed), set())
 
-    def test_the_adapters_group_lists_herdr_then_github_then_the_claude_plugin(self):
-        adapters = dict(build.chapters())["Adapters"]
+    def test_each_page_sits_in_its_section_at_its_address(self):
+        found = {p.path: (p.section, p.group, p.staged) for p in PAGES}
+        self.assertEqual(found["GETTING_STARTED.md"], ("Start", "First steps", "start/first-task.md"))
+        self.assertEqual(found["docs/adapters/github.md"], ("Guides", "Adapters", "guides/adapters/github.md"))
+        self.assertEqual(found["docs/intake/linear.md"], ("Reference", "Sources and events", "reference/sources/linear.md"))
+        self.assertEqual(found["docs/intake/envelope.md"], ("Concepts", "The intake", "concepts/intake-envelope.md"))
+        self.assertEqual(found["docs/daemon/tools.md"], ("Concepts", "Tasks and runs", "concepts/tools.md"))
+        self.assertEqual(found["docs/design/README.md"], ("Project", "Design notes", "project/design/index.md"))
+
+    def test_a_page_the_table_does_not_name_joins_its_folders_group(self):
         self.assertEqual(
-            adapters,
-            [
-                "docs/adapters/herdr.md",
-                "docs/adapters/github.md",
-                "docs/adapters/claude-plugin.md",
-            ],
+            [p.staged for p in PAGES if p.group == "Decisions"],
+            [f"project/decisions/{p.stem}.md" for p in sorted((build.ROOT / "docs" / "adr").glob("*.md"))],
         )
 
-    def test_the_split_pages_sit_in_their_diataxis_groups(self):
-        groups = dict(build.chapters())
-        self.assertIn("docs/installing-the-herdr-adapter.md", groups["How-to guides"])
-        self.assertIn("docs/reference/tools.md", groups["Reference"])
-        self.assertIn("docs/daemon/tools.md", groups["How it works"])
+    def test_each_old_address_redirects_to_the_new_one_relative_to_it(self):
+        moves = build.redirects(PAGES)
+        self.assertEqual(moves["/GETTING_STARTED.html"], "start/first-task.html")
+        self.assertEqual(moves["/docs/daemon/waits.html"], "../../concepts/waits.html")
+        self.assertEqual(moves["/docs/daemon/memory-gate.html"], "../../concepts/room.html#memory-gate")
+
+
+class Headings(unittest.TestCase):
+    def test_ids_follow_mdbook_and_repeat_with_a_count(self):
+        text = "# Title\n\n## The `[log]` table & co!\n\n```\n## not a heading\n```\n\n## [Linked](x.md) *words*\n\n### Title\n"
+        self.assertEqual(build.headings(text), [
+            (1, "title", "Title"),
+            (2, "the-log-table--co", "The [log] table & co!"),
+            (2, "linked-words", "Linked words"),
+            (3, "title-1", "Title"),
+        ])
+
+    def test_snake_case_in_a_heading_keeps_its_underscores(self):
+        self.assertEqual(build.headings("## The run_id and `PRIORY_DB`")[0][1], "the-run_id-and-priory_db")
+
 
     def test_home_includes_every_section_it_names(self):
-        home = build.home(PAGES)
+        home = build.home(WHERE)
         self.assertNotIn("<!-- include", home)
-        self.assertIn("docs/concepts.md", home)
+        self.assertIn("concepts/index.md", home)
 
     def test_home_and_readme_give_the_install_script_and_nix_first(self):
         script = "curl -fsSL https://raw.githubusercontent.com/maxence-lefebvre/priory/main/install.sh | sh"
         nix = "nix profile install github:maxence-lefebvre/priory"
-        for text in (build.home(PAGES), (build.ROOT / "README.md").read_text(encoding="utf-8")):
+        for text in (build.home(WHERE), (build.ROOT / "README.md").read_text(encoding="utf-8")):
             self.assertIn(script, text)
             self.assertIn(nix, text)
             cargo = text.index("cargo install --path crates/priory")
@@ -209,5 +233,5 @@ class Intro(unittest.TestCase):
     def test_the_home_intro_leaves_out_the_readme_tagline(self):
         intro = build.section("README.md", "intro")
         self.assertNotIn("<!-- tagline", intro)
-        self.assertNotIn("Build your own agent factory", intro)
-        self.assertTrue(intro.startswith("Priory runs coding agents"), intro[:80])
+        self.assertNotIn("Run coding agents on machines you own", intro)
+        self.assertTrue(intro.startswith("Priory is for a developer"), intro[:80])

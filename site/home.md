@@ -2,20 +2,18 @@
 <section class="hero">
 <div>
 
-# Build your own agent factory.
-
-Agentic workflows as files in git, run by a daemon on machines you own, with a person on every irreversible step.
+# Run coding agents on machines you own, and answer them in one place.
 
 <!-- include README.md "intro" -->
 
 <div class="cta">
-<a class="btn primary" href="GETTING_STARTED.html">Get started</a>
-<a class="btn secondary" href="#documentation">Read the docs</a>
+<a class="btn primary" href="start/first-task.html">Get started</a>
+<a class="btn secondary" href="#where-next">Read the docs</a>
 </div>
 </div>
 <figure>
-<img class="shot" src="docs/images/web-view-desk-ask-1440-dark.png" alt="The desk on a 1440 px screen in dark mode: a rail of views, the list of asks and stopped tasks, and a drawer with the ask 'Open the pull request for ENG-212?', its recommendation and its options.">
-<figcaption>The desk in the web view, dark mode.</figcaption>
+<img class="shot" src="docs/images/web-view-desk-1440-dark.png" alt="The Desk on a 1440 px screen in dark mode: the rail, the 6 turns that wait on a person, and the open turn Pick the retry policy for webhooks, with a table of three policies, its trade-off and three options.">
+<figcaption>The Desk in the web view, dark mode, with synthetic data.</figcaption>
 </figure>
 </section>
 
@@ -23,7 +21,7 @@ Agentic workflows as files in git, run by a daemon on machines you own, with a p
 
 ## Start in three steps
 
-<p class="sub">Priory needs Linux, git, tmux, gh logged in to GitHub, openssl, and claude or codex.</p>
+<p class="sub">Priory needs Linux, or macOS on Apple silicon, with git, tmux, gh logged in to GitHub, openssl, and claude or codex.</p>
 
 <ol class="steps">
 <li>
@@ -54,7 +52,7 @@ priory draw example implement
 
 A factory is a folder: one agent, one workflow and one trigger to start.
 
-[Write a factory](GETTING_STARTED.md#2-write-a-factory)
+[Write a factory](GETTING_STARTED.md#1-write-the-factory)
 
 </li>
 <li>
@@ -69,7 +67,7 @@ echo "$PRIORY_TOKEN"
 priory daemon example
 ```
 
-In a second terminal:
+In a second terminal, with the same `PRIORY_DB`:
 
 ```sh
 priory add example --repo owner/name "Fix the typo in the README"
@@ -77,17 +75,17 @@ priory add example --repo owner/name "Fix the typo in the README"
 
 The daemon runs one agent per task in tmux and a git worktree. Its question lands on the desk, in the web view on `127.0.0.1:7340`, which asks for the token the `echo` printed.
 
-[Run it](GETTING_STARTED.md#4-run-it)
+[Run it](GETTING_STARTED.md#2-run-the-daemon)
 
 </li>
 </ol>
 </section>
 
-<section class="sec problem">
+<section class="sec">
 
-## The problem it solves
+## What is different
 
-<!-- include README.md "The problem it solves" -->
+<!-- include README.md "What is different" -->
 
 </section>
 
@@ -103,19 +101,27 @@ What waits on a person lands on one list, the desk.
 
 </section>
 
-<section class="sec tour">
+<section class="sec">
 
-## A tour
+## What Priory is not for
 
-<!-- include README.md "A tour" -->
+<!-- include README.md "What Priory is not for" -->
+
+</section>
+
+<section class="sec">
+
+## State and limits
+
+<!-- include README.md "State and limits" -->
 
 </section>
 
 <section class="sec docmap">
 
-## Documentation
+## Where next
 
-<!-- include README.md "Documentation" -->
+<!-- include README.md "Where next" -->
 
 </section>
 </div>

@@ -196,7 +196,7 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot
   read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled
   `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
-- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--hold <reason> [CONDITION]...] <text>`:
+- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--hold <reason> [CONDITION]...] <text>`:
   asks for a task with a key of your own, and every field as a flag. A request about an issue
   whose active task of the same workflow has another key joins that task, even while another
   workflow's task holds the issue. Otherwise, a request about an issue that an active task of
@@ -450,8 +450,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory resume TASK`: resumes a blocked task. See [desk.md](../daemon/desk.md#resume).
 - `priory say [--generation N] TASK TEXT`: sends a task's agent a message, and wakes it if it sleeps. It
   reopens a done task whose pull request is open, and refuses any other ended task. A TEXT it
-  accepts reaches the current run, or the first prompt of the task's next generation. See
-  [desk.md](../daemon/desk.md#say).
+  accepts reaches the current run, or the first prompt of the task's next generation. A task that
+  has not started keeps it for its first run. See [desk.md](../daemon/desk.md#say).
+- `priory unsay TASK PROMPT`: takes back the say PROMPT that the task keeps for its next run, before
+  that run reads it. See [desk.md](../daemon/desk.md#say).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While
   priory is paused, the task waits for the pause to end, and the reply names that end when the

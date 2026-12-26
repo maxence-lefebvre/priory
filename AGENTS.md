@@ -31,7 +31,7 @@ Read it before you change behaviour or name a concept, and use its Concepts tabl
 - `docs/reference/`: lookup pages: every command in `cli.md`, every key of the factory's files, every endpoint and event.
 - `docs/*.md`: how-to guides, one task per file. Four files there are other types: `concepts.md` explains the terms, `prd.md` holds the requirements, `trace-schema.md` is reference, and `letting-github-start-tasks.md` is the tutorial's second page.
 - `docs/design/`: one design note per feature. Check its "Later slices" list to see which slices are on `main`.
-- `site/`: the docs website's builder. Add a new file directly under `docs/` to `GROUPS` in `site/build.py`.
+- `site/`: the docs website's builder. Add a new file directly under `docs/` to `SECTIONS` in `site/sections.py`.
 - `docs/adr/`: one file per hard-to-reverse decision, `NNNN-<decision-as-a-sentence>.md`.
 - `docs/images/`: the web view's screenshots, each PNG under 400 KB.
 - `GETTING_STARTED.md`: the tutorial, from an install to a first answered ask. Its second page is

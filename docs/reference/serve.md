@@ -79,6 +79,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `POST /api/runbooks` | `priory runbook new`, and under `/api/runbooks/{key}/` `add`, `edit`, `remove`, `move`, `done`, `gate`, `note` and `close` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
 | `POST /api/memories/{id}/drop` | `priory memories drop [DIR] ID` | as above |
 | `POST /api/tasks/{id}/say` | `priory say ID TEXT` | as above |
+| `POST /api/tasks/{id}/unsay` | `priory unsay ID PROMPT` | as above |
 | `POST /api/tasks/{runner}:{key}/{act}` | `priory ACT [DIR] RUNNER:KEY [--generation N]` | `202` `{"sent", "submission"}`: resume, revive, cancel, release or say on another runner's task. See [Writes](#writes) |
 | `POST /api/tasks/{runner}:{key}/give` | `to`, a string: the runner to give the task to, and optionally `call`. It takes no `force`. See [Giving another runner's task](#giving-another-runners-task) |
 | `POST /api/tasks/{id}/move` | `priory move ID --expected N [--band BAND] [--top \| --before TASK \| --after TASK]` | as above |
@@ -234,6 +235,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/tasks/{id}/cancel` | optionally `revision`, an integer: the state's revision the client showed, as `--expected`. A newer state gets `409` |
 | `POST /api/tasks/{id}/release` | optionally `revision`, an integer, as `--expected`. A newer state gets `409` |
 | `POST /api/tasks/{id}/say` | `text`, a string: what the task's agent hears. Optionally `pull_request`, a resource such as `github:owner/repo#7`: the pull request a done task reopens on. An active task ignores it |
+| `POST /api/tasks/{id}/unsay` | `prompt`, an integer: the kept say to take back, as `priory unsay ID PROMPT`. Another runner's task gets `400` (see [desk.md](../daemon/desk.md#say)) |
 | `POST /api/tasks/{runner}:{key}/{act}` | `generation`, an integer: the task's `generation` the client showed. Then, as for the same action on a task here, `text` for `say` and optionally `step` for `revive`. It takes no `revision` |
 | `POST /api/tasks/{id}/move` | `revision`, an integer: the state's revision the client showed, as `--expected`. Then `band`, one of the factory's bands, a place, or both. The place is one of `"top": true`, `before` or `after`, a task's id, as `--top`, `--before` and `--after`. A body with two places, or with neither a band nor a place, gets `400`, a newer state `409`, and a band the factory lacks or a task that is not active `422` |
 | `POST /api/subscribe` | `task`, an integer, and `resource`, a string such as `github:owner/name#7`, `linear:ENG-7` or `slack:C0123:1763500000.000100`, as `priory subscribe TASK RESOURCE`. Optionally `revision`, an integer, as `--expected`: a newer state gets `409`. A resource it cannot name gets `400`, a missing task `404`, and a resource another active task owns `422`, naming that task |
@@ -899,20 +901,45 @@ And these objects:
 
 A task's diff is the one its pull request shows: from the merge base of the task's branch and the
 branch the pull request goes into. That branch is the newest base the intake read for the pull
-request of the task's own branch, else that pull request's stored base, else `origin/HEAD`. The
-server reads the diff with git from the task's clone, which holds every commit of its worktrees,
-and never from a worktree.
+request of the task's own branch, else that pull request's stored base. Both commits are the ones
+GitHub names: the tip of that branch and `refs/pull/<n>/head`, which holds a fork's head and a
+deleted branch's too. A task with no pull request shows its branch as GitHub has it, against
+GitHub's default branch. A branch that is not on GitHub has no diff.
 
-Git reads the clone as a bare repository, so no file in a worktree reaches it. It reads no system
+The server fetches those commits from `https://github.com/<owner>/<name>.git` into a mirror under
+Priory home, `diffs/<owner>/<name>.git` (see [home.md](../daemon/home.md)), and reads the diff
+there. A jail hides the mirror, even when a sandbox path covers Priory home, so no jailed run can
+write it. Git checks every object the fetch brings, except five checks of what old tools wrote
+into real histories, which change nothing a diff reads: `zeroPaddedFilemode`, `badTimezone`,
+`zeroPaddedDate`, `missingSpaceBeforeDate` and `missingTaggerEntry`. The fetch uses the daemon's
+environment and the person's system and global git config, which hold the credentials the
+clone's fetch uses. It never reads the task's clone, its objects or its config. The clone gives
+only its branch's head, to say what is not pushed. Git may take 1 s for that read, and a failure
+is kept 30 s, so a clone whose refs block git holds no reader. A run outside a jail can still
+write the mirror and the person's git config.
+
+A read fetches when the task's last fetch is 30 s old, and when the intake names a head it has not
+fetched, as after a push. One fetch per repository runs at a time, on its own thread, never on the
+daemon's loop. The detail waits for it up to 2 s and a read below up to 10 s, then answers from
+the last fetch, or says `busy` with the time the fetch started. A first fetch, while the mirror
+holds no task's commits, takes the repository's history: it may take 30 minutes, since 1.3 GB at
+10 Mbit/s takes about 17. A later fetch may take 30 s. A transfer under 1 KB/s for a minute ends.
+Before each fetch, the packs a fetch cut short left are deleted. After a fetch that ran past its
+limit, the next waits 30 s, then twice as long after each next one, up to 10 minutes, and may take
+twice as long, up to 2 hours. The read's reason names the next try's time. On this repository,
+of 1,107 commits, a first fetch from GitHub took 5.8 to 6.5 s and 46 MB, a later one 0.27 s and an
+unchanged one 0.22 s. Each task's two commits keep a ref in the mirror, so a later fetch sends
+only what is new. After each fetch, the refs of the repository's tasks that have neither a
+worktree nor an open pull request are deleted, and `git gc --auto` packs and prunes what is left.
+The mirror of a repository with no task left stays until a person deletes it.
+
+Git reads the mirror as a bare repository, so no file in a worktree reaches it. It reads no system
 or global config. It runs no external diff, text conversion, hook or file system monitor of the
 repository. It ignores replace objects, grafts and the commit graph, fetches no missing object,
 and speaks no network protocol. Git takes the `.gitattributes` of the head commit. A git before
 2.42 ignores that setting, reads only the clone's `info/attributes`, and so may count a file as
 text that the branch marks binary. A file over 8 MB counts as binary. Every submodule bump shows,
 whatever `.gitmodules` says to ignore.
-
-The diff is still the clone's own account. An agent can write the clone's objects and refs, so a
-diff shown here may differ from the one GitHub would merge.
 
 At most 2 diff reads run git at once, in a lane of their own, so slow diffs hold no reader of the
 other pages. A read's file list is kept in memory for its two commits, up to 16 lists and about
@@ -923,18 +950,21 @@ for 30 s, and the server's log keeps what git said.
 
 | `state` | Fields |
 | ------- | ------ |
-| `ready` | `onto` (the base branch's name, or `origin/HEAD`), `base` and `head` (full commit shas), `github`, and the read's own fields |
-| `none` | `reason`: there is nothing to read, as `the task has no branch yet`, `the task's clone is gone` or `branch priory/7 is gone from the clone` |
-| `failed` | `reason`: `git could not read the diff`, `git ran past 10 s reading the diff` or `git printed a diff Priory cannot read` |
-| `busy` | `reason`: the 2 readers stayed taken for 2 s on the detail, or 10 s on a read below. Read it again |
+| `ready` | `source` (`pull_request` or `branch`), `fetched`, `onto` (the base branch's name), `base` and `head` (full commit shas), `github`, and the read's own fields |
+| `none` | `reason`: there is nothing to read, as `the task has no branch yet` or `branch priory/7 is not on GitHub yet` |
+| `failed` | `reason`: `Priory could not fetch the diff from GitHub`, `fetching the diff from GitHub ran past 30 s`, `GitHub has no pull request #7`, `git could not read the diff`, `git ran past 10 s reading the diff` or `git printed a diff Priory cannot read`, while no fetch succeeded |
+| `busy` | `reason`: the first fetch is still running, or the 2 readers stayed taken for 2 s on the detail, or 10 s on a read below. Read it again |
 | `remote` | `reason`: [another runner's task](#another-runners-task-in-detail) |
 
-`github` holds `head`, the head the intake last read from GitHub or null, `compared`, whether
-the clone's head was compared with it, and `differs`. While `compared` is false, an empty
-`differs` says nothing. Otherwise `differs` holds a sentence when the clone's head is not GitHub's,
-such as `the branch's head is 4f2a9c01d3e7 here, and GitHub last showed 9b1e07c2aa44`. A head
-pushed since GitHub's last read differs too, until the intake reads it. The base branch's tip is
-not compared: the intake stores it only with a merge conflict, so it goes stale as the base moves.
+`fetched` holds `at`, when the commits were fetched, `age_s`, its age in seconds, and `error`,
+null or why the last fetch failed: GitHub could not be reached or refused it. With an `error`, the
+commits are the last ones fetched.
+
+`github` holds `head`, GitHub's head, `compared`, whether the clone's head was compared with it,
+and `differs`. While `compared` is false, an empty `differs` says nothing. Otherwise `differs`
+holds a sentence when the clone's head is not GitHub's, such as `commit 4f2a9c01d3e7 is in the
+clone and not on GitHub yet: this is the pushed head 9b1e07c2aa44`, or `the clone's branch is at
+4f2a9c01d3e7, and GitHub's at 9b1e07c2aa44`.
 
 On the detail, a `ready` diff adds `files`, `added` and `deleted` (the sums of the files git counts
 lines of) and `binary` (how many it does not). The detail is shared for up to 2 s while the state
@@ -942,7 +972,8 @@ does not change, so a commit shows within 2 s.
 
 ### `GET /api/tasks/{id}/files[?base=SHA&head=SHA]`
 
-The diff's files at its current commits, or at `base` and `head`, both full shas the clone holds.
+The diff's files at its current commits, or at `base` and `head`, both full shas fetched from
+GitHub, such as the pair before a force-push.
 `{id}` is the task's number, its key, or `<runner>:<key>` for this runner's task. It adds `total`,
 `cut` (true past 3,000 files) and `files`, the first 3,000 in git's order, each with:
 
@@ -984,7 +1015,8 @@ line's bytes that are not UTF-8 read as `�`. A side of no lines names the line
 `old_start` 1 where git prints `-0,0`.
 
 Both reads answer `400` for an unknown parameter, a sha that is not 40 or 64 hex digits, or one
-commit without the other, and `404` for a commit the clone lacks or a task that does not exist.
+commit without the other, and `404` for a commit never fetched from GitHub or a task that does not
+exist.
 
 On a debug build on a busy desktop, with 5 changed files, the detail took 57 to 62 ms on its first
 read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the first read and
