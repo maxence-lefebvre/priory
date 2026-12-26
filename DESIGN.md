@@ -461,7 +461,9 @@ question wraps to two lines instead of truncating.
 
 The Desk is a deck of the person's turns, one card at a time. Its address names the card:
 `/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`. A turn is an item of the desk's
-`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm. The deck keeps the
+`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm that is not the
+room's. A queue jam, and a stall whose sweeper is at work, wait on the room: they are no turn, and
+the count and the badges leave them out. The deck keeps the
 order of the Yours list: Work stopped, Quick, To read, then From abbots and the factory, each in the
 server's order. So the card's "6 of 15" is the sixth row, and Next and J open the row under it.
 
@@ -573,7 +575,15 @@ factory. Each row is the [task row](#task-row-and-run-row) and opens its card: t
 then the key, step and runner, then one sentence, such as "The agent recommends staging-b", the
 command its answer runs, or why its task stopped. An ask's options never show in a row. Under them, **Waiting on others** lists the rest of the desk
 with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and
-worktrees that stay. Snoozed opens with **Work put off**: each stopped task or prompt put off with
+worktrees that stay. A queue jam's row has the head's key, title and runner, the daemon's one
+sentence as its title, three lines at most, what happens next in `--text-2`, then the holders as a
+list: one per line over a `--line` rule, the task's key and title, what it holds and since when in
+`--text-3`, and the memory in mono at the line's end, largest first. Work shows the same block above
+the queue it holds.
+
+A card whose title is a task's own, a stopped task, a prompt or a command, cuts the title at three
+lines on a phone and two from 600 px, with the whole title in its tooltip. Every other alarm's title
+is the daemon's short sentence. Snoozed opens with **Work put off**: each stopped task or prompt put off with
 Later, when it comes back, and Bring back, which ends its snooze now.
 
 - A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest

@@ -64,8 +64,7 @@ pub(crate) fn attach(db: &Connection, items: &mut [Value], now: Timestamp) -> ru
             false => format!("{title}; held by {}", lines.join(", ")),
         });
         item["title"] = json!(title);
-        item["head"] =
-            json!({ "name": name(jam.key.as_deref(), Some(jam.task)), "title": jam.title });
+        item["head"] = json!({ "name": name(jam.key.as_deref(), Some(jam.task)), "key": jam.key, "title": jam.title });
         item["next"] = json!(next(&jam));
         item["holders"] = json!(holders);
         item["runner"] = json!(runner);
@@ -135,7 +134,7 @@ fn listed(holders: &[Value]) -> Vec<Value> {
                 _ => name(holder["key"].as_str(), task),
             };
             json!({
-                "holds": holder["holds"], "name": name,
+                "holds": holder["holds"], "name": name, "key": holder["key"],
                 "title": holder["title"].as_str().filter(|title| !title.is_empty()),
                 "bytes": bytes(holder), "memory": holder["memory"], "since": holder["since"],
                 "is": holder["is"], "marked": holder["marked"] == true,

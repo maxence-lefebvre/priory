@@ -2059,16 +2059,22 @@ minutes. Subject: `<runner>`.
 | `missing` | string or null | How much of it the head lacks |
 | `line` | string | The runner's desk line for the jam |
 | `since` | RFC 3339 | When the head started to wait |
+| `title` | string or null, optional | The head's title. An older runner sends none |
+| `holders` | array, optional | What holds the room, oldest first: each with `holds` (`run` or `grant`), `task`, `key`, `title`, `bytes`, `memory`, `since`, `is` (`sweeper`, `jam agent` or null) and `marked`. An older runner sends none, and the diocese shows the jam's first sentence alone |
 
 ```json
 {
   "runner": "desktop",
   "state": "opened",
   "key": "github:acme/widgets#42",
+  "title": "Speed up the build",
   "resource": "memory",
   "missing": "6.0 GB",
   "line": "task 3 waits for memory, short 6.0 GB; held by task 7 holds a 10.0 GB grant since 08:12",
-  "since": "2026-11-21T09:30:00Z"
+  "since": "2026-11-21T09:30:00Z",
+  "holders": [
+    { "holds": "grant", "task": 7, "key": "github:acme/widgets#40", "title": "Fix the login", "bytes": 10737418240, "memory": "10.0 GB", "since": "2026-11-21T08:12:00Z", "is": null, "marked": false }
+  ]
 }
 ```
 

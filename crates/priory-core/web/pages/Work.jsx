@@ -8,7 +8,7 @@ import { ENDED } from "../acts.js";
 import { nextLabel, stepOf } from "../abbots.js";
 import { ARM_MS } from "../asks.js";
 import { askFor, asked, refresh } from "../data.js";
-import { actionNote, onRoom, plural } from "../desk.js";
+import { actionNote, jamsOf, onRoom, plural } from "../desk.js";
 import { parts, where } from "../frame.js";
 import { idleText, laneCap, moveOptions, noneWaitText } from "../queue.js";
 import { go, replace, selecting } from "../router.js";
@@ -19,6 +19,7 @@ import { store } from "../store.js";
 import { remoteId, rowKey, searched, taskFacets, taskHref, taskLabel, filtered } from "../tasks.js";
 import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, ownAsk, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
 import { Icon } from "../components/Icon.jsx";
+import { Holders } from "../components/Jam.jsx";
 import { Facets, facetPicks } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { PageTop } from "../components/PhonePage.jsx";
@@ -29,7 +30,7 @@ import { TaskActs } from "../components/TaskActs.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader, TurnSentence } from "../components/Turn.jsx";
-import { useQueue, useReads, useRuns, useStore, useTask, useTasks } from "../hooks/useData.js";
+import { useDesk, useQueue, useReads, useRuns, useStore, useTask, useTasks } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useLiveRuns } from "../hooks/useLiveRuns.js";
 import { useRunbooks } from "../hooks/useRunbooks.js";
@@ -289,11 +290,15 @@ function Yours({ rows, props }) {
   return <>{rowsOf(open ? rows : rows.slice(0, 3), props)}{open ? null : <button type="button" className="wmore" onClick={() => setAll(true)}>{`${more} more wait on you`}</button>}<a className="open" href="/">Open the Desk</a></>;
 }
 const Empty = ({ text }) => <p className="empty">{text}</p>;
+// A queue jam above the queue it holds (DESIGN.md, Work): its short title, what happens next and its holders.
+const Jam = memo(function Jam({ jam }) {
+  return <div className="wjam"><p>{jam.title ?? jam.what}</p>{jam.next ? <p>{jam.next}</p> : null}<Holders holders={jam.holders} /></div>;
+});
 
 // The groups by turn. The runs gone quiet too long lead the agents' group.
 // The queue keeps every row it holds mounted, the ones a search or a filter leaves out hidden, so
 // a letter typed never takes 400 rows out of the drag.
-function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
+function turnGroups({ rows, every, queue, jams, tasks, wide, props, keep }) {
   const groups = byTurn(rows, queue?.bands);
   const shown = new Set(groups.room.map((row) => rowKey(row.task)));
   const { agents } = groups;
@@ -303,7 +308,7 @@ function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
   const room = groups.room.length ? <Queue rows={byTurn(every, queue?.bands).room} shown={shown} factoryBands={queue?.bands ?? []} revision={tasks.revision} props={props} /> : <Empty text={queue ? noneWaitText(queue) : "Nothing waits for room."} />;
   return [
     <Group key="agents" id="agents" title={GROUPS[0][1]} count={quiet ? `${agents.length}, ${quiet} quiet too long` : agents.length} wide={wide} keep={`${keep} agents`}>{agents.length ? rowsOf(agents, props) : <Empty text={queue ? idleText(queue) : "No agent runs now."} />}</Group>,
-    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{hold ? <div className="whold"><TurnSentence party={hold.party} why={hold.why} /></div> : null}{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
+    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{jams.map((jam) => <Jam key={jam.id} jam={jam} />)}{hold ? <div className="whold"><TurnSentence party={hold.party} why={hold.why} /></div> : null}{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
     <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{name === "you" ? <Yours rows={groups.you} props={props} /> : rowsOf(groups[name], props)}</Group> : null))}</Group>,
   ];
 }
@@ -489,6 +494,7 @@ function Board({ wide }) {
   const at = workAt(href);
   const tasks = useTasks();
   const queue = useQueue().data;
+  const jams = jamsOf(useDesk().data);
   const runs = useLiveRuns().data?.runs;
   useMinute();
   // The rows follow the address a draw behind, so a letter typed never waits for 500 rows.
@@ -520,7 +526,7 @@ function Board({ wide }) {
   const mark = (list) => (current ? list.map((row) => (paneId(row.task) === current ? { ...row, current: true } : row)) : list);
   const marked = mark(rows);
   const machines = at.view === "machine" ? byMachine(marked, queue?.unheard) : null;
-  const input = { machines, rows: marked, every: mark(workRows(all, runs)), queue, tasks: tasks.data, wide, props, keep };
+  const input = { machines, rows: marked, every: mark(workRows(all, runs)), queue, jams, tasks: tasks.data, wide, props, keep };
   const groups = at.view === "machine" ? machineGroups(input) : at.view === "lane" ? laneGroups(input) : turnGroups(input);
   const quiet = rows.filter((row) => row.quiet).length;
   const meta = `${rows.length} active${quiet ? `, ${quiet} quiet too long` : ""}`;

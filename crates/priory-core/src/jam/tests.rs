@@ -430,7 +430,7 @@ fn a_jam_lists_its_holders_largest_first_and_folds_the_small_runs_into_one() {
         (&item["runner"], &item["head"]),
         (
             &json!("desktop"),
-            &json!({ "name": "ENG-12", "title": "Speed up the build" })
+            &json!({ "name": "ENG-12", "key": "linear:ENG-12", "title": "Speed up the build" })
         )
     );
 }

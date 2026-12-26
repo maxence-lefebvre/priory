@@ -78,7 +78,7 @@ test("a phone Desk shows the card its address names: context and the question on
 
 test("each kind of turn has its card: a stopped task's reason, time and act, a to-do's Done, and a command's options under it", (t) => {
   const stopped = draw(t, DeskPage, { search: "?card=blocked:7" });
-  assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Split the invoice model<\/h2><p class="dline t-danger">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>on Nov 25, [^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
+  assert.match(stopped, /<h2 class="q clamp" id="card-q" tabindex="-1" title="Split the invoice model">Split the invoice model<\/h2><p class="dline t-danger">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>on Nov 25, [^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
   assert.match(stopped, /<p class="fact">.*?Resume makes it ready: its next run resumes the agent&#x27;s session and tells it why it stopped\./, "what Resume does");
   assert.match(stopped, /id="card-act-7-resume"/);
   assert.match(stopped, /data-action="later" aria-label="Later, back in 1 h"[^>]*>Later/, "a stopped task can wait an hour");
@@ -174,6 +174,22 @@ test("the Yours list groups the person's turns, then what waits on others with i
   assert.match(html, /<span class="ti">Call &lt;the&gt; bank<\/span>/, "a to-do's text stays escaped");
   assert.doesNotMatch(html, /class="chev"/);
   assert.match(html, /<a class="mono" href="\/batches\/2">batch:2026-11-25-1<\/a>/, "the batch waits on others, with its key");
+});
+
+test("a queue jam waits on the room: it counts in no turn, and its row says its sentence, what comes next and its holders", (t) => {
+  const holders = [
+    { holds: "grant", name: "ENG-21", key: "linear:ENG-21", title: "Fix the login", bytes: 10 << 30, memory: "10.0 GB", since: "2026-11-25T08:12:00Z", is: null, marked: false },
+    { holds: "runs", count: 7, bytes: 7 << 29, memory: "3.5 GB" },
+    { holds: "grant", name: "a person", key: null, title: null, bytes: 1 << 30, memory: "1.0 GB", since: "2026-11-25T08:20:00Z", is: null, marked: false },
+  ];
+  const jam = { kind: "jam", id: 4, task: 0, key: null, since: "2026-11-25T09:00:00Z", priority: "alarm", runner: "desktop", title: "The queue on desktop is full: ENG-12 has waited 51 min for 4.2 GB", what: "The queue on desktop is full: ENG-12 has waited 51 min for 4.2 GB; held by ...", next: "It starts when a grant ends.", head: { name: "ENG-12", key: "linear:ENG-12", title: "Speed up the build" }, holders, turn: { party: "room", why: "the queue is full" } };
+  const html = draw(t, DeskPage, { search: "?list=yours", desk: { ...DESK, items: [jam, ...DESK.items], ranked: [jam, ...DESK.ranked] } });
+  assert.match(html, /<h1 class="lhero" tabindex="-1">3 turns are yours<\/h1>/, "the jam is not the person's turn");
+  assert.ok(html.indexOf("Waiting on others") < html.indexOf("The queue on desktop is full"));
+  assert.match(html, /<span class="mono">ENG-12<\/span><span>Speed up the build<\/span><span>desktop<\/span>/);
+  assert.match(html, /<span class="l2">The queue on desktop is full: ENG-12 has waited 51 min for 4.2 GB<\/span><span class="l3"><span>It starts when a grant ends\.<\/span><\/span>/);
+  assert.match(html, /<li><span><span class="key">.*?ENG-.*?21.*?<\/span> Fix the login <span class="quiet">grant since \d\d:\d\d<\/span><\/span><span class="num">10\.0 GB<\/span><\/li><li><span>7 runs promise 3\.5 GB<\/span><span class="num">3\.5 GB<\/span><\/li><li><span><span>A person<\/span> <span class="quiet">grant since \d\d:\d\d<\/span><\/span>/);
+  assert.doesNotMatch(html, /held by \.\.\./, "the line the CLI prints never shows");
 });
 
 test("another runner's ask shows its question, never the options its `what` ends with", (t) => {
