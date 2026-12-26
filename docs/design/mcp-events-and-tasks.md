@@ -99,7 +99,7 @@ answer, in any terminal. For events it holds only as far as discovery and the ap
 ## Slice 2's proof
 
 The real `claude` 2.1.358 ran against a scratch daemon, with a logging wrapper around
-`priory mcp --outside`. The run showed three things beyond the tests:
+`priory mcp --outside`. The run showed four things beyond the tests:
 
 1. An interactive session declared the tasks extension on every `tools/call` and `tasks/get`.
    `claude -p` declared it on `server/discover` and `tools/list`, but not on its `tools/call`.
@@ -110,6 +110,10 @@ The real `claude` 2.1.358 ran against a scratch daemon, with a logging wrapper a
    to `initialize`. The next start, on the new binary at the same path, sent `server/discover`
    again: no 7-day memory followed that error. The memory comes after a server that exits or
    takes more than 3 seconds on the probe, as Claude Code's changelog says.
+4. The daemon stopped for 2 minutes while the session followed an ask. Its 12 polls got
+   `working` with "Priory is not answering", and the footer still showed "1 MCP task". After the
+   restart and the answer, the session woke: "MCP task ask-3-... (proof/ask) completed. The
+   answer to proof.outage is yes".
 
 ## Tasks out
 
