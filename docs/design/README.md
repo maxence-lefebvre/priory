@@ -58,6 +58,7 @@ milestones.
 - [System containers as runners and as run sandboxes](container-runners.md)
 - [One factory record, pulled by every machine](factory-sync.md)
 - [Markdown for everything an agent writes](agent-markdown.md)
+- [MCP events and MCP tasks for a person's own session](mcp-events-and-tasks.md)
 - [The web view arranged by whose turn it is](whose-turn.md)
 - [Priory v2: what we would build again, and how](v2.md)
 - [Self-improving workflows](self-improving-workflows.md)
