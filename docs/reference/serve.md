@@ -1506,6 +1506,20 @@ Every file carries `Content-Security-Policy: default-src 'none'; script-src 'sel
 page loads nothing from another host. `blob:` admits the object URLs the page makes from the
 avatars it reads with its token.
 
+A file goes out compressed only to a browser whose `Accept-Encoding` takes `br`, or `*`, with a `q`
+above 0:
+
+| Header | On a web view file |
+| ------ | ------------------ |
+| `Content-Encoding` | `br` for `/app.js`, `/md-worker.js`, `/chart.<hash>.js`, `/sw.js`, `/licenses.txt`, `/app.css` and both `/tokens/` files, to a browser that takes Brotli. Absent otherwise, and on every other file. `build.rs` compresses them at build time |
+| `Vary` | `Accept-Encoding` on each file that has a Brotli form, whichever form goes out |
+| `ETag` | The first 16 hex digits of the SHA-256 of the file's plain bytes, quoted. The Brotli form's tag adds `-br` inside the quotes |
+| `Cache-Control` | `no-cache`: the browser keeps the file and asks again before each use. Every reply under `/api` carries `no-store` |
+| `Content-Length` | The length of the body sent, compressed or not. A `304` carries none |
+
+A request whose `If-None-Match` names the tag of the form it would get, or `*`, gets `304` with
+that tag and no body. The server sends no ranges: a `Range` header gets the whole file with `200`.
+
 ## Notifications
 
 [serve.md](../daemon/serve.md#notifications) explains when the daemon sends a notification.

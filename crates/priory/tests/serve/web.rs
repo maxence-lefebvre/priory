@@ -2,8 +2,14 @@ use super::*;
 
 /// Sends a GET without the token and returns the status, the headers in lowercase and the body.
 fn fetch(address: &str, path: &str) -> (u16, String, Vec<u8>) {
+    fetch_with(address, path, "")
+}
+
+/// [`fetch`] with `extra` header lines, each ending in `\r\n`.
+fn fetch_with(address: &str, path: &str, extra: &str) -> (u16, String, Vec<u8>) {
     let mut stream = TcpStream::connect(address).unwrap();
-    let head = format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    let head =
+        format!("GET {path} HTTP/1.1\r\nHost: {address}\r\n{extra}Connection: close\r\n\r\n");
     stream.write_all(head.as_bytes()).unwrap();
     let mut response = Vec::new();
     stream.read_to_end(&mut response).unwrap();
@@ -140,4 +146,110 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     assert_eq!(fetch(&address, "/nothing.js").0, 404);
     assert_eq!(fetch(&address, "/fonts/nothing.woff2").0, 404);
     assert_eq!(fetch(&address, "/api/views").0, 401);
+}
+
+/// The bytes a Brotli `body` decodes to.
+fn unbrotli(body: &[u8]) -> Vec<u8> {
+    let mut plain = Vec::new();
+    brotli::BrotliDecompress(&mut &body[..], &mut plain).unwrap();
+    plain
+}
+
+#[test]
+fn a_web_file_goes_out_in_brotli_only_to_a_browser_that_takes_it_with_a_tag_for_each_form() {
+    let mut setup = Setup::new("web-encodings", SERVE);
+    let address = setup.start(&["serve", &setup.factory()]);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let app = fs::read(root.join("crates/priory-core/web/dist/app.js")).unwrap();
+    let length = |head: &str| header(head, "content-length").map(|n| n.parse::<usize>().unwrap());
+
+    let (status, head, body) = fetch_with(
+        &address,
+        "/app.js",
+        "Accept-Encoding: gzip, deflate, br, zstd\r\n",
+    );
+    assert_eq!(status, 200);
+    assert_eq!(header(&head, "content-encoding"), Some("br"));
+    assert_eq!(header(&head, "vary"), Some("accept-encoding"));
+    assert_eq!(header(&head, "cache-control"), Some("no-cache"));
+    assert_eq!(length(&head), Some(body.len()));
+    assert!(body.len() < app.len() / 3, "{} bytes", body.len());
+    assert_eq!(unbrotli(&body), app);
+    let brotli_tag = header(&head, "etag").unwrap().to_owned();
+    assert!(brotli_tag.ends_with("-br\""), "{brotli_tag}");
+
+    // No header, an encoding the server lacks, and Brotli refused all get the plain file.
+    let mut plain_tag = String::new();
+    for extra in [
+        "",
+        "Accept-Encoding: zstd\r\n",
+        "Accept-Encoding: gzip, br;q=0\r\n",
+    ] {
+        let (status, head, body) = fetch_with(&address, "/app.js", extra);
+        assert_eq!(status, 200, "{extra}");
+        assert_eq!(header(&head, "content-encoding"), None, "{extra}");
+        assert_eq!(header(&head, "vary"), Some("accept-encoding"), "{extra}");
+        assert_eq!(length(&head), Some(app.len()), "{extra}");
+        assert_eq!(body, app, "{extra}");
+        plain_tag = header(&head, "etag").unwrap().to_owned();
+        assert_eq!(
+            format!("{}-br\"", &plain_tag[..plain_tag.len() - 1]),
+            brotli_tag
+        );
+    }
+
+    // The server sends no ranges: a range request gets the whole file.
+    let (status, head, body) = fetch_with(
+        &address,
+        "/app.js",
+        "Accept-Encoding: br\r\nRange: bytes=0-99\r\n",
+    );
+    assert_eq!(status, 200);
+    assert_eq!(header(&head, "content-range"), None);
+    assert_eq!(length(&head), Some(body.len()));
+    assert_eq!(unbrotli(&body), app);
+
+    // A browser that holds a form gets 304 for that form alone, with its tag and Vary.
+    for (accept, held, status) in [
+        ("", &plain_tag, 304),
+        ("Accept-Encoding: br\r\n", &brotli_tag, 304),
+        ("Accept-Encoding: br\r\n", &plain_tag, 200),
+        ("", &brotli_tag, 200),
+    ] {
+        let extra = format!("{accept}If-None-Match: W/{held}, \"other\"\r\n");
+        let (got, head, body) = fetch_with(&address, "/app.js", &extra);
+        assert_eq!(got, status, "{extra}");
+        assert_eq!(header(&head, "vary"), Some("accept-encoding"), "{extra}");
+        if status == 304 {
+            assert_eq!(header(&head, "etag"), Some(held.as_str()), "{extra}");
+            assert_eq!(length(&head), None, "{extra}");
+            assert!(body.is_empty(), "{extra}");
+        }
+    }
+
+    // A file with no compressed form: plain whatever the browser takes, and no Vary.
+    let icon = fs::read(root.join("design/logo/icon-192.png")).unwrap();
+    let (status, head, body) = fetch_with(&address, "/icon-192.png", "Accept-Encoding: br\r\n");
+    assert_eq!(status, 200);
+    assert_eq!(header(&head, "content-encoding"), None);
+    assert_eq!(header(&head, "vary"), None);
+    assert_eq!(length(&head), Some(icon.len()));
+    assert_eq!(body, icon);
+    let tag = header(&head, "etag").unwrap().to_owned();
+    let (status, _, _) = fetch_with(
+        &address,
+        "/icon-192.png",
+        &format!("If-None-Match: {tag}\r\n"),
+    );
+    assert_eq!(status, 304);
+
+    // Every page path serves the same index, under one tag.
+    let (_, page, _) = fetch(&address, "/asks/42");
+    let (_, index, _) = fetch(&address, "/");
+    assert_eq!(header(&page, "etag"), header(&index, "etag"));
+
+    // The API is never stored.
+    let (status, head, _) = fetch(&address, "/api/views");
+    assert_eq!(status, 401);
+    assert_eq!(header(&head, "cache-control"), Some("no-store"));
 }

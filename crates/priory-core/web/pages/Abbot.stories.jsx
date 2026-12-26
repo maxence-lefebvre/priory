@@ -1,4 +1,7 @@
+import { expect, waitFor, within } from "storybook/test";
 import { Framed, seedAvatar } from "../.storybook/framed.jsx";
+import { holdKey, later, middle, releaseKey, tap } from "../.storybook/hands.js";
+import { fail, late } from "../.storybook/server.js";
 import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
 import { abbot, abbotList } from "../reads/abbots.js";
@@ -90,3 +93,112 @@ const withJournal = (cache) => {
 };
 
 export const Journal = { args: { href: "/abbots/bonjour#journal" }, parameters: { seed: withJournal } };
+
+// Faults a browser review found. Each story failed on the code before its fix.
+const PHONE = { viewport: { value: "phone" } };
+const NEXT = { ...ASK, id: 5, what: 'Move tomorrow\'s standup? ["move","keep"]' };
+const NEXT_LISTED = { ...LISTED, id: 5, question: "Move tomorrow's standup?", options: ["move", "keep"] };
+const listing = (asks) => ({ asks, bands: [], older: { answered: 0, withdrawn: 0 } });
+
+// The docked ask is answered on another device and the next takes its place: the dock names it.
+export const DockNamesTheAskAfterOneAnsweredElsewhere = {
+  args: { href: "/abbots/bonjour#talk" },
+  globals: PHONE,
+  parameters: {
+    seed: seeded(FULL, SAID, { heard: HEARD }),
+    server: { "GET /api/abbots/bonjour": { ...FULL, needs: [NEXT], avatar: AVATAR }, "GET /api/asks": listing([NEXT_LISTED]) },
+  },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await step("the dock offers the first ask", async () => {
+      await page.findByRole("button", { name: /^post/ });
+    });
+    await step("another device answers it, and the next ask docks with its name", async () => {
+      await server.refresh();
+      await page.findByRole("button", { name: /^move/ });
+      await expect(canvasElement.querySelector(".tdock .dfor")).toHaveTextContent("Answering Move tomorrow's standup?");
+    });
+  },
+};
+
+const HELD = (request) => ({ ask: { ...LISTED, pending: { call: request.body.call, answer: request.body.option, due: "2099-01-01T00:00:00Z" } } });
+
+// Enter held on an option answers it; the late reply moves the focus to Undo, and the held key
+// must not go on to press it.
+export const HeldEnterLeavesUndoAlone = {
+  args: { href: "/abbots/bonjour#talk" },
+  globals: PHONE,
+  parameters: { seed: seeded(FULL, SAID, { heard: HEARD }), server: { "POST /api/asks/4/answer": late(HELD) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await step("Enter goes down on post", async () => {
+      const post = await page.findByRole("button", { name: /^post/ });
+      later(600);
+      post.focus();
+      await holdKey("Enter");
+      await expect(server.sent.filter((request) => request.method === "POST")).toHaveLength(1);
+    });
+    await step("the reply lands late and the focus moves to Undo", async () => {
+      server.release();
+      const undo = await page.findByRole("button", { name: /Undo/ });
+      await waitFor(() => expect(undo).toHaveFocus());
+    });
+    await step("the held Enter repeats, and Undo stays unpressed", async () => {
+      await holdKey("Enter");
+      await releaseKey("Enter");
+      await expect(server.sent.filter((request) => request.method === "DELETE")).toEqual([]);
+      await expect(canvasElement.querySelector(".sent")).toHaveTextContent("Answered post");
+    });
+  },
+};
+
+// Above a phone's keyboard the dock folds its options to one line. A tap on it brings them back
+// under the finger, so a second tap there at once must not answer.
+export const FoldedOptionsHoldOffTheTapThatOpenedThem = {
+  args: { href: "/abbots/bonjour#talk" },
+  globals: { viewport: { value: "keyboard" } },
+  parameters: { seed: seeded(FULL, SAID, { heard: HEARD }), server: { "POST /api/asks/4/answer": HELD } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await step("a tap in the message box folds the options", async () => {
+      await expect(matchMedia("(pointer: coarse)").matches).toBe(true);
+      await tap(await page.findByRole("textbox", { name: "Message Bonjour" }));
+      await page.findByRole("button", { name: /^Answer Post the summary/ });
+      await expect(page.queryByRole("button", { name: /^post/ })).toBeNull();
+    });
+    await step("a tap on the fold, then a second at once, answers nothing", async () => {
+      const at = middle(page.getByRole("button", { name: /^Answer Post the summary/ }));
+      await tap(at);
+      await waitFor(() => expect(page.getByRole("button", { name: /^post/ })).toHaveFocus());
+      await tap(at);
+      await tap(page.getByRole("button", { name: /^post/ }));
+      await expect(server.sent.filter((request) => request.method === "POST")).toEqual([]);
+    });
+    await step("once the options have shown for a moment, a tap answers", async () => {
+      later(600);
+      await tap(page.getByRole("button", { name: /^post/ }));
+      await page.findByRole("button", { name: /Undo/ });
+      await expect(server.sent.filter((request) => request.method === "POST")).toHaveLength(1);
+    });
+  },
+};
+
+// The answer fails: the dock says why and keeps the options for another try.
+export const AnswerThatFailsKeepsTheOptions = {
+  args: { href: "/abbots/bonjour#talk" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { seed: seeded(FULL, SAID, { heard: HEARD }), server: { "POST /api/asks/4/answer": late(fail(500, { error: "the daemon is restarting" })) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await step("a tap on post sends it, and the reply is late", async () => {
+      later(600);
+      await tap(await page.findByRole("button", { name: /^post/ }));
+      await waitFor(() => expect(page.getByRole("button", { name: /^post/ })).toHaveAttribute("aria-busy", "true"));
+    });
+    await step("the reply fails, and the options come back with the reason", async () => {
+      server.release();
+      await page.findByText(/the daemon is restarting/);
+      await waitFor(() => expect(page.getByRole("button", { name: /^post/ })).not.toHaveAttribute("aria-disabled"));
+    });
+  },
+};

@@ -255,7 +255,7 @@ pub(crate) fn route_in(
         }
         _ => Vec::new(),
     };
-    claim_pull_request(tx, message)?;
+    claim_pull_request(tx, message, factory)?;
     // The intake publishes no reopen, so a later event of an open pull request or issue tells it,
     // and gives back the subscriptions its close ended.
     if ![CLOSED, ISSUE_CLOSED].contains(&message.kind.as_str()) && message.data["open"] == true {
@@ -740,7 +740,11 @@ pub(crate) fn record(
 /// A head named after the task's branch, `priory/7-api`, counts too when its base is the trunk (a
 /// branch outside `priory/`) or another branch of the task. So a pull request or a stack a worker
 /// opened itself is its own, and a later `unsubscribe` holds.
-fn claim_pull_request(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
+fn claim_pull_request(
+    tx: &Transaction,
+    message: &Message,
+    factory: &Factory,
+) -> rusqlite::Result<()> {
     let data = &message.data;
     let (Some(repo), Some(number), Some(head)) = (
         data["repo"].as_str(),
@@ -784,7 +788,8 @@ fn claim_pull_request(tx: &Transaction, message: &Message) -> rusqlite::Result<(
     let Some((task, Some(_))) =
         claimer.filter(|(_, worktree)| worktree.as_deref().is_some_and(made))
     else {
-        return Ok(());
+        return crate::adopt::Pull::of(data)
+            .map_or(Ok(()), |pull| crate::adopt::at_event(tx, factory, &pull));
     };
     tx.execute(
         "INSERT OR IGNORE INTO subscriptions (task, resource) VALUES (?1, ?2)",
