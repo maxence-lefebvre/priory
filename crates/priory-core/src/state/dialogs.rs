@@ -20,11 +20,17 @@ pub(crate) enum Hold<'a> {
     Dialog(&'a Dialog),
 }
 
-/// Notes that the prompts of `run` wait for `hold`, with the question and lines of its dialog.
-/// Once they waited `HELD_BACK`, queues one push for the oldest, as the desk then shows it as an
-/// alarm, and one more `PUSHED_AGAIN` after it. Returns whether the wait is new or its reason
-/// changed.
-pub(crate) fn held_back(db: &Connection, run: i64, hold: Hold) -> rusqlite::Result<bool> {
+/// Notes that the prompts of `run` wait for `hold`, with the question and lines of its dialog. A
+/// new wait counts from `silent`, when tmux went silent, or from the oldest queued prompt when that
+/// came later. Once they waited `HELD_BACK`, queues one push for the oldest, as the desk then shows
+/// it as an alarm, and one more `PUSHED_AGAIN` after it. Returns whether the wait is new or its
+/// reason changed.
+pub(crate) fn held_back(
+    db: &Connection,
+    run: i64,
+    hold: Hold,
+    silent: Option<jiff::Timestamp>,
+) -> rusqlite::Result<bool> {
     let unread = matches!(hold, Hold::Unread);
     let known: Option<bool> = db
         .query_row(
@@ -35,9 +41,15 @@ pub(crate) fn held_back(db: &Connection, run: i64, hold: Hold) -> rusqlite::Resu
         .optional()?;
     match known {
         None => {
+            // SQLite's max of a NULL is NULL, so no silence or no queued prompt counts from now.
+            let silent = silent.map(|at| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string());
             db.execute(
-                &format!("INSERT INTO run_dialogs (run, since, unread) VALUES (?1, {NOW}, ?2)"),
-                params![run, unread],
+                &format!(
+                    "INSERT INTO run_dialogs (run, since, unread) VALUES (?1, coalesce(max(?3,
+                       (SELECT min(outbox.created) FROM outbox JOIN runs ON runs.task = outbox.task
+                        WHERE runs.id = ?1 AND outbox.state = 'queued')), {NOW}), ?2)"
+                ),
+                params![run, unread, silent],
             )?;
         }
         Some(was) if was != unread => {

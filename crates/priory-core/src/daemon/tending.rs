@@ -327,6 +327,7 @@ pub(super) fn tend(
             room,
             &watched,
             &checking,
+            &|| crate::sweep::most_held(home),
         )?;
         last = measured.into_inner().or(last);
         // A stopping daemon starts no run: the start would only race its stop.
@@ -466,7 +467,7 @@ pub(super) fn tend(
         // the desk shows its wait as for a pane tmux cannot capture.
         let pane = runtime::pane(&found.tmux, &found.session);
         if let runtime::Found::Unknown(error) = &pane {
-            if state::held_back(db, found.run, state::Hold::Unread)? {
+            if state::held_back(db, found.run, state::Hold::Unread, silent())? {
                 eprintln!(
                     "priory daemon: run {} waits: tmux cannot list its pane: {error}",
                     found.run
@@ -488,7 +489,7 @@ pub(super) fn tend(
             match hold {
                 None => state::dialog_gone(db, found.run)?,
                 Some(hold) => {
-                    if state::held_back(db, found.run, hold)? {
+                    if state::held_back(db, found.run, hold, silent())? {
                         let why = match hold {
                             state::Hold::Unread => "tmux cannot read its pane",
                             state::Hold::Dialog(_) => "its pane shows a dialog",
@@ -590,6 +591,11 @@ fn answer(
     state::block(db, trace, task, "blocked", &reason)?;
     runtime::kill(&found.tmux);
     Ok(())
+}
+
+/// When tmux went silent, within a tick that got no answer from it.
+fn silent() -> Option<jiff::Timestamp> {
+    runtime::silent_since().and_then(|at| jiff::Timestamp::try_from(at).ok())
 }
 
 /// Settles a prompt whose paste failed: back to the queue when nothing reached the pane, else

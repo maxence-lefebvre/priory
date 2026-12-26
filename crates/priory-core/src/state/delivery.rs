@@ -932,6 +932,29 @@ mod tests {
         assert_eq!(typed.text, "A person says: rebase onto main.");
     }
 
+    #[test]
+    fn a_wait_on_a_silent_tmux_counts_from_the_silence_or_from_a_later_queued_prompt() {
+        let db = pasted();
+        db.execute_batch(
+            "UPDATE outbox SET state = 'confirmed' WHERE id = 1;
+             UPDATE outbox SET created = '2026-12-26T10:00:30Z' WHERE id = 2;",
+        )
+        .unwrap();
+        let since = |silent: Option<&str>| -> String {
+            db.execute_batch("DELETE FROM run_dialogs").unwrap();
+            held_back(&db, 1, Hold::Unread, silent.map(|at| at.parse().unwrap())).unwrap();
+            db.query_row("SELECT since FROM run_dialogs", [], |row| row.get(0))
+                .unwrap()
+        };
+
+        assert_eq!(since(Some("2026-12-26T10:00:00Z")), "2026-12-26T10:00:30Z");
+        assert_eq!(
+            since(Some("2026-12-26T10:01:00.5Z")),
+            "2026-12-26T10:01:00Z"
+        );
+        assert!(*since(None) > *"2026-12-26T10:01:00Z", "from now");
+    }
+
     fn dialog(question: &str, shown: &str) -> priory_runtime::runtime::Dialog {
         priory_runtime::runtime::Dialog {
             question: question.to_owned(),
@@ -964,10 +987,10 @@ mod tests {
     fn a_wait_on_a_dialog_pushes_after_it_held_a_prompt_back_and_a_turn_clears_it() {
         let mut db = waiting();
         let lsp = dialog("Install this LSP plugin?", "❯ 1. Not now");
-        assert!(held_back(&db, 1, Hold::Dialog(&lsp)).unwrap(), "new");
-        assert!(!held_back(&db, 1, Hold::Dialog(&lsp)).unwrap());
+        assert!(held_back(&db, 1, Hold::Dialog(&lsp), None).unwrap(), "new");
+        assert!(!held_back(&db, 1, Hold::Dialog(&lsp), None).unwrap());
         assert!(
-            held_back(&db, 1, Hold::Unread).unwrap(),
+            held_back(&db, 1, Hold::Unread, None).unwrap(),
             "now for another reason"
         );
         assert_eq!(alarms(&db), [], "not yet {HELD_BACK} old");
@@ -976,8 +999,8 @@ mod tests {
             "UPDATE run_dialogs SET since = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-{HELD_BACK}')"
         ))
         .unwrap();
-        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
-        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp), None).unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp), None).unwrap();
         assert_eq!(
             alarms(&db),
             [(2, "prompt".to_owned())],
@@ -988,10 +1011,10 @@ mod tests {
             "UPDATE run_dialogs SET since = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-{HELD_BACK}', '-{PUSHED_AGAIN}')"
         ))
         .unwrap();
-        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp), None).unwrap();
         db.execute_batch("UPDATE run_dialogs SET since = '2026-01-01T00:00:00Z'")
             .unwrap();
-        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp), None).unwrap();
         assert_eq!(
             alarms(&db),
             [(2, "prompt".to_owned()), (2, "prompt".to_owned())],
@@ -1016,19 +1039,19 @@ mod tests {
         let db = waiting();
         let hour = Duration::from_secs(3600);
         let lsp = dialog("Install this LSP plugin?", "❯ 1. Not now\n  2. Install");
-        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp), None).unwrap();
         assert_eq!(dialog_ran_out(&db, 1, hour).unwrap(), None, "just shown");
 
         let aged = "UPDATE run_dialog_screens SET moved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')";
         db.execute_batch(aged).unwrap();
-        held_back(&db, 1, Hold::Dialog(&lsp)).unwrap();
+        held_back(&db, 1, Hold::Dialog(&lsp), None).unwrap();
         assert_eq!(
             dialog_ran_out(&db, 1, hour).unwrap(),
             Some((1, "Install this LSP plugin?".to_owned()))
         );
 
         let moved = dialog("Install this LSP plugin?", "  1. Not now\n❯ 2. Install");
-        held_back(&db, 1, Hold::Dialog(&moved)).unwrap();
+        held_back(&db, 1, Hold::Dialog(&moved), None).unwrap();
         assert_eq!(
             dialog_ran_out(&db, 1, hour).unwrap(),
             None,
@@ -1044,7 +1067,7 @@ mod tests {
         );
 
         db.execute_batch(aged).unwrap();
-        held_back(&db, 1, Hold::Unread).unwrap();
+        held_back(&db, 1, Hold::Unread, None).unwrap();
         assert_eq!(
             dialog_ran_out(&db, 1, hour).unwrap(),
             None,
