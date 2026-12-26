@@ -8,8 +8,10 @@ fn each_endpoint_returns_what_the_cli_shows_and_its_json() {
 
     for verb in ["desk", "inbox", "asks", "tasks", "queue"] {
         let mut served = api(&address, &format!("/api/{verb}"));
-        // The asks and tasks endpoints add the count of rows they left out.
+        // The asks and tasks endpoints add the count of rows they left out, and the desk each
+        // abbot's count, from the factory `serve` reads.
         served.as_object_mut().unwrap().remove("older");
+        served.as_object_mut().unwrap().remove("abbots");
         assert_eq!(served, json_of(&setup, verb), "{verb}");
     }
     let tasks = api(&address, "/api/tasks");
