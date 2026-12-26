@@ -9,7 +9,7 @@ Agentic workflows as files in git, run by a daemon on machines you own, with a p
 <!-- include README.md "intro" -->
 
 <div class="cta">
-<a class="btn primary" href="GETTING_STARTED.html">Get started</a>
+<a class="btn primary" href="start/first-task.html">Get started</a>
 <a class="btn secondary" href="#documentation">Read the docs</a>
 </div>
 </div>
@@ -23,7 +23,7 @@ Agentic workflows as files in git, run by a daemon on machines you own, with a p
 
 ## Start in three steps
 
-<p class="sub">Priory needs Linux, git, tmux, gh logged in to GitHub, openssl, and claude or codex.</p>
+<p class="sub">Priory needs Linux or macOS on Apple silicon, git, tmux, gh logged in to GitHub, openssl, and claude or codex.</p>
 
 <ol class="steps">
 <li>
