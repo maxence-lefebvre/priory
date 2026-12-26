@@ -104,7 +104,7 @@ test("a shard runs only its group's test modules, whole test binaries and unit t
   const gates = config.groups.find((g) => g.name === "gates");
   const args = runArgs(gates, 3, 38, "out");
   const tests = args.slice(args.indexOf("--") + 1);
-  assert.deepEqual(tests.slice(0, 5), ["--test-threads", "16", "--lib", "--test", "runtime"]);
+  assert.deepEqual(tests.slice(0, 3), ["--lib", "--test", "runtime"]);
   assert.equal(tests.at(-1), filter(gates));
   assert.match(filter(gates), /^\(binary\(runtime\) & test\(\/\^\(checks\|gates\|/);
   assert.match(filter(gates), / \| \(binary_id\(priory-core\) & test\(\/\^\(gates\|tools::checks\)::\/\)\)$/);
@@ -113,7 +113,7 @@ test("a shard runs only its group's test modules, whole test binaries and unit t
 
   const answers = config.groups.find((g) => g.name === "answers");
   const answerArgs = runArgs(answers, 0, 17, "out");
-  assert.deepEqual(answerArgs.slice(answerArgs.indexOf("--") + 3, -2), [
+  assert.deepEqual(answerArgs.slice(answerArgs.indexOf("--") + 1, -2), [
     "--test", "runtime", "--test", "serve", "--test", "answer",
   ]);
   assert.match(filter(answers), /^\(binary\(runtime\) & test\(\/\^\(answers\|stalls\|/);
