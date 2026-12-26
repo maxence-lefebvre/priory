@@ -252,13 +252,14 @@ export const courseNote = (answerer, confidence) => answerer !== "autopilot" ? "
 export const HEADING_MAX = 80;
 
 /**
- * An ask's heading, where its text is a heading or one line: its title; else its question when that
+ * An ask's heading, where its text is a heading or one line: its title, unless the title is the question
+ * with no question mark, so it would say it twice; else its question when that
  * is one line of at most 80 characters; else one derived from its task's key and step, or from the
  * question's first sentence when it has no task, cut at a word to about 80 characters. The detail
  * shows the full question in its body. @param {any} ask
  */
 export function askHeading(ask) {
-  if (ask?.title) return ask.title;
+  if (ask?.title && `${ask.title}?` !== ask.question?.trim()) return ask.title;
   const question = String(ask?.question ?? "").trim();
   if (question.length <= HEADING_MAX && !question.includes("\n")) return question;
   const key = String(ask?.key ?? "").replace(/^(linear|github|slack|cli):/, "");

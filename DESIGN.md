@@ -767,7 +767,8 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
    **History line** under it: the `lock` icon and the server's `line` in `--type-caption` and
    `--text-2`. It takes no color, tile or level, so it never reads as a verdict on this change.
 3. **Heading** in `--type-question`, or `--type-question-wide` in the drawer: the ask's title.
-   An untitled ask uses its question when that is one line of at most 80 characters. Otherwise
+   A title that is the question without its question mark gives way to the question, so the
+   page says it once. An untitled ask uses its question when that is one line of at most 80 characters. Otherwise
    the heading is "ENG-212 asks at approve-pr", or the question's first sentence for an ask with
    no task, cut at a word to about 80 characters with an ellipsis. A long agent question never
    fills the heading, so the options stay in view. Rows, the Desk's next thing and a task's open
@@ -1394,8 +1395,9 @@ and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<ru
 - Title in `--type-task`, then the issue's title in `--type-small` and `--text-2` when the task came
   from an issue and the title does not already say it.
 - **Turn**: the task's [Mark](#mark) and its turn sentence, "Waits on you: which cluster?", on
-  `--raised` with `--radius-md`. The task's reason follows in `--text-2` when the turn does not
-  already say it.
+  `--raised` with `--radius-md`. A done task's reason drops its leading "done", which "Done:"
+  already says: "Done: acme/shop#198 merged". The task's reason follows in `--text-2` when the
+  turn does not already say it. A live run's entry gives its minutes and no age beside them.
 - **Pull request**, pinned: one bordered link to it on GitHub, with `--radius-card`: the
   `workflow` icon, `acme/shop#212` in mono and 600, its state and its checks' sum, "open, 1 check
   failing, 1 passed", and `external-link`. A failed sum turns the edge `--danger-text`.
@@ -1418,8 +1420,12 @@ and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<ru
   join at the end and a fold opens in place, so nothing moves what the person reads.
 - **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. For the
   oldest open ask that the [next thing](#desk) card would answer in place, its options, then
-  "Answer with a note…"; for any other, a primary "Answer: " and its heading, to the ask page. Then
-  Say and the actions on one line on a wide screen, and Say under the actions on a phone.
+  "Answer with a note…"; for any other, a primary "Answer: " and its heading, to the ask page. A
+  `--line` hairline sets the answer apart from the task's own say field and acts below it. On a
+  phone the say field fills its row, and under it the acts are a quiet row of text buttons in
+  `--text-2`, "Cancel task" in `--danger-text`, as in the drawing. On a wide screen the say field,
+  Say and the acts share one row, the acts as `.btn secondary` and "Cancel task" with a
+  `--danger-text` edge.
 - **One tap** answers an ask when its answer can be undone: the option sends with a 5 s hold on the
   server ([whose-turn.md](docs/design/whose-turn.md#undo)). A `.sent` strip replaces the options:
   on `--emph` in `--on-emph`, "Answered stop. Sends in 4 s." and an Undo button whose ring counts
@@ -1428,6 +1434,8 @@ and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<ru
   option: an irreversible ask, an option that runs the ask's command, a review ask and another
   runner's ask. When the daemon will not hold an answer, the notice says "This answer cannot be
   undone. Tap it again to send it." and the option arms.
+- A page that holds only its error or its loading skeleton fills the screen, so the tab bar stays at
+  the bottom.
 - **Panes**: on a wide screen with a live terminal here, the thread and its dock fill the left, and
   the terminal fills a right pane of at least 320 px, 44 % of the page. Otherwise the terminal is an
   entry of the thread.
@@ -1445,8 +1453,8 @@ and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<ru
   adds Autopilot: why it could answer.
   Its caption reads "Until the agent gets it, priory answer replaces it. After that, tell the
   agent.", or for a plan "To change course, cancel the task, then revive it at the plan's step."
-- **Actions**, in `.btn secondary`: Resume and Cancel for a blocked task, Revive for a failed or
-  dropped one, Cancel for any other active task. Cancel and Revive arm on the first tap, as a
+- **Actions**, in the dock: Resume and Cancel task for a blocked task, Revive for a failed or
+  dropped one, Cancel task for any other active task. Cancel task and Revive arm on the first tap, as a
   command option does: the button turns `--emph`, reads "Tap again to cancel" over its verb, and a
   ring counts 4 s down. The second tap sends. After it, a `--text-2` note says the verb and the
   daemon's sentence: "Cancelled: task 3 dropped."
@@ -1478,9 +1486,8 @@ and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<ru
   runner posts on the log. The context line adds "on laptop", and the head says "As laptop last
   posted it, 40 s ago.". Its open asks come from that post and from the asks that runner posted
   for its key, named `<runner>:<ask>`. The remote task actions above replace the actions. Its
-  Terminal entry holds one note: "This terminal runs on laptop. Its screen is not on the log, so
-  this machine cannot show it. Open the task on laptop's web view, or run
-  `priory attach TASK --read-only` on laptop." It draws no pane, and no part that has nothing.
+  Terminal entry holds one note: "This terminal runs on laptop, and its screen does not cross the
+  log. Open it in laptop's web view, or run `priory attach TASK --read-only` there." It draws no pane, and no part that has nothing.
 - An **open ask** entry is What the agent asks: the ask's heading in 500, then its Why as on the
   ask page, its links under "Open these before you answer", and "Open ask 3: its history, a note,
   snooze or dismiss", a link to the ask page.

@@ -3,7 +3,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ENDED } from "../acts.js";
 import { foldThread, foldWords, queuedPrompts } from "../activity.js";
-import { askHeading, confidenceNote, courseNote } from "../asks.js";
+import { askBody, askHeading, confidenceNote, courseNote } from "../asks.js";
 import { droppedLinks } from "../cards.js";
 import { handled, eventWords } from "../inbox.js";
 import { STATES, role } from "../icons.js";
@@ -27,10 +27,10 @@ export const Entry = memo(function Entry({ id, kind, mark, who, time, children }
 const Answered = memo(function Answered({ id, ask, live, level }) {
   const alone = ask.answerer === "auto" || ask.answerer === "autopilot";
   const who = alone ? `${ask.answerer === "auto" ? "Auto" : "Autopilot"} answered for you` : `Answered by ${ask.by ?? "a person"}`;
-  const why = alone ? [["Why", ask.rationale], ["Autopilot", ask.why], ["Trade-off", ask.tradeoff], ["The ask", ask.question !== ask.title ? ask.question : null]].filter(([, text]) => text) : [];
+  const why = alone ? [["Why", ask.rationale], ["Autopilot", ask.why], ["Trade-off", ask.tradeoff], ["The ask", askBody(ask)]].filter(([, text]) => text) : [];
   return (
     <Entry id={id} kind={alone ? "auto" : "me"} mark={<Mark kind={alone ? "auto" : "you"} label={who} />} who={who} time={ask.at}>
-      <p className="aq">{ask.title}</p>
+      <p className="aq">{askHeading(ask)}</p>
       <p className="said">{ask.redirected ? "Redirected " : ""}<span className="ans">{ask.answer}</span>{ask.recommended == null ? "" : ` Recommended ${ask.recommended}.`}</p>
       {ask.confidence ? <p className="sure"><span className="bars" role="img" aria-label={`Confidence ${ask.confidence}`}>{[1, 2, 3].map((n) => <i key={n} className={n <= ask.bars ? "on" : undefined} />)}</span><span><b>{ask.confidence}</b>{alone ? ` ${confidenceNote(ask.answerer === "auto" ? level : null)}` : ask.rationale ? `: ${ask.rationale}` : ""}</span></p> : null}
       {why.length ? <dl className="why">{why.map(([term, text]) => [<dt key={term}>{term}</dt>, <dd key={`${term}.`}>{text}</dd>])}</dl> : null}
@@ -53,7 +53,7 @@ const Run = memo(function Run({ id, run, scores, context, runner }) {
   const minutes = Math.round(((run.ended ? Date.parse(run.ended) : Date.now()) - Date.parse(run.started)) / 60000);
   const words = `${run.step}, run ${run.id}${[run.agent, run.model].filter(Boolean).map((part) => `, ${part}`).join("")}, ${run.ended ? "" : "live for "}${minutes} min${run.outcome ? `, ${run.outcome}` : ""}${tokens ? `, ${tokens} tokens` : ""}${runner && !run.ended ? ` on ${runner}` : ""}`;
   return (
-    <Entry id={id} kind="run" mark={<Tile state={run.ended ? run.end || "moved" : "running"} size="sm" />} who={words} time={run.started}>
+    <Entry id={id} kind="run" mark={<Tile state={run.ended ? run.end || "moved" : "running"} size="sm" />} who={words} time={run.ended && run.started}>
       {scores.length ? <ol className="scores" aria-label={`Scores of run ${run.id}`}>{scores.map((score) => (
         <li key={score.scorer}><Tile state={score.verdict} size="sm" /><span><span className="mono">{score.scorer}</span> <span className={`v t-${role(score.verdict)}`}>{score.verdict}</span><span className="meta">{score.reason}</span></span></li>
       ))}</ol> : null}

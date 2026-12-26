@@ -296,20 +296,29 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .stage .cur:is(.world, .room) { border-color: var(--text-3); }
 /* The open turn, docked under the thumb. */
 .tdock { flex: none; display: flex; flex-flow: row wrap; align-items: center; gap: 8px; padding: 10px var(--gutter) calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 18px -12px var(--scrim); max-height: 60%; overflow-y: auto; overscroll-behavior: contain; }
+/* The dock: the answer to the open ask, then, set apart, the task's own say field and acts. */
 .tdock > * { flex: 1 0 100%; min-width: 0; }
-.tdock > .ghost { flex: none; padding: 0 8px 0 0; margin-right: auto; }
-.tdock > .task-acts { flex: none; margin-left: auto; }
-.tdock > .say { order: 2; }
-.tdock > .acts-note { order: 3; }
-.tdock .task-acts { grid-column: auto; margin: 0; }
-.tdock .acts-note { margin: 0; }
-.tdock .say { flex: none; padding: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+/* The answer's last part draws the line that sets it apart from the task's own say field and acts. */
+.tdock > :is(.ghost, .sent, a.btn.primary) { margin-bottom: 2px; }
+.tdock > .ghost { flex: none; padding: 0; margin-right: 100%; }
+.tdock > :is(.ghost, .sent, a.btn.primary) + * { margin-top: 2px; }
+.tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { padding-top: 10px; border-top: 1px solid var(--line); }
+.tdock .acts-note { margin: 0; order: 3; }
+.tdock .say { padding: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .tdock .say textarea { min-height: 44px; resize: none; }
-.tdock .say .btn { justify-self: stretch; }
-.wide .tdock { border-radius: 0; box-shadow: none; }
+/* On a phone the acts are a quiet row under the say field, as in the drawing; each keeps its second tap. */
+.tdock .task-acts { order: 2; grid-column: auto; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.tdock .task-acts .act:not(.armed) { padding: 0; box-shadow: none; background: none; color: var(--text-2); font-weight: 500; }
+.tdock .act[id$="-cancel"]:not(.armed) { color: var(--danger-text); }
 .tdock:empty, .tdock:has(> .task-acts:empty):not(:has(> :not(.task-acts))) { display: none; }
-.wide .tdock > .say { order: 0; flex: 1 1 280px; }
-.wide .tdock > .task-acts { flex-wrap: nowrap; margin-left: 0; }
+/* A wide screen puts the say field and the acts on one row, the acts as buttons, Cancel task in danger. */
+.wide .tdock { border-radius: 0; box-shadow: none; }
+.wide .tdock .say { flex: 1 1 280px; }
+.wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .task-acts { padding-top: 10px; border-top: 1px solid var(--line); }
+.wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { margin-right: -8px; padding-right: 8px; }
+.wide .tdock .task-acts { flex: none; flex-wrap: nowrap; gap: 8px; }
+.wide .tdock .task-acts .act:not(.armed) { padding: 0 var(--space-4); box-shadow: inset 0 0 0 1px var(--control-line); background: var(--surface); color: var(--text); }
+.wide .tdock .act[id$="-cancel"]:not(.armed) { box-shadow: inset 0 0 0 1px var(--danger-text); color: var(--danger-text); }
 .sent { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--emph); color: var(--on-emph); font: 400 var(--type-small) var(--font-ui); }
 .sent > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sent b { font-weight: 600; }
@@ -322,6 +331,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tside .sect { padding: 0; }
 .ctx { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .ctx .mono { color: var(--text); }
+/* A long key stays beside its state tile and wraps inside the line, never alone under it. */
+.ctx > .tile + .mono { max-width: calc(100% - 28px); overflow-wrap: anywhere; }
 .ctx a.mono { text-decoration: underline; text-underline-offset: 2px; }
 .write { align-self: flex-start; margin-left: -12px; }
 .jump { position: sticky; top: 0; z-index: 1; display: flex; gap: 6px; padding: 8px var(--gutter); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg); }
@@ -688,6 +699,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 #app > *, #app > .flat > *, #app > .flat > .flat > * { order: 2; }
 #app > .wtop, #app > .top, #app > .flat > .top, #app > .flat > .flat > :is(.top, .ahead) { order: 0; }
 #app > .stale { order: 1; }
+/* A page that holds only its error or its loading state fills the screen, so the tab bar stays at the bottom. */
+#app :is(.pagestate, .skeleton) { flex: 1 0 auto; align-content: start; }
 .rec .then { display: flex; gap: 6px; color: var(--text-2); }
 .rec .then .ico { margin-top: 2px; color: var(--text-3); }
 .cmd { background: var(--raised); border-radius: var(--radius-md); padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }

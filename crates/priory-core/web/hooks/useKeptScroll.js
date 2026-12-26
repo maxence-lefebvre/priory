@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 
 // Each scroll a person left, by the place it was left at.
 const kept = new Map();
-const HOLDS = ["wheel", "touchstart", "keydown", "pointerdown"];
+const HOLDS = ["wheel", "touchstart", "keydown"];
 const SETTLE_MS = 1500;
 
 /**

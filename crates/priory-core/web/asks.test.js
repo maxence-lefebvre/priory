@@ -599,3 +599,12 @@ test("an ask of a task opened from outside the app opens in its task's thread, a
   assert.equal(threadOfAsk(ask("laptop:3", { task: 4, runner: "laptop", submissions: [] }), {}), null, "another runner's ask keeps its page");
   assert.equal(threadOfAsk(null, {}), null);
 });
+
+test("an ask whose title is its question without the question mark is headed by the question alone", () => {
+  const same = ask(3, { title: "Deploy to staging", question: "Deploy to staging?" });
+  assert.equal(askHeading(same), "Deploy to staging?");
+  assert.equal(askBody(same), null, "so the body does not say it again");
+  const other = ask(3, { title: "Deploy?", question: "Deploy ENG-250 to staging?" });
+  assert.equal(askHeading(other), "Deploy?");
+  assert.equal(askBody(other), "Deploy ENG-250 to staging?");
+});

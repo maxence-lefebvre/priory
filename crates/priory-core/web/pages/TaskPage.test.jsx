@@ -157,7 +157,7 @@ test("an armed Cancel asks for a second tap, and an action in flight disables th
     acts.set({ ...acts.get(), busy: null });
   });
   pressTask(7, "cancel", { revision: 281 });
-  assert.match(dock(draw(t, {})), /id="act-7-cancel" class="btn secondary act armed" aria-disabled="false"><span><small>Tap again to cancel<\/small>Cancel<\/span><svg class="drain"/);
+  assert.match(dock(draw(t, {})), /id="act-7-cancel" class="btn secondary act armed" aria-disabled="false"><span><small>Tap again to cancel<\/small>Cancel task<\/span><svg class="drain"/);
   acts.set({ ...acts.get(), busy: 7 });
   assert.equal(dock(draw(t, {})).match(/class="btn secondary act[^"]*" aria-disabled="true"/g).length, 2);
 });
@@ -252,7 +252,7 @@ test("another runner's task says its machine, acts through the log, answers its 
   assert.deepEqual([...html.matchAll(/id="act-laptop:linear%3AENG-262-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel", "release"]);
   assert.match(html, /This task runs on laptop\. An action goes there through the log/);
   assert.match(dock(html), /<span>prod<small>Tap twice<\/small><\/span>/, "its runner applies its answers, so none is held");
-  assert.match(html, /<li id="terminal" class="e sect">.*This terminal runs on laptop\. Its screen is not on the log/);
+  assert.match(html, /<li id="terminal" class="e sect">.*This terminal runs on laptop, and its screen does not cross the log/);
   assert.match(draw(t, { ...REMOTE, dropped: { links: 2 } }), /<span>2 more links are only on laptop\.<\/span>/);
   assert.doesNotMatch(html, /act-7-/);
 });
@@ -264,4 +264,14 @@ test("another runner's task takes its open asks from the asks listing too, when 
   assert.deepEqual(openOf([posted, other, elsewhere], { ...REMOTE, asks: null }).map((ask) => ask.id), ["laptop:4"]);
   assert.deepEqual(openOf([posted], { ...REMOTE, asks: [posted] }).map((ask) => ask.id), ["laptop:4"], "an ask both name shows once");
   assert.deepEqual(openOf([{ ...posted, state: "answered" }], { ...REMOTE, asks: null }), []);
+});
+
+test("the thread says each thing once: a live run's minutes with no age beside them, and an ask's question when its title only lacks the question mark", (t) => {
+  const live = draw(t, { runs: [{ id: 4, step: "implement", started: at(0) }] });
+  assert.match(live, /<li id="run-4" class="e run"><p class="who">.*<span>implement, run 4, live for \d+ min<\/span><\/p><\/li>/);
+  assert.doesNotMatch(live, /<li id="run-4"[^]*?<time/, "a live run's age is its minutes");
+  const ended = draw(t, { runs: [{ id: 3, step: "plan", started: at(0), ended: at(5), end: "moved" }] });
+  assert.match(ended, /<li id="run-3" class="e run">.*<time/, "an ended run keeps when it started");
+  const html = draw(t, {}, { asks: [{ ...OPEN, title: "Deploy to staging", question: "Deploy to staging?", text: null }] });
+  assert.equal(html.match(/>Deploy to staging/g).length, 1, "the heading alone says it; the options label names it for a screen reader");
 });

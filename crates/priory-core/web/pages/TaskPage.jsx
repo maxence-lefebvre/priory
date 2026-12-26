@@ -34,7 +34,7 @@ const NoTerminal = memo(function NoTerminal({ task }) {
   return (
     <Section id="terminal" icon="terminal" title="Terminal" meta={remote && last && !last.ended ? <StateWord state="running" /> : ""}>
       <p className="note">{remote
-        ? <span>{`This terminal runs on ${task.runner}. Its screen is not on the log, so this machine cannot show it. Open the task on ${task.runner}'s web view, or run `}<code>{"priory attach TASK --read-only"}</code>{` on ${task.runner}.`}</span>
+        ? <span>{`This terminal runs on ${task.runner}, and its screen does not cross the log. Open it in ${task.runner}'s web view, or run `}<code>{"priory attach TASK --read-only"}</code>{" there."}</span>
         : <>{`No live terminal: the task is ${task.state} and its last run, run ${last.id}, ended `}<Time iso={last.ended} />{"."}</>}</p>
     </Section>
   );
