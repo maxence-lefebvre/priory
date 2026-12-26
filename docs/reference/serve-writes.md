@@ -3,7 +3,7 @@
 The HTTP server's writes and webhooks: each `POST` and `DELETE` endpoint, its body and its reply.
 [serve.md](serve.md) holds the reads, the status codes and the [`/api/events`](serve.md#apievents)
 wait, and [serve-web.md](serve-web.md) the web view's files and its notifications.
-[serve.md](../daemon/serve.md) explains where the server runs, its token and its limits.
+[The server](../daemon/serve.md) explains where it runs, its token and its limits.
 
 Each one under `/api` needs `Authorization: Bearer <token>`. A webhook under `/hooks` takes no
 token: its signature, key or passcode is its authentication. [Status codes](serve.md#status-codes)

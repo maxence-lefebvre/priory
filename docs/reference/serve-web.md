@@ -2,23 +2,33 @@
 
 The files the HTTP server sends the web view, their headers, and its Web Push notifications.
 [serve.md](serve.md) holds the reads and the status codes, and [serve-writes.md](serve-writes.md)
-the writes. [serve.md](../daemon/serve.md) explains where the server runs, its token and its
-limits.
+the writes. [The server](../daemon/serve.md) explains where it runs, its token and its limits.
 
 ## Web view files
 
 With `web = true`, the server sends these without the token:
 
-| Path | Type |
-| ---- | ---- |
-| `/boot.js`, `/app.js`, `/md-worker.js`, the worker that parses long markdown, `/chart.<hash>.js`, which draws charts, under the first 12 hex digits of the SHA-256 of its bytes, so chart.js under any other name is a 404 | `text/javascript; charset=utf-8` |
-| `/app.css`, `/tokens/structure.css`, `/tokens/themes.css` | `text/css; charset=utf-8` |
-| `/fonts/<file>.woff2` | `font/woff2` |
-| `/sw.js`, the service worker | `text/javascript; charset=utf-8` |
-| `/licenses.txt`, the license text of each package that `/app.js`, `/md-worker.js` and `/chart.<hash>.js` bundle, of the Lucide icons they inline and of each font the server serves | `text/plain; charset=utf-8` |
-| `/manifest.webmanifest` | `application/manifest+json` |
-| `/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, `/icon-maskable-192.png`, `/icon-maskable-512.png` | the image's type |
-| any other path outside `/hooks`, such as `/`, `/asks/42` or `/batches/4` | the page, `text/html; charset=utf-8` |
+| Path | Type | What it is |
+| ---- | ---- | ---------- |
+| `/boot.js` | `text/javascript; charset=utf-8` |  |
+| `/app.js` | `text/javascript; charset=utf-8` |  |
+| `/md-worker.js` | `text/javascript; charset=utf-8` | The worker that parses long markdown |
+| `/chart.<hash>.js` | `text/javascript; charset=utf-8` | The code that draws charts, under the first 12 hex digits of the SHA-256 of its bytes, so chart.js under any other name is a 404 |
+| `/app.css` | `text/css; charset=utf-8` |  |
+| `/tokens/structure.css` | `text/css; charset=utf-8` |  |
+| `/tokens/themes.css` | `text/css; charset=utf-8` |  |
+| `/fonts/<file>.woff2` | `font/woff2` | Each font file |
+| `/sw.js` | `text/javascript; charset=utf-8` | The service worker |
+| `/licenses.txt` | `text/plain; charset=utf-8` | The license text of each package that `/app.js`, `/md-worker.js` and `/chart.<hash>.js` bundle, of the Lucide icons they inline and of each font the server serves |
+| `/manifest.webmanifest` | `application/manifest+json` |  |
+| `/favicon.ico` | the image's type |  |
+| `/favicon.svg` | the image's type |  |
+| `/apple-touch-icon.png` | the image's type |  |
+| `/icon-192.png` | the image's type |  |
+| `/icon-512.png` | the image's type |  |
+| `/icon-maskable-192.png` | the image's type |  |
+| `/icon-maskable-512.png` | the image's type |  |
+| any other path outside `/hooks` | `text/html; charset=utf-8` | The page, such as at `/`, `/asks/42` or `/batches/4` |
 
 An unknown file under `/fonts/` or `/tokens/`, or at the top level with a `.` in its name, such as
 `/nothing.js`, gets `404`.
