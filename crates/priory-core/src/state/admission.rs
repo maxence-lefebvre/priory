@@ -196,12 +196,18 @@ pub(crate) fn admissible<'r>(
                         restarted,
                         helper,
                     },
-                    || checking(&admission),
                 )?
                 .map(|wait| wait.reason),
         };
+        // The queue's own probe, such as a fetch the sweep holds, runs after the other checks. It
+        // passes by itself and may end before the next task is read, so a head that waits for it
+        // still gets its room check below, and the tasks behind it keep their count.
+        let probe = match busy {
+            None => checking(&admission),
+            Some(_) => None,
+        };
         let busy = match (busy, agent) {
-            (None, Some((_, agent))) if crate::cloud::is_cloud(agent) => {
+            (None, Some((_, agent))) if probe.is_none() && crate::cloud::is_cloud(agent) => {
                 crate::cloud::waits(db, factory, admission.task)?
             }
             (busy, _) => busy,
@@ -214,10 +220,12 @@ pub(crate) fn admissible<'r>(
                 if admission.trigger == crate::stall::TRIGGER
                     || admission.trigger == crate::jam::TRIGGER =>
             {
-                None
+                probe
             }
             // A cloud run takes no room here, so it never waits for it or behind a task that does.
-            (None, _) if agent.is_some_and(|(_, agent)| crate::cloud::is_cloud(agent)) => None,
+            (None, _) if agent.is_some_and(|(_, agent)| crate::cloud::is_cloud(agent)) => probe,
+            // A task behind the head that waits for a probe takes no pass.
+            (None, Some(_)) if probe.is_some() => probe,
             (None, Some(head)) => {
                 let need = room::need(agent.map(|(_, agent)| agent));
                 let reason = match room() {
@@ -245,7 +253,7 @@ pub(crate) fn admissible<'r>(
             }
             (None, None) => {
                 let need = room::need(agent.map(|(_, agent)| agent));
-                match room() {
+                let reason = match room() {
                     Ok(measured) => {
                         let short = room::wait(measured, share, promised, need);
                         let mut reason = short.as_ref().map(|short| short.reason.clone());
@@ -314,7 +322,8 @@ pub(crate) fn admissible<'r>(
                         *waiting.entry(room::UNMEASURED).or_default() += 1;
                         Some(format!("waits for room: cannot measure it: {error}"))
                     }
-                }
+                };
+                probe.or(reason)
             }
         };
         let Some(mut reason) = waits else {

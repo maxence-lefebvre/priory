@@ -441,11 +441,18 @@ pub const COMMANDS: &[Command] = &[
             "priory say [--generation N] TASK TEXT",
             "priory say [--generation N] [DIR] (KEY | RUNNER:KEY) TEXT",
         ],
-        about: "Sends a task's agent a message, and wakes it if it sleeps. It reopens a done task whose pull request is open, and refuses any other ended task. KEY reaches the task on whichever runner holds it.",
+        about: "Sends a task's agent a message, and wakes it if it sleeps. A task that has not started keeps it for its first run's prompt. It reopens a done task whose pull request is open, and refuses any other ended task. KEY reaches the task on whichever runner holds it.",
         flags: &[(
             "--generation N",
             "refuses it once the task's generation differs",
         )],
+    },
+    Command {
+        verb: "unsay",
+        summary: "Takes back a say a task keeps for its next run",
+        usage: &["priory unsay TASK PROMPT"],
+        about: "Takes back the say PROMPT, as priory say and priory task TASK --json number it, before the task's next run reads it.",
+        flags: &[],
     },
     Command {
         verb: "claim",

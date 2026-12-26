@@ -73,7 +73,7 @@ pub(super) fn walk(
             };
             // A reason of the item's own, such as its full lane, passes to the next item. One that
             // holds every task stops the walk.
-            match checks.waits(db, &start, || None)? {
+            match checks.waits(db, &start)? {
                 Some(wait) if wait.own => {
                     first.get_or_insert(wait.reason);
                     continue;
