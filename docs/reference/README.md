@@ -20,7 +20,9 @@ config page gives a field table, a complete example and the errors `priory check
 | [benchmarks.md](benchmarks.md) | `benchmarks/<name>.toml`: the cases a comparison replays and its primary scorer |
 | [cases.md](cases.md) | A benchmark case folder: `case.toml`, `gh/` and `answers.toml`, and its gaps |
 | [tools.md](tools.md) | The MCP tools an agent calls: arguments, examples, replies and refusals |
-| [serve.md](serve.md) | `priory serve` and the JSON of its endpoints and of the listings' `--json` |
+| [serve.md](serve.md) | `priory serve`, the JSON of its reads and of the listings' `--json`, and its status codes |
+| [serve-writes.md](serve-writes.md) | The bodies and replies of `serve`'s writes, the run keyboard and the webhooks |
+| [serve-web.md](serve-web.md) | The web view's files, their headers and its Web Push notifications |
 | [events.md](events.md) | Every message type on `factory.intake`, with an example payload |
 | [e2e-scenarios.md](e2e-scenarios.md) | The scenario file of the end-to-end factory test |
 | [prompt-evals.md](prompt-evals.md) | `priory eval`, its evaluation file and the fake MCP server |

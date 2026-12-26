@@ -130,7 +130,7 @@ description.
 
 ## Upgrades
 
-Schema 242 only adds the `guides` and `guide_answers` tables, so it is
+Schema 243 only adds the `guides` and `guide_answers` tables, so it is
 [additive](upgrades.md): the releases before it still open the state file, serve no guide and
 leave the rows as they are.
 

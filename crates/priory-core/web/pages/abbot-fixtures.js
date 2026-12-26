@@ -1,9 +1,9 @@
 // An abbot's panel and journal notes, for the Abbot page's tests and stories.
-export const HOSTILE = '<img src=x onerror="alert(1)">';
+const HOSTILE = '<img src=x onerror="alert(1)">';
 // The desk appends an ask's options to its question as JSON; the asks listing carries them as a list.
 export const ASK = { kind: "ask", id: 4, task: 1, key: "schedule:standup@2026-12-18T06:00:00Z", step: "implement", what: 'Post the summary to the team channel? ["post","skip"]', since: "2026-12-18T06:05:00Z" };
 export const LISTED = { id: 4, task: 1, key: ASK.key, step: "implement", state: "open", revision: 2, since: ASK.since, question: "Post the summary to the team channel?", options: ["post", "skip"], recommendation: null, dismissable: true };
-export const CLOSED = { id: 3, key: "schedule:standup@2026-12-17T06:00:00Z", state: "done", since: "2026-12-17T06:30:00Z", title: "Standup", tldr: HOSTILE };
+const CLOSED = { id: 3, key: "schedule:standup@2026-12-17T06:00:00Z", state: "done", since: "2026-12-17T06:30:00Z", title: "Standup", tldr: HOSTILE };
 export const STANDUP = { trigger: "standup", source: "schedule", on: null, workflow: "day", when: "Weekdays at 07:00", next: "2026-12-21T06:00:00Z", held: false, paused: false, journal: true };
 export const FULL = { id: "bonjour", name: "Bonjour", avatar: null, description: "Runs the morning standup.", lane: "me/standup", agent: "bonjour", journal: "abbot-bonjour", needs: [ASK], closed: [CLOSED], closed_count: 3, automations: [STANDUP] };
 export const EMPTY = { ...FULL, description: null, needs: [], closed: [], closed_count: 0, automations: [] };
@@ -54,13 +54,13 @@ export const PAUSED = { ...FULL, state: "paused", state_since: todayAt("03:12"),
 /** An abbot on a view-only daemon, which serves no state, spend, workers or wakes. */
 export const VIEW_ONLY = { ...FULL, state: null, state_since: null, state_until: null, breaker: null, spend: null, workers: null, wakes: null, journal: "abbot-bonjour" };
 
-export const WORKERS = [
+const WORKERS = [
   { id: 21, key: "cli:rollback-api", title: "Roll back the API deploy from 08:50", workflow: "implement", state: "running", since: todayAt("09:14"), cost: 0.62 },
   { id: 22, key: "cli:flaky-login", title: "Check the login test on the rollback branch", workflow: "verify", state: "running", since: todayAt("09:20"), cost: 0.18 },
   { id: 19, key: "cli:disk-alert", title: HOSTILE, workflow: "implement", state: "done", since: todayAt("07:40"), cost: 0.31 },
 ];
 
-export const WAKES = [
+const WAKES = [
   { id: 20, key: "slack:alerts-981", at: todayAt("09:12"), state: "done", trigger: "alerts", source: "slack", what: "API 5xx rate over 2%", verdict: "act", cost: 0.21 },
   { id: 18, key: "abbot:bonjour", at: todayAt("08:55"), state: "done", trigger: "abbot-bonjour", source: "message", what: "Can you check the deploy?", verdict: "act", cost: 0.34 },
   { id: 17, key: "cloudwatch:disk-91", at: todayAt("07:30"), state: "done", trigger: "disk", source: "cloudwatch", what: "Disk 91% on the log volume", verdict: "act", cost: 0.09 },

@@ -257,6 +257,7 @@ pub(super) fn tend(
     state::due(db, factory, &|worktree, branch| {
         runtime::kept_head(home, Path::new(worktree), branch)
     })?;
+    crate::late_says::tick(db, trace)?;
     overlap::tick(db, factory, home)?;
     crate::stacked::pushed(db, trace, home)?;
     tools::enter_queued(db, factory)?;

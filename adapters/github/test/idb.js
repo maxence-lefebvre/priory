@@ -1,6 +1,6 @@
 // The few IndexedDB calls store.js makes, on one in-memory object store.
 const later = (fn) => setImmediate(fn);
-export const data = new Map();
+const data = new Map();
 
 globalThis.indexedDB = {
   open() {

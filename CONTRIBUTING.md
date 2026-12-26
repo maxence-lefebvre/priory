@@ -20,6 +20,18 @@ beside 15 others, or give it `threads-required` in that file.
 A pull request that changes only files under `docs/`, outside `docs/schemas/`, runs only the tests
 that read `docs/`. The required `check` job still reports on it.
 
+CI's `lint` job also runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 0.22.3 as
+`cargo deny check bans licenses sources`. It fails on a license outside the list in `deny.toml`, on a
+registry or git source that file does not name, and on a second version of a crate that its `skip`
+list does not hold. The Advisories workflow, `.github/workflows/deny.yml`, runs
+`cargo deny check advisories` every day and on each change of `Cargo.lock` or `deny.toml`, so a new
+advisory fails that workflow rather than every open pull request. Each exception in `deny.toml` gives
+its reason and the date to review it. Run the same commands locally after you change a dependency.
+
+`corepack pnpm web:check` starts with [knip](https://knip.dev/), which fails on a file, an export or a
+package of the pnpm workspace that nothing uses. `knip.json` names each workspace's entry files: add
+a file there when a build, an HTML page, a manifest or the server loads it by name.
+
 With Nix, `nix develop` opens a shell with the tools the checks need. With
 [direnv](https://direnv.net/), run `direnv allow` once and the repository's `.envrc` opens that
 shell whenever you enter the folder. The shell's Rust is the version `rust-toolchain.toml` pins,
@@ -82,8 +94,10 @@ the one CI uses.
 - Give a new or changed control a story whose `play` function presses it, with a late and a
   failed reply from `.storybook/server.js`. A fault that a browser review finds gets a failing
   story first. Tap with `tap` from `.storybook/hands.js`, which misses a control that moves, as a
-  phone does. `corepack pnpm web:stories` runs every story in headless Chromium and fails on a
-  console error. Run `node_modules/.bin/playwright install chromium` once in
+  phone does. `corepack pnpm web:stories` runs every story in headless Chromium, once in light
+  and once in dark, and fails on a console error or on an accessibility violation that
+  `@storybook/addon-a11y` finds. Fix a violation in the story's component. Only a fault too large
+  for the pull request may set `a11y: { test: "todo" }` on its story, with a comment that names it. Run `node_modules/.bin/playwright install chromium` once in
   `crates/priory-core/web`, or set `PRIORY_CHROMIUM` to a Chromium you have.
 - Before its pull request is ready, verify a web view change with agent-browser against its stories
   in `corepack pnpm web:storybook` and against the demo that `scripts/demo/serve.sh` serves, with

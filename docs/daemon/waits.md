@@ -78,7 +78,7 @@ Each check also reads the text before its first colon, so `aproved: ship it` get
 ### Held answers
 
 A client can send an answer with a hold of up to 10 seconds, so it can offer an undo
-([serve.md](../reference/serve.md#writes)). The web view holds a one-tap answer in a task's thread
+([serve-writes.md](../reference/serve-writes.md#writes)). The web view holds a one-tap answer in a task's thread
 for 5 s ([DESIGN.md](../../DESIGN.md), Task detail). The daemon checks the answer as if it applied now. A
 refusal comes back at once, and the refused answer is recorded as any other refusal. An answer that
 passes is stored with its deadline in `pending_answers`, and every view shows it on the ask as
@@ -440,7 +440,9 @@ of these hold:
 Either order works. When the intake saw the pull request first, the result records the row before
 it decides the gate, so `done` gates on the pull request's checks. When the result came first, the
 pull request's next event records the row, and that event also reaches a done task whose result
-named the head. Such a task stays done with no gate, and red CI reopens it.
+named the head. Such a task stays done with no gate, and red CI reopens it. The same holds for a
+pull request on the task's own branch: its first event records the row. A person's `say` in
+between waits for that event (see [desk.md](desk.md#say)).
 
 A result of a `read`, `reversible` or `none` step may name the commit it reviewed, so it owns
 nothing.
