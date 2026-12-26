@@ -127,7 +127,10 @@ impl<'a> Write<'a> {
             .strip_prefix("/api/tasks/")
             .and_then(|rest| rest.rsplit_once('/'))
             .filter(|(_, act)| {
-                ["resume", "revive", "cancel", "release", "say", "give"].contains(act)
+                [
+                    "resume", "revive", "cancel", "release", "say", "unsay", "give",
+                ]
+                .contains(act)
             })
         {
             return Some(Write::Act(task, act));
@@ -190,8 +193,9 @@ pub(super) struct HandoverBody {
     pub(super) person: Option<String>,
 }
 
-/// What a desk action takes: `say` its text, `revive` an optional step and `cancel` the optional
-/// revision it was made on, as the CLI's `--step` and `--expected`.
+/// What a desk action takes: `say` its text, `unsay` the prompt it takes back, `revive` an
+/// optional step and `cancel` the optional revision it was made on, as the CLI's `--step` and
+/// `--expected`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ActBody {
@@ -199,6 +203,7 @@ pub(super) struct ActBody {
     pub(super) pull_request: Option<String>,
     pub(super) step: Option<String>,
     pub(super) revision: Option<i64>,
+    pub(super) prompt: Option<i64>,
 }
 
 /// What a move takes: the revision the page drew, a band, and at most one place.

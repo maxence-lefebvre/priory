@@ -228,6 +228,29 @@ pub(crate) fn move_task(args: Vec<String>) -> ExitCode {
     exit("move", moved)
 }
 
+/// Sends `priory unsay TASK PROMPT` to the daemon, which takes back the say the task keeps.
+pub(crate) fn unsay(args: Vec<String>) -> ExitCode {
+    let [task, prompt] = &args[..] else {
+        return usage();
+    };
+    let (Ok(task), Ok(prompt)) = (task.parse(), prompt.parse()) else {
+        return usage();
+    };
+    let line = serde_json::to_string(&tools::Act {
+        act: "unsay".to_owned(),
+        task,
+        step: None,
+        hold: None,
+        text: None,
+        pull_request: None,
+        expected: None,
+        now: false,
+        prompt: Some(prompt),
+    })
+    .expect("an action serializes");
+    send("unsay", &line)
+}
+
 /// Sends `priory hold TASK --reason TEXT [CONDITION]` to the daemon, which applies it.
 pub(crate) fn hold(args: Vec<String>) -> ExitCode {
     if bulk::names_lane(&args) {
@@ -370,6 +393,7 @@ pub(crate) fn act(
                         pull_request: None,
                         expected: None,
                         now,
+                        prompt: None,
                     })
                     .expect("an action serializes");
                     send(act, &line)
@@ -447,6 +471,7 @@ pub(crate) fn act(
         pull_request: None,
         expected,
         now,
+        prompt: None,
     })
     .expect("an action serializes");
     send(act, &line)
