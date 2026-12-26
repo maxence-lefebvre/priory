@@ -450,7 +450,7 @@ each cost already priced. So `priory abbots` and `/api/abbots/{id}` answer on ev
   last. A runner that posts the abbot itself always serves its own state of it. Another runner
   serves its own state unless a post has newer wakes. When it serves a post, the panel names the
   runner and says when it read it, as `from`.
-- The Control room says "From desktop, 2 min ago" under the state line. Past 10 minutes, that line
+- The abbot's page says "From desktop, 2 min ago" under the state line. Past 10 minutes, that line
   turns to `--warn-text` with an alert icon, so a stale post reads as stale.
 - A view-only machine that holds no post yet shows no state line and no meter, and one line in
   place of Workers and Wakes.

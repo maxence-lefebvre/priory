@@ -1,17 +1,16 @@
 // The factory menu (DESIGN.md, Factory menu): what the factory holds besides its places, under its
 // name. `/menu` draws it as a page; the name opens it as a sheet over any page. Its addresses draw
 // Flows, Memories, Appearance, Notifications and the journals of triggers no abbot owns.
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
-import { moveId, movedLine } from "../abbots.js";
 import { cache } from "../data.js";
 import { autopilotWords, plural } from "../desk.js";
-import { say, useSaveOrder } from "../hooks/useAbbotOrder.js";
+import { OrderList } from "../components/RailAbbots.jsx";
 import { useDesk, useStore } from "../hooks/useData.js";
 import { useJournals, useOwners } from "../hooks/useJournals.js";
-import { journalHref, owned } from "../journals.js";
+import { journalHref, ownerOf } from "../journals.js";
 import { newest } from "../queries.js";
 import { signOut } from "../session.js";
 import { ago, clock } from "../times.js";
@@ -37,52 +36,15 @@ const Row = ({ href, icon, name, meta, mono }) => (
 );
 
 /** The abbots, each a link, or with "Edit order" a row with up and down buttons until "Done" saves. */
-export function Abbots({ abbots, editing: start = false }) {
-  const [editing, setEditing] = useState(start);
-  const [draft, setDraft] = useState(null);
-  const save = useSaveOrder();
-  const focus = useRef(null);
-  const list = draft ?? abbots;
-  // A moved row keeps the focus on its button, or on the other one once it reaches an end.
-  useLayoutEffect(() => {
-    const wanted = focus.current;
-    focus.current = null;
-    if (!wanted) return;
-    const row = document.querySelector(`[data-abbot="${CSS.escape(wanted.id)}"]`);
-    const [up, down] = row?.querySelectorAll("button") ?? [];
-    const button = wanted.step < 0 ? (up?.disabled ? down : up) : down?.disabled ? up : down;
-    button?.focus();
-  });
-  const move = (index, step) => {
-    const next = moveId(list, index, index + step);
-    focus.current = { id: list[index].id, step };
-    setDraft(next);
-    say(movedLine(list[index].name, index + step, next.length));
-  };
-  const done = () => {
-    const ids = list.map((abbot) => abbot.id);
-    if (ids.some((id, index) => id !== abbots[index].id)) save(ids, "Order saved.");
-    setDraft(null);
-    setEditing(false);
-  };
-  const toggle = editing ? <button type="button" className="ghost" onClick={done}>Done</button> : <button type="button" className="ghost" onClick={() => setEditing(true)}>Edit order</button>;
-  return (
-    <section className="abbots" aria-labelledby="abbots-head">
-      <div className="ghead"><h2 id="abbots-head">Abbots</h2>{abbots.length > 1 ? toggle : null}</div>
-      <ul className="links">{list.map((abbot, index) => editing ? (
-        <li key={abbot.id} className="order" data-abbot={abbot.id}><span className="who"><Face name={abbot.name} path={abbot.avatar} />{abbot.name}</span>
-          <button type="button" className="step" aria-label={`Move ${abbot.name} up`} disabled={index === 0} onClick={() => move(index, -1)}><Icon name="chevron-up" size="s20" /></button>
-          <button type="button" className="step" aria-label={`Move ${abbot.name} down`} disabled={index === list.length - 1} onClick={() => move(index, 1)}><Icon name="chevron-down" size="s20" /></button></li>
-      ) : (
-        <li key={abbot.id}><a href={`/abbots/${encodeURIComponent(abbot.id)}`}><Face name={abbot.name} path={abbot.avatar} />{abbot.name}<span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li>
-      ))}</ul>
-    </section>
-  );
-}
+export const Abbots = ({ abbots, editing = false }) => (
+  <OrderList abbots={abbots} editing={editing} title={<h2>Abbots</h2>}>
+    <ul className="links">{abbots.map((abbot) => <li key={abbot.id}><a href={`/abbots/${encodeURIComponent(abbot.id)}`}><Face name={abbot.name} path={abbot.avatar} />{abbot.name}<span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li>)}</ul>
+  </OrderList>
+);
 
 const MODE_WORDS = { system: "follows the system", light: "light", dark: "dark" };
 
-/** What the menu lists: the factory's own pages, on a phone the panels past the first four and the abbots, the journals no abbot owns and the sign-out. */
+/** What the menu lists: the factory's own pages, on a phone the abbots, the journals no abbot owns and the sign-out. */
 export const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = false }) {
   const { size, abbots: ordered, factory } = usePlace();
   const abbots = ordered ?? [];
@@ -91,8 +53,8 @@ export const MenuList = memo(function MenuList({ heading: Heading = "h1", editin
   const pilot = desk?.autopilot;
   const journals = useJournals().data?.journals;
   const { status } = useStore(push);
-  const owners = useOwners(ordered);
-  const free = owners && journals?.filter((journal) => !owned(journal.trigger, owners));
+  const owners = useOwners();
+  const free = owners && journals?.filter((journal) => !ownerOf(journal.trigger, owners));
   const flows = newest(cache, "flows")?.workflows;
   const phone = size !== "wide";
   const root = document.documentElement.dataset;

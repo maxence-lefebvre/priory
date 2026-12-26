@@ -107,19 +107,22 @@ The web view's Journals page is no panel of a view: it sits under the factory me
 `/menu/journals`, and above Settings on the rail. It lists each trigger's journal with its size against the 8 MB limit, and shows a
 trigger's entries, newest first, and its documents, as `priory journal read` and `priory journal
 get` print them. A trigger no abbot owns has its journal at `/menu/journals/<trigger>`, and the menu
-lists it; an abbot's keeps `/journals/<trigger>`. It only reads. See [serve.md's Journals](serve.md#journals) and
+lists it. An abbot's journal is on the abbot's page, at `/abbots/<id>#journal`, and `/journals/<trigger>`
+leads there. It only reads. See [serve.md's Journals](serve.md#journals) and
 [docs/daemon/journals.md](../daemon/journals.md).
 
 ![A trigger's journal near its 8 MB limit, on a 1440 px screen in light mode.](../images/web-view-journal-1440-light.png)
 
-![A trigger's documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
+![An abbot's journal at its documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
 
-The web view's abbot page is no panel of a view either. Each [abbot](abbots.md) gets one at
-`/abbots/<id>`, and an item on the rail under the default view's panels, or a row under the factory menu on a
-phone. Its Control room shows the open asks and stopped tasks of its items, its items closed in the
-last 7 days, and the triggers it owns with each schedule's next firing. Its Conversation shows the
-same items as messages. It only reads: a row opens the ask or the task, as the Desk's rows do. See
-[serve.md's Abbots](serve.md#abbots).
+The web view's Abbots page is no panel of a view either, and no view file names it. `/abbots` lists
+every abbot with whose turn it is: what waits on the person, what it does, why it waits, or what it
+last did and when it wakes next. It is a tab on a phone, before Menu, and a group on the rail under the
+view's panels. Each [abbot](abbots.md) gets a page at `/abbots/<id>`: its
+conversation with the person beside its work, its journal and the triggers it watches. The work holds
+its stopped items, its projects, its workers and wakes, its caps, its journal's newest entry and its
+items closed in the last 7 days. A person writes to the abbot from the page; a row opens the ask or
+the task, as the Desk's rows do. See [serve.md's Abbots](serve.md#abbots).
 
 The web view's Runbooks page is no panel of a view either: it sits under the factory menu and above
 Journals on the rail. It shows one tab per going batch, with how many of its steps are done, and

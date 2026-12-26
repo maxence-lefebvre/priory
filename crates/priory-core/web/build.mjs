@@ -33,12 +33,16 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // then 18 KB for the factory menu and the search over every page (slice 11): the search's model and
 // dialog, the menu's sheet and rows past what More held, its Autopilot row, the old page names the
 // search finds, and its view: an Enter that waits for the newest reply and a selection that keeps
-// its row, then 3 KB for the task page's Rebase and resolve conflicts: its line, its button beside a
+// its row, then 11 KB for Abbots as a place (slice 12): its list of whose turn it is, the page's
+// conversation, drawn as the task's thread with its dock, beside its work, journal and watches,
+// the order the list and the rail share, and the dock that folds above a phone's keyboard, then
+// 3 KB for the task page's Rebase and resolve conflicts: its line, its button beside a
 // conflicting pull request and in the dock, Say kept for a done task with an open pull request, and
 // Say's rows where the browser has no field-sizing, and the thread's end kept above a growing dock,
-// then 2 KB for Work's review fixes (slice 9): a drag across bands that React draws, the queue's held
-// head, Give for this machine, the Move menu's fresh revision and the moves it announces.
-const BUDGET = 991 * 1024;
+// then 2 KB for Work (slice 9), which replaces Tasks, Queue, Runs and Terminal: a drag across bands
+// that React draws, the queue's held head, Give for this machine, the Move menu's fresh revision,
+// the moves it announces, and the width that picks the board.
+const BUDGET = 1002 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

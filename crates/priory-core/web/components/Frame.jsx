@@ -63,8 +63,11 @@ const Tab = memo(function Tab({ panel, current, open, layout }) {
   );
 });
 
-/** The navigation: a rail on a wide screen, else a bar of the first four panels and the factory menu. */
-export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null }) {
+/**
+ * The navigation: a rail on a wide screen, else a bar of the first four panels, Abbots in a factory
+ * that has one, and the factory menu.
+ */
+export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false }) {
   const panels = navPanels(layout);
   const shown = rail ? panels : panels.slice(0, 4);
   // Runbooks live under Work: on a wide screen their own link is the current one.
@@ -74,12 +77,13 @@ export const Nav = memo(function Nav({ layout, current, rail, open, abbots = [],
   const settings = menu && (here === "appearance" || here === "notifications");
   const journals = current === "journals" || (menu && here === "journals");
   if (rail) return <nav className="rail" aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/work/runbooks" aria-current={runbooks ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/menu/journals" aria-current={journals ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/menu/appearance" aria-current={settings ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
-  const away = menu || journals || current === "abbots" || (PANELS[current] && !shown.includes(current));
-  return <nav className="tabbar" aria-label="Panels">{tabs}<a href="/menu" aria-current={away ? "page" : "false"}><Icon name="more" size="s20" />Menu</a></nav>;
+  const abbotsTab = tab ? <a href="/abbots" aria-current={current === "abbots" ? "page" : "false"}><Icon name="users" size="s20" />Abbots</a> : null;
+  const away = menu || journals || (!tab && current === "abbots") || (PANELS[current] && !shown.includes(current));
+  return <nav className="tabbar" aria-label="Panels">{tabs}{abbotsTab}<a href="/menu" aria-current={away ? "page" : "false"}><Icon name="more" size="s20" />Menu</a></nav>;
 });
 
 /** `factory` and `open` are unknown until the views and the desk are read: the frame draws without them. */
-export const Frame = memo(function Frame({ shell, size, factory, abbots, here, layout, open, onRetry, onAdd, children }) {
+export const Frame = memo(function Frame({ shell, size, factory, abbots, tab = false, here, layout, open, onRetry, onAdd, children }) {
   const strip = <StaleStrip key="strip" onRetry={onRetry} />;
   const compact = size === "compact";
   const wide = size === "wide";
@@ -88,7 +92,7 @@ export const Frame = memo(function Frame({ shell, size, factory, abbots, here, l
     <>
       {strip}{compact ? null : <TopBar factory={factory} onAdd={onAdd} />}
       <main className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} abbots={abbots} here={here} /> : null}{children}</main>
-      {wide || (compact && !shell.nav) ? null : <Nav layout={layout} current={shell.nav} open={open} />}
+      {wide || (compact && !shell.nav) ? null : <Nav layout={layout} current={shell.nav} open={open} tab={tab} />}
     </>
   );
 });

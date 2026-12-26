@@ -11,22 +11,24 @@ Object.assign(globalThis, {
   addEventListener() {},
   location: { origin: "http://localhost" },
 });
-const { Abbot } = await import("./Abbot.jsx");
+const { Abbot, AbbotDock } = await import("./Abbot.jsx");
+const { docked } = await import("./TaskPage.jsx");
+const { shownKey } = await import("./Asks.jsx");
+const { keyOnce } = await import("../components/AskOption.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
-const { abbot } = await import("../reads/abbots.js");
-const { projectView, conversation, entersSend, fromLine, keepView, keptView, meter, noteText, stateLine, wakeLine, withoutOptions } = await import("../abbots.js");
+const { abbot, abbotList } = await import("../reads/abbots.js");
+const { projectView, amount, conversation, entersSend, fromLine, meter, noteText, stateLine, tabOf, turnOf, wakeLine, withoutOptions } = await import("../abbots.js");
 const { chat } = await import("../chat.js");
 const { keyOf } = await import("../queries.js");
 const { roved } = await import("../components/Segmented.jsx");
 
-const { FULL, EMPTY, SAID, SAID_OBJECT, HEARD, LISTED, ASLEEP, NEAR_CAP, PAUSED, BUSY, VIEW_ONLY, CHIEF, PROJECTS } = await import("./abbot-fixtures.js");
-const { journalEntries } = await import("../reads/journals.js");
+const { FULL, EMPTY, SAID, SAID_OBJECT, HEARD, LISTED, ASLEEP, NEAR_CAP, PAUSED, BUSY, VIEW_ONLY, CHIEF, PROJECTS, RAIL, STANDUP, ASK } = await import("./abbot-fixtures.js");
+const { journalEntries, journals } = await import("../reads/journals.js");
 
 const page = (entries) => ({ pages: [{ entries, next: null }], pageParams: [null] });
 
-function draw(t, panel, said = [], { heard = [], sent = [], asks = [LISTED], read = true } = {}) {
-  const href = "/abbots/bonjour";
+function draw(t, panel, said = [], { heard = [], sent = [], asks = [LISTED], read = true, href = "/abbots/bonjour", size = "wide" } = {}) {
   cache.setQueryData(abbot("bonjour").queryKey, panel);
   if (read) {
     cache.setQueryData(journalEntries("abbot-bonjour", "said").queryKey, page(said));
@@ -35,38 +37,33 @@ function draw(t, panel, said = [], { heard = [], sent = [], asks = [LISTED], rea
   cache.setQueryData(keyOf("asks"), { asks, bands: [], older: { answered: 0, withdrawn: 0 } });
   chat.set({ drafts: new Map(), sent: new Map([["bonjour", sent]]) });
   t.after(() => cache.clear());
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size: "wide", href }}><Abbot /></Place.Provider></QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href }}><Abbot /></Place.Provider></QueryClientProvider>);
 }
 
-test("the control room shows the count, the ask, what closed with how many more, and what it watches", (t) => {
-  kept.clear();
+test("a wide page shows the conversation with its ask beside its work, what closed with how many more, and what it watches", (t) => {
   const html = draw(t, FULL);
-  assert.match(html, /<h1>Bonjour<\/h1><span class="acount">1 needs you<\/span>/);
+  assert.match(html, /<h1>Bonjour<\/h1><p class="t-muted">Runs the morning standup\.<\/p>/);
   assert.match(html, /<span class="face l" aria-hidden="true">B<\/span>/, "a missing avatar draws the first letter");
   assert.match(html, /Post the summary to the team channel\?/);
   assert.match(html, /Closed this week<span class="t-dim">2 more<\/span>/);
   assert.match(html, /href="\/tasks\/3"/);
-  assert.match(html, /<a class="mono" href="\/journals\/standup">standup<\/a>/);
-  assert.match(html, /Weekdays at 07:00/);
-  assert.match(html, /role="radio" aria-checked="true" tabindex="0">Control room</);
+  assert.match(html, /role="radio" aria-checked="true" tabindex="0">Work</);
+  const watching = draw(t, FULL, [], { href: "/abbots/bonjour#watching" });
+  assert.match(watching, /<a class="mono" href="\/abbots\/bonjour\?journal=standup#journal">standup<\/a>/);
+  assert.match(watching, /Weekdays at 07:00/);
   assert.doesNotMatch(html, /<img src=x/, "an agent's text renders as text");
 });
 
 test("each section says what fills it when it is empty", (t) => {
-  kept.clear();
-  const html = draw(t, EMPTY);
-  assert.match(html, /<span class="t-muted">Nothing needs you<\/span>/);
-  assert.match(html, /Nothing needs you\. Its asks and stopped items land here\./);
+  const html = draw(t, EMPTY, [], { size: "compact", href: "/abbots/bonjour#work" });
+  assert.doesNotMatch(html, /Needs you/, "nothing waits, so no head says so");
   assert.match(html, /Nothing closed in the last 7 days\./);
-  assert.match(html, /It owns no trigger yet\./);
+  assert.match(html, /It owns no trigger yet\./, "a phone's Work holds what it watches");
 });
 
-test("the conversation, kept by this browser, shows its journal notes and open asks oldest first, with the open ask's options", (t) => {
-  kept.clear();
-  keepView("conversation");
-  assert.equal(keptView(), "conversation");
-  const html = draw(t, FULL, SAID);
-  assert.match(html, /role="radio" aria-checked="true" tabindex="0">Conversation</);
+test("the conversation shows its journal notes and open asks oldest first, with the open ask's options", (t) => {
+  const html = draw(t, FULL, SAID, { size: "compact" });
+  assert.match(html, /role="radio" aria-checked="true" tabindex="0">Talk</, "a phone opens on Talk");
   const first = html.indexOf("Yesterday&#x27;s standup went out");
   const note = html.indexOf("&lt;img src=x");
   const open = html.indexOf("Post the summary");
@@ -80,24 +77,31 @@ test("the conversation, kept by this browser, shows its journal notes and open a
 });
 
 test("an ask the asks listing does not hold yet keeps Answer and drops the options JSON", (t) => {
-  kept.clear();
-  keepView("conversation");
   const html = draw(t, FULL, SAID, { asks: [] });
-  assert.match(html, /<p>Post the summary to the team channel\?<\/p>/);
-  assert.match(html, /<a class="btn secondary" href="\/tasks\/1">Answer…<\/a>/);
-});
-
-test("Needs you draws an ask as the asks page does, with no options JSON", (t) => {
-  kept.clear();
-  const html = draw(t, FULL);
-  assert.match(html, /href="\/asks\/4"/);
-  assert.match(html, /2 options/);
+  assert.match(html, /<p class="aq"><a href="\/asks\/4">Post the summary to the team channel\?<\/a><\/p>/, "its question opens the ask's page");
   assert.doesNotMatch(html, /\[&quot;post&quot;/);
 });
 
+test("the conversation is the task's thread: entries on one rail, the open ask last, its options docked over the message box", (t) => {
+  const html = draw(t, FULL, SAID, { heard: HEARD });
+  assert.match(html, /<ol class="th" aria-label="Conversation with Bonjour"><li id="m-j8" class="e said"><p class="who"><span class="nd"><\/span><span>Bonjour, <a href="\/tasks\/3">task 3<\/a><\/span><time/);
+  assert.match(html, /<li id="ask-4" class="e open"><p class="who"><svg class="mk you"[^>]*aria-label="Yours">.*?<span>Bonjour asks, <a href="\/tasks\/1">task 1<\/a><\/span>/);
+  assert.ok(html.indexOf('class="tdock"') > html.indexOf("</ol>"), "the dock follows the thread");
+  const dock = html.slice(html.indexOf('<div class="tdock" tabindex="-1">'));
+  assert.match(dock, /role="group" aria-label="Options for Post the summary to the team channel\?">.*Answer with a note….*<form class="writeform say">/, "the dock holds the options, then the message box");
+  assert.doesNotMatch(html, /class="bubble"|class="thread"/, "no bubble is left");
+});
+
+test("Work leaves an ask to the conversation, where it takes its answer, and lists its other stopped items", (t) => {
+  const html = draw(t, FULL);
+  assert.equal(html.match(/Post the summary to the team channel\?/g).length, 2, "once as the bubble's text, once naming its options");
+  assert.doesNotMatch(html, /Needs you/);
+  assert.doesNotMatch(html, /\[&quot;post&quot;/);
+  const blocked = { kind: "blocked", id: 7, task: 7, key: "cli:fix", step: "implement", what: "The tests failed twice.", since: ASK.since };
+  assert.match(draw(t, { ...FULL, needs: [ASK, blocked] }), /<h2 class="ah">Needs you<\/h2>.*The tests failed twice\./);
+});
+
 test("the empty conversation shows while its journal reads are off, with the message box", (t) => {
-  kept.clear();
-  keepView("conversation");
   const html = draw(t, EMPTY, [], { read: false });
   assert.match(html, /Bonjour has said nothing yet\. Write below to start\./);
   assert.match(html, /<label class="sr" for="abbot-say">Message Bonjour<\/label><textarea id="abbot-say"/);
@@ -105,27 +109,23 @@ test("the empty conversation shows while its journal reads are off, with the mes
 });
 
 test("the person's messages sit in the exchange: confirmed, sending, or failed with a retry", (t) => {
-  kept.clear();
-  keepView("conversation");
   const sending = { key: "sent-1", text: "Move it to 08:00.", at: "2026-12-18T07:00:00Z", state: "sending" };
   const failed = { key: "sent-2", text: "Skip <b>Friday</b>.", at: "2026-12-18T07:01:00Z", state: "failed", error: "the server answered 500" };
   const html = draw(t, FULL, SAID, { heard: HEARD, sent: [sending, failed] });
-  assert.match(html, /<li class="mine"><div class="bubble"><span class="t-dim">You · /);
+  assert.match(html, /<li id="m-h2" class="e me"><p class="who"><svg class="mk you"[^>]*aria-label="You">.*?<span>You<\/span><time/);
   assert.match(html, /Keep tomorrow&#x27;s standup to three lines\./);
-  assert.match(html, /Sending<\/span><p>Move it to 08:00\.<\/p>/);
-  assert.match(html, /<li class="mine failed">.*Not sent: the server answered 500\. Your text is kept\.<\/span><p>Skip &lt;b&gt;Friday&lt;\/b&gt;\.<\/p><button type="button" class="btn secondary">Retry<\/button>/);
+  assert.match(html, /Sending<\/span><\/span><\/p><p class="said"><span class="ans typed">Move it to 08:00\.<\/span><\/p>/);
+  assert.match(html, /<li id="m-sent-2" class="e me failed">.*Not sent: the server answered 500\. Your text is kept\.<\/span><\/span><\/p><p class="said"><span class="ans typed">Skip &lt;b&gt;Friday&lt;\/b&gt;\.<\/span><\/p><button type="button" class="btn secondary">Retry<\/button>/);
 });
 
 test("an abbot's message renders as markdown, and the person's own shows exactly what they typed", (t) => {
-  kept.clear();
-  keepView("conversation");
   const said = [{ id: "j7", kind: "said", body: "Moved **two** runs.\nNext: [click](javascript:alert(1)) <img src=x onerror=alert(1)>", task: "", task_id: null, runner: null, count: 1, written: "2026-12-18T06:05:00Z" }];
   const typed = ["Rename snake_case_name in src/*.rs and tests/*.rs", "Fix __init__.py, then a *b* c", "line one\nline two"];
   const heard = typed.map((body, at) => ({ id: `h${at + 5}`, kind: "heard", body, task: "", task_id: null, runner: null, count: 1, written: `2026-12-18T06:1${at}:00Z` }));
   const html = draw(t, FULL, said, { heard });
   assert.match(html, /<div class="md"><p>Moved <strong>two<\/strong> runs\.<br\/>Next: \[click\]\(javascript:alert\(1\)\) &lt;img src=x onerror=alert\(1\)&gt;<\/p><\/div>/);
   assert.doesNotMatch(html, /<img|href="javascript/);
-  for (const body of typed) assert.ok(html.includes(`<p>${body}</p>`), body);
+  for (const body of typed) assert.ok(html.includes(`<span class="ans typed">${body}</span>`), body);
 });
 
 test("a sent message leaves the waiting list once its heard entry arrives, and waits after the known ones", () => {
@@ -168,21 +168,21 @@ test("the state line says each state, thinks while the person's message is the n
 
 test("Enter sends off a touch screen, and Shift+Enter, a composition or a touch screen adds a line", () => {
   assert.equal(entersSend({ key: "Enter", shiftKey: false, isComposing: false }, true), true);
+  assert.equal(entersSend({ key: "Enter", shiftKey: false, nativeEvent: { isComposing: true } }, true), false, "React's event carries the composition on its native event");
+  assert.equal(entersSend({ key: "Enter", shiftKey: false, keyCode: 229, nativeEvent: {} }, true), false, "the Enter that ends a composition reports key code 229");
   assert.equal(entersSend({ key: "Enter", shiftKey: true, isComposing: false }, true), false);
   assert.equal(entersSend({ key: "Enter", shiftKey: false, isComposing: true }, true), false);
   assert.equal(entersSend({ key: "Enter", shiftKey: false, isComposing: false }, false), false);
   assert.equal(entersSend({ key: "a", shiftKey: false, isComposing: false }, true), false);
 });
 
-test("a browser that refuses storage keeps the control room", () => {
-  const was = globalThis.localStorage;
-  globalThis.localStorage = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); } };
-  try {
-    keepView("conversation");
-    assert.equal(keptView(), "control");
-  } finally {
-    globalThis.localStorage = was;
-  }
+test("an address's hash opens a part: an entry or the documents open the journal, and each screen has its own first part", () => {
+  assert.equal(tabOf("", true), "work");
+  assert.equal(tabOf("", false), "talk");
+  assert.equal(tabOf("#talk", true), "work", "a wide screen always shows the conversation");
+  assert.equal(tabOf("#watching", false), "work", "a phone's Work holds what it watches");
+  for (const hash of ["#journal", "#documents", "#entry-j9"]) assert.equal(tabOf(hash, false), "journal", hash);
+  assert.equal(tabOf("#nonsense", true), "work");
 });
 
 test("the conversation sorts its notes and open asks by time, and leaves out what closed", () => {
@@ -191,11 +191,10 @@ test("the conversation sorts its notes and open asks by time, and leaves out wha
   assert.deepEqual(conversation(EMPTY, []), []);
 });
 
-test("the view switch is one tab stop, and the arrow keys, Home and End move the choice", (t) => {
-  kept.clear();
+test("the part switch is one tab stop, and the arrow keys, Home and End move the choice", (t) => {
   const html = draw(t, FULL);
   assert.equal(html.match(/role="radio"[^>]*tabindex="0"/g).length, 1, "only the checked option is a tab stop");
-  assert.match(html, /aria-checked="false" tabindex="-1">Conversation</);
+  assert.match(html, /aria-checked="false" tabindex="-1">Journal</);
   assert.equal(roved("ArrowRight", 0, 2), 1);
   assert.equal(roved("ArrowDown", 1, 2), 0, "it wraps past the last option");
   assert.equal(roved("ArrowLeft", 0, 2), 1, "it wraps past the first option");
@@ -206,8 +205,6 @@ test("the view switch is one tab stop, and the arrow keys, Home and End move the
 });
 
 test("the header says since when the abbot sleeps, and shows its spend with no bar when it has no cap", (t) => {
-  kept.clear();
-  keepView("control");
   const html = draw(t, ASLEEP);
   assert.match(html, /<span class="astate asleep"><span class="dot" aria-hidden="true"><\/span>Asleep since 04:31<\/span>/);
   assert.match(html, /\$0\.84 today, \$0\.12 in the last hour\. No caps set\./);
@@ -217,8 +214,6 @@ test("the header says since when the abbot sleeps, and shows its spend with no b
 });
 
 test("the meter draws today against its day and the last hour against its burn, ochre from 80%", (t) => {
-  kept.clear();
-  keepView("control");
   const html = draw(t, NEAR_CAP);
   assert.match(html, /Awake since 09:12/);
   assert.match(html, /<div class="gauge near"><span class="gl"><span>Today<\/span><span class="num"><b>\$2\.46<\/b> <span class="t-dim">of \$3\.00<\/span><\/span><\/span><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82" aria-label="\$2\.46 of its \$3\.00 day"><span style="width:82%"><\/span><\/div><span class="gn">82% of its day\.<\/span><\/div>/);
@@ -226,21 +221,20 @@ test("the meter draws today against its day and the last hour against its burn, 
 });
 
 test("a paused abbot says since when, links its breaker's ask, and draws its hour red past its burn", (t) => {
-  kept.clear();
-  keepView("control");
   const html = draw(t, PAUSED);
   assert.match(html, /Paused by its breaker since 03:12\. <a href="\/asks\/4">Answer its ask<\/a>/);
   assert.match(html, /<div class="gauge over">.*Over its \$1\.00 an hour\./);
 });
 
 test("workers list running first with their cost and task link, and wakes their time, source, verdict and cost", (t) => {
-  kept.clear();
-  keepView("control");
   const html = draw(t, BUSY);
   assert.match(html, /Workers<span class="t-dim">2 running<\/span>/);
   const workers = [...html.matchAll(/<a class="row" href="\/tasks\/(\d+)">.{0,400}?<span class="aside" aria-hidden="true"><span class="age num">(\$[\d.]+)<\/span><\/span><span class="parts"><span class="mono">[^<]*<\/span><span>(implement|verify), (\w+)<\/span>/g)].map((row) => [row[1], row[4], row[2]]);
   assert.deepEqual(workers, [["21", "running", "$0.62"], ["22", "running", "$0.18"], ["19", "done", "$0.31"]]);
-  assert.match(html, /Wakes<a href="\/journals\/abbot-bonjour">Open the journal<\/a>/);
+  assert.match(html, /<h2 class="ah">Wakes<\/h2>/);
+  assert.match(html, /<h2 class="ah">Journal, latest<\/h2>.*<a href="\/abbots\/bonjour#journal">Open the journal<\/a>/);
+  const other = draw(t, BUSY, [], { href: "/abbots/bonjour?journal=abbot-bonjour-nightly#work" });
+  assert.match(other, /<a href="\/abbots\/bonjour#journal">Open the journal<\/a>/, "it opens the journal it counts, not the one picked last");
   assert.match(html, /aria-label="slack".*<span class="aside" aria-hidden="true"><span class="age num">\$0\.21<\/span><\/span><span class="parts"><span>09:12, slack, alerts<\/span><span class="tag">act<\/span><\/span><span class="sr"><span class="age num">\$0\.21<\/span><\/span><\/span><span class="l2 r">API 5xx rate over 2%<\/span>/);
   assert.match(html, /<span>08:55, your message<\/span>/);
   assert.match(html, /<span class="aside" aria-hidden="true"><span class="age num">\$0\.01<\/span><\/span><span class="parts">.{0,200}?<span class="tag">ignore<\/span><\/span><span class="sr"><span class="age num">\$0\.01<\/span><\/span><\/span><span class="l2 r">alerts-977<\/span>/, "a wake with no title shows its key");
@@ -249,8 +243,6 @@ test("workers list running first with their cost and task link, and wakes their 
 });
 
 test("a view-only daemon's panel hides the meter, workers and wakes behind one line", (t) => {
-  kept.clear();
-  keepView("control");
   const html = draw(t, VIEW_ONLY);
   assert.doesNotMatch(html, /class="ameter"/);
   assert.doesNotMatch(html, /\$0\.00/);
@@ -260,8 +252,6 @@ test("a view-only daemon's panel hides the meter, workers and wakes behind one l
 });
 
 test("a status another runner posted says which runner and its age, prominently once 15 minutes old", (t) => {
-  kept.clear();
-  keepView("control");
   const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
   const fresh = draw(t, { ...BUSY, from: { runner: "desktop", at: ago(2) } });
   assert.match(fresh, /<span class="astate awake">.*<\/span><span class="afrom t-dim">From desktop, 2 min ago<\/span>/);
@@ -290,10 +280,9 @@ test("the state line says until when a capped or stay-paused abbot waits, and si
   assert.match(meter({ today: 0, day: 1, hour: 0, burn: null, unpriced: true }).unpriced, /percent caps hold nothing/);
 });
 
-test("a chief of staff's control room puts Needs you first, then a tab per project with the first one's goal, progress and next issues", (t) => {
-  kept.clear();
+test("a chief of staff's work opens on a tab per project with the first one's goal, progress and next issues", (t) => {
   const html = draw(t, CHIEF);
-  assert.ok(html.indexOf("Needs you</h2>") < html.indexOf('role="tablist" aria-label="Projects"'), html);
+  assert.ok(html.indexOf('role="tablist" aria-label="Projects"') < html.indexOf("Workers"), html);
   assert.match(html, /aria-selected="true" tabindex="0"[^>]*>Admin redesign<span class="num">3\/8<\/span>/);
   assert.match(html, /aria-selected="false" tabindex="-1"[^>]*>Billing export<\/button>/, "a plan in words has no count");
   assert.match(html, />Docs site<span class="num">no plan<\/span>/);
@@ -301,12 +290,11 @@ test("a chief of staff's control room puts Needs you first, then a tab per proje
   assert.match(html, /aria-valuenow="38" aria-label="3 of 8 issues done"/);
   assert.match(html, /1 of 2 workers running\. Next wake at \d\d:\d\d\./);
   assert.match(html, /<span class="mono">ENG-42<\/span><span>Move the users table to the new grid<\/span>/);
-  assert.match(html, /href="\/journals\/abbot-bonjour\.admin">Open the journal/);
+  assert.match(html, /href="\/abbots\/bonjour\?journal=abbot-bonjour\.admin#journal">Open the journal/);
   assert.doesNotMatch(html, /<img src=x/, "an issue's title renders as text");
 });
 
 test("an abbot with no projects draws no tabs", (t) => {
-  kept.clear();
   assert.doesNotMatch(draw(t, FULL), /aria-label="Projects"/);
   assert.doesNotMatch(draw(t, { ...FULL, projects: [] }), /aria-label="Projects"/);
 });
@@ -319,4 +307,109 @@ test("a project's view says what its plan holds, or that it has none", () => {
   assert.match(projectView(docs).line, /^0 workers running\. Next wake at/);
   assert.equal(projectView({ ...admin, next: [], progress: { done: 8, planned: 8 } }).empty, "Every planned issue is done.");
   assert.equal(projectView({ ...admin, workers: { running: null, max: 2 }, next_wake: null }).line, "");
+});
+
+const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+
+test("each abbot's turn says what waits on the person, why it waits, what it does, or what it did and when it wakes", () => {
+  const now = Date.now();
+  const asleep = { ...ASLEEP, automations: [STANDUP, { ...STANDUP, trigger: "abbot-bonjour-compact", next: "2026-12-19T04:00:00Z" }] };
+  assert.equal(turnOf(asleep, now).words, `It has not woken yet. Next wake ${new Date(STANDUP.next).toLocaleDateString("en", { weekday: "short" })} ${new Date(STANDUP.next).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })}.`, "its compaction is no wake");
+  assert.equal(turnOf({ ...ASLEEP, wakes: [{ what: "Sent the standup.", trigger: "standup" }] }, now).words, "Last: Sent the standup. No schedule: a message or a trigger wakes it.");
+  assert.deepEqual(turnOf({ ...ASLEEP, needs: [ASK] }, now), { word: "1 yours", yours: 1, words: "Post the summary to the team channel?", at: ASK.since });
+  assert.equal(turnOf({ ...PAUSED, needs: [ASK] }, now).word, "paused", "a breaker's pause comes first");
+  assert.equal(turnOf({ ...BUSY, needs: [], wakes: [{ what: "Rolling back the API." }] }, now).words, "Awake: Rolling back the API.");
+  assert.equal(turnOf({ ...ASLEEP, state: "capped", state_until: null }, now).words, "It spent its day.");
+  assert.equal(turnOf({ ...ASLEEP, state: "retired" }, now).words, "Retired. A message still wakes it.");
+  assert.equal(turnOf({ ...VIEW_ONLY, needs: [] }, now).word, "elsewhere");
+  assert.match(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(42) } }, now).words, /^desktop is silent since \d\d:\d\d\. It may still run there\.$/);
+  assert.equal(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(2) } }, now).word, "asleep", "a fresh post is no silence");
+});
+
+test("spend is a share of the week once a usage rate prices the plan, and dollars without one", () => {
+  assert.equal(amount(0.84, null), "$0.84");
+  assert.equal(amount(0.84, 2), "0.42%");
+  assert.equal(amount(3, 2), "1.5%");
+  const shown = meter({ today: 1, day: 4, hour: 0.5, burn: null, rate: 2, workers: 0, unpriced: false });
+  assert.equal(shown.bars[0].name, "0.5% of its 2% day");
+  assert.equal(meter({ today: 1, day: null, hour: 0.5, burn: null, rate: 2 }).line, "0.5% of the week today, 0.25% in the last hour. No caps set.");
+});
+
+const LIST = [{ ...FULL, ...ASLEEP, id: "bonjour", name: "Bonjour", needs: [ASK] }, { ...BUSY, id: "lookout", name: "Lookout", journal: "abbot-lookout", needs: [], wakes: [{ what: "Rolling back the API." }] }, { ...ASLEEP, id: "scribe", name: "Scribe", journal: "abbot-scribe" }];
+
+function list(t, { abbots = RAIL, panels = LIST, size = "wide" } = {}) {
+  if (panels) cache.setQueryData(abbotList.queryKey, { abbots: panels });
+  t.after(() => cache.clear());
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href: "/abbots", abbots }}><Abbot /></Place.Provider></QueryClientProvider>);
+}
+
+test("the Abbots page lists each abbot in the person's order with its turn, and says what it waits for", (t) => {
+  const html = list(t, { abbots: [RAIL[1], RAIL[0], RAIL[2]] });
+  assert.deepEqual([...html.matchAll(/class="arowlink" href="\/abbots\/(\w+)"/g)].map(([, id]) => id), ["lookout", "bonjour", "scribe"]);
+  assert.match(html, /<b>Bonjour<\/b><span class="tag yours num">1 yours<\/span>/);
+  assert.match(html, /<span class="l2">Post the summary to the team channel\?<\/span>/);
+  assert.match(html, /<span class="l2">Awake: Rolling back the API\.<\/span>/);
+  assert.match(html, /<h1>Abbots<\/h1><button type="button" class="ghost">Edit order<\/button>/);
+  assert.equal(html.match(/Lookout/g).length, 1, "a row names its abbot once");
+});
+
+test("the Abbots page says how to add one when there is none, and draws its rows before their turns are read", (t) => {
+  assert.match(list(t, { abbots: [] }), /No abbots yet\. An abbot is a file under <code>abbots\/<\/code> in the factory\./);
+  const unread = list(t, { panels: null, size: "compact" });
+  assert.equal([...unread.matchAll(/class="arowlink"/g)].length, 3);
+  assert.match(unread, /Hold and drag an abbot to move it\.<\/p><button type="button" class="ghost">Edit order<\/button><\/div><\/section>/, "a phone keeps Edit order under the rows");
+});
+
+test("a phone's head says its state and today's spend on one line over its bar, Work holds the caps, and the journal part opens a journal the abbot owns", (t) => {
+  const header = draw(t, NEAR_CAP, [], { size: "compact" });
+  assert.match(header, /<div class="astrip gauge near"><span class="gl"><span class="astate [a-z]+"><span class="dot" aria-hidden="true"><\/span>[^<]+<\/span><span class="num"><b>\$[\d.]+<\/b> <span class="t-dim">of \$[\d.]+<\/span><\/span><\/span><div class="bar" role="progressbar"/);
+  assert.doesNotMatch(header, /Last hour|It spent its day|Today/);
+  assert.match(draw(t, NEAR_CAP, [], { size: "compact", href: "/abbots/bonjour#work" }), /<p class="t-muted clamp1">/, "Work cuts the purpose to one line");
+  assert.match(draw(t, NEAR_CAP, [], { size: "compact", href: "/abbots/bonjour#work" }), /<h2 class="ah">Caps<\/h2>.*Last hour/);
+  cache.setQueryData(journals().queryKey, { journals: [{ trigger: "abbot-bonjour", entries: 1, documents: 0, bytes: 10, limit: 8388608, written: ASK.since, keep: 200, reads: [] }, { trigger: "standup", entries: 0, documents: 0, bytes: 0, limit: 8388608, written: ASK.since, keep: 200, reads: [] }, { trigger: "nightly", entries: 0, documents: 0, bytes: 0, limit: 8388608, written: ASK.since, keep: 200, reads: [] }] });
+  const journal = draw(t, FULL, [], { size: "compact", href: "/abbots/bonjour?journal=standup#journal" });
+  assert.match(journal, /<p class="jline"><span>Journal, [^<]+<\/span>, keeps its newest 200 entries<\/p>/);
+  assert.match(journal, /<label class="chip"><span>Journal<\/span><select><option value="abbot-bonjour">abbot-bonjour<\/option><option value="standup" selected="">standup<\/option><\/select>/);
+  assert.doesNotMatch(journal, /nightly/, "a journal it does not own is not its");
+  assert.match(draw(t, FULL, [], { size: "compact", href: "/abbots/bonjour?journal=nightly#journal" }), /<option value="abbot-bonjour" selected="">/, "an address naming another's journal opens its own");
+  cache.setQueryData(journals().queryKey, { journals: [{ trigger: "abbot-bonjour", entries: 1, documents: 0, bytes: 10, limit: 8388608, written: ASK.since, keep: 200, reads: [] }] });
+  assert.doesNotMatch(draw(t, FULL, [], { size: "compact", href: "/abbots/bonjour#journal" }), /<span>Journal<\/span><select/, "one journal needs no menu");
+});
+
+test("a dock names the ask it answers once its options took the place of another, so a bare option never answers an ask the page does not name", () => {
+  const first = { ...LISTED, id: 4 };
+  const second = { ...LISTED, id: 5, question: "Post the digest too?" };
+  assert.deepEqual(docked([first, second], "ask-5", 4), { ask: second, named: true });
+  assert.deepEqual(docked([first], null, 4), { ask: first, named: false });
+  assert.deepEqual(docked([second], null, 4), { ask: second, named: true }, "the first was answered on another device");
+});
+
+test("options that change under the finger hold off a tap: another revision of the same ask shows anew", () => {
+  assert.notEqual(shownKey({ id: 4, revision: 1 }, false), shownKey({ id: 4, revision: 2 }, false));
+  assert.notEqual(shownKey({ id: 4, revision: 1 }, false), shownKey({ id: 4, revision: 1 }, true));
+});
+
+test("a held key presses an option once, so Enter held does not go on to press Undo", () => {
+  let stopped = 0;
+  keyOnce({ repeat: true, preventDefault: () => (stopped += 1) });
+  keyOnce({ repeat: false, preventDefault: () => (stopped += 10) });
+  assert.equal(stopped, 1);
+});
+
+test("while the person types on a short screen, the dock folds the options to one line that names the ask, and keeps the box and Send", (t) => {
+  cache.setQueryData(keyOf("asks"), { asks: [LISTED], bands: [], older: { answered: 0, withdrawn: 0 } });
+  t.after(() => cache.clear());
+  const dock = (folded) => renderToStaticMarkup(<QueryClientProvider client={cache}><AbbotDock panel={FULL} open={[LISTED]} target="" dockTo={() => ""} folded={folded} /></QueryClientProvider>);
+  const html = dock(true);
+  assert.doesNotMatch(html, /data-answer/, "no option shows, so none answers");
+  assert.match(html, /<button type="button" class="afold" aria-expanded="false"><span>Answer <b>Post the summary to the team channel\?<\/b><\/span>/);
+  assert.match(html, /<textarea id="abbot-say"[^>]*><\/textarea><button type="submit" class="btn primary"[^>]*>Send<\/button>/);
+  assert.match(dock(false), /data-answer="0"/);
+});
+
+test("a failed send says so on the Talk part while another part shows", (t) => {
+  const failed = { key: "sent-2", text: "Skip Friday.", at: "2026-12-18T07:01:00Z", state: "failed", error: "the server answered 500" };
+  const html = draw(t, FULL, SAID, { heard: HEARD, sent: [failed], size: "compact", href: "/abbots/bonjour#work" });
+  assert.match(html, /role="radio" aria-checked="false" tabindex="-1">Talk<span class="t-danger">, not sent<\/span><\/button>/);
+  assert.doesNotMatch(draw(t, FULL, SAID, { heard: HEARD, size: "compact", href: "/abbots/bonjour#work" }), /not sent/);
 });

@@ -24,7 +24,7 @@ function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = tru
   t.after(() => cache.clear());
   cache.setQueryData(["desk"], { autopilot, items: [{ kind: "memories", candidates: [{ id: "c1" }, { id: "c2" }] }] });
   cache.setQueryData(["journals"], { journals: [{ trigger: "daily-report", summary: "Sent" }, { trigger: "weekly-retro", summary: "Ranked 5 fixes" }, { trigger: "abbot-lookout", summary: "Woke" }] });
-  if (read) cache.setQueryData(["abbot-owns", "bonjour", "lookout", "scribe"], [PANEL("bonjour", []), PANEL("lookout", ["daily-report"]), PANEL("scribe", [])]);
+  if (read) cache.setQueryData(["abbots"], { abbots: [PANEL("bonjour", []), PANEL("lookout", ["daily-report"]), PANEL("scribe", [])] });
   const place = { size, layout: LAYOUT, abbots, factoryAbbots: abbots, factory: "shop", href, at: where(href), section: href.split("/")[2] };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Menu editing={editing} /></Place.Provider></QueryClientProvider>);
 }
@@ -48,7 +48,7 @@ test("a wide screen's menu leaves the panels and abbots to the rail, and lists n
 });
 
 test("the abbots sit under their own head with Edit order, and in edit mode each has 44 px up and down buttons, with the ends disabled, and Done", (t) => {
-  assert.match(draw(t), /<div class="ghead"><h2 id="abbots-head">Abbots<\/h2><button type="button" class="ghost">Edit order<\/button><\/div>/);
+  assert.match(draw(t), /<div class="ghead"><h2>Abbots<\/h2><button type="button" class="ghost">Edit order<\/button><\/div>/);
   const html = draw(t, { editing: true });
   assert.match(html, /<button type="button" class="ghost">Done<\/button>/);
   assert.doesNotMatch(html, /href="\/abbots\//);
@@ -59,8 +59,8 @@ test("the abbots sit under their own head with Edit order, and in edit mode each
 test("each address under the menu draws its page, with a back link to the menu on a phone, and another says it is not found", (t) => {
   assert.match(draw(t, { href: "/menu/appearance" }), /^<div class="flat"><div class="top"><a class="back" href="\/menu">.*<h1>Appearance<\/h1>/);
   assert.match(draw(t, { href: "/menu/memories" }), /<a class="back" href="\/menu">.*<h1 class="question">2 memory candidates<\/h1>/);
-  assert.match(draw(t, { href: "/menu/journals" }), /<a class="back" href="\/menu">.*<h1>Journals<\/h1>.*<a href="\/journals\/daily-report">.*<a href="\/menu\/journals\/weekly-retro">/);
-  assert.match(draw(t, { href: "/menu/journals/weekly-retro/documents" }), /<a class="back" href="\/menu\/journals">.*<h1 class="mono">weekly-retro<\/h1>.*href="\/menu\/journals\/weekly-retro\/documents" aria-selected="true"/);
+  assert.match(draw(t, { href: "/menu/journals" }), /<a class="back" href="\/menu">.*<h1>Journals<\/h1>.*<a href="\/abbots\/lookout\?journal=daily-report#journal">.*<a href="\/menu\/journals\/weekly-retro">/);
+  assert.match(draw(t, { href: "/menu/journals/weekly-retro/documents" }), /<a class="back" href="\/menu\/journals">.*<h1 class="mono">weekly-retro<\/h1>.*<h2 class="ah" id="documents">Documents/);
   assert.match(draw(t, { href: "/menu/workflows" }), /<a class="back" href="\/menu">.*<h1>Flows<\/h1>/);
   assert.match(draw(t, { href: "/menu/other" }), /Page not found/);
   for (const href of ["/menu/constructor", "/menu/toString"]) assert.match(draw(t, { href }), /Page not found/, href);

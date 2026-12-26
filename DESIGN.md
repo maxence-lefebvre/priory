@@ -270,8 +270,9 @@ and the rubric red `--count`.
   until its own slice; the Menu tab opens the menu there.
   Add lives beside the Answer capsule instead, in the thumb's reach (see [Add](#add)).
   It stays sticky below the safe-area inset.
-- **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Tasks,
-  History, Menu, each an icon and a label. The active tab sits on `--raised` in `--text`, with
+- **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Asks, Work,
+  History, Abbots in a factory that has one, and Menu, each an icon and a label. Menu stays until
+  the Desk has a top of its own that opens the menu. The active tab sits on `--raised` in `--text`, with
   `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
   with no fill.
 - The page never scrolls sideways. Only tables, diagrams and the terminal scroll inside their own
@@ -283,8 +284,10 @@ and the rubric red `--count`.
   connection state while it is lost, then on the right the [search](#search) button, "Search or
   run" with its `Ctrl K` key (`⌘ K` on a Mac), and the [Add](#add) button.
 - **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Asks, Tasks,
-  History, Queue and Flows), each an icon over a label, then Runbooks, Journals and
-  Settings at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
+  History, Queue and Flows), each an icon over a label, then the Abbots group: its head,
+  `users` over "Abbots", opens the [Abbots page](#abbot-panel), and each abbot follows with its
+  face, its name and, in `--count`, how many of its items wait on the person. Runbooks, Journals and
+  Settings sit at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips.
@@ -608,7 +611,8 @@ link, Back and a reload reach it, and the phone's Menu tab opens it.
   ([Journals panel](#journals-panel)). On a phone each has a back link to Menu. `/more`,
   `/workflow`, `/memories`, `/settings`, `/settings/appearance`, `/settings/notifications` and
   `/journals` replace themselves with these. `/journals/NAME` does too once the abbots are read,
-  unless an abbot owns NAME: that journal keeps its own page.
+  unless an abbot owns NAME: then it opens that abbot's page at its journal. Until the abbots are
+  read, `/journals/NAME` draws nothing that can be opened.
 
 ### Search
 
@@ -1612,8 +1616,8 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   open ask, a line in `--type-small` and `--text-2` first names the ask it answers, "Answering
   **Which cluster?**", and leads to the next, "1 more waits: show the next", which puts that ask in
   the address. The line names the ask too once its options took another ask's place, and new
-  options in the dock ignore taps for 0.5 s, so a late tap meant for the ask before answers
-  nothing. A
+  options in the dock, or a new revision of the same ask's, ignore taps for 0.5 s, so a late tap
+  meant for the options before answers nothing. An abbot's dock shares this rule. A
   `--line` hairline sets the answer apart from the task's own say field and acts below it. The say
   field grows with its text up to 40dvh, then scrolls inside, and shrinks again after the send. As
   the dock grows, a thread read to its end keeps its newest entry above it. On a phone the say field
@@ -2002,23 +2006,28 @@ like the task page.
 - **List** (`/menu/journals`): one row per trigger with a journal, newest write first. A row holds the
   trigger's name in mono, the time of its last write, the newest entry's summary on one line, then
   its counts and a 64 px usage bar with the size beside it, such as "1.1 MB of 8 MB".
-- **Trigger page** (`/menu/journals/NAME`, or `/journals/NAME` for a trigger an abbot owns): the back link to Journals, the name in mono at
-  `--type-page`, a full-width usage bar, and a caption line with the trigger's `keep` and the
-  journals it reads, each a link.
-  Under them, an Entries and Documents segmented control, each with its count.
-- **Entries**: kind chips, with All kinds first, when the journal has two kinds or more. Each entry
-  shows its kind as a mono tag, who wrote it (its task, as a link when this runner has it, or
-  "imported by a person"), its time, and a one-line summary. Under them, a string body draws as
-  [Markdown](#markdown) on `--raised`, with a ghost Source toggle that shows the stored text in a
-  `pre` block. An object body stays its JSON in a `pre` block. Either clips to 64 px when it runs
+- **Trigger page** (`/menu/journals/NAME`): the back link to Journals and the name in mono at
+  `--type-page`. Under them one `--type-small` line in `--text-2`: "Journal, 1 KB of 8 MB, keeps 90
+  days", in `--warn-text` near the limit, then "Also reads" and each journal it reads, a link. Then
+  its entries, then the caption head "Documents" with their count and its documents. An abbot's
+  journal draws the same parts on the abbot's page.
+- **Entries**: one row of chip menus over them: Journal, on an abbot's page that owns two journals
+  or more, and Kind, with All kinds first, when the journal has two kinds or more. Each entry's
+  head line shows its kind as a mono tag, who wrote it (its task, as a link when this runner has
+  it, or "imported by a person"), its time and, for a string body, a ghost Source toggle at its
+  right end that shows the stored text in a `pre` block. An object body adds its one-line summary.
+  Under them, a string body draws as [Markdown](#markdown) on `--raised`. An object body stays its
+  JSON in a `pre` block. Either clips to 64 px when it runs
   past four lines.
   "Show the whole entry" opens it. "Show older entries" reads the next 50.
-- **Documents** (`/menu/journals/NAME/documents`, or under `/journals/NAME` for an abbot's): one row per document, its name, who put it, when
+- **Documents** (`/menu/journals/NAME/documents` arrives at them, as `#documents` does on an abbot's page): one row per document, its name, who put it, when
   and its size. A row opens to its body, drawn as an entry's is, with Copy and "Open its run".
 - **Summary**: the body's `summary` string when it has one, else its first line.
 - **Agent text**: a summary is a text child, never HTML. A string body is [Markdown](#markdown).
 - **Usage bar**: `--tile-live` on `--raised`. Over 80 % of 8 MB, the bar is `--tile-warn` and its
   size `--warn-text`. Nothing else changes color.
+- **One entry**: `#entry-ID` arrives at that entry once the usage above it is read, with an
+  `--action` edge on `--action-soft`. It reads up to 10 pages of older entries to find it.
 - **New entries**: an entry that arrives while the page is open fades in from `--action-soft`, as
   in [Motion](#motion). When the person has scrolled, the list keeps their place and a "1 new"
   pill at the top scrolls back up.
@@ -2033,71 +2042,106 @@ like the task page.
 | Near the limit | The ochre bar and "7.1 MB of 8 MB. Writes past 8 MB fail. Lower the trigger's keep, or prune with `priory journal prune`." |
 
 ![The Journals list on a phone.](docs/images/web-view-journals-390-light.png)
-![A trigger's entries on a phone in dark mode.](docs/images/web-view-journal-390-dark.png)
+![An abbot's journal on a phone in dark mode: one line, the Journal and Kind menus, then its entries.](docs/images/web-view-journal-390-dark.png)
 
 ### Abbot panel
 
-An [abbot](docs/design/abbots.md) gets a page at `/abbots/ID`. It only reads: a row opens the ask
-or the task, as the Desk's rows do. Each abbot has an item on the rail under the view's panels,
-its face and its name, and a row under the phone's [factory menu](#factory-menu). Its pages are at most 960 px wide, like
-the task page.
+Abbots is a place of its own. `/abbots` lists every [abbot](docs/design/abbots.md) with whose turn
+it is, and each abbot has a page at `/abbots/ID` with its conversation, its work, its journal and
+what it watches. The page reads, and it sends what the person writes to the abbot. A row opens the
+ask or the task, as the Desk's rows do. Its pages are at most 960 px wide, like the task page,
+except an abbot's page on a wide screen, which takes the whole width.
 
-- **Order**: the person's own, saved on the server for every device, so each of them draws the
-  same rail and menu list. A new abbot joins at the end, in factory order.
-  - On the rail, a press held 150 ms and then moved lifts an abbot, with a mouse or a touch. It
+- **Abbots page**: on a phone the list's top with "Abbots"; on a wide screen "Abbots" at
+  `--type-page`. One row per abbot, in the person's order: the face at 40 px, the name in `--text`
+  weight 600, "1 yours" as a tag on `--you-soft` with a `--you-line` edge and a `--you` dot when
+  items wait on the person, and the time of what the line says at the right in `--text-3`. Under
+  them, one line in `--text-2`, at most two lines tall, says whose turn it is, first match wins:
+  "Paused by its breaker until you answer its ask."; the oldest waiting item's question; "Its
+  state shows on the machine that runs it." on a view-only machine before any post; "desktop is
+  silent since 09:42. It may still run there." once another runner's post is 10 minutes old;
+  "It spent its day. Its wakes wait until 06:00."; "Awake: " and its newest wake's title;
+  "Retired. A message still wakes it."; else "Last: " and its newest wake's title, or "It has
+  not woken yet.", then "Next wake Fri 17:00." or "No schedule: a message or a trigger wakes it."
+  Its daily compaction counts as no wake. A row repeats nothing its page or its head says. 390 x 844
+  shows 10 rows without a scroll, or 8 when every line wraps; 1440 x 900 shows 11, or 9.
+- **Order**: the person's own, saved on the server for every device, so the rail, the Abbots page
+  and the phone's menu draw the same order. A new abbot joins at the end, in factory order.
+  - On the rail and the Abbots page, a press held 150 ms and then moved lifts an abbot, with a mouse or a touch. It
     follows the pointer on `--surface` with `--shadow-sheet` and a `--line` edge, and the abbots it
     passes slide aside to show where it lands. Releasing saves at once, and Escape puts it back
     without the page's own Escape. An order another device saves during the drag shows once the
     abbot is dropped, with the abbot moved onto it. A drop in its own place saves nothing. The
     abbot keeps the focus, unless the person has put it elsewhere since. A release with no move
-    opens the abbot, however long the press. A move before the 150 ms scrolls the rail, and a drag
-    near the rail's top or bottom edge scrolls it under the abbot.
-  - A rail item cuts a long name with an ellipsis on one line.
+    opens the abbot, however long the press. A move before the 150 ms scrolls the list, and a drag
+    near its top or bottom edge scrolls it under the abbot.
+  - A rail item cuts a long name with an ellipsis on one line, and so does a row's name. The page's
+    head wraps a long name, even one with no space, so the page never scrolls sideways.
+  - The rail's badge counts what waits on the person for each abbot from the Desk's read, which
+    carries the counts, so the rail reads no panel.
   - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
     The live region says "NAME moved to position N of M."
-  - On a phone, the menu's Abbots list has a caption head, "Abbots", with an "Edit order" ghost
-    button. It turns each row's chevron into up and down buttons, 44 px each, labelled "Move NAME
-    up" and "Move NAME down". The first row's up and the last row's down are disabled. "Done" saves.
+  - "Edit order", a ghost button, turns each row into up and down buttons, 44 px each, labelled
+    "Move NAME up" and "Move NAME down". The first row's up and the last row's down are disabled.
+    "Done" saves. It sits at the Abbots page's head on a wide screen, under the rows beside "Hold
+    and drag an abbot to move it." on a phone, and at the head of the phone menu's Abbots list.
+  - A refused save puts the order back and says why in the live region.
 - **Face**: the avatar, 40 px on the page and 24 px on the rail, in a square with `--radius-md`.
   The image comes through the token's fetch, since an `img` request carries no token. A missing
   or unread avatar draws the name's first letter on `--raised`.
-- **Header**: the face, the name at `--type-page`, "1 needs you" in `--count`, or "Nothing needs
-  you" in `--text-2`, the state line, the description in `--text-2`, and the meter.
+- **Header**: the face, the name at `--type-page`, the description in `--text-2`, and the state
+  line. On a phone, the state line and today's spend against its day cap share one line, over
+  today's bar with no box and no note, so the head takes about 150 px before the parts. On Work and
+  Journal the description cuts to one line. While the person types on a short screen, under 600 px
+  tall as a phone is above its keyboard, the head keeps only the face and the name.
 - **State line**: an 8 px dot, then the state in `--text-2`, with the time it started or ends:
   "Asleep since 04:31" with a `--tile-muted` dot; "Awake since 09:12", or "Awake, thinking about
   your message" while the person's message is the newest, with a `--tile-live` dot; "Paused by
   its breaker since 03:12. Answer its ask", the link opening the breaker's ask, or "Capped until
   06:00", each with a `--tile-warn` dot; "Retired since Dec 18. A message still wakes it." A time
   today is `HH:MM`; a start on another day is its date, and an end its date and time.
-- **Meter**: under the header, a box on `--surface` with a `--line` edge, at most the page's
-  width. A bar for each cap set: "Today" against `day` and "Last hour" against `burn`, each a
-  label, "$2.46 of $3.00" with the spend in `--text`, and a 6 px `--text-2` bar on `--raised`, a
-  `progressbar` named "$2.46 of its $3.00 day". From 80% the bar is `--tile-warn` with "82% of
-  its day." in `--warn-text`; past `day`, "It spent its day."; past `burn`, the bar is
-  `--tile-danger` with "Over its $1.00 an hour." in `--danger-text`, since its breaker trips. An
-  abbot with no cap shows "$0.84 today, $0.12 in the last hour. No caps set." and no bar.
-- **Switch**: a Control room and Conversation segmented control under the header. The browser
-  keeps the last pick in local storage. A browser that refuses storage keeps it for the page.
-  It is a `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and
-  the focus, wrapping at the ends, and Home and End go to the first and last option.
-- **Control room**: five sections, each a caption head in `--text-2`, and an abbot's project tabs
-  after the first.
-  **Needs you** draws the Desk's rows for the abbot's open asks and stopped items, with their acts.
+- **Parts**: a segmented control picks one. On a phone it sits under the header with Talk, Work and
+  Journal, and Talk comes first. On a wide screen the conversation fills the left, and a column
+  of 340 to 440 px on the right holds Work, Journal and Watching, Work first. The pick replaces the
+  address's hash (`#talk`, `#work`, `#journal`, `#watching`), so a reload and a second tab open
+  it, and Back leaves the page. Each option is 44 px tall. While a message failed, Talk reads
+  "Talk, not sent" with the last words in `--danger-text`, and a new failure is said in the live
+  region while another part shows. `#documents` and `#entry-ID` open the journal. It is a
+  `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and the
+  focus, wrapping at the ends, and Home and End go to the first and last option.
+- **Work**: caption heads in `--text-2`. **Needs you** draws the Desk's rows for its stopped items
+  that are no ask, with their acts, and is left out when there is none; its asks are the
+  conversation's newest messages. Then its project tabs, **Workers**, **Wakes**, **Caps** (the
+  meter), **Journal, latest** (the newest entry's time and summary, and "Open the journal, N
+  entries", a link to the abbot's own journal that leaves the focus on the part switch) and **Closed this week**. On a phone, Watching follows.
   **Workers** lists its workers, running first, then those ended in the last 24 hours, with "2
   running" in `--text-3`: the state tile, the key in mono, "implement, running", the cost at the
-  right, and the title. **Wakes** lists its last 10 wakes, newest first, with "Open the journal"
-  at the head's right: the source's icon, "09:12, slack, alerts" or "08:55, your message", the
-  triage verdict as a tag, the cost at the right, and what woke it. Each row opens its task.
-  On a view-only machine, the panel shows the newest status a runner posted. Under the state
+  right, and the title. **Wakes** lists its last 10 wakes, newest first: the source's icon,
+  "09:12, slack, alerts" or "08:55, your message", the triage verdict as a tag, the cost at the
+  right, and what woke it. Each row opens its task.
+  On a view-only machine, the page shows the newest status a runner posted. Under the state
   line, "From desktop, 2 min ago" in `--type-small` and `--text-3` names that runner and the post's
   age. Past 10 minutes it is a `.warnline` with `circle-alert`, in `--warn-text`. Before any runner
   posted, the header has no state line and no meter, and one empty line replaces Workers and
   Wakes: "Spend, workers and wakes show on the machine that runs this abbot."
   **Closed this week** lists its items done or dropped in the last 7 days, newest first, at most 5,
-  with "N more" in `--text-3`. **Watching** lists the triggers it owns: an icon for the source, the
-  name in mono, a link to its journal when it has one, the source, the next firing at the right,
-  and when it fires.
-- **Project tabs**: for an abbot with `[projects]`, between Needs you and Workers, a row of tabs
+  with "N more" in `--text-3`.
+- **Watching** lists the triggers it owns: an icon for the source, the name in mono, a link to its
+  journal when it has one, the source, the next firing at the right, and when it fires.
+- **Journal**: the journal as the [Journals panel](#journals-panel) draws it, with a Journal menu
+  of each journal it owns that holds anything, its own first, when it owns two or more. The
+  address's `?journal=NAME` picks one, and a name it does not own opens its own. 390 x 844 shows
+  the first entry above y = 420.
+- **Spend**: dollars, or a share of the week once a usage rate prices the plan (`spend.rate`), as on
+  a subscription: "0.42%" in a row, "0.5% of its 2% day" on a bar.
+- **Meter**: a box on `--surface` with a `--line` edge. A bar for each cap set: "Today" against
+  `day` and "Last hour" against `burn`, each a label, "$2.46 of $3.00" with the spend in `--text`,
+  and a 6 px `--text-2` bar on `--raised`, a `progressbar` named "$2.46 of its $3.00 day". From
+  80% the bar is `--tile-warn` with "82% of its day." in `--warn-text`; past `day`, "It spent its
+  day."; past `burn`, the bar is `--tile-danger` with "Over its $1.00 an hour." in
+  `--danger-text`, since its breaker trips. An abbot with no cap shows "$0.84 today, $0.12 in the
+  last hour. No caps set." and no bar.
+- **Project tabs**: for an abbot with `[projects]`, a row of tabs
   with a `--line` rule under it, one per project: its name in `--text-2`, then "3/8", done of
   planned, "no plan", or nothing for a plan in words, in `--text-3`. The picked tab's name is `--text` over a 2 px `--text`
   edge. Each tab is at least 44 px tall, and the row scrolls sideways on a phone. It is a
@@ -2109,17 +2153,30 @@ the task page.
   id in mono, the title, and what it waits on in `--text-3`. A plan that is no issue list shows
   as text. With no plan: "No plan yet. Its daily wake writes one."; with every issue done: "Every
   planned issue is done." An abbot with no projects shows no tabs.
-- **Conversation**: the notes its wakes wrote with `note`, the `said` entries of its journal
-  `abbot-ID`, and its open asks, as messages, oldest first: the face, then a bubble on
-  `--surface` with a `--line` edge, "NAME · time · task N" in `--text-3`, and the text. An open
-  ask's bubble has a `--count` edge and its heading, with its options as the Desk's option
-  buttons when they fit, else Answer…. A note whose body is an object shows its `text` or
-  `summary` field. Its text draws as [Markdown](#markdown). The person's messages sit on
-  the right, a bubble on `--raised` with no face and "You · time", their text as typed with autolinks. A message this page sent shows
-  at once, marked "Sending", then "Sent, waiting for the factory to read it" until its `heard`
-  entry arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.",
-  and Retry. The newest message stays in view, unless the person scrolled up.
-- **Message box**: at the page's foot on `--bar`, above the tab bar on a phone, a textarea of two
+- **Conversation**: the [task's thread](#task-detail) and its dock. The notes its wakes wrote
+  with `note`, the `said` entries of its journal `abbot-ID`, the person's messages and its open
+  asks are entries on one rail, oldest first: "NAME, task N" and the time in `--text-3` over the
+  text. The abbot's entries take the hollow dot and draw as [Markdown](#markdown); a note whose
+  body is an object shows its `text` or `summary` field. An open ask takes the Yours mark, "NAME
+  asks", and its question, a link to its page. The person's entries take the Yours mark too, "You",
+  and their text as typed on `--you-soft`, with autolinks. A message this page sent shows at once,
+  marked "Sending", then "Sent, waiting for the factory to read it" until its `heard` entry
+  arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.", and
+  Retry. Its stopped items that are no ask stay in Work. The page opens at the ask the address
+  names, else, with two open asks or more, at the one the dock answers, as a task's page does;
+  else the newest entry sits over the dock, however few there are, and stays in view as the dock
+  or an entry grows, unless the person scrolled up.
+- **Dock**: the task page's dock over the message box. It answers the oldest open ask not snoozed,
+  or the one `?ask=ID` or `#ask-ID` names, with its options: a normal answer goes out on one tap,
+  held 5 s by the server with Undo; an irreversible one, a review or a command keeps its second
+  tap. It names the ask it answers as the task's dock does: with two open asks or more, and once
+  its options took the place of the ask it answered first. "1 more waits: show the next" puts
+  that ask in the query, so the part keeps the hash, and shows its question; the link is 44 px
+  tall. A held Enter answers once and does not go on to press Undo.
+  While the person types on a short screen, the options fold to one 44 px line, "Answer
+  QUESTION" with `chevron-down`. A tap on it closes the keyboard and focuses the first option,
+  which the options' 500 ms guard holds off, so that tap answers nothing.
+- **Message box**: the dock's foot, above the tab bar on a phone, a textarea of two
   lines and a Send button, each at least 44 px tall. Enter sends and Shift+Enter adds a line,
   except on a touch screen, where Enter adds a line and Send sends. The draft is kept per abbot
   while the person moves between pages. The viewport resizes with the phone's keyboard, so the
@@ -2127,13 +2184,15 @@ the task page.
 
 | State | What it shows |
 | ----- | ------------- |
-| Empty section | "Nothing needs you. Its asks and stopped items land here.", "No worker in the last 24 hours. A wake starts one with priory add.", "It has not woken yet. A trigger or a message wakes it.", "Nothing closed in the last 7 days." or "It owns no trigger yet." |
+| Empty section | "No worker in the last 24 hours. A wake starts one with priory add.", "It has not woken yet. A trigger or a message wakes it.", "Nothing closed in the last 7 days.", "Its journal holds no entry yet. Each wake writes one." or "It owns no trigger yet." |
+| No abbot | "No abbots yet. An abbot is a file under `abbots/` in the factory." |
+| Abbots unread | The rows draw from the factory's names, each line empty until its turn is read. A failed read says why under them, with Retry. |
 | Empty conversation | "NAME has said nothing yet. Write below to start.", with the message box |
 | Unknown abbot | "No abbot named ID. An abbot is a file under abbots/ in the factory." |
 | Loading, offline, error | As on every page, with "this abbot". |
 
-The budget meter, the workers and the wakes of the design note's panel come with the slices that
-serve them.
+The page offers no Wake now and no Pause: the server has neither. Each needs a write endpoint and a
+daemon act to wake or pause an abbot.
 
 ### Runbooks page
 
@@ -2373,7 +2432,8 @@ every duration is zero, so each change below happens in place.
 - Meet WCAG 2.2 AA in every theme and mode. The tokens already meet the contrast part; keep it so.
 - Focus ring: 2 px solid `--action-text` with a 2 px offset, on every focusable element, using
   `:focus-visible`.
-- Every control works by keyboard. Desktop shortcuts: `j` and `k` move, `Enter` opens, `1` to
+- Every control works by keyboard. Desktop shortcuts: `j` and `k` move over a list's asks, never
+  over a thread's or a dock's links to one, `Enter` opens, `1` to
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a

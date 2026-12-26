@@ -52,12 +52,16 @@ test("each page the factory menu took lands under /menu, with its query and its 
   for (const href of ["/more/x", "/menu", "/menu/workflows", "/constructor", "/toString", "/__proto__", "/hasOwnProperty"]) assert.equal(moved(href), null, href);
 });
 
-test("a journal moves under the menu once the abbots are read, and only when no abbot owns its trigger", () => {
-  const abbots = { ids: ["lookout"], triggers: new Set(["abbot-lookout", "daily-report", "abbot-lookout.web"]) };
+test("a journal moves under its abbot once the abbots are read, else under the menu, with its query and its entry", () => {
+  const abbots = { ids: ["lookout"], triggers: new Map([["abbot-lookout", "lookout"], ["daily-report", "lookout"], ["abbot-lookout.web", "lookout"]]) };
   assert.equal(moved("/journals/nightly%2Fsweep"), null, "the abbots are not read yet");
   assert.equal(moved("/journals/nightly%2Fsweep", abbots), "/menu/journals/nightly%2Fsweep");
-  assert.equal(moved("/journals/nightly/documents", abbots), "/menu/journals/nightly/documents");
-  for (const trigger of ["abbot-lookout", "daily-report", "abbot-lookout.web", "abbot-lookout-compact", "abbot-lookout.web-compact"]) assert.equal(moved(`/journals/${trigger}`, abbots), null, trigger);
+  assert.equal(moved("/journals/nightly/documents?x=1#entry-4", abbots), "/menu/journals/nightly/documents?x=1#entry-4");
+  assert.equal(moved("/journals/abbot-lookout", abbots), "/abbots/lookout#journal", "its own journal needs no name");
+  assert.equal(moved("/journals/daily-report?kind=note", abbots), "/abbots/lookout?kind=note&journal=daily-report#journal");
+  assert.equal(moved("/journals/daily-report/documents", abbots), "/abbots/lookout?journal=daily-report#documents");
+  assert.equal(moved("/journals/abbot-lookout#entry-12", abbots), "/abbots/lookout#entry-12", "a link to one entry lands on it");
+  for (const trigger of ["abbot-lookout.web", "abbot-lookout-compact", "abbot-lookout.web-compact"]) assert.match(moved(`/journals/${trigger}`, abbots), /^\/abbots\/lookout\?journal=/, trigger);
   assert.equal(moved("/journals/abbot-gone", abbots), "/menu/journals/abbot-gone", "a trigger whose abbot left has no abbot");
   assert.equal(moved("/journals/nightly/other", abbots), null);
 });
