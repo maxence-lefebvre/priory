@@ -30,14 +30,17 @@ pub use crate::guard_input::pin;
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Guards {
-    /// Shell commands, each a guard of its own name.
+    /// Shell commands, each a guard of its own name; none when unset.
     #[serde(default)]
     pub commands: Vec<CommandGuard>,
-    /// MCP tools by full name, such as `mcp__stripe__create_refund`, or a prefix ending in `*`.
+    /// MCP tools, each a guard named as written: a full name, such as `mcp__stripe__create_refund`,
+    /// or a prefix ending in `*`. `guard.allow` names the pattern, such as `mcp__stripe__*`. None
+    /// when unset.
     #[serde(default)]
     pub tools: Vec<String>,
     /// Write caps by guard name, built-in or from this table. Each counts every call of the guard
-    /// that the guard lets through, whichever `guard.allow` grants it.
+    /// that the guard lets through, whichever workflow's or step's `guard.allow` grants it. No cap
+    /// when unset.
     #[serde(default)]
     pub caps: std::collections::BTreeMap<String, GuardCap>,
 }
@@ -49,7 +52,8 @@ pub struct GuardCap {
     /// The most calls of the guard in one task, across all its steps, runs and generations. No
     /// cap when unset.
     pub max_per_task: Option<std::num::NonZeroUsize>,
-    /// The most calls of the guard since local midnight, across every task the same trigger
+    /// The most calls of the guard since local midnight on the runner, across every task the same
+    /// trigger
     /// requested, in any workflow and step. No cap when unset.
     pub max_per_day: Option<std::num::NonZeroUsize>,
 }
@@ -58,9 +62,9 @@ pub struct GuardCap {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommandGuard {
-    /// The guard's name, which a workflow's `guard.allow` names.
+    /// The guard's name, which no other guard has and a workflow's `guard.allow` names.
     pub name: String,
-    /// The program and the words it starts with, such as `["fly", "deploy"]`.
+    /// The program, then the first words after its options, such as `["fly", "deploy"]`.
     pub run: Vec<String>,
     /// When set, the command matches only with one of these options, such as `--prod`.
     #[serde(default)]

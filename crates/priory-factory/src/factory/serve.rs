@@ -8,32 +8,41 @@ use std::net::SocketAddr;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Serve {
-    /// The address and port to listen on; a loopback address unless `public` is set.
+    /// The IP address and port to listen on, a loopback address unless `public` is set;
+    /// `127.0.0.1:7340` when unset. A host name is refused.
     #[serde(default = "listen")]
     #[schemars(with = "String")]
     pub listen: SocketAddr,
-    /// The environment variable that holds the token clients send, never the token itself.
+    /// The environment variable that holds the token clients send, never the token itself;
+    /// `PRIORY_TOKEN` when unset.
     #[serde(default = "token_env")]
     pub token_env: String,
-    /// Whether to serve the web view's files as well as `/api`.
+    /// Whether to serve the web view's files as well as `/api`; true when unset. `false` serves
+    /// only `/api`.
     #[serde(default = "web")]
     pub web: bool,
-    /// Whether `listen` may be an address beyond this machine.
+    /// Whether `listen` may be an address beyond this machine; false when unset.
     #[serde(default)]
     pub public: bool,
-    /// The browser extensions whose pages may write, by exact origin, such as
-    /// `chrome-extension://<id>`. They still send the token.
+    /// The browser extensions whose pages may write, each an exact origin: `chrome-extension://`
+    /// and the extension's 32-letter id, such as the GitHub extension's. They still send the token.
+    /// `priory check` refuses any other value. None when unset.
     #[serde(default)]
     pub extension_origins: Vec<String>,
-    /// Whether a token holder may watch a run's terminal, its screen with known secrets hidden, and
-    /// type into it.
+    /// What a token holder may do with a run's terminal; `watch` when unset. `watch` serves its
+    /// screen, with known secrets hidden, at `/api/runs/{id}/screen`; `type` also lets a token
+    /// holder take its keyboard and type into it, past the tool guard; `off` serves none.
     #[serde(default)]
     pub terminal: Terminal,
-    /// More environment variables whose values the terminal hides, besides the factory's secrets.
+    /// More environment variables whose values the screen hides, besides the token and the
+    /// factory's other secrets; none when unset. Evidence is also searched for their values.
     #[serde(default)]
     pub redact_env: Vec<String>,
-    /// The address a person opens the server at, such as `https://runner.example.ts.net:7390`,
-    /// which links in a pull request body start with.
+    /// The address a person opens the server at, `http://` or `https://` and a host, such as
+    /// `https://runner.example.ts.net:7340`. The Evidence section of a pull request body links each
+    /// item to the task page under it; without it, the section holds captions alone. `priory check`
+    /// refuses another shape with `` `[serve] url` "<url>" is not an address: write it as
+    /// https://host:port ``.
     pub url: Option<String>,
 }
 
@@ -109,12 +118,19 @@ impl Serve {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Webhooks {
+    /// GitHub webhooks, at `POST /hooks/github`.
     pub github: Option<GithubWebhook>,
+    /// Linear webhooks, at `POST /hooks/linear`.
     pub linear: Option<LinearWebhook>,
+    /// Sentry issue webhooks, at `POST /hooks/sentry`.
     pub sentry: Option<SentryWebhook>,
+    /// Figma v2 webhooks, at `POST /hooks/figma`.
     pub figma: Option<FigmaWebhook>,
+    /// CloudWatch alarm state changes, at `POST /hooks/cloudwatch`.
     pub cloudwatch: Option<CloudwatchWebhook>,
+    /// Honeycomb alert webhooks, at `POST /hooks/honeycomb`.
     pub honeycomb: Option<HoneycombWebhook>,
+    /// Intercom conversation webhooks, at `POST /hooks/intercom`.
     pub intercom: Option<IntercomWebhook>,
 }
 
@@ -122,7 +138,8 @@ pub struct Webhooks {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GithubWebhook {
-    /// The environment variable that holds the webhook's secret, never the secret itself.
+    /// The environment variable that holds the webhook's secret, never the secret itself;
+    /// `PRIORY_GITHUB_WEBHOOK_SECRET` when unset.
     #[serde(default = "secret_env")]
     pub secret_env: String,
 }
@@ -131,7 +148,8 @@ pub struct GithubWebhook {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinearWebhook {
-    /// The environment variable that holds the webhook's signing secret, never the secret itself.
+    /// The environment variable that holds the webhook's signing secret, never the secret itself;
+    /// `PRIORY_LINEAR_WEBHOOK_SECRET` when unset.
     #[serde(default = "linear_secret_env")]
     pub secret_env: String,
 }
@@ -140,7 +158,8 @@ pub struct LinearWebhook {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SentryWebhook {
-    /// The environment variable that holds the integration's Client Secret, never the secret itself.
+    /// The environment variable that holds the Sentry integration's Client Secret, never the secret
+    /// itself; `SENTRY_CLIENT_SECRET` when unset.
     #[serde(default = "sentry_secret_env")]
     pub secret_env: String,
 }
@@ -149,8 +168,8 @@ pub struct SentryWebhook {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FigmaWebhook {
-    /// The environment variable that holds the passcode the webhook was created with, never the
-    /// passcode itself.
+    /// The environment variable that holds the passcode the Figma webhook was created with, never
+    /// the passcode itself; `FIGMA_WEBHOOK_PASSCODE` when unset.
     #[serde(default = "figma_secret_env")]
     pub secret_env: String,
 }
@@ -159,8 +178,8 @@ pub struct FigmaWebhook {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CloudwatchWebhook {
-    /// The environment variable that holds the API key value of the EventBridge connection, never
-    /// the value itself.
+    /// The environment variable that holds the value of the EventBridge connection's API key,
+    /// `X-Priory-Webhook-Token`, never the value itself; `CLOUDWATCH_WEBHOOK_SECRET` when unset.
     #[serde(default = "cloudwatch_secret_env")]
     pub secret_env: String,
 }
@@ -169,8 +188,8 @@ pub struct CloudwatchWebhook {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HoneycombWebhook {
-    /// The environment variable that holds the webhook recipient's Shared Secret, never the secret
-    /// itself.
+    /// The environment variable that holds the Honeycomb webhook recipient's Shared Secret, never
+    /// the secret itself; `HONEYCOMB_WEBHOOK_SECRET` when unset.
     #[serde(default = "honeycomb_secret_env")]
     pub secret_env: String,
 }
@@ -179,11 +198,13 @@ pub struct HoneycombWebhook {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IntercomWebhook {
-    /// The environment variable that holds the app's client secret, never the secret itself.
+    /// The environment variable that holds the Intercom app's client secret, never the secret
+    /// itself; `INTERCOM_CLIENT_SECRET` when unset.
     #[serde(default = "intercom_secret_env")]
     pub secret_env: String,
-    /// The workspace id, such as `a86dr8yl`, whose notifications Priory takes. Intercom sends an
-    /// app's notifications from every workspace that installed it.
+    /// The workspace id, such as `a86dr8yl`, whose notifications Priory takes: a notification's
+    /// `app_id`. Intercom sends an app's notifications from every workspace that installed it;
+    /// notifications from other workspaces get `202` and publish nothing.
     pub workspace: String,
 }
 
@@ -191,6 +212,7 @@ pub struct IntercomWebhook {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Slack {
+    /// The "Queue in Priory" message shortcut.
     pub shortcut: Option<SlackShortcut>,
 }
 
@@ -198,11 +220,12 @@ pub struct Slack {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SlackShortcut {
-    /// The environment variable that holds the app-level token (`xapp-`), never the token itself.
+    /// The environment variable that holds the app-level token (`xapp-`), never the token itself;
+    /// `SLACK_APP_TOKEN` when unset.
     #[serde(default = "app_token_env")]
     pub token_env: String,
     /// The Slack user ids, such as `U0123ABCD`, allowed to queue a task; the shortcut refuses
-    /// everyone else.
+    /// everyone else. Slack's profile menu shows yours under "Copy member ID".
     pub users: Vec<String>,
 }
 

@@ -36,35 +36,44 @@ pub const BANDS: [&str; 4] = ["blocker", "now", "today", "later"];
 pub struct Agent {
     /// One line on what the agent does.
     pub description: String,
-    /// The coding agent CLI that runs it.
+    /// The coding agent CLI that runs it. `claude-cloud` runs each step in a Claude cloud session.
     pub harness: Harness,
     /// The harness's model name, such as `sonnet`; the harness default when unset.
     pub model: Option<String>,
     /// The harness's reasoning effort, such as `high`; the harness default when unset.
     pub effort: Option<String>,
-    /// The runner it runs on, by Tailscale hostname, or `any`.
+    /// Reserved for pinning the agent's runs to one runner, by Tailscale hostname, or `any`.
+    /// `priory check` accepts it and nothing reads it yet: a run starts on the runner whose daemon
+    /// owns its task.
     pub runner: Option<String>,
+    /// `per-task`: one conversation per task, as when unset. `shared`: one conversation across
+    /// tasks, such as a lead.
     #[serde(default)]
     pub session: Session,
     /// The context size, in tokens, past which the daemon compacts the conversation between turns.
     pub compact_at: Option<std::num::NonZeroU64>,
     /// The context size, in tokens, past which the daemon compacts a shared session left idle
     /// for 55 minutes, before its prompt cache expires. Unset, it never compacts an idle session.
+    /// Claude Code and `session = "shared"` only.
     pub idle_compact_at: Option<std::num::NonZeroU64>,
     /// How long a shared session sits idle, from the end of its last run, before the next task
     /// starts a new session instead of resuming it. Unset, a shared session is always resumed.
+    /// `session = "shared"` only. Set it once every runner has a release that knows it.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub fresh_after_idle: Option<Duration>,
     /// The share of the model's context window, in percent, from which a Claude Code run hears its
     /// context usage and the daemon compacts its conversation at the next boundary. 85 when
-    /// unset; 0 turns both off.
+    /// unset; 0 turns both off. Claude Code only.
     #[schemars(range(max = 100))]
     pub context_gauge: Option<u8>,
-    /// The model's context window, in tokens, for `contextGauge`. Unset, Priory knows the window
-    /// of Claude's own model ids.
+    /// The model's context window, in tokens, for `contextGauge`. Unset, a Claude model id of the
+    /// opus, sonnet, haiku, fable or mythos family gets 1M from version 4.6 on and 200k before, and
+    /// any other model no gauge. Claude Code only.
     pub context_window: Option<std::num::NonZeroU64>,
-    /// What a resumed shared session does when the agent changed since it started.
+    /// What a resumed shared session gets when the agent changed since it started; `tell` when
+    /// unset. `tell`: a line naming what changed. `fresh`: a new session. `session = "shared"`
+    /// only.
     #[serde(default)]
     pub on_change: OnChange,
     /// What a runner must have free to admit a run of this agent, in bytes.
@@ -74,34 +83,41 @@ pub struct Agent {
         regex(pattern = r"^(?=[^KMGT]*[1-9])([0-9]+(\.[0-9]*)?|\.[0-9]+)(KB|MB|GB|TB)$")
     )]
     pub memory: Option<u64>,
-    /// What a runner keeps free on disk for a run of this agent, past its floor, in bytes.
+    /// What a runner keeps free on disk for a run of this agent, past its floor, in bytes: the disk
+    /// a run reserves above the runner's floor.
     #[serde(default, deserialize_with = "size")]
     #[schemars(
         with = "String",
         regex(pattern = r"^(?=[^KMGT]*[1-9])([0-9]+(\.[0-9]*)?|\.[0-9]+)(KB|MB|GB|TB)$")
     )]
     pub disk: Option<u64>,
-    /// The MCP servers the run gets, by name.
+    /// The MCP servers the run gets beside `priory`, and no others, by their names in the person's
+    /// own harness config; none when unset.
     #[serde(default)]
     pub mcp_servers: Vec<String>,
     /// The claude.ai connectors the run gets, by the name claude.ai shows, such as `Linear`. A
-    /// Claude Code run that names one loads no other connector's or server's tools.
+    /// Claude Code run that names one loads no other connector's or server's tools. Claude Code
+    /// only; none when unset.
     #[serde(default)]
     pub connectors: Vec<String>,
-    /// The skills the run gets, by name, from the factory or the kit. Unset, it gets every skill;
+    /// The skills the run gets, by name, from the factory's `skills/` or the kit's. Unset, it gets
+    /// every skill;
     /// empty, none.
     pub skills: Option<Vec<String>>,
-    /// Lets the run call an MCP server's `authenticate` tools. Off by default: an unattended run
+    /// Lets the run call an MCP server's `authenticate` and `complete_authentication` tools. Off by
+    /// default: an unattended run
     /// that signs in clears the stored token every later run needs.
     #[serde(default)]
     pub connector_sign_in: bool,
-    /// The secrets of `factory.toml` the run gets, by name. Set, even empty, the run also loses
-    /// every other declared secret's `as` variable. Unset, it keeps the daemon's.
+    /// The secrets of `factory.toml` the run gets, by name, each under its `as` variable. Set, even
+    /// empty, the run also loses every other declared secret's `as` variable. Unset, it keeps the
+    /// daemon's: the person's own credentials. Not on a cloud agent.
     pub secrets: Option<Vec<String>>,
     /// Makes the agent an investigator: a read-only agent that only answers other agents'
     /// consults, one question each, in a fresh run.
     #[serde(default)]
     pub investigator: bool,
+    /// Claude Code's own `permissions` settings, so rules copy across.
     #[serde(default)]
     pub permissions: Permissions,
     /// The Markdown after the frontmatter: the agent's instructions.
@@ -165,6 +181,7 @@ impl Agent {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Permissions {
     /// The run's `--permission-mode`, not a setting: Claude's flag outranks every settings file.
+    /// `manual` when unset. `default` reads as `manual`. `bypassPermissions` is refused.
     #[serde(default, deserialize_with = "refuse_bypass", skip_serializing)]
     pub default_mode: Option<PermissionMode>,
     /// Claude Code permission rules the run allows, such as `Bash(cargo test:*)`.

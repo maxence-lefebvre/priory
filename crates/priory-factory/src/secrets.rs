@@ -10,12 +10,16 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Secret {
-    /// The variable of the daemon's environment that holds the value, never the value itself.
+    /// The variable of the daemon's environment that holds the value, never the value itself. Every
+    /// run starts without it.
     pub env: String,
-    /// The variable the run gets the value under, such as `GH_TOKEN`.
+    /// The variable the run gets the value under, such as `GH_TOKEN`. It cannot be one of the
+    /// daemon's own secret variables, such as `PRIORY_TOKEN`.
     #[serde(rename = "as")]
     pub to: String,
-    /// The repositories, each `owner/name`, whose tasks' runs get it. Unset, every repository's.
+    /// The repositories, each `owner/name` in any case, whose tasks' runs get it. Unset, every
+    /// repository's. `priory check` warns about an entry that no `[repos]` key, trigger or sweep
+    /// names.
     pub repos: Option<Vec<String>>,
 }
 
@@ -45,7 +49,8 @@ impl Secret {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Staged {
-    /// The declared secrets every staged irreversible run gets, and only these.
+    /// The declared secrets every staged irreversible run gets, and only these. `priory check`
+    /// refuses a name the factory does not declare, and two names under one `as`.
     pub secrets: Vec<String>,
 }
 

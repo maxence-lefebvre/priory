@@ -8,9 +8,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Private {
-    /// The GitHub repositories, each `owner/name`, that must never hold a term.
+    /// The GitHub repositories to keep the terms out of, each `owner/name`, in any case; nothing is
+    /// screened when unset.
     #[serde(default)]
     pub repos: Vec<String>,
+    /// The terms, in labelled groups; nothing is screened when unset.
     #[serde(default)]
     pub terms: Vec<Term>,
 }
@@ -19,11 +21,13 @@ pub struct Private {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Term {
+    /// The name a refusal gives in place of the term. Used once, and holds no term itself.
     pub label: String,
-    /// Literal strings, matched in any case and as whole words.
+    /// Literal strings, matched in any case. An end that is a letter, a digit or `_` matches only
+    /// at a word's edge, so `acme` does not match `acme_x`: use `regex` for that.
     #[serde(default)]
     pub text: Vec<String>,
-    /// Regexes, in the regex crate's syntax.
+    /// Regexes, in the regex crate's syntax, matched one line at a time.
     #[serde(default)]
     pub regex: Vec<String>,
 }

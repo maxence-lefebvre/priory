@@ -15,7 +15,8 @@ pub struct Sweep {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub every: Option<Duration>,
-    /// Scripts run when the resource they name stalls the queue.
+    /// Scripts run when the resource they name stalls the queue, on a schedule, or both; none
+    /// when unset.
     #[serde(default)]
     pub scripts: Vec<Script>,
     /// How long the queue stays stalled after its scripts ran before the sweeper starts; 30 minutes
@@ -25,10 +26,11 @@ pub struct Sweep {
     pub after: Option<Duration>,
     /// The agent of the built-in `sweep` workflow; no sweeper starts without one.
     pub agent: Option<String>,
-    /// The repository the sweeper works in and files its issue on, a GitHub `owner/name`.
+    /// The repository the sweeper works in and files its issue on, a GitHub `owner/name`;
+    /// `maxence-lefebvre/priory` when unset.
     pub repo: Option<String>,
     /// The free disk under which the sweep deletes idle tasks' build output; 20 % of the disk,
-    /// at most 40 GB, when unset.
+    /// at most 40 GB, when unset. Below the room's disk floor, the floor applies.
     #[serde(default, deserialize_with = "size")]
     #[schemars(
         with = "String",
@@ -49,30 +51,56 @@ pub const GH_TOKEN_VARIABLES: [&str; 4] = [
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IntakeSettings {
-    /// How long a source's polls fail before the intake posts its report, which the desk ranks as
-    /// an alarm; 15 minutes when unset. Until then the desk shows only its banner.
+    /// How long a source's polls fail before the intake posts its `intake` report, which the desk
+    /// ranks as an alarm and Web Push sends; 15 minutes when unset. Until then, the desk shows only
+    /// the banner `the intake on <host> retries <source> ...`. A source that cannot start reports
+    /// at once.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub alarm_after: Option<Duration>,
-    /// The environment variable that holds the GitHub token for each repository owner, such as
-    /// `{ acme = "GH_TOKEN_ACME" }`. A value of `@<path>` in the variable names a file read at each
-    /// call. An owner not listed uses `GH_TOKEN`.
+    /// The environment variable that holds the GitHub token of each repository owner, such as
+    /// `{ acme = "GH_TOKEN_ACME" }`. Every `gh` call the intake makes for a repository of a listed
+    /// owner runs with `GH_TOKEN` set from that variable, and no other token. On a `GH_HOST` other
+    /// than github.com or a `*.ghe.com` host, it gets `GH_ENTERPRISE_TOKEN` too, which is the only
+    /// one `gh` reads there. A variable whose value starts with `@` names a file that holds the
+    /// token. The intake reads the variable or file at each call. An owner not listed uses
+    /// `GH_TOKEN`, except in a repository that a review request trigger's `repos` lists, which uses
+    /// that trigger's entry. An intake with no token of its own reads a public repository of an
+    /// owner not listed with the first listed owner's token, for reads on github.com only. A review
+    /// request search runs with its trigger's entry. `priory check` refuses a key that is not a
+    /// GitHub owner, two keys that differ only in case, a value that is not a variable name, and a
+    /// value that `gh` reads for every call (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or
+    /// `GITHUB_ENTERPRISE_TOKEN`), and warns when the variable is unset. Every call uses `GH_TOKEN`
+    /// when unset.
     #[serde(default)]
     #[schemars(extend("additionalProperties" = { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }))]
     pub github_tokens: BTreeMap<String, String>,
-    /// The GitHub login the runners' `gh` posts as, which marks a comment or review `own`; the
-    /// login of the intake's own `gh` when unset. Set it when the intake reads as a GitHub App.
+    /// The GitHub login the runners' `gh` posts as. A comment or review by it is `own`, and one
+    /// that also holds the agent marker starts no feedback task. When set, the intake never asks
+    /// `gh` for its login; when unset, it takes the login of its own `gh`, from `gh api user`.
+    /// Set it when the intake reads GitHub as a GitHub App, whose login is its bot. `priory check`
+    /// refuses a value that is not a GitHub login.
     pub github_login: Option<String>,
-    /// The host name of the one machine that runs `priory intake`, such as the diocese's. When
-    /// unset, the intake runs on any machine.
+    /// The host name of the one machine that runs `priory intake`, such as the diocese's. On any
+    /// other machine, `priory intake` refuses to start and `priory check` skips the `github_tokens`
+    /// warning, since that machine needs no token. When unset, the intake runs on any machine.
+    /// `priory check` refuses a value that is not a host name. Set it only once every machine of
+    /// the factory runs 1.3.26 or later: an older release refuses the unknown key and so the whole
+    /// factory.
     #[schemars(regex(pattern = r"^[A-Za-z0-9][A-Za-z0-9.-]*$"))]
     pub host: Option<String>,
-    /// When a Linear blocker stops blocking: `closed` once its issue is completed or canceled,
-    /// `released` once a completed issue is also in a release at a completed stage.
+    /// When a Linear blocker stops blocking; `closed` when unset. `closed`: once its issue is
+    /// completed or canceled. `released`: a canceled issue at once, a completed one only once one
+    /// of its releases reaches a stage of type `completed`; a completed issue in no release stays
+    /// open. `released` also polls Linear for releases that complete. Set it only once every
+    /// machine of the factory runs 1.3.47 or later: an older release refuses the unknown key and so
+    /// the whole factory.
     #[serde(default)]
     pub linear_blocker_closes: BlockerCloses,
     /// How many `pre` scripts the intake, and apart from it the server, run at once; 4 when unset.
-    /// One trigger runs one script at a time, in the order of its events.
+    /// One trigger runs one script at a time, in the order of its events. Set it only once every
+    /// machine of the factory runs 1.3.56 or later: an older release refuses the unknown key and so
+    /// the whole factory.
     pub pre_scripts: Option<std::num::NonZeroU32>,
 }
 
@@ -96,11 +124,14 @@ pub struct Cloud {
     /// How many cloud sessions one task may start, 10 when unset. Past it, the task blocks.
     pub sessions: Option<std::num::NonZeroU32>,
     /// Whether each cloud run gets a run grant and reaches `ask`, `wait` and `result` through the
-    /// diocese's gateway. False when unset: a cloud run reports by its branch push only.
+    /// diocese's gateway, and a cloud step may route any outcome. False when unset: a cloud run
+    /// reports by its branch push only. The repository's `.mcp.json` declares the server, and the
+    /// cloud environment holds `PRIORY_CLOUD_KEY`.
     #[serde(default)]
     pub gateway: bool,
-    /// The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which a cloud
-    /// session connects to. `gateway = true` needs it.
+    /// The gateway's public MCP endpoint, such as `https://diocese.example/mcp`, which each cloud
+    /// session connects to with the cloud key, and the `url` of the repository's `priory` server:
+    /// `https://`, or `http://` to a loopback host only. `gateway = true` needs it.
     pub gateway_url: Option<String>,
 }
 
@@ -109,7 +140,8 @@ pub struct Cloud {
 #[serde(deny_unknown_fields)]
 pub struct MemoryGate {
     /// How long `priory memory acquire` without `--timeout` waits for its grant before it exits 75
-    /// and says to run the command on CI, below 1 hour; it never does when unset.
+    /// and says to run the command on CI, below 1 hour; it waits until `--timeout` when unset. Set
+    /// it when your repositories' CI runs the gated commands.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smh]$"))]
     pub give_up_after: Option<Duration>,
@@ -119,23 +151,28 @@ pub struct MemoryGate {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Queue {
-    /// Whether a task waits for an earlier active task that changes the same files; true when unset.
+    /// Whether a task waits for an earlier active task whose branch changes the same files; true
+    /// when unset. A workflow's own `overlap` key turns the check off for that workflow's tasks
+    /// only.
     #[serde(default = "on")]
     pub overlap: bool,
-    /// Path globs of generated files, such as lockfiles, that never count toward an overlap;
-    /// none when unset.
+    /// Path globs of files that never count toward an overlap, such as a lockfile a rebase
+    /// regenerates; none when unset. A glob that matches every file, such as `**` or `**/*`, or
+    /// globs that do so together, such as `*` and `*/**`, are refused: set `overlap = false`
+    /// instead. `*` matches root files only and is accepted.
     #[serde(default)]
     pub overlap_ignore: Vec<String>,
-    /// The bands whose waiting head may stop a run of a lower band at the end of its turn; none
-    /// when unset.
+    /// The bands whose task at the head of the queue, waiting for memory or disk, may stop runs of
+    /// a lower band at the end of their turn; none when unset.
     #[serde(default)]
     pub preempt: Vec<String>,
     /// How many pull requests of a lane, or of a batch, may wait for a person before its new tasks
-    /// wait to start; no limit when unset. A task of the first band never waits.
+    /// wait to start; no limit when unset. A lane's own `review_limit` replaces it for that lane. A
+    /// task of the first band never waits.
     #[serde(default)]
     pub review_limit: Option<std::num::NonZeroU32>,
     /// How long a lane's or a batch's count stays at its review limit before the desk shows a
-    /// notice; one day when unset.
+    /// `review` row; one day when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub review_limit_notice: Option<Duration>,
@@ -144,16 +181,16 @@ pub struct Queue {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub age: Option<Duration>,
-    /// `lane` or `trigger`: what the queue takes turns between inside a band; oldest first when
-    /// unset.
+    /// `lane` or `trigger`: what the queue takes turns between inside a band, among the tasks no
+    /// person ordered; oldest first when unset. A lane's `weight` counts only under `lane`.
     pub fair: Option<Fair>,
     /// How long the head of the queue waits for room, for any cause, before the queue is jammed:
-    /// the desk shows an alarm and a push goes out; 30 minutes when unset.
+    /// the desk shows a `jam` alarm and a push goes out; 30 minutes when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub jam_after: Option<Duration>,
-    /// The agent of the built-in `jam` workflow, which decides what to do about a jam; no agent
-    /// starts without one.
+    /// The agent of the built-in `jam` workflow, which a jam starts once to decide what to do; no
+    /// agent starts without one.
     pub jam_agent: Option<String>,
 }
 
@@ -196,10 +233,11 @@ impl Sweep {
 pub struct Script {
     /// A shell command, run by `sh -c` in `PRIORY_HOME`.
     pub run: String,
-    /// The resource whose shortage runs the script; it runs only on its `every` when unset.
+    /// The resource whose shortage runs the script; it runs only on its `every` when unset. A
+    /// script needs `when`, `every` or both.
     pub when: Option<Resource>,
-    /// How often the script runs, at least 10s, counted from its last run, a stall's run included;
-    /// only when `when` stalls the queue when unset.
+    /// How often the script runs, counted from its last start, a stall's run included: at least
+    /// `"10s"` and at most `"36500d"`. It runs only when `when` stalls the queue when unset.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub every: Option<Duration>,

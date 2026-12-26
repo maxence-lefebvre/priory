@@ -21,15 +21,19 @@ pub struct Repo {
     pub resume: Option<Recipe>,
     /// Runs before the sweep or a retirement removes the worktree. A failure keeps the worktree.
     pub teardown: Option<Recipe>,
-    /// The folders, relative to the worktree, that a build regenerates and a reclaim may delete;
-    /// `["target"]` in a worktree with a `Cargo.toml` when unset.
+    /// The folders, relative to the worktree, that a build regenerates; `["target"]` in a worktree
+    /// with a `Cargo.toml` when unset, else none. The sweep deletes them in idle worktrees when
+    /// disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]`
+    /// opts the repository out. `priory check` refuses an empty or absolute path, or one with `.`
+    /// or `..`.
     pub build: Option<Vec<String>>,
     /// A script in the repository that installs what its checks need in a Claude cloud session.
-    /// `priory cloud setup-script` copies it into the cloud environment's setup script. It holds
+    /// `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the
+    /// cloud environment's setup script. It holds
     /// no secret: anyone who uses the environment can read it.
     pub cloud_setup: Option<String>,
     /// Whether a task of the repository may start Claude cloud sessions, which push its branch to
-    /// GitHub before a person approves `open-pr`.
+    /// GitHub before a person approves `open-pr`; false when unset. Without it, such a task blocks.
     #[serde(default)]
     pub cloud: bool,
 }
@@ -39,10 +43,11 @@ pub struct Repo {
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
-    /// The program and its arguments, run with no shell.
+    /// The program and its arguments. Priory execs them as they are, with no shell. A recipe
+    /// needs one of `argv` and `shell`.
     #[schemars(length(min = 1))]
     pub argv: Option<Vec<String>>,
-    /// A shell command, run with `sh -c`.
+    /// A shell command, run with `sh -c`, in place of `argv`.
     #[schemars(length(min = 1))]
     pub shell: Option<String>,
     /// How long it may run before Priory kills it with its process group; `command_timeout` when
@@ -134,8 +139,8 @@ pub struct Kit {
     pub instructions: Option<String>,
     /// The memories folder inside the repository; `memories` when unset.
     pub memories: Option<String>,
-    /// The index file of the memories that the daily pull request writes for interactive sessions,
-    /// without `[memories]`; none when unset.
+    /// Without `[memories]`: the index file of the memories that each `open-memories-pr` pull
+    /// request writes, for an interactive session to import; none when unset.
     pub index: Option<String>,
     /// How often a runner fetches the ref again; every 5 minutes when unset.
     #[serde(default, deserialize_with = "duration")]
@@ -158,8 +163,8 @@ pub struct MemoriesRepo {
     pub reference: Option<String>,
     /// The memories folder inside the repository; `memories` when unset.
     pub path: Option<String>,
-    /// The index file of the memories that the daily pull request writes for interactive sessions;
-    /// none when unset.
+    /// The index file of the memories that each `open-memories-pr` pull request writes, for an
+    /// interactive session to import; none when unset.
     pub index: Option<String>,
     /// How often a runner fetches the ref again; every 5 minutes when unset.
     #[serde(default, deserialize_with = "duration")]

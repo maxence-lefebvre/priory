@@ -13,14 +13,16 @@ use std::time::Duration;
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Sandbox {
+    /// `bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program.
     pub kind: SandboxKind,
-    /// Paths bound read-only, each absolute or under `~/`.
+    /// Paths bound read-only, each absolute or under `~/`. A missing path is skipped.
     #[serde(default)]
     pub read: Vec<String>,
-    /// Paths bound read-write, each absolute or under `~/`.
+    /// Paths bound read-write, each absolute or under `~/`. A missing path is skipped.
     #[serde(default)]
     pub write: Vec<String>,
-    /// The daemon's variables the run keeps, by name, beside the few every jailed run keeps.
+    /// The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`,
+    /// `XDG_RUNTIME_DIR` and Priory's own.
     #[serde(default)]
     pub env: Vec<String>,
 }
@@ -38,17 +40,19 @@ pub enum SandboxKind {
 #[serde(deny_unknown_fields)]
 pub struct Consult {
     /// How long from the `consult` call to its report, the wait for room included; 15m when unset.
+    /// Past it, the daemon ends the investigator's task, queued or running.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub deadline: Option<Duration>,
-    /// What one consult may cost, in dollars; 0.50 when unset.
+    /// What one consult may cost, in dollars; 0.50 when unset. The daemon prices the investigator's
+    /// tokens each second and ends its run once they cost this much.
     #[serde(default, deserialize_with = "cap")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub cap: Option<f64>,
     /// How many consults one task may make; 5 when unset.
     pub per_task: Option<std::num::NonZeroU32>,
-    /// Each asking agent's investigators, by the asking agent's name. An agent with no line
-    /// consults nobody.
+    /// Each asking agent's investigators, by the asking agent's name; nobody consults when unset.
+    /// An agent with no line gets no `consult` tool.
     #[serde(default)]
     pub allow: BTreeMap<String, Vec<String>>,
 }
@@ -72,7 +76,8 @@ impl Consult {
 #[serde(deny_unknown_fields)]
 pub struct McpServer {
     /// Where the service enforces that the server only reads, such as "The token has the
-    /// org:read and event:read scopes only." Priory cannot check it.
+    /// org:read and event:read scopes only." Priory cannot check it; `priory check --explain`
+    /// prints it for review.
     pub read_only: Option<String>,
 }
 
@@ -111,18 +116,21 @@ pub struct Decision {
     /// sees it, `PATH` and `HOME`, and no other variable.
     pub key_env: String,
     /// The file of a person's labeled cases, relative to the factory's folder, named `*.eval.toml`.
+    /// `priory calibrate` measures the model on it, and its answers count only after that.
     pub evaluation: PathBuf,
-    /// The least share of labeled cases it must sort as the person did; 0.9 when unset.
+    /// The least share of labeled cases it must decide as the person did, from 0.5 to 1; 0.9 when
+    /// unset.
     #[schemars(range(min = 0.5, max = 1.0))]
     pub agreement: Option<f64>,
-    /// The least probability of an answer that Priory acts on; 0.9 when unset.
+    /// The least probability of an answer that Priory acts on, from 0.5 to 1; 0.9 when unset.
     #[schemars(range(min = 0.5, max = 1.0))]
     pub threshold: Option<f64>,
     /// How long one call may run; 5s when unset, 30s at most.
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub timeout: Option<Duration>,
-    /// The most calls the daemon makes in a day; 200 when unset.
+    /// The most calls the daemon makes for this point in a local day, apart from the other points';
+    /// 200 when unset.
     #[schemars(range(min = 1))]
     pub daily_calls: Option<u32>,
 }
@@ -150,22 +158,27 @@ impl Decision {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Caps {
-    /// What one task may spend.
+    /// Dollars one task may spend; no cap when unset. Past it, the task is held with an ask to
+    /// raise the cap or stop.
     #[serde(default, deserialize_with = "cap")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub task: Option<f64>,
-    /// What the factory may spend in a local day.
+    /// Dollars the factory may spend in a local day; no cap when unset. Past it, a running task is
+    /// held with an ask, and new runs wait.
     #[serde(default, deserialize_with = "cap")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub day: Option<f64>,
-    /// What the factory may spend in a week from Monday 00:00 local time.
+    /// Dollars the factory may spend in a week from Monday 00:00 local time, as `day`; no cap when
+    /// unset.
     #[serde(default, deserialize_with = "cap")]
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub week: Option<f64>,
-    /// Each lane's caps, by its `<team>/<theme>` name. A lane's day or week cap holds new starts.
+    /// Each lane's `task`, `day` and `week` caps, by its `<team>/<theme>` name; no lane cap when
+    /// unset. A lane's `day` or `week` cap only holds new runs.
     #[serde(default)]
     pub lanes: BTreeMap<String, Limits>,
-    /// Ceilings on the Claude plan's usage, by window, which hold new runs.
+    /// Ceilings on the Claude plan's usage, in percent, by window, which hold new runs; no usage
+    /// cap when unset.
     #[serde(default)]
     pub usage: BTreeMap<crate::usage::PlanWindow, crate::usage::UsageCap>,
 }
