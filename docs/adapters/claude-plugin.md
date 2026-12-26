@@ -30,7 +30,7 @@ the session's and never as the person's:
 | ---- | ------------ |
 | `.claude-plugin/plugin.json` | The manifest. The plugin is named `priory`, so its skills and command are `/priory:...` |
 | `.mcp.json` | Starts [`priory mcp --outside`](../daemon/tools.md#the-outside-server), which serves `desk`, `asks`, `task`, `ask`, `add`, `claim`, `answer` and `dismiss` |
-| `hooks/hooks.json` | Runs [`priory hook PreToolUse --outside`](../daemon/tools.md#the-outside-hook) before each Bash call, and [`priory hook SessionEnd --outside`](../reference/cli.md#commands-a-run-calls) when the session ends, which releases the keys the session claimed and does nothing when it claimed none |
+| `hooks/hooks.json` | Runs [`priory hook PreToolUse --outside`](../daemon/tools.md#the-outside-hook) before each Bash call, and [`priory hook SessionEnd --outside`](../reference/cli.md#priory-hook) when the session ends, which releases the keys the session claimed and does nothing when it claimed none |
 | `skills/desk/SKILL.md` | Reads the desk and says what needs the person, most urgent first |
 | `skills/ask/SKILL.md` | When the work is blocked on the person's decision, calls `ask` with a question, options, a recommendation and a trade-off, then goes on |
 | `skills/add/SKILL.md` | Turns a follow-up from the conversation into a task with one line of text |

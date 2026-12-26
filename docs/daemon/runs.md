@@ -586,7 +586,7 @@ The same problem again posts no second report, and the next good reload marks it
 ### A person's claim
 
 A person who works on an issue in their own session, outside Priory, holds its key with
-[`priory claim KEY`](../reference/cli.md#tasks), or with `/priory:claim` from the [Claude Code
+[`priory claim KEY`](../reference/cli.md#priory-claim), or with `/priory:claim` from the [Claude Code
 plugin](../adapters/claude-plugin.md). The claim goes on the log as
 [`priory.key.claimed`](../reference/events.md#priorykeyclaimed), so every runner reads it. It names
 who holds the key and until when: 4 hours by default, at most 7 days.

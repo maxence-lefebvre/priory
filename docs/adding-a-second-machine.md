@@ -146,7 +146,7 @@ machine's runner reaches it through a relay of its own, the second machine's thr
 ## 3. Check that both runners share the log
 
 On this machine, request a task, then run `priory tasks`. In a factory of several runners it adds
-three columns (see [Columns](reference/cli.md#columns)): the runner that claimed each task, its
+three columns (see [`priory tasks`](reference/cli.md#priory-tasks)): the runner that claimed each task, its
 hold, and when that runner last published `priory.runner.alive`, which each daemon does once a minute.
 
 ## Limits

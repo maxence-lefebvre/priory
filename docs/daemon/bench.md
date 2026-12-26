@@ -3,7 +3,7 @@
 `priory bench capture` turns a past task into a benchmark case: a folder that a replay plays
 again under another configuration. `priory bench replay` plays one case under one configuration.
 `priory bench FILE --base REF --head REF` compares two commits of the factory on a benchmark's
-cases. [cli.md](../reference/cli.md#reports-and-measures) lists the flags,
+cases. [cli.md](../reference/cli.md#priory-bench) lists the flags,
 [cases.md](../reference/cases.md) a case's files and gaps, and
 [benchmarks.md](../reference/benchmarks.md) a benchmark file's keys.
 

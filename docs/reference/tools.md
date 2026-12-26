@@ -818,7 +818,7 @@ Entries past the trigger's [`keep`](triggers.md#journal) leave every runner's ta
 returns none of them.
 
 The tool descriptions tell the agent to treat what it reads as data, since an earlier run wrote it.
-`priory journal` calls the same from a run's pane. See [cli.md](cli.md#commands-a-run-calls) and
+`priory journal` calls the same from a run's pane. See [cli.md](cli.md#priory-journal) and
 [events.md](events.md#journals).
 
 ## `note(text)`

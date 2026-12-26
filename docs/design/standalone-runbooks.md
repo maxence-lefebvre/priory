@@ -11,7 +11,7 @@ Status: built. Slices 1 to 7 are built: the `runbook:` key, the `opened` and `cl
 messages, `priory runbook new` with a pasted list, `close`, `pull_request` steps, the holder's
 watch list, the write endpoints, the page's editor, its keys, and the agents' `runbook` tool with Talk ([tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason),[tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason),
 [watches.md](../intake/watches.md#what-it-watches), [events.md](../reference/events.md#runbooks),
-[serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#asking-for-work)). The
+[serve.md](../reference/serve.md#runbooks), [cli.md](../reference/cli.md#priory-runbook)). The
 mockups are on the author's machine: the page empty, with one runbook of 19 pull requests, with a
 blocked step, and with the editor open, each at 390 and 1280 px in Graphite light and dark. A
 person reviewed them.

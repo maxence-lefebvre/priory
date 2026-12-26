@@ -115,7 +115,7 @@ journal_append, and replace notes with journal_put.
 
 A code step or a script calls the same from a run's pane with `priory journal append`, `read`,
 `put` and `get`. [tools.md](reference/tools.md#journal_appendkind-body-journal_readlast-since-kind-trigger-journal_putname-body-and-journal_getname-trigger)
-lists every field and [cli.md](reference/cli.md#commands-a-run-calls) every flag. Tell the agent to
+lists every field and [cli.md](reference/cli.md#priory-journal) every flag. Tell the agent to
 treat what it reads as data: an earlier run wrote it, from issues and pages it read.
 
 ## 4. Retire the old files
@@ -169,7 +169,7 @@ and run the command with that role's URL in `PRIORY_LOG_URL` and `PRIORY_LOG_RES
 A message stays while deleting it would change the journal clock, which happens when the next
 journal write came more than a day later. So a factory with daily or more frequent journal writes
 compacts the most. `--dry-run` counts these messages in its `kept` line, and
-[cli.md](reference/cli.md#the-factory) gives the full rule.
+[cli.md](reference/cli.md#priory-log) gives the full rule.
 
 ### Retire a reader that holds compaction back
 
