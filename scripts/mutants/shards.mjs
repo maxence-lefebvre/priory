@@ -2,7 +2,7 @@
 //   node scripts/mutants/shards.mjs plan              prints the CI matrix, one entry per shard
 //   node scripts/mutants/shards.mjs run GROUP K N OUT  tests shard K of N of GROUP into OUT
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const config = JSON.parse(readFileSync(new URL("groups.json", import.meta.url), "utf8"));
@@ -65,6 +65,7 @@ function main([command, ...rest]) {
   }
   if (command === "run") {
     const [name, shard, shards, out] = rest;
+    mkdirSync(out, { recursive: true });
     const result = spawnSync("cargo", runArgs(named(name), shard, shards, out), { stdio: "inherit" });
     // cargo-mutants exits 2 when a mutant survives and 3 on a timeout: the report reads those.
     return [0, 2, 3].includes(result.status) ? 0 : (result.status ?? 1);
