@@ -81,17 +81,30 @@ impl Abbots {
 
     /// Each abbot with its counts and automations, as `priory abbots --json` prints them.
     pub fn list(&self, db: &Connection, home: &Path, now: Timestamp) -> rusqlite::Result<Value> {
+        let mut listed = self.panels(db, home, now)?;
+        for abbot in &mut listed {
+            abbot["needs"] = json!(abbot["needs"].as_array().map_or(0, Vec::len));
+        }
+        Ok(json!({ "abbots": listed }))
+    }
+
+    /// Each abbot as `show` gives it, by id, read against one desk and one ledger.
+    pub fn panels(
+        &self,
+        db: &Connection,
+        home: &Path,
+        now: Timestamp,
+    ) -> rusqlite::Result<Vec<Value>> {
         let desk = crate::listing::desk(db, home, false, now)?;
         let ledger = caps::Ledger::read(db, &self.2, now)?;
         let mut listed = Vec::new();
         for id in self.0.keys() {
-            let mut abbot = self
-                .read(db, &desk, &ledger, id, now)?
-                .expect("the id is listed");
-            abbot["needs"] = json!(abbot["needs"].as_array().map_or(0, Vec::len));
-            listed.push(abbot);
+            listed.push(
+                self.read(db, &desk, &ledger, id, now)?
+                    .expect("the id is listed"),
+            );
         }
-        Ok(json!({ "abbots": listed }))
+        Ok(listed)
     }
 
     /// The abbot `id` with its lists, or none without such an abbot.

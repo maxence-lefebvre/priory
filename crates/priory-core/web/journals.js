@@ -49,17 +49,24 @@ export function counts({ entries, documents }) {
 }
 
 /**
- * Whether an abbot owns `trigger`'s journal. `owners` is what the abbots' panels name: `ids`, and
- * `triggers`, each one's own journal, its triggers and its projects' journals. Its compaction
- * triggers are `abbot-<id>-compact` and `abbot-<id>.<key>-compact`.
+ * The abbot that owns `trigger`'s journal, or null. `owners` is what the abbots' panels name: `ids`,
+ * and `triggers`, each one's own journal, its triggers and its projects' journals, by the abbot's id.
+ * Its compaction triggers are `abbot-<id>-compact` and `abbot-<id>.<key>-compact`.
  */
-export const owned = (trigger, { ids, triggers }) => triggers.has(trigger) || ids.some((id) => trigger.startsWith(`abbot-${id}-`) || trigger.startsWith(`abbot-${id}.`));
+export const ownerOf = (trigger, { ids, triggers }) => triggers.get(trigger) ?? ids.find((id) => trigger.startsWith(`abbot-${id}-`) || trigger.startsWith(`abbot-${id}.`)) ?? null;
+
+/** An abbot's journal on its page: its own unless `trigger` names another it owns, at the entry or the part `hash` names. */
+export const abbotJournal = (id, trigger, hash = "journal") => `/abbots/${encodeURIComponent(id)}${trigger === `abbot-${id}` ? "" : `?journal=${encodeURIComponent(trigger)}`}#${hash}`;
 
 /**
- * The address of a trigger's journal part: under the factory menu for a trigger no abbot owns, else
- * its own page, as while `owners` are not read yet.
+ * The address of a trigger's journal part: under its abbot, else under the factory menu, or the old
+ * address while `owners` are not read yet, which moves once they are.
  */
-export const journalHref = (trigger, part = "entries", owners = null) => `${owners && !owned(trigger, owners) ? "/menu" : ""}/journals/${encodeURIComponent(trigger)}${part === "documents" ? "/documents" : ""}`;
+export function journalHref(trigger, part = "entries", owners = null) {
+  const owner = owners && ownerOf(trigger, owners);
+  if (owner) return abbotJournal(owner, trigger, part === "documents" ? "documents" : "journal");
+  return `${owners ? "/menu" : ""}/journals/${encodeURIComponent(trigger)}${part === "documents" ? "/documents" : ""}`;
+}
 
 /**
  * What a list of entries, newest first, saw before and what just arrived. `ids` is the list's ids;

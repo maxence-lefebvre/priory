@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { abbotList } from "../reads/abbots.js";
 import { journalDocument, journalDocuments, journalEntries, journals } from "../reads/journals.js";
 import { usePageReads } from "./useData.js";
 
@@ -7,20 +8,18 @@ export const useJournalEntries = (trigger, kind, wanted = true) => useInfiniteQu
 export const useJournalDocuments = (trigger) => useQuery({ ...journalDocuments(trigger), enabled: usePageReads() });
 export const useJournalDocument = (trigger, name) => useQuery({ ...journalDocument(trigger, name), enabled: usePageReads() });
 
-// What the abbots own, from each one's panel: its journal, its triggers and its projects' journals.
-const ownersOf = (panels) => ({ ids: panels.map((panel) => panel.id), triggers: new Set(panels.flatMap((panel) => [panel.journal, ...panel.automations.map((each) => each.trigger), ...(panel.projects ?? []).map((project) => project.journal)])) });
+// What the abbots own, from their panels: each one's journal, its triggers and its projects' journals, by its id.
+function ownersOf({ abbots }) {
+  const triggers = new Map();
+  for (const panel of abbots) for (const name of [panel.journal, ...panel.automations.map((each) => each.trigger), ...(panel.projects ?? []).map((project) => project.journal)]) triggers.set(name, panel.id);
+  return { ids: abbots.map((panel) => panel.id), triggers };
+}
 
-/**
- * What the abbots own, for `owned` in journals.js, read only while `wanted`: null until `abbots` and
- * each one's panel are read. Read once: it changes only with the factory, which a refresh does not move.
- */
-export function useOwners(abbots, wanted = true) {
-  const ids = abbots?.map((each) => each.id).sort() ?? [];
-  const read = useQuery({
-    queryKey: ["abbot-owns", ...ids],
-    meta: { once: true, read: (api, signal) => Promise.all(ids.map((id) => api(`/api/abbots/${encodeURIComponent(id)}`, signal))) },
-    enabled: usePageReads() && wanted && Boolean(abbots),
-    select: ownersOf,
-  });
-  return abbots ? read.data ?? null : null;
+/** Every abbot's panel, read only while `wanted`. */
+export const useAbbotList = (wanted = true) => useQuery({ ...abbotList, enabled: usePageReads() && wanted });
+
+/** What the abbots own, for `ownerOf` in journals.js, read only while `wanted`: undefined until read, null once the read failed. */
+export function useOwners(wanted = true) {
+  const read = useQuery({ ...abbotList, enabled: usePageReads() && wanted, select: ownersOf });
+  return read.isError && !read.data ? null : read.data;
 }

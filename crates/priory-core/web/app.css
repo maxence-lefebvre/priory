@@ -1300,15 +1300,10 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .jbar.near > span { background: var(--tile-warn); }
 .jabout { display: flex; flex-direction: column; gap: 8px; padding: 12px var(--gutter); border-bottom: 1px solid var(--line); }
 .jusage { display: flex; align-items: center; gap: 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
-.jtabs { grid-template-columns: repeat(2, 1fr); margin: 12px var(--gutter) 0; }
-.wide .page > .scroll > .jtabs { max-width: calc(960px - 2 * var(--gutter)); }
-.jtabs a { display: flex; align-items: center; justify-content: center; gap: 4px; border-radius: calc(var(--radius-md) - 3px); font: 500 var(--type-small) var(--font-ui); color: var(--text-2); }
-.jtabs a[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 600; }
-.jtabs .num { color: var(--text-3); }
 .jkinds { padding: 12px var(--gutter) 0; }
-.jkinds .kind { height: var(--chip); padding: 0 12px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--control-line); font: 500 13px/1 var(--font-ui); }
+.jkinds .kind { display: inline-flex; align-items: center; height: var(--chip); padding: 0 12px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--control-line); font: 500 13px/1 var(--font-ui); }
 .jkinds .kind.mono { font: 400 13px/1 var(--font-mono); }
-.jkinds .kind[aria-pressed="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
+.jkinds .kind:is([aria-pressed="true"], [aria-current="true"]) { background: var(--emph); color: var(--on-emph); box-shadow: none; }
 .jentries { margin-top: 12px; border-top: 1px solid var(--line); }
 /* The page keeps a scrolled place itself, also where the browser does not, so the two never add up. */
 .scroll:has(> .jentries) { overflow-anchor: none; }
@@ -1470,7 +1465,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .aname { display: flex; flex-direction: column; gap: 2px; font: 400 var(--type-small) var(--font-ui); }
 .aname p { margin: 0; }
 .acount { color: var(--count); font-weight: 600; }
-.abhead .seg.two { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; max-width: 320px; }
 .ah { display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: var(--space-6) var(--gutter) 8px; font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .abbot .rows > .row:last-child { border-bottom: 1px solid var(--line); }
 .abbot .row > .ico:first-child { grid-row: 1 / 3; margin-top: 2px; color: var(--text-2); }
@@ -1526,6 +1520,39 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* Reordering the abbots (DESIGN.md, Abbot panel): dnd-kit marks the lifted row, and the others make way. */
 .rail a.abbot img { -webkit-user-drag: none; }
 .rail a.abbot[data-dnd-dragging] { background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); }
+/* The Abbots page (DESIGN.md, Abbot panel): one row per abbot, saying whose turn it is. */
+.abbots-page .ghead h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
+.alist { border-top: 1px solid var(--line); }
+.ghead .acap { padding: 0; }
+.arowlink { display: flex; gap: 12px; align-items: flex-start; min-height: var(--row-min); padding: 12px var(--gutter); border-bottom: 1px solid var(--line); background: var(--bg); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.arowlink[data-dnd-dragging] { background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); }
+.arowlink img { -webkit-user-drag: none; }
+.arow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.arow .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.arow .l1 b { font: 600 var(--type-body) var(--font-ui); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arow .l2 { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tag.yours { flex: none; display: inline-flex; align-items: center; gap: 5px; background: var(--you-soft); border-color: var(--you-line); color: var(--text); }
+.tag.yours::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--you); }
+.acap { margin: 0; padding: 12px var(--gutter); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.apick { flex: none; margin: 0 var(--gutter) 8px; }
+.ameter.slim { padding: 0; border: 0; background: none; grid-template-columns: minmax(0, 1fr); }
+.alatest { margin: 0; padding: 0 var(--gutter) 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.alatest .ghost { margin-left: -12px; color: var(--action-text); }
+/* A wide screen: the conversation, with its work, journal or watches beside it. */
+.wide .abbot.two { max-width: none; }
+.abody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 440px); border-top: 1px solid var(--line); }
+.atalk, .aparts { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.atalk { border-right: 1px solid var(--line); }
+.aparts .apick { margin: 10px var(--gutter); }
+.apart { flex: 1; min-height: 0; }
+.apart > .aprojects:first-child .ptabs { margin-top: 4px; }
+/* The newest message sits over the message box, as in a chat, however few there are. */
+.scroll:has(> ol.thread) { display: flex; flex-direction: column; }
+.scroll > ol.thread { margin-top: auto; }
+.wide .abbot.two .apart > * { max-width: none; }
+.aparts .ameter { margin: 0 var(--gutter); grid-template-columns: minmax(0, 1fr); }
+.jentry[aria-current="true"] { box-shadow: inset 3px 0 0 var(--action); background: var(--action-soft); }
+.rail a.rhead { font-size: 11px; }
 .ghead { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: 12px var(--gutter) 2px; }
 .ghead h2 { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .ghead .ghost { margin-right: -12px; }

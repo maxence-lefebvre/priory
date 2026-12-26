@@ -1,14 +1,18 @@
-// The abbots on the rail (DESIGN.md, Abbot panel): a press held 150 ms, then moved, lifts one to drag
-// it while the others make way, and Alt+Up and Alt+Down move the focused one. Each move saves at once.
+// The abbots in the person's order (DESIGN.md, Abbot panel), on the rail and on the Abbots page: a
+// press held 150 ms, then moved, lifts one to drag it while the others make way, and Alt+Up and
+// Alt+Down move the focused one. Each move saves at once. Edit order does the same with buttons.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DragDropProvider, useDragDropManager } from "@dnd-kit/react";
 import { useComputed } from "@dnd-kit/react/hooks";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { Accessibility, Feedback, PointerSensor } from "@dnd-kit/dom";
-import { moveById, moveId, movedLine, stepOf } from "../abbots.js";
+import { moveById, moveId, movedLine, stepOf, turnOf } from "../abbots.js";
 import { HoldThenMove } from "../hold.js";
-import { useSaveOrder } from "../hooks/useAbbotOrder.js";
+import { say, useSaveOrder } from "../hooks/useAbbotOrder.js";
+import { useAbbotList } from "../hooks/useJournals.js";
+import { useMinute } from "../hooks/useScreen.js";
 import { Face } from "./Face.jsx";
+import { Icon } from "./Icon.jsx";
 
 // --dur-2 and --ease-out (DESIGN.md, Motion). dnd-kit makes both 0 under prefers-reduced-motion.
 const SLIDE = { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" };
@@ -31,7 +35,7 @@ function Settled({ settled }) {
   return null;
 }
 
-function Abbot({ abbot, index, current, here, rows, onKey }) {
+function Abbot({ abbot, index, className, current, rows, onKey, children }) {
   const { ref } = useSortable({ id: abbot.id, index, transition: { ...SLIDE, idle: true } });
   // A row's own context menu is off during a press. dnd-kit captures the pointer on the body, so the
   // press ends wherever the pointer is let go.
@@ -54,9 +58,9 @@ function Abbot({ abbot, index, current, here, rows, onKey }) {
         if (row) rows.current.set(abbot.id, row);
         else rows.current.delete(abbot.id);
       }}
-      className="abbot"
+      className={className}
       href={`/abbots/${encodeURIComponent(abbot.id)}`}
-      aria-current={current === "abbots" && here === abbot.id ? "page" : "false"}
+      aria-current={current ? "page" : "false"}
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
       draggable={false}
       onDragStart={(event) => event.preventDefault()}
@@ -64,13 +68,13 @@ function Abbot({ abbot, index, current, here, rows, onKey }) {
       onContextMenu={(event) => pressed.current && event.preventDefault()}
       onKeyDown={(event) => onKey(event, index)}
     >
-      <Face name={abbot.name} path={abbot.avatar} />
-      <span className="name">{abbot.name}</span>
+      {children}
     </a>
   );
 }
 
-export function RailAbbots({ abbots, current, here }) {
+/** `abbots` as links of `className`, each drawn by `row`, in an order the person drags. `current` names the open one. */
+export function SortedAbbots({ abbots, className, current = null, row }) {
   const save = useSaveOrder();
   const rows = useRef(new Map());
   const focus = useRef(null);
@@ -138,8 +142,80 @@ export function RailAbbots({ abbots, current, here }) {
     <DragDropProvider sensors={sensors} plugins={plugins} onBeforeDragStart={lift} onDragEnd={drop}>
       <Settled settled={settled} />
       {shown.map((abbot, index) => (
-        <Abbot key={abbot.id} abbot={abbot} index={index} current={current} here={here} rows={rows} onKey={key} />
+        <Abbot key={abbot.id} abbot={abbot} index={index} className={className} current={abbot.id === current} rows={rows} onKey={key}>{row(abbot)}</Abbot>
       ))}
     </DragDropProvider>
+  );
+}
+
+/** What each abbot's panel says of its turn, by id, once the abbots are read. */
+export function useTurns(wanted = true) {
+  const listed = useAbbotList(wanted).data?.abbots;
+  const now = useMinute() * 60000;
+  return new Map(listed?.map((panel) => [panel.id, { panel, turn: turnOf(panel, now) }]));
+}
+
+/** The rail's group: its head opens the Abbots page, and each abbot shows how many of its items wait on the person. */
+export function RailAbbots({ abbots, current, here }) {
+  const turns = useTurns(abbots.length > 0);
+  if (!abbots.length) return null;
+  const open = current === "abbots" ? here ?? "" : null;
+  const row = (abbot) => {
+    const turn = turns.get(abbot.id)?.turn;
+    return (<><Face name={abbot.name} path={abbot.avatar} /><span className="name">{abbot.name}</span>
+      {turn?.yours ? <span className="badge num" aria-hidden="true">{turn.yours}</span> : null}{turn ? <span className="sr">{`, ${turn.word}`}</span> : null}</>);
+  };
+  return (
+    <>
+      <a className="rhead" href="/abbots" aria-current={open === "" ? "page" : "false"}><Icon name="users" size="s20" />Abbots</a>
+      <SortedAbbots abbots={abbots} className="abbot" current={open} row={row} />
+    </>
+  );
+}
+
+/**
+ * The abbots under `title`, drawn by `children`, or with "Edit order" a row with up and down
+ * buttons for each until "Done" saves. With `foot`, the button sits under the rows.
+ */
+export function OrderList({ abbots, title, editing: start = false, foot = false, children }) {
+  const [editing, setEditing] = useState(start);
+  const [draft, setDraft] = useState(null);
+  const save = useSaveOrder();
+  const focus = useRef(null);
+  const list = draft ?? abbots;
+  // A moved row keeps the focus on its button, or on the other one once it reaches an end.
+  useLayoutEffect(() => {
+    const wanted = focus.current;
+    focus.current = null;
+    if (!wanted) return;
+    const row = document.querySelector(`[data-abbot="${CSS.escape(wanted.id)}"]`);
+    const [up, down] = row?.querySelectorAll("button") ?? [];
+    const button = wanted.step < 0 ? (up?.disabled ? down : up) : down?.disabled ? up : down;
+    button?.focus();
+  });
+  const move = (index, step) => {
+    const next = moveId(list, index, index + step);
+    focus.current = { id: list[index].id, step };
+    setDraft(next);
+    say(movedLine(list[index].name, index + step, next.length));
+  };
+  const done = () => {
+    const ids = list.map((abbot) => abbot.id);
+    if (ids.some((id, index) => id !== abbots[index]?.id)) save(ids, "Order saved.");
+    setDraft(null);
+    setEditing(false);
+  };
+  const toggle = editing ? <button type="button" className="ghost" onClick={done}>Done</button> : <button type="button" className="ghost" onClick={() => setEditing(true)}>Edit order</button>;
+  const head = <div className="ghead">{title}{abbots.length > 1 ? toggle : null}</div>;
+  return (
+    <section className="abbots" aria-label="Abbots">
+      {foot ? null : head}
+      {editing ? <ul className="links">{list.map((abbot, index) => (
+        <li key={abbot.id} className="order" data-abbot={abbot.id}><span className="who"><Face name={abbot.name} path={abbot.avatar} />{abbot.name}</span>
+          <button type="button" className="step" aria-label={`Move ${abbot.name} up`} disabled={index === 0} onClick={() => move(index, -1)}><Icon name="chevron-up" size="s20" /></button>
+          <button type="button" className="step" aria-label={`Move ${abbot.name} down`} disabled={index === list.length - 1} onClick={() => move(index, 1)}><Icon name="chevron-down" size="s20" /></button></li>
+      ))}</ul> : children}
+      {foot ? head : null}
+    </section>
   );
 }
