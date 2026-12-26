@@ -83,7 +83,9 @@ machine.
 A phone needs that proxy for more than privacy: a browser offers a service worker and Web Push only
 on `https://` or `localhost`. On a tailnet, `tailscale serve` is such a proxy, and the daemon keeps
 listening on loopback. The server compares `Origin` with `Host` and not the scheme, so a proxy that
-keeps `Host` passes the Origin rule. [How to use the web view](../using-the-web-view.md) has the
+keeps `Host` passes the Origin rule. The proxy must pass `Content-Encoding`, `Vary` and `ETag` through as they
+are, as `tailscale serve` does, since the server sends the web view's scripts and styles Brotli
+compressed. [How to use the web view](../using-the-web-view.md) has the
 steps.
 
 ## Waiting for a change
