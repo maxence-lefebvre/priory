@@ -33,9 +33,9 @@ shows its options on that card: the first tap arms one and the second sends it. 
 asks show their options the same way. Any other ask keeps Answer…, which opens it. Under Asks, Notes lists each unread report with its title on one line and Read, before Up
 next. A click or `Enter` on a note opens its whole text in a modal. Opening the Desk records the visit as `priory seen` does, which the changed marks count from.
 
-![The same desk in dark mode.](../images/web-view-desk-ask-1440-dark.png)
+![The Desk on a 1440 px screen in dark mode: the list of 15 turns grouped as Work stopped, Quick and To read, and beside it the card "Choose the pagination cursor", 8 of 15, with its trade-off and the options order id, recommended, and created time.](../images/web-view-desk-1440-dark.png)
 
-![The desk on a phone in light mode, scrolled to a stopped task and the batch row "Invoice exports: 1 merged, 2 started, 1 planned. Next: task 9 starts when task 8 merges."](../images/web-view-batch-390-light.png)
+![The same card on a phone in light mode: Your turn, 8 of 15, the question and its trade-off, and the options order id and created time above Write an answer, Later and Open task.](../images/web-view-desk-390-light.png)
 
 The web view's Asks panel has the saved views Open, Snoozed, Answered and All. A snoozed ask leaves
 Open and waits in Snoozed. On a phone, once the options scroll out of view, the answer bar's
@@ -43,7 +43,7 @@ Open and waits in Snoozed. On a phone, once the options scroll out of view, the 
 A batch's go ask shows the plan as a lane graph, and each entry's menu moves or drops it before you
 answer. The desk's batch row opens the batch page, with each entry's state and when it starts.
 
-![The same ask scrolled to its pull request, checks and inbox events in dark mode. The header has shrunk to the question over "ENG-212, approve-pr, revision 1", and the answer bar is fixed at the bottom: "2 options" and "open, Recommended".](../images/web-view-answer-bar-390-dark.png)
+![The ask "Open the pull request for ENG-212?" on a phone in light mode, on its task's page: the pull request with its checks, the steps, the question with its reasons, and the options open, recommended, and stop at the bottom.](../images/web-view-ask-390-light.png)
 
 Work, at `/work`, lists every active task once, under whose turn it is: With agents, Waiting
 for room, Waiting on the world, and Waits on you. A view file's `tasks`, `runs`, `queue` and
@@ -63,9 +63,11 @@ task, Cancel for a `waiting` one. Each goes to its runner through the log, and t
 `/terminal` and `/runbooks` addresses redirect to Work with their query, and `/runs/<id>` opens
 that run on its task's page.
 
-![Work on a 1440 px screen in light mode: the head with By turn, the search box and the filters, then the columns With agents, Waiting for room with the band now and each task's place and Move button, and Waiting on the world above Waits on you, beside the side pane and the open runbooks.](../images/web-view-work-1440-light.png)
+![Work on a 1440 px screen in light mode: the head with By turn, the search box and the filters, then the columns With agents, Waiting for room with the bands today and later and each task's place and menu, and Waiting on the world above Waits on you, beside the side pane and the open runbooks.](../images/web-view-work-1440-light.png)
 
 ![Work on a phone in dark mode.](../images/web-view-work-390-dark.png)
+
+![A running task's page on a 1440 px screen in light mode: "Export invoices as PDF" at its implement step, its runs in the thread, and beside them the live terminal of run 108.](../images/web-view-task-1440-light.png)
 
 The `history` panel, History, answers what happened since you last looked at the Desk. It groups
 what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
@@ -77,13 +79,13 @@ Another runner's answers, failures and notes stay on that runner: only its merge
 journal entries reach History. A view file's `inbox`, `reports` and `costs` panels draw History,
 and the old `/inbox`, `/reports` and `/costs` addresses, and `/tasks?view=changed`, redirect to it.
 
-![History on a 1440 px screen in light mode: the since line, the tally, then the groups Went wrong, Answered for you, Landed, and Reports and journals, beside the week's costs and attention.](../images/web-view-history-1440-light.png)
+![History on a 1440 px screen in light mode: the since line, the tally, then the groups Answered for you, Landed, and Reports and journals, beside the week's costs and scores.](../images/web-view-history-1440-light.png)
 
 ![History on a phone in dark mode.](../images/web-view-history-390-dark.png)
 
 History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrouted, Unheard and Dropped rows. It groups unrouted events by resource and offers actions to subscribe an existing task or request a new one. Above them, it lists the events a sleeping task kept that no agent read, with a Say that tells the task to read them. Then it lists the requests a trigger's `pre` script dropped, each with why.
 
-![History's unrouted events on a 1440 px screen in light mode: first the events sleeping tasks kept that no agent read, each task with a Say or a route button, then the unrouted events grouped by resource.](../images/web-view-inbox-1440-light.png)
+![History's unrouted events on a 1440 px screen in light mode: first Unheard, the events sleeping tasks kept that no agent read, by task, then Dropped, the requests a script dropped, then Unrouted, grouped by resource.](../images/web-view-inbox-1440-light.png)
 
 ![History's unrouted events on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
 
@@ -100,6 +102,8 @@ split, and a task's page lists each run's scores under it. See
 [docs/daemon/score.md](../daemon/score.md#where-scores-show).
 
 ![The implement workflow in Flows on a phone in dark mode.](../images/web-view-flows-390-dark.png)
+
+![History's Costs lens on a 1440 px screen in light mode: this week against last week, each day's cost, the split by workflow and the scores, beside Attention.](../images/web-view-costs-1440-light.png)
 
 ![Costs on a phone in dark mode.](../images/web-view-costs-390-dark.png)
 
@@ -133,7 +137,7 @@ lists. See
 [serve.md's Runbooks](serve.md#runbooks) and
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page).
 
-![Runbooks on a 1440 px screen in light mode: the tabs Invoice exports and Quota limits, the header "1 of 4 done", a progress bar, the filter, and four numbered steps with their status, title and pull requests.](../images/web-view-runbooks-1440-light.png)
+![Runbooks on a 1440 px screen in light mode: the tabs Invoice exports, Quota limits and Review the order history pages, the header "0 of 2 done", a progress bar, the filter, and two numbered steps with their status, title and pull requests.](../images/web-view-runbooks-1440-light.png)
 
 ## The default view
 

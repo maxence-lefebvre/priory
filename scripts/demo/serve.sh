@@ -22,9 +22,9 @@ sed -i 's/^name = .*/name = "shop"/' "$dir/factory/factory.toml"
 mkdir -p "$dir/factory/memories"
 printf -- '---\nname: release-day\ndescription: When releases go out. Read it before you plan or merge a change near a release.\n---\nReleases go out on Tuesdays. Merge nothing risky on a Monday afternoon.\n' > "$dir/factory/memories/release-day.md"
 # the triggers whose journals seed.sql fills
-schedule='source = "schedule"\nrepo = "acme/shop"\nworkflow = "implement"\n'
+schedule='source = "schedule"\nrepo = "example/shop"\nworkflow = "implement"\n'
 # the abbot's triggers start its wake, whose first step is a triage
-wake='source = "schedule"\nrepo = "acme/shop"\nworkflow = "wake"\n'
+wake='source = "schedule"\nrepo = "example/shop"\nworkflow = "wake"\n'
 printf "$wake"'at = "07:00"\n\n[journal]\nkeep = "60d"\nreads = ["weekly-retro"]\n' > "$dir/factory/triggers/daily-report.toml"
 printf "$schedule"'at = "16:00"\n' > "$dir/factory/triggers/weekly-retro.toml"
 printf "$wake"'at = "06:00"\n\n[journal]\nkeep = 200\n' > "$dir/factory/triggers/deps-upgrade.toml"
