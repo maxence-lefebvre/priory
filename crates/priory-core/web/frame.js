@@ -23,6 +23,7 @@ export function where(href) {
     ask: here === "asks" && id ? decoded(id) : null,
     task: here === "tasks" ? (number ? Number(number) : remoteTask(id)) : null,
     batch: here === "batches" && number ? number : null,
+    menu: here === "menu" ? decoded(id ?? "") : null,
   };
 }
 
@@ -54,6 +55,7 @@ const opensOf = (node) => (node.panel ? node.opens ?? null : Object.values(node)
 /** Where the nav's item for `panel` of `layout` goes. */
 export const panelHref = (panel, layout) => {
   if (panel === "desk") return "/";
+  if (panel === "workflow") return "/menu/workflows";
   const opens = panel === "history" && layout ? opensOf(layout) : null;
   return opens ? `/history?kind=${opens}` : `/${panel}`;
 };
@@ -75,19 +77,20 @@ export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.pan
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
 const OWN_PAGE = ["tasks", "runs", "queue"];
 // Pages with neither a list nor a drawer.
-const UTILITY = ["memories", "history", "workflow", "settings", "more", "journals", "runbooks", "abbots"];
+const UTILITY = ["history", "menu", "journals", "runbooks", "abbots"];
 
 /**
  * The shell around the page: the class of its grid, the navigation entry that is current, and the
  * list panels it draws.
  */
 export function shellOf(at, { size, list, layout }) {
-  const { here, ask, task, batch } = at;
+  const { here, ask, task, batch, menu } = at;
   const detail = Boolean(task || batch);
-  const entry = batch ? "tasks" : here === "memories" ? "desk" : here;
-  if (size === "compact") return { nav: ask ? null : here === "settings" ? "more" : entry, panels: ask || detail ? [] : [here] };
+  // The menu's Flows stays the Flows tab's, where a view file has one.
+  const entry = batch ? "tasks" : menu === "workflows" && leaves(layout).includes("workflow") ? "workflow" : here;
+  if (size === "compact") return { nav: ask ? null : entry, panels: ask || detail ? [] : [here] };
   const shown = ask ? list : here;
-  const nav = here === "settings" ? (size === "wide" ? "settings" : "more") : batch || here === "memories" ? entry : shown;
+  const nav = batch || menu != null ? entry : shown;
   if (detail || UTILITY.includes(here) || !PANELS[shown]) return { grid: `${size} no-drawer`, nav, panels: [] };
   if (OWN_PAGE.includes(shown)) return { grid: `${size} no-drawer`, nav, panels: [shown] };
   if (size === "medium") return { grid: "medium", nav, panels: [shown] };

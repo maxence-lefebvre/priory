@@ -40,7 +40,7 @@ export const Abbot = memo(function Abbot() {
   const thread = useThread(id, panel, view === "conversation" || panel?.state === "awake");
   return (
     <div className={listClass(size, "list page abbot")}>
-      {size === "compact" ? <div className="top"><a className="back" href="/more"><Icon name="chevron-left" size="s22" />More</a></div> : null}
+      {size === "compact" ? <div className="top"><a className="back" href="/menu"><Icon name="chevron-left" size="s22" />Menu</a></div> : null}
       {panel ? <Header panel={panel} thread={thread.messages} view={view} onPick={pick} /> : null}
       {panel && view === "conversation" ? <Conversation panel={panel} thread={thread} />
         : <div className="scroll">

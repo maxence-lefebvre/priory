@@ -1,4 +1,4 @@
-// Settings: Appearance, with the keyboard setting, and Notifications (DESIGN.md, Settings). A phone opens them from More.
+// Settings: Appearance, with the keyboard setting, and Notifications (DESIGN.md, Settings). A phone opens them from the factory menu.
 import { memo, useEffect, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { KeysBox } from "../components/KeysSheet.jsx";
@@ -27,16 +27,16 @@ if (typeof window !== "undefined") {
 export const Settings = memo(function Settings() {
   const { size, section } = usePlace();
   const screen = section === "notifications" ? <Notifications /> : <Appearance />;
-  const back = size === "compact" ? <div className="top"><a className="back" href="/more"><Icon name="chevron-left" size="s22" />More</a></div> : null;
+  const back = size === "compact" ? <div className="top"><a className="back" href="/menu"><Icon name="chevron-left" size="s22" />Menu</a></div> : null;
   return <div className={listClass(size, "list ")}>{back}{screen}</div>;
 });
 
 const NotificationsLink = () => (
-  <ul className="links"><li><a href="/settings/notifications"><Icon name="bell" size="s20" />Notifications<span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li></ul>
+  <ul className="links"><li><a href="/menu/notifications"><Icon name="bell" size="s20" />Notifications<span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li></ul>
 );
 
 // Appearance
-const THEMES = [
+export const THEMES = [
   ["graphite", "Graphite", "The default. A grey ramp, ink actions and one amber for what waits on you."],
   ["indigo", "Indigo", "Ink emphasis with an indigo action."],
   ["ink", "Ink", "Monochrome. What needs you is printed in solid ink."],

@@ -48,8 +48,18 @@ export function counts({ entries, documents }) {
   return documents ? `${word(entries, "entry", "entries")}, ${word(documents, "document", "documents")}` : word(entries, "entry", "entries");
 }
 
-/** The address of a trigger's journal part. */
-export const journalHref = (trigger, part = "entries") => `/journals/${encodeURIComponent(trigger)}${part === "documents" ? "/documents" : ""}`;
+/**
+ * Whether an abbot owns `trigger`'s journal. `owners` is what the abbots' panels name: `ids`, and
+ * `triggers`, each one's own journal, its triggers and its projects' journals. Its compaction
+ * triggers are `abbot-<id>-compact` and `abbot-<id>.<key>-compact`.
+ */
+export const owned = (trigger, { ids, triggers }) => triggers.has(trigger) || ids.some((id) => trigger.startsWith(`abbot-${id}-`) || trigger.startsWith(`abbot-${id}.`));
+
+/**
+ * The address of a trigger's journal part: under the factory menu for a trigger no abbot owns, else
+ * its own page, as while `owners` are not read yet.
+ */
+export const journalHref = (trigger, part = "entries", owners = null) => `${owners && !owned(trigger, owners) ? "/menu" : ""}/journals/${encodeURIComponent(trigger)}${part === "documents" ? "/documents" : ""}`;
 
 /**
  * What a list of entries, newest first, saw before and what just arrived. `ids` is the list's ids;

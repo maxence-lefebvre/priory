@@ -29,8 +29,9 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 // held answer in the saved copy, new options that ignore a late tap, and folds that keep drawn rows,
 // then 11 KB for History (slice 10): its page and feed, and the Mark and Turn parts it is the first
 // page to draw, then 1 KB for the Desk's person-behind-the-look, the hidden failures line and the
-// Unrouted window's foot line.
-const BUDGET = 976 * 1024;
+// Unrouted window's foot line, then 14 KB for the factory menu and the search over every page
+// (slice 11): the search's model and dialog, and the menu's sheet and rows past what More held.
+const BUDGET = 990 * 1024;
 
 // The worker that parses long agent markdown: the parser, md.js and the table of named entities.
 const WORKER_BUDGET = 136 * 1024;

@@ -59,7 +59,7 @@ export const Runbooks = memo(function Runbooks() {
   const open = size !== "compact" && book && (drafts[book.id] || step);
   return (
     <div ref={page} className={`${listClass(size, "list page")}${open ? " rbopen" : ""}`}>
-      {size === "compact" ? <div className="top"><a className="back" href="/more"><Icon name="chevron-left" size="s22" />More</a></div> : null}
+      {size === "compact" ? <div className="top"><a className="back" href="/menu"><Icon name="chevron-left" size="s22" />Menu</a></div> : null}
       <div className="jhead"><h1>Runbooks</h1>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</div>
       <div className="scroll">
         <Status read={read} />

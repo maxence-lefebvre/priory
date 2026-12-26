@@ -1580,3 +1580,69 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 @media (min-width: 600px) { .hhead { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } .tally { display: flex; gap: 24px; } .tally li { padding: 0; background: none; box-shadow: none; } .hhead .seg { grid-column: 1 / -1; } }
 .hgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: start; }
 .haside { border-left: 1px solid var(--line); min-height: 100%; }
+
+/* Factory menu (DESIGN.md, Factory menu): the factory's name opens it, as a sheet on a phone and under the name on a wide screen. */
+.fac { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control); max-width: 16em; padding: 0 6px; margin-left: -6px; border-radius: var(--radius-md); color: var(--text); }
+.fac > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac .ico { color: var(--text-2); flex: none; }
+.top .fac { max-width: 9em; margin: 0; font-size: 15px; }
+.mhead { padding: 14px var(--gutter) 10px; }
+.mhead :is(h1, h2) { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); overflow-wrap: anywhere; }
+.mrow { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding: 10px 0; }
+.mrow .mono { font: 500 var(--type-mono) var(--font-mono); overflow-wrap: anywhere; }
+.mmeta { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.menu-page { padding-bottom: var(--space-5); }
+.sheet.menu { padding: 0 0 calc(8px + env(safe-area-inset-bottom)); overflow-y: auto; }
+.sheet.menu .signout { padding: var(--space-3) var(--gutter); }
+@media (min-width: 600px) {
+  .sheet.menu { margin: calc(var(--top-bar) - 4px) auto auto 12px; width: min(380px, calc(100% - 24px)); max-height: calc(100dvh - var(--top-bar) - 16px); padding: 0; border: 1px solid var(--line); background: var(--surface); }
+  .sheet.menu::backdrop { background: transparent; }
+}
+
+/* Search (DESIGN.md, Search): one field over every page, its groups under it. */
+.srchbtn { display: inline-flex; align-items: center; gap: 8px; height: var(--control); padding: 0 6px 0 10px; border-radius: var(--radius-md); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--control-line); background: var(--surface); font: 500 14px/1 var(--font-ui); }
+.srchbtn kbd { margin-left: 18px; }
+.srchbtn.iconbtn { padding: 0; box-shadow: none; background: none; color: var(--text); }
+.sheet.search { padding: 0; display: none; flex-direction: column; overflow: hidden; }
+.sheet.search[open] { display: flex; }
+.search .stop { display: flex; align-items: center; min-height: var(--top-bar); padding: 0 var(--gutter); border-bottom: 1px solid var(--line); }
+.search .sclose { margin-left: -8px; gap: 4px; }
+.search .sfield { display: flex; align-items: center; gap: 10px; margin: 12px var(--gutter); padding: 0 6px 0 12px; height: var(--control); border: 1.5px solid var(--text); border-radius: var(--radius-md); background: var(--surface); }
+.search .sfield > .ico { color: var(--text-2); flex: none; }
+.search .sfield input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; font-size: 17px; }
+.search .sfield .esc { display: none; }
+.sfilters { padding: 0 var(--gutter) 8px; }
+.sfilters .kind { height: var(--control); padding: 0 12px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--control-line); font: 600 13px/1 var(--font-ui); }
+.sfilters .kind[aria-pressed="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
+.sstatus { display: flex; gap: 6px; align-items: center; padding: 4px var(--gutter) 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+#search-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+.sgroup { padding: 14px var(--gutter) 6px; font: 600 13px/1.2 var(--font-ui); color: var(--text); }
+.sgroup .num { margin-left: 4px; font-weight: 400; color: var(--text-3); }
+.sopt { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: var(--row-min); padding: 8px var(--gutter); border-top: 1px solid var(--line); cursor: pointer; }
+.sopt[aria-selected="true"] { background: var(--raised); }
+.sopt > :is(.ico, .mk) { justify-self: center; }
+.sbody { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.sopt .st { font: 600 14px/1.35 var(--font-ui); overflow-wrap: anywhere; }
+.sopt .st.mono { font: 500 var(--type-mono) var(--font-mono); }
+.sopt .sm { font: 400 13px/1.35 var(--font-ui); color: var(--text-3); overflow-wrap: anywhere; }
+.sopt .sm .mono { font: 500 12.5px/1 var(--font-mono); color: var(--text-2); }
+.sopt .sp2 { flex-basis: 100%; font: 400 13px/1.4 var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.sopt mark { background: var(--you-soft); color: inherit; border-radius: 2px; }
+.sopt .hint { font: 400 12px/1 var(--font-ui); color: var(--text-3); }
+.search .empty { padding: 4px var(--gutter) 16px; }
+@media (max-width: 599px) {
+  .sopt .sm { flex-basis: 100%; }
+  .sheet.search { inset: 0; margin: 0; width: 100%; height: 100dvh; max-height: none; border-radius: 0; }
+}
+@media (min-width: 600px) {
+  .sheet.search { margin: 12vh auto auto; width: min(640px, calc(100% - 32px)); max-height: 76vh; background: var(--surface); border: 1px solid var(--line); }
+  .search .stop { display: none; }
+  .search .sfield { margin: 0; height: auto; min-height: 56px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+  .search .sfield .esc { display: inline-grid; }
+  .sfilters { padding: 10px 16px 0; }
+  .sgroup, .sopt { padding-left: 16px; padding-right: 16px; }
+}
+@media (pointer: coarse) { .sopt .hint { display: none; } }
+@media (pointer: fine) { .srchbtn, .sfilters .kind { height: var(--control-fine); } }
+@media (forced-colors: active) { .sopt[aria-selected="true"] { outline: 2px solid Highlight; } .sopt mark { forced-color-adjust: none; outline: 1px solid CanvasText; } }
+.menu-page > * { max-width: 720px; }

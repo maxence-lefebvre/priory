@@ -1,14 +1,14 @@
 // What the page reads once the revision moves, sorted. Appearance's theme previews draw the Desk.
 export const reads = [
-  ["/settings/appearance", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks"],
-  ["/settings/notifications", "/api/abbots/order /api/desk"],
+  ["/menu/appearance", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks"],
+  ["/menu/notifications", "/api/abbots/order /api/desk"],
 ];
 
 // Every theme's two previews draw the Desk, opened with no copy kept on this device, and keep its
 // elements once the revision moves.
 const DRAWN = `[...document.querySelectorAll(".theme .preview > div")].filter((part) => part.querySelector(".panel .scroll")).length`;
 export async function check({ hooked, evaluate, until, sleep, change }) {
-  await hooked("each theme previews the Desk, light and dark, cold and through a refresh", "/settings/appearance", 'document.querySelector(".themes")', { cold: true }, async () => {
+  await hooked("each theme previews the Desk, light and dark, cold and through a refresh", "/menu/appearance", 'document.querySelector(".themes")', { cold: true }, async () => {
     await until(`${DRAWN} === 12`, "the theme previews");
     await evaluate('globalThis.panels = [...document.querySelectorAll(".theme .preview .panel")]; reads.length = 0');
     change();

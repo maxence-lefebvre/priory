@@ -67,7 +67,7 @@ export const Memories = memo(function Memories() {
   const n = candidates.length;
   return (
     <div className={listClass(size, "list page")}>
-      <div className="top"><a className="back" href="/"><Icon name="chevron-left" size="s22" />Desk</a></div>
+      <div className="top"><a className="back" href="/menu"><Icon name="chevron-left" size="s22" />Menu</a></div>
       {desk ? <div className="scroll">
         <div className="ask mhead"><h1 className="question">{plural(n, "memory candidate")}</h1>
           <p className="note"><Icon name="brain" size="s15" /><span>An agent wrote each one. Accept gives it to every task&apos;s runs, on every runner. Drop discards it, and the task that wrote it stops getting it.</span></p></div>

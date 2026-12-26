@@ -1,0 +1,65 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClientProvider } from "@tanstack/react-query";
+
+const kept = new Map();
+// The data modules read the device's storage and the page as they load.
+Object.assign(globalThis, {
+  document: { getElementById: () => ({ addEventListener() {} }), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: { theme: "slate", mode: "system" } }, hidden: false },
+  localStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) },
+  addEventListener() {},
+  location: { origin: "http://localhost" },
+});
+const { Menu } = await import("./Menu.jsx");
+const { cache } = await import("../data.js");
+const { placed, where } = await import("../frame.js");
+const { Place } = await import("./place.js");
+
+const LAYOUT = placed({ tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue", "workflow"].map((panel) => ({ panel })) });
+const ABBOTS = [{ id: "bonjour", name: "Bonjour", avatar: null }, { id: "lookout", name: "Lookout", avatar: null }, { id: "scribe", name: "Scribe", avatar: null }];
+const PANEL = (id, triggers) => ({ id, journal: `abbot-${id}`, automations: triggers.map((trigger) => ({ trigger })), projects: [] });
+
+function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = true, editing = false } = {}) {
+  t.after(() => cache.clear());
+  cache.setQueryData(["desk"], { items: [{ kind: "memories", candidates: [{ id: "c1" }, { id: "c2" }] }] });
+  cache.setQueryData(["journals"], { journals: [{ trigger: "daily-report", summary: "Sent" }, { trigger: "weekly-retro", summary: "Ranked 5 fixes" }, { trigger: "abbot-lookout", summary: "Woke" }] });
+  if (read) cache.setQueryData(["abbot-owns", "bonjour", "lookout", "scribe"], [PANEL("bonjour", []), PANEL("lookout", ["daily-report"]), PANEL("scribe", [])]);
+  const place = { size, layout: LAYOUT, abbots, factory: "shop", href, at: where(href), section: href.split("/")[2] };
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Menu editing={editing} /></Place.Provider></QueryClientProvider>);
+}
+const hrefs = (html) => [...html.matchAll(/<a href="([^"]+)">/g)].map(([, href]) => href);
+
+test("the menu lists the factory's own pages, then on a phone the panels past four and the abbots, then the journals no abbot owns and the sign-out", (t) => {
+  const html = draw(t);
+  assert.match(html, /^<div class="flat"><div class="scroll menu-page"><div class="mhead"><h1 id="menu-title">shop<\/h1><\/div>/);
+  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/menu/appearance", "/menu/notifications", "/menu/journals", "/queue", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"]);
+  assert.match(html, /Memories<\/span><span class="mmeta">2 candidates on your Desk<\/span>/);
+  assert.match(html, /Appearance<\/span><span class="mmeta">Slate, follows the system<\/span>/);
+  assert.match(html, /<h2 id="free-head">Journals with no abbot<\/h2>.*<span class="mono">weekly-retro<\/span><span class="mmeta">Ranked 5 fixes<\/span>/);
+  assert.match(html, /<div class="signout"><button type="button" class="btn secondary">.*Sign out of this device<\/button><\/div><\/div><\/div>$/);
+});
+
+test("a wide screen's menu leaves the panels and abbots to the rail, and lists no journal until what the abbots own is read", (t) => {
+  const html = draw(t, { size: "wide", read: false });
+  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/menu/appearance", "/menu/notifications", "/menu/journals"]);
+  assert.doesNotMatch(html, /Journals with no abbot/);
+});
+
+test("the abbots sit under their own head with Edit order, and in edit mode each has 44 px up and down buttons, with the ends disabled, and Done", (t) => {
+  assert.match(draw(t), /<div class="ghead"><h2 id="abbots-head">Abbots<\/h2><button type="button" class="ghost">Edit order<\/button><\/div>/);
+  const html = draw(t, { editing: true });
+  assert.match(html, /<button type="button" class="ghost">Done<\/button>/);
+  assert.doesNotMatch(html, /href="\/abbots\//);
+  const buttons = [...html.matchAll(/<button type="button" class="step" aria-label="([^"]+)"( disabled="")?/g)].map(([, label, off]) => `${label}${off ? " off" : ""}`);
+  assert.deepEqual(buttons, ["Move Bonjour up off", "Move Bonjour down", "Move Lookout up", "Move Lookout down", "Move Scribe up", "Move Scribe down off"]);
+});
+
+test("each address under the menu draws its page, with a back link to the menu on a phone, and another says it is not found", (t) => {
+  assert.match(draw(t, { href: "/menu/appearance" }), /^<div class="flat"><div class="top"><a class="back" href="\/menu">.*<h1>Appearance<\/h1>/);
+  assert.match(draw(t, { href: "/menu/memories" }), /<a class="back" href="\/menu">.*<h1 class="question">2 memory candidates<\/h1>/);
+  assert.match(draw(t, { href: "/menu/journals" }), /<a class="back" href="\/menu">.*<h1>Journals<\/h1>.*<a href="\/journals\/daily-report">.*<a href="\/menu\/journals\/weekly-retro">/);
+  assert.match(draw(t, { href: "/menu/journals/weekly-retro/documents" }), /<a class="back" href="\/menu\/journals">.*<h1 class="mono">weekly-retro<\/h1>.*href="\/menu\/journals\/weekly-retro\/documents" aria-selected="true"/);
+  assert.match(draw(t, { href: "/menu/workflows" }), /<a class="back" href="\/menu">.*<h1>Flows<\/h1>/);
+  assert.match(draw(t, { href: "/menu/other" }), /Page not found/);
+});

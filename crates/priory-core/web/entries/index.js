@@ -7,13 +7,11 @@ import { desk } from "./desk.js";
 import { flows } from "./flows.js";
 import { history } from "./history.js";
 import { journals } from "./journals.js";
-import { memories } from "./memories.js";
-import { more } from "./more.js";
+import { menu } from "./menu.js";
 import { queue } from "./queue.js";
 import { runbooks } from "./runbooks.js";
 import { runs } from "./runs.js";
-import { settings } from "./settings.js";
 import { tasks } from "./tasks.js";
 import { terminal } from "./terminal.js";
 
-register([terminal, history, flows, settings, memories, tasks, runs, batches, desk, queue, more, asks, journals, runbooks, abbots]);
+register([terminal, history, flows, menu, tasks, runs, batches, desk, queue, asks, journals, runbooks, abbots]);

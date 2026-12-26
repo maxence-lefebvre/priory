@@ -17,3 +17,24 @@ test("each address History took lands on its filter, with the rest of its query 
 test("every other address stays", () => {
   for (const href of ["/", "/tasks", "/tasks?view=ended", "/tasks/7", "/asks/3", "/history?kind=report", "/costs/x/y", "/inboxes"]) assert.equal(moved(href), null, href);
 });
+
+test("each page the factory menu took lands under /menu, with its query and its hash", () => {
+  assert.equal(moved("/more"), "/menu");
+  assert.equal(moved("/workflow#flow-build"), "/menu/workflows#flow-build");
+  assert.equal(moved("/memories"), "/menu/memories");
+  assert.equal(moved("/settings"), "/menu/appearance");
+  assert.equal(moved("/settings/appearance"), "/menu/appearance");
+  assert.equal(moved("/settings/notifications"), "/menu/notifications");
+  assert.equal(moved("/journals?x=1"), "/menu/journals?x=1");
+  for (const href of ["/settings/other", "/more/x", "/menu", "/menu/workflows"]) assert.equal(moved(href), null, href);
+});
+
+test("a journal moves under the menu once the abbots are read, and only when no abbot owns its trigger", () => {
+  const abbots = { ids: ["lookout"], triggers: new Set(["abbot-lookout", "daily-report", "abbot-lookout.web"]) };
+  assert.equal(moved("/journals/nightly%2Fsweep"), null, "the abbots are not read yet");
+  assert.equal(moved("/journals/nightly%2Fsweep", abbots), "/menu/journals/nightly%2Fsweep");
+  assert.equal(moved("/journals/nightly/documents", abbots), "/menu/journals/nightly/documents");
+  for (const trigger of ["abbot-lookout", "daily-report", "abbot-lookout.web", "abbot-lookout-compact", "abbot-lookout.web-compact"]) assert.equal(moved(`/journals/${trigger}`, abbots), null, trigger);
+  assert.equal(moved("/journals/abbot-gone", abbots), "/menu/journals/abbot-gone", "a trigger whose abbot left has no abbot");
+  assert.equal(moved("/journals/nightly/other", abbots), null);
+});

@@ -1,5 +1,6 @@
 // Where a retired address lands now (docs/design/whose-turn.md, Old addresses). The rest of its query
 // and its hash come along.
+import { journalHref } from "./journals.js";
 import { decoded } from "./pages.js";
 
 const to = (path, set, query, drop, hash) => {
@@ -10,11 +11,24 @@ const to = (path, set, query, drop, hash) => {
   return `${path}${text ? `?${text}` : ""}${hash}`;
 };
 
-/** The address `href` moved to, or null when it did not move. */
-export function moved(href) {
+// The factory menu took these pages: More, Flows, Memories and Settings.
+const MENU = { more: "/menu", workflow: "/menu/workflows", memories: "/menu/memories" };
+
+/**
+ * The address `href` moved to, or null when it did not move. A journal's moves only once `owners`,
+ * what the abbots own, are read: an abbot's trigger keeps its page.
+ */
+export function moved(href, owners = null) {
   const { pathname, searchParams: query, hash } = new URL(href, "http://here");
   const [first, id, ...rest] = pathname.split("/").filter(Boolean);
+  if (first === "journals" && !id) return to("/menu/journals", {}, query, [], hash);
+  if (first === "journals" && owners && rest.length < 2 && (!rest.length || rest[0] === "documents")) {
+    const next = journalHref(decoded(id), rest[0], owners);
+    return next.startsWith("/menu") ? to(next, {}, query, [], hash) : null;
+  }
   if (rest.length) return null;
+  if (MENU[first] && !id) return to(MENU[first], {}, query, [], hash);
+  if (first === "settings" && (!id || id === "appearance" || id === "notifications")) return to(`/menu/${id ?? "appearance"}`, {}, query, [], hash);
   const view = query.get("view");
   if (first === "tasks" && !id && view === "changed") return to("/history", {}, query, ["view"], hash);
   if (first === "reports") return to("/history", id ? { report: decoded(id) } : { kind: "report" }, query, [], hash);

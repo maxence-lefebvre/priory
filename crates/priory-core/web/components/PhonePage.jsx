@@ -1,9 +1,14 @@
 // What a list's page draws on a phone: its top, then its panel.
 import { memo } from "react";
+import { usePlace } from "../pages/place.js";
 import { Connection } from "./Frame.jsx";
+import { MenuButton } from "./MenuButton.jsx";
+import { SearchButton } from "./SearchButton.jsx";
 
+/** A list's top on a phone: its title, then the search and the factory's name, which opens its menu. */
 export const PageTop = memo(function PageTop({ title }) {
-  return <div className="top"><h1>{title}</h1><span className="sp" /><Connection /></div>;
+  const factory = usePlace()?.factory;
+  return <div className="top"><h1>{title}</h1><span className="sp" /><Connection /><SearchButton compact /><MenuButton factory={factory} /></div>;
 });
 
 /** `kind` is a class beside `panel`, such as Reports' own. `rest` holds a data attribute app.css matches. */

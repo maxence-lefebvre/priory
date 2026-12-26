@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { openAdd } from "../components/AddSheet.jsx";
 import { keysOn, openKeys } from "../components/KeysSheet.jsx";
+import { openSearch } from "../components/SearchButton.jsx";
 import { first } from "../registry.js";
 import { go } from "../router.js";
 import { inField, rowsOf, shortcut } from "../shortcuts.js";
@@ -8,11 +9,12 @@ import { inField, rowsOf, shortcut } from "../shortcuts.js";
 // The asks the list draws.
 const drawnRows = () => rowsOf([...document.querySelectorAll(".list [href^='/asks/'], .list tr[data-href^='/asks/']")]);
 
-// Focuses the list's search box, if the page draws one.
+// Focuses the list's filter, if the page draws one, else opens the search.
 function find() {
   const box = document.querySelector("input[data-search]");
-  box?.focus();
-  return Boolean(box);
+  if (box) box.focus();
+  else openSearch();
+  return true;
 }
 
 /**

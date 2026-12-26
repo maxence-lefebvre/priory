@@ -14,7 +14,7 @@ export const Framed = ({ href, abbots: factory, children }) => {
   const at = useMemo(() => where(href), [href]);
   const shell = shellOf(at, { size, list: "desk", layout: SHIPPED_LAYOUT });
   const here = href.split("/")[2];
-  const place = { href, at, size, shell, section: here, layout: SHIPPED_LAYOUT, abbots, trail: { list: "desk", listUrl: "/" } };
+  const place = { href, at, size, shell, section: here, layout: SHIPPED_LAYOUT, abbots, factory: "shop", trail: { list: "desk", listUrl: "/" } };
   return (
     <div id="app">
       <Place.Provider value={place}>
