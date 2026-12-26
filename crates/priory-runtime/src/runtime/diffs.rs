@@ -26,6 +26,17 @@ const NOT_PASSED: [&str; 18] = [
     "GIT_ASKPASS",
 ];
 
+/// The variables that would point git at another repository or other objects.
+const ANOTHER_REPOSITORY: [&str; 7] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+];
+
 /// Why a git read of a diff failed: a sentence a page can show, and the rest for the log.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiffFailed {
@@ -44,10 +55,10 @@ fn failed(detail: String) -> DiffFailed {
 /// Git on the repository folder `git_dir`, as a bare repository, for reading two commits. It
 /// reads no system or global config and no worktree, honours no replace object, graft or commit
 /// graph, fetches no missing object and speaks no protocol, and runs no program the repository
-/// names. So no setting or side file an agent writes into its clone runs a program, reaches the
-/// network or moves the diff. The diff is still the clone's own account: an agent can write the
-/// clone's objects and refs. `attributes` is the commit whose `.gitattributes` git reads, which a
-/// git before 2.42 ignores: it then reads only `info/attributes`.
+/// names. A diff reads the mirror that `pin_commits` fetched from GitHub, which no jailed run can
+/// write. The task's clone, which an agent can write, is read for its branch's head alone.
+/// `attributes` is the commit whose `.gitattributes` git reads, which a git before 2.42 ignores:
+/// it then reads only `info/attributes`.
 fn reading(git_dir: &Path, attributes: Option<&str>) -> Command {
     let mut command = git(git_dir);
     for name in NOT_PASSED {
@@ -214,4 +225,123 @@ pub fn blob_size(git_dir: &Path, sha: &str) -> Option<u64> {
         64,
     );
     String::from_utf8(found.ok()??).ok()?.trim().parse().ok()
+}
+
+/// Git on `mirror`, a bare repository only Priory writes, for a fetch from GitHub. It keeps the
+/// daemon's environment and the person's system and global config, which hold the credentials
+/// the clone's fetch uses, and reads no clone. Git checks every object it receives.
+fn fetching(mirror: &Path) -> Command {
+    let mut command = git(mirror);
+    for name in ANOTHER_REPOSITORY {
+        command.env_remove(name);
+    }
+    command
+        .env("GIT_DIR", mirror)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .args(["-c", "core.bare=true", "-c", "transfer.fsckObjects=true"])
+        .args(["-c", "gc.autoDetach=false"]);
+    command
+}
+
+fn until(command: &mut Command, deadline: Instant) -> Result<String, String> {
+    within(command, deadline.saturating_duration_since(Instant::now()))
+}
+
+/// What GitHub's `url` names: the commit each ref of `refs` points to, none for a ref it lacks,
+/// and the branch `HEAD` names when `refs` holds `HEAD`. Makes the bare repository `mirror` first.
+pub fn remote_tips(
+    mirror: &Path,
+    url: &str,
+    refs: &[&str],
+    deadline: Instant,
+) -> Result<(Vec<Option<String>>, Option<String>), String> {
+    bare_repository(mirror)?;
+    let listed = until(
+        fetching(mirror)
+            .args(["ls-remote", "--symref", "--", url])
+            .args(refs),
+        deadline,
+    )?;
+    let mut found = Vec::new();
+    let mut head = None;
+    for line in listed.lines() {
+        if let Some(symbolic) = line.strip_prefix("ref: ") {
+            if let Some((target, "HEAD")) = symbolic.split_once('\t') {
+                head = target.strip_prefix("refs/heads/").map(str::to_owned);
+            }
+        } else if let Some((sha, name)) = line.split_once('\t') {
+            found.push((name, sha));
+        }
+    }
+    let tips = refs.iter().map(|name| {
+        let sha = found.iter().find(|(listed, _)| listed == name);
+        sha.map(|(_, sha)| (*sha).to_owned())
+    });
+    Ok((tips.collect(), head))
+}
+
+/// Points each ref of `pins`, as `(commit, ref)`, at its commit in `mirror`, fetching the commits
+/// from `url` unless `mirror` holds them all.
+pub fn pin_commits(
+    mirror: &Path,
+    url: &str,
+    pins: &[(&str, &str)],
+    deadline: Instant,
+) -> Result<(), String> {
+    let held = pins
+        .iter()
+        .all(|(sha, _)| commit_of(mirror, sha).as_deref() == Some(*sha));
+    if held {
+        let updates: String = pins
+            .iter()
+            .map(|(sha, name)| format!("update {name} {sha}\n"))
+            .collect();
+        let mut command = fetching(mirror);
+        command.args(["update-ref", "--stdin"]);
+        return fed_raw_within(
+            &mut command,
+            Some(updates.into_bytes()),
+            deadline.saturating_duration_since(Instant::now()),
+        )
+        .map(drop);
+    }
+    let specs = pins.iter().map(|(sha, name)| format!("+{sha}:{name}"));
+    until(
+        fetching(mirror)
+            .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"])
+            .args(["--", url])
+            .args(specs),
+        deadline,
+    )
+    .map(drop)
+}
+
+/// Deletes each ref under `prefix` in `mirror` that `keep` refuses, then lets git pack and prune
+/// what is left once enough loose objects gather.
+pub fn tidy_mirror(
+    mirror: &Path,
+    prefix: &str,
+    keep: impl Fn(&str) -> bool,
+    deadline: Instant,
+) -> Result<(), String> {
+    let listed = until(
+        fetching(mirror).args(["for-each-ref", "--format=%(refname)", "--", prefix]),
+        deadline,
+    )?;
+    let dropped: String = listed
+        .lines()
+        .filter(|name| !keep(name))
+        .map(|name| format!("delete {name}\n"))
+        .collect();
+    if !dropped.is_empty() {
+        let mut command = fetching(mirror);
+        command.args(["update-ref", "--stdin"]);
+        fed_raw_within(
+            &mut command,
+            Some(dropped.into_bytes()),
+            deadline.saturating_duration_since(Instant::now()),
+        )?;
+    }
+    until(fetching(mirror).args(["gc", "--auto", "--quiet"]), deadline).map(drop)
 }
