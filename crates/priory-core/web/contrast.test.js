@@ -16,7 +16,7 @@ function broken(theme, token, value) {
 test("every theme passes every pair in both modes", () => {
   const result = check(CSS);
   assert.deepEqual(result.themes, ["graphite", "indigo", "ink", "parchment", "abbey", "slate"]);
-  assert.equal(result.pairs, 6 * 2 * 49 + 2 * 3 + 2 * 8);
+  assert.equal(result.pairs, 6 * 2 * (49 + 6 * 6) + 2 * 3 + 2 * 8);
   assert.deepEqual(result.failures.map(brief), []);
   assert.deepEqual(result.missing, []);
 });
@@ -33,6 +33,15 @@ test("a broken token fails its pairs, named with their ratio", () => {
   assert.deepEqual(check(faint).failures.map(brief), ["graphite dark: --on-emph-2 on --emph 1.32 < 4.5"]);
   const whiteOnGold = broken("slate", "on-you", "light-dark(#FFFFFF, #1A1300)");
   assert.deepEqual(check(whiteOnGold).failures.map(brief), ["slate light: --on-you on --you 1.84 < 4.5"]);
+  const paleKeyword = broken("ink", "syn-keyword", "light-dark(#A78BFA, #C4B5FD)");
+  assert.deepEqual(check(paleKeyword).failures.map(brief).filter((line) => line.includes("light")), [
+    "ink light: --syn-keyword on --surface 2.61 < 4.5",
+    "ink light: --syn-keyword on --ok-soft 2.42 < 4.5",
+    "ink light: --syn-keyword on --danger-soft 2.26 < 4.5",
+    "ink light: --syn-keyword on --you-soft 2.37 < 4.5",
+    "ink light: --syn-keyword on --diff-add-word 1.84 < 4.5",
+    "ink light: --syn-keyword on --diff-del-word 1.74 < 4.5",
+  ]);
 });
 
 test("a theme that leaves out a token fails", () => {

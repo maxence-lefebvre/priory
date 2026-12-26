@@ -13,6 +13,8 @@ export const GO = { d: ["/", "Desk"], a: ["/?list=asks", "Asks"], w: ["/work", "
 /** How long G waits for its letter, in ms. */
 export const CHORD_MS = 1500;
 let chordAt = -Infinity;
+/** Whether a G was pressed less than `CHORD_MS` ago, so the next key ends a chord of the place. */
+export const chording = (now = Date.now()) => now - chordAt < CHORD_MS;
 
 /** The asks the list draws, as `rows`, from its elements in page order. A link inside a wide row is that row's, not another. */
 export const rowsOf = (elements) => elements
