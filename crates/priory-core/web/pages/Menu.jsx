@@ -18,6 +18,7 @@ import { newest } from "../queries.js";
 import { signOut } from "../session.js";
 import { ago, clock } from "../times.js";
 import { menuShown, opener } from "../components/MenuButton.jsx";
+import { SearchButton } from "../components/SearchButton.jsx";
 import { Flows } from "./Flows.jsx";
 import { Journals } from "./Journals.jsx";
 import { Memories } from "./Memories.jsx";
@@ -26,7 +27,11 @@ import { Settings, THEMES, push } from "./Settings.jsx";
 import { listClass, usePlace } from "./place.js";
 
 // Drawn as it renders, since the pages it names import this module's button through their tops.
-const screenOf = (name) => ({ workflows: <Flows />, memories: <Memories />, appearance: <Settings />, notifications: <Settings />, journals: <Journals /> })[name] ?? <NotFound />;
+const SCREENS = { workflows: Flows, memories: Memories, appearance: Settings, notifications: Settings, journals: Journals };
+const screenOf = (name) => {
+  const Screen = Object.hasOwn(SCREENS, name) ? SCREENS[name] : NotFound;
+  return <Screen />;
+};
 
 const Row = ({ href, icon, name, meta, mono }) => (
   <li><a href={href}><Icon name={icon} size="s20" /><span className="mrow"><span className={mono ? "mono" : "mname"}>{name}</span>{meta ? <span className="mmeta">{meta}</span> : null}</span><span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li>
@@ -96,7 +101,7 @@ export const MenuList = memo(function MenuList({ heading: Heading = "h1", editin
   const theme = THEMES.find(([key]) => key === root.theme)?.[1] ?? "Graphite";
   return (
     <>
-      <div className="mhead"><Heading id="menu-title">{factory ?? "This factory"}</Heading></div>
+      <div className="fhead"><Heading id="menu-title">{factory ?? "This factory"}</Heading>{phone ? <SearchButton compact /> : null}</div>
       <ul className="links">
         <Row href="/menu/workflows" icon="workflow" name="Workflows" meta={flows ? `${flows.length}, drawn step by step` : "Drawn step by step"} />
         <Row href="/menu/memories" icon="brain" name="Memories" meta={candidates ? (candidates.length ? `${plural(candidates.length, "candidate")} on your Desk` : "No candidate waits") : null} />
@@ -127,6 +132,12 @@ export const Menu = memo(function Menu({ editing = false }) {
 /** The sheet the factory's name opens. A link in it closes it as it opens its page, and closing hands focus back to the name. */
 export const MenuSheet = memo(function MenuSheet() {
   const open = useStore(menuShown);
+  const { href } = usePlace();
+  // Back, or any move to another page, closes it: the page under it changed.
+  useEffect(() => {
+    const dialog = document.getElementById("menu");
+    if (dialog.open) dialog.close();
+  }, [href]);
   useEffect(() => {
     const dialog = document.getElementById("menu");
     const clicked = (event) => { if (event.target === dialog || event.target.closest?.("a[href]")) dialog.close(); };
@@ -142,5 +153,6 @@ export const MenuSheet = memo(function MenuSheet() {
       if (dialog.open) dialog.close();
     };
   }, []);
-  return createPortal(open ? <MenuList heading="h2" /> : null, document.getElementById("menu"));
+  // The page's live region is inert behind the modal sheet, so the sheet says what Edit order did in its own.
+  return createPortal(open ? <><MenuList heading="h2" /><p className="sr announce" aria-live="polite" /></> : null, document.getElementById("menu"));
 });

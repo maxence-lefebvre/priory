@@ -1,4 +1,5 @@
 // Memory candidates (DESIGN.md, Memory candidates): each candidate's full text, then Accept and Drop.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useEffect } from "react";
 import { ARM_MS } from "../asks.js";
 import { Countdown } from "../components/Countdown.jsx";
@@ -67,7 +68,7 @@ export const Memories = memo(function Memories() {
   const n = candidates.length;
   return (
     <div className={listClass(size, "list page")}>
-      <div className="top"><a className="back" href="/menu"><Icon name="chevron-left" size="s22" />Menu</a></div>
+      <BackTop href="/menu" label="Menu" />
       {desk ? <div className="scroll">
         <div className="ask mhead"><h1 className="question">{plural(n, "memory candidate")}</h1>
           <p className="note"><Icon name="brain" size="s15" /><span>An agent wrote each one. Accept gives it to every task&apos;s runs, on every runner. Drop discards it, and the task that wrote it stops getting it.</span></p></div>

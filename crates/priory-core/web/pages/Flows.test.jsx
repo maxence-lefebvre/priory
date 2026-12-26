@@ -47,7 +47,7 @@ test("each workflow draws its diagram, its history, its unattended paths and its
 
 test("a phone draws Back to the factory menu over the page's head, and a factory with no workflow says where to add one", (t) => {
   const html = draw(t, { size: "compact", flows: { workflows: [], paths: [], irreversible: [] } });
-  assert.match(html, /^<div class="flat"><div class="top"><a class="back" href="\/menu">.*Menu<\/a><\/div><div class="lhead"><h1>Flows<\/h1><\/div>/);
+  assert.match(html, /^<div class="flat"><div class="top"><a class="back" href="\/menu">.*Menu<\/a><span class="sp"><\/span><button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"[^>]*>.*?<\/button><\/div><div class="lhead"><h1>Flows<\/h1><\/div>/);
   assert.match(html, /<p class="empty">This factory has no workflows\. Add one under <code>workflows\/<\/code>\.<\/p>/);
 });
 

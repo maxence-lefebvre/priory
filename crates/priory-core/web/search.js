@@ -33,25 +33,30 @@ const FORMER = [["Inbox", "Unrouted events, in History", "/history?kind=unrouted
  * holds name. Each item is { group, title, meta, icon, href } or, for a command, { act } in place of href.
  */
 export function localItems({ layout, desk, journals, reports }) {
-  const panels = navPanels(layout).map((panel) => [PANELS[panel][0], panelHref(panel, layout), PANELS[panel][1]]);
+  // A panel that is also a place of the menu, such as Flows, is one page, found by both names.
+  const panels = navPanels(layout).map((panel) => {
+    const href = panelHref(panel, layout);
+    const place = PLACES.find(([, at]) => at === href);
+    return [PANELS[panel][0], href, PANELS[panel][1], place ? [place[0], ...(place[3] ?? [])] : []];
+  });
   const pages = [...panels, ...PLACES.filter(([, href]) => !panels.some(([, at]) => at === href))]
-    .map(([title, href, icon, also = []]) => ({ group: "Pages", title, href, icon, also }));
+    .map(([title, href, icon, also = []]) => ({ group: "Pages", title, href, icon, also: also.filter((name) => name !== title) }));
   const settings = SETTINGS.map(([title, href, meta, also]) => ({ group: "Settings", title, href, meta, icon: "settings", also }));
-  const former = FORMER.map(([was, title, href]) => ({ group: "Pages", title, href, icon: "history", also: [was], former: true }));
+  const former = FORMER.map(([was, title, href]) => ({ group: "Pages", title, href, icon: "history", also: [was], former: true, id: `was ${was}` }));
   const items = desk?.items ?? [];
   const asks = items.filter((item) => item.kind === "ask" && item.task == null)
-    .map((item) => ({ group: "Asks with no task", title: item.what, meta: `Ask ${item.id}`, href: `/asks/${encodeURIComponent(item.id)}`, icon: "asks" }));
+    .map((item) => ({ group: "Asks with no task", id: item.id, title: item.what, meta: `Ask ${item.id}`, href: `/asks/${encodeURIComponent(item.id)}`, icon: "asks" }));
   const memories = (items.find((item) => item.kind === "memories")?.candidates ?? [])
-    .map((candidate) => ({ group: "Memories", title: candidate.name ?? "", meta: candidate.description ?? "", href: "/menu/memories", icon: "brain" }));
+    .map((candidate) => ({ group: "Memories", id: candidate.id, title: candidate.name ?? "", meta: candidate.description ?? "", href: "/menu/memories", icon: "brain" }));
   const kept = (journals?.journals ?? [])
     .map((journal) => ({ group: "Journals", title: journal.trigger, meta: journal.summary ?? "", href: `/journals/${encodeURIComponent(journal.trigger)}`, icon: "journal", mono: true }));
   const read = (reports ?? []).map((report) => ({ group: "Reports", title: report.greeting ?? "", meta: report.date ?? "", href: `/history?report=${encodeURIComponent(report.task)}`, icon: "reports" }));
   return [...pages, ...former, ...settings, ...asks, ...memories, ...kept, ...read];
 }
 
-/** The commands, last: Add a task with the text typed, and the shortcuts sheet. */
-const commands = (q) => [
-  { group: "Do", title: q ? `Add a task: "${q}"` : "Add a task", act: "add", icon: "plus", shortcut: "N" },
+/** The commands, last: Add a task with the text typed, unless a draft already waits there, and the shortcuts sheet. */
+const commands = (q, drafted) => [
+  { group: "Do", title: q && !drafted ? `Add a task: "${q}"` : "Add a task", meta: q && drafted ? "Your draft waits there" : undefined, act: "add", icon: "plus", shortcut: "N" },
   { group: "Do", title: "Keyboard shortcuts", act: "keys", icon: "keyboard", shortcut: "?" },
 ];
 
@@ -65,12 +70,12 @@ const startsWith = (item, q) => [item.title, ...(item.also ?? [])].some((name) =
  * The local items whose title, meta or old name hold every word of `q`, each with its title marked.
  * One found by its old name says so, and `named` marks one whose name starts with `q`.
  */
-export function findLocal(items, q) {
+export function findLocal(items, q, { drafted = false } = {}) {
   const words = wordsOf(q);
   const text = words.join(" ");
   const held = (item) => words.every((word) => `${item.title} ${item.meta ?? ""} ${(item.also ?? []).join(" ")}`.toLowerCase().includes(word));
   const found = words.length ? items.filter(held) : items.filter((item) => (item.group === "Pages" && !item.former) || item.group === "Settings");
-  const acts = commands(q.trim()).filter((item) => !words.length || item.act === "add" || words.every((word) => item.title.toLowerCase().includes(word)));
+  const acts = commands(q.trim(), drafted).filter((item) => !words.length || item.act === "add" || words.every((word) => item.title.toLowerCase().includes(word)));
   return [...found, ...acts].map(({ also, ...item }) => {
     const was = words.length && !words.every((word) => `${item.title} ${item.meta ?? ""}`.toLowerCase().includes(word)) ? also?.find((name) => words.every((word) => name.toLowerCase().includes(word))) : null;
     return { ...item, meta: was ? `Was ${was}` : item.meta, named: Boolean(text) && NAMED.includes(item.group) && item.act !== "add" && startsWith({ title: item.title, also }, text), spans: marked(item.title, item.act ? [] : words) };
@@ -85,8 +90,8 @@ const shownPassage = ({ passage, title }) => (passage?.length && passage.map((sp
 
 /** A result of /api/search as an item: a task's spans are its passage, else its title marked. */
 export function serverItem(result, words) {
-  const group = SERVER_GROUP[result.kind] ?? "Places";
-  if (result.kind !== "task") return { group, title: result.title, href: result.href, icon: SERVER_ICON[result.kind] ?? "more", spans: marked(result.title, words) };
+  const group = Object.hasOwn(SERVER_GROUP, result.kind) ? SERVER_GROUP[result.kind] : "Places";
+  if (result.kind !== "task") return { group, title: result.title, href: result.href, icon: Object.hasOwn(SERVER_ICON, result.kind) ? SERVER_ICON[result.kind] : "more", spans: marked(result.title, words) };
   const text = words.join(" ");
   const keyed = Boolean(text) && [result.key, result.key?.split(":").at(-1)].some((key) => key?.toLowerCase().startsWith(text));
   return { group, title: result.title, href: result.href, party: result.turn?.party, key: result.key, keyed, meta: result.turn?.why ?? result.state, spans: marked(result.title, words), passage: shownPassage(result) };
@@ -102,7 +107,7 @@ const ORDER = ["Tasks", "Abbots", "Runbooks", "Workflows", "Asks with no task", 
 
 // Tasks: the person's own first, then the other open ones, then the ended ones, each in the server's order.
 const TURN_RANK = { you: 0, nobody: 2 };
-const rank = (item) => (item.keyed ? -1 : TURN_RANK[item.party] ?? 1);
+const rank = (item) => (item.keyed ? -1 : Object.hasOwn(TURN_RANK, item.party ?? "") ? TURN_RANK[item.party] : 1);
 
 /**
  * The rows to draw, by group: the server's results that `filter` keeps, then the local ones. A group
@@ -125,11 +130,15 @@ export function rows(server, local, filter = "all") {
  * on screen and the text they answer, and `status`: idle, asking, slow, busy (a 503: the last results
  * stay), failed, or offline (only what this device holds).
  */
+// The longest text the server searches, in characters.
+const MAX_CHARS = 200;
+
 export const START = { q: "", seq: 0, results: [], answered: "", status: "idle", error: null };
 
 /** The state as the person types `q`: a new sequence number, unless the server cannot be asked. */
 export function typed(state, q, online) {
-  const text = q.trim();
+  // Cut by characters, as the server counts them, so no emoji is cut in two.
+  const text = [...q].slice(0, MAX_CHARS).join("").trim();
   if (!text) return { ...START, seq: state.seq + 1 };
   if (!online) return { ...state, q: text, seq: state.seq + 1, results: [], answered: "", status: "offline" };
   return { ...state, q: text, seq: state.seq + 1, status: "asking", error: null };
@@ -157,3 +166,56 @@ export function statusLine({ status, error, answered: of }) {
   if (status === "offline") return "Offline: pages and commands only. Tasks and the rest need the server.";
   return null;
 }
+
+/** The key a row keeps while the rows around it change: its group, where it leads and its own id. */
+export const itemKey = (item) => `${item.group} ${item.href ?? item.act} ${item.id ?? ""}`;
+
+/**
+ * What the person did in the search: the text, the filter, the selected row's key, whether they
+ * moved it themselves, and whether an Enter waits for the newest text's reply.
+ */
+export const VIEW = { text: "", filter: "all", selected: null, moved: false, held: false };
+
+/** The index of the selected row in `list`, or the first row once it is gone. */
+export function selectedAt(view, list) {
+  const at = view.selected === null ? -1 : list.findIndex((item) => itemKey(item) === view.selected);
+  return at < 0 ? 0 : at;
+}
+
+/** The view after `action`: type, open, close, filter, point (a pointer over a row), move (an arrow key) or hold. */
+export function viewed(view, action) {
+  switch (action.type) {
+    case "type": return { ...VIEW, text: action.text };
+    case "open": return { ...view, filter: "all", selected: null, moved: false, held: false };
+    case "close": return { ...view, held: false };
+    case "filter": return { ...view, filter: action.filter, selected: null, moved: false, held: false };
+    case "point": return view.selected === action.key ? view : { ...view, selected: action.key };
+    case "hold": return { ...view, held: true };
+    case "move": {
+      const { list, step } = action;
+      if (!list.length) return view;
+      return { ...view, selected: itemKey(list[(selectedAt(view, list) + step + list.length) % list.length]), moved: true };
+    }
+    default: return view;
+  }
+}
+
+// Whether the newest text's reply is still out.
+const pending = (state) => state.status === "asking" || state.status === "slow";
+
+/**
+ * What Enter does: { pick } a row, { hold } until the newest text's reply lands, or null with no row.
+ * It picks at once a row the person moved to, or a first row whose name starts with the text, as
+ * such a row ranks before any task.
+ */
+export function entered(view, state, list) {
+  if (pending(state) && !view.moved && !list[0]?.named) return { hold: true };
+  const item = list[selectedAt(view, list)];
+  return item ? { pick: item } : null;
+}
+
+/** The row a held Enter opens once the reply landed or failed, or null while it is out. */
+export const released = (view, state, list) => (view.held && !pending(state) ? list[selectedAt(view, list)] ?? null : null);
+
+/** Whether `event` is an Enter that picks, not one that ends an input method's composition. */
+export const isEnter = (event) => event.key === "Enter" && !event.isComposing && event.keyCode !== 229;

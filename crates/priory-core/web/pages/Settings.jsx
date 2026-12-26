@@ -1,4 +1,5 @@
 // Settings: Appearance, with the keyboard setting, and Notifications (DESIGN.md, Settings). A phone opens them from the factory menu.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useEffect, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { KeysBox } from "../components/KeysSheet.jsx";
@@ -27,7 +28,7 @@ if (typeof window !== "undefined") {
 export const Settings = memo(function Settings() {
   const { size, section } = usePlace();
   const screen = section === "notifications" ? <Notifications /> : <Appearance />;
-  const back = size === "compact" ? <div className="top"><a className="back" href="/menu"><Icon name="chevron-left" size="s22" />Menu</a></div> : null;
+  const back = size === "compact" ? <BackTop href="/menu" label="Menu" /> : null;
   return <div className={listClass(size, "list ")}>{back}{screen}</div>;
 });
 

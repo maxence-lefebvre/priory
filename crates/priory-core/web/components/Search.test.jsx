@@ -36,7 +36,7 @@ test("a row that is not the current one shows no Enter, and a command shows its 
 
 test("Ctrl K and Cmd K open the search, and Alt or Shift with K, or K alone, do not", (t) => {
   let shown = 0;
-  const dialog = { open: false, showModal: () => { shown += 1; } };
+  const dialog = { open: false, showModal: () => { shown += 1; }, dispatchEvent() {} };
   t.mock.method(document, "getElementById", (id) => (id === "search" ? dialog : null));
   const key = (init) => { let stopped = false; chord({ key: "k", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...init, preventDefault: () => { stopped = true; } }); return stopped; };
   assert.equal(key({ ctrlKey: true }), true);
@@ -51,4 +51,19 @@ test("Ctrl K and Cmd K open the search, and Alt or Shift with K, or K alone, do 
 test("the wide button names the search and its key, and the phone's is an icon with a name", () => {
   assert.match(renderToStaticMarkup(<SearchButton />), /aria-keyshortcuts="Control\+K Meta\+K">.*<span>Search or run<\/span><kbd>Ctrl K<\/kbd><\/button>$/);
   assert.match(renderToStaticMarkup(<SearchButton compact />), /^<button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"/);
+});
+
+test("Ctrl K over the menu or the shortcuts closes that sheet and opens the search, and over the Add sheet does nothing", (t) => {
+  const opened = [];
+  const dialog = { open: false, showModal: () => opened.push("search"), dispatchEvent() {} };
+  const open = { id: "menu", close: () => opened.push(`${open.id} closed`) };
+  t.mock.method(document, "getElementById", (id) => (id === "search" ? dialog : null));
+  t.mock.method(document, "querySelector", () => open);
+  const press = () => chord({ key: "k", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  press();
+  open.id = "shortcuts";
+  press();
+  open.id = "add";
+  press();
+  assert.deepEqual(opened, ["menu closed", "search", "shortcuts closed", "search"]);
 });

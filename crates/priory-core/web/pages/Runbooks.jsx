@@ -2,6 +2,7 @@
 // belongs to no batch, with the New runbook form, each row's menu, the step panel, notes, Close, and
 // Talk to the task that opened one. Titles come from issues and pull requests, so each is a text
 // child, never HTML or Markdown.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useEffect, useRef, useState } from "react";
 import { adding, changeAdd, openAdd } from "../components/AddSheet.jsx";
 import { Countdown } from "../components/Countdown.jsx";
@@ -59,7 +60,7 @@ export const Runbooks = memo(function Runbooks() {
   const open = size !== "compact" && book && (drafts[book.id] || step);
   return (
     <div ref={page} className={`${listClass(size, "list page")}${open ? " rbopen" : ""}`}>
-      {size === "compact" ? <div className="top"><a className="back" href="/menu"><Icon name="chevron-left" size="s22" />Menu</a></div> : null}
+      {size === "compact" ? <BackTop href="/menu" label="Menu" /> : null}
       <div className="jhead"><h1>Runbooks</h1>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</div>
       <div className="scroll">
         <Status read={read} />

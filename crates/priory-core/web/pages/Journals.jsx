@@ -1,5 +1,6 @@
 // Journals (DESIGN.md, Journals panel): what each trigger's runs keep between them, read-only. A
 // journal's string bodies render as agent markdown, through Markdown; summaries stay text.
+import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -24,7 +25,8 @@ function partsOf(href) {
 }
 
 // What the abbots own, so each journal's link opens where it lives, or null before it is read.
-const useIds = () => useOwners(usePlace().abbots);
+// What the abbots own needs every abbot, read in any order.
+const useIds = () => useOwners(usePlace().factoryAbbots);
 
 export const Journals = memo(function Journals() {
   const { size, href } = usePlace();
@@ -32,7 +34,7 @@ export const Journals = memo(function Journals() {
   return <div className={listClass(size, "list page")}>{trigger ? <Journal trigger={trigger} part={part} /> : <List size={size} />}</div>;
 });
 
-const Back = ({ href, label }) => <div className="top"><a className="back" href={href}><Icon name="chevron-left" size="s22" />{label}</a></div>;
+const Back = ({ href, label }) => <BackTop href={href} label={label} />;
 
 /** What a read says before its rows: the page's skeleton or its error until the first read lands, then whether it is stale. */
 const Status = memo(function Status({ read, what, shape = "rows" }) {

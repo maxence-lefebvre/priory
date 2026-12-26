@@ -26,7 +26,8 @@ test("each page the factory menu took lands under /menu, with its query and its 
   assert.equal(moved("/settings/appearance"), "/menu/appearance");
   assert.equal(moved("/settings/notifications"), "/menu/notifications");
   assert.equal(moved("/journals?x=1"), "/menu/journals?x=1");
-  for (const href of ["/settings/other", "/more/x", "/menu", "/menu/workflows"]) assert.equal(moved(href), null, href);
+  assert.equal(moved("/settings/other"), "/menu/appearance", "Settings drew Appearance for a screen it did not know");
+  for (const href of ["/more/x", "/menu", "/menu/workflows", "/constructor", "/toString", "/__proto__", "/hasOwnProperty"]) assert.equal(moved(href), null, href);
 });
 
 test("a journal moves under the menu once the abbots are read, and only when no abbot owns its trigger", () => {

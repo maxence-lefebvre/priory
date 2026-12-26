@@ -598,8 +598,10 @@ link, Back and a reload reach it, and the phone's Menu tab opens it.
   panel lists them. The menu reads what each abbot owns once, since only a factory reload changes it.
 - "Sign out of this device" is a `.btn secondary` in its own group under them, with no chevron: it
   acts at once, and it opens no page.
-- A link in the sheet closes it as its page opens. Esc and a tap on the backdrop close it, and the
-  focus goes back to the name.
+- A link in the sheet closes it as its page opens, and so does Back. Esc and a tap on the backdrop
+  close it, and the focus goes back to the name. Edit order speaks in the sheet's own live region,
+  since the page's is inert behind it.
+- A phone reads the abbots' order only while the menu is open or is the page.
 - Its pages: `/menu/workflows` ([Flows panel](#flows-panel)), `/menu/memories` ([Memory
   candidates](#memory-candidates)), `/menu/appearance` and `/menu/notifications`
   ([Settings](#notifications-screen)), and `/menu/journals` with each trigger no abbot owns
@@ -611,8 +613,12 @@ link, Back and a reload reach it, and the phone's Menu tab opens it.
 ### Search
 
 One field over every page finds what a person names and opens it. `Ctrl K` or `Cmd K` opens it
-from anywhere, in a field too, and so do the top bar's button and the phone's search icon. `/`
-opens it on a page with no filter of its own; on Tasks and Runbooks `/` still focuses the filter.
+from any page, in a field too, and so do the top bar's button and the phone's search icon. Over
+the factory menu or the shortcuts sheet it closes that sheet first. Over the Add sheet or an
+answer, which hold words, it does nothing. `/` opens it on a page with no filter of its own; on
+Tasks and Runbooks `/` still focuses the filter. On a phone the search icon sits in each list's
+top, in the back bar of the task, batch, abbot, Runbooks, Terminal and menu pages, and in the
+menu's head. The phone Desk's top waits for the Desk's own slice, so its search is the Menu tab's.
 On a wide screen it is a 640 px box at 12% from the top on `--surface`; on a phone it fills the
 screen, with Close at the top.
 
@@ -622,32 +628,43 @@ screen, with Close at the top.
 - **Groups**, in this order, each a 13 px head with its count: Tasks, Abbots, Runbooks and
   Workflows from `GET /api/search`; then what this device holds: Asks with no task and Memories
   from the Desk, Pages, Settings, Journals from the journals read and Reports from the reports
-  read; then Do. Do holds Add a task, with the text typed, and Keyboard shortcuts.
+  read; then Do. Do holds Add a task, with the text typed, and Keyboard shortcuts. While a draft
+  waits in the Add sheet, it reads only "Add a task", with "Your draft waits there".
 - **Order**: a group with a task whose key starts with the text comes first. Then a group with a
   page, a setting or a command whose name starts with it, so "queue" and Enter opens the Queue.
   Such an item leads its group. Tasks list the person's own first, then the other open ones, then
   the ended ones, each in the server's order.
 - **Old names**: a page or setting is also found by the name it had: Settings, More and Flows.
+  A page has both its names: the Flows tab is also found as Workflows, the menu's name for it.
   Inbox, Reports, Costs and Changed find their place in History. A row found by its old name says
   "Was Settings".
 - **Row**, 44 px or more: the turn's [mark](#turn-marks) for a task, else an icon; the title in
   600 weight; then the key in mono and the turn's line in `--text-3`, under it on a phone. A task
   whose best match is not its title shows that passage in quotes on a second line. A matched word
-  takes the Tasks filter's `.hit`, bold and underlined: gold stays for what is the person's. The marks come from the passage's spans and from the words typed, and are
-  drawn as text, never as HTML. The current row sits on `--raised`, with "Enter" on its right on
+  takes the Tasks filter's `.hit`, bold and underlined: gold stays for what is the person's. The
+  marks come from the passage's spans and from the words typed, and are drawn as text, never as
+  HTML. The current row sits on `--raised`, with "Enter" on its right on
   a fine pointer.
 - **Filters**: once tasks are found, chips Everything, Yours, Running and Ended, each with its
   count, keep the tasks whose turn is the person's, an agent's or nobody's. A filter keeps Do.
-- **Typing**: the server is asked 80 ms after the last key. A newer search drops the older
+  New text and each open put it back to Everything.
+- **Typing**: the server is asked 150 ms after the last key, with at most 200 characters. Each
+  open, and each reconnect while it is open, asks again, so a task's state is never stale. A newer search drops the older
   one's reply, and the rows on screen stay until the newer one answers. Past 1 s a line says
   "Still searching tasks…". A `503` keeps the last tasks and says which text they are for. Another
   failure says why and keeps the pages and commands. Offline, the search asks nothing and says that
   tasks and the rest need the server. With nothing found, the last line names only what was
   searched: "No page or setting holds" while the tasks were not.
-- **Keys**: the arrows move the current row, around the ends, and Enter opens it. Esc closes the
-  search and gives the focus back to what opened it. The focus stays in the field: a tap on a row
-  or a chip never takes it. A screen reader hears the count found from a status region, and the
-  current row through `aria-activedescendant`.
+- **Keys**: the arrows move the current row, around the ends, and Enter opens it. The current row
+  stays on its item while rows land around it, and goes back to the first once its item is gone.
+  While the newest text has no answer, Enter waits and says "Opens the first result once the
+  search answers…", then opens what shows first once the reply lands or fails. It opens at once a
+  row the person moved to, or a first row whose name starts with the text. New text, Esc and a
+  close drop it. An Enter that ends an input method's composition opens nothing. Esc closes the
+  search and gives the focus back to what opened it, and so does a move to another page, Back
+  included. The focus stays in the field: a tap on a row or a chip never takes it. A screen reader
+  hears the count found and the slow, busy, failed, offline and waiting lines from status regions,
+  and the current row through `aria-activedescendant`.
 - **Acts**: a row opens its page. Add a task opens the [Add](#add) sheet with the text typed, when
   its draft is empty, and the person sends it there. The search itself changes nothing.
 
@@ -2332,7 +2349,7 @@ every duration is zero, so each change below happens in place.
 - Every control works by keyboard. Desktop shortcuts: `j` and `k` move, `Enter` opens, `1` to
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
-  the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from anywhere, a field included. `g` then a letter opens a
+  the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a
   panel: `d` Desk, `a` Asks, `t` Tasks, `q` Queue, `b` Runbooks. `g` then `n` opens the
   next ask: the open ask that ranks first, the one the Answer capsule opens. With no open ask it
   opens Asks, which says so. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.

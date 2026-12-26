@@ -27,8 +27,9 @@ export function moved(href, owners = null) {
     return next.startsWith("/menu") ? to(next, {}, query, [], hash) : null;
   }
   if (rest.length) return null;
-  if (MENU[first] && !id) return to(MENU[first], {}, query, [], hash);
-  if (first === "settings" && (!id || id === "appearance" || id === "notifications")) return to(`/menu/${id ?? "appearance"}`, {}, query, [], hash);
+  if (Object.hasOwn(MENU, first ?? "") && !id) return to(MENU[first], {}, query, [], hash);
+  // Settings drew Appearance for any screen it did not know, so its old links still land there.
+  if (first === "settings") return to(`/menu/${id === "notifications" ? "notifications" : "appearance"}`, {}, query, [], hash);
   const view = query.get("view");
   if (first === "tasks" && !id && view === "changed") return to("/history", {}, query, ["view"], hash);
   if (first === "reports") return to("/history", id ? { report: decoded(id) } : { kind: "report" }, query, [], hash);

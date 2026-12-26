@@ -1585,9 +1585,9 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .fac { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control); max-width: 16em; padding: 0 6px; margin-left: -6px; border-radius: var(--radius-md); color: var(--text); }
 .fac > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fac .ico { color: var(--text-2); flex: none; }
-.top .fac { max-width: 9em; margin: 0; font-size: 15px; }
-.mhead { padding: 14px var(--gutter) 10px; }
-.mhead :is(h1, h2) { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); overflow-wrap: anywhere; }
+.top button.fac { max-width: 9em; margin: 0; font-size: 15px; }
+.fhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px var(--gutter) 10px; }
+.fhead :is(h1, h2) { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); overflow-wrap: anywhere; }
 .mrow { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding: 10px 0; }
 .mrow .mono { font: 500 var(--type-mono) var(--font-mono); overflow-wrap: anywhere; }
 .mmeta { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
@@ -1618,6 +1618,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .sfilters .kind { height: var(--control); padding: 0 12px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--control-line); font: 600 13px/1 var(--font-ui); }
 .sfilters .kind[aria-pressed="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
 .sstatus { display: flex; gap: 6px; align-items: center; padding: 4px var(--gutter) 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.sstatus:empty { padding: 0; }
 #search-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
 .sgroup { padding: 14px var(--gutter) 6px; font: 600 13px/1.2 var(--font-ui); color: var(--text); }
 .sgroup .num { margin-left: 4px; font-weight: 400; color: var(--text-3); }

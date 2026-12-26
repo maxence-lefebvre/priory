@@ -98,3 +98,22 @@ test("the tasks found list the person's own first, then the other open ones, the
   const found = [task(1, "nobody"), task(2, "agent"), task(3, "you"), task(4, "nobody"), task(5, "agent"), task(6, "you")];
   assert.deepEqual(rows(found, []).map((item) => item.href), ["/tasks/3", "/tasks/6", "/tasks/2", "/tasks/5", "/tasks/1", "/tasks/4"]);
 });
+
+test("a long text is cut by characters, as the server counts them, so an emoji is never cut in two", () => {
+  const q = `${"a".repeat(199)}😀😀`;
+  const asked = typed(START, q, true);
+  assert.equal([...asked.q].length, 200);
+  assert.equal(asked.q.at(-1), "\ude00");
+  assert.doesNotThrow(() => encodeURIComponent(asked.q));
+});
+
+test("a page is found by the name the menu gives it too: Workflows finds the Flows tab", () => {
+  const found = findLocal(localItems({ layout: LAYOUT }), "workflows").filter((item) => !item.act);
+  assert.deepEqual(found.map((item) => [item.title, item.href]), [["Flows", "/menu/workflows"]]);
+});
+
+test("Add a task promises the text typed only when no draft waits in the Add sheet", () => {
+  const add = (drafted) => findLocal([], "refund", { drafted }).find((item) => item.act === "add");
+  assert.deepEqual([add(false).title, add(false).meta], ['Add a task: "refund"', undefined]);
+  assert.deepEqual([add(true).title, add(true).meta], ["Add a task", "Your draft waits there"]);
+});

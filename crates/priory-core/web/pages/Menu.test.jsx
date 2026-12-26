@@ -25,14 +25,14 @@ function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = tru
   cache.setQueryData(["desk"], { autopilot, items: [{ kind: "memories", candidates: [{ id: "c1" }, { id: "c2" }] }] });
   cache.setQueryData(["journals"], { journals: [{ trigger: "daily-report", summary: "Sent" }, { trigger: "weekly-retro", summary: "Ranked 5 fixes" }, { trigger: "abbot-lookout", summary: "Woke" }] });
   if (read) cache.setQueryData(["abbot-owns", "bonjour", "lookout", "scribe"], [PANEL("bonjour", []), PANEL("lookout", ["daily-report"]), PANEL("scribe", [])]);
-  const place = { size, layout: LAYOUT, abbots, factory: "shop", href, at: where(href), section: href.split("/")[2] };
+  const place = { size, layout: LAYOUT, abbots, factoryAbbots: abbots, factory: "shop", href, at: where(href), section: href.split("/")[2] };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Menu editing={editing} /></Place.Provider></QueryClientProvider>);
 }
 const hrefs = (html) => [...html.matchAll(/<a href="([^"]+)">/g)].map(([, href]) => href);
 
 test("the menu lists the factory's own pages, then on a phone the panels past four and the abbots, then the journals no abbot owns and the sign-out", (t) => {
   const html = draw(t);
-  assert.match(html, /^<div class="flat"><div class="scroll menu-page"><div class="mhead"><h1 id="menu-title">shop<\/h1><\/div>/);
+  assert.match(html, /^<div class="flat"><div class="scroll menu-page"><div class="fhead"><h1 id="menu-title">shop<\/h1><button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"[^>]*>.*?<\/button><\/div>/);
   assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals", "/queue", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"]);
   assert.match(html, /Memories<\/span><span class="mmeta">2 candidates on your Desk<\/span>/);
   assert.match(html, /<a href="\/">.*Autopilot<\/span><span class="mmeta">Off<\/span>/);
@@ -63,6 +63,7 @@ test("each address under the menu draws its page, with a back link to the menu o
   assert.match(draw(t, { href: "/menu/journals/weekly-retro/documents" }), /<a class="back" href="\/menu\/journals">.*<h1 class="mono">weekly-retro<\/h1>.*href="\/menu\/journals\/weekly-retro\/documents" aria-selected="true"/);
   assert.match(draw(t, { href: "/menu/workflows" }), /<a class="back" href="\/menu">.*<h1>Flows<\/h1>/);
   assert.match(draw(t, { href: "/menu/other" }), /Page not found/);
+  for (const href of ["/menu/constructor", "/menu/toString"]) assert.match(draw(t, { href }), /Page not found/, href);
 });
 
 test("while autopilot is on, its row says until when, at what level and how it went, and leads to the Desk, where it turns off", (t) => {

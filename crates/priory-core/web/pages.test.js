@@ -32,6 +32,7 @@ test("each page has its own title, a task by its key", () => {
   assert.equal(pageTitle("/menu/appearance", data), "Appearance · Priory");
   assert.equal(pageTitle("/menu/notifications", data), "Notifications · Priory");
   assert.equal(pageTitle("/menu/workflows", data), "Flows · Priory");
+  for (const path of ["/menu/toString", "/menu/constructor", "/menu/__proto__"]) assert.equal(pageTitle(path, data), "Page not found · Priory", path);
   assert.equal(pageTitle("/menu/journals", data), "Journals · Priory");
   assert.equal(pageTitle("/menu/journals/nightly", data), "Journal of nightly · Priory");
   assert.equal(pageTitle("/terminals", data), "Page not found · Priory");
