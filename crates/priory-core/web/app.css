@@ -1300,6 +1300,12 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbtabs a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--chip); padding: 0 10px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font: 500 var(--type-small) var(--font-ui); color: var(--text); white-space: nowrap; }
 .rbtabs a .num { color: var(--text-3); font-size: 13px; }
 .rbtabs a[aria-selected="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
+/* A tab never grows past the strip, so the picked one can always show whole; its title ends with an ellipsis first. */
+.rbtabs a { max-width: 100%; }
+.rbtabs a .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* On a phone, New runbook keeps only its icon, so the tabs get the row's width. */
+.flat .rbtabs > #rb-new { width: var(--chip); padding: 0; justify-content: center; }
+.flat .rbtabs > #rb-new span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .rbtabs a[aria-selected="true"] .num { color: var(--on-emph); }
 .rbook { display: flex; flex-direction: column; gap: 12px; padding: 16px var(--gutter) 24px; }
 .rbhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }

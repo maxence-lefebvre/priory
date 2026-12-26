@@ -14,6 +14,7 @@ import { clock, date, today } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useRunbooks } from "../hooks/useRunbooks.js";
+import { useSelectedInView } from "../hooks/useSelectedInView.js";
 import { armedFor, closeRunbook, closing, drawnNotes, drawnSteps, edits, gateStep, moveBody, moveStep, noteOf, openNew, opening, pickKey, previewWords, removeNote, removeStep, seen, shellQuote, startable, startRunbook, toggleMenu, typeDraft } from "../runbookedits.js";
 import { forms, openForm, openStep, sendNote, typeNote } from "../runbookform.js";
 import { cursor, cursorOf, showRunbook } from "../runbookkeys.js";
@@ -52,6 +53,8 @@ export const Runbooks = memo(function Runbooks() {
   const page = useRef(null);
   useKeptFocus(page);
   const tabs = runbooks.map((runbook) => named(runbook).id).join(" ");
+  const tablist = useRef(null);
+  useSelectedInView(tablist, `${tabs} ${!form && shown ? named(shown).id : ""}`);
   useEffect(() => showRunbook({ tabs: tabs.split(" ") }), [tabs]);
   useEffect(() => () => showRunbook(null), []);
   const book = shown && !form ? named(shown) : null;
@@ -66,17 +69,17 @@ export const Runbooks = memo(function Runbooks() {
         <Status read={read} />
         {runbooks.length ? (
           <div className="rbtabs">
-            <div role="tablist" aria-label="Runbooks">
+            <div role="tablist" aria-label="Runbooks" ref={tablist}>
               {runbooks.map((runbook) => {
                 const { id: tab, title } = named(runbook);
                 return (
                   <a key={tab} role="tab" href={`/work/runbooks/${tab}`} aria-selected={!form && runbook === shown} onClick={() => openNew(false)}>
-                    {title}<span className="num">{`${left(runbook)} to do`}</span>
+                    <span className="tt">{title}</span><span className="num">{`${left(runbook)} to do`}</span>
                   </a>
                 );
               })}
             </div>
-            <button type="button" id="rb-new" className="btn secondary" aria-expanded={form ? "true" : "false"} onClick={() => openNew(!form)}><Icon name="plus" size="s15" />New runbook</button>
+            <button type="button" id="rb-new" className="btn secondary" aria-expanded={form ? "true" : "false"} onClick={() => openNew(!form)}><Icon name="plus" size="s15" /><span>New runbook</span></button>
           </div>
         ) : null}
         {said ? <p className="note" role="status">{said}</p> : null}
