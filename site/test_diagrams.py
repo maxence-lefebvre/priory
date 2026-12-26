@@ -11,7 +11,6 @@ PLACES = {
     "task-flow": ["docs/concepts.md"],
     "pieces": ["docs/daemon/overview.md"],
     "workflow": ["GETTING_STARTED.md"],
-    "ask": ["docs/daemon/waits.md"],
     "runners": ["docs/daemon/runners.md"],
 }
 
