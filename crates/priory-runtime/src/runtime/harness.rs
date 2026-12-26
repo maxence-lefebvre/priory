@@ -396,10 +396,23 @@ impl Harness for ClaudeCode {
         crate::trust::claude_holds(&config, &[worktree, clone])
     }
 
+    /// 2.1.358 heads the dialog "Trust this folder?", or "Trust this repository?" for a worktree
+    /// whose clone it asks about, where older versions wrote "Accessing workspace:".
     fn asks_trust(&self, screen: &str) -> bool {
-        screen.contains("Accessing workspace:")
-            && (screen.contains("Yes, I trust this folder")
-                || screen.contains("Quick safety check"))
+        [
+            "Accessing workspace:",
+            "Trust this folder?",
+            "Trust this repository?",
+        ]
+        .iter()
+        .any(|title| screen.contains(title))
+            && [
+                "Yes, I trust this folder",
+                "Yes, I trust this repository",
+                "Quick safety check",
+            ]
+            .iter()
+            .any(|option| screen.contains(option))
     }
 
     /// Claude draws its input box between two rules; a dialog's `❯` has no rule right above it.
