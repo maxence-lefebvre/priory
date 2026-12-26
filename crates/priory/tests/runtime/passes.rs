@@ -67,6 +67,36 @@ fn a_head_that_waits_for_memory_lets_two_tasks_that_fit_start_first_then_holds_t
 }
 
 #[test]
+fn a_head_that_waits_for_a_pause_in_its_wait_for_memory_gives_no_new_passes() {
+    let mut setup = Setup::new("passes-pause");
+    with_review(&setup, "20GB");
+    setup.memory(20);
+    setup.hold("hold-stop");
+    setup.publish(&requested_in(42, Some("now")));
+    for issue in [43, 44, 45] {
+        setup.publish(&review_requested(issue));
+    }
+    setup.start();
+    setup.until("tasks", |rows| {
+        rows.len() == 4 && task(rows, "4")[7] == BEHIND
+    });
+    assert_eq!(started(&setup), ["2", "3"]);
+
+    assert!(setup.priory(&["pause"]).status.success());
+    setup.until("tasks", |rows| {
+        task(rows, "1")[7].starts_with("waits: priory is paused")
+    });
+    assert!(setup.priory(&["unpause"]).status.success());
+
+    setup.until("tasks", |rows| {
+        task(rows, "1")[7].starts_with("waits for room: ")
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(started(&setup), ["2", "3"]);
+    assert_eq!(task(&setup.rows("tasks"), "4")[7], BEHIND);
+}
+
+#[test]
 fn a_head_a_person_moved_to_the_top_holds_every_task_behind_it() {
     let mut setup = Setup::new("passes-moved");
     with_review(&setup, "20GB");
