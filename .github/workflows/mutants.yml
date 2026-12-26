@@ -1,0 +1,117 @@
+name: Mutants
+
+# Mutation testing of the code that decides, once a week and by hand. It blocks nothing:
+# scripts/mutants/groups.json says which files and which tests, and the run's summary lists the survivors.
+on:
+  schedule:
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: Groups of scripts/mutants/groups.json to test, comma separated; empty tests every group
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Each mutant relinks the runtime test binary: less debug info links it sooner.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  APT: -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-mutants@27.1.0
+      - id: plan
+        env:
+          MUTANTS_GROUPS: ${{ inputs.groups }}
+        run: echo "matrix=$(node scripts/mutants/shards.mjs plan)" >> "$GITHUB_OUTPUT"
+
+  mutants:
+    needs: plan
+    runs-on: ubuntu-latest
+    # groups.json sizes each shard to end well within this.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.group }} ${{ matrix.shard }}/${{ matrix.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: mutants
+          save-if: ${{ matrix.shard == 0 }}
+      - name: Install tmux for the runtime tests
+        timeout-minutes: 3
+        run: command -v tmux || (sudo apt-get $APT update && sudo apt-get $APT install -y tmux)
+      - run: mkdir -p target/tmp
+      # Ends a few minutes before the job does, so the outcomes so far are uploaded.
+      - name: Test the shard's mutants
+        timeout-minutes: 52
+        env:
+          GROUP: ${{ matrix.group }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: node scripts/mutants/shards.mjs run "$GROUP" "$SHARD" "$SHARDS" "out/$GROUP-$SHARD"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-${{ matrix.group }}-${{ matrix.shard }}
+          path: |
+            out/*/mutants.out/*.txt
+            out/*/mutants.out/outcomes.json
+          retention-days: 14
+          if-no-files-found: warn
+
+  report:
+    needs: mutants
+    if: always() && needs.mutants.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-*
+          path: shards
+      # The last run's survivors, so the report can put the new ones first.
+      - name: Download the last run's survivors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=survivors&per_page=20" \
+            --jq "[.artifacts[] | select(.expired | not) | select(.workflow_run.id != $GITHUB_RUN_ID)][0].workflow_run.id // empty")
+          if [ -n "$id" ]; then gh run download "$id" -n survivors -D previous; fi
+      - name: Write the report
+        run: node scripts/mutants/report.mjs shards previous/survivors.json survivors.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: survivors
+          path: survivors.json
+          retention-days: 90
