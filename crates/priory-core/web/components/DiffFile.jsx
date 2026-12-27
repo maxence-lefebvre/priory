@@ -62,6 +62,8 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
   const view = useRef(null);
   const [near, setNear] = useState(false);
   const [asked, setAsked] = useState(false);
+  // A comment on a generated file, a draft or a box, shows its lines without being asked.
+  if (!asked && (notes.length || aside)) setAsked(true);
   const [module, setModule] = useState({ state: "idle" });
   const first = kindOf(file);
   const wanted = near && !first.says && (!first.hold || asked);
