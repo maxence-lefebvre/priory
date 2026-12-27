@@ -33,7 +33,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
     SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245, SCHEMA_246, SCHEMA_247, SCHEMA_248, SCHEMA_249,
-    SCHEMA_250, SCHEMA_251, SCHEMA_252,
+    SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253,
 ];
 
 /// What a migration does to the releases before it.
@@ -360,7 +360,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 251 only adds `ask_pictures` and `picture_bytes`: a release before it shows no picture,
     // checks no answer against one and leaves the rows.
     Kind::Additive,
-    // 252 only adds `doings` and `doing_posts`: a release before it serves no `doing` and posts
+    // 252 only adds the copies of other runners' pictures and their parts, wants and sends: a
+    // release before it shows no other runner's picture and leaves the rows.
+    Kind::Additive,
+    // 253 only adds `doings` and `doing_posts`: a release before it serves no `doing` and posts
     // none, and leaves the rows.
     Kind::Additive,
 ];

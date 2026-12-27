@@ -41,9 +41,15 @@ pub(super) fn view(
     let mut live = Live::new(factory, watch, trace.revision.clone(), server);
     let mut link = Link::default();
     let mut beat = None;
+    let mut swept: Option<std::time::Instant> = None;
     loop {
         if runtime::stopping() {
             return listening.stop(|line| seen(&mut db, factory, line));
+        }
+        // A view-only machine runs no sweep, yet it keeps the copies of other runners' pictures.
+        if swept.is_none_or(|at| at.elapsed() >= Duration::from_secs(3600)) {
+            runners::pictures::sweep(&db, intake::now()?)?;
+            swept = Some(std::time::Instant::now());
         }
         live.poll(&mut db, &trace, false)?;
         let trace = live.trace(&trace);

@@ -977,23 +977,3 @@ CREATE TABLE IF NOT EXISTS picture_bytes (
     "PRAGMA user_version = 251;
 "
 );
-
-// What each task's agent is doing, in one sentence, from its newest source, and the sentence its
-// runner last posted on the log apart from a task post, with when.
-pub(super) const SCHEMA_252: &str = concat!(
-    "CREATE TABLE IF NOT EXISTS doings (
-  task   INTEGER PRIMARY KEY,
-  source TEXT NOT NULL CHECK (source IN ('tool', 'message', 'progress')),
-  text   TEXT NOT NULL,
-  time   TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS doing_posts (
-  task   INTEGER PRIMARY KEY,
-  said   TEXT NOT NULL,
-  posted TEXT NOT NULL
-);
-",
-    bumps!("doings"),
-    "PRAGMA user_version = 252;
-"
-);

@@ -14,7 +14,7 @@ Decided by the person, after the design review:
 - Approve and Request changes ship with Comment, in slice 3. Where an approval can merge, Approve
   takes a second tap.
 - The diff beside the end is always readable: no line of code is cut without a way to read it.
-  Split stays the desktop default at 1440 px, with wrapped lines.
+  Split is the desktop default at 1440 px, with wrapped lines.
 - The diff's width rule ships first, by itself, for a task's page.
 
 ## What the page has today
@@ -123,13 +123,14 @@ The end takes 640 px in place of both left columns, the head's 376 px and the tr
 (`.review.wide3.ending` in `app.css`). So the diff keeps the width it had while the person read.
 Measured on the demo's review page with the end open, the diff column and each file card are:
 
-| Window | Diff column | File card | Each side's code in split |
+| Window | Diff column | File card | Each side in split, numbers included |
 | ------ | ----------- | --------- | ------------------------- |
 | 1280 px | 576 px | 536 px | 266 px |
 | 1440 px | 736 px | 696 px | 346 px |
 | 1920 px | 1216 px | 1176 px | 586 px |
 
-A character of the code is 7.5 px wide, so 346 px holds 46 characters. Today's page for a task
+A side's line numbers and bars take 62 px of it, and a character of the code is 7.5 px wide, so
+346 px holds 38 characters of code. Today's page for a task
 already cuts code there: in split at 1280 and 1440 px, the demo's 57-character lines need 430 px
 and stop at the column's edge. Unified cuts a line longer than its column in the same way. The cut
 part scrolls sideways only with a trackpad or Shift and the wheel, and no scrollbar shows. The
@@ -139,11 +140,12 @@ The rule, for both pages:
 
 - Lines wrap in both layouts, always. No line of code is cut without a way to read it. The 4 KB
   cut of a very long line stays, with its mark.
-- Split stays the desktop default while each side's code column is at least 320 px, 42
-  characters. That holds at 1440 px, at 346 px, and at 1920 px. Below it the default is unified,
-  as at 1280 px, at 266 px.
-- A person who presses Split gets split at any wide width, wrapped. The device keeps that choice,
-  as it does today.
+- Split is the desktop default while each side, its numbers included, is at least 320 px.
+  That holds at 1440 px, at 346 px, and at 1920 px. Below it the default is unified, as at
+  1280 px, at 266 px, and on a phone. Before this rule, unified was the default at every width
+  until a person pressed Split.
+- A kept choice of either layout wins at any wide width, wrapped. A person who pressed Unified
+  before keeps unified. The device keeps that choice, as it does today.
 
 Rejected: unified below 480 px, 64 characters. It took the side by side diff away at 1440 px,
 which the person asked for on a desktop.
@@ -202,8 +204,8 @@ untrusted text between the lines.
 
 ## Slices
 
-1. Not built. The diff's width rule, for a task's page, by itself: lines always wrap, and split
-   is the default while each side's code column is at least 320 px.
+1. Built. The diff's width rule, for a task's page, by itself: lines always wrap, and split
+   is the default while each side, its numbers included, is at least 320 px.
 2. Not built. Read: the address, the `/api/pulls/` reads of files, diff and description, the
    mirror's pull request pins, Ctrl K's row, the extension's link, and the closed and unknown
    repository states. No comments, no guide.

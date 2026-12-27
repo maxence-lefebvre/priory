@@ -526,7 +526,8 @@ export const EditTypedWhileSaving = {
     server.release();
     await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/1/delete")).toHaveLength(1));
     await waitFor(() => expect(canvas.getAllByText(`${said} Soon.`).length).toBeGreaterThan(0), { timeout: 8000 });
-    await expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon. Later.`);
+    // The read that shows the saved words can draw a frame before the box moves to the draft the save made.
+    await waitFor(() => expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon. Later.`));
     await userEvent.click(canvas.getByRole("button", { name: /Save draft/ }));
     await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/5/delete")).toHaveLength(1));
     await expect(writes(server, DRAFTS_PATH)[1].body.body).toBe(`${said} Soon. Later.`);
