@@ -522,11 +522,10 @@ fn a_5_mb_video_gets_a_part_every_second_while_small_pictures_keep_coming() {
         let data = json!({ "runner": "a", "ask": 4, "n": n, "sha256": small_sha256,
                            "from": "priory.view.c" });
         wanted(&tx, &data, Some("a"), "priory.a", &factory()).unwrap();
-        pace(&tx, "a").unwrap();
+        pace(&tx, "a", at(n)).unwrap();
         let sent = flushed(&tx);
         let video_parts = sent.iter().filter(|part| part["sha256"] == sha256).count();
         assert_eq!(video_parts, 1, "second {n}: {} parts in all", sent.len());
         assert_eq!(sent.len(), 8, "second {n}: the small ones take the rest");
-        a_second_later(&tx);
     }
 }
