@@ -72,6 +72,7 @@ pub(crate) fn apply(
         expected: None,
         now: false,
         prompt: None,
+        say: None,
     };
     let (said, kill) = tools::act_in_tx(&tx, &say, trace)?;
     let said = said.map(|said| format!("ask {ask} overturned: {said}"));

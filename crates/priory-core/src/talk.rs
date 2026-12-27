@@ -103,12 +103,13 @@ fn read(arguments: &Value, tool: &str, field: &str) -> Result<(i64, String), Str
     Ok((task, text.to_owned()))
 }
 
-/// Queues `text` for the other task's agent as a person's `say` is: typed after a running agent's
+/// Queues `text` from the agent of task `from` for the other task's agent as a person's `say` is: typed after a running agent's
 /// turn, waking a sleeping task, held during a debate, or on its open step ask while a person
 /// decides. A running agent also reads it on its next tool call. A held call that reads it withdraws
 /// the prompt, unless that prompt carries more.
 pub(crate) fn deliver(
     tx: &Transaction,
+    from: i64,
     other: i64,
     state: &str,
     text: &str,
@@ -122,7 +123,14 @@ pub(crate) fn deliver(
         )
     };
     let before = queued(tx)?;
-    if let Err(refused) = crate::tools::say_or_hold(tx, other, text, state, &factory.workflows)? {
+    if let Err(refused) = crate::tools::say_or_hold(
+        tx,
+        other,
+        text,
+        state,
+        &factory.workflows,
+        crate::tools::Speaker::Agent(from),
+    )? {
         return Ok(Err(refused));
     }
     if state == "running" {
@@ -179,7 +187,7 @@ pub(crate) fn message(
         crate::consult::quoted(&text),
         crate::news::ANSWER
     );
-    if let Err(refused) = deliver(&tx, to, &state, &text, factory)? {
+    if let Err(refused) = deliver(&tx, task, to, &state, &text, factory)? {
         return Ok(Err(refused));
     }
     tx.execute(
@@ -282,7 +290,7 @@ pub(crate) fn hand_over(
         crate::consult::DATA,
         crate::consult::quoted(&summary)
     );
-    if let Err(refused) = deliver(tx, to, &state, &text, factory)? {
+    if let Err(refused) = deliver(tx, task, to, &state, &text, factory)? {
         return Ok((Err(refused), None));
     }
     crate::relate::insert(tx, to, "takes-up", task, "agent")?;
