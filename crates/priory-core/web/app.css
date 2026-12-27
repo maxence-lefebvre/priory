@@ -1781,10 +1781,15 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .rtext > .then > span:first-child { flex: none; font-weight: 600; color: var(--text-2); }
 .rtext > .then > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .q { font: var(--display-weight) var(--type-question) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.017em; text-wrap: balance; overflow-wrap: anywhere; }
+@container (min-width: 600px) { .card .q { font-size: 32px; line-height: 38px; } }
+/* The reader reads on the page's white ground, also on a phone where the list's grey is the page. */
+.deck { background: var(--surface); }
+/* The agent's words open with its face, its name and its machine, in place of a heading. */
+#card-why > .said { gap: 8px; }
+.says { max-width: var(--measure); font: 400 var(--type-read) var(--font-ui); color: var(--text); }
+.says b { font-weight: 600; }
 .card .dline { max-width: var(--measure); color: var(--text-2); }
 /* A new card takes no tap for SHOWN_MS, and its answers come up as that time ends. */
-.card .tdock > .task-acts { order: 0; }
-.card .tdock > .cmore { order: 4; }
 .card .tdock { animation: rise var(--dur-2) var(--ease-out); }
 /* The dock stays under the thumb at a third of the screen at most, and scrolls when the options do not fit. A written answer takes what it needs. */
 .card .tdock:not(:has(.writeform)) { max-height: 33dvh; }
@@ -1800,16 +1805,35 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .opt > .star .ico { fill: currentColor; }
 .optsheet .opts { margin-top: 8px; flex-direction: column; }
 .optsheet .opt { flex: none; }
-.cmore .listbtn { display: inline-flex; align-items: center; gap: 4px; }
+.listbtn { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+/* The dock's one row (DESIGN.md, Desk): the list on a phone, the options or the acts, then Write an answer, Later and More. */
+.tdock > .drow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.drow > .optrow, .drow > .task-acts, .drow > .sent { flex: 0 1 auto; min-width: 0; order: 0; }
+.drow > .drowgap { flex: 1; }
+.drow > .cmore { flex: none; margin: 0 0 0 auto; gap: 4px; }
+.drow > :is(.note, .acts-note, .warnline, a.ghost) { flex: 1 0 100%; order: 9; margin: 0; }
+.drow { flex-wrap: wrap; }
+.drow > .optrow { flex-wrap: nowrap; }
+.drow > .listbtn { padding: 0 8px 0 0; color: var(--text-2); font-weight: 500; }
+/* The answer to press: the recommended option filled with its star when one tap sends it; one that takes two stays outlined and says so. */
+.card-opts.fit > .opt.filled { background: var(--action); color: var(--on-action); box-shadow: none; }
+.card-opts.fit > .opt.filled > .star { color: var(--on-action); }
+.card-opts.fit > .opt.filled > kbd { background: transparent; color: inherit; border-color: currentColor; }
+.card-opts.fit > .opt.twice:not(.armed) > span > small { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.card-opts.fit > .opt > kbd { margin-left: 2px; }
+@container (max-width: 599px) { .card-opts.fit > .opt > kbd { display: none; } }
+/* A stopped task's Resume, a to-do's Done and a Release are buttons on every width; Revive, which takes two taps, stays outlined. */
+.card .tdock .drow .task-acts { flex-wrap: nowrap; gap: 8px; }
+.card .tdock .drow .task-acts .act:not(.armed) { padding: 0 var(--space-4); box-shadow: inset 0 0 0 1px var(--control-line); background: var(--surface); color: var(--text); }
+.card .tdock .drow .task-acts .act:not(.armed):not([id$="-revive"], [id$="-cancel"]) { background: var(--action); color: var(--on-action); box-shadow: none; }
 /* Short options stand two to a row in a dock, on a task page, so the plan shows more. */
 .tdock .card-opts.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* A written answer: the keyboard takes the tab bar's room, so the question, the field and Send stay in view. */
 :root:has(.card .writeform:focus-within) .tabbar { display: none; }
 @keyframes rise { from { translate: 0 12px; opacity: 0.6; } }
 /* The card's other acts, one row on a phone: Write an answer, Later, Open task and More. */
-.cmore { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0; margin: 0 -10px; }
+.cmore { display: flex; flex-wrap: nowrap; align-items: center; gap: 0; }
 .cmore .ghost { padding: 0 10px; color: var(--text-2); font-weight: 500; white-space: nowrap; }
-.wide .cmore { justify-content: flex-start; gap: 8px; }
 .cmore > .iconbtn { width: var(--control); padding: 0; justify-content: center; }
 /* Every popup menu (PopMenu.jsx): Base UI places .cpos by its button, with inline styles set from
    script. Its backdrop, which takes the tap that closes the menu, lies over the sticky top and tab bars. */
@@ -1829,7 +1853,16 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .lhero { padding: 12px var(--gutter) 4px; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); }
 .turns { display: flex; flex-direction: column; }
 .turnrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-rows: 20px 18px; align-content: center; gap: 2px 10px; height: 56px; padding: 0 var(--gutter); border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
-.turnrow > .mk { align-self: center; }
+.turnrow > .mk, .turnrow > .kindico { align-self: center; }
+/* Each turn's kind (DESIGN.md, Desk): its icon in its colour on a row, and its name on a chip tinted in that colour atop the reader. */
+.kindico { display: inline-flex; }
+.kindico.t-agent, .kchip.t-agent { color: var(--agent); }
+/* Each chip takes its colour's soft ground, which contrast.js checks its words on; Quick's words stay in ink on the warn tint, its icon in the warn colour. */
+.kchip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: var(--radius-sm); font: 600 var(--type-caption) var(--font-ui); }
+.kchip.t-danger { background: var(--danger-soft); } .kchip.t-ok { background: var(--ok-soft); } .kchip.t-action { background: var(--action-soft); } .kchip.t-agent { background: var(--agent-soft); }
+.kchip.t-warn { background: color-mix(in srgb, var(--tile-warn) 12%, var(--raised)); color: var(--text); } .kchip.t-warn .ico { color: var(--warn-text); }
+.kchip.t-muted { background: var(--bg); }
+.ctx > .kchip + span { color: var(--text-2); }
 .turnrow > .ti { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--type-small) var(--font-ui); line-height: 20px; }
 .turnrow > .age { font: 400 var(--type-caption) var(--font-ui); line-height: 20px; color: var(--text-3); white-space: nowrap; }
 .turnrow > .turn { grid-column: 2 / 4; display: flex; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; font: 400 var(--type-caption) var(--font-ui); line-height: 18px; color: var(--text-2); }

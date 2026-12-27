@@ -28,11 +28,18 @@ const TURNS = [
 const OTHERS = [item({ kind: "held", id: 9, task: 9, key: "ENG-260", step: "merge", what: "held: until the release on Tuesday", turn: { party: "world", why: "held" } })];
 const desk = (ranked) => ({ revision: 4, counts: { asleep: 2 }, items: [...ranked, ...OTHERS], ranked: [...ranked, ...OTHERS], next: null });
 const QUEUE = {
+  runner: "desktop",
   running: [{ run: 108, id: 108, task: 40, key: "ENG-240", title: "Export invoices as PDF", band: "later", step: "implement", agent: "claude", runner: "workstation", started: ago(7) }],
   waiting: [], asleep: [],
   up_next: [{ kind: "queued", task: 41, key: "ENG-239", why: "first in the queue", at: ago(0) }],
 };
-const TASKS = [{ id: 7, key: "ENG-227", state: "blocked", repo: "acme/shop", reason: "The default cluster refused the connection twice" }, { id: 40, key: "ENG-240", state: "running" }];
+const TASKS = [{ id: 7, key: "ENG-227", title: "Index product tags in the search service", state: "blocked", repo: "acme/shop", reason: "The default cluster refused the connection twice" }, { id: 40, key: "ENG-240", state: "running" }];
+// Each turn's task as its page reads it: the run whose agent signs the reader's words.
+const READS = [
+  { id: 7, key: "ENG-227", title: "Index product tags in the search service", state: "blocked", repo: "acme/shop", runs: [{ id: 71, step: "implement", agent: "builder" }] },
+  { id: 3, key: "ENG-224", title: "Run the search tests on staging", state: "asked", repo: "acme/shop", runs: [{ id: 31, step: "implement", agent: "builder" }] },
+  { id: 4, key: "ENG-231", title: "Page the order history", state: "asked", repo: "acme/shop", runs: [{ id: 41, step: "implement", agent: "scout" }] },
+];
 
 const seeded = (read) => (cache) => {
   cache.setQueryData(keyOf("links"), []);
@@ -41,6 +48,7 @@ const seeded = (read) => (cache) => {
   cache.setQueryData(keyOf("asks"), { asks: ASKS, bands: [], older: { answered: 0, withdrawn: 0 } });
   cache.setQueryData(keyOf("queue"), QUEUE);
   cache.setQueryData(keyOf("tasks"), { tasks: TASKS, older: 0 });
+  for (const read of READS) cache.setQueryData(["task", read.id], read);
   cache.setQueryData(history(null).queryKey, { pages: [{ since: Date.now() - 9 * 3600_000, items: [], failures: [], more: false, next: null, revision: 1 }], pageParams: [null] });
 };
 
@@ -156,6 +164,9 @@ export const DoneTwiceOnABusyPhoneMarksOne = {
   },
 };
 
+// The card's More, a menu in a portal on the page.
+const menuOf = () => within(document.body).findByRole("menu");
+
 // With the keyboard up, a press on Send takes the focus from the field. The tab bar must stay
 // hidden for the whole form, or it comes back, moves Send, and the tap misses.
 export const SendTakesTheFirstTapAboveTheKeyboard = {
@@ -164,10 +175,11 @@ export const SendTakesTheFirstTapAboveTheKeyboard = {
   parameters: { seed: seeded(desk(TURNS)), server: { "POST /api/asks/4/answer": (request) => ({ ok: "answered", ask: { ...ASKS[1], state: "answered", answer: request.body.text } }) } },
   play: async ({ canvasElement, server, step }) => {
     const page = within(canvasElement);
-    const write = await page.findByRole("button", { name: "Write an answer" });
+    const more = await page.findByRole("button", { name: "More" });
     await later(600);
-    await step("Write an answer opens the field, and the words go in", async () => {
-      await tap(write);
+    await step("Write an answer, behind More on a phone, opens the field, and the words go in", async () => {
+      await tap(more);
+      await tap(within(await menuOf()).getByRole("menuitem", { name: "Write an answer" }));
       const field = await page.findByRole("textbox");
       await waitFor(() => expect(field).toHaveFocus());
       await userEvent.type(field, "use the order id");
@@ -180,15 +192,16 @@ export const SendTakesTheFirstTapAboveTheKeyboard = {
   },
 };
 
-// The card's More is a menu: a tap opens it above its button, inside the screen, arrow keys walk
+// The card's More is a menu, which holds Write an answer and Later on a phone: a tap opens it above its button, inside the screen, arrow keys walk
 // its acts, Esc and a tap outside close it and give the focus back, and a tap outside presses nothing.
-const menuOf = () => within(document.body).findByRole("menu");
 const closed = () => waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
 const inside = (element) => {
   const box = element.getBoundingClientRect();
   return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
 };
-const moreStory = (viewport) => ({
+// A phone's More also holds Write an answer and Later, which a wide reader shows in its row.
+const PHONE_MORE = ["Write an answer", "Later, back in 1 h"];
+const moreStory = (viewport, phone = true) => ({
   globals: { viewport: { value: viewport } },
   args: { href: "/?card=ask:3" },
   parameters: {
@@ -206,7 +219,7 @@ const moreStory = (viewport) => ({
       await tap(more);
       const menu = await menuOf();
       await expect(more).toHaveAttribute("aria-expanded", "true");
-      await expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Snooze until tomorrow 09:00", "Dismiss", "Open ask 3: its history and a note"]);
+      await expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([...(phone ? PHONE_MORE : []), "Snooze until tomorrow 09:00", "Dismiss", "Open ask 3: its history and a note"]);
       await waitFor(() => expect(inside(menu)).toBe(true));
       await expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(more.getBoundingClientRect().top);
     });
@@ -224,7 +237,9 @@ const moreStory = (viewport) => ({
       await waitFor(() => expect(items[1]).toHaveFocus());
       await userEvent.keyboard("{ArrowDown}");
       await waitFor(() => expect(items[2]).toHaveFocus());
-      await expect(items[2]).toHaveAttribute("href", "/asks/3");
+      await userEvent.keyboard("{End}");
+      await waitFor(() => expect(items.at(-1)).toHaveFocus());
+      await expect(items.at(-1)).toHaveAttribute("href", "/asks/3");
       await userEvent.keyboard("{Escape}");
       await closed();
     });
@@ -260,7 +275,7 @@ export const MoreIsAMenu = moreStory("phone");
 export const MoreIsAMenuAboveTheKeyboard = moreStory("keyboard");
 
 /** More on a wide screen, where the card is the drawer beside the list. */
-export const MoreIsAMenuWide = moreStory("wide");
+export const MoreIsAMenuWide = moreStory("wide", false);
 
 // A double tap on one of More's acts: the menu closes on the first tap, so the second lands on what
 // lay under it. That tap presses nothing, whether the deck moved on to the next card or still waits

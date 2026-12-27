@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, jamsOf, othersOf, deckGroups, cardIn, cardAfter, steadied, filtersOf, agentOf, landing, quietWords, commentWords, stoppedView } from "./desk.js";
+import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, jamsOf, othersOf, deckGroups, cardIn, cardAfter, steadied, filtersOf, turnKind, TURN_KINDS, agentOf, landing, quietWords, commentWords, stoppedView } from "./desk.js";
 import { autolink } from "./links.js";
 
 const why = "work stopped and waits on a person";
@@ -389,4 +389,20 @@ test("agent text goes under the agent that wrote it: the run that asked, else th
   assert.equal(agentOf(task, null, "plan"), "scout-2");
   assert.equal(agentOf(task, null, "review"), null, "no run at the step names no one");
   assert.equal(agentOf(undefined, 2, "implement"), null, "another runner's task view is not read here");
+});
+
+test("each turn takes one kind: stopped work, a to-do, a plan, a merge, a quick ask, else read", () => {
+  const ask = (more) => ({ id: 1, state: "open", options: ["yes", "no"], ...more });
+  assert.equal(turnKind({ kind: "blocked", priority: "alarm" }), "stopped");
+  assert.equal(turnKind({ kind: "ask", priority: "alarm" }, ask({ approves_plan: true })), "stopped");
+  assert.equal(turnKind({ kind: "todo" }), "todo");
+  assert.equal(turnKind({ kind: "ask" }, ask({ approves_plan: true })), "plan");
+  assert.equal(turnKind({ kind: "ask" }, ask({ plan_file: { files: [] } })), "plan");
+  assert.equal(turnKind({ kind: "ask" }, ask({ step: "merge" })), "merge");
+  assert.equal(turnKind({ kind: "ask" }, ask({ options: ["Merge #279", "wait"] })), "merge");
+  assert.equal(turnKind({ kind: "ask" }, ask({ options: ["merged elsewhere"] })), "quick");
+  assert.equal(turnKind({ kind: "ask" }, ask({ command: { argv: ["x"] } })), "read");
+  assert.equal(turnKind({ kind: "ask" }, null), "read");
+  assert.equal(turnKind({ kind: "report" }), "read");
+  for (const kind of Object.values(TURN_KINDS)) assert.ok(kind.name && kind.icon && kind.role && kind.waits);
 });

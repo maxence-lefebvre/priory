@@ -295,6 +295,33 @@ export function steadied(deck, seen) {
   return { deck: [...seen.filter((key) => byKey.has(key)).map((key) => byKey.get(key)), ...fresh], fresh };
 }
 
+/**
+ * Each kind of turn (DESIGN.md, Desk): its name, its icon and the colour role its icon and chip take.
+ * A row shows the icon, and the reader opens with the name on a chip tinted in that colour.
+ */
+export const TURN_KINDS = {
+  stopped: { name: "Stopped", icon: "octagon-alert", role: "danger", waits: "Needs help" },
+  plan: { name: "Plan", icon: "clipboard-list", role: "agent", waits: "Approval requested" },
+  merge: { name: "Merge", icon: "git-merge", role: "ok", waits: "Waiting for you" },
+  quick: { name: "Quick", icon: "zap", role: "warn", waits: "Waiting for you" },
+  todo: { name: "To-do", icon: "square-check", role: "muted", waits: "Due" },
+  read: { name: "Read", icon: "file-text", role: "action", waits: "Waiting for you" },
+};
+
+/**
+ * The kind of turn `item` is, a key of TURN_KINDS: stopped work first, then a to-do, then an ask
+ * that approves a plan, merges, or that the dock answers in a tap. Everything else is read.
+ * @param {any} item a desk item @param {any} [ask] its ask from the asks listing
+ */
+export function turnKind(item, ask = null) {
+  if (item.priority === "alarm") return "stopped";
+  if (item.kind === "todo") return "todo";
+  if (item.kind !== "ask" || !ask) return "read";
+  if (ask.approves_plan || ask.plan_file) return "plan";
+  if (ask.step === "merge" || (ask.options ?? []).some((/** @type {string} */ option) => /^merge\b/i.test(option))) return "merge";
+  return cardOptions(ask) ? "quick" : "read";
+}
+
 /** The Desk's filters, each [key, label]: every turn is in All and in exactly one other. */
 export const FILTERS = [["all", "All"], ["quick", "Quick"], ["read", "Read"], ["stopped", "Stopped"]];
 

@@ -60,36 +60,38 @@ function draw(t, Part, { size = "compact", search = "", desk = DESK, asks = ASKS
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Part /></Place.Provider></QueryClientProvider>);
 }
 
-test("a phone Desk reads the turn its address names: its bar, context and question once, then the options in one row and Later and More under them", (t) => {
+test("a phone Desk reads the turn its address names: its bar, its kind and wait, the question once, then one row of All, the options and More", (t) => {
   const html = draw(t, DeskPage, { search: "?card=ask:3" });
   assert.match(html, /<div class="rbar"><h1 class="sr">Your turn<\/h1><a class="rkey" data-action="open-task" aria-keyshortcuts="T" href="\/tasks\/3#ask-3"><span class="mono">ENG-3<\/span>.*?<span>Task<\/span><\/a><span class="pos num">2 of 3<\/span>/, "the stopped task ranks first, so the ask is 2 of 3, and the key opens its task");
   assert.match(html, /<a class="iconbtn" href="\/\?card=blocked%3A7" aria-label="Previous turn \(K\)"/);
   assert.match(html, /<a class="iconbtn" href="\/\?card=todo%3A5" aria-label="Next turn \(J\)"/);
   assert.match(html, /<button type="button" class="ghost listbtn" data-action="list-open" aria-haspopup="dialog">.*?<span>All<\/span><\/button>/, "every turn is one tap away");
-  assert.match(html, /<p class="ctx"><span class="tile[^"]*"[^>]*>.*?<\/span><span>implement<\/span>.*?<span>revision 2<\/span><\/p>/);
+  assert.match(html, /<p class="ctx"><span class="kchip t-warn"><svg[^>]*>.*?<\/svg>Quick<\/span><span>Waiting for you<\/span><time[^>]*>[^<]*<\/time><span>revision 2<\/span><\/p>/, "its kind on a tinted chip, then how long it waits");
   assert.match(html, /<h2 class="q" id="card-q" tabindex="-1">Which cluster\?<\/h2>/, "a phone's page heading is the bar's, and the question is the turn's");
-  assert.match(html, /<div id="card-why"><div class="rec"><span><b>Recommended: a\.<\/b><\/span><\/div><\/div>/, "the agent's pick, and no second copy of the question the title already is");
+  assert.match(html, /<div id="card-why"><\/div>/, "no line repeats the starred option, and no second copy of the question the title already is");
   assert.doesNotMatch(html, /What the agent asks/);
-  assert.match(html, /<div class="optrow"><div class="opts card-opts fit" role="group" aria-label="Options for Which cluster\?" data-ask="3"><button type="button" class="opt rec-opt[^"]* kept" data-option="0" data-answer="0"[^>]*><span class="star">/, "one row, the recommended option starred and kept when the row is too narrow");
+  assert.match(html, /<div class="optrow"><div class="opts card-opts fit" role="group" aria-label="Options for Which cluster\?" data-ask="3"><button type="button" class="opt rec-opt[^"]* kept filled" data-option="0" data-answer="0"[^>]*><span class="star">.*?<span>a<span class="sr"> Recommended<\/span><\/span><kbd>1<\/kbd><\/button>/, "one row, the recommended option filled, starred, with its digit, and kept when the row is too narrow");
   assert.match(html, /<span>Then<\/span>.*?<span>Call &lt;the&gt; bank<\/span><\/p>/, "the turn after it, by its title");
-  assert.match(html, /<div class="cmore"><button type="button" class="ghost listbtn"[^]*?<\/button><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><button type="button" tabindex="0" aria-haspopup="menu" aria-expanded="false" id="[^"]+" aria-label="More" class="ghost iconbtn"><svg/, "More opens a menu, drawn only once open: the Desk's MoreIsAMenu stories press it");
+  assert.match(html, /<div class="tdock"><div class="drow"><button type="button" class="ghost listbtn"[^]*?<\/button><p class="sr" role="status"><\/p><div class="optrow">[^]*?<\/div><\/div><span class="cmore"><button type="button" tabindex="0" aria-haspopup="menu" aria-expanded="false" id="[^"]+" aria-label="More" class="ghost iconbtn"><svg/, "one row: All, the options, then More, a menu drawn only once open");
+  assert.doesNotMatch(html, />Write an answer<|data-action="later"/, "a phone keeps Write an answer and Later behind More");
   assert.doesNotMatch(html, /Answer with a note…/, "the card's More names its own way to a note");
   assert.match(html, /<div class="top"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog">/, "the phone's top opens the factory's menu");
 });
 
 test("each kind of turn has its reader: a stopped task's whole title, reason, time and act, a to-do's Done, and a command's options under it", (t) => {
   const stopped = draw(t, DeskPage, { search: "?card=blocked:7" });
-  assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Split the invoice model<\/h2><p class="dline t-danger">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>on Nov 25, [^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
+  assert.match(stopped, /<h2 class="q" id="card-q" tabindex="-1">Split the invoice model<\/h2><p class="says">Fix <a class="autolink" href="https:\/\/github.com\/acme\/shop\/issues\/12"[^>]*>#12<\/a> first<\/p><p class="dline t2">Blocked <time[^>]*>on Nov 25, [^<]*<\/time> at implement\.<\/p>/, "its task's title, then the reason, linked in its task's repository, and when it stopped");
   assert.match(stopped, /<p class="fact">.*?Resume makes it ready: its next run resumes the agent&#x27;s session and tells it why it stopped\./, "what Resume does");
   assert.match(stopped, /id="card-act-7-resume"/);
-  assert.match(stopped, /data-action="later" aria-label="Later, back in 1 h"[^>]*>Later/, "a stopped task can wait an hour");
+  assert.doesNotMatch(stopped, /id="card-act-7-cancel"/, "Cancel task waits behind More");
+  assert.match(draw(t, DeskDrawer, { size: "wide", search: "?card=blocked:7" }), /<div class="drow"><span class="task-acts"><button type="button" id="card-act-7-resume"[^>]*>Resume<\/button><\/span><span class="drowgap"><\/span><span class="cmore"><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h"[^>]*>Later<\/button><button[^>]*aria-label="More"/, "a wide reader's row: Resume, then Later and More; a stopped task can wait an hour");
   const todo = draw(t, DeskPage, { search: "?card=todo:5" });
   assert.match(todo, /id="card-todo-5" class="btn secondary act" aria-disabled="false">Done</);
   assert.match(todo, /<span class="iconbtn" role="link" aria-disabled="true" aria-label="Next turn \(J\)">/, "the last turn has no Next");
   const command = [{ ...ASKS[0], options: ["run it", "skip"], command: { runs: ["run it"], argv: ["./deploy", "staging"], dir: "/srv/shop", target: "local" } }];
   const ask = draw(t, DeskPage, { search: "?card=ask:3", asks: command });
   assert.match(ask, /Command an answer runs.*?<code>\.\/deploy<\/code><\/li><li><code>staging<\/code>/, "the card shows the command its answer runs");
-  assert.match(ask, /data-answer="0"><span>run it<small>Runs a command\. Tap twice<\/small>/, "its options answer in the dock, the command's in two taps");
+  assert.match(ask, /class="opt [^"]*twice" data-option="0" data-answer="0"><span>run it<small>Tap twice\. Runs a command<\/small><\/span><kbd>1<\/kbd>/, "its options answer in the dock; the command's stays outlined and says it takes two taps");
   assert.doesNotMatch(ask, /Answer…/);
 });
 
@@ -141,7 +143,7 @@ test("a new turn that ranks above the open one moves nothing: it waits under the
   const fresh = { kind: "blocked", id: 11, task: 11, key: "ENG-11", step: "test", what: "Ship the fix", since: "2026-11-25T11:00:00Z", priority: "alarm", turn: you };
   const later = { ...DESK, items: [...DESK.items, fresh], ranked: [fresh, ...DESK.ranked] };
   const html = draw(t, DeskPage, { search: "?card=ask:3", desk: later, kept: true });
-  assert.match(html, /<p class="newturn" role="status"><span>1 new turn since you looked: Ship the fix<\/span><a href="\/\?card=blocked%3A11">Show it<\/a><\/p>/);
+  assert.match(html, /<p class="newturn" role="status"><span>1 new turn since you looked: Task ENG-11<\/span><a href="\/\?card=blocked%3A11">Show it<\/a><\/p>/);
   assert.match(html, /<span class="pos num">2 of 4<\/span>.*Which cluster\?/, "the open turn keeps its place though the new stop ranks first");
   const list = draw(t, DeskList, { size: "wide", search: "?card=ask:3", desk: later, kept: true });
   assert.deepEqual([...list.matchAll(/class="turnrow[^"]*" href="\/\?card=([^"&]+)/g)].map(([, key]) => decodeURIComponent(key)), ["blocked:7", "ask:3", "todo:5", "blocked:11"], "the list keeps the rows where they were, the new one last");
@@ -173,7 +175,8 @@ test("All lists the person's turns as 56 px rows under the filters, stops first,
   assert.match(html, /<nav class="views" aria-label="Saved views"><a href="\/\?list=all" aria-current="true">All<span class="num">3<\/span><\/a><a href="\/\?list=quick" aria-current="false">Quick<span class="num">1<\/span><\/a><a href="\/\?list=read" aria-current="false">Read<span class="num">1<\/span><\/a><a href="\/\?list=stopped" aria-current="false">Stopped<span class="num">1<\/span><\/a><\/nav>/, "Later shows only once something is put off");
   assert.match(html, /<h1 class="lhero" tabindex="-1">Your turn<span class="num">3<\/span><\/h1>/);
   assert.ok(html.indexOf("Split the invoice model") < html.indexOf("Which cluster?") && html.indexOf("Which cluster?") < html.indexOf("Waiting on others"));
-  assert.match(html, /<a class="turnrow" href="\/\?card=ask%3A3" aria-current="false" title="Which cluster\?"><svg class="mk you"[^>]*>.*?<\/svg><span class="ti">Which cluster\?<\/span><span class="age"><time[^>]*>[^<]*<\/time><\/span><span class="turn"><span class="key">.*?<\/span><span>The agent recommends a<\/span><\/span><\/a>/, "who, what and how long, then the recommended answer");
+  assert.match(html, /<a class="turnrow" href="\/\?card=ask%3A3" aria-current="false" title="Which cluster\?"><span class="kindico t-warn"><svg[^>]*aria-label="Quick">.*?<\/svg><\/span><span class="ti">Which cluster\?<\/span><span class="age"><time[^>]*>[^<]*<\/time><\/span><span class="turn"><span class="key">.*?<\/span><span>The agent recommends a<\/span><\/span><\/a>/, "its kind, what and how long, then the recommended answer");
+  assert.match(html, /<span class="kindico t-danger"><svg[^>]*aria-label="Stopped">.*?<\/svg><\/span><span class="ti">Split the invoice model<\/span>/, "a stopped task takes the stopped icon in its colour");
   assert.match(html, /<span class="ti">Split the invoice model<\/span>.*?<span class="turn t-danger"><span class="key">.*?<\/span><span>Fix #12 first<\/span>/, "a stopped task by its title, then its reason");
   assert.match(html, /<span class="ti">Call &lt;the&gt; bank<\/span>/, "a to-do's text stays escaped");
   assert.match(html, /<a class="mono" href="\/batches\/2">batch:2026-11-25-1<\/a>/, "the batch waits on others, with its key");
@@ -258,6 +261,7 @@ test("a wide Desk lists the turns beside the card the address names, and a list 
   assert.match(reader, /<aside class="drawer" aria-label="Your turn"><div class="deck">.*<h2 class="q" id="card-q" tabindex="-1">Which cluster\?<\/h2>/);
   assert.match(reader, /<div class="reading"><div class="rtext">.*<aside class="rail" aria-label="On this turn"><h3>Facts<\/h3><ul><li>ENG-3<\/li><li>at implement<\/li><\/ul><\/aside>/, "the facts beside the text");
   assert.doesNotMatch(draw(t, DeskDrawer, { size: "wide", search: "?card=ask:3" }), /listbtn/, "a wide screen shows the list itself");
+  assert.match(reader, /<div class="optrow">[^]*?<\/div><\/div><span class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><button[^>]*aria-label="More"/, "a wide reader's one row: the options, Write an answer, Later and More");
   assert.match(draw(t, DeskDrawer, { size: "wide", search: "?list=quick" }), /Select a turn to read it here\./);
 });
 

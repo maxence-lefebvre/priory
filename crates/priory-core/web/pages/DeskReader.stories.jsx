@@ -185,7 +185,7 @@ export const AnsweredElsewhere = {
 
 const STOPPED = stopOf(9);
 
-/** Later on a stopped task puts it off for an hour, moves to the next turn, and says when it comes back. */
+/** Later, behind More on a phone, puts a stopped task off for an hour, moves to the next turn, and says when it comes back. */
 export const LaterPutsATurnOff = {
   globals: { viewport: { value: "phone" } },
   args: { href: "/?card=blocked:9" },
@@ -195,9 +195,13 @@ export const LaterPutsATurnOff = {
   },
   play: async ({ canvasElement, server }) => {
     const page = within(canvasElement);
-    const put = await page.findByRole("button", { name: "Later, back in 1 h" });
+    const more = await page.findByRole("button", { name: "More" });
     await later(600);
-    await tap(put);
+    // On a phone Later waits behind More, with Cancel task.
+    await tap(more);
+    const menu = await within(document.body).findByRole("menu");
+    await expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Later, back in 1 h", "Cancel task"]);
+    await tap(within(menu).getByRole("menuitem", { name: "Later, back in 1 h" }));
     await waitFor(() => expect(server.sent.find((request) => request.path === "/api/snooze")?.body).toMatchObject({ kind: "blocked", id: 9, for: "1h" }));
     await waitFor(() => expect(canvasElement.querySelector("#card-q")).toHaveTextContent("Renew the staging certificate"));
     await expect(await page.findByText(/is back in 1 h, at \d\d:\d\d\./)).toBeVisible();

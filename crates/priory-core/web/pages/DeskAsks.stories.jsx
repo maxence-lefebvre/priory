@@ -37,7 +37,7 @@ const PLAN = `# Plan: export invoices as PDF
 - A story for the month filter at 390 and 1280 px.
 `;
 const planFile = (text, ask = 3) => ({ ask, revision: 1, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: false }], comments: [] });
-const task = (text) => ({ id: 3, key: "ENG-412", title: "Export invoices as PDF", repo: "acme/shop", state: "asked", brief: { request: "Export invoices as PDF." }, plan_file: planFile(text), runs: [] });
+const task = (text) => ({ id: 3, key: "ENG-412", title: "Export invoices as PDF", repo: "acme/shop", state: "asked", brief: { request: "Export invoices as PDF." }, plan_file: planFile(text), runs: [{ id: 8, step: "plan", agent: "scout" }] });
 const ask = (fields) => ({ id: 3, task: 3, key: "ENG-412", step: "plan", state: "open", revision: 1, since: ago(40), question: "Approve the plan for the invoice export?", options: ["approve", "revise"], recommendation: "approve", dismissable: false, ...fields });
 const TODO = { kind: "todo", id: 5, what: "Renew the staging certificate", priority: "info", since: ago(30), turn: { party: "you", why: "a to-do" } };
 const itemOf = (one) => ({ kind: "ask", id: one.id, task: one.task, key: one.key, step: one.step, what: one.question, since: one.since, priority: "warning", turn: { party: "you", why: "an ask waits" } });
@@ -48,7 +48,7 @@ const seeded = (one, read = null) => (cache) => {
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), deskOf(one));
   cache.setQueryData(keyOf("asks"), { asks: [one], bands: [], older: { answered: 0, withdrawn: 0 } });
-  cache.setQueryData(keyOf("queue"), { running: [], waiting: [], asleep: [], up_next: [] });
+  cache.setQueryData(keyOf("queue"), { runner: "desktop", running: [], waiting: [], asleep: [], up_next: [] });
   cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
   cache.setQueryData(history(null).queryKey, { pages: [{ since: Date.now() - 9 * 3600_000, items: [], failures: [], more: false, next: null, revision: 1 }], pageParams: [null] });
   if (read) cache.setQueryData(["task", 3], read);
@@ -189,10 +189,11 @@ export const PlanFailsToLoad = {
 };
 
 // A merge ask: merging cannot be undone, so its option arms on the first tap and sends on the second, with no hold.
-const MERGE_ASK = ask({ step: "merge", risk: ["irreversible"], question: "Merge #279 into main?", text: "CI is green on the head commit, and the review step passed.\n\n- Adds labels to the glaze samples\n- 4 files, 120 lines", options: ["merge", "wait"], recommendation: "merge" });
+const MERGE_ASK = ask({ step: "merge", risk: ["irreversible"], question: "Merge #279 into main?", text: "Screen readers now announce each glaze colour and which one is selected.\n\n- 4 files, 120 lines\n- 9 checks passed", options: ["merge", "wait"], recommendation: "merge", rationale: "CI is green on the head commit, and the review step passed." });
+const MERGE_TASK = { id: 3, key: "ENG-412", title: "Add labels to the glaze samples", repo: "acme/shop", state: "asked", runs: [{ id: 9, step: "merge", agent: "porter" }] };
 export const MergeAsk = {
   globals: { viewport: { value: "phone" } },
-  parameters: { seed: seeded(MERGE_ASK), server: { "POST /api/asks/3/answer": { ok: "answered", ask: { ...MERGE_ASK, state: "answered", answer: "merge" } } } },
+  parameters: { seed: seeded(MERGE_ASK), server: { "GET /api/tasks/3": MERGE_TASK, "POST /api/asks/3/answer": { ok: "answered", ask: { ...MERGE_ASK, state: "answered", answer: "merge" } } } },
   play: async ({ canvasElement, server, step }) => {
     const page = within(canvasElement);
     const merge = await page.findByRole("button", { name: /^merge/ });

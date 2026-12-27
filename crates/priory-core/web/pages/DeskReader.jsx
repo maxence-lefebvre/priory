@@ -2,16 +2,18 @@
 // most 680 px wide with its facts beside it, and its answer in the dock at its foot.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { answeredBy, dismissable, heldOf, runnerOf, seenAgo, snoozeShortcut } from "../asks.js";
-import { agentOf, batchParts, cardHref, cardKey, commentWords, noteView, stoppedView, taskRepo } from "../desk.js";
+import { ACTS, acts, actsOf, pressTask } from "../acts.js";
+import { TURN_KINDS, agentOf, batchParts, cardHref, cardKey, commentWords, noteView, stoppedView, taskRepo, turnKind } from "../desk.js";
 import { role } from "../icons.js";
 import { session } from "../session.js";
 import { reviewHref, reviewable } from "../review.js";
 import { taskLabel } from "../tasks.js";
 import { age, ago } from "../times.js";
 import { Face } from "../components/Face.jsx";
-import { Icon, Tile } from "../components/Icon.jsx";
+import { Icon } from "../components/Icon.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { MenuItem, MenuLink, PopMenu } from "../components/PopMenu.jsx";
+import { TaskActs } from "../components/TaskActs.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { useStore, useTask } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
@@ -19,6 +21,7 @@ import { useMinute } from "../hooks/useScreen.js";
 import { AskDock, AskNotice, AskPanel, HeldAnswer, answers, dismiss, snooze, useShownGuard, writeAnswer } from "./Asks.jsx";
 import { deck, later, moveOn, putOff, putsOff, tried, useTitleFocus } from "./deck.js";
 import { TodoText, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
+import { KindIcon } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
 
 // The time a draw compares snoozes with; useMinute draws the reader again each minute.
@@ -41,32 +44,33 @@ const Bar = memo(function Bar({ item, ask, at, count, previous, next, list, phon
   );
 });
 
-// What the turn is and how long it waits, in Priory's words: its state, step, runner, whether that runner is away, lane and age.
-const Context = ({ item, ask }) => {
+// What kind of turn it is, on a chip tinted in its colour, then how long it waits, whether its runner is away, and its revision.
+const Context = ({ item, ask, kind }) => {
   const away = ask?.state === "open" ? seenAgo(ask, now(), age) : null;
-  return <p className="ctx"><Tile state={itemTile(item)} size="sm" />{item.step ? <span>{item.step}</span> : null}{runnerOf(ask) ? <span className={away ? "t-warn" : undefined}>{`on ${runnerOf(ask)}${away ? `, ${away}` : ""}`}</span> : null}{item.lane ? <span>{item.lane}</span> : null}{item.since ? <span>waits <Time iso={item.since} /></span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}</p>;
+  const { name, icon, role: tone, waits } = TURN_KINDS[kind];
+  return <p className="ctx"><span className={`kchip t-${tone}`}><Icon name={icon} size="s15" />{name}</span><span>{waits}</span>{item.since ? <Time iso={item.since} /> : null}{away ? <span className="t-warn">{`on ${runnerOf(ask)}, ${away}`}</span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}</p>;
 };
 
-/** The agent whose words follow, by its face and name: agent text never reads as Priory's own. */
-const Byline = ({ agent, step }) => (agent ? <p className="by"><Face name={agent} size="sm" /><b>{agent}</b><span>{step ? `Agent at ${step}` : "Agent"}</span></p> : null);
+/** The agent whose words follow, by its face, its name and its machine: agent text never reads as Priory's own. */
+const Byline = ({ agent, machine }) => <p className="by"><Face name={agent} size="sm" /><b>{agent}</b><span>{machine ? `Agent on ${machine}` : "Agent"}</span></p>;
 
 // A stopped task: why it stopped, when, the last lines it left or its last result, and what its act does.
-const StoppedBody = memo(function StoppedBody({ item, tasks, repo, title, agent }) {
+const StoppedBody = memo(function StoppedBody({ item, tasks, repo, title, by }) {
   const reason = tasks.find((each) => each.id === item.task)?.reason ?? item.what;
   const view = stoppedView(useTask(item.task).data, item.kind);
   return (
     <>
-      {reason === title ? null : <p className="dline t-danger"><Linked text={reason} repo={repo} /></p>}
+      {by}{reason === title ? null : <p className="says"><Linked text={reason} repo={repo} /></p>}
       <p className="dline t2">{`${item.kind === "blocked" ? "Blocked" : "Failed"} `}<Time iso={item.since} text={ago(item.since)} />{item.step ? ` at ${item.step}.` : "."}</p>
       {view.tail ? <figure className="tailfig"><figcaption>{`The last lines of ${view.tailOf}`}</figcaption><pre className="tail">{view.tail}</pre></figure> : null}
-      {view.result ? <figure className="tailfig"><figcaption>Its last result</figcaption><Byline agent={agent} step={item.step} /><div className="note-body"><Markdown text={view.result} repo={repo} /></div></figure> : null}
+      {view.result ? <figure className="tailfig"><figcaption>Its last result</figcaption><div className="note-body"><Markdown text={view.result} repo={repo} /></div></figure> : null}
       <p className="fact"><Icon name="rotate-ccw" size="s15" /><span>{view.act}</span></p>
     </>
   );
 });
 
 // What a turn that is not an ask rests on, under its title, each thing once.
-const ItemBody = memo(function ItemBody({ item, tasks, title, agent }) {
+const ItemBody = memo(function ItemBody({ item, tasks, title, by }) {
   const repo = taskRepo(tasks, item.task);
   if (item.kind === "report") return <div className="note-body"><Markdown text={noteView(item).text} repo={repo} /></div>;
   if (item.kind === "unrouted") return <UnroutedRows />;
@@ -74,7 +78,7 @@ const ItemBody = memo(function ItemBody({ item, tasks, title, agent }) {
     const words = commentWords(item.what);
     return <>{words.line ? <p className="dline">{words.line}{words.url ? <>{" "}<a href={words.url}>Open the comment</a></> : null}</p> : null}<UnroutedRows task={item.task} /></>;
   }
-  if (stoppedKind(item)) return <StoppedBody item={item} tasks={tasks} repo={repo} title={title} agent={agent} />;
+  if (stoppedKind(item)) return <StoppedBody item={item} tasks={tasks} repo={repo} title={title} by={by} />;
   if (item.kind === "memories") return <><p className="dline">{(item.candidates || []).map((candidate) => candidate.name).join(", ")}</p><p className="dline">Accept or drop each before other tasks get it.</p></>;
   const { line, next } = item.kind === "batch" ? batchParts(item.what) : { line: item.what, next: null };
   const why = item.turn?.why && ![item.what, title].includes(item.turn.why) ? item.turn.why : null;
@@ -122,31 +126,50 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
 
 const MORE = { className: "ghost iconbtn", "aria-label": "More" };
 
-// The dock's second row: the list on a phone, write an answer, Later, Review the diff, and More.
-const DockMore = memo(function DockMore({ item, ask, order, title, writing, setWriting, onList }) {
+// The dock's acts after the answer, on its one row: Write an answer and Later, then the rest behind
+// More. On a phone all of them are behind More. R opens the diff, whose link stays out of sight.
+const DockMore = memo(function DockMore({ item, ask, order, title, writing, setWriting, phone, revision }) {
   const { failed } = useStore(session);
   const notice = useStore(deck).notices.get(cardKey(item));
   const snoozable = ask ? Boolean(snoozeShortcut(ask, now())) : putsOff(item);
   const key = cardKey(item);
   const own = ask ? (ask.task != null && !runnerOf(ask) ? ask.task : null) : item.task ?? null;
   const task = useTask(own, { enabled: own != null }).data;
-  const ghost = (label, run, extra = {}) => <button type="button" className="ghost" aria-disabled={failed ? "true" : "false"} onClick={() => { if (!failed) run(); }} {...extra}>{label}</button>;
+  const open = ask && ask.state === "open";
+  const write = open && !heldOf(ask) && !writing ? () => setWriting(true) : null;
+  const putsLater = snoozable ? () => later(item, ask, order, title) : null;
+  const run = (act) => () => { if (!failed) act(); };
+  const ghost = (label, act, extra = {}) => <button type="button" className="ghost" aria-disabled={failed ? "true" : "false"} onClick={run(act)} {...extra}>{label}</button>;
+  const cancels = stoppedKind(item) && actsOf(item.kind).includes("cancel");
+  const review = reviewable(task) ? reviewHref(task.id) : null;
+  const items = [
+    phone && write ? <MenuItem key="write" onClick={run(write)}>Write an answer</MenuItem> : null,
+    phone && putsLater ? <MenuItem key="later" onClick={run(putsLater)}>Later, back in 1 h</MenuItem> : null,
+    review ? <MenuLink key="review" href={review}>Review the diff</MenuLink> : null,
+    item.kind === "memories" ? <MenuLink key="memories" href="/menu/memories">Review the memories</MenuLink> : null,
+    open && snoozable ? <MenuItem key="snooze" onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</MenuItem> : null,
+    open && dismissable(ask) && !runnerOf(ask) ? <MenuItem key="dismiss" onClick={() => dismiss(ask).then((done) => done && moveOn(key, order))}>Dismiss</MenuItem> : null,
+    cancels ? <MenuItem key="cancel" onClick={run(() => pressTask(item.task, "cancel", { revision }))}>{ACTS.cancel}</MenuItem> : null,
+    open ? <MenuLink key="ask" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</MenuLink> : null,
+  ].filter(Boolean);
   return (
     <>
-      <div className="cmore">
-        {onList ? <button type="button" className="ghost listbtn" data-action="list-open" aria-haspopup="dialog" onClick={onList}><Icon name="desk" size="s20" /><span>All</span></button> : null}
-        {ask && ask.state === "open" && !heldOf(ask) && !writing ? ghost("Write an answer", () => setWriting(true)) : null}
-        {snoozable ? ghost("Later", () => later(item, ask, order, title), { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
-        {reviewable(task) ? <a className="ghost" data-action="review" aria-keyshortcuts="R" href={reviewHref(task.id)}>Review the diff</a> : null}
-        {item.kind === "memories" ? <a className="ghost" href="/menu/memories">Review</a> : null}
-        {ask && ask.state === "open" ? <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} side="top" align="end">
-          {snoozable ? <MenuItem onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</MenuItem> : null}
-          {dismissable(ask) && !runnerOf(ask) ? <MenuItem onClick={() => dismiss(ask).then((done) => done && moveOn(key, order))}>Dismiss</MenuItem> : null}
-          <MenuLink href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</MenuLink></PopMenu> : null}
-      </div>
+      <span className="cmore">
+        {!phone && write ? ghost("Write an answer", write) : null}
+        {!phone && putsLater ? ghost("Later", putsLater, { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
+        {review ? <a hidden data-action="review" aria-keyshortcuts="R" href={review}>Review the diff</a> : null}
+        {items.length ? <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} side="top" align="end">{items}</PopMenu> : null}
+      </span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
   );
+});
+
+/** A stopped task's acts in the dock: Resume, or Revive, as a button; Cancel task waits behind More until it is armed there. */
+const StoppedActs = memo(function StoppedActs({ item, revision }) {
+  const { armed } = useStore(acts);
+  const cancelling = armed?.task === item.task && armed.act === "cancel";
+  return <TaskActs task={item.task} state={item.kind} only={actsOf(item.kind).filter((act) => act !== "cancel" || cancelling)} revision={revision} prefix="card-" />;
 });
 
 // An ask that left the list: what became of it, and the turn after it.
@@ -211,6 +234,9 @@ export const Reader = memo(function Reader({ item, ask, data, order, place, next
   const own = item.task ?? ask?.task ?? null;
   const task = useTask(own, { enabled: own != null && !runnerOf(ask) }).data;
   const agent = agentOf(task, ask?.run ?? null, item.step ?? ask?.step ?? null);
+  // Words whose agent is unknown, such as an outside asker's, keep their heading.
+  const by = agent ? <Byline agent={agent} machine={runnerOf(ask) ?? task?.runner ?? data.queue?.runner ?? null} /> : null;
+  const kind = turnKind(item, ask);
   const guard = (event) => {
     if (takes(event)) return;
     event.preventDefault();
@@ -227,27 +253,30 @@ export const Reader = memo(function Reader({ item, ask, data, order, place, next
   const title = turnTitle(item, ask, tasks);
   // A plan with a chart or a wide table takes the reader's full width; any other text stops at 680 px.
   const wide = Boolean(ask?.approves_plan || ask?.plan_file);
+  // One row: the list on a phone, the answer or the act, then the other acts.
+  const lead = onList ? <button type="button" className="ghost listbtn" data-action="list-open" aria-haspopup="dialog" onClick={onList}><Icon name="tasks" size="s20" /><span>All</span></button> : null;
+  const tail = <DockMore item={item} ask={ask} order={order} title={title} writing={writing} setWriting={setWriting} phone={phone} revision={desk.revision} />;
   const dock = gone ? <><p className="gone"><span><GoneWords item={item} ask={ask} tasks={tasks} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
     {draft ? <div className="keptdraft"><label htmlFor="deck-kept">Your words were not sent. Copy them from here:</label><textarea id="deck-kept" readOnly rows="3" value={draft} /></div> : null}</>
-    : ask ? <><AskDock ask={ask} fit onSend={(sent) => tried.set(String(sent.id), sent)} onAnswered={answered} />
+    : ask ? <><AskDock ask={ask} fit lead={lead} tail={tail} onSend={(sent) => tried.set(String(sent.id), sent)} onAnswered={answered} />
       {writing ? <WriteForm ask={ask} onSent={moved} /> : null}</>
-      : itemActs(item, desk.revision, "card-", moved);
+      : <div className="drow">{lead}{stoppedKind(item) ? <StoppedActs item={item} revision={desk.revision} /> : itemActs(item, desk.revision, "card-", moved)}<span className="drowgap" />{tail}</div>;
   return (
     <article className="card" aria-labelledby="card-q">
       <Bar item={item} ask={ask} at={place.at} count={place.count} previous={place.previous} next={place.next} list={list} phone={phone} />
       <div className="scroll" data-sections ref={scroll}>
         <div className={`reading${wide ? " wide" : ""}`}>
           <div className="rtext" ref={text}>
-            <Context item={item} ask={ask} />
+            <Context item={item} ask={ask} kind={kind} />
             {/* A long title is cut in its row and whole here. */}
             <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
-            {ask ? <><Byline agent={agent} step={ask.step} /><AskPanel ask={ask} /></> : <ItemBody item={item} tasks={tasks} title={title} agent={agent} />}
-            {next && !gone ? <p className="then"><span>Then</span><Tile state={itemTile(next)} size="sm" /><span>{turnTitle(next, null, tasks)}</span></p> : null}
+            {ask ? <AskPanel ask={ask} by={by} /> : <ItemBody item={item} tasks={tasks} title={title} by={by} />}
+            {next && !gone ? <p className="then"><span>Then</span><KindIcon kind={turnKind(next, next.kind === "ask" ? data.listing?.asks?.find((each) => String(each.id) === String(next.id)) : null)} /><span>{turnTitle(next, null, tasks)}</span></p> : null}
           </div>
           <Rail item={item} ask={ask} heads={heads} task={task} />
         </div>
       </div>
-      <div className="tdock" onClickCapture={guard} onMouseDownCapture={guard}>{dock}{ask && !gone ? (ask.options?.length ? <AskNotice id={ask.id} /> : <HeldAnswer ask={ask} />) : null}{gone ? null : <DockMore item={item} ask={ask} order={order} title={title} writing={writing} setWriting={setWriting} onList={onList} />}</div>
+      <div className="tdock" onClickCapture={guard} onMouseDownCapture={guard}>{dock}{ask && !gone ? (ask.options?.length ? <AskNotice id={ask.id} /> : <HeldAnswer ask={ask} />) : null}</div>
     </article>
   );
 });

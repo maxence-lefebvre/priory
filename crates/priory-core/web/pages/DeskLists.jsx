@@ -2,7 +2,7 @@
 // Read and Stopped, then what waits on others, and Later, the turns put off.
 import { memo, useState } from "react";
 import { askGroups } from "../asks.js";
-import { FILTERS, cardHref, cardKey, filtersOf, othersOf } from "../desk.js";
+import { FILTERS, TURN_KINDS, cardHref, cardKey, filtersOf, othersOf, turnKind } from "../desk.js";
 import { refresh } from "../data.js";
 import { post, refuse, writeRefusal } from "../session.js";
 import { clock, date, today } from "../times.js";
@@ -31,7 +31,10 @@ const EMPTY_WORDS = {
   later: "Nothing is put off. Later puts a turn off for an hour.",
 };
 
-/** One turn of the person, 56 px tall, which opens it in the reader: its title and age, then its key and the recommendation or why it stopped. */
+/** The icon of a turn's kind, in its colour, named for a screen reader. */
+export const KindIcon = ({ kind }) => <span className={`kindico t-${TURN_KINDS[kind].role}`}><Icon name={TURN_KINDS[kind].icon} size="s15" label={TURN_KINDS[kind].name} /></span>;
+
+/** One turn of the person, 56 px tall, which opens it in the reader: its kind's icon, its title and age, then its key and the recommendation or why it stopped. */
 const TurnRow = memo(function TurnRow({ item, ask, tasks, current, list }) {
   const key = cardKey(item);
   const left = useLeft(`${item.kind}-${item.id}`);
@@ -40,7 +43,7 @@ const TurnRow = memo(function TurnRow({ item, ask, tasks, current, list }) {
   const stopped = item.priority === "alarm";
   return (
     <a className={`turnrow${ask?.changed ? " changed" : ""}`} href={`${cardHref(key)}${list === "all" ? "" : `&list=${list}`}`} aria-current={current ? "true" : "false"} inert={left} title={title}>
-      <Mark kind={stopped ? "stopped" : "you"} />
+      <KindIcon kind={turnKind(item, ask)} />
       <span className="ti">{item.kind === "todo" ? <TodoText item={item} /> : title}</span><span className="age"><Time iso={item.since} /></span>
       <span className={`turn${stopped ? " t-danger" : ""}`}>{item.key ? <Key value={item.key} /> : null}{line ? <span>{line}</span> : null}</span></a>
   );
@@ -70,9 +73,12 @@ const PutOffRow = memo(function PutOffRow({ item, tasks }) {
   );
 });
 
+// The time a draw compares snoozes with.
+const now = () => Date.now();
+
 // Later: the work put off, with Bring back, then the asks put off, each until its time.
 const Later = memo(function Later({ desk, listing, tasks, selected }) {
-  const asks = askGroups(listing.asks, Date.now()).snoozed;
+  const asks = askGroups(listing.asks, now()).snoozed;
   const work = desk.snoozed ?? [];
   if (!work.length && !asks.length) return <p className="empty">{EMPTY_WORDS.later}</p>;
   return (

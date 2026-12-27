@@ -20,7 +20,7 @@ const { QueryClientProvider } = await import("@tanstack/react-query");
 const { cache } = await import("../data.js");
 const { keyOf } = await import("../queries.js");
 const { Place } = await import("./place.js");
-const { DeskPage, deskKey } = await import("./Desk.jsx");
+const { DeskDrawer, DeskPage, deskKey } = await import("./Desk.jsx");
 const { answers } = await import("./Asks.jsx");
 const { history } = await import("../router.js");
 // React DOM reads the window's event as it schedules; the router read the address as it loaded.
@@ -53,7 +53,8 @@ function serve(t, held = []) {
   return { sent, answer: (path, status, body) => act(async () => { waiting.get(path)(status, body); await new Promise((resolve) => setTimeout(resolve, 0)); }) };
 }
 
-async function draw(t, desk, href, asks = []) {
+// `wide` draws the reader beside the list, where Write an answer and Later stand in its row; a phone keeps them behind More.
+async function draw(t, desk, href, asks = [], wide = false) {
   history.push(href);
   answers.set({ ...answers.get(), pending: null, notices: new Map(), drafts: new Map(), writing: new Set() });
   cache.setQueryData(keyOf("links"), []);
@@ -64,8 +65,8 @@ async function draw(t, desk, href, asks = []) {
   cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const place = () => ({ size: "compact", href: `${history.location.pathname}${history.location.search ?? ""}`, at: { here: "desk", ask: null }, trail: { list: "desk", listUrl: "/" }, entry: {} });
-  const Page = () => <QueryClientProvider client={cache}><Place.Provider value={place()}><DeskPage /></Place.Provider></QueryClientProvider>;
+  const place = () => ({ size: wide ? "wide" : "compact", href: `${history.location.pathname}${history.location.search ?? ""}`, at: { here: "desk", ask: null }, trail: { list: "desk", listUrl: "/" }, entry: {} });
+  const Page = () => <QueryClientProvider client={cache}><Place.Provider value={place()}>{wide ? <DeskDrawer /> : <DeskPage />}</Place.Provider></QueryClientProvider>;
   const redraw = () => act(async () => root.render(<Page />));
   await redraw();
   // The page follows the address as the app's router would: each move draws it again.
@@ -103,7 +104,7 @@ test("two taps 250 ms apart on Done mark one to-do done: the next card's dock, a
 test("Send takes the first tap: with the focus moved to Send, one press sends the written answer once", PRESSED, async (t) => {
   const { sent } = serve(t);
   const items = [askItem(3, "Which cluster?")];
-  const { host } = await draw(t, deskOf(items), "/?card=ask%3A3", [ask(3, "Which cluster?")]);
+  const { host } = await draw(t, deskOf(items), "/?card=ask%3A3", [ask(3, "Which cluster?")], true);
   await press([...host.querySelectorAll(".cmore button")].find((button) => button.textContent === "Write an answer"));
   const field = host.querySelector("#deck-draft");
   assert.equal(document.activeElement, field);
@@ -167,7 +168,7 @@ test("two answers held at once each keep their strip and Undo, and a card's own 
 test("words being written stay, to copy, once someone else answers the ask", PRESSED, async (t) => {
   serve(t);
   const items = [askItem(3, "Which cluster?"), todo(5, "Call the bank")];
-  const { host, redraw } = await draw(t, deskOf(items), "/?card=ask%3A3", [ask(3, "Which cluster?")]);
+  const { host, redraw } = await draw(t, deskOf(items), "/?card=ask%3A3", [ask(3, "Which cluster?")], true);
   await press([...host.querySelectorAll(".cmore button")].find((button) => button.textContent === "Write an answer"));
   await act(async () => answers.set({ ...answers.get(), drafts: new Map([[3, "use staging-c, the others are full"]]) }));
   cache.setQueryData(keyOf("desk"), deskOf([items[1]]));

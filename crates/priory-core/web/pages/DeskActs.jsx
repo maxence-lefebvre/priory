@@ -164,7 +164,8 @@ export function turnTitle(item, ask, tasks) {
   if (item.kind === "report") return (item.priority === "alarm" && !item.note && item.task == null ? item.title : null) ?? noteView(item).title;
   if (item.kind === "comment") return commentWords(item.what).title;
   if (item.kind === "jam" || item.kind === "stall") return item.title ?? item.what;
-  if (item.task != null && item.kind !== "batch") return ownTitle(taskOf(tasks, item.task)) ?? item.what;
+  // A stopped task's title names the task and its line says why it stopped, so a task the listing lacks takes its key, not the reason twice.
+  if (item.task != null && item.kind !== "batch") return ownTitle(taskOf(tasks, item.task)) ?? (stoppedKind(item) ? `Task ${item.key ? taskLabel(item.key) : item.task}` : item.what);
   return item.title ?? item.what;
 }
 

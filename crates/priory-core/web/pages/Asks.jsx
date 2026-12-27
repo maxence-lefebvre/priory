@@ -629,8 +629,11 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
         const on = armed?.text === option;
         const recommended = option === ask.recommendation;
         const runs = runsCommand(ask, option);
-        const note = [recommended && "Recommended", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ");
-        const button = <AskOption key={i} option={option} index={i} recommended={recommended} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} kept={fit && i === keep} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
+        const twice = !oneTap(ask, option);
+        // In the reader's row the star says recommended and the digit is the key; an option that takes two taps says so before the first.
+        const note = fit ? [twice && "Tap twice", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command"].filter(Boolean).join(". ")
+          : [recommended && "Recommended", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command", twice && "Tap twice"].filter(Boolean).join(". ");
+        const button = <AskOption key={i} option={option} index={i} recommended={recommended} filled={fit && recommended && !twice} twice={fit && twice} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} kept={fit && i === keep} hint={fit && i < 9 ? i + 1 : null} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
         return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
       })}</div>)}
       {sheet ? <OptionsSheet ask={ask} label={label} locked={locked} bound={bound} onSend={onSend} onAnswered={onAnswered} onClose={() => setSheet(false)} /> : null}</HeldOr>
@@ -834,7 +837,7 @@ const AnswerSheet = memo(function AnswerSheet({ ask, task, locked, bound }) {
 });
 
 /** The Desk card's scroll part for `ask`: what the ask's page shows under its question, from the same parts. */
-export const AskPanel = memo(function AskPanel({ ask }) {
+export const AskPanel = memo(function AskPanel({ ask, by = null }) {
   const { data: task, error: taskError } = useAskTask(ask);
   const { batch, read, error: batchError } = useGoBatch(ask);
   const owner = runnerOf(ask);
@@ -843,8 +846,8 @@ export const AskPanel = memo(function AskPanel({ ask }) {
     <div id="card-why">
       {sentNote(ask) ? <p className="sentline"><SentLine ask={ask} /></p> : null}
       {routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}
-      <RiskLine ask={ask} /><Recommended ask={ask} />
-      <AskSections ask={ask} task={task} taskError={taskError} batch={batch} batchRead={read} batchError={batchError} card notes={notes} />
+      <RiskLine ask={ask} /><Recommended ask={ask} card />
+      <AskSections ask={ask} task={task} taskError={taskError} batch={batch} batchRead={read} batchError={batchError} card by={by} notes={notes} />
     </div>
   );
 });
@@ -854,18 +857,20 @@ export const AskPanel = memo(function AskPanel({ ask }) {
  * can hold and two for the rest, locked until its plan is read, and the comments that go with the
  * answer. `named` and `notice` pass to `CardOptions`.
  */
-export const AskDock = memo(function AskDock({ ask, named = false, notice = false, fit = false, onSend, onAnswered }) {
+export const AskDock = memo(function AskDock({ ask, named = false, notice = false, fit = false, lead = null, tail = null, onSend, onAnswered }) {
   const { data: task, error: taskError } = useAskTask(ask);
   const { read, error: batchError } = useGoBatch(ask);
   usePictureFails();
   const locked = lockOf(ask, task, read);
-  if (!ask.options?.length) return null;
+  if (!ask.options?.length) return fit && (lead || tail) ? <div className="drow">{lead}<span className="drowgap" />{tail}</div> : null;
   const owner = runnerOf(ask);
   const bound = `${owner ? `Runs on ${owner}. ` : ""}Bound to revision ${ask.revision}.`;
   const comments = commentsNote(answerComments(ask, task));
+  // In the reader the options share one row with what `lead` and `tail` hold: the list on a phone, then the other acts.
+  const options = <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} pairs fit={fit} named={named} notice={notice} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />;
   return (
     <>
-      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} pairs fit={fit} named={named} notice={notice} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
+      {fit ? <div className="drow">{lead}{options}{tail}</div> : options}
       <LockedNote ask={ask} task={task} locked={optionsLock(locked)} error={(ask.approves_plan ? taskError : batchError)?.message} />
       {comments ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{comments}</span></p> : null}
     </>

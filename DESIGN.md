@@ -560,50 +560,65 @@ A filter steps through its own rows.
   Quick, Read and Stopped as chips with their counts, and Later once something is put off. All
   holds every turn, and each turn is in one of the other three: Quick holds the asks a tap
   answers, Read the asks and reports to read first, and Stopped the stopped work. Each row is
-  56 px: the turn's mark, its title on one line, its age, then its key and one sentence, such as
-  "The agent recommends staging-b", the command its answer runs, or why its task stopped. The open
+  56 px: the icon of the turn's kind in its colour, its title on one line, its age, then its key
+  and one sentence, such as "The agent recommends staging-b", the command its answer runs, or why
+  its task stopped. A stopped task's title is its task's, never its reason. The kinds are Stopped
+  (an octagon, `--danger-text`), Plan (a clipboard, `--agent`), Merge (a branch merging,
+  `--ok-text`), Quick (a bolt, `--warn-text`), To-do (a checked box, `--text-2`) and Read (a page,
+  `--action-text`), in that order of precedence: `turnKind` in `desk.js` picks one. The open
   row is marked in `--action-soft` with a 3 px `--action` edge. From 1024 px the list is
   `clamp(325px, 27vw, 430px)` wide, and 288 px from 600 px. The Desk's place, the list's count and
   the app icon's badge show one number: the person's turns.
 - **Reader bar.** The turn's key and "Task", which opens its task (`T`), "2 of 9" in `--text-3`,
   and Previous and Next turn as icon buttons named with `K` and `J`, a disabled link at either end.
-- **Reader.** The context line (state, step, runner, lane and how long it waits), then the title in
-  `--type-question`, whole. The text stops at 680 px; a plan approval or an attached plan takes
+- **Reader.** The context line: the kind's name on a chip on its colour's soft ground, such as
+  "Stopped" on `--danger-soft` or "Plan" on `--agent-soft`, then how long it waits, "Needs help",
+  "Approval requested" or "Waiting for you" and the age, and the runner when it is away. Then the
+  title in `--type-question`, 32 px from 600 px of reader, whole. On a phone the reader has the
+  page's `--surface` ground, not the list's. The text stops at 680 px; a plan approval or an attached plan takes
   the reader's whole width for its tables and charts. From 870 px of reader a 230 px rail stands
   beside the text: On this turn, the text's headings, each a button that scrolls to it; Facts, the
   key, step, runner, lane and workflow; and Attachments, the links the agent attached. Agent text
-  shows under a byline: the agent's letter face and name, and "Agent at implement", the run's
-  agent from the task. Priory's own words have no byline. Each thing shows once. An ask's title is its question; under it comes what the
+  opens with a byline in place of a heading: the agent's face, its name, and "Agent on desktop",
+  the run's agent from the task and the machine that holds it. When the ask gives a rationale, the
+  agent's pick reads as its own sentence under the byline: "I recommend merge. CI is green." With
+  none, no line repeats the starred option. Words whose agent is unknown, such as an outside
+  asker's, keep the heading What the agent asks. Priory's own words have no byline. Each thing shows once. An ask's title is its question; under it comes what the
   [ask's page](#ask-detail) shows, drawn by the same components: what this desk sent another
-  runner, the routed note, the History line, the recommendation, What the agent asks when it says
-  more than the title, the links and pictures, the plan or brief with its comments, the go ask's
+  runner, the routed note, the History line, what follows the answer, the agent's words when they
+  say more than the title, the links and pictures, the plan or brief with its comments, the go ask's
   batch plan, the command its answer runs, and the answer history once there is a second revision.
   The sections line up with the title, with no inset, since a phone needs the width for the plan.
   While the plan loads, its section keeps a place 40 % of the screen tall, so nothing moves under a
   tap. A plan that cannot be read says why, with Retry. A report shows its text as [Markdown](#markdown). A stopped task shows its
-  task's title, its reason in `--danger-text`, "Blocked 3 h ago at implement.", the last 8 lines its
+  task's title, then its reason as the agent's text under its byline, "Blocked 3 h ago at implement.", the last 8 lines its
   last code step left in `--term-bg`, else its last result, and what Resume or Revive does. A
   comment that reached no agent says who wrote it and why, then its events with their words and
   the acts the [unrouted card](#unrouted-events) has for its task. A "Then" line names the turn
   after it, at the end of the scroll. The dock at the bottom holds the answer: every ask shows all
   its options, which answer as [Principle 8](#principles) says. A plan approval's options wait for
   its plan, and the comments on the plan go with the answer. A command's option shows its command
-  once armed. The options stand in one row, the recommended one with a filled star in
-  `--recommended`. A row too narrow for them all keeps the recommended option, else the first, and
-  "5 options", which opens every option in a sheet. The sheet's options answer as the dock's do, and
-  digits press them.
-  A stopped task shows the task page's acts, a to-do Done, a report Read, a held task Release, the
-  memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
-- **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: on a phone All,
-  which opens the list as a sheet; Write an answer,
-  which opens a field under the options whose draft stays with the ask while offline. While the
+  once armed. The options stand in one row, each with its digit from 600 px of reader. The
+  recommended one is filled in `--action` with its star when one tap sends it. One that takes two
+  taps stays outlined, its star in `--recommended`, and says "Tap twice" before the first tap. A
+  row too narrow for them all keeps the recommended option, else the first, and "5 options", which
+  opens every option in a sheet. The sheet's options answer as the dock's do, and digits press them.
+  A stopped task shows Resume, a filled button on every width, or Revive, outlined since it takes
+  two taps; Cancel task waits behind More and shows in the row once armed there. A to-do shows
+  Done, a report Read, a held task Release, the memory candidates Review, and the unrouted card the
+  acts of [Unrouted events](#unrouted-events).
+- **The dock is one row**: the options or the acts, then ghost buttons in `--text-2`. From 600 px
+  they are Write an answer and Later, then More. On a phone the row is All, which opens the list
+  as a sheet, the options, then More, which holds Write an answer and Later too. Write an answer
+  opens a field under the row whose draft stays with the ask while offline. While the
   form has the focus, Send included, the tab bar gives its room to the keyboard, and the dock keeps
   the field and Send at its end, under the question. When someone else answers the ask first, the
-  words stay under its "Answered" line, in a read-only field to copy. Later, which
-  snoozes an ask or a stopped task for 1 h and puts it in the Later list; Review the diff (`R`) for
-  a turn with a pull request; and More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
-  Deploy to staging is back in 1 h, at 11:45." More opens a menu above it, at its right edge:
-  Snooze until tomorrow 09:00, Dismiss and Open ask, the ask's page with its history and a note.
+  words stay under its "Answered" line, in a read-only field to copy. Later
+  snoozes an ask or a stopped task for 1 h and puts it in the Later list. Its name is "Later, back
+  in 1 h", and the next card says "Later: Deploy to staging is back in 1 h, at 11:45." More, an
+  icon button, opens a menu above it, at its right edge: Review the diff (`R`) for a turn with a
+  pull request, Snooze until tomorrow 09:00, Dismiss, Cancel task for a stopped task, and Open
+  ask, the ask's page with its history and a note.
   The arrow keys move through its acts. Esc and a tap outside close it and give the focus back to
   More, and the tap that closes it presses nothing under it.
 - **A new card takes no tap for 600 ms** (`SHOWN_MS`) anywhere in its dock, and no key: a double
