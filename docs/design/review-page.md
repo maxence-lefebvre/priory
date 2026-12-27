@@ -68,7 +68,9 @@ On a server with a 4x CPU slowdown, at 390 px, cold, on a change of 40 files and
 
 1. Not built. The review guide: an agent's walk through the change in up to 8 steps, started on
    open, each step a window of a file. On a phone it is a fourth place, Guide.
-2. Not built. Comments on lines and drafts, kept on the server, posted as a GitHub review under
-   the person's own login.
-3. Not built. Screenshots with pins, and the quiz, a reading aid that blocks nothing.
-4. Not built. Progress and drafts on the server, so a second device sees them.
+2. Built. Comments on lines and drafts, kept on the server, posted as a GitHub review under the
+   login the runner's gh uses, with the answer and 5 s of undo.
+3. Partly built. Screenshots with pins, which go to the agent only. The quiz, a reading aid that
+   blocks nothing, is not built.
+4. Partly built. Drafts are on the server, so a second device sees them. Progress, the files
+   viewed, stays on the device.
