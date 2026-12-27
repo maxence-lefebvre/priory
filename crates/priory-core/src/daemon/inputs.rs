@@ -80,6 +80,7 @@ pub(super) enum Person {
     Label(crate::label::Line),
     BatchEdit(crate::batch::EditLine),
     Move(state::MoveLine),
+    Guide(crate::guide::Line),
 }
 
 impl Person {
@@ -110,6 +111,7 @@ impl Person {
             Input::Label(line) => Some(Person::Label(line)),
             Input::BatchEdit(line) => Some(Person::BatchEdit(line)),
             Input::Move(line) => Some(Person::Move(line)),
+            Input::Guide(line) => Some(Person::Guide(line)),
             _ => None,
         }
     }
@@ -167,6 +169,7 @@ impl Person {
             }
             Person::BatchEdit(line) => (crate::batch::apply(db, &line.batch_edit), None),
             Person::Move(line) => (state::move_line(db, line.r#move), None),
+            Person::Guide(line) => (crate::guide::apply(db, &line)?, None),
         })
     }
 }
@@ -333,6 +336,7 @@ impl Input {
             Input::Read(_) => SocketLine::Read,
             Input::BatchEdit(_) => SocketLine::BatchEdit,
             Input::Move(_) => SocketLine::Move,
+            Input::Guide(_) => SocketLine::Guide,
             Input::LaneAct(_) => SocketLine::LaneAct,
             Input::Keyboard(_) => SocketLine::Keyboard,
             Input::KeyboardReturn(_) => SocketLine::KeyboardReturn,
@@ -393,6 +397,7 @@ pub(super) enum Input {
     Read(crate::post::ReadLine),
     BatchEdit(crate::batch::EditLine),
     Move(state::MoveLine),
+    Guide(crate::guide::Line),
     LaneAct(crate::bulk::LaneLine),
     Keyboard(crate::keyboard::TakeLine),
     KeyboardReturn(crate::keyboard::ReturnLine),

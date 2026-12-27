@@ -15,7 +15,7 @@ over HTTP, pending answers on the server for undo, the task as one thread with o
 turn mark and sentence on every task row, the Desk as a deck, Work in place of Tasks, Queue, Runs
 and Terminal, the History page, search over HTTP, the factory menu and the search over every page,
 and Abbots as a place with each abbot's journal under it.
-Slice 13's server has its diff reads and the screenshots' shot.
+Slice 13's server has its diff reads, the screenshots' shot and the review guide with its quiz.
 
 ## What exists
 
@@ -482,7 +482,7 @@ time.
 | 11a | Built: search over HTTP, server only: `GET /api/search` and its `typeahead` index | New `crates/priory-core/src/search/http.rs`, a migration in `state/`, `serve/routes.rs`; `serve.md` Search, `docs/daemon/search.md` | 11 |
 | 11 | Built: the factory menu and search: More, Flows, Settings, Memories and Journals of triggers with no abbot go under it. The bundle rose 18,045 bytes, as the search is new: its model, its dialog and what an abbot owns | New `pages/Menu.jsx`, `components/Search.jsx`, `search.js`; deletes `pages/More.jsx`; `entries/more.js`, `flows.js`, `settings.js`, `memories.js`; `routes.jsx`, `moved.js` | 12 |
 | 12 | Built: Abbots as a tab and a rail group, with `GET /api/abbots` for whose turn each abbot has; an abbot's journal moves under it. The phone keeps its Menu tab beside Abbots until the Desk has a top. The bundle rose 7,379 bytes, as the list and the two-column page are new | `pages/Abbot.jsx`, `components/RailAbbots.jsx`, `pages/Journals.jsx`, `serve/abbots.rs` | 11 |
-| 13 | Evidence: screenshots side by side, the diff by file | A migration and `evidence.rs` for viewport, mode and before; `listing/task.rs` `diff`; the thread's evidence entry | |
+| 13 | Evidence: screenshots side by side, the diff by file, and the review guide. The server is built: the diff's reads, the screenshots' shot, and the guide with its quiz and a video read that says there is none ([guides.md](../daemon/guides.md)). The page comes next | A migration and `evidence.rs` for viewport, mode and before; `listing/task.rs` `diff`; a migration, `guide.rs` and `serve/guides.rs` for the guide; the thread's evidence entry | |
 | 14 | The now line | `pages/Shell.jsx` | |
 
 What the code changes in the reader page's order:
@@ -591,7 +591,9 @@ Ranked by how much they cost to fix later.
 3. Decided by the person: they comment on the lines of a diff and pin notes on screenshots inside
    Priory, with the diff beside the review, and the comments on code are copied to GitHub so that
    teammates see them. The server half of slice 13 built the diff and the screenshots' shot; the
-   comments follow in their own pull request.
+   comments follow in their own pull request. Decided by the person: the review opens a guide
+   made lazily, with the diff beside it, and a quiz that is a reading aid. Teammates' pull
+   requests come later. The guide's server is built.
 4. On a silent machine, may the web view offer a forced give, which can run a task on two machines
    until the old one reads the claim?
 5. May `dist/app.js`'s budget rise for the Work page's drag and the diff, or must every slice free

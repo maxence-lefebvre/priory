@@ -768,22 +768,55 @@ pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
 PRAGMA user_version = 243;
 ";
 
+// The review guides, one per pull request head, and a person's quiz picks, which stay on this
+// machine. A guide's run reads `input` and clears it when it ends.
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS guides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo        TEXT NOT NULL,
+  pr          INTEGER NOT NULL,
+  head        TEXT NOT NULL,
+  task        INTEGER,
+  source      TEXT NOT NULL CHECK (source IN ('run', 'description')),
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'stopped')),
+  reason      TEXT,
+  input       TEXT,
+  guide       TEXT,
+  model       TEXT,
+  pid         INTEGER,
+  pid_started INTEGER,
+  asked       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started     TEXT,
+  ended       TEXT,
+  UNIQUE (repo, pr, head)
+);
+CREATE INDEX IF NOT EXISTS guides_waiting ON guides (id) WHERE state IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS guide_answers (
+  guide    INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  option   INTEGER NOT NULL,
+  right    INTEGER NOT NULL,
+  answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (guide, question)
+);
+PRAGMA user_version = 244;
+";
+
 // The plan documents an asker attached to an ask of the `ask` tool or `priory ask`: the folder
 // each lies beneath, each path, what the ask shows of it and each one's hash.
-pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
+pub(super) const SCHEMA_245: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
   ask      INTEGER PRIMARY KEY,
   folder   TEXT NOT NULL,
   paths    TEXT NOT NULL,
   files    TEXT NOT NULL,
   contents TEXT NOT NULL
 );
-PRAGMA user_version = 244;
+PRAGMA user_version = 245;
 ";
 
 // The pictures and videos an ask shows: each one its question, text or plan names beneath
 // `.priory/`, with what Priory measured of it or why it shows none, and the bytes stored once
 // per content.
-pub(super) const SCHEMA_245: &str = concat!(
+pub(super) const SCHEMA_246: &str = concat!(
     "CREATE TABLE IF NOT EXISTS ask_pictures (
   ask         INTEGER NOT NULL,
   n           INTEGER NOT NULL,
@@ -807,6 +840,6 @@ CREATE TABLE IF NOT EXISTS picture_bytes (
 );
 ",
     bumps!("ask_pictures"),
-    "PRAGMA user_version = 245;
+    "PRAGMA user_version = 246;
 "
 );
