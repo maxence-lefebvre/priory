@@ -203,26 +203,28 @@ Checks the factory's files and prints each problem with its file and line.
 
 A warning with a code prints as `warning[CODE]:`, such as `warning[green-trusts-any]:`, and prints nothing once the file it is about acknowledges it.
 
-With `--explain`, a factory with a debate step gets a last table, each debate's worst case. A factory with `[sandboxes]` gets a table of each workflow with its sandbox, its kind and its `read`, `write` and `env`, or `-` for none. On a machine without `bwrap`, it refuses each workflow that turns a sandbox on.
+With `--explain`, a table after the verified outcomes lists each step with its stage and whether its `stage` key or the rule gave it, `key` or `rule`, and `stages` in the JSON. A factory with a debate step gets a last table, each debate's worst case. A factory with `[sandboxes]` gets a table of each workflow with its sandbox, its kind and its `read`, `write` and `env`, or `-` for none. On a machine without `bwrap`, it refuses each workflow that turns a sandbox on.
 
 A factory with `[secrets]` gets a table of each agent with its secrets and the variables it gets, or `the person's own credentials` for an agent with no `secrets`, and `credentials` in the JSON.
 
 | Flag | Meaning |
 | ---- | ------- |
-| `--explain` | Lists each irreversible step with what approves it, and the outcomes the daemon verifies |
+| `--explain` | Lists each irreversible step with what approves it, the outcomes the daemon verifies and each step's stage |
 | `--json` | Prints the explanation or the score as JSON |
 | `--kit KIT` | Also checks the kit checked out in the folder KIT, as [kit] places its files: a skill name neither holds fails, and its files count toward a Codex agent's limit |
 | `--repo PATH` | Scores what an unattended agent needs from the repository at PATH, and prints each missing criterion with its fix; it only reads, and DIR adds the factory's gate |
 | `--verbose` | Also prints each acknowledged warning with its reason, and each acknowledgement whose warning no longer fires, as stale |
 | `--tokens` | Asks GitHub what each declared secret may do in each repository it serves, and prints its verdict, scopes and expiry, never its value; it reads each value from the variable the secret's env names, exits 1 when a value is unset or GitHub gives no answer within 15 seconds, and only a person runs it |
 
-See [Skills, instructions and memories: Checking against a kit](../daemon/skills.md#checking-against-a-kit), [Keep busy: Zone keys](keep-busy.md#zone-keys), [Workflows: Irreversible steps and their gates](workflows.md#irreversible-steps-and-their-gates), [Workflows: Debate steps](workflows.md#debate-steps), [Sandboxes](../daemon/sandboxes.md), [Secrets](../daemon/secrets.md), [`priory check --repo`](readiness.md) and [Secrets: What a token may do](../daemon/secrets.md#what-a-token-may-do).
+See [Skills, instructions and memories: Checking against a kit](../daemon/skills.md#checking-against-a-kit), [Keep busy: Zone keys](keep-busy.md#zone-keys), [Workflows: Irreversible steps and their gates](workflows.md#irreversible-steps-and-their-gates), [Workflows: Debate steps](workflows.md#debate-steps), [Workflows: Stages](workflows.md#stages), [Sandboxes](../daemon/sandboxes.md), [Secrets](../daemon/secrets.md), [`priory check --repo`](readiness.md) and [Secrets: What a token may do](../daemon/secrets.md#what-a-token-may-do).
 
 ### `priory draw`
 
 - `priory draw [DIR] WORKFLOW`
 
-Prints the workflow `WORKFLOW` of the factory in `DIR` as a Mermaid flowchart.
+Prints the workflow `WORKFLOW` of the factory in `DIR` as a Mermaid flowchart, with each stage's steps in a subgraph: Plan, Build, Review and Land, in that order, each only when it has a step.
+
+See [Workflows: Stages](workflows.md#stages).
 
 ### `priory links`
 

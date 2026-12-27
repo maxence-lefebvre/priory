@@ -1,6 +1,6 @@
 //! One task's page: its inbox, posts, debates, plan and pull request.
 
-use super::{CONDITIONS, asks_of, parse_json, parse_run, places, rows, usage_total};
+use super::{CONDITIONS, STAGE, asks_of, parse_json, parse_run, places, rows, usage_total};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -165,7 +165,7 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
             "{} SELECT id, key, workflow, step, state, band, lane, reason, queue.place AS position,
                generation, retired, tldr, changed AS since, repo, branch, base_sha, grade, grade_reason,
                merge_risk, progress, plan_goal, plan_testing, plan_brief, verification, intervention, lead, auto_answer, batch, added_by,
-               intent, noop, coalesce(labels, '{{}}') AS labels, {CONDITIONS}
+               intent, noop, coalesce(labels, '{{}}') AS labels, {CONDITIONS}, {STAGE}
              FROM tasks LEFT JOIN queue USING (id) WHERE id = ?1",
             places()
         ),

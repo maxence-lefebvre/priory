@@ -130,6 +130,16 @@
         }
       ]
     },
+    "Stage": {
+      "description": "A step's place in a task's life: `plan`, `build`, `review` or `land`.",
+      "enum": [
+        "plan",
+        "build",
+        "review",
+        "land"
+      ],
+      "type": "string"
+    },
     "Step": {
       "additionalProperties": false,
       "description": "One step: who decides its outcome, what it may change, and where each outcome leads.",
@@ -378,6 +388,17 @@
             "array",
             "null"
           ]
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Stage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`plan`, `build`, `review` or `land`: the step's stage, which `priory check --explain`,\n`priory draw` and a task's detail show. Unset, the first rule that matches: an irreversible step is `land`; a step that no\nother reversible or irreversible step can come before is `plan` when it is a human step or\nits effect is `read` or `none`; a reversible model or code step is `build`; every other\nstep is `review`."
         },
         "timeout": {
           "default": null,

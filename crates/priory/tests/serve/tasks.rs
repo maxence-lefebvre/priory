@@ -111,6 +111,69 @@ fn a_task_endpoint_names_the_batch_of_a_batch_entry() {
     assert_eq!(api(&address, "/api/tasks/1")["batch"], Value::Null);
 }
 
+const STAGED: &str = r#"
+start = "implement"
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = { passed = "approve", failed = "stop" }
+
+[[steps]]
+id = "approve"
+decides = "human"
+effect = "none"
+options = ["open", "stop"]
+approves = ["open"]
+next = { open = "open", stop = "stop" }
+
+[[steps]]
+id = "open"
+decides = "code"
+action = "open-pr"
+effect = "irreversible"
+next = { opened = "done", failed = "stop" }
+"#;
+
+#[test]
+fn a_task_endpoint_names_the_stage_of_the_step_a_task_runs_or_waits_at() {
+    let mut setup = Setup::new("task-stage", SERVE);
+    fs::write(setup.dir.join("factory/workflows/implement.toml"), STAGED).unwrap();
+    setup.seed();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let stage = |state: &str, step: &str| {
+        db.execute(
+            "UPDATE tasks SET state = ?1, step = ?2 WHERE id = 1",
+            [state, step],
+        )
+        .unwrap();
+        let listed = |path: &str| {
+            let tasks = api(&address, path)["tasks"].clone();
+            let one = tasks
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|task| task["id"] == 1);
+            one.map(|task| task["stage"].clone())
+        };
+        let shown = api(&address, "/api/tasks/1")["stage"].clone();
+        assert_eq!(listed("/api/tasks?all=1"), Some(shown.clone()), "{state}");
+        if state != "done" {
+            assert_eq!(listed("/api/tasks"), Some(shown.clone()), "{state}");
+        }
+        shown
+    };
+
+    assert_eq!(stage("running", "implement"), "build");
+    assert_eq!(stage("asleep", "approve"), "review");
+    assert_eq!(stage("queued", "open"), "land");
+    assert_eq!(stage("done", "done"), Value::Null);
+}
+
 #[test]
 fn the_runs_endpoint_lists_the_runs_of_the_last_week_newest_first_with_outcome_model_and_tokens_and_the_live_ones_alone()
  {
@@ -387,6 +450,7 @@ fn task_json_prints_the_task_endpoints_body() {
     let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
 
     assert_eq!(printed, api(&address, "/api/tasks/1"));
+    assert_eq!(printed["stage"], "build");
     assert_eq!(printed["id"], 1);
     let missing = setup.priory(&["task", "9", "--json"]);
     assert!(!missing.status.success());

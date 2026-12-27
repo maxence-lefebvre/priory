@@ -79,6 +79,7 @@ Each `[[steps]]` entry takes these keys.
 | `run` | string | no | The command a `run` action runs with `sh -c`. A `run` action needs it. |
 | `secrets` | array of strings | no | `run` actions and steps with `record` only: the secrets of `factory.toml` that the step's `run` command or `record` command gets, by name, each under its `as` variable. Unset, they get none. |
 | `skills` | array of strings | no | Model steps with an `agent` only, not a cloud agent or one with `session = "shared"`: the skills the step's runs get, by name, in place of the agent's `skills`, which it may only narrow. `[]` gives none; the agent's `skills` when unset. A run carries its process into the next step only when both steps have the same `skills`. |
+| `stage` | `plan`, `build`, `review` or `land` | no | `plan`, `build`, `review` or `land`: the step's stage, which `priory check --explain`, `priory draw` and a task's detail show. Unset, the first rule that matches: an irreversible step is `land`; a step that no other reversible or irreversible step can come before is `plan` when it is a human step or its effect is `read` or `none`; a reversible model or code step is `build`; every other step is `review`. |
 | `timeout` | duration | no | How long one turn of a model step, a `run` action's command, or the command a human step's answer runs, may run before Priory ends it. Unset: no limit for a model step, `command_timeout` for a command, `"2h"` for a cloud step. A cloud step that pushed no branch by then ends `failed`. |
 <!-- /keys -->
 
@@ -354,6 +355,25 @@ draws them:
 
 When `factory.toml` sets `[sweep] agent` and no `workflows/sweep.toml` exists, the factory also gets
 the built-in `sweep` workflow. See [sweep.md](../daemon/sweep.md).
+
+## Stages
+
+Each step belongs to one of four stages: `plan`, `build`, `review` or `land`. Its `stage` key sets
+it. Without the key, the first rule that matches sets it:
+
+| Rule | Stage |
+| ---- | ----- |
+| `effect = "irreversible"` | `land` |
+| No other reversible or irreversible step reaches the step through `next`, loops included, and it is a human step or its effect is `read` or `none` | `plan` |
+| A model or code step with `effect = "reversible"` | `build` |
+| Every other step | `review` |
+
+`priory check` refuses an unknown value with the step's line and says nothing about a missing key.
+`priory check --explain` lists each step's stage and gives `key` or `rule` as the source.
+`priory draw` puts each stage's steps in a subgraph. The daemon records each step's stage when it
+starts and when it reloads the factory. The [task list](serve.md#tasks), a task's detail and its
+[`priory.task.posted`](events.md#priorytaskposted) give the stage of the step the task runs at, or
+waits at while queued, waiting or asleep. The stage is null once the task is at `done` or `stop`.
 
 ## Debate steps
 
