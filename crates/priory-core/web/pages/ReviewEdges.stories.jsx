@@ -1,5 +1,6 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { pressKey, tap } from "../.storybook/hands.js";
+import { history as address } from "../router.js";
 import { fail, late } from "../.storybook/server.js";
 import { ago, ASK, DRAFTS, file, FILES, Following, forget, HEAD, hunks, pickByKeys, REVIEW, routes, TASK, wait } from "./ReviewFixtures.jsx";
 
@@ -158,6 +159,20 @@ export const PhoneEnd = { ...phoneEnd, globals: { viewport: { value: "phone" } }
 export const SmallPhoneEnd = { ...phoneEnd, globals: { viewport: { value: "small" } } };
 /** The end at 390x510, the keyboard open. */
 export const KeyboardPhoneEnd = { ...phoneEnd, globals: { viewport: { value: "keyboard" } } };
+
+/** A phone's end goes back to the diff, and its back link says so. */
+export const PhoneEndBack = {
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("What your answer sends", {}, { timeout: 8000 });
+    await expect(canvas.queryByRole("button", { name: "The description" })).toBeNull();
+    await tap(canvas.getByRole("button", { name: "The diff" }));
+    await waitFor(() => expect(address.location.search).not.toContain("place=send"));
+    await waitFor(() => expect(canvasElement.querySelector(".review.places .rvplace:not([hidden]) .dfile")).toBeTruthy());
+  },
+};
 
 /** A summary goes to GitHub with no comment on code: the end says so. */
 export const SummaryOnlyToGitHub = {

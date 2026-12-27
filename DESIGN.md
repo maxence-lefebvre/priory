@@ -1530,7 +1530,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **End**: `A` or Answer opens "What your answer sends", or "What your review sends" with no ask.
   On a wide screen the end takes the Files column's width, 640 px, and the head drops the pull
   request pin and "N of M files viewed", which the end names itself. A phone has no head there, so
-  its end shows the ask's question under its title in `--text-2`. A box "To GitHub: one review
+  its end shows the ask's question under its title in `--text-2`. The end's back link names where
+  it goes: "The description" on a wide screen, "The diff" on a phone. A box "To GitHub: one review
   with N comments", or "with its summary" when only a summary goes, says "On repo#212, posted as login, the login this Priory uses." and lists them,
   each a button to its lines. A box "To the agent" lists the notes on screenshots, each with the
   number its pin shows on its screenshot. Three comments

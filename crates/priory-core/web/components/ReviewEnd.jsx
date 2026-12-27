@@ -270,9 +270,9 @@ const SentReview = memo(function SentReview({ review, pull, onRetry, retrying, r
  * The end of the review. `review` is the comments read, `ask` the task's open ask, `drafts` the
  * drafts the page shows, `head` the commit on screen, `writing` whether a comment is being written,
  * `screenOf(id)` a screenshot's name, `pr` the pull request, `sender` from `useReviewSend`, and
- * `top` the task's head, which stays above, and `strip` the undo strip, which sits over the foot.
+ * `onBack` goes back to `backTo`, "description" or "diff", `top` the task's head, which stays above, and `strip` the undo strip, which sits over the foot.
  */
-export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, ending, onEnding, onCarried, top = null, strip = null }) {
+export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, ending, onEnding, onCarried, top = null, strip = null, backTo = "description" }) {
   // The summary and the written answer live in the page, so they outlive the end and an Undo.
   const summing = ending.summary != null;
   const summary = ending.summary ?? "";
@@ -352,7 +352,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
     <>
       <div className="rvsidescroll rvend" ref={list}>
         {top}
-        {onBack ? <button type="button" className="ghost back rvendback" aria-keyshortcuts="D" onClick={onBack}><Icon name="chevron-left" size="s15" />The description</button> : null}
+        {onBack ? <button type="button" className="ghost back rvendback" aria-keyshortcuts={backTo === "description" ? "D" : undefined} onClick={onBack}><Icon name="chevron-left" size="s15" />{`The ${backTo}`}</button> : null}
         {stuck && !drafts.length ? <SentReview review={latest} pull={pull} onRetry={retryPost} retrying={retry.busy} retryNote={retry.note} foot /> : (
           <>
             <h2>{waits ? "What your answer sends" : "What your review sends"}</h2>
@@ -424,7 +424,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
             <p className="note">No ask waits: the agent reads them at its next turn. 5 s to undo.</p>
           </>
         ) : stuck ? <PostAgain review={latest} onRetry={retryPost} retrying={retry.busy} />
-          : onBack ? <button type="button" className="btn" onClick={onBack}>Back to the description</button> : null}
+          : onBack ? <button type="button" className="btn" onClick={onBack}>{`Back to the ${backTo}`}</button> : null}
       </div>
     </>
   );

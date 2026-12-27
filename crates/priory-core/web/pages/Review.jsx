@@ -909,7 +909,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const readNote = commentsRead.isError ? `Could not read your drafts: ${commentsRead.error.message}. They are kept: read them again.` : cannot;
   const end = (
     <ReviewEnd review={review} ask={ask} drafts={drafts} ending={ending} onEnding={setEnding} onCarried={setCarried} head={at?.head} writing={Boolean(writing)} screenOf={screenOf} pr={own} sender={sender} writes={writes}
-      onOpen={openDraft} onBack={() => toPlace(wide ? null : "diff")} readNote={readNote} top={wide ? head : null} strip={wide ? null : <UndoBar sender={sender} />} />
+      onOpen={openDraft} onBack={() => toPlace(wide ? null : "diff")} backTo={wide ? "description" : "diff"} readNote={readNote} top={wide ? head : null} strip={wide ? null : <UndoBar sender={sender} />} />
   );
   const whereOf = (draft) => (draft.kind === "line" ? `${marked(draft.path.split("/").pop()).text} ${linesWords(draft)}` : `${screenOf(draft.evidence)}, a pin`);
   const draftList = <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;
