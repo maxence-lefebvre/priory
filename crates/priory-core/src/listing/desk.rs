@@ -83,6 +83,7 @@ pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<V
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
+    crate::jam::words(db, items, now)?;
     routed_to(db, items)?;
     acts(db, items)?;
     crate::suppress::intake(db, items)?;
@@ -94,7 +95,10 @@ fn unlisted(item: &mut Value) {
     let item = item.as_object_mut().expect("rows are objects");
     item.remove("ask_order");
     item.remove("acts");
-    item.remove("title");
+    // A jam's title is the sentence its row draws, since its `what` lists the holders too.
+    if item.get("kind").is_none_or(|kind| kind != "jam") {
+        item.remove("title");
+    }
     item.remove("mark");
 }
 
@@ -104,6 +108,7 @@ pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Va
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
+    crate::jam::words(db, items, now)?;
     crate::suppress::intake(db, items)?;
     let mut routed = db.prepare(
         "SELECT routed IS NOT NULL FROM asks
@@ -139,6 +144,7 @@ pub(crate) fn alarm(
     let mut items = rows(db, &desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
+    crate::jam::words(db, items, now)?;
     Ok(items
         .iter()
         .find(|item| {
@@ -265,6 +271,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     let mut items = rows(db, &desk_items(), [])?;
     let list = items.as_array_mut().expect("rows are an array");
     stall::escalate(list, now);
+    crate::jam::words(db, list, now)?;
     list.iter_mut().for_each(parse_back_early);
     for item in list.iter_mut().filter(|item| item["kind"] == "batch") {
         let id = item["id"].as_i64().expect("a batch's id is a number");

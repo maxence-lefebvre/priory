@@ -1,6 +1,6 @@
 // A story's server, from its `parameters.server`: routes keyed "METHOD /path" or "/path", each a
 // reply or a list of them, the nth call taking the nth and the last repeating. A reply is a body,
-// `fail(status)`, `late(reply)`, which waits for `release()`, or a function of the request. An
+// `fail(status)`, `late(reply)`, which waits for `release()`, a `Response`, such as an image, or a function of the request. An
 // address with no route never answers, as a story's reads did before. `sent` keeps every request.
 
 /** A reply that waits until the story calls `release()`. */
@@ -9,12 +9,15 @@ export const late = (reply) => ({ late: reply });
 /** A reply with `status` and `body`; status 0 drops the connection. */
 export const fail = (status, body = {}) => ({ status, body, dropped: status === 0 });
 
+// A key that ends in `*` takes every path that starts with what comes before it.
 const routeOf = (routes, method, path) => {
   const bare = path.split("?")[0];
-  return [`${method} ${path}`, `${method} ${bare}`, path, bare].find((key) => key in routes);
+  return [`${method} ${path}`, `${method} ${bare}`, path, bare].find((key) => key in routes)
+    ?? Object.keys(routes).find((key) => key.endsWith("*") && `${method} ${bare}`.startsWith(key.slice(0, -1)));
 };
 
 const respond = (reply) => {
+  if (reply instanceof Response) return reply;
   if (reply?.dropped) throw new TypeError("Failed to fetch");
   const { status = 200, body = reply } = reply?.status ? reply : {};
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

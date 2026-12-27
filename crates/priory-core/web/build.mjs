@@ -38,8 +38,8 @@ const shiki = createRequire(createRequire(fileURLToPath(import.meta.resolve("@pi
 const none = here("./diff/none.js");
 const TOKENS = ["keyword", "constant", "string", "string-expression", "comment", "function", "parameter", "punctuation", "link", "inserted", "deleted", "changed"];
 const diffOptions = (worker) => [[], {
-  // Each token's colour, lines tinted with the theme's own colours unmixed, and the words a screen reader hears before a line, which no eye sees.
-  TOKEN_CSS: JSON.stringify(TOKENS.map((token) => `.t-${token}{color:var(--diffs-token-${token})}`).join("") + ".t-comment{font-style:italic}[data-background] :is([data-line],[data-no-newline],[data-column-number],[data-gutter-buffer]){--mix-light:0%;--mix-dark:0%}.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}"),
+  // Each token's colour, lines tinted with the theme's own colours unmixed, the words a screen reader hears before a line, which no eye sees, picked lines in the person's gold, and room for the + left of each line number, so it hides none.
+  TOKEN_CSS: JSON.stringify(TOKENS.map((token) => `.t-${token}{color:var(--diffs-token-${token})}`).join("") + ".t-comment{font-style:italic}[data-background] :is([data-line],[data-no-newline],[data-column-number],[data-gutter-buffer]){--mix-light:0%;--mix-dark:0%}.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}:is([data-line],[data-column-number],[data-gutter-buffer],[data-no-newline])[data-selected-line]{--mix-selection-light:0%;--mix-selection-dark:0%}[data-column-number]{padding-left:30px}[data-gutter-utility-slot]{right:unset;left:2px;justify-content:flex-start}"),
   __DIFFS_WORKER__: String(worker),
 }, {
   alias: {
@@ -52,7 +52,7 @@ const diffOptions = (worker) => [[], {
 // The review page's own code builds into page.js beside the library, and only a review loads it. An
 // import of a module app.js also holds reads app.js's own copy from globalThis.__prioryShared,
 // which app.js fills below: React, the router, the query client and the place stay one.
-const PAGE_ONLY = new Set(["pages/Review.jsx", "components/FileTree.jsx", "components/DiffFile.jsx", "components/Description.jsx", "filetree.js", "reviewed.js", "diffs.js", "hooks/useReview.js", "reads/review.js", "reading.js"].map((path) => here(`./${path}`)));
+const PAGE_ONLY = new Set(["pages/Review.jsx", "components/FileTree.jsx", "components/DiffFile.jsx", "components/Description.jsx", "filetree.js", "reviewed.js", "diffs.js", "hooks/useReview.js", "reads/review.js", "reading.js", "reviewdrafts.js", "components/ReviewEnd.jsx", "components/ReviewNotes.jsx", "components/Shots.jsx"].map((path) => here(`./${path}`)));
 const shared = new Map();
 // The names the page's files import from each module, so app.js keeps only those. A namespace or
 // default import, or the JSX runtime, keeps them all.

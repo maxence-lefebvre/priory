@@ -1,23 +1,28 @@
 // The review page (DESIGN.md, Review): a task's pull request read inside Priory. A wide screen shows
 // the task and its description, the files as a tree and the diff side by side; a smaller one shows
-// one place at a time, each keeping its own scroll. Its address names the file and the line.
+// one place at a time, each keeping its own scroll. Its address names the file and the line. The
+// person comments on lines and screenshots, and sends the comments with the answer in one act.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Description } from "../components/Description.jsx";
 import { DiffFile } from "../components/DiffFile.jsx";
 import { FileTree } from "../components/FileTree.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
+import { ReviewEnd, UndoBar, useReviewSend } from "../components/ReviewEnd.jsx";
+import { Composer, DraftCard, DraftList } from "../components/ReviewNotes.jsx";
 import { Segmented } from "../components/Segmented.jsx";
+import { Shots } from "../components/Shots.jsx";
 import { Time } from "../components/Text.jsx";
 import { marked } from "../diffs.js";
 import { filesOf, keysOf, orderOf, treeOf } from "../filetree.js";
 import { searchOf } from "../frame.js";
 import { useTask } from "../hooks/useData.js";
-import { useDescription, useReviewFiles } from "../hooks/useReview.js";
+import { useComments, useDescription, useReviewFiles, useReviewWrites } from "../hooks/useReview.js";
 import { keepStyle, pushed, reviewOf, styleOf } from "../reading.js";
 import { keysOn } from "../components/KeysSheet.jsx";
 import { ownPull, reviewHeld, reviewHref, reviewKeys } from "../review.js";
 import { EMPTY, folded, isViewed, load, save, viewed } from "../reviewed.js";
+import { asideWords, countsOf, linesWords, rangeOf, screenName, screensOf, selectionOf, shownAt } from "../reviewdrafts.js";
 import { go, replace } from "../router.js";
 import { checkSum } from "../stack.js";
 import { taskLabel } from "../tasks.js";
@@ -26,11 +31,38 @@ import { usePlace } from "./place.js";
 
 const NO_FILES = [];
 const PLACES = [["diff", "Diff"], ["files", "Files"], ["description", "Description"]];
+const SHOTS_PLACE = ["shots", "Shots"];
+const NO_DRAFTS = [];
+// The most pixels of picked lines the writing box keeps in sight above itself.
+const MOST_ABOVE = 200;
 const STYLES = [["split", "Split"], ["unified", "Unified"]];
 // How far, in pixels, the scroll may move and still keep the chosen file.
 const KEPT = 4;
 // The keys the page takes from the tree, which handles the others.
 const FROM_TREE = new Set(["/", "Escape", "]", "[", "v", "V"]);
+const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+const sideOf = (range) => ((range.endSide ?? range.side) === "deletions" ? "old" : "new");
+const writingKey = (pull) => `priory.review.writing.${pull}`;
+// The end's summary, kept per task and pull request, and its written answer, kept per task and ask
+// with the revision it was written for: a revised question keeps the words, and the end says so.
+const summaryKey = (task, pull) => `priory.review.summary.${task}.${pull}`;
+const answerKey = (task, ask) => `priory.review.answer.${task}.${ask}`;
+// What the last send carried, kept beside the summary: a send that applies while the page is away
+// still clears its words when the page comes back.
+const carriedKey = (task, pull) => `priory.review.carried.${task}.${pull}`;
+const NO_END = { summary: null, answer: null, revision: null };
+const readKept = (key) => {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null");
+  } catch {
+    localStorage.removeItem(key);
+    return null;
+  }
+};
+const keep = (key, value) => (value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)));
+// Whether the served hunks show `line` on `side`, or null before they are read.
+const shows = (hunks, side, line) => (hunks ? hunks.some((hunk) => hunk.lines.some((one) => (side === "LEFT" ? one.old : one.new) === line)) : null);
+const BUSY = "Save or cancel the comment you are writing first.";
 
 
 const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
@@ -86,10 +118,10 @@ const Bars = memo(function Bars({ push, onShow, diff }) {
   );
 });
 
-const Hints = memo(function Hints({ tree }) {
-  const keys = tree
-    ? [["↓ ↑", "move"], ["→ ←", "unfold, fold"], ["Shift ←", "fold all"], ["Enter", "open in the diff"], ["V", "mark the bar's file viewed"], ["/", "filter"]]
-    : [["] [", "next, previous file"], ["↓ ↑", "lines"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ["A", "answer"], ["Esc", "your turns"]];
+const Hints = memo(function Hints({ place, shots }) {
+  const keys = place === "shots"
+    ? [["] [", "next, previous screenshot"], ["Enter", "pin a note"], ["F", "show the diff"], ["A", "answer"], ["Esc", "the diff"]]
+    : [["] [", "next, previous file"], ["↓ ↑", "lines"], ["Shift ↓ ↑", "more, fewer lines"], ["C", "comment"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ...(shots ? [["S", "screenshots"]] : []), ["A", "answer"], ["Esc", "your turns"]];
   return <p className="rvhints" aria-hidden="true">{keys.map(([key, words]) => <span key={key}><kbd>{key}</kbd>{words}</span>)}</p>;
 });
 
@@ -136,6 +168,131 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const pickStyle = (next) => (setStyle(next), keepStyle(localStorage, next));
   const [full, setFull] = useState(false);
   const description = useDescription(id, Boolean(task));
+
+  // The person's comments: drafts kept by the server, the one being written, and the send.
+  const runner = String(id).includes(":") ? String(id).split(":")[0] : null;
+  const commentsRead = useComments(id, Boolean(task) && !runner);
+  const review = commentsRead.data?.state === "ready" ? commentsRead.data : null;
+  const drafts = review?.drafts ?? NO_DRAFTS;
+  const writes = useReviewWrites(id);
+  const reads = useRef(null);
+  reads.current = { commentsRead, taskRead };
+  // Reads the comments and the task again, and resolves to the comments read.
+  // A failed read rejects: the cache's older data never stands in for it.
+  const reread = useCallback(() => Promise.all([reads.current.commentsRead.refetch({ throwOnError: true }), reads.current.taskRead.refetch()]).then(([read]) => read.data), []);
+  const sender = useReviewSend({ writes, held: review?.held ?? null, sent: review?.sent ?? null, reread });
+  const screens = useMemo(() => screensOf(task), [task]);
+  const [shotAt, setShotAt] = useState(0);
+  const [picked, setPicked] = useState(null);
+  const [writing, setWritingNow] = useState(null);
+  const [saving, setSaving] = useState({ busy: false, error: null });
+  const [busyDraft, setBusyDraft] = useState({ id: null, error: null });
+  const [hint, setHint] = useState(null);
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => {
+    const on = (event) => setOnline(event.type === "online");
+    addEventListener("online", on);
+    addEventListener("offline", on);
+    return () => {
+      removeEventListener("online", on);
+      removeEventListener("offline", on);
+    };
+  }, []);
+  // What the person is writing outlives a reload, kept on this device until it is saved or cancelled.
+  useEffect(() => {
+    if (!pull) return;
+    try {
+      setWritingNow(JSON.parse(localStorage.getItem(writingKey(pull)) ?? "null"));
+    } catch {
+      localStorage.removeItem(writingKey(pull));
+    }
+  }, [pull]);
+  // `typing` keeps a save that runs: words typed while it saves never enable a second save.
+  const setWriting = useCallback((next, { typing = false } = {}) => {
+    if (!state.current?.writing) setServed(new Map(hunksOf.current));
+    setWritingNow((now) => {
+      const value = typeof next === "function" ? next(now) : next;
+      if (pull) {
+        if (value) localStorage.setItem(writingKey(pull), JSON.stringify(value));
+        else localStorage.removeItem(writingKey(pull));
+      }
+      return value;
+    });
+    setSaving((now) => (typing ? { busy: now.busy, error: null } : { busy: false, error: null }));
+  }, [pull]);
+  // The box takes the focus once, when the person opened it, never when it is drawn again.
+  // The person's open counts for the box drawn within a second of it, and for one box only.
+  const openedBox = useRef(0);
+  const claimFocus = useCallback(() => {
+    const mine = performance.now() - openedBox.current < 1000;
+    openedBox.current = 0;
+    return mine;
+  }, []);
+  // Whether a box edits a draft still listed. An edit whose draft went away, sent or deleted, is a
+  // new comment, with the draft's head, lines and words.
+  const draftIds = useMemo(() => new Set(drafts.map((one) => one.id)), [drafts]);
+  const editing = useCallback((now) => now?.edit != null && draftIds.has(now.edit), [draftIds]);
+  // Whether the box holds words a person would lose: a new comment's words, or an edit's changed ones.
+  const unsaved = useCallback((now) => Boolean(now?.text.trim()) && !(editing(now) && now.text.trim() === (now.from ?? "").trim()), [editing]);
+  const state = useRef(null);
+  state.current = { writing, editing, unsaved, head: at?.head };
+  // The summary and the written answer outlive the end, a visit to the diff, an Undo, a revised
+  // question and an ask that arrives, until the review that carried them applies.
+  const ask0 = openAsk(task);
+  const keyOfSummary = task && pull ? summaryKey(id, pull) : null;
+  const keyOfAnswer = task && ask0 ? answerKey(id, ask0.id) : null;
+  const keyOfCarried = task && pull ? carriedKey(id, pull) : null;
+  const [ending, setEndingNow] = useState(NO_END);
+  const [carried, setCarriedNow] = useState(null);
+  useEffect(() => {
+    const answer = keyOfAnswer ? readKept(keyOfAnswer) : null;
+    setEndingNow({ summary: keyOfSummary ? readKept(keyOfSummary) : null, answer: answer?.text ?? null, revision: answer?.revision ?? null });
+    setCarriedNow(keyOfCarried ? readKept(keyOfCarried) : null);
+  }, [keyOfSummary, keyOfAnswer, keyOfCarried]);
+  const setCarried = useCallback((value) => {
+    if (keyOfCarried) keep(keyOfCarried, value);
+    setCarriedNow(value);
+  }, [keyOfCarried]);
+  const revisionNow = ask0?.revision ?? null;
+  const setEnding = useCallback((next) => {
+    setEndingNow((now) => {
+      const value = typeof next === "function" ? next(now) : next;
+      // An answer keeps the revision it was first written for.
+      const revision = value.answer == null ? null : value.revision ?? now.revision ?? revisionNow;
+      if (keyOfSummary) keep(keyOfSummary, value.summary);
+      if (keyOfAnswer) keep(keyOfAnswer, value.answer == null ? null : { text: value.answer, revision });
+      return { ...value, revision };
+    });
+  }, [keyOfSummary, keyOfAnswer, revisionNow]);
+  // What the last send carried. Once it applies, a field clears only while it still holds those
+  // words: an answer the send left out, an answer to another ask, or words added during the hold, stay.
+  const applied = carried != null && (review?.sent ?? []).some((one) => one.call === carried.call && one.outcome === "applied");
+  useEffect(() => {
+    if (!applied) return;
+    setEnding((now) => ({
+      ...now,
+      summary: carried.summary != null && now.summary === carried.summary ? null : now.summary,
+      answer: carried.answer != null && carried.ask === ask0?.id && now.answer === carried.answer ? null : now.answer,
+    }));
+    setCarried(null);
+  }, [applied, carried, setEnding, setCarried, ask0?.id]);
+  // The hunks each file served, which C reads. While a box is open, the page draws from a copy: a
+  // box whose lines they do not show sits above the file's lines. With no box, hunks that arrive
+  // draw nothing again.
+  const hunksOf = useRef(new Map());
+  const [served, setServed] = useState(() => new Map());
+  const onHunks = useCallback((key, hunks) => {
+    hunksOf.current.set(key, hunks);
+    if (state.current.writing) setServed((now) => (now.get(key) === hunks ? now : new Map(now).set(key, hunks)));
+  }, []);
+  const drafted = useMemo(() => countsOf(drafts), [drafts]);
+  const screenOf = useCallback((evidence) => {
+    const at = screens.findIndex((one) => one.after.id === evidence || one.before?.id === evidence);
+    return at < 0 ? `Screenshot ${evidence}` : `Screenshot ${at + 1}, ${screenName(screens[at].after)}`;
+  }, [screens]);
+  // Why a comment cannot be written here, or null.
+  const cannot = runner ? `This task runs on runner ${runner}: its drafts and its diff stay there. Comment in that runner's web view.`
+    : commentsRead.data?.state === "none" ? `There is nothing to comment on: ${commentsRead.data.reason}.` : null;
   const scroller = useRef(null);
   const [root, setRoot] = useState(null);
   const filter = useRef(null);
@@ -254,10 +411,112 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const onLine = useCallback((file, line, side) => {
     clicked.current = `${keyOf.get(file)}:${line}:${side}`;
     setOpened(file);
+    setPicked({ key: keyOf.get(file), range: { start: line, end: line, side: side === "old" ? "deletions" : "additions" } });
     choose(keyOf.get(file), { align: false });
     replace(reviewHref(id, { file: file.path, line, side, place: address.place }));
   }, [id, address.place, keyOf, choose]);
+  // A pick of lines, by mouse, touch or Shift and the arrows. While a new comment is being written
+  // in the same file, its box moves to the lines picked.
+  const onPick = useCallback((file, range, hunks) => {
+    const key = keyOf.get(file);
+    clicked.current = `${key}:${range.end}:${sideOf(range)}`;
+    setOpened(file);
+    setPicked({ key, range });
+    setWriting((now) => {
+      if (now?.kind !== "line" || state.current.editing(now) || now.key !== key) return now;
+      const lines = rangeOf(hunks, range);
+      return lines ? { ...now, range: lines, head: state.current.head, edit: null } : now;
+    });
+    choose(key, { align: false });
+    replace(reviewHref(id, { file: file.path, line: range.end, side: sideOf(range), place: address.place }));
+  }, [id, address.place, keyOf, choose, setWriting]);
+  const comment = useCallback((file, range, hunks) => {
+    if (cannot) return setHint(cannot);
+    const lines = rangeOf(hunks, range);
+    if (!lines) return setHint("Those lines are not in the diff on screen: pick lines it shows.");
+    // The words of a new comment move to the lines picked; any other box with words stays open.
+    const { writing: open, editing: isLive, unsaved: holds, head } = state.current;
+    const carries = open?.kind === "line" && !isLive(open);
+    if (holds(open) && !carries) return setHint(BUSY);
+    setHint(null);
+    const key = keyOf.get(file);
+    setPicked({ key, range: selectionOf(lines) });
+    // The box keeps the head its lines were picked on: a push shown later does not move them.
+    openedBox.current = performance.now();
+    setWriting((now) => ({ kind: "line", key, path: file.path, range: lines, head, text: carries ? now.text : "", edit: null }));
+    return undefined;
+  }, [cannot, keyOf, setWriting]);
+  const saveWriting = async () => {
+    const now = writing;
+    // One save at a time: a second press, or Ctrl Enter again while it runs, sends nothing.
+    if (!now || !at || saving.busy) return;
+    setSaving({ busy: true, error: null });
+    const kept = now.edit ? drafts.find((one) => one.id === now.edit) : null;
+    let draft;
+    // An edit keeps the draft's commit and place: only its words change.
+    if (kept?.kind === "line") draft = { head: kept.head, path: kept.path, side: kept.side, first: kept.first, last: kept.last, quote: kept.quote, body: now.text };
+    else if (kept) draft = { head: kept.head, evidence: kept.evidence, x: kept.x, y: kept.y, body: now.text };
+    // A new comment goes with the head its box was opened on; the server places it by its quote.
+    else if (now.kind === "line") draft = { head: now.head ?? at.head, path: now.path, side: now.range.side, first: now.range.first, last: now.range.last, quote: now.range.quote, body: now.text };
+    else draft = { head: now.head ?? at.head, evidence: now.evidence, x: now.x, y: now.y, body: now.text };
+    let made = null;
+    const failed = await writes.saveDraft(draft, (id) => (made = id));
+    if (failed) return setSaving({ busy: false, error: `Not saved: ${failed.words} Your words stay here.` });
+    if (kept) {
+      const gone = await writes.deleteDraft(kept.id);
+      if (gone) setHint(`Saved. The draft as it was stays too: ${gone.words}`);
+    }
+    // Words typed while it saved stay in the box, which then edits the draft the save made.
+    setWriting((current) => {
+      if (!current || current === now || current.text === now.text) return null;
+      return current.edit === now.edit && made ? { ...current, edit: made, from: now.text, head: draft.head } : current;
+    });
+    return undefined;
+  };
+  const editDraft = (draft) => {
+    if (writing?.edit === draft.id) return undefined;
+    if (unsaved(writing)) return setHint(BUSY);
+    setHint(null);
+    const file = draft.kind === "line" ? entries.find((one) => one.path === draft.path) : null;
+    openedBox.current = performance.now();
+    setWriting(draft.kind === "line"
+      ? { kind: "line", key: file ? keyOf.get(file) : null, path: draft.path, range: { side: draft.side, first: draft.first, last: draft.last, quote: draft.quote }, head: draft.head, text: draft.body, from: draft.body, edit: draft.id }
+      : { kind: "shot", evidence: draft.evidence, x: draft.x, y: draft.y, head: draft.head, text: draft.body, from: draft.body, edit: draft.id });
+    return undefined;
+  };
+  const deleteDraft = async (draft) => {
+    setBusyDraft({ id: draft.id, error: null });
+    const failed = await writes.deleteDraft(draft.id);
+    setBusyDraft(failed ? { id: draft.id, error: `Not deleted: ${failed.words}` } : { id: null, error: null });
+  };
+  const pin = useCallback((item, point) => {
+    if (cannot) return setHint(cannot);
+    const { writing: open, editing: isLive, unsaved: holds, head } = state.current;
+    const carries = open?.kind === "shot" && !isLive(open);
+    if (holds(open) && !carries) return setHint(BUSY);
+    setHint(null);
+    openedBox.current = performance.now();
+    setWriting((now) => ({ kind: "shot", evidence: item.id, x: point.x, y: point.y, head, text: carries ? now.text : "", edit: null }));
+    return undefined;
+  }, [cannot, setWriting]);
   const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
+  const openDraft = (draft) => {
+    if (draft.kind === "shot") {
+      const index = screens.findIndex((one) => one.after.id === draft.evidence || one.before?.id === draft.evidence);
+      if (index >= 0) setShotAt(index);
+      return toPlace("shots");
+    }
+    const file = entries.find((one) => one.path === draft.path);
+    if (!file) return setHint(`${marked(draft.path).text} is not in the diff on screen.`);
+    const lines = shownAt(draft, at?.head, review?.head).lines ?? draft;
+    const key = keyOf.get(file);
+    setOpened(file);
+    setPicked({ key, range: selectionOf(lines) });
+    clicked.current = null;
+    choose(key);
+    replace(reviewHref(id, { file: file.path, line: lines.last, side: lines.side === "LEFT" ? "old" : "new", place: wide ? null : "diff" }));
+    return undefined;
+  };
   const step = (by) => {
     const at = entries.indexOf(currentNow());
     open(entries[at < 0 ? 0 : at + by]);
@@ -296,16 +555,28 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }, [root, entries, refresh]);
 
   const keys = (event) => {
-    const ask = openAsk(task);
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (key === "]") step(1);
+    if (place === "shots" && (key === "]" || key === "[")) setShotAt((now) => Math.min(Math.max(now + (key === "]" ? 1 : -1), 0), screens.length - 1));
+    else if (key === "]") step(1);
     else if (key === "[") step(-1);
+    else if (key === "c") {
+      // The lines picked last, else the line the address names.
+      const fileKey = picked?.key ?? (named && address.line ? keyOf.get(named) : null);
+      const range = picked?.range ?? (fileKey ? { start: address.line, end: address.line, side: address.side === "old" ? "deletions" : "additions" } : null);
+      if (!range || !hunksOf.current.get(fileKey)) setHint("Pick lines first: click a line number, or move to a line with J or K.");
+      else comment(byKey.get(fileKey), range, hunksOf.current.get(fileKey));
+    } else if (key === "s" && screens.length) toPlace(place === "shots" ? "diff" : "shots");
+    else if (key === "f" && place === "shots") toPlace("diff");
+    else if (key === "z" && sender.pending) sender.undo();
     else if (key === "v") {
       // A held V marks once, and marks the file current at the press.
       const now = currentNow();
       if (now && !event.repeat) onViewed(now, !viewedOf(now));
     } else if (key === "d") {
-      if (wide) setFull(!full);
+      if (wide && place === "send") {
+        toPlace(null);
+        setFull(true);
+      } else if (wide) setFull(!full);
       else toPlace(place === "description" ? "diff" : "description");
     } else if (key === "t") {
       if (wide) tree0.current?.querySelector('[role="treeitem"][tabindex="0"]')?.focus();
@@ -313,8 +584,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     } else if (key === "/") {
       if (!wide) toPlace("files");
       setTimeout(() => filter.current?.focus());
-    } else if (key === "a" && ask) go(`/asks/${encodeURIComponent(ask.id)}`);
-    else if (key === "Escape") go("/");
+    } else if (key === "a") toPlace("send");
+    else if (key === "Escape") {
+      if (place === "send" || place === "shots") toPlace(wide ? null : "diff");
+      else go("/");
+    }
     else return false;
     event.preventDefault();
     return true;
@@ -354,9 +628,75 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   ) : <div className="dfwait pad" aria-busy="true"><i /><i /><i /></div>;
   // A phone goes back with its header's arrow alone.
   const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={files.length} back={wide} />;
-  const bars = <Bars push={push} onShow={() => setAt(push)} diff={task.diff} />;
+  // A push shown drops the lines picked on the old diff: C reads only the new diff's hunks.
+  const onShow = () => {
+    hunksOf.current.clear();
+    setServed(new Map());
+    setPicked(null);
+    setAt(push);
+  };
+  const bars = <Bars push={push} onShow={onShow} diff={task.diff} />;
+
+  const waits = review?.waits && ask?.id === review.waits.ask;
+  const foot = writing?.kind === "shot" ? "Kept as a draft. A note on a screenshot goes to the agent only."
+    : `Kept as a draft until you send. ${waits ? "It goes with your answer, and" : "The agent gets it, and"} GitHub gets it as ${review?.login ?? "the runner's gh login"}.`;
+  const composer = (title, quote, above) => (
+    <Composer title={title} hint={editing(writing) ? null : writing.kind === "shot" ? null : coarse() ? "Drag on the line numbers to change the lines." : "Shift and the arrows change the lines."}
+      foot={foot} text={writing.text} onText={(text) => setWriting((now) => (now ? { ...now, text } : now), { typing: true })} claim={claimFocus} onSave={saveWriting}
+      onCancel={() => setWriting(null)} saving={saving.busy} error={saving.error} quote={quote} above={above}
+      blocked={!editing(writing) && review && drafts.length >= review.caps.drafts ? `A pull request keeps at most ${review.caps.drafts} drafts: send or delete some first.` : null} />
+  );
+  const card = (draft, where, said, extra = null) => (
+    writing?.edit === draft.id ? <div key={draft.id}>{composer(`Edit your draft on ${where}`, "", 0)}</div>
+      : <DraftCard key={draft.id} where={where} said={said} body={draft.body} busy={busyDraft.id === draft.id} error={busyDraft.id === draft.id ? busyDraft.error : null}
+        onEdit={() => editDraft(draft)} onDelete={() => deleteDraft(draft)}>{extra}</DraftCard>
+  );
+  // Each line draft on the file, where it sits on the diff on screen or beside its lines.
+  const placedOn = new Map();
+  for (const draft of drafts) {
+    if (draft.kind !== "line") continue;
+    if (!placedOn.has(draft.path)) placedOn.set(draft.path, []);
+    placedOn.get(draft.path).push({ draft, ...shownAt(draft, at?.head, review?.head) });
+  }
+  const boxOn = (file, key) => writing?.kind === "line" && !editing(writing) && (writing.key === key || (writing.key == null && writing.path === file.path));
+  // A box on a file the diff no longer lists draws above the list.
+  const boxGone = writing?.kind === "line" && !editing(writing) && !entries.some((file) => boxOn(file, keyOf.get(file)));
+  const notesOf = (file, key) => {
+    const notes = (placedOn.get(file.path) ?? []).filter((one) => one.lines).map(({ draft, lines, moved }) => ({
+      key: `d${draft.id}`, side: lines.side === "LEFT" ? "deletions" : "additions", line: lines.last,
+      node: card(draft, linesWords(lines), moved ? `A push moved it here from ${linesWords(draft)}.` : null),
+    }));
+    // A new comment, or an edit whose draft went away, draws below its lines while the diff shows them.
+    if (boxOn(file, key) && shows(served.get(key), writing.range.side, writing.range.last) !== false) {
+      const range = writing.range;
+      notes.push({ key: "writing", side: range.side === "LEFT" ? "deletions" : "additions", line: range.last,
+        node: composer(`Comment on ${linesWords(range)}`, range.quote, Math.min((range.last - range.first + 1) * 20, MOST_ABOVE)) });
+    }
+    return notes;
+  };
+  // An open box is always on the page: on lines the diff does not show, it sits above the file's
+  // lines with its quote, as a draft on an older commit does.
+  const boxAside = () => (
+    <div className="dfbox" key="writing">
+      <p className="note">These lines are not in the diff on screen. GitHub gets the comment in the review's text, with its file and lines.</p>
+      <pre className="draftquote mono">{writing.range.quote}</pre>
+      {composer(`Comment on ${linesWords(writing.range)}`, writing.range.quote, 0)}
+    </div>
+  );
+  const asideOf = (file, key) => {
+    const aside = (placedOn.get(file.path) ?? []).filter((one) => one.aside);
+    const box = boxOn(file, key) && shows(served.get(key), writing.range.side, writing.range.last) === false;
+    if (!aside.length && !box) return null;
+    return (
+      <div className="dfaside">
+        {box ? boxAside() : null}
+        {aside.map(({ draft, aside: why }) => card(draft, linesWords(draft), asideWords(draft, why), <pre className="draftquote mono">{draft.quote}</pre>))}
+      </div>
+    );
+  };
   const list = filesState ?? (
     <>
+      {boxGone ? <div className="dfaside pad">{boxAside()}</div> : null}
       {listed.cut ? <p className="note pad">{`The diff has ${listed.total} files: these are its first ${files.length}.`}</p> : null}
       {entries.map((file, index) => {
         const key = keyOf.get(file);
@@ -365,54 +705,113 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         const label = twins.has(shown) ? `${shown}, file ${index + 1} of ${entries.length}` : shown;
         return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
-          seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek} />;
+          seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek}
+          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} />;
       })}
     </>
   );
-  const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} /> : filesState;
+  const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} drafts={drafted} /> : filesState;
   const nextFile = entries[currentAt + 1] ?? null;
   const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
-  const answer = ask ? <a className="btn" href={`/asks/${encodeURIComponent(ask.id)}`} aria-keyshortcuts="A">Answer <kbd>A</kbd></a> : null;
+  const answer = <button type="button" className={`btn${ask ? " turn" : ""}`} aria-keyshortcuts="A" onClick={() => toPlace("send")}>{ask ? "Answer" : drafts.length ? "Send" : "Your review"}<kbd>A</kbd></button>;
+
+  // The pins on each screenshot, numbered in the order they were written.
+  const pins = new Map();
+  for (const draft of drafts) {
+    if (draft.kind !== "shot") continue;
+    if (!pins.has(draft.evidence)) pins.set(draft.evidence, []);
+    pins.get(draft.evidence).push({ key: draft.id, number: pins.get(draft.evidence).length + 1, x: draft.x, y: draft.y, draft });
+  }
+  const screen = screens[shotAt] ?? screens[0] ?? null;
+  const onScreen = screen ? [screen.before?.id, screen.after.id].filter((one) => one != null) : [];
+  const shotNotes = (
+    <div className="shotnotes">
+      {onScreen.flatMap((evidence) => (pins.get(evidence) ?? []).map((one) => card(one.draft, `pin ${one.number}`, null)))}
+      {writing?.kind === "shot" && !editing(writing) && onScreen.includes(writing.evidence) ? composer("A note on this point", "", 0) : null}
+    </div>
+  );
+  const shots = screens.length ? (
+    <div className="rvshotscroll">
+      <Shots screens={screens} at={Math.min(shotAt, screens.length - 1)} onAt={setShotAt} pins={pins} writing={writing?.kind === "shot" && !editing(writing) ? writing : null} onPoint={pin}
+        notes={shotNotes} wide={wide} onDiff={wide ? () => toPlace(null) : null} />
+    </div>
+  ) : null;
+  const status = (
+    <>
+      {!online ? <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>You are offline. What you write stays in its box: save it once you are back.</span></p> : null}
+      {hint ? <p className="rvhint" role="status"><span>{hint}</span><button type="button" className="ghost" onClick={() => setHint(null)}>Dismiss</button></p> : null}
+    </>
+  );
+  const readNote = commentsRead.isError ? `Could not read your drafts: ${commentsRead.error.message}. They are kept: read them again.` : cannot;
+  const end = (
+    <ReviewEnd review={review} ask={ask} drafts={drafts} ending={ending} onEnding={setEnding} onCarried={setCarried} head={at?.head} writing={Boolean(writing)} screenOf={screenOf} pr={own} sender={sender} writes={writes}
+      onOpen={openDraft} onBack={() => toPlace(wide ? null : "diff")} readNote={readNote} top={wide ? head : null} />
+  );
+  const whereOf = (draft) => (draft.kind === "line" ? `${marked(draft.path.split("/").pop()).text} ${linesWords(draft)}` : `${screenOf(draft.evidence)}, a pin`);
+  const draftList = <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;
 
   if (wide) {
     return (
-      <div className="review wide3">
-        <aside className="rvside" aria-label="The task and its description">
-          <div className="rvsidescroll">{head}<Description read={description} order={order} onOpen={openPath} summary={!full} onAll={() => setFull(true)} onBack={() => setFull(false)} repo={task.repo} /></div>
-          <div className="rvacts">{nextButton}{answer}</div>
+      // The end takes the Files column's width, so the whole list fits beside the diff.
+      <div className={`review wide3${place === "send" ? " ending" : ""}`}>
+        <aside className="rvside" aria-label={place === "send" ? "What your review sends" : "The task and its description"}>
+          {place === "send" ? end : (
+            <>
+              <div className="rvsidescroll">{head}<Description read={description} order={order} onOpen={openPath} summary={!full} onAll={() => setFull(true)} onBack={() => setFull(false)} repo={task.repo} />{draftList}</div>
+              <div className="rvacts">{nextButton}{answer}</div>
+            </>
+          )}
         </aside>
         <nav className="rvtree" aria-label="Files" ref={tree0}>
           <p className="rvtreehead"><b>Files</b><span>{`${viewedCount} of ${files.length} viewed`}</span></p>
           {treeBox}
         </nav>
-        <section className="rvdiff" aria-label="The diff">
-          <div className="rvbar">
+        <section className="rvdiff" aria-label={place === "shots" ? "The screenshots" : "The diff"}>
+          <div className="rvbar" hidden={place === "shots"}>
             <Segmented options={STYLES} value={style} onPick={pickStyle} label="Layout of the diff" />
             {current ? <span className="rvwhere mono">{`${marked(current.path).text}, file ${currentAt + 1} of ${entries.length}`}</span> : null}
+            {screens.length ? <button type="button" className="ghost rvshotsbtn" aria-keyshortcuts="S" onClick={() => toPlace("shots")}><Icon name="image" size="s15" />{`Screenshots, ${screens.length}`}<kbd>S</kbd></button> : null}
           </div>
-          {bars}
-          <div className="rvfiles" ref={setScroller}>{list}</div>
+          {status}
+          {place === "shots" ? shots : null}
+          <div className="rvdiffbody" hidden={place === "shots"}>
+            {bars}
+            <div className="rvfiles" ref={setScroller}>{list}</div>
+          </div>
         </section>
-        <Hints tree={false} />
+        <Hints place={place} shots={screens.length > 0} />
+        <UndoBar sender={sender} />
       </div>
     );
   }
+  const places = screens.length ? [...PLACES, SHOTS_PLACE] : PLACES;
   return (
     <div className="review places">
       <header className="rvtop">
         <a className="back" href={`/tasks/${task.id}`} aria-label="Back to the task"><Icon name="chevron-left" size="s22" /></a>
-        <Segmented options={PLACES} value={place} onPick={toPlace} label="Places of the review" />
+        <Segmented options={places} value={place} onPick={toPlace} label="Places of the review" />
       </header>
+      {status}
       <div className="rvplace" hidden={place !== "diff"} ref={setScroller}>{bars}{list}</div>
       <div className="rvplace" hidden={place !== "files"}>
         <p className="rvcount pad"><b>Files</b>{`, ${viewedCount} of ${files.length} viewed`}</p>
         {treeBox}
       </div>
-      <div className="rvplace" hidden={place !== "description"}>{head}<Description read={description} order={order} onOpen={openPath} repo={task.repo} /></div>
-      <div className="rvacts">
-        {place === "diff" ? nextButton : <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{`Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>}
-        {answer}
-      </div>
+      <div className="rvplace" hidden={place !== "description"}>{head}<Description read={description} order={order} onOpen={openPath} repo={task.repo} />{draftList}</div>
+      {place === "shots" ? <div className="rvplace">{shots}</div> : null}
+      {place === "send" ? <div className="rvplace rvendplace">{end}</div> : null}
+      <UndoBar sender={sender} />
+      {place === "send" ? null : (
+        <div className="rvacts">
+          <div className="rvactsrow">
+            {place === "diff" ? nextButton : <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{`Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>}
+          </div>
+          <div className="rvactsrow minor">
+            <button type="button" className="ghost" onClick={() => toPlace("send")}>{`Drafts, ${drafts.length}`}</button>
+            {answer}
+          </div>
+        </div>
+      )}
     </div>
   );
 });

@@ -47,8 +47,15 @@ test("a folder counts its files, their lines and those viewed, a binary file add
   const tree = treeOf(FILES);
   const crates = tree.folders.find((folder) => folder.path === "crates/mailer");
   const viewed = (one) => one.path.endsWith("lib.rs");
-  assert.deepEqual(countOf(crates, viewed), { files: 4, added: 206, deleted: 0, viewed: 1 });
-  assert.deepEqual(countOf(tree.folders.find((folder) => folder.name === "assets"), viewed), { files: 1, added: 0, deleted: 0, viewed: 0 });
+  assert.deepEqual(countOf(crates, viewed), { files: 4, added: 206, deleted: 0, viewed: 1, drafts: 0 });
+  assert.deepEqual(countOf(tree.folders.find((folder) => folder.name === "assets"), viewed), { files: 1, added: 0, deleted: 0, viewed: 0, drafts: 0 });
+});
+
+test("a folder counts the drafts on its files, also folded, and a path's drafts once", () => {
+  const tree = treeOf(FILES);
+  const crates = tree.folders.find((folder) => folder.path === "crates/mailer");
+  const drafts = new Map([["crates/mailer/src/lib.rs", 2], ["crates/mailer/tests/retry.rs", 1], ["worker/src/run.rs", 5]]);
+  assert.equal(countOf(crates, () => false, drafts).drafts, 3);
 });
 
 test("a folded folder hides its rows, and a filter shows only the files it names, their folders open", () => {

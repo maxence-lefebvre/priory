@@ -479,12 +479,14 @@ await hooked("a link that does not decode draws its page in the frame", "/menu",
   return true;
 });
 
-await screen(390, 844);
-await hooked("Back keeps the scroll of a list and of a task", "/", 'document.querySelector("#app .scroll")', {}, async () => {
+// A phone's Desk is a card, which scrolls only once its turn is taller than the screen.
+await screen(390, 500);
+await hooked("Back keeps the scroll of the Desk's card and of a task", "/?card=ask%3A3", 'document.querySelector("#app .scroll a[href^=\'/tasks/\']")', {}, async () => {
   const scroll = (top) => evaluate(`document.querySelector("#app .scroll").scrollTop ${top === undefined ? "" : `= ${top}`}`);
   await sleep(1500);
   await scroll(200);
   await sleep(200);
+  const left = await scroll();
   await evaluate(`document.querySelector('#app .scroll a[href^="/tasks/"]').click()`);
   await until(SAYS + ' || document.querySelector("#task-scroll")', "a task");
   await sleep(500);
@@ -493,12 +495,12 @@ await hooked("Back keeps the scroll of a list and of a task", "/", 'document.que
   await sleep(200);
   await evaluate("history.back()");
   await sleep(800);
-  const list = await scroll();
+  const card = await scroll();
   await evaluate("history.forward()");
   await sleep(800);
   const task = await scroll();
-  // A task opens at its open ask, so only the list's scroll and the one left on the task count.
-  return list === 200 && task > 0 ? true : { opened, list, task };
+  // A task opens at its open ask, so only the card's scroll and the one left on the task count.
+  return left > 0 && card === left && task > 0 ? true : { left, opened, card, task };
 });
 await screen(1440, 900);
 

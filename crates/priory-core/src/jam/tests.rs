@@ -78,24 +78,25 @@ fn a_jam_shows_nothing_before_jam_after_then_one_alarm_that_names_its_holders() 
     alarm(&db, None, AFTER, at(30)).unwrap();
     alarm(&db, None, AFTER, at(31)).unwrap();
     let row = row(&db, at(31)).unwrap();
+    let title = "The queue is full: head has waited 31 min for 6.0 GB";
     assert_eq!(
-        (&row["priority"], &row["since"], &row["what"]),
+        (&row["priority"], &row["since"], &row["title"], &row["what"]),
         (
             &json!("alarm"),
             &json!(SINCE),
-            &json!(
-                "task 3 waits for memory, short 6.0 GB; held by task 7's run promises 4.0 GB \
-                 since 07:50, task 7 holds a 10.0 GB grant since 08:12"
-            )
+            &json!(title),
+            &json!(format!(
+                "{title}; held by long: a 10.0 GB grant since 08:12, long: a run that promises \
+                 4.0 GB since 07:50"
+            ))
         )
     );
-    let (title, task) = crate::listing::alarm(&db, "jam", &row["id"], at(31))
+    assert_eq!(row["next"], "It starts when a run or a grant ends.");
+    assert_eq!(row["turn"]["party"], "room");
+    let (push, task) = crate::listing::alarm(&db, "jam", &row["id"], at(31))
         .unwrap()
         .unwrap();
-    assert_eq!(
-        (title.as_str(), task),
-        ("the queue is jammed: task 3 waits for memory", Some(3))
-    );
+    assert_eq!((push.as_str(), task), (title, Some(3)));
     assert_eq!(pushes(&db), 1, "the push is queued once");
 }
 
@@ -268,6 +269,21 @@ fn a_runner_posts_its_jam_when_it_turns_an_alarm_and_when_it_ends_and_keys_its_a
     alarm(&db, Some("desktop"), AFTER, at(30)).unwrap();
     alarm(&db, Some("desktop"), AFTER, at(31)).unwrap();
     assert_eq!(posted(&db), [("opened".to_owned(), "cli:head".to_owned())]);
+    let holders: Vec<String> = db
+        .prepare(
+            "SELECT holder.value ->> '$.key' FROM sends, json_each(message, '$.data.holders')
+               AS holder WHERE message ->> '$.type' = ?1",
+        )
+        .unwrap()
+        .query_map([JAM_POSTED], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        holders,
+        ["cli:long", "cli:long"],
+        "a diocese names them too"
+    );
 
     call_agent(&mut db, Some("desktop"), Some("blocker"), "decide", at(31)).unwrap();
     let keys: Vec<String> = db
@@ -342,21 +358,17 @@ fn a_diocese_shows_and_pushes_a_fresh_jam_of_another_runner_until_it_ends() {
     mirror(&tx, &jam_posted("opened", 1), at(40)).unwrap();
     tx.commit().unwrap();
 
+    // A runner before holders were posted sends none: the jam draws its short title alone.
     let item = row(&db, at(40)).unwrap();
+    let title = "The queue on desktop is full: head has waited 40 min for 6.0 GB";
     assert_eq!(
-        (&item["priority"], &item["what"]),
-        (
-            &json!("alarm"),
-            &json!("on desktop: task 3 waits for memory, short 6.0 GB")
-        )
+        (&item["priority"], &item["what"], &item["holders"]),
+        (&json!("alarm"), &json!(title), &json!([]))
     );
-    let (title, _) = crate::listing::alarm(&db, "jam", &item["id"], at(40))
+    let (push, _) = crate::listing::alarm(&db, "jam", &item["id"], at(40))
         .unwrap()
         .unwrap();
-    assert_eq!(
-        title,
-        "the queue on desktop is jammed: task 3 waits for memory"
-    );
+    assert_eq!(push, title);
     assert_eq!(pushes(&db), 1);
     let row_id: i64 = db
         .query_row("SELECT max(id) FROM push_queue", [], |row| row.get(0))
@@ -372,6 +384,55 @@ fn a_diocese_shows_and_pushes_a_fresh_jam_of_another_runner_until_it_ends() {
     mirror(&tx, &jam_posted("ended", 0), at(40)).unwrap();
     tx.commit().unwrap();
     assert_eq!(row(&db, at(40)), None);
+}
+
+#[test]
+fn a_jam_lists_its_holders_largest_first_and_folds_the_small_runs_into_one() {
+    let run = |key: &str, gb: f64, since: &str| {
+        json!({ "holds": "run", "task": 9, "key": key, "title": null, "bytes": (gb * GB) as u64,
+                "memory": format!("{gb:.1} GB"), "since": since, "marked": false, "is": null })
+    };
+    let mut holders: Vec<Value> = (0..7)
+        .map(|at| run(&format!("linear:ENG-{at}"), 0.5, "2026-11-17T07:00:00Z"))
+        .collect();
+    holders.push(run("linear:ENG-20", 2.0, "2026-11-17T07:10:00Z"));
+    holders.push(
+        json!({ "holds": "grant", "task": 21, "key": "linear:ENG-21",
+        "title": "Fix the login", "bytes": 10 * (1u64 << 30), "memory": "10.0 GB",
+        "since": "2026-11-17T08:12:00Z" }),
+    );
+    holders.push(json!({ "holds": "grant", "task": null, "bytes": 1u64 << 30,
+        "memory": "1.0 GB", "since": "2026-11-17T08:20:00Z" }));
+    let mut message = jam_posted("opened", 1);
+    message.data["key"] = json!("linear:ENG-12");
+    message.data["title"] = json!("Speed up the build");
+    message.data["holders"] = json!(holders);
+    let mut db = queue();
+    let tx = db.transaction().unwrap();
+    mirror(&tx, &message, at(40)).unwrap();
+    tx.commit().unwrap();
+
+    let item = row(&db, at(40)).unwrap();
+    assert_eq!(
+        item["what"],
+        "The queue on desktop is full: ENG-12 has waited 40 min for 6.0 GB; held by ENG-21 Fix \
+         the login: a 10.0 GB grant since 08:12, 7 runs promise 3.5 GB, ENG-20: a run that \
+         promises 2.0 GB since 07:10, a person: a 1.0 GB grant since 08:20"
+    );
+    let names: Vec<&str> = item["holders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|holder| holder["name"].as_str().unwrap_or("folded"))
+        .collect();
+    assert_eq!(names, ["ENG-21", "folded", "ENG-20", "a person"]);
+    assert_eq!(
+        (&item["runner"], &item["head"]),
+        (
+            &json!("desktop"),
+            &json!({ "name": "ENG-12", "key": "linear:ENG-12", "title": "Speed up the build" })
+        )
+    );
 }
 
 #[test]

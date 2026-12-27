@@ -1,6 +1,6 @@
 // The desktop shortcuts of every page: J and K move, Enter opens, Esc closes, N adds, / searches,
 // ? lists every key, and G then a letter opens a panel. Never inside a field or under a sheet.
-// `keys` are the entries' own, `at` the place on screen, and `rows` the asks the list draws, each
+// `keys` are the entries' own, `at` the place on screen, and `rows` the asks and turns the list draws, each
 // { href, current }, `onBody` whether no control has the focus, `find` focuses the list's search
 // box, false when it has none, `help` opens the shortcuts sheet, `next` the id of the open ask that
 // ranks first, null with none, `on` whether single-key shortcuts are on, and `now` the time of the

@@ -15,6 +15,7 @@ const { Menu } = await import("./Menu.jsx");
 const { cache } = await import("../data.js");
 const { placed, where } = await import("../frame.js");
 const { Place } = await import("./place.js");
+const { abbotOwners } = await import("../reads/abbots.js");
 
 const LAYOUT = placed({ tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue", "workflow"].map((panel) => ({ panel })) });
 const ABBOTS = [{ id: "bonjour", name: "Bonjour", avatar: null }, { id: "lookout", name: "Lookout", avatar: null }, { id: "scribe", name: "Scribe", avatar: null }];
@@ -24,7 +25,8 @@ function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = tru
   t.after(() => cache.clear());
   cache.setQueryData(["desk"], { autopilot, items: [{ kind: "memories", candidates: [{ id: "c1" }, { id: "c2" }] }] });
   cache.setQueryData(["journals"], { journals: [{ trigger: "daily-report", summary: "Sent" }, { trigger: "weekly-retro", summary: "Ranked 5 fixes" }, { trigger: "abbot-lookout", summary: "Woke" }] });
-  if (read) cache.setQueryData(["abbots"], { abbots: [PANEL("bonjour", []), PANEL("lookout", ["daily-report"]), PANEL("scribe", [])] });
+  cache.setQueryData(["views"], { abbots });
+  if (read) cache.setQueryData(abbotOwners(abbots.map(({ id }) => id)).queryKey, [PANEL("bonjour", []), PANEL("lookout", ["daily-report"]), PANEL("scribe", [])]);
   const place = { size, layout: LAYOUT, abbots, factoryAbbots: abbots, factory: "shop", href, at: where(href), section: href.split("/")[2] };
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={place}><Menu editing={editing} /></Place.Provider></QueryClientProvider>);
 }
