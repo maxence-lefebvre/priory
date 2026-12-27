@@ -241,6 +241,7 @@ fn the_request_endpoint_reads_the_defaults_and_choices_the_add_control_offers() 
             "workflows": ["implement"],
             "opted_out": ["sweep"],
             "bands": ["blocker", "now", "today", "later"],
+            "repos": [],
         })
     );
     assert_eq!(api(&bare_address, "/api/request")["workflow"], Value::Null);

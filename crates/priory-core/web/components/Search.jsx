@@ -1,5 +1,6 @@
 // The search (DESIGN.md, Search): Ctrl K, Cmd K, `/` on a page with no filter, or its button opens
 // it over any page. It answers as the person types, and only opens: a command opens its own form.
+import { useQuery } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cache } from "../data.js";
@@ -7,7 +8,8 @@ import { useDesk, useStore } from "../hooks/useData.js";
 import { usePlace } from "../pages/place.js";
 import { newest } from "../queries.js";
 import { go } from "../router.js";
-import { FILTERS, START, VIEW, answered, entered, filterCounts, findLocal, isEnter, itemKey, localItems, released, rows, selectedAt, serverItem, slow, statusLine, typed, viewed, wordsOf } from "../search.js";
+import { request } from "../reads/request.js";
+import { FILTERS, START, VIEW, answered, entered, filterCounts, findLocal, isEnter, itemKey, localItems, pullAddress, released, rows, selectedAt, serverItem, slow, statusLine, typed, viewed, wordsOf } from "../search.js";
 import { api, failureWords, session } from "../session.js";
 import { taskLabel } from "../tasks.js";
 import { adding, changeAdd, openAdd } from "./AddSheet.jsx";
@@ -131,7 +133,9 @@ export const Search = memo(function Search() {
   const { text, filter } = view;
   const words = wordsOf(text);
   const server = useMemo(() => (state.answered ? state.results.map((result) => serverItem(result, wordsOf(text))) : []), [state.results, state.answered, text]);
-  const local = useMemo(() => findLocal(localItems({ layout, desk, journals: newest(cache, "journals"), reports: newest(cache, "reports") }), text, { drafted }), [layout, desk, text, drafted]);
+  // The factory's repositories, read from this server only once a pull request's address is typed.
+  const repos = useQuery({ ...request(), enabled: pullAddress(text) !== null }).data?.repos ?? null;
+  const local = useMemo(() => findLocal(localItems({ layout, desk, journals: newest(cache, "journals"), reports: newest(cache, "reports") }), text, { drafted, repos }), [layout, desk, text, drafted, repos]);
   const counts = filterCounts(server);
   const list = rows(server, local, counts.all ? filter : "all");
   const at = selectedAt(view, list);
