@@ -645,11 +645,33 @@ pub(crate) fn route_in(
                     row.get(0)
                 })?;
             let text = message.data["text"].as_str().unwrap_or_default();
-            let text = format!("{}{text}", crate::tools::SAYS);
+            // A run's `priory add` names its task: its words are that agent's, never a person's.
+            let (text, speaker) = match message.data["task"].as_i64() {
+                Some(sender) => {
+                    // Task 0 stands for a task of another runner, whose number names none here.
+                    let (name, sender) = match message.data["runner"].as_str() {
+                        Some(runner) if Some(runner) != trace.runner.as_deref() => {
+                            (format!("{runner}:{sender}"), 0)
+                        }
+                        _ => (sender.to_string(), sender),
+                    };
+                    let text = format!(
+                        "Task {name} says:\n{}\n{}",
+                        crate::consult::DATA,
+                        crate::consult::quoted(text)
+                    );
+                    (text, crate::tools::Speaker::Agent(sender))
+                }
+                None => (
+                    format!("{}{text}", crate::tools::SAYS),
+                    crate::tools::Speaker::Person,
+                ),
+            };
             // An agent that cannot hear it yet reads the request with its next prompt instead, and
             // the inbox lists a task that has not started as unheard.
             if crate::tools::unstarted(tx, task)?
-                || crate::tools::say_or_hold(tx, task, &text, &state, &factory.workflows)?.is_err()
+                || crate::tools::say_or_hold(tx, task, &text, &state, &factory.workflows, speaker)?
+                    .is_err()
             {
                 tx.execute("UPDATE inbox SET outcome = 'kept' WHERE seq = ?1", [seq])?;
                 kill.extend(crate::tools::event(tx, task, seq, factory)?.1);

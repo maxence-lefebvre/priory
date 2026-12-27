@@ -1492,6 +1492,9 @@ key.
 | `changed` | string, optional | When the task's state last changed, RFC 3339. An ended task counts as ended at this time |
 | `outcome` | string, optional | How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person` (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds only |
 | `by` | string, optional | Who decided the end: `person`, `settled` for a [settled repeat](../intake/task-requests.md#subjects), else the task's workflow and step as `<workflow>/<step>`. Ended holds only |
+| `says` | array, optional | The person's says the task keeps for its next run, at most the newest 20, oldest first. Only a person's own say, never another task's message. A `done`, `failed` or `dropped` task lists only its late says. The owner publishes it again when it changes. A runner that takes the task over keeps them for its first run, as [runners.md](../daemon/runners.md#a-say-moves-with-its-task) says. A build before it sends none, and a held without it clears the says before it |
+| `says[].id` | string | The say's name on every runner: `<runner>:<prompt>`, after the runner that first kept it. A say kept for a done task is `<runner>:late/<n>` |
+| `says[].said` | string | The person's words, without the `A person says: ` the prompt adds |
 
 ```json
 {
@@ -1710,7 +1713,7 @@ message's `time`. Subject: the runner.
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
 | `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
-| `features` | array of strings, optional | What its build knows beyond older builds. No feature is named yet. A message without it names none. `priory runners` shows the newest list |
+| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. A message without it names none. `priory runners` shows the newest list |
 
 ```json
 { "runner": "desktop", "jam": false }
@@ -2097,8 +2100,8 @@ Subject: `<runner>:<ask>`.
 
 ### `priory.task.acted`
 
-One message per resume, revive, cancel, release or say of another runner's task, from `priory ACT
-[DIR] RUNNER:KEY` or `POST /api/tasks/RUNNER:KEY/ACT`. Only that runner applies it, with the checks
+One message per resume, revive, cancel, release, say or unsay of another runner's task, from
+`priory ACT [DIR] RUNNER:KEY` or `POST /api/tasks/RUNNER:KEY/ACT`. Only that runner applies it, with the checks
 of the same local action, and only while it holds the key and the task is at `generation`. It says
 what became of it in `priory.task.applied`. Subject: `<runner>:<key>`.
 
@@ -2107,8 +2110,9 @@ what became of it in `priory.task.applied`. Subject: `<runner>:<key>`.
 | `runner` | string | The runner it is sent to |
 | `key` | string | The task's key |
 | `generation` | integer | The task's generation the person saw |
-| `act` | `resume`, `revive`, `cancel`, `release` or `say` | The action |
+| `act` | `resume`, `revive`, `cancel`, `release`, `say` or `unsay` | The action. A build before `unsay` refuses it as malformed |
 | `text` | string, optional | What `say` tells the task's agent |
+| `say` | string, optional | The say `unsay` takes back, by its `id` in [`priory.task.held`](#priorytaskheld). A runner that takes the task over leaves the say out only when `generation` is that held's |
 | `step` | string, optional | The step `revive` restarts at |
 | `by` | string | `cli` or `serve` |
 | `submission` | UUID string | The message's own `id`, which `priory.task.applied` names |

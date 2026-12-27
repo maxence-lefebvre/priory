@@ -134,6 +134,7 @@ pub(crate) fn handle(
                     params![text("key"), text("runner"), spec.to_string()],
                 )?;
             }
+            super::carried::heard(tx, &message.data)?;
             if owner(tx, text("key"))?.is_some_and(|owner| owner.hold != Hold::Ended) {
                 unclaim(tx, text("key"), false)?;
                 kill.extend(settle(tx, me, trace, counter)?);
@@ -273,7 +274,7 @@ pub(crate) fn handle(
 }
 
 /// The actions another machine may send to a task of this runner.
-const ACTS: [&str; 5] = ["resume", "revive", "cancel", "release", "say"];
+const ACTS: [&str; 6] = ["resume", "revive", "cancel", "release", "say", "unsay"];
 
 /// Applies an action another machine sent to a task of this runner, through the checks of a local
 /// one, once it checked that this runner still holds the key at the generation the sender saw.
@@ -293,7 +294,7 @@ fn apply_act(
     let applied = (|| -> Result<Result<(), String>, Error> {
         let Some(act) = data["act"].as_str().filter(|act| ACTS.contains(act)) else {
             return Ok(Err(format!(
-                "a malformed action: {} is none of resume, revive, cancel, release and say",
+                "a malformed action: {} is none of resume, revive, cancel, release, say and unsay",
                 data["act"]
             )));
         };
@@ -332,6 +333,7 @@ fn apply_act(
             expected: None,
             now: false,
             prompt: None,
+            say: data["say"].as_str().map(str::to_owned),
         };
         // A refused action leaves nothing behind, while the message itself is still recorded.
         tx.execute_batch("SAVEPOINT acted")?;
