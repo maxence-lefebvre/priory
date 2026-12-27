@@ -181,6 +181,20 @@ daemon queued comes with the first turn after it, which reads the context after.
 { "before": 871204, "after": 61530 }
 ```
 
+## `factory.context.resumed`
+
+The daemon answered Claude Code's offer to resume an old, large session from a summary. See
+[outbox.md](daemon/outbox.md#dialogs-the-daemon-answers). Carries the task fields, with the run's
+`step`, and `run`.
+
+| Field    | Required | Meaning |
+| -------- | -------- | ------- |
+| `choice` | yes      | `summary` when the session resumed from a summary, `full` when it resumed in full, as `[sessions] resume` names |
+
+```json
+{ "choice": "summary" }
+```
+
 ## `factory.task.repaired`
 
 A factory's attempt to repair a task whose agent failed. Carries the task fields, and `run`, the run
@@ -510,6 +524,21 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 
 ```json
 { "status": "written", "cost_usd": 0.0008 }
+```
+
+## `factory.guide.called`
+
+A run that wrote, or failed to write, the review guide of a task's pull request. Carries the task
+fields, `harness`, `model` and `tokens`. It is priced as a summarizer call is, so costs, spend caps
+and usage count it. Priory writes these as [guides](daemon/guides.md) describes.
+
+| Field      | Required | Meaning |
+| ---------- | -------- | ------- |
+| `status`   | yes      | `written`; `refused` when the guide failed its checks; `failed` when the run failed or was stopped. Why stays on the guide, since it quotes the run's text |
+| `cost_usd` | no       | The cost the harness reported for the run |
+
+```json
+{ "status": "written", "cost_usd": 0.0041 }
 ```
 
 ## `factory.gate.ran`

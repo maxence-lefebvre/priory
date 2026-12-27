@@ -38,6 +38,7 @@ milestones.
 - [Pre-review against past rejections](pre-review.md)
 - [A Priory plugin for a person's own sessions](priory-plugin.md)
 - [Queue jams](queue-jams.md)
+- [The review page](review-page.md)
 - [Repository readiness](repository-readiness.md)
 - [Review limit](review-limit.md)
 - [Evidence a reviewer can watch](reviewer-evidence.md)
@@ -62,5 +63,4 @@ milestones.
 - [The web view arranged by whose turn it is](whose-turn.md)
 - [Priory v2: what we would build again, and how](v2.md)
 - [Self-improving workflows](self-improving-workflows.md)
-- [Runbooks that belong to no batch](standalone-runbooks.md)
 - [Task handoff between runners](task-handoff.md)

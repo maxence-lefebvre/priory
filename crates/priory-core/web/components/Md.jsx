@@ -12,9 +12,11 @@ import { Chart, countOf } from "./Chart.jsx";
 // is a plan ask, where a person approves what they see, so no part of the source may be hidden. `flow`
 // is a text from a file, such as a plan wrapped at 100 columns: a paragraph's lines join, as GitHub
 // shows a file, and only two spaces or a backslash at a line's end break it.
-const Source = createContext({ repo: null, source: "", number: null, strict: false, flow: false });
+const Source = createContext({ repo: null, source: "", number: null, strict: false, blocks: true, flow: false });
 
 const InLink = createContext(false);
+/** `open(text)` gives the action of an inline code that names something the page opens, such as a file of a diff, or null. */
+export const OpenCode = createContext(null);
 const InBlock = createContext(false);
 const DEPTH = 32;
 const BLOCKS = new Set(["root", "blockquote", "listItem", "containerDirective"]);
@@ -88,7 +90,9 @@ const Kids = memo(function Kids({ node, depth }) {
 });
 
 const Node = memo(function Node({ node, depth, block }) {
-  const { source, strict, flow } = useContext(Source);
+  const { source, strict, levels, flow } = useContext(Source);
+  const opens = useContext(OpenCode);
+  const inLink = useContext(InLink);
   const show = strict ? visible : String;
   if (depth > DEPTH) return <Lines text={sourceOf(source, node)} />;
   const kids = <Kids node={node} depth={depth} />;
@@ -96,8 +100,8 @@ const Node = memo(function Node({ node, depth, block }) {
     case "root": return kids;
     case "paragraph": return <p>{kids}</p>;
     case "heading": {
-      const Tag = `h${Math.min(node.depth, 3) + 2}`;
-      return <Tag>{kids}</Tag>;
+      const [Tag, className] = levels?.get(node) ?? [`h${Math.min(node.depth, 3) + 2}`];
+      return <Tag className={className}>{kids}</Tag>;
     }
     case "thematicBreak": return <hr />;
     case "blockquote": return <blockquote>{kids}</blockquote>;
@@ -114,7 +118,10 @@ const Node = memo(function Node({ node, depth, block }) {
     case "emphasis": return <em>{kids}</em>;
     case "strong": return <strong>{kids}</strong>;
     case "delete": return <del>{kids}</del>;
-    case "inlineCode": return <code>{show(node.value)}</code>;
+    case "inlineCode": {
+      const open = inLink ? null : opens?.(node.value);
+      return open ? <button type="button" className="mdcode" onClick={open}><code>{show(node.value)}</code></button> : <code>{show(node.value)}</code>;
+    }
     case "break": return <br />;
     case "link": {
       const host = httpsHost(node.url);
@@ -134,9 +141,9 @@ const Node = memo(function Node({ node, depth, block }) {
 
 // A named block inside another shows its source, so a closed part never folds a second one away.
 const Directive = memo(function Directive({ node, depth }) {
-  const { source, strict } = useContext(Source);
+  const { source, strict, blocks = true } = useContext(Source);
   const inBlock = useContext(InBlock);
-  if (!drawn(source, node, inBlock)) return <pre><code>{(strict ? visible : String)(sourceOf(source, node))}</code></pre>;
+  if (!blocks || !drawn(source, node, inBlock)) return <pre><code>{(strict ? visible : String)(sourceOf(source, node))}</code></pre>;
   const label = labelOf(node);
   const body = <InBlock.Provider value><Kids node={label ? { ...node, children: node.children.slice(1) } : node} depth={depth} /></InBlock.Provider>;
   if (node.name === "callout") {
@@ -350,11 +357,15 @@ class Guard extends Component {
  * Agent markdown. `inline` draws a text of one paragraph with its inline marks, for a row; any other
  * text shows as plain text, so nothing of it is hidden. `strict` is for a text a person accepts:
  * nothing of its source is hidden, as in a plan. A text over a limit, that does not parse or that
- * throws shows as plain text, and so does a long text while it parses. `flow` joins the lines of a
- * paragraph, for a text from a file; a text typed in an ask, a say or a comment keeps its breaks.
+ * throws shows as plain text, and so does a long text while it parses. With `blocks` false, a named
+ * block such as a callout shows as its source: a text from outside Priory never speaks as Priory.
+ * `flow` joins the lines of a paragraph, for a text from a file; a text typed in an ask, a say or a
+ * comment keeps its breaks.
  */
-export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false, flow = false }) {
+/** `headings(tree)`, when given, maps each heading node to its tag and class, as Description's does. */
+export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false, blocks = true, headings = null, flow = false }) {
   const parsed = useParsed(text);
+  const levels = parsed && headings ? headings(parsed.tree) : null;
   const lines = <Plain text={text} repo={repo} strict={strict} />;
   // An inline text sits in a span of its own, so its links and code take the markdown styles.
   const fallback = inline ? <span className="mdl">{lines}</span> : <div className="md plain">{lines}</div>;
@@ -363,7 +374,7 @@ export const Markdown = memo(function Markdown({ text, repo = null, inline = fal
   const one = tree.children.length === 1 && tree.children[0].type === "paragraph";
   return (
     <Guard key={source} fallback={fallback}>
-      <Source.Provider value={{ repo, source, number: null, strict, flow }}>
+      <Source.Provider value={{ repo, source, number: null, strict, blocks, levels, flow }}>
         {inline
           ? (one ? <span className="mdl"><Kids node={tree.children[0]} depth={1} /></span> : fallback)
           : <div className={strict ? "md strict" : "md"}><Kids node={tree} depth={0} /></div>}

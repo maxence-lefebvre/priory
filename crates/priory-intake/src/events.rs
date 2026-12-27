@@ -167,6 +167,11 @@ pub struct IssueComment {
     /// even when it was written during the agent's turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+    /// Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each
+    /// thread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts
+    /// and wakes nothing. Absent unless true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<bool>,
     #[serde(flatten)]
     pub source: Source,
 }
@@ -405,6 +410,11 @@ pub struct ReviewSubmitted {
     /// agent's turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+    /// Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each
+    /// thread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts
+    /// and wakes nothing. Absent unless true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<bool>,
     /// The `X-GitHub-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// GitHub does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -454,6 +464,11 @@ pub struct PullRequestComment {
     /// even when it was written during the agent's turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+    /// Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each
+    /// thread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts
+    /// and wakes nothing. Absent unless true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<bool>,
     /// The `X-GitHub-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// GitHub does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -509,6 +524,11 @@ pub struct ReviewThreadComment {
     /// even when it was written during the agent's turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+    /// Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each
+    /// thread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts
+    /// and wakes nothing. Absent unless true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<bool>,
     /// The `X-GitHub-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// GitHub does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1559,8 +1579,8 @@ pub struct RequestSettled {
     pub requests: Vec<String>,
 }
 
-/// A runner says what one priced record of its trace spent: a model step's end, a debate turn, a
-/// handler call or a summarizer call. Every machine keeps it, and prices it with its own
+/// A runner says what one priced record of its trace spent: a model step's end, a debate turn, or
+/// a handler, summarizer or guide call. Every machine keeps it, and prices it with its own
 /// `prices.toml`, so `priory costs` counts every runner.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1579,7 +1599,7 @@ pub struct StepCost {
     pub workflow: Option<String>,
     /// The task's step.
     pub step: Option<String>,
-    /// The run's agent, or `handler` or `summarizer` for those calls.
+    /// The run's agent, or `handler`, `summarizer` or `guide` for those calls.
     pub agent: Option<String>,
     /// The record's model.
     pub model: Option<String>,

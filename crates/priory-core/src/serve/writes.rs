@@ -50,6 +50,10 @@ pub(super) enum Write<'a> {
     AbbotOrder,
     /// A person's write to a runbook.
     Runbook(runbooks::Act<'a>),
+    /// A person's review write on a task's pull request, by the task as the path names it.
+    Review(&'a str, super::reviews::Act<'a>),
+    /// A start, stop or quiz answer of a task's review guide.
+    Guide(&'a str, super::guides::Act),
 }
 
 impl<'a> Write<'a> {
@@ -104,6 +108,9 @@ impl<'a> Write<'a> {
                 _ => None,
             };
         }
+        if let Some((task, act)) = super::reviews::Act::of(path) {
+            return Some(Write::Review(task, act));
+        }
         if let Some(batch) = path
             .strip_prefix("/api/batches/")
             .and_then(|rest| rest.strip_suffix("/edit"))
@@ -121,6 +128,13 @@ impl<'a> Write<'a> {
             .and_then(|rest| rest.strip_suffix("/label"))
         {
             return Some(Write::Label(task));
+        }
+        if let Some((task, act)) = path
+            .strip_prefix("/api/tasks/")
+            .and_then(|rest| rest.split_once('/'))
+            .and_then(|(task, rest)| Some((task, super::guides::Act::of(rest)?)))
+        {
+            return Some(Write::Guide(task, act));
         }
         // The last part names the action, so another runner's key may hold an encoded `/`.
         if let Some((task, act)) = path
@@ -383,7 +397,10 @@ pub(super) fn write(
     if write.is_none() && typing.is_none() {
         return Reply::error(405, "only GET is served");
     }
-    let deletes = matches!(write, Some(Write::WithdrawAnswer(..)));
+    let deletes = matches!(
+        write,
+        Some(Write::WithdrawAnswer(..) | Write::Review(_, super::reviews::Act::Withdraw(_)))
+    );
     if deletes != (request.method == "DELETE") {
         let allowed = if deletes { "DELETE" } else { "POST" };
         return Reply {
@@ -410,6 +427,12 @@ pub(super) fn write(
     let Some(write) = write else {
         return Reply::error(405, "only GET is served");
     };
+    if let Write::Review(task, act) = &write {
+        return super::reviews::write(db, home, task, act, request.body);
+    }
+    if let Write::Guide(task, act) = write {
+        return super::guides::write(db, home, task, act, request.body);
+    }
     if let Some(reply) = remote_hold(db, &write, request.body) {
         return reply;
     }

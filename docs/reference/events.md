@@ -63,6 +63,7 @@ Feedback, on an issue too, carries these:
 | `write_access` | boolean, optional | Whether the author has write access to the repository: the association is `OWNER`, `MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent when `association` is, and from an older intake's events, whose `association` decides. `false` reaches no task (see [routing.md](../daemon/routing.md#outcomes)) |
 | `own` | boolean, optional | Whether the login `gh api user` names wrote it; absent while `gh` cannot say. `false` wakes a task even when written during its agent's turn (see [Subscriptions](../daemon/tools.md#subscriptions)) |
 | `agent` | boolean, optional | Whether an agent wrote it: `own`, and its body holds `<!-- agent-comment -->`; for a review, also when its body is empty and every thread comment it wraps holds that. Absent while `gh` cannot say. `true` starts no task, and `false` wakes a task even when written during its agent's turn (see [routing.md](../daemon/routing.md#an-agents-own-comments)) |
+| `copy` | boolean, optional | `true` when it is a person's review that Priory copied to GitHub: `own`, and its body, or every thread comment it wraps, holds `<!-- priory-review:`. It is `agent` too, so it starts and wakes nothing. Absent otherwise (see [reviews.md](../daemon/reviews.md#no-echo)) |
 
 The two review request types carry these:
 
@@ -175,7 +176,7 @@ One message per issue closed, read from the issue events. A closed pull request 
 
 One message per comment on an issue, from a person; bots' comments are skipped. A comment on a pull
 request is [`github.pull_request.comment`](#githubpull_requestcomment). It carries `association`,
-`write_access`, `own` and `agent`.
+`write_access`, `own`, `agent` and `copy`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
@@ -1555,8 +1556,8 @@ the runner's name for that one-time list.
 
 ### `priory.step.cost`
 
-A runner says what one priced record of its trace spent: a model step's end, a debate turn, a
-handler call or a summarizer call. Only a factory with runner files sends it. Every machine keeps
+A runner says what one priced record of its trace spent: a model step's end, a debate turn, or a
+handler, summarizer or guide call. Only a factory with runner files sends it. Every machine keeps
 it, and `priory costs` prices it with that machine's `prices.toml`
 ([trace.md](../daemon/trace.md#costs)). Its id is the record's own id, so a repeat adds nothing.
 After the upgrade that brought this message, a runner also sends its earlier records, 200 a tick.
@@ -1565,11 +1566,11 @@ Subject: the task's key.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that wrote the record |
-| `type` | string | The record's type: `factory.step.ended`, `factory.debate.turn_ended`, `factory.handler.called` or `factory.summarizer.called` |
+| `type` | string | The record's type: `factory.step.ended`, `factory.debate.turn_ended`, `factory.handler.called`, `factory.summarizer.called` or `factory.guide.called` |
 | `time` | string | The record's `time`, RFC 3339 |
 | `key` | string or null | The task's key |
 | `workflow`, `step` | string or null | As the record names them |
-| `agent` | string or null | The run's agent, or `handler` or `summarizer` for those calls |
+| `agent` | string or null | The run's agent, or `handler`, `summarizer` or `guide` for those calls |
 | `model` | string or null | The record's model |
 | `machine` | string or null | The record's machine |
 | `repo`, `lane` | string or null | The task's repository and lane when the record committed |

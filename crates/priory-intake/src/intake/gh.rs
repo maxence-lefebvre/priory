@@ -1,6 +1,6 @@
 use priory_factory::factory::{Factory, GH_TOKEN_VARIABLES};
 use priory_factory::review_tokens::token_owner;
-use priory_runtime::runtime::{command_timeout, output_within};
+use priory_runtime::runtime::{command_timeout, fed_within, loop_timeout};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -282,6 +282,11 @@ pub(super) fn gh_within<T: DeserializeOwned>(
     retried(None, path, fields, waits)
 }
 
+/// What `gh` answers to one call, with no retry, killed past `timeout`: a page waits on it.
+pub(super) fn gh_once<T: DeserializeOwned>(path: &str, timeout: Duration) -> Result<T, Failed> {
+    call(None, path, &[], timeout)
+}
+
 fn retried<T: DeserializeOwned>(
     fallback: Option<&str>,
     path: &str,
@@ -290,7 +295,7 @@ fn retried<T: DeserializeOwned>(
 ) -> Result<T, Failed> {
     let mut waits = waits.iter();
     loop {
-        match call(fallback, path, fields) {
+        match call(fallback, path, fields, command_timeout()) {
             Err(Failed::Transient(error)) => match waits.next() {
                 Some(wait) => std::thread::sleep(*wait),
                 None => return Err(Failed::Transient(error)),
@@ -320,8 +325,9 @@ fn call<T: DeserializeOwned>(
     fallback: Option<&str>,
     path: &str,
     fields: &[&str],
+    timeout: Duration,
 ) -> Result<T, Failed> {
-    let output = run(fallback, path, fields)?;
+    let output = run(fallback, path, fields, timeout)?;
     if !output.status.success() {
         return Err(failed(path, &output.stderr));
     }
@@ -333,16 +339,17 @@ fn run(
     fallback: Option<&str>,
     path: &str,
     fields: &[&str],
+    timeout: Duration,
 ) -> Result<std::process::Output, Failed> {
     let mut command = Command::new("gh");
     command.args(["api", path]).args(fields);
     let token = token(path, fields, fallback)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?;
     scope(&mut command, token);
-    output_within(&mut command)
+    fed_within(&mut command, None, timeout)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?
         .ok_or_else(|| {
-            let timeout = command_timeout().as_secs();
+            let timeout = timeout.as_secs();
             Failed::Other(format!("gh api {path} timed out after {timeout}s"))
         })
 }
@@ -389,7 +396,7 @@ pub(super) fn conditional<T: DeserializeOwned>(
     }
     let mut waits = BACKOFF.iter();
     loop {
-        let answer = run(None, path, &all).and_then(|output| {
+        let answer = run(None, path, &all, command_timeout()).and_then(|output| {
             if output.status.success() {
                 let (etag, rest) = headed(&output.stdout);
                 return body(path, rest).map(|body| Conditional::Fresh { etag, body });
@@ -578,4 +585,83 @@ mod tests {
             transient(&stderr);
         }
     }
+}
+
+/// The login `gh` runs as, which the runners post as, or `None` while `gh` cannot say. Kept for
+/// the process's life, as the intake keeps it.
+pub fn login() -> Option<&'static str> {
+    viewer()
+}
+
+/// The login `gh` runs as now, asked again on each call, since a person can switch it.
+pub fn login_now() -> Option<String> {
+    let deadline = std::time::Instant::now() + loop_timeout();
+    gh_until::<Login>("user", deadline)
+        .ok()
+        .map(|user| user.login)
+}
+
+#[derive(Deserialize)]
+struct Review {
+    id: u64,
+    #[serde(default)]
+    body: String,
+    html_url: String,
+    user: Option<Login>,
+}
+
+/// The review of pull request `number` of `repo` that `login` wrote with `mark` in its body: its id
+/// and URL, read from every page. A page that fails, or a read past `deadline`, makes the answer
+/// unknown, never `None`.
+pub fn review_with(
+    repo: &str,
+    number: u64,
+    mark: &str,
+    login: &str,
+    deadline: std::time::Instant,
+) -> Result<Option<(u64, String)>, String> {
+    for page in 1.. {
+        if std::time::Instant::now() >= deadline {
+            return Err(format!(
+                "reading page {page} of the reviews ran past its time"
+            ));
+        }
+        let path = format!("repos/{repo}/pulls/{number}/reviews?per_page={PAGE}&page={page}");
+        let batch: Vec<Review> = gh_until(&path, deadline)?;
+        let found = batch.iter().find(|review| {
+            review.body.contains(mark)
+                && review.user.as_ref().is_some_and(|user| user.login == login)
+        });
+        if let Some(review) = found {
+            return Ok(Some((review.id, review.html_url.clone())));
+        }
+        if batch.len() < PAGE {
+            break;
+        }
+    }
+    Ok(None)
+}
+
+/// `gh api path`, given what is left before `deadline`, and at most `loop_timeout`: one hung page
+/// never outlasts the read's limit. It is not tried again.
+fn gh_until<T: DeserializeOwned>(path: &str, deadline: std::time::Instant) -> Result<T, String> {
+    let left = deadline
+        .saturating_duration_since(std::time::Instant::now())
+        .min(loop_timeout());
+    let mut command = Command::new("gh");
+    command.args(["api", path]);
+    let token = token(path, &[], None).map_err(|error| format!("gh api {path}: {error}"))?;
+    scope(&mut command, token);
+    let output = fed_within(&mut command, None, left)
+        .map_err(|error| format!("gh api {path}: {error}"))?
+        .ok_or_else(|| {
+            format!(
+                "gh api {path} timed out after {}s",
+                left.as_secs_f64().ceil()
+            )
+        })?;
+    if !output.status.success() {
+        return Err(failed(path, &output.stderr).text());
+    }
+    body(path, &output.stdout).map_err(Failed::text)
 }

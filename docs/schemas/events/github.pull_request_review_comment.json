@@ -68,6 +68,13 @@
           "description": "The comment's Markdown, as written.",
           "type": "string"
         },
+        "copy": {
+          "description": "Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each\nthread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts\nand wakes nothing. Absent unless true.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "delivery": {
           "description": "The `X-GitHub-Delivery` of the webhook delivery that reported it; absent when a poll did.\nGitHub does not sign it.",
           "type": [

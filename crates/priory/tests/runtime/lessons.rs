@@ -128,6 +128,25 @@ fn a_rejected_approval_with_a_note_proposes_a_lesson_scoped_to_its_step() {
 }
 
 #[test]
+fn a_rejected_approval_with_a_note_that_stops_the_task_still_proposes_a_lesson() {
+    let stops = LESSONED.replace(r#"rejected = "implement""#, r#"rejected = "stop""#);
+    let setup = asked_to_open("lesson-on-stop", &stops);
+
+    let answered = setup.priory(&[
+        "answer",
+        "1",
+        "rejected: the pull request has no test",
+        "--revision",
+        "1",
+    ]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let candidates = setup.until_candidates(|candidates| !candidates.is_empty());
+    assert_eq!(candidates.len(), 1, "{candidates:?}");
+    assert_eq!(candidates[0]["step"], "implement/approve-pr");
+}
+
+#[test]
 fn a_result_that_repeats_a_lesson_goes_back_to_the_agent_once_before_the_approval_ask() {
     let mut setup = Setup::with_workflow("pre-review-refuses", LESSONED);
     pre_review(
