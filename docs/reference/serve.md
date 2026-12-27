@@ -39,7 +39,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/runbooks` | | `runbooks`: the [runbook](#runbooks) of each going batch and each open standalone runbook, in the order they started |
 | `/api/runbooks?folded=ID,ID` | | the same, and `folded`: for each of at most 64 message ids that this machine has folded, `noted` or `refused`. An id it has not folded is left out. See [Runbook writes](serve-writes.md#runbook-writes) |
 | `/api/views` | `priory views --json` | an object: [Views](#views) |
-| `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; and `bands`, its bands in order |
+| `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; `bands`, its bands in order; and `repos`, each repository the factory names, as it writes it, which Ctrl K offers to [review](#pull-request) |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
 | `/api/flows` | `priory flows --json` | an object: [Flows](#flows) |
 | `/api/reports` | `priory report list --json` | `reports`: each task's report on any runner as `task`, `date`, `greeting`, `put`, `runner` and `key`, newest first. A report of this machine has its task's number as `task` and null `runner` and `key`; another runner's has `<runner>:<number>`. See [runners.md](../daemon/runners.md#every-runners-reports) |
@@ -60,6 +60,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
+| `/api/pulls/{owner}/{name}/{number}` | | a pull request no task holds, or the task that holds it, for its review page. See [Pull request](#pull-request) |
 | `/api/tasks/{id}/review` | | the person's drafts on the task's pull request, the held review and the reviews sent. See [Reviews](#reviews) |
 | `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them. See [An ask's pictures](#an-asks-pictures) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
@@ -706,6 +707,58 @@ On a debug build on a busy desktop, with 5 changed files, the detail took 57 to 
 read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the first read and
 27 ms while the failure was kept. Before the reads were hardened, the same build took 122 to 130 ms
 and 34 to 39 ms, on a branch of 301 files.
+
+## Pull request
+
+The [review page](../design/review-any-pull-request.md) of a pull request that no task holds, such
+as a teammate's, reads four endpoints under `/api/pulls/{owner}/{name}/{number}`. Each shares its
+handler with a task's read of the same name:
+
+| Endpoint | Answers as |
+| -------- | ---------- |
+| `GET /api/pulls/{owner}/{name}/{number}` | The pull request, below |
+| `GET /api/pulls/{owner}/{name}/{number}/files[?base=SHA&head=SHA]` | [`/api/tasks/{id}/files`](#get-apitasksidfilesbaseshaheadsha) |
+| `GET /api/pulls/{owner}/{name}/{number}/diff?path=PATH&base=SHA&head=SHA[&from=N]` | [`/api/tasks/{id}/diff`](#get-apitasksiddiffpathpathbaseshaheadshafromn) |
+| `GET /api/pulls/{owner}/{name}/{number}/description` | [`/api/tasks/{id}/description`](#get-apitasksiddescription), always from GitHub |
+
+The server checks the address before it reads the state, GitHub or git:
+
+| Status | When |
+| ------ | ---- |
+| `400` | The owner or name starts with a dash, holds a character GitHub's names do not, is `.` or `..`, or the address holds an escape or an empty or extra segment. Or the number is not 1 to 18 digits with no leading zero |
+| `404` | No factory names the repository: no `[repos]` key, sweeper repository or trigger's `repo`. The error is "Priory does not know other/name: no factory names it." Case does not count, and every read uses the factory's own spelling |
+
+One `gh` read of `repos/{owner}/{name}/pulls/{number}` gives the base branch, the head, the state
+and the author. It runs through the intake's `gh` login, gets 10 s with no retry, and is kept 60 s,
+a failure 30 s. A second request waits for the read in flight, so a page's four reads make one
+GitHub call. The fetch then pins the base's tip and `refs/pull/{number}/head` in the repository's
+mirror, under `refs/priory/pulls/{number}/`, with its record in `priory/pull-{number}.json`. One
+fetch runs per repository at a time, as for a task's diff.
+
+The mirror keeps a pull request's commits while a read touched its record in the last 24 h, at
+most for the 32 pull requests read last. The prune after each fetch of the repository drops the
+others' refs and records, and `git gc --auto` frees their objects on its own expiry. So the mirror
+holds the repository's history, the tasks' commits and the unique commits of at most 32 pull
+requests.
+
+`GET /api/pulls/{owner}/{name}/{number}` answers `{"repo", "number", "task", "key"}` when an
+active task holds the pull request, as [Tasks that hold a pull
+request](#tasks-that-hold-a-pull-request) finds it, and reads nothing from GitHub. The page then
+opens that task's review. Otherwise it answers:
+
+| Field | Meaning |
+| ----- | ------- |
+| `repo`, `number`, `url` | The pull request |
+| `task` | `null` |
+| `read` | `ready`; `missing` when GitHub answers 404; `refused` when it answers 401 or 403; `away` when it does not answer |
+| `reason` | With any `read` but `ready`: what is true and what to do. A 404 reads the repository once more, to say whether GitHub has no such pull request or shows no such repository to the login |
+| `title`, `author`, `branch` | Untrusted text from GitHub. `branch` is `null` once GitHub deleted the head's branch |
+| `state` | `open`, `closed` or `merged` |
+| `onto`, `head`, `updated_at` | The base branch, the head commit and when GitHub last changed the pull request |
+| `diff` | The diff's totals, as the [task's detail](#task-in-detail) gives them. While GitHub is away, the last fetch's commits with their age, or `failed` with none. `null` with `read` `missing` or `refused` |
+
+A page reads this once as it opens, and again only while `diff` is `busy`. It reads GitHub again
+only on a reload, so a push since the last read shows then.
 
 ## Guide
 

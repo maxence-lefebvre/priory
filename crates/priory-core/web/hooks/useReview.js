@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { guide } from "../reads/guide.js";
-import { comments, description, files, hunks, moves, shot } from "../reads/review.js";
+import { comments, description, files, hunks, moves, pull, shot } from "../reads/review.js";
 import { post } from "../session.js";
 import { moved } from "../steps.js";
 import { usePageReads } from "./useData.js";
@@ -11,6 +11,13 @@ export const useReviewFiles = (task, at) => useQuery({ ...files(task, at?.base, 
 
 /** One file's hunks, read once `wanted`, one page at a time. */
 export const useHunks = (task, file, at, wanted) => useInfiniteQuery({ ...hunks(task, file, at?.base, at?.head), enabled: usePageReads() && Boolean(at) && wanted });
+
+/** A pull request no task holds, read again every 2 s while its first fetch runs, and never otherwise. */
+export const usePull = (id, wanted) => useQuery({
+  ...pull(id),
+  enabled: usePageReads() && wanted,
+  refetchInterval: (query) => (query.state.data?.diff?.state === "busy" ? 2000 : false),
+});
 
 export const useDescription = (task, wanted) => useQuery({ ...description(task), enabled: usePageReads() && wanted });
 

@@ -5,8 +5,8 @@ such as a teammate's. A person reviews those as often as their agents' work, and
 diff, guide and comments there. It says how a person opens one, how the review ends, what starts
 the guide, who may open what, and what the server changes.
 
-Status: designed. No slice is on `main`. The design page with the mockups is a private artifact
-that the person reviewed.
+Status: slice 2, Read, is on `main`. The design page with the mockups is a private artifact that
+the person reviewed.
 
 Decided by the person, after the design review:
 
@@ -204,7 +204,7 @@ untrusted text between the lines.
 
 1. Not built. The diff's width rule, for a task's page, by itself: lines always wrap, and split
    is the default while each side's code column is at least 320 px.
-2. Not built. Read: the address, the `/api/pulls/` reads of files, diff and description, the
+2. Built. Read: the address, the `/api/pulls/` reads of files, diff and description, the
    mirror's pull request pins, Ctrl K's row, the extension's link, and the closed and unknown
    repository states. No comments, no guide.
 3. Not built. Comment, Approve and Request changes: drafts and the three acts through the

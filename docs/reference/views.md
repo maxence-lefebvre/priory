@@ -40,6 +40,16 @@ next. A click or `Enter` on a note opens its whole text in a modal. Opening the 
 
 ![The same card on a phone in light mode: Your turn, 6 of 6, the question and its table, and the three options above Write an answer, Later and Open task.](../images/web-view-desk-390-light.png)
 
+The review page also opens a pull request that no task holds, such as a teammate's, at
+`/review/<owner>/<name>/<number>`. Ctrl K offers "Review owner/name#12" for a pasted pull request
+address, `owner/name#12`, or `#12`, which gives one row for each repository the factory names. A
+repository the factory does not name gets a row that says so. The GitHub extension's strip adds
+"Review in Priory" on a pull request no task holds. None of these reads GitHub before the page
+opens. The page shows the files, the diff and the description, with no guide, comment or end. A
+pull request an active task holds opens that task's review instead. The server refuses a
+repository no factory names, as [Pull request](serve.md#pull-request) says, and the page says
+which.
+
 The web view's Asks panel has the saved views Open, Snoozed, Answered and All. A snoozed ask leaves
 Open and waits in Snoozed. On a phone, once the options scroll out of view, the answer bar's
 "N options" opens a sheet with every option. On a desktop, `S` snoozes the selected ask for 1 h.
