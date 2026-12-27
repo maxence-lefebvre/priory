@@ -1839,6 +1839,11 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .turnrow:hover { background: color-mix(in srgb, var(--raised) 55%, transparent); }
 .turnrow[aria-current="true"] { background: var(--action-soft); box-shadow: inset 3px 0 0 var(--action); }
 .turnrow:focus-visible { outline: 2px solid var(--action-text); outline-offset: -2px; }
+/* The Desk's filters are tabs on one line, as the prototype draws them: only the current one is filled, and Later is its clock and count. */
+.desklist .views, .turnsheet .views { flex-wrap: nowrap; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.desklist .views a, .turnsheet .views a { flex: none; padding: 0 9px; background: none; box-shadow: none; }
+.desklist .views a[aria-current="true"], .turnsheet .views a[aria-current="true"] { background: var(--emph); }
+.views a.later { margin-left: auto; }
 .views a.later .ico { color: var(--text-3); }
 .turnsheet .views { padding-inline: 0; }
 .turnsheet .turnrow { padding-inline: 0; }

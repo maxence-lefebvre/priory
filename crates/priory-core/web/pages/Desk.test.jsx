@@ -227,7 +227,7 @@ test("another runner's ask says on its card and its row what was sent to it or r
 test("a stopped task put off with Later waits in Later with Bring back, and Later shows among the filters with its count", (t) => {
   const putOff = { ...DESK.items[1], snoozed_until: "2026-11-26T09:00:00Z", snoozed_at: "2026-11-25T10:00:00Z" };
   const html = draw(t, DeskPage, { search: "?list=later", desk: { ...DESK, snoozed: [putOff] } });
-  assert.match(html, /<a class="later" href="\/\?list=later" aria-current="true">.*?Later<span class="num">1<\/span><\/a>/);
+  assert.match(html, /<a class="later" href="\/\?list=later" aria-current="true" aria-label="Later, 1" title="Later: the turns put off"><svg[^>]*>.*?<\/svg><span class="num">1<\/span><\/a>/);
   assert.match(html, /Work put off.*<div class="row trow putoff">.*<span class="ti">Split the invoice model<\/span>.*Back on Nov 26, \d\d:00<\/p><button type="button" class="btn secondary">Bring back<\/button><\/div>/);
 });
 

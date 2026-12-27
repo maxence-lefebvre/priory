@@ -100,7 +100,7 @@ export const DeskLists = memo(function DeskLists({ list, deck, desk, listing, ta
   return (
     <>
       <SavedViews views={views} base="/" param="list">
-        {later || list === "later" ? <a className="later" href="/?list=later" aria-current={list === "later" ? "true" : "false"}><Icon name="clock" size="s15" />Later<span className="num">{later}</span></a> : null}
+        {later || list === "later" ? <a className="later" href="/?list=later" aria-current={list === "later" ? "true" : "false"} aria-label={`Later, ${later}`} title="Later: the turns put off"><Icon name="clock" size="s15" /><span className="num">{later}</span></a> : null}
       </SavedViews>
       {list === "later" ? <Later desk={desk} listing={listing} tasks={tasks} selected={selected} /> : <>
         {rows.length ? <div className="turns">{rows.map((item) => <TurnRow key={cardKey(item)} item={item} ask={item.kind === "ask" ? byId.get(item.id) ?? null : null} tasks={tasks} current={cardKey(item) === current} list={list} />)}</div>

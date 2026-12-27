@@ -188,6 +188,33 @@ export const PlanFailsToLoad = {
   },
 };
 
+// A merge ask: merging cannot be undone, so its option arms on the first tap and sends on the second, with no hold.
+const MERGE_ASK = ask({ step: "merge", risk: ["irreversible"], question: "Merge #279 into main?", text: "CI is green on the head commit, and the review step passed.\n\n- Adds labels to the glaze samples\n- 4 files, 120 lines", options: ["merge", "wait"], recommendation: "merge" });
+export const MergeAsk = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(MERGE_ASK), server: { "POST /api/asks/3/answer": { ok: "answered", ask: { ...MERGE_ASK, state: "answered", answer: "merge" } } } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const merge = await page.findByRole("button", { name: /^merge/ });
+    await later(600);
+    await step("the first tap arms, the second merges, with no hold", async () => {
+      await tap(merge);
+      await page.findByText(/Tap again to send/);
+      await expect(posts(server)).toEqual([]);
+      await later(600);
+      await tap(page.getByRole("button", { name: /Confirm: merge/ }));
+      await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ option: "merge" })]));
+      await expect(posts(server)[0].body.hold_ms).toBeUndefined();
+    });
+  },
+};
+
+// The same at 1440 px.
+export const MergeAskWide = { ...MergeAsk, globals: { viewport: { value: "desktop" } }, play: undefined };
+
+// The same on a phone, before any tap.
+export const MergeAskUntapped = { ...MergeAsk, play: undefined };
+
 // A command ask: the card shows the command, and its option runs it on the second tap.
 const COMMAND_ASK = ask({ step: "deploy", question: "Deploy ENG-412 to staging?", options: ["deploy", "wait"], recommendation: "deploy", command: { argv: ["./deploy", "staging", "--service", "mailer"], target: "worktree", dir: "/srv/shop", runs: ["deploy"] } });
 export const Command = {
