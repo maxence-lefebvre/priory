@@ -47,7 +47,7 @@ export function moved(href, owners = null) {
   if (first === "tasks" && !id) return view === "changed" ? to("/history", {}, query, ["view"], hash) : view === "ended" ? to("/history", { kind: "ended" }, query, ["view"], hash) : work(TASKS[view]);
   if (first === "queue" && !id) return view === "ended" ? to("/history", { kind: "ended" }, query, ["view"], hash) : work(QUEUE[view] ?? "room");
   if ((first === "runs" || first === "terminal") && !id) return work("agents");
-  if (first === "runbooks") return id ? to(`/work/runbooks/${id}`, {}, query, [], hash) : work("runbooks");
+  if (first === "runbooks") return to(id ? `/work/runbooks/${id}` : "/work/runbooks", {}, query, [], hash);
   // The deck took the Asks list: its views, facets and older asks are the Desk's lists.
   if (first === "asks" && !id) return to("/", { list: DECK_LISTS[view] ?? "yours" }, query, ["view"], hash);
   if (first === "reports") return to("/history", id ? { report: decoded(id) } : { kind: "report" }, query, [], hash);

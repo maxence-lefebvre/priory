@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { FACE_COLORS } from "./faces.js";
 
 const TEXT = ["text", "text-2", "text-3", "warn-text", "danger-text", "ok-text", "action-text"];
 const SYNTAX = ["syn-keyword", "syn-function", "syn-constant", "syn-string", "syn-comment"];
@@ -58,6 +59,8 @@ const ADDED = {
     ["text", "raised", 4.5],
   ],
 };
+
+const FACE_GROUNDS = ["surface", "you-soft", "danger-soft"];
 
 /** Each `[data-theme]` block's custom properties, by theme name. */
 function themes(css) {
@@ -137,6 +140,14 @@ export function check(css) {
         result.pairs += 1;
         const measured = tint ? ratio(color(fg), color(ground), color("raised"), tint) : ratio(color(fg), color(ground), color("bg"));
         if (measured < minimum) result.failures.push({ theme: name, mode, fg, ground, ratio: measured, minimum });
+      }
+      // An agent's face on Work's cards: a card, one that waits on the person and a stopped one.
+      for (const [index, pair] of FACE_COLORS.entries()) {
+        for (const ground of FACE_GROUNDS.filter((each) => each in values)) {
+          result.pairs += 1;
+          const measured = ratio(pair[mode === "light" ? 0 : 1], color(ground), color("bg"));
+          if (measured < 3) result.failures.push({ theme: name, mode, fg: `face ${index}`, ground, ratio: measured, minimum: 3 });
+        }
       }
     }
   }

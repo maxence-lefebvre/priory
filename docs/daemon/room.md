@@ -166,7 +166,7 @@ head lacks. The push uses the first sentence alone. One Web Push goes out, under
 choice, which is on by default. `priory ack jam <id>` turns the row into a warning.
 
 A jam is the room's turn, not the person's: the web view keeps it out of the Desk's turns, its count
-and its badge. The Desk lists it under Waiting on others, and Work shows it above the queue, each with
+and its badge. The Desk lists it under Waiting on others, and Work By turn shows it above the queue, each with
 what happens next, such as `It starts when a run ends.` or `The jam agent is on it.`, and the holders
 as a list.
 

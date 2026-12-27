@@ -1,9 +1,10 @@
-// Work's pure parts (DESIGN.md, Work): every active task once, by whose turn, machine or lane, the
-// queue's order, the runs gone quiet, and the move a drop or a key sends. No drawing, no IO.
+// Work's pure parts (DESIGN.md, Work): every active task once, by machine on the floor or by whose
+// turn, the queue's order, the runs gone quiet, and the move a drop or a key sends. No drawing, no IO.
 import { searchOf } from "./frame.js";
 import { remoteId, rowKey, taskViews } from "./tasks.js";
 
-const VIEWS = ["turn", "machine", "lane"];
+// The views, and where an older address's view lands: By machine became the floor's bands, and the Lane facet replaced By lane.
+const VIEWS = { floor: "floor", turn: "turn", machine: "floor", lane: "turn" };
 /** The groups by turn, in drawing order: the address's `group`, and its title. */
 export const GROUPS = [["agents", "With agents"], ["room", "Waiting for room"], ["world", "Waiting on the world"], ["you", "Waits on you"]];
 const OF_PARTY = { you: "you", agent: "agents", room: "room", world: "world" };
@@ -106,17 +107,6 @@ export function byMachine(rows, unheard = [], now = Date.now()) {
   }).sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name)));
 }
 
-/** The rows by lane, A to Z, with the tasks of no lane last under null. */
-export function byLane(rows) {
-  const found = new Map();
-  for (const row of rows) {
-    const lane = row.task.lane ?? null;
-    if (!found.has(lane)) found.set(lane, []);
-    found.get(lane).push(row);
-  }
-  return [...found].sort(([a], [b]) => (a === null) - (b === null) || String(a).localeCompare(String(b))).map(([lane, list]) => ({ lane, rows: list }));
-}
-
 /**
  * The `POST /api/tasks/{id}/move` body that puts task `id` at `index` of band `band`'s rows, from
  * band `from`, as a drop does; null when it lands where it was.
@@ -137,11 +127,19 @@ export function stepMove(above, below, step, revision) {
   return next == null ? null : { revision, [step < 0 ? "before" : "after"]: next };
 }
 
-/** What the address asks of Work: its view, the group it opens at, the task in the side pane and the search. */
+/** The task whose reader takes the focus once it draws, as a card opened from the keyboard asks. */
+export const reader = { focus: null };
+
+/**
+ * What the address asks of Work: its view, the floor by default and By turn for a `group` to open
+ * at, the task in the reader, the search, and the machine a phone shows.
+ */
 export function workAt(href) {
   const query = new URLSearchParams(searchOf(href));
-  const view = query.get("view");
-  return { view: VIEWS.includes(view) ? view : "turn", group: query.get("group"), task: query.get("task"), q: query.get("q") ?? "" };
+  // A group By turn no longer has, such as the runbooks of older links, opens the floor.
+  const group = GROUPS.some(([id]) => id === query.get("group")) ? query.get("group") : null;
+  const view = VIEWS[query.get("view")] ?? (group ? "turn" : "floor");
+  return { view, group, task: query.get("task"), q: query.get("q") ?? "", machine: query.get("machine") };
 }
 
 /** `href` with `name` set to `value`, or left out for null, every other part kept. */
@@ -154,5 +152,5 @@ export function withParam(href, name, value) {
   return `${path}${text ? `?${text}` : ""}`;
 }
 
-/** The side pane's task id in the address: its number here, or `<runner>:<key>`; none for a request no runner accepts yet. */
+/** The reader's task id in the address: its number here, or `<runner>:<key>`; none for a request no runner accepts yet. */
 export const paneId = (task) => (task.id != null ? String(task.id) : task.runner ? remoteId(task) : undefined);

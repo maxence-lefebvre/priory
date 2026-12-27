@@ -6,6 +6,7 @@ import { ENDED } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
 import { askHeading, heldOf, openAsksOf, snoozed } from "../asks.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
+import { Give } from "../components/Give.jsx";
 import { Mark, PARTY_MARK } from "../components/Mark.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Rebase } from "../components/Rebase.jsx";
@@ -211,7 +212,7 @@ export const Dock = memo(function Dock({ task, open, target }) {
   return (
     <div className="tdock" tabIndex={-1} ref={dock}>
       {named ? <DockFor ask={ask} open={open} /> : null}{answer}<TookBack />
-      {task.id == null ? <RemoteActs task={task} /> : <>{sayId(task) == null ? null : <Say id={task.id} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
+      {task.id == null ? <><RemoteActs task={task} /><Give task={task} /></> : <>{sayId(task) == null ? null : <Say id={task.id} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
       <QuietRebase task={task} />
     </div>
   );
