@@ -161,6 +161,12 @@ export const cardOptions = (ask) =>
 /** An agent's command runs on the options in its `runs`; an outside ask's string command never runs. */
 export const runsCommand = (ask, option) => Array.isArray(ask.command?.runs) && ask.command.runs.includes(option);
 
+/** Whether the asker marked `option` as approving the ask's attached plan as shown, so a task requested with this ask does not ask again. */
+export const approvesPlan = (ask, option) => Array.isArray(ask.plan_options) && ask.plan_options.includes(option);
+
+/** What an option that approves the plan says under its label, before any tap. */
+export const APPROVES_NOTE = "Approves the plan as shown. The task will not ask again";
+
 // How long the daemon holds a one-tap answer, so Undo can withdraw it (DESIGN.md, Principle 8).
 export const HOLD_MS = 5000;
 

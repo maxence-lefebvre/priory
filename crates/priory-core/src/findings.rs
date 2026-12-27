@@ -88,6 +88,8 @@ pub(crate) fn tool(
             auto_answer: None,
             labels: Vec::new(),
             alongside: false,
+            approved_by: None,
+            approved_named: None,
         };
         match add_to(factory, &add, &fix, task) {
             Ok(_) | Err(Refused::Repeated(_)) => {}

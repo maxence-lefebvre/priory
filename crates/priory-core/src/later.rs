@@ -253,6 +253,8 @@ pub(crate) fn tool(
         auto_answer: None,
         labels: labels(&parent.labels),
         alongside: false,
+        approved_by: None,
+        approved_named: None,
     };
     let attempts = u64::try_from(attempt).unwrap_or_default();
     match add_held(

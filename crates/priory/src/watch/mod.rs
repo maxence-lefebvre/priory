@@ -397,6 +397,13 @@ pub(crate) fn task_text(task: &str) -> ExitCode {
                 text(&branch["why"])
             );
         }
+        for carried in task["plan_carried"].as_array().into_iter().flatten() {
+            println!(
+                "{}: /asks/{}",
+                text(&carried["line"]),
+                text(&carried["ask_id"])
+            );
+        }
         for stop in task["kept_stops"].as_array().into_iter().flatten() {
             println!(
                 "kept process of run {} stopped at {}: {}",

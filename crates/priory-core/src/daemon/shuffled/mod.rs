@@ -59,8 +59,9 @@ fn play_on(steps: &[Step], runner: Option<&'static str>) -> Result<(), String> {
     }
     if std::env::var_os("PRIORY_SHUFFLE_STATS").is_some() {
         eprintln!(
-            "reached: {} steps, {skipped} skipped, {released_asleep} asleep releases, {}",
+            "reached: {} steps, {skipped} skipped, {released_asleep} asleep releases, {} builds, {}",
             steps.len(),
+            shuffle.builds.len(),
             reached(&shuffle)
         );
     }
@@ -84,6 +85,8 @@ fn reached(shuffle: &Shuffle) -> String {
         ("held answers", "SELECT count(*) FROM pending_answers WHERE outcome IS NOT NULL"),
         ("green stacks", "SELECT count(*) FROM inbox WHERE json_extract(data, '$.line') LIKE 'the stack of task % is green%'"),
         ("head reads", "SELECT count(*) FROM inbox WHERE type = 'priory.pull_request.head_read'"),
+        ("carried plans", "SELECT count(*) FROM plan_carries WHERE broken IS NULL"),
+        ("broken carries", "SELECT count(*) FROM plan_carries WHERE broken IS NOT NULL"),
     ]
     .map(|(name, sql)| format!("{name} {}", count(sql)))
     .join(", ")
@@ -910,6 +913,83 @@ fn a_task_held_while_it_sleeps_hears_what_arrived_by_its_release() {
             }
         }
     }
+}
+
+#[test]
+fn a_plan_approved_before_its_task_builds_with_no_ask_and_an_edit_brings_the_ask_back() {
+    let approved = vec![
+        Step::Planned { approval: 1 },
+        Step::PlanResult {
+            edit: false,
+            say: false,
+        },
+    ];
+    let mut shuffle = Shuffle::new(2);
+    for step in &approved {
+        let done = shuffle.apply(step);
+        assert!(!done.skipped, "{step:?} did nothing");
+        shuffle.pass();
+    }
+    let (step, carried): (String, i64) = shuffle
+        .db
+        .query_row(
+            "SELECT step, (SELECT count(*) FROM plan_carries WHERE broken IS NULL) FROM tasks",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((step.as_str(), carried), ("build", 1));
+    assert_eq!(shuffle.builds.len(), 1, "the build started");
+    assert_eq!(play(&approved), Ok(()));
+
+    // A say merges with the build's queued prompt under a new id, and the paste still checks.
+    for say in [false, true] {
+        let edited = vec![
+            Step::Planned { approval: 1 },
+            Step::PlanResult { edit: true, say },
+        ];
+        let mut shuffle = Shuffle::new(3);
+        for step in &edited {
+            shuffle.apply(step);
+            shuffle.pass();
+        }
+        let step: String = shuffle
+            .db
+            .query_row("SELECT step FROM tasks", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(step, "approve-plan", "say: {say}");
+        assert!(shuffle.builds.is_empty(), "say: {say}");
+        assert_eq!(play(&edited), Ok(()));
+    }
+}
+
+#[test]
+fn a_fault_in_one_tasks_carry_check_still_lets_the_next_ready_task_start_in_that_pass() {
+    let mut shuffle = Shuffle::new(4);
+    for issue in [0, 1] {
+        let done = shuffle.apply(&Step::Request { issue });
+        assert!(!done.skipped);
+    }
+    // A pending carry of task 1 whose row no longer reads makes its start's check fail.
+    shuffle
+        .db
+        .execute(
+            "INSERT INTO plan_carries (task, step, author, target, ask, revision, answered,
+               contents, files)
+             SELECT 1, 'approve', 'plan', step, 1, 'one', 'now', '[]', '[]'
+             FROM tasks WHERE id = 1",
+            [],
+        )
+        .unwrap();
+
+    shuffle.pass();
+
+    let runs = driver::rows(
+        &shuffle.db,
+        "SELECT count(runs.id) FROM tasks LEFT JOIN runs ON runs.task = tasks.id
+         GROUP BY tasks.id ORDER BY tasks.id",
+    );
+    assert_eq!(runs, [0, 1], "task 2 started and task 1 waits");
 }
 
 #[test]
