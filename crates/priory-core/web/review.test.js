@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { kindOf, linesOf, namedFile, nextOf, pushed, reviewOf, sectionsOf, summaryOf, unfolded } from "./reading.js";
+import { keepStyle, kindOf, layoutOf, linesOf, namedFile, nextOf, pushed, reviewOf, sectionsOf, styleOf, summaryOf, unfolded } from "./reading.js";
 import { ownPull, reviewable, reviewHeld, reviewHref, reviewKeys } from "./review.js";
 import { shortcut } from "./shortcuts.js";
 import { hunks } from "./reads/review.js";
@@ -120,4 +120,19 @@ test("a task with no pull request of its own branch has no review, whatever othe
   assert.equal(ownPull(task), null);
   assert.equal(reviewable(task), false);
   assert.equal(reviewable({ ...task, own_pull_request: { repo: "acme/shop", number: 212 } }), true);
+});
+
+test("a picked layout holds at any width; with none picked, split draws only while the diff has room", () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  assert.equal(styleOf(storage), null);
+  assert.equal(layoutOf(styleOf(storage), true), "split");
+  assert.equal(layoutOf(styleOf(storage), false), "unified");
+  keepStyle(storage, "split");
+  assert.equal(layoutOf(styleOf(storage), false), "split");
+  keepStyle(storage, "unified");
+  assert.equal(layoutOf(styleOf(storage), true), "unified");
+  kept.set("priory.review.style", "sideways");
+  assert.equal(styleOf(storage), null);
+  assert.equal(styleOf({ getItem: () => { throw new Error("denied"); } }), null);
 });

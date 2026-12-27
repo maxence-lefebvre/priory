@@ -512,6 +512,9 @@ const manyHunks = (request) => {
   return { state: "ready", path, cut: false, next: null, binary: false, too_large: false, hunks: [{ old_start: 0, old_lines: 0, new_start: 1, new_lines: 60, header: "", lines: lines(60, 1) }] };
 };
 const manyRoutes = routes({ "GET /api/tasks/1/files": MANY, "GET /api/tasks/1/diff": manyHunks });
+// The stories over these files read how scrolls and keys move between files, one row a line, as unified
+// draws them: a split at 1440 px wraps each of their lines.
+const oneRow = () => localStorage.setItem("priory.review.style", "unified");
 // Forty files of 8 lines: a fling's last slow pixels still cross from one file to the next.
 const SHORTS = Array.from({ length: 40 }, (_, i) => `src/short_${i + 1}.rs`);
 const SHORT = { state: "ready", total: SHORTS.length, cut: false, files: SHORTS.map((path) => file(path, { added: 8 })) };
@@ -587,6 +590,7 @@ const chooseThenHeader = async (canvas, path) => {
 export const PageDownMany = {
   globals: { viewport: { value: "desktop" } },
   parameters: { server: manyRoutes },
+  beforeEach: oneRow,
   play: async ({ canvasElement }) => {
     const root = await drawnAll(canvasElement);
     await chooseThenHeader(canvasElement, STEPS[2]);
@@ -605,6 +609,7 @@ export const PageDownMany = {
 export const SpaceAndEnd = {
   globals: { viewport: { value: "desktop" } },
   parameters: { server: manyRoutes },
+  beforeEach: oneRow,
   play: async ({ canvasElement }) => {
     const root = await drawnAll(canvasElement);
     await chooseThenHeader(canvasElement, STEPS[1]);
@@ -623,6 +628,7 @@ export const SpaceAndEnd = {
 export const FocusAndScrollIntoView = {
   globals: { viewport: { value: "desktop" } },
   parameters: { server: manyRoutes },
+  beforeEach: oneRow,
   play: async ({ canvasElement }) => {
     const root = await drawnAll(canvasElement);
     await chooseThenHeader(canvasElement, STEPS[0]);
@@ -683,6 +689,7 @@ export const FlingOnPhone = {
 export const TreeThenWheel = {
   globals: { viewport: { value: "desktop" } },
   parameters: { server: manyRoutes },
+  beforeEach: oneRow,
   play: async ({ canvasElement }) => {
     const root = await drawnAll(canvasElement);
     await userEvent.click(rowOf(canvasElement, STEPS[2]));
@@ -703,6 +710,7 @@ export const TreeThenWheel = {
 export const WheelThenLastFile = {
   globals: { viewport: { value: "desktop" } },
   parameters: { server: manyRoutes },
+  beforeEach: oneRow,
   play: async ({ canvasElement }) => {
     const root = await drawnAll(canvasElement);
     // The click lands while the wheel's smooth scroll still moves the diff.
@@ -782,6 +790,7 @@ const arrowsThen = (then) => async ({ canvasElement }) => {
 export const TreeArrowsThenWait = {
   globals: { viewport: { value: "desktop" } },
   parameters: { server: manyRoutes },
+  beforeEach: oneRow,
   play: async (context) => {
     await arrowsThen(() => wait(1500))(context);
     await expect(barPath(context.canvasElement)).toBe(STEPS[5]);
@@ -793,6 +802,7 @@ export const TreeArrowsThenWait = {
 export const TreeArrowsThenScroll = {
   globals: { viewport: { value: "desktop" } },
   parameters: { server: manyRoutes },
+  beforeEach: oneRow,
   play: arrowsThen(async (root) => {
     root.scrollTop += 2;
     await wait(300);

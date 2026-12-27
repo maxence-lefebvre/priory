@@ -3,17 +3,35 @@
 import { Virtualizer, VirtualizedFileDiff, registerCustomCSSVariableTheme, registerCustomLanguage } from "@pierre/diffs";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import { LANGUAGES, toFileDiff } from "../diffs.js";
+import { keepTop } from "./kept.js";
 
 const here = new URL(".", import.meta.url).pathname;
 for (const lang of LANGUAGES) registerCustomLanguage(lang, () => import(`${here}${lang}.js`));
 registerCustomCSSVariableTheme("priory", {});
 
+// The columns a line's leading spaces and tabs take, at the library's tab size of 2, up to `MOST_LEAD`.
+const MOST_LEAD = 16;
+const leadOf = (text) => {
+  let columns = 0;
+  for (const character of text) {
+    if (character === " ") columns += 1;
+    else if (character === "\t") columns += 2 - (columns % 2);
+    else break;
+  }
+  return Math.min(columns, MOST_LEAD);
+};
+
 // The policy refuses each style attribute the library writes as HTML; the CSSOM may set them.
 const sheet = new CSSStyleSheet();
-// Each side of the lines is a tab stop that scrolls sideways, with the page's focus ring.
+// Each side of the lines is a tab stop, with the page's focus ring. A wrapped line's next rows sit
+// 2 characters past its own indent, so they never read as a new line. Code shows each character as
+// itself, with no ligature, which also keeps a long run of = or ~ quick to wrap.
 // A guide's step marks its lines with an ink rail, a line new since the guide with a diamond, and the
 // line a quiz cites with an outline.
-sheet.replaceSync(`${TOKEN_CSS}\n[data-code]:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+sheet.replaceSync(`${TOKEN_CSS}\n:is([data-code], pre):focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+[data-line] { padding-inline-start: calc(3ch + var(--lead, 0ch)); text-indent: calc(-2ch - var(--lead, 0ch)); }
+pre { font-variant-ligatures: none; }
+${Array.from({ length: MOST_LEAD }, (_, at) => `[data-lead="${at + 1}"] { --lead: ${at + 1}ch; }`).join("\n")}
 [data-line][data-step] { box-shadow: inset 3px 0 0 var(--text); }
 [data-line][data-fresh]::after { content: "\\25C6"; position: absolute; left: 0; font-size: 9px; line-height: inherit; color: var(--text); }
 [data-line][data-fresh] { position: relative; }
@@ -21,15 +39,25 @@ sheet.replaceSync(`${TOKEN_CSS}\n[data-code]:focus-visible { outline: 2px solid 
 const KIND = { "change-addition": "added", "change-deletion": "removed", context: "unchanged" };
 const SIDES = { additions: "the new side of ", deletions: "the old side of ", unified: "" };
 
-// Each side of the lines takes the focus, so the keyboard scrolls it sideways, and is read as lines.
+const lines = (element, side, label) => {
+  element.tabIndex = 0;
+  element.setAttribute("role", "textbox");
+  element.setAttribute("aria-readonly", "true");
+  element.setAttribute("aria-multiline", "true");
+  element.setAttribute("aria-label", `Lines of ${side}${label}. Up and Down move, one line at a time. Shift with them picks lines, and C comments on them.`);
+};
+const ROLE = ["tabindex", "role", "aria-readonly", "aria-multiline", "aria-label"];
+
+// Each side of the lines takes the focus, so the keyboard moves through it, and is read as lines. A
+// wrapped split lays both sides out as one grid, where a side takes no focus: the grid takes it.
 function sides(root, label) {
+  const pre = root.querySelector("pre");
+  const grid = pre?.dataset.overflow === "wrap" && pre.dataset.diffType === "split";
+  if (grid) lines(pre, "both sides of ", label);
+  else for (const name of ROLE) pre?.removeAttribute(name);
   for (const code of root.querySelectorAll("code[data-code]")) {
-    const side = Object.keys(SIDES).find((one) => one in code.dataset) ?? "unified";
-    code.tabIndex = 0;
-    code.setAttribute("role", "textbox");
-    code.setAttribute("aria-readonly", "true");
-    code.setAttribute("aria-multiline", "true");
-    code.setAttribute("aria-label", `Lines of ${SIDES[side]}${label}. Up and Down move, one line at a time. Shift with them picks lines, and C comments on them.`);
+    if (grid) for (const name of ROLE) code.removeAttribute(name);
+    else lines(code, SIDES[Object.keys(SIDES).find((one) => one in code.dataset) ?? "unified"], label);
   }
 }
 
@@ -53,6 +81,9 @@ function repaired(host, label, marks) {
   for (const gutter of root.querySelectorAll("[data-gutter]")) gutter.setAttribute("aria-hidden", "true");
   sides(root, label);
   for (const line of root.querySelectorAll("[data-code] [data-line]:not([data-said])")) {
+    // A data attribute, since the library writes each line's style attribute again.
+    const lead = leadOf(line.textContent);
+    if (lead) line.dataset.lead = lead;
     const kind = KIND[line.dataset.lineType] ?? "unchanged";
     const said = document.createElement("span");
     said.className = "said";
@@ -114,16 +145,17 @@ const virtualizerOf = (root) => {
   if (!virtualizers.has(root)) {
     const made = new Virtualizer();
     made.setup(root);
-    virtualizers.set(root, { made, views: 0 });
+    virtualizers.set(root, { made, views: 0, top: keepTop(root) });
   }
   const held = virtualizers.get(root);
   held.views += 1;
-  return held.made;
+  return held;
 };
 const letGo = (root) => {
   const held = virtualizers.get(root);
   if (!held || --held.views > 0) return;
   held.made.cleanUp();
+  held.top.stop();
   virtualizers.delete(root);
 };
 
@@ -155,14 +187,15 @@ function plusButton(onPress) {
  * bar between them counts unchanged lines: the page's own bars say what the window leaves out.
  * `marks` holds the lines a guide marks.
  */
-export function drawFile(host, root, served, cacheKey, { style, wrap, label, onLine, onPlain, onPick, onPlus, hostOf, windowed = false, marks = null }) {
-  const virtualizer = virtualizerOf(root);
+export function drawFile(host, root, served, cacheKey, { style, label, onLine, onPlain, onPick, onPlus, hostOf, windowed = false, marks = null }) {
+  const { made: virtualizer, top } = virtualizerOf(root);
   let kept = marks;
   const file = toFileDiff(served, cacheKey);
   let options = {
     theme: "priory",
     diffStyle: style,
-    overflow: wrap ? "wrap" : "scroll",
+    // Long lines wrap in both layouts, so no code hides past a side's edge.
+    overflow: "wrap",
     lineDiffType: "word",
     diffIndicators: "bars",
     hunkSeparators: windowed ? "simple" : "line-info",
@@ -204,8 +237,10 @@ export function drawFile(host, root, served, cacheKey, { style, wrap, label, onL
       host.append(container);
       view = new VirtualizedFileDiff(options, virtualizer, undefined, workers());
       view.render({ fileDiff: file, fileContainer: container, lineAnnotations: notes });
+      top.add(container, view);
     },
     drop: () => {
+      top.remove(container);
       view?.cleanUp();
       container?.remove();
       view = null;
@@ -217,10 +252,11 @@ export function drawFile(host, root, served, cacheKey, { style, wrap, label, onL
   return {
     hidden: file.hidden,
     cut: file.cut,
-    restyle: (next) => {
-      options = { ...options, diffStyle: next.style, overflow: next.wrap ? "wrap" : "scroll" };
+    restyle: (style) => {
+      options = { ...options, diffStyle: style };
       view?.setOptions(options);
       view?.render({ fileDiff: file, fileContainer: container, lineAnnotations: notes, forceRender: true });
+      top.keep();
     },
     select: (range) => {
       picked = range;
