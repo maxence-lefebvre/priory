@@ -240,7 +240,7 @@ pub(crate) fn ask_release(
         crate::consult::DATA,
         crate::consult::quoted(text)
     );
-    if let Err(refused) = crate::talk::deliver(&tx, task, &state, &message, factory)? {
+    if let Err(refused) = crate::talk::deliver(&tx, me, task, &state, &message, factory)? {
         return Ok(Err(refused));
     }
     tx.execute(

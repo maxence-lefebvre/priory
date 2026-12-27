@@ -11,6 +11,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [routing.md](routing.md): recording and routing an event, a task's inbox, news, feedback.
 - [home.md](home.md): what `PRIORY_HOME` holds: clones, worktrees, the socket, the spool, the lock.
 - [batches.md](batches.md): batches, their plan, split issues, the go, `merged` and `waiting`.
+- [runbooks.md](runbooks.md): standalone runbooks, their key, holder, pull request steps and writes.
 - [relations.md](relations.md): how tasks relate, `priory relate` and `priory tasks --graph`.
 - [search.md](search.md): TL;DRs, the summarizer, `priory search` and embeddings.
 - [journals.md](journals.md): why a trigger keeps a journal on the log, its security and its limits.
@@ -30,6 +31,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [outbox.md](outbox.md): prompt states and how the daemon types a prompt.
 - [skills.md](skills.md): skills, `instructions.md` and memories for every run, and the kit.
 - [writing.md](writing.md): the factory's writing guide in every agent's system prompt.
+- [markdown.md](markdown.md): how agent text renders, its limits, its charts and what agents are told.
 - [guard.md](guard.md): the tool guard, which denies irreversible calls no person approved.
 
 ## Turns, asks and checks
@@ -40,6 +42,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [decisions.md](decisions.md): decision models, triage of feedback and `priory calibrate`.
 - [debates.md](debates.md): debate steps, their end, their cost and their report.
 - [evidence.md](evidence.md): evidence items, the `record` command and the Evidence section.
+- [reviews.md](reviews.md): a person's comments on a diff and its screenshots, sent to the agent and GitHub.
 - [guides.md](guides.md): a pull request's review guide, its run, its checks and its quiz.
 - [reports.md](reports.md): a workflow's section reports, and a person's picks on them.
 - [health.md](health.md): run verdicts, failed or blocked tasks, budgets, repair and stalls.

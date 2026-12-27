@@ -21,7 +21,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "The event type, such as `github.pull_request_review_comment`; a pull request comment when\nunset.",
+          "description": "The event type, such as `github.pull_request_review_comment`; `github.pull_request.comment`\nwhen unset.",
           "type": [
             "string",
             "null"
@@ -33,7 +33,7 @@
               "$ref": "#/definitions/Class"
             }
           ],
-          "description": "The right class."
+          "description": "The class the person gave it."
         },
         "name": {
           "description": "A name, unique in the file.",

@@ -246,7 +246,8 @@ impl Shuffle {
                 failed,
                 stack,
             } => self.result(task, failed, stack),
-            Step::Ask { task } => self.ask(task),
+            Step::Ask { task } => self.ask(task, true),
+            Step::AskOn { task } => self.ask(task, false),
             Step::Push { task, pull } => self.on_pull(task, pull, |github, at| {
                 let branch = github.pulls[at].branch.clone();
                 github.push(&branch);
@@ -396,7 +397,7 @@ impl Shuffle {
         self.stop(session)
     }
 
-    fn ask(&mut self, task: u8) -> Done {
+    fn ask(&mut self, task: u8, ends: bool) -> Done {
         let Some(task) = self.task(task) else {
             return skipped();
         };
@@ -409,7 +410,10 @@ impl Shuffle {
             json!({ "question": "Which way should the widget open?", "options": ["left", "right"],
                 "recommendation": "left", "tradeoff": "Left is simpler; right matches the mockup." }),
         );
-        self.stop(session)
+        match ends {
+            true => self.stop(session),
+            false => Done::default(),
+        }
     }
 
     fn call(&mut self, session: &str, tool: &str, arguments: Value) -> Result<String, String> {
@@ -647,6 +651,7 @@ impl Shuffle {
         let reopened = state::open_at(&path).expect("the state opens again");
         self.db = reopened;
         state::uncertain(&self.db).expect("the outbox marks");
+        tools::heard_at_start(&mut self.db, &self.factory.workflows).expect("words are marked");
         Done::default()
     }
 

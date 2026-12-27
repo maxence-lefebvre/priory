@@ -11,6 +11,7 @@ import { role } from "../icons.js";
 import { go, history, hrefOf } from "../router.js";
 import { post, refuse, session, writeRefusal } from "../session.js";
 import { store } from "../store.js";
+import { reviewHref, reviewable } from "../review.js";
 import { taskLabel } from "../tasks.js";
 import { ago, clock, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
@@ -19,7 +20,7 @@ import { Connection } from "../components/Frame.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { MenuButton } from "../components/MenuButton.jsx";
-import { MoreItem, MoreLink, MoreMenu } from "../components/MoreMenu.jsx";
+import { MenuItem, MenuLink, PopMenu } from "../components/PopMenu.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
 import { SearchButton } from "../components/SearchButton.jsx";
 import { Linked, Time } from "../components/Text.jsx";
@@ -334,12 +335,16 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
   );
 });
 
+const MORE = { className: "ghost iconbtn", "aria-label": "More" };
+
 // The card's second row: write an answer, Later, and the task or ask that holds the rest.
 const CardMore = memo(function CardMore({ item, ask, order, title, writing, setWriting }) {
   const { failed } = useStore(session);
   const notice = useStore(deck).notices.get(cardKey(item));
   const snoozable = ask ? Boolean(snoozeShortcut(ask, now())) : SNOOZES.includes(item.kind);
   const key = cardKey(item);
+  const own = ask ? (ask.task != null && !runnerOf(ask) ? ask.task : null) : item.task ?? null;
+  const task = useTask(own, { enabled: own != null }).data;
   const ghost = (label, run, extra = {}) => <button type="button" className="ghost" aria-disabled={failed ? "true" : "false"} onClick={() => { if (!failed) run(); }} {...extra}>{label}</button>;
   const open = ask ? <a className="ghost" data-action="open-task" aria-keyshortcuts="T" href={ask.task != null && !runnerOf(ask) ? `/tasks/${ask.task}#ask-${ask.id}` : `/asks/${encodeURIComponent(ask.id)}`}>{ask.task != null && !runnerOf(ask) ? "Open task" : "Open ask"}</a>
     : item.kind === "memories" ? <a className="ghost" href="/menu/memories">Review</a>
@@ -349,11 +354,12 @@ const CardMore = memo(function CardMore({ item, ask, order, title, writing, setW
       <div className="cmore">
         {ask && ask.state === "open" && !heldOf(ask) && !writing ? ghost("Write an answer", () => setWriting(true)) : null}
         {snoozable ? ghost("Later", () => later(item, ask, order, title), { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
+        {reviewable(task) ? <a className="ghost" data-action="review" href={reviewHref(task.id)}>Review the diff</a> : null}
         {open}
-        {ask && ask.state === "open" ? <MoreMenu>
-          {snoozable ? <MoreItem onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</MoreItem> : null}
-          {dismissable(ask) && !runnerOf(ask) ? <MoreItem onClick={() => dismiss(ask).then((done) => done && moveOn(key, order))}>Dismiss</MoreItem> : null}
-          <MoreLink href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</MoreLink></MoreMenu> : null}
+        {ask && ask.state === "open" ? <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} side="top" align="end">
+          {snoozable ? <MenuItem onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</MenuItem> : null}
+          {dismissable(ask) && !runnerOf(ask) ? <MenuItem onClick={() => dismiss(ask).then((done) => done && moveOn(key, order))}>Dismiss</MenuItem> : null}
+          <MenuLink href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</MenuLink></PopMenu> : null}
       </div>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>

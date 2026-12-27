@@ -60,6 +60,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
+| `/api/tasks/{id}/review` | | the person's drafts on the task's pull request, the held review and the reviews sent. See [Reviews](#reviews) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](serve-web.md#notifications) |
@@ -538,6 +539,7 @@ And these objects:
 | `diff` | object or null | The totals of the task's [diff](#diff), without its files. Null for a task removed while it was read |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at`. `conflict` is null, or, while the pull request is open and the intake's newest merge news says its head conflicts with its base ([`github.pull_request.conflicted`](events.md#githubpull_requestconflicted) with no later `conflict_ended`): `base`, `base_sha`, `head_sha`, `since`, the news's time, and `woken`, whether the daemon already woke the task's agent to resolve it at that head |
 | `pull_requests` | array | Every pull request of the task's stack that has stored GitHub events, newest first, else the one `pull_request` names, each shaped as `pull_request`. Empty when it has none |
+| `own_pull_request` | object or null | The newest of `pull_requests` whose branch is the task's own, shaped as `pull_request`. The task's diff, its description and the review page read it. Without one, the diff is the branch's, and there is no description and no review page |
 
 ## Diff
 
@@ -673,6 +675,31 @@ Both reads answer `400` for an unknown parameter, a sha that is not 40 or 64 hex
 commit without the other, and `404` for a commit never fetched from GitHub or a task that does not
 exist.
 
+### `GET /api/tasks/{id}/description`
+
+The description of the task's pull request, the one `own_pull_request` names, for the [review page](../design/review-page.md). It
+takes no parameter: any answers `400`. A task that does not exist answers `404`, and so does another
+runner's task, with a sentence that names the runner. A task with no pull request of its own branch answers
+`{"state": "none", "reason": "the task has no pull request"}`.
+
+It reads the body from one of two places. A closed pull request's body comes from the newest
+`github.pull_request.closed` event the intake stored with one. An open one's comes from GitHub,
+through the intake's `gh` login, in the server's lane for diffs. That read gets 10 s, with no retry,
+and a second request for the same head waits for the read in flight. A GitHub read is kept per head
+for 60 s, a failed one for 30 s, and at most 16 of them are kept. A failed read answers `state` `failed`,
+`reason` `GitHub did not answer with the description`, and the pull request's fields below. The
+server's log names the cause.
+
+| Field | Meaning |
+| ----- | ------- |
+| `repo`, `number`, `title`, `url` | The pull request |
+| `state` | `ready`, `failed` or `none` |
+| `source` | `stored` or `github` |
+| `body` | Its Markdown, which its author wrote: untrusted text |
+| `cut` | True when the body was longer than 64 KB and cut there, on a character's boundary |
+| `head` | The head GitHub named with it, or for a stored body the pull request's last head the intake read |
+| `at` | When GitHub last changed the pull request, or when the stored event came, in RFC 3339 |
+
 On a debug build on a busy desktop, with 5 changed files, the detail took 57 to 62 ms on its first
 read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the first read and
 27 ms while the failure was kept. Before the reads were hardened, the same build took 122 to 130 ms
@@ -762,6 +789,45 @@ post's [limits](events.md#priorytaskposted) apply. Then:
 
 Before the first post it serves the claim alone, as Tasks lists it. With `{runner}` this runner, it
 serves the task's own detail. See [runners.md](../daemon/runners.md#every-runners-tasks).
+
+## Reviews
+
+A person's comments on a task's pull request, kept as drafts, then sent as one review with an
+optional answer. [reviews.md](../daemon/reviews.md) explains the hold, the agent's message, the copy
+on GitHub and the placement after a push. Each write sends the daemon one `review` line. Each
+needs a JSON body of at most 16 KiB, as the other [writes](serve-writes.md#writes) do. A task named
+`<runner>:<key>` gets `404`, naming the runner: its drafts and its diff stay there.
+
+`GET /api/tasks/{id}/review` takes no parameter and answers:
+
+| Field | Value |
+| ----- | ----- |
+| `state` | `ready`, or `none` with `reason` while the task has no pull request |
+| `repo`, `pull_request` | the pull request the drafts are on |
+| `head`, `diff_reason` | the diff's head now, or null with why the diff is not read |
+| `login` | the `gh` login the copy on GitHub is posted as, or null while `gh` cannot say |
+| `drafts` | each draft: `id`, `kind` (`line` or `shot`), `head`, `body`, `at`, then `path`, `side`, `first`, `last`, `quote` and `place`, or `evidence`, `x` and `y`. `place` holds `state` (`same`, `moved`, `outside` or `older`) and the lines it sits on now, `first` and `last`, or null while the diff is not read |
+| `held` | the review in its hold: `call`, `due`, `summary`, `ask` and `comments`, or null |
+| `sent` | the last 10 reviews, newest first: `call`, `outcome` (`applied`, `withdrawn` or `refused`), `ended`, `summary`, `ask`, `why`, `comments`, `agent` (`prompt`, the prompt that carried it, and `unheard`, why no agent heard it) and `github` (`state`, one of `none`, `due`, `posting`, `unsure`, `posted` or `failed`, with `url`, `why`, `tries`, `next_try` and `login`) |
+| `waits` | the task's open ask, `ask`, `revision` and `question`, with `says`: the comments go with its answer. Null when none waits |
+| `caps` | `drafts` 200, `text` 4096 and `review` 60000 |
+
+| Write | Body |
+| ----- | ---- |
+| `POST .../review/drafts` | `head`, the full sha the page read, and `body`, a text that is not blank, of at most 4 KB. Then either `path`, `side` (`LEFT` or `RIGHT`), `first` and `last`, its 1-based lines, and `quote`, their text joined by newlines, of at most 4 KB; or `evidence`, one of the task's evidence items, and `x` and `y`, fractions from 0 to 1. Optionally `call` |
+| `POST .../review/drafts/{draft}/delete` | `{}`, or optionally `call` |
+| `POST .../review` | `call`, a UUID its undo names; `head`, the full sha the page read; `drafts`, the ids the page showed; optionally `summary`, of at most 4 KB, `answer`, with `ask`, `revision`, one of `option` or `text`, and `run`, and `hold_ms`, from 1 to 10000 |
+| `DELETE .../review/{call}` | No body |
+| `POST .../review/{call}/retry` | `{}` |
+
+| Reply | When |
+| ----- | ---- |
+| `400` | a body that does not parse, a send with no `call`, or an answer with both or neither of `option` and `text` |
+| `404` | no such task, draft or review of the task, or another runner's task |
+| `409` | the draft went with another review; a review of the pull request is held; the call already sent a review, or its undo came first; the ask is answered or asked again; an irreversible answer on a head other than the one the diff's last fetch pinned, or before Priory knows any head; an undo after the review was sent |
+| `422` | a field past its cap or out of range; 200 drafts already; a review whose body on GitHub, with every comment in it, would pass 60,000 bytes; a task whose own branch has no pull request; a review no agent can hear; an answer the daemon refuses, or one that takes no hold sent with `hold_ms` |
+
+A resend with the same `call` gets the same reply.
 
 ## Evidence
 
@@ -897,7 +963,7 @@ read from its entries and their pull requests on each request, and are never sto
 steps, gates, notes and order come from the [`priory.runbook.*` messages](events.md#runbooks) that
 `priory runbook` publishes. See
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page) and
-[docs/design/standalone-runbooks.md](../design/standalone-runbooks.md).
+[docs/daemon/runbooks.md](../daemon/runbooks.md).
 
 | Field | Meaning |
 | ----- | ------- |
@@ -1365,7 +1431,7 @@ as the web view:
   and `cancel`; see [Queue](#queue) and [runs.md](../daemon/runs.md#queue).
 - Reports, picks and comments on rows: [reports.md](../daemon/reports.md).
 - Ask fields: `what_waits`, `next_action`, `title` and a Markdown `text`, in
-  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links).
+  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links-plans).
 - Ask history: each ask's `revisions` and `refused` answers, in `priory asks --json`.
 - Task detail: `priory task ID --json` prints a task's `brief`, `plan`, `pull_request` and runs.
 

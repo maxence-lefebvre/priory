@@ -272,6 +272,16 @@ pub(crate) fn features(tx: &Transaction, runner: &str, data: &Value) -> rusqlite
     .map(drop)
 }
 
+/// Whether the newest alive message of `runner` this machine read names `feature`.
+pub(crate) fn has(tx: &Connection, runner: &str, feature: &str) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM runner_features, json_each(features)
+           WHERE runner = ?1 AND json_each.value = ?2)",
+        [runner, feature],
+        |row| row.get(0),
+    )
+}
+
 /// Where `priory runners` runs: this machine's runner, if it has a runner file, whether its daemon
 /// runs, and the time now.
 pub struct Here<'a> {

@@ -149,6 +149,7 @@ fn replace_autopilot(
         "UPDATE outbox SET text = ?2 WHERE id = ?1",
         params![id, &text[1..]],
     )?;
+    heard_from_person(tx, id, &prompt(&answer.text))?;
     tx.execute(
         &format!("UPDATE asks SET answer = ?2, answered = {NOW}, answered_by = ?3 WHERE id = ?1"),
         params![answer.ask, answer.text, answer.by],
@@ -173,9 +174,24 @@ fn replace_autopilot(
     )))
 }
 
+/// Marks the queued `prompt` as holding a person's `words`, as a person's `say` is marked, so the
+/// rules for a person's words reach it.
+pub(super) fn heard_from_person(
+    tx: &Transaction,
+    prompt: i64,
+    words: &str,
+) -> rusqlite::Result<()> {
+    tx.execute("UPDATE outbox SET wakes = 1 WHERE id = ?1", [prompt])?;
+    hear(tx, prompt, Some(words))?;
+    spoke(tx, prompt, Some(Speaker::Person))
+}
+
+/// The first words of the line that carries an answer to its agent.
+pub(crate) const ANSWER: &str = "Answer to ask ";
+
 /// The line that carries `text`, the answer to ask `label`, to its agent.
 fn answer_prompt(label: &str, revision: i64, text: &str) -> String {
-    format!("Answer to ask {label} (revision {revision}): {text}")
+    format!("{ANSWER}{label} (revision {revision}): {text}")
 }
 
 /// The longest answer an ask takes.
@@ -229,11 +245,22 @@ pub(crate) fn answer_in(
         }
         _ => answer,
     };
-    // A step's answer carries the comments on its plan's lines as its note, or after its text.
+    // A gate's and a breaker's asks read the answer as given: they take no plan comments.
+    if let Some(applied) = crate::gates::answered(tx, trace, answer, &options)? {
+        return Ok(applied);
+    }
+    if let Some(applied) = crate::abbots::caps::answered(tx, answer.ask, &answer.text, &answer.by)?
+    {
+        return Ok(applied);
+    }
+    // The option is the answer as given, before the comments on its plan's lines join it.
+    let given = answer.text.clone();
+    // An answer carries those comments after its text, or as a step's note.
     let commented;
-    let answer = match crate::plan::comments_block(tx, answer.ask, answer.revision)? {
-        Some(block) if kind == "step" => {
-            let joint = if options.contains(&answer.text) {
+    let answer = match crate::plan::comments_block(tx, answer.ask, answer.revision, task.is_some())?
+    {
+        Some(block) => {
+            let joint = if kind == "step" && options.contains(&answer.text) {
                 ": "
             } else {
                 "\n\n"
@@ -250,13 +277,6 @@ pub(crate) fn answer_in(
         }
         _ => answer,
     };
-    if let Some(applied) = crate::gates::answered(tx, trace, answer, &options)? {
-        return Ok(applied);
-    }
-    if let Some(applied) = crate::abbots::caps::answered(tx, answer.ask, &answer.text, &answer.by)?
-    {
-        return Ok(applied);
-    }
     let hold = crate::hold::of_ask(tx, answer.ask)?;
     let noted = answer
         .text
@@ -267,6 +287,7 @@ pub(crate) fn answer_in(
         .and_then(|(option, note)| Some((option_typed(option, &options)?, note.trim())));
     let (chosen, note) = match noted {
         Some((known, note)) => (known.clone(), Some(note)),
+        None if options.contains(&given) => (given.clone(), None),
         None => (answer.text.clone(), None),
     };
     let runs = command
@@ -276,7 +297,7 @@ pub(crate) fn answer_in(
         .filter(|command| command.runs.contains(&chosen));
     if (kind == "step" || hold.is_some())
         && !options.contains(&chosen)
-        && let Some(meant) = meant(&chosen, &options)
+        && let Some(meant) = meant(&given, &options)
     {
         return Ok(Err(format!(
             "ask {label} takes one of: {}; did you mean {meant}?",
@@ -404,7 +425,7 @@ pub(crate) fn answer_in(
             runs.dir.display(),
             runs.target,
             answer.revision,
-            answer.text
+            given
         )));
     }
     if kind == "step"
@@ -535,11 +556,11 @@ pub(crate) fn answer_in(
         }
     } else {
         withdraw_waits(tx, answer.ask, "answered-elsewhere")?;
-        wake(
-            tx,
-            task,
-            &answer_prompt(&label, answer.revision, &answer.text),
-        )?;
+        let line = answer_prompt(&label, answer.revision, &answer.text);
+        let prompt = wake(tx, task, &line)?;
+        if by_person(&answer.by) {
+            heard_from_person(tx, prompt, &line)?;
+        }
         // An answer that beats the run's Stop leaves it running: the answer is its next prompt.
         if state == "asleep" {
             set(tx, task, "ready", None, None)?;

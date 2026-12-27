@@ -16,7 +16,9 @@ types one twice. `priory outbox` lists every prompt with its state.
 | `withdrawn` | Never typed: a person revived the task, the agent read it already as [news](routing.md#news-during-a-turn), or the pair it was about ended |
 
 The task page lists the task's `queued` and `held` prompts under its Say box, oldest first, from
-the task's [`prompts`](../reference/serve.md#task-in-detail).
+the task's [`prompts`](../reference/serve.md#task-in-detail). A queued prompt that holds a person's
+words keeps the task from sleeping or ending over them
+([runs.md](runs.md#a-persons-words-before-a-result)).
 
 For an `uncertain` prompt, Priory cannot tell whether the agent received the text, so it shows the
 prompt on the desk for a person to judge instead of typing it again. A cloud run's prompt is
@@ -172,9 +174,40 @@ A wait on a tmux that gives no answer counts from the first tick that got none, 
 prompt was queued if that came later. It does not count from the timeout of the call that noticed it.
 So an agent's turn that ends during the hang adds no second timeout before the desk shows it.
 After 30 seconds of such a wait, the desk lists the run's oldest queued prompt as an alarm `prompt`
-row, and one push says so. `priory snooze prompt ID` hides the row. The row goes once a turn starts
+row, and one push says so. A second push follows 15 minutes later if the wait still stands. For a
+dialog, the push names the task by key and title and quotes the dialog's question: the lines right
+above its first option. `priory snooze prompt ID` hides the row. The row goes once a turn starts
 on the run, a person answers the dialog, for example with `priory attach`, tmux reads the pane
 again, or the run has no queued prompt left.
+
+### Dialogs the daemon answers
+
+Claude Code offers to resume an old, large session from a summary when Priory resumes it:
+
+```text
+This session is 1h 15m old and 335.2k tokens.
+Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less.
+> 1. Resume from summary (instant, recommended)
+  2. Resume full session as-is
+  3. Don't ask again
+enter to confirm, esc to cancel
+```
+
+The daemon recognises it by its two options `Resume from summary` and `Resume full session as-is`.
+It presses the number of the one that `[sessions] resume` names, `summary` by default, once per
+dialog ([factory.md](../reference/factory.md#sessions)). It never presses `Don't ask again`, which
+changes the person's own Claude Code settings. The run's entry on its task page then says
+`Resumed from a summary of the session` or `Resumed the full session`, from a
+`factory.context.resumed` record. Every other dialog waits for a person.
+
+### A dialog nobody answers
+
+A dialog whose lines stay unchanged for `[sessions] dialog_timeout`, 1 hour by default, ends its
+run. The task becomes `blocked` with the dialog's question in its reason, and its prompt stays
+queued, so Resume starts a new run that takes it. The daemon never presses a key or ends the run while a
+client that can type is attached to its tmux session, or while tmux cannot say whether one is, and
+the hour starts again when that client leaves. A key a person presses in the dialog changes its
+lines, and the hour starts again too.
 
 A run whose keyboard a person holds gets no prompt while the grant is open
 ([A run's keyboard](serve.md#a-runs-keyboard)). A prompt pasted before the grant gets no Enter

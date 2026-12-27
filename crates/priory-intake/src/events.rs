@@ -167,6 +167,11 @@ pub struct IssueComment {
     /// even when it was written during the agent's turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+    /// Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each
+    /// thread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts
+    /// and wakes nothing. Absent unless true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<bool>,
     #[serde(flatten)]
     pub source: Source,
 }
@@ -405,6 +410,11 @@ pub struct ReviewSubmitted {
     /// agent's turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+    /// Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each
+    /// thread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts
+    /// and wakes nothing. Absent unless true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<bool>,
     /// The `X-GitHub-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// GitHub does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -454,6 +464,11 @@ pub struct PullRequestComment {
     /// even when it was written during the agent's turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+    /// Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each
+    /// thread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts
+    /// and wakes nothing. Absent unless true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<bool>,
     /// The `X-GitHub-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// GitHub does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -509,6 +524,11 @@ pub struct ReviewThreadComment {
     /// even when it was written during the agent's turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+    /// Whether it is a person's review that Priory copied to GitHub: `own`, and its body, or each
+    /// thread comment it wraps, holds `<!-- priory-review:`. Then `agent` is true too, so it starts
+    /// and wakes nothing. Absent unless true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<bool>,
     /// The `X-GitHub-Delivery` of the webhook delivery that reported it; absent when a poll did.
     /// GitHub does not sign it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1426,6 +1446,20 @@ pub struct TaskHeld {
     /// `<workflow>/<step>`. Ended holds only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// The person's says the task keeps for its next run, at most the newest 20, oldest first. The
+    /// runner that takes the task over keeps them for its first run. A build before it sends none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub says: Option<Vec<HeldSay>>,
+}
+
+/// A person's say a task keeps for its next run, as the runner it moves to takes it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HeldSay {
+    /// The say's name on every runner, `<runner>:<prompt>`, after the runner that first kept it.
+    pub id: String,
+    /// The person's words, without the `A person says: ` its prompt adds.
+    pub said: String,
 }
 
 /// A task's open hold, as the runner it moves to takes it.
@@ -2074,11 +2108,14 @@ pub struct TaskActed {
     pub key: String,
     /// The task's generation the person saw.
     pub generation: i64,
-    /// `resume`, `revive`, `cancel`, `release` or `say`.
+    /// `resume`, `revive`, `cancel`, `release`, `say` or `unsay`.
     pub act: String,
     /// What `say` tells the task's agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The say `unsay` takes back, by its id in `priory.task.held`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
     /// The step `revive` restarts at, instead of the one the task ended on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,

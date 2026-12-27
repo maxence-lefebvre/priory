@@ -54,24 +54,35 @@ pub const WEEKDAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UsageCap {
-    /// The percent of the window at which new runs wait, 1 to 100: one number, or one per weekday
-    /// such as `{ tue = 20, fri = 80 }`.
+    /// The percent of the window at which new runs wait, 1 to 100: one number, or a table of one
+    /// per weekday keyed `mon` to `sun`, such as `{ tue = 20, fri = 80 }`. A day the table leaves
+    /// out takes the nearest earlier day's percent. `priory budget set` overrides it for one budget
+    /// day.
     pub ceiling: Ceiling,
-    /// When a budget day starts, `HH:MM` local time; `00:00` when unset.
+    /// When a budget day starts, `HH:MM` in the runner's time zone; `00:00` when unset. It picks
+    /// the weekday of a `ceiling` table and ends a `priory budget set`.
     #[serde(default, deserialize_with = "crate::factory::time_of_day")]
     #[schemars(with = "String", regex(pattern = r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$"))]
     pub day_starts: Option<Time>,
-    /// What a missing, unreadable or stale reading does: `wait` holds new runs, `start` holds
-    /// nothing. `wait` when unset.
+    /// What a missing, unreadable, malformed or stale reading does: `wait` holds new runs, `start`
+    /// holds nothing. `wait` when unset. With `start`, a stale reading at the ceiling or above
+    /// still holds until its window's reset passes.
     #[serde(default)]
     pub stale: Stale,
-    /// Where the reading comes from instead of the Claude Code snapshot file.
+    /// A JSON file to read instead of the Claude Code snapshot file,
+    /// `~/.cache/over9k/usage/claude.json`, which it reads when unset. A field holds a number or a
+    /// string of one. A time above 100000000000 is read as milliseconds. A field that holds anything else is an error
+    /// that names the file and the field. When the source has no reading, the cap reports the
+    /// source's error.
     pub source: Option<Source>,
     /// How old a reading may be before it is stale; 10m when unset, 1m at least.
     #[serde(default, deserialize_with = "max_age")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub max_age: Option<Duration>,
-    /// When the cap holds; always when unset. Outside it, the cap holds nothing.
+    /// When the cap holds; always when unset. It takes the `days`, `hours` and `timezone` of a
+    /// runner filter's `when`, in the runner's own time zone without `timezone`, such as
+    /// `{ days = ["mon", "tue", "wed", "thu", "fri"], hours = "08:00-18:00" }`. Outside it, the
+    /// cap holds nothing.
     pub when: Option<Window>,
 }
 

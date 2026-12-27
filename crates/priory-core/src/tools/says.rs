@@ -6,14 +6,43 @@ pub(crate) const SAYS: &str = "A person says: ";
 /// Why a task has no open pull request when it owns none at all.
 pub(crate) const OWNS_NONE: &str = "owns no pull request";
 
-/// As `say`, but a task that waits on a step's ask, where no agent runs while a person decides,
-/// shows `text` on that ask and queues it for its next agent run.
+/// Who spoke a say: a person, or the agent of a task.
+#[derive(Clone, Copy)]
+pub(crate) enum Speaker {
+    Person,
+    Agent(i64),
+}
+
+/// Records who spoke the prompt `prompt`. Any agent's words in it make it no person's own.
+pub(super) fn spoke(
+    tx: &Transaction,
+    prompt: i64,
+    speaker: Option<Speaker>,
+) -> rusqlite::Result<()> {
+    let Some(speaker) = speaker else {
+        return Ok(());
+    };
+    let task = match speaker {
+        Speaker::Person => None,
+        Speaker::Agent(task) => Some(task),
+    };
+    tx.execute(
+        "INSERT INTO say_speakers (outbox, task) VALUES (?1, ?2)
+         ON CONFLICT (outbox) DO UPDATE SET task = coalesce(say_speakers.task, excluded.task)",
+        params![prompt, task],
+    )
+    .map(drop)
+}
+
+/// As `say`, from `speaker`, but a task that waits on a step's ask, where no agent runs while a
+/// person decides, shows `text` on that ask and queues it for its next agent run.
 pub(crate) fn say_or_hold(
     tx: &Transaction,
     task: i64,
     text: &str,
     state: &str,
     workflows: &Workflows,
+    speaker: Speaker,
 ) -> rusqlite::Result<Result<String, String>> {
     if !["done", "failed", "dropped"].contains(&state) && tell_ask(tx, task, text)? {
         tx.execute(
@@ -21,6 +50,7 @@ pub(crate) fn say_or_hold(
             params![task, text],
         )?;
         hear(tx, tx.last_insert_rowid(), Some(text))?;
+        spoke(tx, tx.last_insert_rowid(), Some(speaker))?;
         let at: String = tx.query_row("SELECT step FROM tasks WHERE id = ?1", [task], |row| {
             row.get(0)
         })?;
@@ -28,7 +58,7 @@ pub(crate) fn say_or_hold(
             "task {task} waits at step {at}: its ask shows it, and its next agent run reads it"
         )));
     }
-    queue_say(tx, task, text, state, workflows, true)
+    queue_say(tx, task, text, state, workflows, Some(speaker))
 }
 
 /// Reopens the done `task` with `text` as its first prompt on `wanted`, else its lowest open pull
@@ -243,15 +273,75 @@ pub(crate) fn unstarted(tx: &Connection, task: i64) -> rusqlite::Result<bool> {
     )
 }
 
-/// Takes back the person's say `prompt` that `task` keeps for its next run, before that run reads it.
+/// Takes back the person's say `prompt` that `task` keeps for its next run, before that run reads
+/// it. `say` names it by its id on every runner instead. `me` is this machine's runner.
 pub(crate) fn unsay(
     tx: &Transaction,
+    me: Option<&str>,
     task: i64,
     prompt: Option<i64>,
+    say: Option<&str>,
 ) -> rusqlite::Result<Result<String, String>> {
-    let Some(prompt) = prompt else {
-        return Ok(Err("unsay needs a prompt".to_owned()));
+    let me = me.unwrap_or_default();
+    if let Some(late) = say
+        .and_then(|say| say.strip_prefix(me)?.strip_prefix(":late/"))
+        .and_then(|late| late.parse::<i64>().ok())
+    {
+        let taken = tx.execute(
+            "UPDATE late_says SET ended = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+               ended_as = 'refused', reply = 'taken back by priory unsay'
+             WHERE id = ?1 AND task = ?2 AND ended IS NULL",
+            params![late, task],
+        )?;
+        return Ok(match taken {
+            0 => Err(format!(
+                "task {task} keeps no late say {late}: it was sent, refused or taken back"
+            )),
+            _ => Ok(format!("late say {late} of task {task} taken back")),
+        });
+    }
+    let prompt = match (prompt, say) {
+        (Some(prompt), _) => prompt,
+        (None, Some(say)) => {
+            let named = tx
+                .query_row(
+                    "SELECT outbox.id FROM outbox JOIN says ON says.outbox = outbox.id
+                       LEFT JOIN say_origins ON say_origins.outbox = outbox.id
+                     WHERE outbox.task = ?1 AND coalesce(origin, ?2 || ':' || outbox.id) = ?3",
+                    params![task, me, say],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(prompt) = named else {
+                return Ok(Err(format!(
+                    "task {task} keeps no say {say}: its run read it, or it was never kept here"
+                )));
+            };
+            prompt
+        }
+        (None, None) => return Ok(Err("unsay needs a prompt".to_owned())),
     };
+    let (key, reason): (String, Option<String>) = tx.query_row(
+        "SELECT key, reason FROM tasks WHERE id = ?1 AND state = 'dropped'
+         UNION ALL SELECT key, NULL FROM tasks WHERE id = ?1 AND state != 'dropped'",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if let Some(moved) = reason.filter(|reason| {
+        reason.starts_with("moved to runner ") || reason.starts_with("given to runner ")
+    }) {
+        let id: String = tx
+            .query_row(
+                "SELECT coalesce((SELECT origin FROM say_origins WHERE outbox = ?1), ?2 || ':' || ?1)",
+                params![prompt, me],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| format!("{me}:{prompt}"));
+        return Ok(Err(format!(
+            "task {task} was {moved}; priory unsay {key} {id} takes the say back on the runner that holds it"
+        )));
+    }
     let taken = tx.execute(
         "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND task = ?2 AND state = 'held'
          AND EXISTS (SELECT 1 FROM says WHERE says.outbox = outbox.id)",
@@ -274,19 +364,19 @@ pub(crate) fn say(
     state: &str,
     workflows: &Workflows,
 ) -> rusqlite::Result<Result<String, String>> {
-    queue_say(tx, task, text, state, workflows, false)
+    queue_say(tx, task, text, state, workflows, None)
 }
 
-/// As `say`, and marks the queued `text` as a person's own when `person`.
+/// As `say`, and marks the queued `text` as said by `speaker`, if any.
 fn queue_say(
     tx: &Transaction,
     task: i64,
     text: &str,
     state: &str,
     workflows: &Workflows,
-    person: bool,
+    speaker: Option<Speaker>,
 ) -> rusqlite::Result<Result<String, String>> {
-    let said = person.then_some(text);
+    let said = speaker.map(|_| text);
     if ["done", "failed", "dropped"].contains(&state) {
         return Ok(Err(format!("task {task} is {state}")));
     }
@@ -309,6 +399,7 @@ fn queue_say(
         )?;
         let kept = tx.last_insert_rowid();
         hear(tx, kept, said)?;
+        spoke(tx, kept, speaker)?;
         return Ok(Ok(format!(
             "task {task} has not started: its first run reads it (prompt {kept}; priory unsay {task} {kept} takes it back)"
         )));
@@ -320,6 +411,7 @@ fn queue_say(
             params![task, text],
         )?;
         hear(tx, tx.last_insert_rowid(), said)?;
+        spoke(tx, tx.last_insert_rowid(), speaker)?;
         return Ok(Ok(format!(
             "task {task} is in a debate at step {at}: the step after the debate reads it"
         )));
@@ -327,6 +419,7 @@ fn queue_say(
     let prompt = wake(tx, task, text)?;
     tx.execute("UPDATE outbox SET wakes = 1 WHERE id = ?1", [prompt])?;
     hear(tx, prompt, said)?;
+    spoke(tx, prompt, speaker)?;
     let parked: Option<String> = tx
         .query_row(
             &format!(

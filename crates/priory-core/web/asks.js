@@ -38,15 +38,18 @@ export const routedMark = (ask) => (ask?.routed_to && (ask.state ?? "open") === 
 /** What an open ask's detail says of its lead, else null. @param {any} ask */
 export const routedNote = (ask) => (routedMark(ask) ? `${ask.routed_to} is answering. You can still answer first: the first answer stands.` : null);
 
-/** A plan file's path from its worktree, such as `.priory/brief.md`. @param {string} path */
-export const planName = (path) => path.slice(path.lastIndexOf("/.priory/") + 1);
+/** A plan file's path from its worktree, such as `.priory/brief.md`, or the name of a file an asker attached from elsewhere. @param {string} path */
+export const planName = (path) => path.slice((path.includes("/.priory/") ? path.lastIndexOf("/.priory/") : path.lastIndexOf("/")) + 1);
 
 /** Whether an open ask approves a plan this page can show: its task's, or the one another runner posted with it. Its answer waits until that plan is read. @param {any} ask */
 export const plansFirst = (ask) => ask.state === "open" && Boolean(ask.approves_plan) && (!runnerOf(ask) || Boolean(ask.plan_file));
 
-/** Whether `task`, as last read, lacks the plan this revision of the ask approves: no answer goes until it is read. Another runner's ask carries its own plan. @param {any} ask @param {any} task */
+/** Whether the ask carries the plan it shows: another runner's posts it, and an asker here attaches it. A step's plan comes with its task. @param {any} ask */
+const ownPlan = (ask) => Boolean(runnerOf(ask) || ask.plan_file);
+
+/** Whether `task`, as last read, lacks the plan this revision of the ask approves: no answer goes until it is read. An ask that carries its own plan waits for that one. @param {any} ask @param {any} task */
 export const planUnread = (ask, task) =>
-  plansFirst(ask) && !(runnerOf(ask) ? ask.plan_file.revision === ask.revision : task?.plan_file?.ask === ask.id && task.plan_file.revision === ask.revision);
+  plansFirst(ask) && !(ownPlan(ask) ? ask.plan_file?.revision === ask.revision : task?.plan_file?.ask === ask.id && task.plan_file.revision === ask.revision);
 
 /** Whether an open ask waits for its plan, or its batch's, before it takes an answer. @param {any} ask @param {any} task @param {any} batch */
 export const planLocked = (ask, task, batch) => planUnread(ask, task) || (!runnerOf(ask) && ask.state === "open" && Boolean(ask.key?.startsWith("batch:")) && !batch);
@@ -61,7 +64,7 @@ export const planParts = (plan) => plan.files.map((/** @type {any} */ file) => (
 /** What stands beside the options of an ask whose plan, as read, is cut, else null. @param {any} ask @param {any} task */
 export const planCut = (ask, task) => {
   if (!plansFirst(ask) || planUnread(ask, task)) return null;
-  const cut = planParts(runnerOf(ask) ? ask.plan_file : task.plan_file).filter((/** @type {any} */ part) => part.truncated);
+  const cut = planParts(ownPlan(ask) ? ask.plan_file : task.plan_file).filter((/** @type {any} */ part) => part.truncated);
   return cut.length ? `The plan is cut at 64 KB. Read the rest at ${cut.map((/** @type {any} */ part) => part.path || part.from).join(" and ")} before you answer.` : null;
 };
 

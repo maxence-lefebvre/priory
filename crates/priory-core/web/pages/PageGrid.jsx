@@ -35,10 +35,10 @@ const TreeTab = memo(function TreeTab({ panel, node, open }) {
 
 export const PageGrid = memo(function PageGrid() {
   const { at, shell, size, trail, layout } = usePlace();
-  const { here, ask, task, batch } = at;
+  const { here, ask, task, batch, review } = at;
   // An ask keeps the list it was opened from; another page names its own.
   const list = ask ? trail.list : here;
-  const { main, drawer } = useMemo(() => partsOf({ here, ask, task, batch }, shell, { size, layout }), [here, ask, task, batch, shell, size, layout]);
+  const { main, drawer } = useMemo(() => partsOf({ here, ask, task, batch, review }, shell, { size, layout }), [here, ask, task, batch, review, shell, size, layout]);
   return (
     <>
       {main.kind ? <Slot {...main} /> : <Tree node={main} list={list} />}

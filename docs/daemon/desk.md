@@ -22,7 +22,7 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `delivery` | the outside ask | `the answer did not reach <session> after <N> tries: <error>`, with `1 try` when N is 1 and N the tries that ran, until the ask is asked again, or `priory deliver` clears or retries it (see [asks.md](asks.md)) | its last try ended |
 | `blocked` | the task | its reason | the task last changed state |
 | `failed` | the task | its reason, then `revive: priory revive <task>` | the task last changed state |
-| `prompt` | the outbox prompt | `a prompt was typed but never confirmed: <text>`, for an `uncertain` prompt. For the oldest queued prompt of a run whose prompts wait 30 seconds or more: `a dialog on the agent's pane holds this prompt back; answer it: priory attach <task>: <text>`, or `tmux cannot read the agent's pane, so no prompt is typed: <text>` (see [outbox.md](outbox.md#typing-a-prompt)) | it was attempted, or the wait began |
+| `prompt` | the outbox prompt | `a prompt was typed but never confirmed: <text>`, for an `uncertain` prompt. For the oldest queued prompt of a run whose prompts wait 30 seconds or more: `a dialog on the agent's pane holds this prompt back: <question>; answer it: priory attach <task>: <text>`, titled `task <key> <title>: a dialog asks: <question>`, or `tmux cannot read the agent's pane, so no prompt is typed: <text>` (see [outbox.md](outbox.md#typing-a-prompt)) | it was attempted, or the wait began |
 | `command` | the answer's action | `Priory stopped while answer <answer> to ask <ask> ran <argv> in <dir>: check the target`, for an `uncertain` command (see [tools.md](../reference/tools.md#commands-an-answer-runs)) | it ended |
 | `held` | the hold | the task's reason: why it is held, and until what. For a marked task with a live run, `holds after this turn: <reason>`, and for one that runs a command, sleeps or is blocked since, `holds once it is ready: <reason>` (see [runs.md](runs.md#holding-a-running-task)). A planned hold has no row of its own in `priory desk`: its chain's `planned` row stands for it (see [Planned holds](#planned-holds)) | it was held, or marked |
 | `planned` | the chain's root | the chain's line, such as `5 tasks wait on cli:42`, then the command that releases one and the chain's tasks. One row per chain of planned holds, in place of their `held` rows, in `priory desk` only (see [Planned holds](#planned-holds)) | its oldest member was held |
@@ -423,14 +423,15 @@ code step with no open ask. Otherwise it replies with what happens, such as `tas
 
 `priory unsay TASK PROMPT` takes back a person's say that the task keeps for its next run, before
 that run reads it. `POST /api/tasks/{id}/unsay` with `{"prompt": <n>}` is its twin. It refuses a
-prompt the run already read, one an agent's `message` sent, and another runner's task: run it on
-that task's runner.
+prompt the run already read, one an agent's `message` sent, and another runner's task. A kept say
+moves with its task to another runner, and `priory unsay KEY RUNNER:PROMPT` takes it back there, as
+[runners.md](runners.md#a-say-moves-with-its-task) says. The endpoint has no such form yet.
 
 A TEXT the daemon accepted is never dropped, except a done task's kept TEXT that its note
 reports. When a task ends before its run read TEXT, TEXT stays
 queued, and a reopen or a revive starts the next generation with TEXT in its first prompt. A task
-that ends done with TEXT unread shows `done with a say no run read: TEXT` as its reason, the only
-place it shows when its pull request merged.
+that ends with TEXT unread names it in its reason, such as `done with a say no run read: TEXT`, the
+only place it shows when its pull request merged ([runs.md](runs.md#a-persons-words-before-a-result)).
 
 ## Pause
 

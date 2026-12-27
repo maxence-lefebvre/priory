@@ -181,6 +181,20 @@ daemon queued comes with the first turn after it, which reads the context after.
 { "before": 871204, "after": 61530 }
 ```
 
+## `factory.context.resumed`
+
+The daemon answered Claude Code's offer to resume an old, large session from a summary. See
+[outbox.md](daemon/outbox.md#dialogs-the-daemon-answers). Carries the task fields, with the run's
+`step`, and `run`.
+
+| Field    | Required | Meaning |
+| -------- | -------- | ------- |
+| `choice` | yes      | `summary` when the session resumed from a summary, `full` when it resumed in full, as `[sessions] resume` names |
+
+```json
+{ "choice": "summary" }
+```
+
 ## `factory.task.repaired`
 
 A factory's attempt to repair a task whose agent failed. Carries the task fields, and `run`, the run
