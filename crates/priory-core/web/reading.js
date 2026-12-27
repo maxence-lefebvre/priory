@@ -116,14 +116,22 @@ export function pushed(task, shown) {
 
 const STYLE = "priory.review.style";
 
-/** The diff's layout a person picked, split or unified, kept on this device. */
+/** The diff's layout a person picked, split or unified, kept on this device, or null before a pick. */
 export function styleOf(storage) {
   try {
-    return storage.getItem(STYLE) === "split" ? "split" : "unified";
+    const kept = storage.getItem(STYLE);
+    return kept === "split" || kept === "unified" ? kept : null;
   } catch {
-    return "unified";
+    return null;
   }
 }
+
+// The diff column's width at which each side of a split keeps 320 px for its code, about 40
+// characters: both sides' code, their 62 px of numbers and bars, the card's 20 px margins and 1 px edges.
+export const SPLIT_WIDTH = 2 * (320 + 62) + 2 * 20 + 2;
+
+/** The layout drawn: the kept one, else split while the diff column is `roomy`, `SPLIT_WIDTH` or wider. */
+export const layoutOf = (kept, roomy) => kept ?? (roomy ? "split" : "unified");
 
 export function keepStyle(storage, style) {
   try {

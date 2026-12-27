@@ -465,7 +465,7 @@ export const CommentThroughTheGuide = {
     await canvas.findByText("Guide ready: 3 steps, quiz of 2");
     await step("lines 10 and 11 of retry.rs get an open box with words", async () => {
       const code = await waitFor(() => {
-        const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector("code[data-code]");
+        const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector('[role="textbox"]');
         expect(found).toBeTruthy();
         return found;
       }, { timeout: 8000 });
@@ -549,7 +549,7 @@ export const DraftsThroughAStep = {
 
 const pickLines = async (canvasElement) => {
   const code = await waitFor(() => {
-    const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector("code[data-code]");
+    const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector('[role="textbox"]');
     expect(found).toBeTruthy();
     return found;
   }, { timeout: 8000 });

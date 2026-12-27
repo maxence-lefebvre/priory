@@ -1348,7 +1348,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   guide's panel (below). The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
   ask is open, a secondary "Answer `A`", which opens the ask's own options. The tree takes 264 px
   on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
-  the file's path, then each file as a card. A key hint bar spans the foot.
+  the file's path, then each file as a card. A key hint bar spans the foot. Until the person picks a
+  layout, the diff is split while each side keeps 320 px for its code, past its numbers, and unified
+  below that: from about 1,510 px of window. A picked layout holds at any width, and the device keeps
+  it.
 - **Phone**: the frame's tab bar hides. A header holds "‹" and the places as a segmented control:
   Guide, Diff, Files and Description, and Shots when the task has screenshots, each as wide as its
   word, on one row down to 360 px. Each place keeps its own scroll and its position in the header.
@@ -1369,7 +1372,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Lines**: an added line on `--ok-soft`, a removed one on `--danger-soft`, its number on the same
   tint, with a 4 px bar in `--ok-text` or `--danger-text`. A changed word sits on `--diff-add-word`
   or `--diff-del-word`. Picked lines and their numbers sit on `--you-soft`, unmixed with the line's
-  tint. Code is mono, 12.5 px on 20 px.
+  tint. Code is mono, 12.5 px on 20 px, with no ligatures, so each character shows as itself. Lines
+  wrap in both layouts, and nothing scrolls sideways. A wrapped line keeps one number, on its first
+  row, and its next rows sit 2 characters past the line's own indent. Both sides of a split row stay
+  level. A copy of a wrapped line holds no break. A resize keeps the line at the top of the diff.
 - **Syntax**: `--syn-keyword`, `--syn-function`, `--syn-constant`, `--syn-string` and
   `--syn-comment` (italic), each at 4.5:1 or more on every line background, as `contrast.js`
   asserts. No gold: gold stays the person's. Colours come after the text with no change of layout.
