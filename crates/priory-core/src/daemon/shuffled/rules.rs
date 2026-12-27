@@ -18,6 +18,8 @@ pub(super) struct Before {
     quiet: BTreeSet<i64>,
     /// The open `ci-timeout` asks, each with how many gates of its task had fired.
     timeouts: BTreeMap<i64, i64>,
+    /// The tasks asleep under a hold, each with its step and queued prompts.
+    held_asleep: BTreeMap<i64, String>,
 }
 
 pub(super) fn before(shuffle: &Shuffle, digested: bool) -> Before {
@@ -27,6 +29,7 @@ pub(super) fn before(shuffle: &Shuffle, digested: bool) -> Before {
         delivered: shuffle.delivered.len(),
         digest: digested.then(|| digest(&shuffle.db)),
         quiet: quiet(&shuffle.db),
+        held_asleep: held_asleep(&shuffle.db),
         timeouts: shuffle
             .db
             .prepare(
@@ -627,6 +630,50 @@ fn twice(db: &Connection) -> Option<String> {
     })
 }
 
+/// A task's step and the ids of its queued prompts.
+const AT: &str = "step || ' with prompts ' || coalesce((SELECT group_concat(id) FROM outbox
+  WHERE outbox.task = tasks.id AND outbox.state = 'queued'), 'none')";
+
+/// The tasks asleep under a hold, each with its step and the ids of its queued prompts.
+fn held_asleep(db: &Connection) -> BTreeMap<i64, String> {
+    db.prepare(&format!(
+        "SELECT id, {AT} FROM tasks WHERE state = 'asleep'
+           AND EXISTS (SELECT 1 FROM holds WHERE task = tasks.id AND released IS NULL)"
+    ))
+    .expect("tasks read")
+    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+    .expect("tasks read")
+    .map(|row| row.expect("tasks read"))
+    .collect()
+}
+
+/// Whether the step released a task asleep under its hold.
+pub(super) fn released_asleep(before: &Before, done: &Done) -> bool {
+    done.released
+        .is_some_and(|task| before.held_asleep.contains_key(&task))
+}
+
+/// A release that finds a task asleep under its hold leaves it asleep at the same step with the
+/// same queued prompts: what arrived during the hold woke it already (runs.md, Holding a running
+/// task).
+fn quiet_release(shuffle: &Shuffle, before: &Before, done: &Done) -> Option<String> {
+    let task = done.released?;
+    let was = before.held_asleep.get(&task)?;
+    let (state, now): (String, String) = shuffle
+        .db
+        .query_row(
+            &format!("SELECT state, {AT} FROM tasks WHERE id = ?1"),
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("tasks read");
+    (state != "asleep" || &now != was).then(|| {
+        format!(
+            "the release of task {task}, asleep at {was} under its hold, left it {state} at {now}"
+        )
+    })
+}
+
 /// No task sleeps or ends while a person's say or answer waits in a queued prompt, unless the
 /// words show on the open step ask it waits on, or the ended task's reason names them (runs.md,
 /// A person's words before a result).
@@ -678,4 +725,5 @@ pub(super) fn broken(
         .or_else(|| green_finishes(shuffle, before))
         .or_else(|| twice(&shuffle.db))
         .or_else(|| unheard(&shuffle.db))
+        .or_else(|| quiet_release(shuffle, before, done))
 }
