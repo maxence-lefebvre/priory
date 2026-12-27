@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { ARM_MS, age, answerBody, answerPath, choose, observe, optionKey, refusal, reply, runsCommand, dismissable, takesText, CHOICE_ONLY } from "./lib/ask.js";
 import { grade, parseGuide, scoreKey } from "./lib/guide.js";
 import { hidden, live } from "./lib/live.js";
-import { parsePr } from "./lib/pr.js";
+import { parsePr, reviewHref } from "./lib/pr.js";
 import { ConnectForm } from "./lib/connect.jsx";
 import { call } from "./lib/request.js";
 import { clear, get, put, remove } from "./lib/store.js";
@@ -274,7 +274,9 @@ function Strip({ now }) {
   if (!S.task && !noTask()) return <div className="strip">{brand}{stale ?? <span className="t3">Reading Priory…</span>}<span className="sp" />{toggle("task")}</div>;
   if (!S.task) {
     return <div className="strip">{brand}<span className="t2">No Priory task owns this pull request.</span>
-      <button type="button" className="btn ghost" onClick={() => send("open", { tab: "task" })}>Add a task…</button><span className="sp" />{toggle("task")}</div>;
+      <button type="button" className="btn ghost" onClick={() => send("open", { tab: "task" })}>Add a task…</button>
+      {/* The daemon checks the repository when the page opens: this link reads nothing from GitHub. */}
+      <a className="btn primary" href={reviewHref(S.config.origin, S.pr)} target="_blank" rel="noreferrer">Review in Priory</a><span className="sp" />{toggle("task")}</div>;
   }
   const asks = waiting();
   return (

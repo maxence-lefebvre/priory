@@ -1021,3 +1021,17 @@ export const OffWhileLooking = {
     await expect(writes(server, "/api/tasks/1/review")).toHaveLength(1);
   },
 };
+
+/** During the first fetch, the end sends nothing: no commit is known yet, and its note says so. */
+export const FirstFetchEnd = {
+  parameters: { server: routes({ "GET /api/tasks/1": { ...TASK, diff: { state: "busy", reason: "the first fetch of this repository from GitHub runs since 10:02" } } }) },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Sending waits for the diff: the first fetch from GitHub still runs.", {}, { timeout: 8000 });
+    await expect(await canvas.findByRole("button", { name: /^Send back/ }, { timeout: 8000 })).toHaveAttribute("aria-disabled", "true");
+    const sends = [...canvasElement.querySelectorAll(".rvendacts .opt, .rvendacts .btn.primary")];
+    await expect(sends.length).toBeGreaterThan(0);
+    for (const send of sends) await expect(send.disabled || send.getAttribute("aria-disabled") === "true").toBe(true);
+  },
+};

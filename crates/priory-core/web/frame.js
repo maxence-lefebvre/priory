@@ -7,6 +7,9 @@ export const pathOf = (href) => href.split(/[?#]/)[0];
 export const searchOf = (href) => /\?[^#]*/.exec(href)?.[0] ?? "";
 export const parts = (href) => pathOf(href).split("/").filter(Boolean);
 
+/** A pull request's review address after `/review/`: `owner/name/number`, as the server checks it again. */
+const pullOf = (path) => (/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._][A-Za-z0-9._-]*\/[1-9][0-9]{0,17}$/.test(path) && !/\/\.{1,2}\//.test(path) ? path : null);
+
 /** Another runner's task in an address, `<runner>:<key>` with the key percent-encoded. */
 const remoteTask = (id) => (/^[^:/]+:[^/]+$/.test(id || "") ? id : null);
 
@@ -15,7 +18,7 @@ const remoteTask = (id) => (/^[^:/]+:[^/]+$/.test(id || "") ? id : null);
  * another runner's its `<runner>:<key>`.
  */
 export function where(href) {
-  const [first, id] = parts(href);
+  const [first, id, ...rest] = parts(href);
   const here = !first || first === "index.html" ? "desk" : first;
   const number = /^\d+$/.test(id || "") ? id : null;
   return {
@@ -23,7 +26,8 @@ export function where(href) {
     ask: here === "asks" && id ? decoded(id) : null,
     task: here === "tasks" ? (number ? Number(number) : remoteTask(id)) : null,
     batch: here === "batches" && number ? number : null,
-    review: here === "review" && number ? Number(number) : null,
+    // A task's review by its number, or a pull request's that no task holds by owner/name/number.
+    review: here === "review" ? (number && !rest.length ? Number(number) : pullOf([id, ...rest].join("/"))) : null,
     menu: here === "menu" ? decoded(id ?? "") : null,
   };
 }

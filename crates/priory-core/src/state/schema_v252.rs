@@ -57,9 +57,24 @@ CREATE INDEX IF NOT EXISTS inbox_closes_by_day
 PRAGMA user_version = 253;
 ";
 
+/// The stage of each workflow step, from the factory the daemon last loaded, so a listing names a
+/// task's stage without the factory.
+pub(super) const SCHEMA_254: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS step_stages (
+  workflow TEXT NOT NULL,
+  step     TEXT NOT NULL,
+  stage    TEXT NOT NULL CHECK (stage IN ('plan', 'build', 'review', 'land')),
+  PRIMARY KEY (workflow, step)
+);
+",
+    bumps!("step_stages"),
+    "PRAGMA user_version = 254;
+"
+);
+
 // When each task began to wait for its claim to reach the log, while it waits: the desk raises an
 // alarm for one that waited too long. The triggers keep it, so a release before it leaves no row.
-pub(super) const SCHEMA_254: &str = "CREATE TABLE IF NOT EXISTS claim_waits (
+pub(super) const SCHEMA_255: &str = "CREATE TABLE IF NOT EXISTS claim_waits (
   task  INTEGER PRIMARY KEY,
   since TEXT NOT NULL
 );
@@ -77,5 +92,5 @@ END;
 INSERT INTO claim_waits (task, since)
   SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM tasks
   WHERE state IN ('queued', 'ready') AND reason LIKE 'waits for its claim to reach the log%';
-PRAGMA user_version = 254;
+PRAGMA user_version = 255;
 ";

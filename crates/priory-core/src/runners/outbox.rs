@@ -187,7 +187,8 @@ pub(crate) fn tick(
     abbots::post(&tx, me, factory, now, said.is_none())?;
     post(&tx, me, now)?;
     // A picture's parts come last, a few at a time, so the messages above never wait behind them.
-    super::pictures::pace(&tx, me)?;
+    // The wall clock, not `now`: a pinned `PRIORY_NOW` would hold every send to its first second.
+    super::pictures::pace(&tx, me, Timestamp::now())?;
     tx.commit()?;
     *said = Some(minute);
     Ok(())

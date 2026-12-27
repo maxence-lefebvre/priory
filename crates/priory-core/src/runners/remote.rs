@@ -315,13 +315,17 @@ pub(crate) fn with_remote_tasks(
                json_extract(request.data, '$.workflow'), json_extract(request.data, '$.band'),
                json_extract(request.data, '$.lane'), {title},
                claims.generation, coalesce(json_extract(request.data, '$.labels'), '{{}}'),
-               said.state, said.step, holds.spec
+               said.state, said.step, holds.spec,
+               CASE WHEN json_extract(posts.data, '$.step') = said.step
+                 THEN json_extract(posts.data, '$.stage') END
              FROM claims LEFT JOIN inbox AS claim ON claim.seq = claims.won
                LEFT JOIN inbox AS request ON request.id = claims.request
                LEFT JOIN held_states AS said ON said.key = claims.key
                  AND said.runner = claims.runner
                LEFT JOIN claim_holds AS holds ON holds.key = claims.key
                  AND holds.runner = claims.runner
+               LEFT JOIN remote_task_posts AS posts ON posts.runner = claims.runner
+                 AND posts.key = claims.key
              WHERE claims.runner != ?1 AND (claims.hold != 'ended' OR (said.state IS NOT NULL
                AND (?2 IS NULL OR julianday(said.changed) >= julianday(?2))))
              ORDER BY claim.seq, claims.key",
@@ -342,6 +346,10 @@ pub(crate) fn with_remote_tasks(
                 "step": row.get::<_, Option<String>>(11)?,
             });
             crate::hold::remote::show(&mut task, row.get::<_, Option<String>>(12)?.as_deref());
+            // Only the post names the stage: an older runner's has none, and none is worked out.
+            if let Some(stage) = row.get::<_, Option<String>>(13)? {
+                task["stage"] = json!(stage);
+            }
             Ok((row.get::<_, String>(1)?, task))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

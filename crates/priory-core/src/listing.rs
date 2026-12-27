@@ -39,6 +39,10 @@ pub(crate) fn task_page(task: i64) -> String {
 }
 
 /// Each queued or ready task's place in the start order, overall and in its band, from 1.
+/// The stage of the step a task is at, as the daemon last loaded the factory, or null at `done`,
+/// `stop` or a step it no longer has: one lookup of the primary key inside the row's query.
+const STAGE: &str = "(SELECT stage FROM step_stages
+  WHERE step_stages.workflow = tasks.workflow AND step_stages.step = tasks.step) AS stage";
 /// The conditions of a task's open hold as a JSON array, null when it has none.
 const CONDITIONS: &str = "(SELECT json_group_array(json_object('kind', kind, 'until', until,
      'task', target, 'resource', resource, 'met', met, 'met_as', met_as))

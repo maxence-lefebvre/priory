@@ -52,7 +52,7 @@ const diffOptions = (worker) => [[], {
 // The review page's own code builds into page.js beside the library, and only a review loads it. An
 // import of a module app.js also holds reads app.js's own copy from globalThis.__prioryShared,
 // which app.js fills below: React, the router, the query client and the place stay one.
-const PAGE_ONLY = new Set(["pages/Review.jsx", "components/FileTree.jsx", "components/DiffFile.jsx", "components/Description.jsx", "filetree.js", "reviewed.js", "diffs.js", "hooks/useReview.js", "reads/review.js", "reading.js", "reviewdrafts.js", "components/ReviewEnd.jsx", "components/ReviewNotes.jsx", "components/Shots.jsx", "components/Guide.jsx", "components/Quiz.jsx", "guide.js", "steps.js", "hooks/useWalk.js", "reads/guide.js"].map((path) => here(`./${path}`)));
+const PAGE_ONLY = new Set(["pages/Review.jsx", "components/ReviewHead.jsx", "components/FileTree.jsx", "components/DiffFile.jsx", "components/Description.jsx", "filetree.js", "reviewed.js", "diffs.js", "hooks/useReview.js", "reads/review.js", "reading.js", "reviewdrafts.js", "components/ReviewEnd.jsx", "components/ReviewNotes.jsx", "components/Shots.jsx", "components/Guide.jsx", "components/Quiz.jsx", "guide.js", "steps.js", "hooks/useWalk.js", "reads/guide.js"].map((path) => here(`./${path}`)));
 const shared = new Map();
 // The names the page's files import from each module, so app.js keeps only those. A namespace or
 // default import, or the JSX runtime, keeps them all.

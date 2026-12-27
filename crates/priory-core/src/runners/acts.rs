@@ -272,36 +272,50 @@ pub(crate) fn publish(log: &EventLog, message: &Message) -> Result<(), Unsent> {
 
 /// Publishes `messages` in order on one connection, or says how many it published before one failed.
 pub(crate) fn publish_all(log: &EventLog, messages: &[Message]) -> Result<(), (usize, Unsent)> {
-    let log =
-        priory_intake::log::open(log).map_err(|error| (0, Unsent::Nothing(error.to_string())))?;
-    log.declare(&intake::output())
-        .map_err(|error| (0, Unsent::Nothing(error.to_string())))?;
+    let log = opened(log).map_err(|unsent| (0, unsent))?;
     for (sent, message) in messages.iter().enumerate() {
         let mut message = message.clone();
         // An autopilot setting is ordered by when the person made it, not when the log took it.
         if message.kind != priory_intake::intake::AUTOPILOT_SET {
             message = message.time(intake::now().map_err(|why| (sent, Unsent::Nothing(why)))?);
         }
-        // The publish may have reached the log before it failed, such as a commit whose answer the
-        // connection lost.
-        log.publish(OUTPUT, &message).map_err(|error| {
-            if priory_intake::log::unreachable(&*error) {
-                return (
-                    sent,
-                    Unsent::Unconfirmed(format!("{error}: try again when it is back")),
-                );
-            }
-            (
-                sent,
-                Unsent::Unconfirmed(format!("publish on {OUTPUT}: {error}")),
-            )
-        })?;
+        log.publish(OUTPUT, &message)
+            .map_err(|error| (sent, unconfirmed(&*error)))?;
     }
     Ok(())
 }
 
+/// Publishes `messages` together in one statement, which costs the round trips of one publish.
+pub(crate) fn publish_together(log: &EventLog, messages: &[Message]) -> Result<(), Unsent> {
+    let log = opened(log)?;
+    let now = intake::now().map_err(Unsent::Nothing)?;
+    let stamped: Vec<Message> = messages
+        .iter()
+        .map(|message| message.clone().time(now))
+        .collect();
+    log.publish_all(OUTPUT, &stamped)
+        .map_err(|error| unconfirmed(&*error))
+}
+
+/// The log, with its output declared.
+fn opened(log: &EventLog) -> Result<Box<dyn priory_intake::log::Log>, Unsent> {
+    let log = priory_intake::log::open(log).map_err(|error| Unsent::Nothing(error.to_string()))?;
+    log.declare(&intake::output())
+        .map_err(|error| Unsent::Nothing(error.to_string()))?;
+    Ok(log)
+}
+
+/// Why a publish failed. It may have reached the log before it failed, such as a commit whose
+/// answer the connection lost.
+fn unconfirmed(error: &(dyn std::error::Error + 'static)) -> Unsent {
+    if priory_intake::log::unreachable(error) {
+        return Unsent::Unconfirmed(format!("{error}: try again when it is back"));
+    }
+    Unsent::Unconfirmed(format!("publish on {OUTPUT}: {error}"))
+}
+
 /// Why a message for the log may not be on it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Unsent {
     /// It failed before the publish, so the log does not hold it.
     Nothing(String),

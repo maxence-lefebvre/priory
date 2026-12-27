@@ -65,11 +65,17 @@ next = { opened = "done", failed = "stop" }
 
 const EXPECTED: &str = r#"flowchart TD
     classDef irreversible stroke:#c00,stroke-width:3px
-    n0(["plan<br/>model, reversible"])
-    n1{{"approve-plan<br/>human, none"}}
-    n2(["implement<br/>model, reversible"])
-    n3{{"approve-pr<br/>human, none"}}
-    n4["open-pr<br/>code, irreversible ⚠"]:::irreversible
+    subgraph build["Build"]
+        n0(["plan<br/>model, reversible"])
+        n2(["implement<br/>model, reversible"])
+    end
+    subgraph review["Review"]
+        n1{{"approve-plan<br/>human, none"}}
+        n3{{"approve-pr<br/>human, none"}}
+    end
+    subgraph land["Land"]
+        n4["open-pr<br/>code, irreversible ⚠"]:::irreversible
+    end
     done((done))
     stop((stop))
     start((start)) --> n0
