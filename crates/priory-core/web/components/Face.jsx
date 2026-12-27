@@ -1,4 +1,4 @@
-// An abbot's face, on its page and on the rail, and an agent's pixel face on Work's cards.
+// An abbot's face, on its page and on the rail, and an agent's pixel face wherever an agent is named.
 import { memo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { faceParts } from "../faces.js";

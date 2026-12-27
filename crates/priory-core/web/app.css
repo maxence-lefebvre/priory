@@ -1454,6 +1454,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* Abbot panel (DESIGN.md, Abbot panel) */
 .face { width: 24px; height: 24px; flex: none; border-radius: var(--radius-md); background: var(--raised); display: inline-flex; align-items: center; justify-content: center; font: 600 13px/1 var(--font-ui); color: var(--text-2); object-fit: cover; }
 .face.l { width: 40px; height: 40px; font-size: 20px; }
+/* An agent's pixel face: 20 px by default; a place sets its own size. Its eyes take the ground's colour through --face-ground. */
+.pface { width: 20px; height: 20px; flex: none; }
+.pface .eyes { fill: var(--face-ground, var(--surface)); }
 .abhead { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: start; padding: var(--space-4) var(--gutter); }
 .abhead h1 { margin: 0; overflow-wrap: anywhere; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .aname { display: flex; flex-direction: column; gap: 2px; font: 400 var(--type-small) var(--font-ui); }
@@ -1719,8 +1722,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .ftrack { display: grid; grid-auto-rows: 126px; align-content: start; gap: 7px; min-width: 0; }
 .fcard { display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding: 10px 12px; border-radius: 9px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 .fcard:hover, .fcard[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--action-text); }
-.fcard.yours, .fcard.held { background: var(--you-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--you-line) 42%, var(--line)); }
-.fcard.stopped { background: var(--danger-soft); box-shadow: inset 0 0 0 1px var(--tile-danger); }
+.fcard.yours, .fcard.held { --face-ground: var(--you-soft); background: var(--you-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--you-line) 42%, var(--line)); }
+.fcard.stopped { --face-ground: var(--danger-soft); background: var(--danger-soft); box-shadow: inset 0 0 0 1px var(--tile-danger); }
 .fcard:is(.yours, .held, .stopped):is(:hover, [aria-current="true"]) { box-shadow: inset 0 0 0 2px var(--action-text); }
 .fwho { display: flex; align-items: center; gap: 5px; min-width: 0; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .fwho .an { font-weight: 600; color: var(--text); }
@@ -1730,8 +1733,6 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .fwho .ca { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fwho :is(.cw, .ca) { margin-left: auto; }
 .fwho .cw + .ca { margin-left: 0; }
-.pface { width: 20px; height: 20px; flex: none; }
-.pface .eyes { fill: var(--surface); }
 .ct, .cs { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ct { margin: 4px 0; font: 600 15px/1.3 var(--font-ui); letter-spacing: -0.015em; }
 .cs { font: 410 var(--type-small)/1.35 var(--font-ui); color: var(--text-2); }
