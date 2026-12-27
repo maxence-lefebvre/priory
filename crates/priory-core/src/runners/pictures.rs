@@ -326,9 +326,9 @@ fn kept(tx: &Connection, ask: i64, n: i64, sha256: &str) -> rusqlite::Result<Opt
 /// Queues the next parts of runner `me`'s sends, the one with the fewest parts left first, so a
 /// small picture does not wait behind a large ask's: at most `BATCH` in a second,
 /// and none while parts it queued before still wait for the log, so every other message it queues
-/// goes first and a lost log does not pile parts up.
-pub(crate) fn pace(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
-    let now: i64 = tx.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
+/// goes first and a lost log does not pile parts up. `now` is the tick's time.
+pub(crate) fn pace(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
+    let now = now.as_second();
     let waiting = tx
         .query_row(
             "SELECT 1 FROM sends WHERE json_extract(message, '$.type') = ?1

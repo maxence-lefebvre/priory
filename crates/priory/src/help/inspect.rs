@@ -152,7 +152,7 @@ investigators and debate steps did."#,
         verb: "costs",
         summary: "Prints the cost per day and each spend cap",
         usage: &[
-            "priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]",
+            "priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane|task] [--machine RUNNER] [--json]",
         ],
         about: r#"Prints the cost and the work merged per day, the cost split by one dimension, then each spend
 cap with what it spent."#,
@@ -160,6 +160,10 @@ cap with what it spent."#,
         flags: &[
             ("--since <instant-or-duration>", "the window"),
             ("--by", "the dimension to split by"),
+            (
+                "--machine RUNNER",
+                "counts only that runner's costs and merges",
+            ),
             ("--json", "prints JSON"),
         ],
     },

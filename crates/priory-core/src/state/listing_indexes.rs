@@ -107,3 +107,33 @@ fn the_upgrade_to_231_adds_the_pull_comment_index_and_keeps_the_floor() {
         .unwrap();
     assert_eq!(index, 1);
 }
+
+#[test]
+fn the_upgrade_to_253_reads_cost_messages_by_their_indexes_and_keeps_the_floor() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&MIGRATIONS[..252].concat()).unwrap();
+    let floor = floor_after(0, 0);
+    db.pragma_update(None, "application_id", floor).unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let found = schema(&db).unwrap();
+    assert_eq!((found.version, found.floor), (VERSION, floor));
+    assert!(found.floor > 0 && found.floor <= 252);
+    let plan = |sql: &str| -> String {
+        db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .raw_query()
+            .mapped(|row| row.get::<_, String>(3))
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+            .join("; ")
+    };
+    let window = plan(&crate::report::priced("'-'", "'-'"));
+    let last = plan(crate::report::costs::LAST_SENT);
+    let landed = plan(&crate::report::costs::landing());
+    assert!(window.contains("INDEX inbox_costs_by_time "), "{window}");
+    assert!(!window.contains("SCAN inbox"), "{window}");
+    assert!(last.contains("INDEX inbox_costs_by_runner "), "{last}");
+    assert!(landed.contains("INDEX inbox_closes_by_day "), "{landed}");
+}

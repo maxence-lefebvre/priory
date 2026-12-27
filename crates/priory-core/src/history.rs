@@ -125,32 +125,44 @@ fn failures() -> String {
     )
 }
 
+/// The task of this machine that owns the merged close `inbox`.
+const MERGE_OWNER: &str = "(SELECT min(owns.task) FROM owns WHERE owns.resource IN
+      ('github:' || inbox.subject, 'github:' || json_extract(inbox.data, '$.repo') || '@'
+        || json_extract(inbox.data, '$.head_branch')))";
+
+/// A merged close's title over `inbox`: its close event's, else its owner task's as the lists name
+/// it, so a row says what landed.
+pub(crate) fn merge_title() -> String {
+    format!(
+        "coalesce(nullif(json_extract(inbox.data, '$.title'), ''),
+           (SELECT nullif({title}, '') FROM tasks WHERE tasks.id = {MERGE_OWNER}))",
+        title = crate::listing::TITLE.trim_end_matches(" AS title")
+    )
+}
+
+/// The title of another runner's merge over `remote_merges`, which has no close event here: its
+/// claimed request's.
+pub(crate) fn remote_merge_title() -> String {
+    format!(
+        "(SELECT {title} FROM claims LEFT JOIN inbox AS request ON request.id = claims.request
+          WHERE claims.key = remote_merges.key AND claims.runner = remote_merges.runner)",
+        title = crate::runners::request_title("request")
+    )
+}
+
 /// One query per source, each giving `at`, `kind`, `ord` and the item as JSON for the items from
 /// `?1` on that come after the cursor, newest first, at most `?5`. The two that read `inbox` walk
 /// `inbox_by_day` down from the cursor, so a page stops as soon as it is full.
 fn statements() -> [String; 5] {
-    let merge_owner = "(SELECT min(owns.task) FROM owns WHERE owns.resource IN
-      ('github:' || inbox.subject, 'github:' || json_extract(inbox.data, '$.repo') || '@'
-        || json_extract(inbox.data, '$.head_branch')))";
+    let merge_owner = MERGE_OWNER;
     let report_line =
         "subject || ': ' || CASE WHEN subject = 'notify' AND data ->> '$.text' IS NOT NULL
       THEN coalesce('task ' || (data ->> '$.key') || ' on ' || (data ->> '$.runner') || ': ', '')
         || (data ->> '$.title') || ': '
         || replace(replace(data ->> '$.text', char(13), ' '), char(10), ' ')
       ELSE json_extract(data, '$.line') END";
-    // A merge's title: its close event's, else its owner task's as the lists name it, so a row
-    // says what landed.
-    let merge_title = format!(
-        "coalesce(nullif(json_extract(inbox.data, '$.title'), ''),
-           (SELECT nullif({title}, '') FROM tasks WHERE tasks.id = {merge_owner}))",
-        title = crate::listing::TITLE.trim_end_matches(" AS title")
-    );
-    // Another runner's merge has no close event here: the title of its claimed request.
-    let remote_title = format!(
-        "(SELECT {title} FROM claims LEFT JOIN inbox AS request ON request.id = claims.request
-          WHERE claims.key = remote_merges.key AND claims.runner = remote_merges.runner)",
-        title = crate::runners::request_title("request")
-    );
+    let merge_title = merge_title();
+    let remote_title = remote_merge_title();
     let inbox_at = format!("strftime({AT}, inbox.time)");
     let inbox_order = "printf('%020d', inbox.seq)";
     [
