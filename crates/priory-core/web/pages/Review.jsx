@@ -825,7 +825,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       stepOf={(cite) => walk.byFile.get(cite.file)?.[0]} onAnswer={walk.answer} onCite={showCite} onSkip={() => walk.go(null)} onRetake={walk.retake} wide={wide} foot={walk.station === "quiz" && (wide || place === "guide") ? quizFoot : null} />
   ) : null;
   const guideWalk = (diffOf) => <GuideWalk walk={walk} files={files} viewedOf={viewedOf} onGo={openStation} onOpenFile={openAt} wide={wide} quiz={quiz} diffOf={diffOf} onShow={push ? onShow : null} />;
-  const panel = own ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} onShow={push ? onShow : null} /> : null;
+  const panel = own && !teammate ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} onShow={push ? onShow : null} /> : null;
   const awayFromStep = walked?.file && current !== walked.file;
   const backButton = (text) => <button type="button" className="btn primary" aria-keyshortcuts="0" onClick={back}><span>{text}</span><kbd>0</kbd></button>;
   const mode = walk.station === "quiz" ? "quiz" : walk.station ? "walk" : walk.ready ? "guide" : "files";

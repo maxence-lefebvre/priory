@@ -8,7 +8,7 @@ import { ago, DIFF, FILES, Following, forget, HEAD, hunks, routes as taskRoutes,
 // files, diff and description under /api/pulls/, and shows no guide, comment or end.
 const ID = "acme/shop/212";
 const URL = "https://github.com/acme/shop/pull/212";
-export const PULL = { repo: "acme/shop", number: 212, url: URL, task: null, read: "ready", title: "Retry failed invoice emails with backoff", author: "sam-teammate", state: "open", onto: "main", branch: "retry-emails", head: HEAD, updated_at: ago(2), diff: DIFF };
+const PULL = { repo: "acme/shop", number: 212, url: URL, task: null, read: "ready", title: "Retry failed invoice emails with backoff", author: "sam-teammate", state: "open", onto: "main", branch: "retry-emails", head: HEAD, updated_at: ago(2), diff: DIFF };
 const DESCRIPTION = { repo: "acme/shop", number: 212, title: PULL.title, url: URL, state: "ready", source: "github", body: "Failed invoice emails retry three times, five seconds apart.", cut: false, head: HEAD, at: ago(2) };
 const pullRoutes = (head = PULL, more = {}) => ({
   [`GET /api/pulls/${ID}`]: head,
@@ -196,5 +196,17 @@ export const HeldByATask = {
   play: async ({ server }) => {
     await waitFor(() => expect(address.location.pathname).toBe("/review/1"), { timeout: 8000 });
     await expect(server.sent.some((request) => request.path.startsWith(`/api/pulls/${ID}/`))).toBe(false);
+  },
+};
+
+/** GitHub away on a phone, before a retry: what is true, what to do, and the way to GitHub. */
+export const GitHubAwayPhone = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: pullRoutes(AWAY) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "GitHub did not answer" }, { timeout: 8000 });
+    await expect(canvas.getByRole("button", { name: "Read it again" })).toBeEnabled();
+    await expect(canvas.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
   },
 };
