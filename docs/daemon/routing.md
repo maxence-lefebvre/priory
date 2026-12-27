@@ -290,7 +290,8 @@ What happens to a `kept` message depends on the task's state:
   News that may end its work reaches it during the turn (see [News during a turn](#news-during-a-turn)).
 - A message that satisfies the task's open wait fires it in any active state (see
   [waits.md](waits.md)). An asleep task wakes. A ready, blocked or held task keeps its state, and
-  its next run gets the prompt.
+  its next run gets the prompt. A red check heard after a result is news to its checks gate even
+  when a hold kept the task from reading it, so the gate fires on it once the release reaches it.
 - A message on a resource the task subscribes to, with no open wait on it, wakes a task asleep at a
   model step, as `woke`. Every other subscriber gets it too, by the same rules (see
   [Subscriptions in tools.md](tools.md#subscriptions)).

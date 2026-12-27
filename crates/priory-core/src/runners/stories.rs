@@ -149,6 +149,13 @@ fn story(task: &Value) -> Value {
             "results" => value.as_array_mut().into_iter().flatten().for_each(named),
             "plan" => named(&mut value),
             "brief" => value.get_mut("result").into_iter().for_each(named),
+            // An ask's pictures stay on this runner: their addresses name this server's ask.
+            "asks" => value
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_object_mut)
+                .for_each(|ask| drop(ask.remove("pictures"))),
             _ => {}
         }
         cut(&mut value, TEXT);

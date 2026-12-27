@@ -321,7 +321,31 @@ pub(super) fn asks_of(
         risk_estimates(db, asks);
     }
     with_attached(db, &mut asks)?;
+    with_pictures(db, &mut asks)?;
     Ok(asks)
+}
+
+/// Adds `pictures` to each ask that names one: what `crate::pictures::listed` gives.
+fn with_pictures(db: &Connection, asks: &mut Value) -> rusqlite::Result<()> {
+    // An outside ask lists its name as its id.
+    let named: Vec<(i64, Value)> = db
+        .prepare(
+            "SELECT DISTINCT ask, asks.name FROM ask_pictures JOIN asks ON asks.id = ask_pictures.ask",
+        )?
+        .query_map([], |row| {
+            let id: i64 = row.get(0)?;
+            let listed = row
+                .get::<_, Option<String>>(1)?
+                .map_or(Value::from(id), Value::from);
+            Ok((id, listed))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    for ask in asks.as_array_mut().into_iter().flatten() {
+        if let Some((id, _)) = named.iter().find(|(_, listed)| ask["id"] == *listed) {
+            ask["pictures"] = crate::pictures::listed(db, *id)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -212,11 +212,19 @@ impl Seen {
 /// decides: red wakes the agent, and green with none pending or failing marks the task done. With
 /// no check at the commit, a newest snapshot of no check runs marks it done too.
 pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite::Result<Fired> {
-    type Gate = (i64, String, Option<String>, Option<i64>, bool, i64);
-    let (task, resource, pinned, mark, after, run): Gate = tx.query_row(
+    type Gate = (
+        i64,
+        String,
+        Option<String>,
+        Option<i64>,
+        bool,
+        i64,
+        Option<i64>,
+    );
+    let (task, resource, pinned, mark, after, run, result_mark): Gate = tx.query_row(
         "SELECT waits.task, waits.resource, waits.head_sha, coalesce(
            (SELECT max(inbox) FROM actions WHERE result = waits.run AND commit_sha = waits.head_sha),
-           results.inbox), waits.after IS NOT NULL, waits.run
+           results.inbox), waits.after IS NOT NULL, waits.run, results.inbox
          FROM waits JOIN results ON results.run = waits.run WHERE waits.id = ?1",
         [wait],
         |row| {
@@ -227,6 +235,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
                 row.get(3)?,
                 row.get(4)?,
                 row.get(5)?,
+                row.get(6)?,
             ))
         },
     )?;
@@ -379,7 +388,9 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             }
             crate::red_base::Base::Unshared => {}
         }
-        let after_result = mark.unwrap_or_default();
+        // A red heard after the result, before its action pushed, is news to the agent, even when
+        // a hold queued its prompt: only the result answers a red.
+        let after_result = result_mark.unwrap_or_default();
         if let Some(decided) = super::reruns::same_head(
             tx,
             factory,

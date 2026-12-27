@@ -52,7 +52,7 @@ const Pick = ({ first, last, on, onPick }) => (
 
 // A tap lands on the block's own content, not on its comment box or remarks. A tap on a link, a
 // control or a text being selected does what it says, and never selects the block.
-const tapped = (event) => event.currentTarget.querySelector(":scope > .md")?.contains(event.target) && !event.target.closest("a, button, summary, input, textarea") && !getSelection()?.toString();
+const tapped = (event) => event.currentTarget.querySelector(":scope > .md")?.contains(event.target) && !event.target.closest("a, button, summary, input, textarea, video") && !getSelection()?.toString();
 
 const RawLines = ({ part, under, low, high, onPick, remarks, composer, list }) => (
   <ol className="plines" ref={list} aria-label={`Lines of ${part.from}`}>{planLines(part).map((text, at) => {

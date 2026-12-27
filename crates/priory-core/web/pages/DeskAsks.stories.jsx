@@ -129,6 +129,26 @@ export const AttachedPlan = {
 // The same on a wide screen.
 export const AttachedPlanWide = { globals: { viewport: { value: "wide" } }, args: { href: "/?card=ask:cache.ship" }, parameters: { seed: seeded(ATTACHED_ASK) } };
 
+// An ask whose picture does not load says so: the options wait until the person retries it or
+// chooses to answer without it.
+const SHOT = { path: ".priory/after.png", alt: "After: 24 results", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/9/pictures/0?v=${"a".repeat(64)}`, reason: null };
+const PICTURE_ASK = ask({ id: "page.ship", task: null, key: null, step: null, question: "Ship the paged results?", text: "![After: 24 results](.priory/after.png)", options: ["ship", "wait"], recommendation: "ship", pictures: [SHOT] });
+export const PictureFailsToLoad = {
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/?card=ask:page.ship" },
+  parameters: { seed: seeded(PICTURE_ASK), server: { "GET /api/asks/9/pictures/0": fail(503) } },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await page.findByText(/^Could not load it: .* answered 503\.$/);
+    await waitFor(() => expect(page.getByRole("button", { name: /^ship/ })).toHaveAttribute("aria-disabled", "true"));
+    await later(600);
+    await step("Answer without it opens the options", async () => {
+      await tap(page.getByRole("button", { name: "Answer without it" }));
+      await waitFor(() => expect(page.getByRole("button", { name: /^ship/ })).not.toHaveAttribute("aria-disabled", "true"));
+    });
+  },
+};
+
 // A plan that cannot be read says so and offers Retry; the options wait for it.
 export const PlanFailsToLoad = {
   globals: { viewport: { value: "phone" } },

@@ -124,6 +124,7 @@ impl Sweeping {
             return Ok(false);
         }
         crate::evidence::sweep(db, home)?;
+        crate::pictures::sweep(db)?;
         let all = worktrees::found(home);
         worktrees::forget_scans(home, &all);
         let mut repos: Vec<_> = all.iter().map(|found| found.repo.clone()).collect();
