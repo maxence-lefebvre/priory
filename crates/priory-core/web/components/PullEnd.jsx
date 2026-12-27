@@ -74,6 +74,8 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
   const said = Boolean(out.code.length || summary.trim());
   // The last review may still land on GitHub: another send now could post the same review twice.
   const onItsWay = latest?.outcome === "applied" && ["due", "posting", "unsure"].includes(latest.github?.state);
+  // A pull request's post fails only when no read could say whether GitHub took it: it may be there.
+  const maybePosted = latest?.outcome === "applied" && latest.github?.state === "failed";
   const off = !head || Boolean(sender.pending) || sender.busy || sender.looking || checking || onItsWay;
   // What a tap answers: the drafts and their words, the head, a push, and the ends. A change
   // disarms Approve, and new ends take no tap for 600 ms.
@@ -175,6 +177,7 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
           </div>
         ) : null}
         {onItsWay && open.length ? <p className="note" role="status">Your last review is still on its way to GitHub. Send again once it is posted or refused.</p> : null}
+        {maybePosted && open.length ? <p className="note warn"><span>{"GitHub may have your last review: no read could say whether the post landed. "}<a href={pr.url} rel="noopener noreferrer" target="_blank">Look on the pull request</a>{" before you send again, or it may go twice."}</span></p> : null}
         {shut.map((why) => <p className="note" key={why}>{sentence(why)}</p>)}
         {unread ? <button type="button" className="btn" onClick={onReread}>Read it again</button> : null}
       </div>

@@ -334,6 +334,17 @@ export const LastReviewOnItsWay = {
   },
 };
 
+/** The post stopped with no read able to say whether GitHub took it: beside the ends, the page says GitHub may have it and links to the pull request. */
+export const MayBeOnGitHub = {
+  parameters: { server: routes({ [`GET ${BASE}`]: { ...REVIEW, sent: [{ ...UNSURE, github: { ...UNSURE.github, state: "failed", why: "for 30 minutes: gh timed out", next_try: null } }] } }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/^GitHub may have your last review: no read could say whether the post landed\./, {}, { timeout: 8000 });
+    await expect(canvas.getByRole("link", { name: "Look on the pull request" })).toHaveAttribute("href", PULL.url);
+    await expect(canvas.getByRole("button", { name: /^Comment as octocat/ })).not.toHaveAttribute("aria-disabled", "true");
+  },
+};
+
 export const Posted = {
   parameters: { server: routes({ [`GET ${BASE}`]: { ...REVIEW, drafts: [], sent: [{ call: "c-1", outcome: "applied", why: null, ended: ago(1), summary: "", ask: null, event: "APPROVE", agent: null, comments: DRAFTS, github: { state: "posted", url: `${PULL.url}#pullrequestreview-1`, why: null, tries: 1, next_try: null, login: "octocat" } }] } }) },
   play: async ({ canvasElement }) => {
