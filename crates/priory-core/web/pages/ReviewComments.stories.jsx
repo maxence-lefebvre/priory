@@ -133,6 +133,32 @@ export const SendAndUndo = {
   },
 };
 
+/** With an answer held on another ask and the review's send held at once, Z takes back the send only. */
+export const UndoWithAHeldAnswer = {
+  parameters: { server: routes({
+    "POST /api/tasks/1/review": { ok: "held" }, "DELETE /api/tasks/1/review/*": { ok: "undone" },
+    "GET /api/asks": { asks: [{ id: 12, task: 2, key: "ENG-213", step: "implement", state: "open", revision: 1, since: ago(3), question: "Which queue?", options: ["fast", "slow"], pending: { call: "c-held", answer: "fast", by: "serve", due: soon(60_000), left_ms: 60_000 } }], bands: [], older: { answered: 0, withdrawn: 0 } },
+  }) },
+  play: async ({ canvasElement, step, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Read this from config/mailer.toml, as the delays are.", {}, { timeout: 8000 });
+    await step("the send is held with its Undo", async () => {
+      await pressKey("a");
+      await waitFor(() => expect(canvas.getByText("What your answer sends")).toBeVisible());
+      await wait(700);
+      await userEvent.click(canvas.getByRole("button", { name: /^Send back with 3 comments and 1 note/ }));
+      await waitFor(() => expect(canvas.getByRole("button", { name: /Undo/ })).toBeVisible());
+    });
+    await step("Z withdraws the send, and the other ask's answer stays held", async () => {
+      await pressKey("z");
+      const [sent] = writes(server, "/api/tasks/1/review");
+      await waitFor(() => expect(writes(server, `/api/tasks/1/review/${sent.body.call}`, "DELETE")).toHaveLength(1));
+      await wait(300);
+      await expect(server.sent.filter((request) => request.method === "DELETE" && request.path.startsWith("/api/asks/"))).toHaveLength(0);
+    });
+  },
+};
+
 /** An answer that runs a command takes two taps and no hold, and no key on the diff answers. */
 export const MergeTakesTwoTaps = {
   parameters: { server: routes({ "POST /api/tasks/1/review": { ok: "sent" } }) },
