@@ -78,3 +78,29 @@ export function moved(hunks, range, { cut = false } = {}) {
   const fresh = hunks.flatMap((hunk) => hunk.lines).filter((line) => line.kind === "add" && line.new >= start && line.new <= end).map((line) => line.new);
   return { start, end, changed, fresh };
 }
+
+/**
+ * The changed lines of `hunks` on `side` that no range of `ranges` holds: `{ count, first, read }`,
+ * where `first` is the first of them and `read` counts the changed lines read. A removed line sits
+ * where the new side's next line is. A null range holds the whole file.
+ */
+export function leftOut(hunks, ranges, side = "new") {
+  if (ranges.some((range) => !range)) return { count: 0, first: null, read: 0 };
+  let count = 0;
+  let first = null;
+  let read = 0;
+  for (const hunk of hunks) {
+    let at = side === "new" ? hunk.new_start : hunk.old_start;
+    for (const line of hunk.lines) {
+      const own = line[side];
+      const where = own ?? at;
+      if (own != null) at = own + 1;
+      if (line.kind === "context") continue;
+      read += 1;
+      if (ranges.some((range) => where >= range.start && where <= range.end)) continue;
+      count += 1;
+      first ??= where;
+    }
+  }
+  return { count, first, read };
+}

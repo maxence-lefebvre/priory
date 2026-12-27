@@ -88,7 +88,7 @@ const Others = ({ walk }) => (walk.read?.others ?? []).map((other) => (
  * What the guide is doing, in one box that keeps its height from the first read to the ready guide,
  * so its arrival moves nothing. It takes no focus: its title is a polite status.
  */
-export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commit, onWalk, kept, onKeep }) {
+export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commit, onWalk, kept, onKeep, onShow = null }) {
   const { read, state, ready, online, sending } = walk;
   let icon = null;
   let title;
@@ -122,7 +122,6 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
     body = (
       <>
         <p>{state === "waiting" && read.reason ? `${sentence(read.reason)}. ` : ""}{"For commit "}<Sha sha={read.head} />{read.stale ? ", before the last push" : ""}{"."}</p>
-        <Others walk={walk} />
       </>
     );
     acts = <Stop walk={walk} id={read.id}>{state === "writing" ? "Stop writing this one" : "Do not write this one"}</Stop>;
@@ -138,19 +137,25 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
     const counts = `${walk.steps.length} ${walk.steps.length === 1 ? "step" : "steps"}${walk.questions.length ? `, quiz of ${walk.questions.length}` : ""}`;
     const label = !start ? null : own ? `Walk from step ${own}` : walk.last === start ? `Continue at ${start === "outside" || start === "quiz" ? stationName(walk, start).toLowerCase() : `step ${start}`}` : "Walk the guide";
     const changed = walk.steps.filter((step) => step.changed).map((step) => step.n);
-    icon = <Icon name={ready.stale ? "arrow-up" : "check"} size="s15" />;
-    if (kept) {
+    // A guide for a push the screen does not show yet is never shown as current.
+    const behind = walk.behind;
+    icon = <Icon name={ready.stale || behind ? "arrow-up" : "check"} size="s15" />;
+    if (kept && !behind) {
       return (
         <section className="gdbox kept" aria-label="The review guide">
           <p className="gdtitle" role="status">{icon}<span>{`Guide ready: ${counts}`}</span></p>
           {label ? <button type="button" className="ghost" aria-keyshortcuts="J" onClick={() => onWalk(start)}>{label} <kbd>J</kbd></button> : null}
+          <Others walk={walk} />
         </section>
       );
     }
-    title = ready.stale ? "A push came after this guide was written" : `Guide ready: ${counts}`;
+    title = behind ? `This guide is for commit ${short(ready.head)}, and you still read ${short(commit)}` : ready.stale ? "A push came after this guide was written" : `Guide ready: ${counts}`;
     body = (
       <>
-        {ready.stale ? (
+        {behind ? (
+          <p>{`${authorOf(ready)}, for a push the diff on screen does not show yet. Each step's lines are moved back to the diff on screen. `}
+            {walk.moves === "failed" ? "Which steps differ could not be read." : walk.moves === "reading" ? "Reading which steps differ." : changed.length ? `${listed(changed)} ${changed.length === 1 ? "differs" : "differ"} there.` : "No step's lines differ there."}</p>
+        ) : ready.stale ? (
           <p>{"The guide is for commit "}<Sha sha={ready.head} />{", and the pull request is now at "}<Sha sha={ready.current_head} />{". "}
             {walk.translate ? "Each step's lines are moved to the diff on screen, and a diamond marks a line new since the guide. " : <>{"You still read "}<Sha sha={commit} />{", and nothing moved. "}</>}
             {walk.moves === "failed" ? "Which steps changed could not be read." : walk.moves === "reading" ? "Reading which steps changed." : changed.length ? `${listed(changed)} changed.` : "No step's lines changed."}</p>
@@ -163,14 +168,15 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
     acts = (
       <>
         {label ? <button type="button" className="btn primary" aria-keyshortcuts="J" onClick={() => onWalk(start)}><span>{label}</span><kbd>J</kbd></button> : null}
-        {ready.stale ? <Write walk={walk}>Write a fresh guide</Write> : <button type="button" className="btn secondary" onClick={onKeep}>Keep reading</button>}
+        {behind ? (onShow ? <button type="button" className="btn secondary" onClick={onShow}>Show the new push</button> : null)
+          : ready.stale ? <Write walk={walk}>Write a fresh guide</Write> : <button type="button" className="btn secondary" onClick={onKeep}>Keep reading</button>}
       </>
     );
   }
   return (
     <section className={`gdbox ${state}`} aria-label="The review guide" aria-busy={state === "loading" || undefined}>
       <p className="gdtitle" role="status">{icon}<span>{title}</span></p>
-      <div className="gdbody">{body}</div>
+      <div className="gdbody">{body}<Others walk={walk} /></div>
       {sending?.error ? <p className="note fail" role="alert">{sending.error}</p> : null}
       {acts ? <div className="gdacts">{acts}</div> : null}
     </section>
@@ -189,7 +195,7 @@ const StepRow = ({ step, visited, onGo }) => (
 );
 
 /** One step, open: its text, where it is, what a push changed of it, and on a phone its lines. */
-const StepCard = ({ step, total, ready, onOpenFile, diff }) => (
+const StepCard = ({ step, total, ready, behind, onShow, onOpenFile, diff }) => (
   <li>
     <article className="gdcard" aria-labelledby={`gd-step-${step.n}`}>
       <p className="gdof">{`Step ${step.n} of ${total}`}</p>
@@ -201,7 +207,13 @@ const StepCard = ({ step, total, ready, onOpenFile, diff }) => (
       ))}
       {!step.file ? <p className="gdnote">{`The diff on screen has no file ${step.name}.`}</p> : null}
       {step.unplaced ? <p className="gdnote warn"><Icon name="triangle-alert" size="s13" />{"A push moved these lines, and where they sit now could not be read. The whole file shows."}</p> : null}
-      {step.changed && !step.unplaced ? (
+      {step.changed && !step.unplaced && behind ? (
+        <div className="gdmoved">
+          <p className="gdtitle"><Icon name="triangle-alert" size="s15" /><span>These lines differ in the diff on screen</span></p>
+          <p>{"The guide describes "}<Sha sha={ready.head} />{", a push you have not shown. Show it to read these lines as the guide does."}</p>
+          {onShow ? <button type="button" className="ghost gdmore" onClick={onShow}>Show the new push</button> : null}
+        </div>
+      ) : step.changed && !step.unplaced ? (
         <div className="gdmoved">
           <p className="gdtitle"><Icon name="triangle-alert" size="s15" /><span>Changed since the guide was written</span></p>
           <p>{"The guide describes "}<Sha sha={ready.head} />{`. A push since changed these lines${step.fresh.length ? `, and a diamond marks the ${step.fresh.length} new ${step.fresh.length === 1 ? "line" : "lines"}` : ""}.`}</p>
@@ -215,16 +227,30 @@ const StepCard = ({ step, total, ready, onOpenFile, diff }) => (
 /** What no step shows: its files, its lines, and each file the guide's run did not read, and why. */
 const Outside = memo(function Outside({ walk, files, viewedOf, onOpenFile, wide }) {
   const out = walk.outside.files;
+  const left = walk.outside.lines;
   const lines = (list) => list.reduce((sum, file) => sum + (file.added ?? 0) + (file.deleted ?? 0), 0);
   const all = lines(files);
   const here = lines(out);
+  const unshown = left ? left.reduce((sum, one) => sum + one.count, 0) : null;
   const guided = files.length - out.length;
   return (
     <section className="gdout" aria-labelledby="gd-outside">
       <h2 id="gd-outside">Outside the guide</h2>
-      <p>{`The guide's steps show ${guided} of ${files.length} files. These ${out.length} are in no step. They are part of what you approve.`}</p>
-      {all ? <meter className="gdmeter" min={0} max={all} value={all - here} aria-label="Changed lines in files a step shows" /> : null}
-      {all ? <p className="gdnote">{`${all - here} of ${all} changed lines are in files a step shows. ${here} are here.`}</p> : null}
+      <p>{out.length ? `The guide's steps show ${guided} of ${files.length} files. These ${out.length} are in no step. They are part of what you approve.` : "The guide's steps show every file."}</p>
+      {all && left ? <meter className="gdmeter" min={0} max={all} value={all - here - unshown} aria-label="Changed lines a step shows" /> : null}
+      {all ? <p className="gdnote">{left ? `${all - here - unshown} of ${all} changed lines are in a step. ${here + unshown} are not.` : "Counting the changed lines no step shows."}</p> : null}
+      {left?.length ? (
+        <>
+          <h3>Lines no step shows</h3>
+          <p>{`${unshown} changed ${unshown === 1 ? "line" : "lines"} of the steps' own files ${unshown === 1 ? "is" : "are"} in no step.`}</p>
+          <ul className="gdfiles gdlines">{left.map((one) => (
+            <li key={one.file.path}><button type="button" className="gdrow" onClick={() => onOpenFile(one.file, one.first, one.side)}>
+              <span className="gdnum out" aria-hidden="true"><Icon name="file-text" size="s13" /></span>
+              <span className="gdrowt"><span className="gdrowh mono">{marked(one.file.path).text}</span><span className="gdrowm">{`${one.count} of ${(one.file.added ?? 0) + (one.file.deleted ?? 0)} changed lines in no step${one.first ? `, from line ${one.first}` : ""}`}</span></span>
+            </button></li>
+          ))}</ul>
+        </>
+      ) : null}
       {walk.read?.unread?.length ? (
         <>
           <h3>Not read by the guide</h3>
@@ -249,19 +275,19 @@ const Outside = memo(function Outside({ walk, files, viewedOf, onOpenFile, wide 
  * The walk: who wrote the guide, its steps with the one walked open, then its other stations. `quiz`
  * is the quiz station's content and `diffOf(step)` a step's lines, on a phone.
  */
-export const GuideWalk = memo(function GuideWalk({ walk, files, viewedOf, onGo, onOpenFile, wide, quiz, diffOf }) {
+export const GuideWalk = memo(function GuideWalk({ walk, files, viewedOf, onGo, onOpenFile, wide, quiz, diffOf, onShow = null }) {
   const { ready, station, steps } = walk;
   if (!ready) return null;
   const by = <p className="gdby">{`${authorOf(ready)}, for commit `}<Sha sha={ready.head} />{ready.stale ? <>{", before a push to "}<Sha sha={ready.current_head} /></> : null}{". Its text is untrusted: read the lines themselves."}</p>;
   if (station === "outside") return <div className="gdwalk">{by}<Outside walk={walk} files={files} viewedOf={viewedOf} onOpenFile={onOpenFile} wide={wide} /></div>;
   if (station === "quiz") return <div className="gdwalk">{quiz}</div>;
-  const outLines = walk.outside.files.reduce((sum, file) => sum + (file.added ?? 0) + (file.deleted ?? 0), 0);
+  const outLines = walk.outside.files.reduce((sum, file) => sum + (file.added ?? 0) + (file.deleted ?? 0), 0) + (walk.outside.lines ?? []).reduce((sum, one) => sum + one.count, 0);
   return (
     <div className="gdwalk">
       {by}
       <ol className="gdsteps">
         {steps.map((step) => (String(step.n) === station
-          ? <StepCard key={step.n} step={step} total={steps.length} ready={ready} onOpenFile={onOpenFile} diff={diffOf?.(step)} />
+          ? <StepCard key={step.n} step={step} total={steps.length} ready={ready} behind={walk.behind} onShow={onShow} onOpenFile={onOpenFile} diff={diffOf?.(step)} />
           : <StepRow key={step.n} step={step} visited={walk.visited.includes(String(step.n))} onGo={onGo} />))}
       </ol>
       <ul className="gdstations">

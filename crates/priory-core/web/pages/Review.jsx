@@ -167,9 +167,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const [kept, setKept] = useState(false);
   const [treeShows, setTreeShows] = useState("all");
   const outsideSet = useMemo(() => new Set(walk.outside.files), [walk.outside.files]);
-  const only = walk.ready && (treeShows === "outside" || walk.station === "outside") ? outsideSet : null;
-  // The files the diff lists: the tree's, so "Outside the guide" shows the same files in both.
-  const seen = useMemo(() => (only ? entries.filter((file) => only.has(file)) : entries), [only, entries]);
+  // One choice says which files the tree and the diff list: entering "Outside the guide" sets it, and
+  // "All", a draft or a file opened elsewhere clears it.
+  const only = walk.ready && treeShows === "outside" ? outsideSet : null;
   const walked = walk.ready && walk.station && walk.station !== "outside" && walk.station !== "quiz" ? walk.steps.find((one) => String(one.n) === walk.station) ?? null : null;
   // The line a wrong answer moved the diff to, and the file it moved from, until Back.
   const [cited, setCited] = useState(null);
@@ -232,7 +232,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }, [pull]);
   // `typing` keeps a save that runs: words typed while it saves never enable a second save.
   const setWriting = useCallback((next, { typing = false } = {}) => {
-    if (!state.current?.writing) setServed(new Map(hunksOf.current));
+    if (!state.current?.writing && !state.current?.drafts) setServed(new Map(hunksOf.current));
     setWritingNow((now) => {
       const value = typeof next === "function" ? next(now) : next;
       if (pull) {
@@ -258,7 +258,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // Whether the box holds words a person would lose: a new comment's words, or an edit's changed ones.
   const unsaved = useCallback((now) => Boolean(now?.text.trim()) && !(editing(now) && now.text.trim() === (now.from ?? "").trim()), [editing]);
   const state = useRef(null);
-  state.current = { writing, editing, unsaved, head: at?.head };
+  state.current = { writing, editing, unsaved, head: at?.head, drafts: drafts.length > 0 };
+  // The files the diff lists: the tree's, so "Outside the guide" shows the same files in both, and
+  // the file of an open box, new or edited, which never leaves the page.
+  const boxPath = writing?.kind === "line" ? writing.path : null;
+  const seen = useMemo(() => (only ? entries.filter((file) => only.has(file) || file.path === boxPath) : entries), [only, entries, boxPath]);
   // The summary and the written answer outlive the end, a visit to the diff, an Undo, a revised
   // question and an ask that arrives, until the review that carried them applies.
   const ask0 = openAsk(task);
@@ -302,12 +306,20 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // The hunks each file served, which C reads. While a box is open, the page draws from a copy: a
   // box whose lines they do not show sits above the file's lines. With no box, hunks that arrive
   // draw nothing again.
+  // The person's drafts draw from them too, so a step's window that leaves a draft's lines out puts
+  // it above the file's lines. `wholeOf` holds each file's hunks before a step's window cut them.
   const hunksOf = useRef(new Map());
+  const wholeOf = useRef(new Map());
   const [served, setServed] = useState(() => new Map());
-  const onHunks = useCallback((key, hunks) => {
+  const onHunks = useCallback((key, hunks, whole) => {
     hunksOf.current.set(key, hunks);
-    if (state.current.writing) setServed((now) => (now.get(key) === hunks ? now : new Map(now).set(key, hunks)));
+    wholeOf.current.set(key, whole ?? hunks);
+    if (state.current.writing || state.current.drafts) setServed((now) => (now.get(key) === hunks ? now : new Map(now).set(key, hunks)));
   }, []);
+  const anyDrafts = drafts.length > 0;
+  useEffect(() => {
+    if (anyDrafts) setServed(new Map(hunksOf.current));
+  }, [anyDrafts]);
   const drafted = useMemo(() => countsOf(drafts), [drafts]);
   const screenOf = useCallback((evidence) => {
     const at = screens.findIndex((one) => one.after.id === evidence || one.before?.id === evidence);
@@ -407,7 +419,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const currentNow = () => {
     const key = currentKey();
     if (key !== shownKey) setShownKey(key);
-    return fileAt(key) ?? current;
+    const file = fileAt(key);
+    return file && seen.includes(file) ? file : current;
   };
   const twins = useMemo(() => {
     const seen = new Set();
@@ -425,11 +438,12 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const clicked = useRef(null);
   const open = useCallback((file) => {
     if (!file) return;
+    if (only && !only.has(file)) setTreeShows("all");
     clicked.current = null;
     setOpened(file);
     choose(keyOf.get(file));
     go(reviewHref(id, { file: file.path }));
-  }, [id, keyOf, choose]);
+  }, [id, keyOf, choose, only]);
   const openPath = useCallback((path) => open(entries.find((one) => one.path === path)), [open, entries]);
   const onLine = useCallback((file, line, side) => {
     clicked.current = `${keyOf.get(file)}:${line}:${side}`;
@@ -531,6 +545,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     }
     const file = entries.find((one) => one.path === draft.path);
     if (!file) return setHint(`${marked(draft.path).text} is not in the diff on screen.`);
+    if (only && !only.has(file)) setTreeShows("all");
     const lines = shownAt(draft, at?.head, review?.head).lines ?? draft;
     const key = keyOf.get(file);
     setOpened(file);
@@ -559,10 +574,22 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const openStation = (next) => {
     walk.go(next);
     setCited(null);
+    // A station of lines alone, with no file outside every step, keeps every file listed.
+    if (next === "outside" && outsideSet.size) setTreeShows("outside");
+    else if (walk.station === "outside") setTreeShows("all");
     const target = walk.steps.find((one) => String(one.n) === next);
     if (wide && target?.file) toStep(target);
     // Outside the guide opens its first file, in the tree's order, unless the diff shows one already.
-    if (wide && next === "outside" && !outsideSet.has(currentNow())) open(entries.find((file) => outsideSet.has(file)));
+    if (wide && next === "outside" && !outsideSet.has(currentNow())) {
+      const first = entries.find((file) => outsideSet.has(file));
+      if (first) {
+        // The filter is set in this same press, so `open` must not clear it.
+        clicked.current = null;
+        setOpened(first);
+        choose(keyOf.get(first));
+        go(reviewHref(id, { file: first.path }));
+      }
+    }
     if (!wide && next) replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: "guide" }));
     if (next === "quiz") setTimeout(() => document.querySelector(".qz")?.focus({ preventScroll: true }));
   };
@@ -747,13 +774,24 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const boxOn = (file, key) => writing?.kind === "line" && !editing(writing) && (writing.key === key || (writing.key == null && writing.path === file.path));
   // A box on a file the diff no longer lists draws above the list.
   const boxGone = writing?.kind === "line" && !editing(writing) && !entries.some((file) => boxOn(file, keyOf.get(file)));
+  // Whether the diff on screen leaves out a line of file `key`: null when it draws it, "window" when a
+  // step's window folds it away, "diff" when the diff does not hold it.
+  const leftOutOf = (file, key, side, line) => {
+    if (shows(served.get(key), side, line) !== false) return null;
+    return shows(wholeOf.current.get(key), side, line) ? "window" : "diff";
+  };
+  const windowWords = (file) => {
+    const range = stepOn(file)?.range;
+    const lines = !range ? "some lines" : range.start === range.end ? `line ${range.start}` : `lines ${range.start} to ${range.end}`;
+    return `Step ${walked?.n ?? ""} shows ${lines} of this file, so these lines are folded away. Show, above or below the step's lines, brings them back.`;
+  };
   const notesOf = (file, key) => {
-    const notes = (placedOn.get(file.path) ?? []).filter((one) => one.lines).map(({ draft, lines, moved }) => ({
+    const notes = (placedOn.get(file.path) ?? []).filter((one) => one.lines && !leftOutOf(file, key, one.lines.side, one.lines.last)).map(({ draft, lines, moved }) => ({
       key: `d${draft.id}`, side: lines.side === "LEFT" ? "deletions" : "additions", line: lines.last,
       node: card(draft, linesWords(lines), moved ? `A push moved it here from ${linesWords(draft)}.` : null),
     }));
     // A new comment, or an edit whose draft went away, draws below its lines while the diff shows them.
-    if (boxOn(file, key) && shows(served.get(key), writing.range.side, writing.range.last) !== false) {
+    if (boxOn(file, key) && !leftOutOf(file, key, writing.range.side, writing.range.last)) {
       const range = writing.range;
       notes.push({ key: "writing", side: range.side === "LEFT" ? "deletions" : "additions", line: range.last,
         node: composer(`Comment on ${linesWords(range)}`, range.quote, Math.min((range.last - range.first + 1) * 20, MOST_ABOVE)) });
@@ -762,20 +800,28 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   };
   // An open box is always on the page: on lines the diff does not show, it sits above the file's
   // lines with its quote, as a draft on an older commit does.
-  const boxAside = () => (
+  const boxAside = (why = "These lines are not in the diff on screen. GitHub gets the comment in the review's text, with its file and lines.") => (
     <div className="dfbox" key="writing">
-      <p className="note">These lines are not in the diff on screen. GitHub gets the comment in the review's text, with its file and lines.</p>
+      <p className="note">{why}</p>
       <pre className="draftquote mono">{writing.range.quote}</pre>
       {composer(`Comment on ${linesWords(writing.range)}`, writing.range.quote, 0)}
     </div>
   );
   const asideOf = (file, key) => {
     const aside = (placedOn.get(file.path) ?? []).filter((one) => one.aside);
-    const box = boxOn(file, key) && shows(served.get(key), writing.range.side, writing.range.last) === false;
-    if (!aside.length && !box) return null;
+    // Drafts on lines the diff on screen leaves out, such as a step's window: above the lines, saying why.
+    const cut = (placedOn.get(file.path) ?? []).filter((one) => one.lines).map((one) => ({ ...one, why: leftOutOf(file, key, one.lines.side, one.lines.last) })).filter((one) => one.why);
+    const box = boxOn(file, key) ? leftOutOf(file, key, writing.range.side, writing.range.last) : null;
+    if (!aside.length && !cut.length && !box) return null;
     return (
       <div className="dfaside">
-        {box ? boxAside() : null}
+        {box ? boxAside(box === "window" ? windowWords(file) : undefined) : null}
+        {cut.map(({ draft, lines, why }) => {
+          const said = why === "window" ? windowWords(file) : asideWords(draft, "outside");
+          return writing?.edit === draft.id
+            ? <div className="dfbox" key={draft.id}><p className="note">{said}</p>{card(draft, linesWords(lines), said)}</div>
+            : card(draft, linesWords(lines), said, <pre className="draftquote mono">{draft.quote}</pre>);
+        })}
         {aside.map(({ draft, aside: why }) => card(draft, linesWords(draft), asideWords(draft, why), <pre className="draftquote mono">{draft.quote}</pre>))}
       </div>
     );
@@ -811,8 +857,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     <Quiz key={`${walk.ready.id}:${walk.ready.head}`} questions={walk.questions} answers={walk.ready.answers} first={walk.firstTries} cited={walk.cited} score={walk.score} head={walk.ready.head}
       stepOf={(cite) => walk.byFile.get(cite.file)?.[0]} onAnswer={walk.answer} onCite={showCite} onSkip={() => walk.go(null)} onRetake={walk.retake} wide={wide} foot={walk.station === "quiz" && (wide || place === "guide") ? quizFoot : null} />
   ) : null;
-  const guideWalk = (diffOf) => <GuideWalk walk={walk} files={files} viewedOf={viewedOf} onGo={openStation} onOpenFile={openAt} wide={wide} quiz={quiz} diffOf={diffOf} />;
-  const panel = own ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} /> : null;
+  const guideWalk = (diffOf) => <GuideWalk walk={walk} files={files} viewedOf={viewedOf} onGo={openStation} onOpenFile={openAt} wide={wide} quiz={quiz} diffOf={diffOf} onShow={push ? onShow : null} />;
+  const panel = own ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} onShow={push ? onShow : null} /> : null;
   const awayFromStep = walked?.file && current !== walked.file;
   const backButton = (text) => <button type="button" className="btn primary" aria-keyshortcuts="0" onClick={back}><span>{text}</span><kbd>0</kbd></button>;
   const mode = walk.station === "quiz" ? "quiz" : walk.station ? "walk" : walk.ready ? "guide" : "files";

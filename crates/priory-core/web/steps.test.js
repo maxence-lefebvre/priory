@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { moved, rangeOf, windowOf } from "./steps.js";
+import { leftOut, moved, rangeOf, windowOf } from "./steps.js";
 
 const context = (old, at) => ({ kind: "context", old, new: at, text: `line ${at}` });
 const add = (at) => ({ kind: "add", old: null, new: at, text: `added ${at}` });
@@ -61,4 +61,13 @@ test("a step whose every line a push removed, or that lies past the lines read, 
   assert.equal(moved(PUSH, { start: 30, end: 30 }), null);
   assert.equal(moved(PUSH, { start: 40, end: 42 }, { cut: true }), null);
   assert.deepEqual(moved(PUSH, { start: 40, end: 42 }), { start: 44, end: 46, changed: false, fresh: [] });
+});
+
+test("the changed lines no step's range holds are counted, from the first of them", () => {
+  const hunks = [{ old_start: 1, old_lines: 2, new_start: 1, new_lines: 6, lines: [context(1, 1), add(2), add(3), remove(2), add(4), add(5), context(3, 6)] }];
+  // Lines 2 to 3 are in the step; the removed line sits at new line 4, with the added 4 and 5.
+  assert.deepEqual(leftOut(hunks, [{ start: 2, end: 3 }]), { count: 3, first: 4, read: 5 });
+  assert.deepEqual(leftOut(hunks, [{ start: 2, end: 3 }, { start: 4, end: 9 }]), { count: 0, first: null, read: 5 });
+  // A step on the whole file leaves nothing out.
+  assert.deepEqual(leftOut(hunks, [null]), { count: 0, first: null, read: 0 });
 });

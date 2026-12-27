@@ -6,8 +6,8 @@ import { keepProgress, namesOf, outsideOf, progressOf, scoreOf, startsOnOpen, st
 import { guide as guideRead } from "../reads/guide.js";
 import { guideOnOpen } from "../review.js";
 import { failureWords, post, writeRefusal } from "../session.js";
-import { rangeOf } from "../steps.js";
-import { useGuide, useMoves } from "./useReview.js";
+import { leftOut, rangeOf } from "../steps.js";
+import { useGuide, useMoves, useStepHunks } from "./useReview.js";
 
 const EMPTY = [];
 const BLANK = { visited: EMPTY, at: null, first: {} };
@@ -57,6 +57,11 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
     setSending({ kind, error: null });
     try {
       const reply = await post(path, body);
+      // Another start reads the diff: this one waits for that guide, read again until it shows.
+      if (reply.status === 202 && kind === "start") {
+        await settle(null);
+        return setSending({ kind, error: null, starting: Date.now() });
+      }
       if (reply.status === 200 && kind === "start") await settle(reply.body);
       else if (reply.status < 300) await settle(null);
       if (reply.status < 300) return setSending(null);
@@ -67,6 +72,20 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
   }, [settle]);
   const start = useCallback(() => write("start", `/api/tasks/${task}/guide`, {}, "No guide started"), [write, task]);
   const stop = useCallback((id) => write("stop", `/api/tasks/${task}/guide/stop`, { guide: id }, "Not stopped"), [write, task]);
+
+  // After a 202, the read comes again every 2 s while the guide reads "No guide yet", for 30 s at most.
+  const starting = sending?.starting && (state === "idle" || state === "loading") ? sending.starting : null;
+  const refetch = query.refetch;
+  useEffect(() => {
+    if (!starting) return undefined;
+    const timer = setTimeout(() => {
+      if (Date.now() - starting > 30_000) setSending({ kind: "start", error: "No guide started: the other start did not finish. Try again." });
+      else refetch();
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [starting, read, refetch]);
+  // A start that waited on another ends once the read shows its guide.
+  const shownSending = sending?.starting && !starting ? null : sending;
 
   // The start as the review opens: decided once, on the first read since the page opened, so a
   // reload, a refresh or a push never starts a second guide.
@@ -89,6 +108,9 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
   const from = ready?.head ?? null;
   const shown = at?.head ?? null;
   const translate = Boolean(from && shown && from !== shown);
+  // A guide written for a push the screen does not show yet: its lines move back to the diff on
+  // screen, and no line there is new since the guide.
+  const behind = translate && !ready?.stale;
   const to = translate ? shown : ready?.stale ? ready.current_head : from;
   const cites = useMemo(() => questions.map((question) => /^(.*):([\d-]+)$/.exec(String(question.cite ?? ""))).map((found) => (found ? { name: found[1], range: rangeOf(found[2]) } : null)), [questions]);
   const names = useMemo(() => [...new Set([...written.flatMap((step) => [step.name, ...step.more.map((one) => one.name)]), ...cites.filter(Boolean).map((cite) => cite.name)])], [written, cites]);
@@ -101,10 +123,10 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
       side,
       reading: placed === undefined,
       unplaced: placed === null,
-      changed: Boolean(ready?.stale && placed?.changed),
-      fresh: translate ? placed?.fresh ?? EMPTY : EMPTY,
+      changed: Boolean((ready?.stale || translate) && placed?.changed),
+      fresh: translate && !behind ? placed?.fresh ?? EMPTY : EMPTY,
     };
-  }, [moves, translate, named, ready?.stale]);
+  }, [moves, translate, behind, named, ready?.stale]);
   const steps = useMemo(() => written.map((step) => {
     const side = step.file?.status === "deleted" ? "old" : "new";
     const at = place(step.name, step.range, side);
@@ -112,11 +134,32 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
     return { ...step, ...at, file: at.file ?? step.file, marks, more: step.more.map((one) => ({ ...one, ...place(one.name, one.range, side) })) };
   }), [written, place]);
   const cited = useMemo(() => cites.map((cite) => (cite ? { ...cite, ...place(cite.name, cite.range, "new") } : null)), [cites, place]);
-  const outside = useMemo(() => (ready ? outsideOf(ready, files ?? EMPTY, named, steps) : { files: EMPTY, names: EMPTY }), [ready, files, named, steps]);
-  const stations = useMemo(() => stationsOf(steps, outside.files.length + outside.names.length, questions.length), [steps, outside, questions.length]);
+  // The changed lines of the steps' own files that no step shows, each file's `{ file, count, first }`,
+  // or null while they are read: a step can show 5 lines of a file that changes 900.
+  const stepFiles = useMemo(() => [...new Set(steps.flatMap((step) => [step.file, ...step.more.map((one) => one.file)]).filter(Boolean))], [steps]);
+  const stepPaths = useMemo(() => stepFiles.map((file) => file.path), [stepFiles]);
+  const hunksRead = useStepHunks(task, at, stepPaths, Boolean(ready));
+  const left = useMemo(() => {
+    if (!ready) return EMPTY;
+    if (!hunksRead.data || steps.some((step) => step.reading)) return null;
+    return stepFiles.map((file) => {
+      const ranges = steps.flatMap((step) => [...(step.file === file ? [step.range] : []), ...step.more.filter((one) => one.file === file).map((one) => one.range)]);
+      const side = file.status === "deleted" ? "old" : "new";
+      const read = hunksRead.data.files.find((one) => one.path === file.path);
+      const out = leftOut(read?.hunks ?? EMPTY, ranges, side);
+      // Lines past the first page are in no step unless a step holds the whole file.
+      const past = ranges.some((range) => !range) ? 0 : Math.max((file.added ?? 0) + (file.deleted ?? 0) - out.read, 0);
+      return { file, count: out.count + past, first: out.first, side };
+    }).filter((one) => one.count > 0);
+  }, [ready, hunksRead.data, steps, stepFiles]);
+  const outside = useMemo(() => (ready ? { ...outsideOf(ready, files ?? EMPTY, named, steps), lines: left } : { files: EMPTY, names: EMPTY, lines: EMPTY }), [ready, files, named, steps, left]);
+  const stations = useMemo(() => stationsOf(steps, outside.files.length + outside.names.length + (outside.lines?.length ?? 0), questions.length), [steps, outside, questions.length]);
+  // Each file's steps: a file a step names only in its `more` carries that step's number too.
   const byFile = useMemo(() => {
     const found = new Map();
-    for (const step of steps) if (step.file) found.set(step.file, [...(found.get(step.file) ?? []), step.n]);
+    for (const step of steps) {
+      for (const file of new Set([step.file, ...step.more.map((one) => one.file)])) if (file) found.set(file, [...(found.get(file) ?? []), step.n]);
+    }
     return found;
   }, [steps]);
 
@@ -154,8 +197,8 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
   const score = useMemo(() => scoreOf(ready?.guide?.quiz, ready?.answers, progress.first), [ready, progress.first]);
 
   return {
-    read, state, ready, error: query.isError ? query.error : null, refetch: query.refetch, online, sending, start, stop, auto, merged,
-    steps, cited, outside, stations, station, go, by, byFile, visited: progress.visited, last: progress.at, translate, moves: moves.state,
+    read, state, ready, error: query.isError ? query.error : null, refetch: query.refetch, online, sending: shownSending, start, stop, auto, merged,
+    steps, cited, outside, stations, station, go, by, byFile, visited: progress.visited, last: progress.at, translate, behind, moves: moves.state,
     questions, answer, retake, score, firstTries: progress.first,
   };
 }

@@ -509,3 +509,286 @@ export const CommentThroughTheGuide = {
     });
   },
 };
+
+// Two saved drafts on retry.rs, below the window of step 1, which shows lines 20 to 24.
+const draftOn = (id, line, body) => ({ id, kind: "line", head: HEAD, body, at: ago(5), path: "crates/mailer/src/retry.rs", side: "RIGHT", first: line, last: line, quote: `    let delay_${line} = Duration::from_secs(${line * 5});`, place: { state: "same", first: line, last: line } });
+const WITH_DRAFTS = { ...REVIEW, drafts: [draftOn(1, 35, "Name this delay."), draftOn(2, 38, "And this one.")] };
+const cardWith = (canvas, body) => waitFor(() => {
+  const found = canvas.getAllByText(body).map((text) => text.closest(".draft")).find(Boolean);
+  expect(found).toBeTruthy();
+  return found;
+}, { timeout: 8000 });
+const EDIT = "Edit your draft on line 35";
+
+/** A step's window leaves out the lines of a box being edited and of a saved draft: both stay, above the file's lines, saying why. */
+export const DraftsThroughAStep = {
+  args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" },
+  parameters: { server: routes({ "GET /api/tasks/1/guide": READ, "GET /api/tasks/1/review": WITH_DRAFTS }) },
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await step("Edit the draft on line 35, and type", async () => {
+      await userEvent.click(within(await cardWith(canvas, "Name this delay.")).getByRole("button", { name: "Edit" }));
+      await userEvent.type(await canvas.findByRole("textbox", { name: EDIT }), " Twice.");
+    });
+    await step("J opens step 1: the box keeps its words, the other draft shows, and both say the step leaves their lines out", async () => {
+      document.activeElement?.blur?.();
+      await userEvent.keyboard("j");
+      await canvas.findByRole("heading", { name: "Backoff: 1, 5 and 25 minutes" });
+      await canvas.findByText("16 lines of the diff above, outside this step.");
+      await wait(400);
+      const box = canvas.getByRole("textbox", { name: EDIT });
+      await expect(box).toHaveValue("Name this delay. Twice.");
+      await expect(box).toBeVisible();
+      await expect(await cardWith(canvas, "And this one.")).toBeVisible();
+      await expect(canvas.getAllByText(/Step 1 shows lines 20 to 24 of this file/).length).toBe(2);
+      await expect(canvas.queryByText(/These lines are not in the diff on screen/)).toBeNull();
+    });
+  },
+};
+
+const pickLines = async (canvasElement) => {
+  const code = await waitFor(() => {
+    const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector("code[data-code]");
+    expect(found).toBeTruthy();
+    return found;
+  }, { timeout: 8000 });
+  code.focus();
+  for (let at = 1; at <= 10; at += 1) {
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(address.location.search).toContain(`line=${at}`));
+  }
+  await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  await waitFor(() => expect(address.location.search).toContain("line=11"));
+};
+const listedFiles = (canvasElement) => [...canvasElement.querySelectorAll(".dfile")].map((one) => one.getAttribute("aria-label"));
+
+/** "Outside" keeps the file of an open box, "All" brings every file back at the Outside station too, and a draft opened from the end brings its file back. */
+export const BoxThroughOutside = {
+  args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" },
+  parameters: { server: routes({ "GET /api/tasks/1/guide": READ, "GET /api/tasks/1/review": WITH_DRAFTS }) },
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await step("a box with words on lines 10 to 11", async () => {
+      await pickLines(canvasElement);
+      await pressKey("c");
+      await userEvent.type(await waitFor(() => {
+        const box = boxOf(canvas);
+        expect(box).toBeTruthy();
+        return box;
+      }), WORDS);
+    });
+    await step("Outside 1 keeps retry.rs in the diff while its box is open", async () => {
+      await userEvent.click(canvas.getByRole("radio", { name: "Outside 1" }));
+      await waitFor(() => expect(listedFiles(canvasElement)).toEqual(["crates/mailer/src/retry.rs", "docs/mailer.md"]));
+      await expect(boxOf(canvas)).toHaveValue(WORDS);
+      await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(listedFiles(canvasElement)).toEqual(["docs/mailer.md"]));
+    });
+    await step("at the Outside station, All 4 lists every file", async () => {
+      await userEvent.click(canvas.getByRole("radio", { name: "All 4" }));
+      await waitFor(() => expect(listedFiles(canvasElement)).toHaveLength(4));
+      await userEvent.click(within(canvasElement.querySelector(".gdstrip")).getByRole("button", { name: "Outside the guide" }));
+      await waitFor(() => expect(listedFiles(canvasElement)).toEqual(["docs/mailer.md"]));
+      await userEvent.click(canvas.getByRole("radio", { name: "All 4" }));
+      await waitFor(() => expect(listedFiles(canvasElement)).toHaveLength(4));
+    });
+    await step("a draft opened from the end brings its file back", async () => {
+      await userEvent.click(canvas.getByRole("radio", { name: "Outside 1" }));
+      await waitFor(() => expect(listedFiles(canvasElement)).toEqual(["docs/mailer.md"]));
+      await userEvent.click(within(canvasElement.querySelector(".rvacts")).getByRole("button", { name: /^Answer/ }));
+      await userEvent.click((await canvas.findAllByRole("button", { name: /line 35/ })).find((one) => one.classList.contains("outwhere")));
+      await waitFor(() => expect(listedFiles(canvasElement)).toHaveLength(4));
+      await waitFor(() => expect(canvasElement.querySelector(".rvwhere").textContent).toContain("crates/mailer/src/retry.rs"));
+    });
+  },
+};
+
+/** V marks the file the bar names: after Outside 1, docs/mailer.md, not the retry.rs the page opened at. */
+export const ViewedAtOutside = {
+  args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" },
+  parameters: { server: routes({ "GET /api/tasks/1/guide": READ }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await userEvent.click(canvas.getByRole("radio", { name: "Outside 1" }));
+    await waitFor(() => expect(canvasElement.querySelector(".rvwhere").textContent).toBe("docs/mailer.md, file 1 of 1"));
+    document.activeElement?.blur?.();
+    await userEvent.keyboard("v");
+    await waitFor(() => expect(sectionOf(canvasElement, "docs/mailer.md").querySelector(".dfviewed input").checked).toBe(true));
+    await userEvent.click(canvas.getByRole("radio", { name: "All 4" }));
+    await waitFor(() => expect(sectionOf(canvasElement, "crates/mailer/src/retry.rs")).toBeTruthy());
+    await expect(sectionOf(canvasElement, "crates/mailer/src/retry.rs").querySelector(".dfviewed input").checked).toBe(false);
+  },
+};
+
+// A guide written for the push while the screen still shows the commit before it.
+const NEWER = { ...READ, id: 5, head: PUSH, current_head: PUSH, stale: false, asked: ago(0) };
+const STALE = { ...READ, current_head: PUSH, stale: true };
+const PUSHED = { ...TASK, diff: { ...DIFF, head: PUSH, github: { ...DIFF.github, head: PUSH } } };
+// From the push back to the screen's commit: the push's first two lines are gone, and its line 22 differs.
+const BACK_HUNKS = { "crates/mailer/src/retry.rs": [
+  { old_start: 1, old_lines: 2, new_start: 1, new_lines: 0, header: "", lines: [{ kind: "delete", old: 1, new: null, text: "    // one" }, { kind: "delete", old: 2, new: null, text: "    // two" }] },
+  { old_start: 22, old_lines: 1, new_start: 20, new_lines: 1, header: "", lines: [{ kind: "delete", old: 22, new: null, text: "    let delay = 7;" }, { kind: "add", old: null, new: 20, text: "    let delay_20 = Duration::from_secs(100);" }] },
+] };
+const behind = (guide) => routes({
+  "GET /api/tasks/1": [TASK, PUSHED],
+  "GET /api/tasks/1/files": (request) => (param(request, "base") === PUSH ? { state: "ready", total: 1, cut: false, files: [FILES.files[0]] } : files(request)),
+  "GET /api/tasks/1/diff": (request) => (param(request, "base") === PUSH ? { state: "ready", path: param(request, "path"), cut: false, next: null, binary: false, too_large: false, hunks: BACK_HUNKS[param(request, "path")] ?? [] } : hunks(request)),
+  "GET /api/tasks/1/guide": guide,
+  "POST /api/tasks/1/guide": NEWER,
+});
+const BEHIND = "This guide is for commit c0ffee4, and you still read a1f3c9e";
+
+/** A fresh guide written for a push the person has not shown: it says it is ahead of the diff, steps say where their lines differ, and nothing marks lines as new. */
+export const GuideNewerThanScreen = {
+  args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" },
+  parameters: { server: behind([READ, STALE, NEWER]) },
+  play: async ({ canvasElement, server, step }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await step("a push comes, and the person writes a fresh guide without showing it", async () => {
+      server.refresh();
+      await canvas.findByText("A push came after this guide was written");
+      await userEvent.click(canvas.getByRole("button", { name: "Write a fresh guide" }));
+    });
+    await step("the panel says the guide is ahead of the diff on screen, with the way to show it", async () => {
+      await canvas.findByText(BEHIND);
+      await expect(canvas.queryByText(/^Guide ready/)).toBeNull();
+      await expect(within(canvasElement.querySelector(".gdbox")).getByRole("button", { name: "Show the new push" })).toBeVisible();
+    });
+    await step("step 1 opens at its lines on the diff on screen, says they differ, and marks no line new", async () => {
+      document.activeElement?.blur?.();
+      await userEvent.keyboard("j");
+      await canvas.findByRole("heading", { name: "Backoff: 1, 5 and 25 minutes" });
+      await waitFor(() => expect(address.location.search).toContain("line=18"));
+      await canvas.findByText(/These lines differ in the diff on screen/);
+      await wait(400);
+      await expect(shadowLines(sectionOf(canvasElement, "crates/mailer/src/retry.rs")).filter((line) => line.hasAttribute("data-fresh"))).toHaveLength(0);
+    });
+    await step("Show the new push: the guide is current", async () => {
+      await userEvent.click(within(canvasElement.querySelector(".gdcard")).getByRole("button", { name: "Show the new push" }));
+      await waitFor(() => expect(canvas.queryByText(/These lines differ in the diff on screen/)).toBeNull());
+      await expect(canvas.queryByText(BEHIND)).toBeNull();
+    });
+  },
+};
+
+const behindState = {
+  parameters: { server: behind(NEWER) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(BEHIND);
+    server.refresh();
+    await canvas.findByText(/A new push came/);
+    await tap(canvas.getByRole("button", { name: /^Walk / }));
+    const card = await waitFor(() => canvasElement.querySelector(".gdcard h2"));
+    // A desktop opened at retry.rs walks from its step, 1; a phone starts at lib.rs's step, 2.
+    if (card.textContent !== "Backoff: 1, 5 and 25 minutes") await tap(within(canvasElement.querySelector(".gdwalk")).getAllByRole("button", { name: /Backoff: 1, 5 and 25 minutes/ })[0]);
+    await canvas.findByText(/These lines differ in the diff on screen/);
+  },
+};
+/** The guide ahead of the diff, at 1440 by 900. */
+export const GuideNewerDesktop = { ...behindState, args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" } };
+/** The guide ahead of the diff, at 390 by 844. */
+export const GuideNewerPhone = { ...behindState, globals: { viewport: { value: "phone" } } };
+
+const outsideLines = {
+  parameters: { server: routes({ "GET /api/tasks/1/guide": READ }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await tap(within(canvasElement.querySelector(".gdstrip")).getByRole("button", { name: "Outside the guide" }));
+    await canvas.findByText("60 changed lines of the steps' own files are in no step.");
+    await canvas.findByText("13 of 78 changed lines are in a step. 65 are not.");
+    const lines = within(canvasElement.querySelector(".gdlines"));
+    await expect(lines.getByRole("button", { name: /crates\/mailer\/src\/retry\.rs.*35 of 40 changed lines in no step/ })).toBeVisible();
+    await tap(lines.getByRole("button", { name: /crates\/mailer\/tests\/retry\.rs/ }));
+    await waitFor(() => expect(address.location.search).toContain("file=crates%2Fmailer%2Ftests%2Fretry.rs"));
+    await waitFor(() => expect(address.location.search).toContain("line=1"));
+  },
+};
+/** What the steps leave out of their own files, at 1440 by 900: counted, and a tap away. */
+export const OutsideLinesDesktop = outsideLines;
+/** The same at 390 by 844. */
+export const OutsideLinesPhone = { ...outsideLines, globals: { viewport: { value: "phone" } } };
+
+// A guide whose steps name every file, docs/mailer.md only in step 3's `more`.
+const EVERY = { ...READ, outside: [], guide: { ...GUIDE, steps: [GUIDE.steps[0], GUIDE.steps[1], { ...GUIDE.steps[2], more: [{ file: "docs/mailer.md", lines: "1-2" }] }] } };
+/** Every file in a step still has an Outside station for the lines no step shows; a file named only in `more` carries its step's tag. */
+export const EveryFileInAStep = {
+  parameters: { server: routes({ "GET /api/tasks/1/guide": EVERY }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await waitFor(() => expect(sectionOf(canvasElement, "docs/mailer.md")?.querySelector(".dfguide")?.textContent).toBe("step 3"));
+    await userEvent.click(await within(canvasElement.querySelector(".gdstrip")).findByRole("button", { name: "Outside the guide" }));
+    await canvas.findByText("The guide's steps show every file.");
+    await canvas.findByText("60 changed lines of the steps' own files are in no step.");
+  },
+};
+
+/** A start that another start is reading the diff for answers 202: the page reads again until the guide shows. */
+export const StartWhileAnotherStarts = {
+  parameters: { server: routes({ "GET /api/tasks/1/guide": [NONE, NONE, RUNNING], "POST /api/tasks/1/guide": fail(202, { state: "starting", reason: "another start of this task's guide reads its diff" }) }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(starts(server)).toHaveLength(1));
+    await canvas.findByText("A review guide is being written", {}, { timeout: 8000 });
+    await expect(starts(server)).toHaveLength(1);
+  },
+};
+
+/** Enter after a click on an option checks it, once. */
+export const QuizEnterAfterClick = {
+  parameters: { server: routes({ "GET /api/tasks/1/guide": READ, "POST /api/tasks/1/guide/answers": { right: true, answer: 1, why: null } }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Quiz" }));
+    await userEvent.click(await canvas.findByRole("radio", { name: /^5 minutes/ }));
+    await userEvent.keyboard("{Enter}");
+    await canvas.findByText("Right.");
+    await expect(sent(server, "POST", "/api/tasks/1/guide/answers").map((request) => request.body)).toEqual([{ guide: 4, question: "1", option: 1 }]);
+  },
+};
+
+// A guide with a long word in a step's title and in the quiz, and a link in an option.
+const LONG = "retry_with_exponential_backoff_until_the_invoice_mailer_gives_up_for_good_and_logs_it";
+const WORDY = { ...READ, guide: { ...GUIDE, steps: [{ ...GUIDE.steps[0], title: `The ${LONG} call` }, ...GUIDE.steps.slice(1)], quiz: { pass: 1, questions: [
+  { ...GUIDE.quiz.questions[0], question: `What does ${LONG} wait?`, options: [`See https://example.com/retry and ${LONG}`, "5 minutes", "[a link](https://example.com)", "#12"] },
+] } } };
+const inside = async (element) => {
+  await expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
+  await expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+};
+/** On a phone, a long word wraps in a step's title and in the quiz, and no quiz option holds a link. */
+export const LongWords = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: routes({ "GET /api/tasks/1/guide": WORDY }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await tap(await canvas.findByRole("button", { name: /Walk from step 2/ }));
+    await tap(within(canvasElement.querySelector(".gdwalk")).getAllByRole("button", { name: /The retry_with/ })[0]);
+    await inside(await waitFor(() => canvasElement.querySelector(".gdcard h2")));
+    await inside(canvasElement.querySelector(".gdwalk"));
+    await tap(canvas.getByRole("button", { name: "Quiz" }));
+    await inside(await waitFor(() => canvasElement.querySelector(".qz h2")));
+    for (const option of canvasElement.querySelectorAll(".qzopt")) await inside(option);
+    await expect(canvasElement.querySelectorAll(".qzopts a")).toHaveLength(0);
+  },
+};
+
+/** An older guide that still runs has its Stop beside a ready guide, a failed one and none. */
+export const StopAnOlderGuide = {
+  parameters: { server: routes({ "GET /api/tasks/1/guide": [{ ...READ, others: [{ id: 3, head: BASE, state: "running", reason: null }] }, { ...QUEUED, state: "failed", reason: "usage cap reached", others: [{ id: 3, head: BASE, state: "running", reason: null }] }], "POST /api/tasks/1/guide/stop": { ok: "stopped" } }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await userEvent.click(canvas.getByRole("button", { name: "Stop guide 3" }));
+    await waitFor(() => expect(sent(server, "POST", "/api/tasks/1/guide/stop").map((request) => request.body)).toEqual([{ guide: 3 }]));
+    server.refresh();
+    await canvas.findByText("The guide could not be written");
+    await expect(canvas.getByRole("button", { name: "Stop guide 3" })).toBeVisible();
+  },
+};

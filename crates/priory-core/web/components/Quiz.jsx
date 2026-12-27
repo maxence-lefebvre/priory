@@ -3,6 +3,7 @@
 import { memo, useState } from "react";
 import { createPortal } from "react-dom";
 import { marked } from "../diffs.js";
+import { visible } from "../md.js";
 import { failureWords } from "../session.js";
 import { Icon } from "./Icon.jsx";
 import { Markdown } from "./Md.jsx";
@@ -63,7 +64,8 @@ export const Quiz = memo(function Quiz({ questions, answers, first, cited, score
     if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest?.("a, input, textarea")) return;
     const number = Number(event.key);
     if (question && !graded && Number.isInteger(number) && number >= 1 && number <= question.options.length) setPicked(number - 1);
-    else if (event.key === "Enter" && question && event.target.closest?.("button") === null) enter();
+    // Enter on an option checks it: the button's own click would only pick it again.
+    else if (event.key === "Enter" && question && (event.target.closest?.("button") === null || event.target.closest?.(".qzopt"))) enter();
     else if ((event.key === "s" || event.key === "S") && question) onSkip();
     else if ((event.key === "r" || event.key === "R") && !question) again();
     else return;
@@ -107,7 +109,8 @@ export const Quiz = memo(function Quiz({ questions, answers, first, cited, score
           return (
             <button key={n} type="button" role="radio" aria-checked={picked === n} disabled={Boolean(graded)} className={`qzopt${no ? " no" : ""}${yes ? " yes" : ""}`} onClick={() => setPicked(n)}>
               <span className="qzradio" aria-hidden="true">{no ? <Icon name="x" size="s15" /> : yes ? <Icon name="check" size="s15" /> : null}</span>
-              <span className="qztext"><Markdown text={String(option)} strict blocks={false} inline /></span>
+              {/* Plain text: a tap meant to pick must never follow a link out of the page. */}
+              <span className="qztext">{visible(String(option))}</span>
               {no ? <span className="qzword">Not this one</span> : yes ? <span className="qzword">Right</span> : <kbd aria-hidden="true">{n + 1}</kbd>}
             </button>
           );

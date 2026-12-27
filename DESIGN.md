@@ -1427,11 +1427,12 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   - waiting or writing: a spinner, "A review guide waits to be written" with the server's reason,
     such as "Waits for room: 0.4 GB of memory free, 1 GB needed", or "A review guide is being
     written", the commit it is for, and a ghost "Do not write this one" or "Stop writing this one".
-    Another guide of the pull request that waits or runs is listed with "Stop guide 3", so each
-    Stop names what it stops.
+    In every state, another guide of the pull request that waits or runs is listed with "Stop
+    guide 3", so each Stop names what it stops.
   - idle: "No guide yet" and why none started: a change under 50 lines ("A small change, 12 lines:
     a guide starts on a tap."), the device's setting off, with a link to Settings, or a closed
-    pull request. A secondary "Write a guide" starts one.
+    pull request. A secondary "Write a guide" starts one. A start that another start answers with
+    `202` keeps the button busy and reads again every 2 s, for 30 s at most.
   - failed or stopped: `triangle-alert` in `--warn-text`, the reason, "The diff is whole without
     a guide", and "Try again" or "Write it again".
   - ready: "Guide ready: 5 steps, quiz of 3", who wrote it ("Written by a run of haiku" or "From
@@ -1439,6 +1440,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
     and a secondary "Keep reading", which shrinks the box to one line.
   - after a push: "A push came after this guide was written", which steps changed, and a
     secondary "Write a fresh guide". The steps move to the diff on screen.
+  - a guide for a push not shown yet: "This guide is for commit c0ffee4, and you still read
+    a1f3c9e", which steps differ there, and a secondary "Show the new push". The steps move back to
+    the diff on screen, and no line carries the diamond. A step whose lines differ says "These lines
+    differ in the diff on screen", with "Show the new push".
   - another runner's task, offline or a failed read: one sentence that says where the guide is or
     what failed, with no dead button.
 - **Guide walk**: the panel gives way to the stations as rows: a numbered square, the step's title
@@ -1450,12 +1455,18 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   and 3 around them, between two `--raised` bars: "386 lines of the diff above, outside this
   step." with a ghost Show. A step's lines carry a 2 px `--text` rail in the gutter. After a push,
   a line new since the guide carries a diamond, and a quiz's cited line an outline. The file's
-  head carries a "step 3" tag, or a dashed "not in the guide" for a file outside it. A guide never
-  marks a file viewed. Away from the step's file, the diff bar holds "Back to step N `0`".
+  head carries a "step 3" tag, also for a file a step names only among its other ranges, or a
+  dashed "not in the guide" for a file outside it. A guide never marks a file viewed. Away from the
+  step's file, the diff bar holds "Back to step N `0`". A draft or an open comment box on lines the
+  window folds away sits above the file's lines, with "Step 1 shows lines 20 to 24 of this file, so
+  these lines are folded away."
 - **Outside the guide**: its station says how many files and lines no step shows, and the tree
   shows only those files, in the same folders, under All and Outside as a segmented control. The
-  diff lists the same files as the tree and opens the first of them. Opening a file of a step
-  brings every file back.
+  diff lists the same files as the tree and opens the first of them. It also counts the changed
+  lines of the steps' own files that no step shows, with one row per file that opens its first such
+  line, so a step on 5 of a file's 900 lines never counts the file as read. The station shows
+  whenever a file or a line is outside. All, a draft, or a file opened elsewhere brings every file
+  back. A file with an open comment box stays listed.
 - **Quiz**: a card that blocks nothing: "Quiz, question 1 of 3", "A reading aid. It never blocks
   your answer or a merge.", the question, and up to four options as radio rows with their digit.
   `1` to `4`, `Enter` and `S` act only while the quiz holds the focus. Its buttons, Check, Try

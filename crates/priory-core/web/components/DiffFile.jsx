@@ -80,8 +80,8 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
   const [drawn, setDrawn] = useState({ hidden: 0, cut: 0, plain: false });
   // The page reads the lines a key comments on from here.
   useEffect(() => {
-    if (served?.hunks) onHunks?.(fileKey, served.hunks);
-  }, [served, fileKey, onHunks]);
+    if (served?.hunks) onHunks?.(fileKey, served.hunks, whole?.hunks);
+  }, [served, whole, fileKey, onHunks]);
 
   useEffect(() => {
     const element = box.current;

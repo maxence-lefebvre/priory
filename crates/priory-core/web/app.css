@@ -1995,6 +1995,9 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .qzopt.no .qzradio, .qzopt.no .qzword { color: var(--danger-text); }
 .qzopt.yes .qzradio, .qzopt.yes .qzword { color: var(--ok-text); }
 .qzword { font: 600 13px/1 var(--font-ui); }
+/* A long word wraps instead of pushing a phone's screen wider. */
+.gdwalk, .gdcard, .gdout, .qz, .qzopts { grid-template-columns: minmax(0, 1fr); }
+.gdcard h2, .gdout h2, .qz h2, .qztext, .qzwhy, .gdcard .md { min-width: 0; overflow-wrap: anywhere; }
 .qzwhy { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--line); background: var(--surface); color: var(--text); }
 .qzdone { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
 .qzdone li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; padding: 10px 12px; color: var(--text); }

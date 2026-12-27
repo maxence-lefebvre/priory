@@ -48,6 +48,9 @@ export function useMoves(task, from, to, names) {
   return { state: "ready", at };
 }
 
+/** The first page of hunks of each file `paths` names, on the diff on screen, `at`: what the guide's steps show of them. */
+export const useStepHunks = (task, at, paths, wanted) => useQuery({ ...moves(task, at?.base, at?.head, paths), enabled: usePageReads() && wanted && Boolean(at?.head) && paths.length > 0 });
+
 /** The person's drafts, held review and sent reviews on the task's pull request. */
 export const useComments = (task, wanted) => useQuery({ ...comments(task), enabled: usePageReads() && wanted, retry: false });
 
