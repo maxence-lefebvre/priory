@@ -11,6 +11,9 @@ fn read(address: &str) -> [Value; 2] {
     ]
 }
 
+/// A change: its name, its SQL, and whether a panel shows it.
+type Change = (&'static str, &'static str, fn(&Value) -> bool);
+
 fn wakes_from(panel: &Value, source: &str) -> usize {
     let wakes = panel["wakes"].as_array().into_iter().flatten();
     wakes.filter(|wake| wake["source"] == source).count()
@@ -26,7 +29,7 @@ fn each_change_an_abbots_page_shows_reaches_its_next_read() {
            (1, 'cli:fix-1', 'implement', 'implement', 'running', 'now', 'me/standup', 0, 'cli', 's', '2026-11-17T10:00:00Z', '2026-11-17T10:00:00Z', '{\"abbot\":\"bonjour\"}');",
     )
     .unwrap();
-    let changes: [(&str, &str, fn(&Value) -> bool); 6] = [
+    let changes: [Change; 6] = [
         (
             "a task's state",
             "UPDATE tasks SET state = 'done', changed = '2026-11-17T11:59:00Z' WHERE id = 1",
