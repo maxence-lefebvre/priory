@@ -1,14 +1,13 @@
-use crate::merge_lines::MERGED;
 use priory_factory::factory::Price;
 use priory_intake::intake::STEP_COST;
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub mod asks;
 pub mod attention;
 pub mod consults;
-mod costs;
+pub(crate) mod costs;
 pub mod debates;
 pub mod intake;
 
@@ -292,7 +291,9 @@ pub(crate) fn dollars(tokens: &[i64; 4], price: &Price) -> f64 {
 }
 
 /// What `priory costs` can split the current window's cost by.
-pub const BY: [&str; 6] = ["workflow", "agent", "model", "machine", "repo", "lane"];
+pub const BY: [&str; 7] = [
+    "workflow", "agent", "model", "machine", "repo", "lane", "task",
+];
 
 /// The cost of a set of records: priced tokens in dollars, the tokens of models without a price
 /// apart, and the records whose tokens are unknown.
@@ -313,9 +314,25 @@ struct Total {
     done: i64,
     dropped: i64,
     requested: i64,
+    /// The runners whose costs of these days have not reached this machine.
+    missing: BTreeSet<String>,
+    /// Up to `costs::LANDED` of a day's merges, as pull request and title, and how many more.
+    landed: Vec<(String, Option<String>)>,
+    landed_more: i64,
 }
 
 impl Total {
+    /// Adds the records of `other`.
+    fn absorb(&mut self, other: Total) {
+        self.priced |= other.priced;
+        self.dollars += other.dollars;
+        self.tokens.add(&other.tokens);
+        for (model, tokens) in other.unpriced {
+            self.unpriced.entry(model).or_default().add(&tokens);
+        }
+        self.unknown += other.unknown;
+    }
+
     fn add(&mut self, model: &str, tokens: Option<&Tokens>, prices: &BTreeMap<String, Price>) {
         let Some(tokens) = tokens else {
             self.unknown += 1;
@@ -356,37 +373,64 @@ impl Total {
         Some(self.cost()? * 1000.0 / added as f64)
     }
 
-    /// A day's entry of `--json`: its total and the work merged.
-    fn day_json(&self, day: &str) -> Value {
+    /// A day's entry of `--json`: its total, the runners it lacks and the work merged. Its cost is
+    /// null when every runner it counts, `counted`, is missing, and its tasks when they are another
+    /// machine's, not `own`.
+    fn day_json(&self, day: &str, counted: usize, own: bool) -> Value {
         let mut json = self.json();
+        let unknown = self.unknown_day(counted);
+        if unknown {
+            json["cost_usd"] = Value::Null;
+        }
+        let per_1k_added = self.per_1k_added().filter(|_| !unknown);
+        let own = |count: i64| own.then_some(count);
         json["day"] = json!(day);
+        json["missing"] = json!(self.missing);
         json["merges"] = json!(self.merges);
         json["added"] = json!(self.added());
         json["deleted"] = json!(self.deleted());
         json["lines_unknown"] = json!(self.lines_unknown);
-        json["done"] = json!(self.done);
-        json["dropped"] = json!(self.dropped);
-        json["requested"] = json!(self.requested);
-        json["cost_per_1k_added_usd"] = json!(self.per_1k_added());
+        json["landed"] = self
+            .landed
+            .iter()
+            .map(|(pull_request, title)| json!({ "pull_request": pull_request, "title": title }))
+            .collect();
+        json["landed_more"] = json!(self.landed_more);
+        json["done"] = json!(own(self.done));
+        json["dropped"] = json!(own(self.dropped));
+        json["requested"] = json!(own(self.requested));
+        json["cost_per_1k_added_usd"] = json!(per_1k_added);
         json
     }
 
     /// A day's row of the text table.
-    fn day_row(&self, day: &str) -> String {
-        let lines = |lines: Option<i64>| lines.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    fn day_row(&self, day: &str, counted: usize, own: bool) -> String {
+        let count = |count: Option<i64>| count.map_or_else(|| "-".to_owned(), |n| n.to_string());
+        let unknown = self.unknown_day(counted);
         let ratio = self
             .per_1k_added()
+            .filter(|_| !unknown)
             .map_or_else(|| "-".to_owned(), |usd| format!("${usd:.6}"));
+        let cells = self.cells();
+        let cells = match cells.split_once('\t') {
+            Some((_, notes)) if unknown => format!("-\t{notes}"),
+            _ => cells,
+        };
+        let own = |tasks: i64| count(own.then_some(tasks));
         format!(
-            "{day}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{ratio}",
-            self.cells(),
+            "{day}\t{cells}\t{}\t{}\t{}\t{}\t{}\t{}\t{ratio}",
             self.merges,
-            lines(self.added()),
-            lines(self.deleted()),
-            self.done,
-            self.dropped,
-            self.requested,
+            count(self.added()),
+            count(self.deleted()),
+            own(self.done),
+            own(self.dropped),
+            own(self.requested),
         )
+    }
+
+    /// Whether the day lacks every one of the `counted` runners, so its cost is unknown.
+    fn unknown_day(&self, counted: usize) -> bool {
+        counted > 0 && self.missing.len() == counted
     }
 
     fn json(&self) -> Value {
@@ -425,6 +469,10 @@ impl Total {
                 priory_factory::plural(self.unknown as usize, "record", "records")
             ));
         }
+        if !self.missing.is_empty() {
+            let missing = self.missing.iter().cloned().collect::<Vec<_>>();
+            notes.push(format!("no costs here yet from {}", missing.join(", ")));
+        }
         if self.lines_unknown > 0 {
             notes.push(format!(
                 "lines unknown for {}",
@@ -457,6 +505,13 @@ pub struct Costs {
     since_days: [String; 2],
     days: BTreeMap<String, Total>,
     split: BTreeMap<String, Total>,
+    /// With the split by task: each task's title and runners, and the tasks past `costs::COSTLIEST`.
+    tasks: BTreeMap<String, (Option<String>, BTreeSet<String>)>,
+    rest: Option<(usize, Total)>,
+    /// Whether the tasks ended and requested are this report's: false for another runner's.
+    own: bool,
+    /// How many runners the report counts, so a day that lacks every one of them is unknown.
+    counted: usize,
     /// Each split value and scorer with its runs' latest verdicts in the current window: pass, fail,
     /// error and not applicable.
     scores: Vec<(String, String, [i64; 4])>,
@@ -520,15 +575,54 @@ pub fn window(db: &Connection, since: Option<&str>, now: &str) -> Result<Window,
     }
 }
 
+/// The priced records from `?1` to `?3`: each one's local day, whether it is from `?2` on, its
+/// split value by `key` or, for another runner's, by `sent`, its model, whether it has tokens, its
+/// four token counts and its runner, `?4` for this machine's own. Another runner's cost counts at
+/// its record's own time: `inbox.time` is when it was sent.
+pub(crate) fn priced(key: &str, sent: &str) -> String {
+    format!(
+        "SELECT date(trace.time, 'localtime'), trace.time >= ?2, {key},
+           coalesce(json_extract(trace.event, '$.data.model'), '-'),
+           json_extract(trace.event, '$.data.tokens') IS NOT NULL,
+           coalesce(json_extract(trace.event, '$.data.tokens.input'), 0),
+           coalesce(json_extract(trace.event, '$.data.tokens.output'), 0),
+           coalesce(json_extract(trace.event, '$.data.tokens.cache_read'), 0),
+           coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0), ?4
+         FROM trace
+         LEFT JOIN tasks ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
+         LEFT JOIN runs ON runs.id = CAST(json_extract(trace.event, '$.data.run') AS INTEGER)
+         WHERE trace.time >= ?1 AND trace.time < ?3
+         AND (trace.type IN ('factory.handler.called', 'factory.summarizer.called',
+             'factory.guide.called', 'factory.debate.turn_ended')
+           OR (trace.type = 'factory.step.ended'
+           AND json_extract(trace.event, '$.data.decider') = 'model'
+           AND json_extract(trace.event, '$.data.debate') IS NULL))
+         UNION ALL
+         SELECT date(json_extract(data, '$.time'), 'localtime'),
+           json_extract(data, '$.time') >= ?2, {sent},
+           coalesce(json_extract(data, '$.model'), '-'),
+           json_extract(data, '$.tokens') IS NOT NULL,
+           coalesce(json_extract(data, '$.tokens.input'), 0),
+           coalesce(json_extract(data, '$.tokens.output'), 0),
+           coalesce(json_extract(data, '$.tokens.cache_read'), 0),
+           coalesce(json_extract(data, '$.tokens.cache_write'), 0), json_extract(data, '$.runner')
+         FROM inbox WHERE type = '{STEP_COST}'
+         AND json_extract(data, '$.time') >= ?1 AND json_extract(data, '$.time') < ?3
+         AND id NOT IN (SELECT id FROM trace)"
+    )
+}
+
 /// The costs of model steps, handler calls and summarizer calls in `window` and the one before
 /// it, priced from `prices`, with the merges of owned pull requests. Days are local, and also
-/// count the lines merged and this machine's tasks ended and requested.
+/// count the lines merged and this machine's tasks ended and requested. With `machine`, one of
+/// `runners`, only that runner's records and merges count.
 pub fn costs(
     db: &Connection,
     prices: &BTreeMap<String, Price>,
     runners: &[String],
     window: &Window,
     by: &str,
+    machine: Option<&str>,
 ) -> Result<Costs, String> {
     let key = match by {
         "workflow" => "coalesce(json_extract(trace.event, '$.data.workflow'), '-')",
@@ -545,6 +639,7 @@ pub fn costs(
         }
         "repo" => "coalesce(tasks.repo, '-')",
         "lane" => "coalesce(tasks.lane, '-')",
+        "task" => "coalesce(tasks.key, '-')",
         _ => return Err(format!("--by {by:?} is none of {}", BY.join(", "))),
     };
     // A cost message names its split values itself, and a machine it lacks by its runner.
@@ -553,6 +648,7 @@ pub fn costs(
             "coalesce(json_extract(data, '$.machine'), json_extract(data, '$.runner'), '-')"
                 .to_owned()
         }
+        "task" => "coalesce(json_extract(data, '$.key'), '-')".to_owned(),
         _ => format!("coalesce(json_extract(data, '$.{by}'), '-')"),
     };
     let error = |error: rusqlite::Error| error.to_string();
@@ -565,6 +661,9 @@ pub fn costs(
         db.query_row("SELECT date(?1, 'localtime')", [at], |row| row.get(0))
             .map_err(error)
     };
+    let me = crate::runners::me(db).map_err(error)?;
+    let runners = costs::runners(db, runners).map_err(error)?;
+    let missing = costs::missing(db, &runners, machine, previous, until)?;
     let mut costs = Costs {
         by: by.to_owned(),
         windows: [
@@ -574,52 +673,35 @@ pub fn costs(
         since_days: [local_date(start)?, local_date(previous)?],
         days: BTreeMap::new(),
         split: BTreeMap::new(),
+        tasks: BTreeMap::new(),
+        rest: None,
+        own: machine.is_none() || machine == me.as_deref(),
+        counted: machine.map_or(runners.len(), |_| 1),
         scores: Vec::new(),
         caps: Vec::new(),
         held: Vec::new(),
-        runners: costs::runners(db, runners).map_err(error)?,
+        runners,
     };
-    // Another runner's cost counts at its record's own time: `inbox.time` is when it was sent.
-    let mut statement = db
-        .prepare(&format!(
-            "SELECT date(trace.time, 'localtime'), trace.time >= ?2, {key},
-               coalesce(json_extract(trace.event, '$.data.model'), '-'),
-               json_extract(trace.event, '$.data.tokens') IS NOT NULL,
-               coalesce(json_extract(trace.event, '$.data.tokens.input'), 0),
-               coalesce(json_extract(trace.event, '$.data.tokens.output'), 0),
-               coalesce(json_extract(trace.event, '$.data.tokens.cache_read'), 0),
-               coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0)
-             FROM trace
-             LEFT JOIN tasks ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
-             LEFT JOIN runs ON runs.id = CAST(json_extract(trace.event, '$.data.run') AS INTEGER)
-             WHERE trace.time >= ?1 AND trace.time < ?3
-             AND (trace.type IN ('factory.handler.called', 'factory.summarizer.called',
-                 'factory.guide.called', 'factory.debate.turn_ended')
-               OR (trace.type = 'factory.step.ended'
-               AND json_extract(trace.event, '$.data.decider') = 'model'
-               AND json_extract(trace.event, '$.data.debate') IS NULL))
-             UNION ALL
-             SELECT date(json_extract(data, '$.time'), 'localtime'),
-               json_extract(data, '$.time') >= ?2, {sent},
-               coalesce(json_extract(data, '$.model'), '-'),
-               json_extract(data, '$.tokens') IS NOT NULL,
-               coalesce(json_extract(data, '$.tokens.input'), 0),
-               coalesce(json_extract(data, '$.tokens.output'), 0),
-               coalesce(json_extract(data, '$.tokens.cache_read'), 0),
-               coalesce(json_extract(data, '$.tokens.cache_write'), 0)
-             FROM inbox WHERE type = '{STEP_COST}'
-             AND json_extract(data, '$.time') >= ?1 AND json_extract(data, '$.time') < ?3
-             AND id NOT IN (SELECT id FROM trace)"
-        ))
+    for (day, runners) in missing {
+        let at = usize::from(day < costs.since_days[0]);
+        costs.windows[at].2.missing.extend(runners.iter().cloned());
+        costs.days.entry(day).or_default().missing = runners;
+    }
+    let mut statement = db.prepare(&priced(key, &sent)).map_err(error)?;
+    let mut rows = statement
+        .query(params![previous, start, until, me])
         .map_err(error)?;
-    let mut rows = statement.query([previous, start, until]).map_err(error)?;
     while let Some(row) = rows.next().map_err(error)? {
-        let (day, current, key, model): (String, bool, String, String) = (
+        let (day, current, key, model, runner): (String, bool, String, String, Option<String>) = (
             row.get(0).map_err(error)?,
             row.get(1).map_err(error)?,
             row.get(2).map_err(error)?,
             row.get(3).map_err(error)?,
+            row.get(9).map_err(error)?,
         );
+        if machine.is_some_and(|machine| runner.as_deref() != Some(machine)) {
+            continue;
+        }
         let tokens = match row.get::<_, bool>(4).map_err(error)? {
             true => Some(Tokens([
                 row.get(5).map_err(error)?,
@@ -639,6 +721,10 @@ pub fn costs(
             .or_default()
             .add(&model, tokens, prices);
         if current {
+            if by == "task" {
+                let machines = &mut costs.tasks.entry(key.clone()).or_default().1;
+                machines.extend(runner);
+            }
             costs
                 .split
                 .entry(key)
@@ -646,32 +732,29 @@ pub fn costs(
                 .add(&model, tokens, prices);
         }
     }
-    let mut statement = db
-        .prepare(&format!(
-            "{MERGED} SELECT date(time, 'localtime'), time >= ?2, count(*),
-               coalesce(sum(merge_lines.added), 0), coalesce(sum(merge_lines.deleted), 0),
-               count(*) - count(merge_lines.added)
-             FROM merged LEFT JOIN merge_lines ON merge_lines.pull_request = merged.subject
-             WHERE time >= ?1 AND time < ?3 GROUP BY 1, 2"
-        ))
-        .map_err(error)?;
-    let merges = statement
-        .query_map([previous, start, until], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, bool>(1)?,
-                [row.get::<_, i64>(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
-            ))
-        })
-        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
-        .map_err(error)?;
-    for (day, current, [merged, added, deleted, unknown]) in merges {
-        costs.windows[usize::from(!current)].2.merges += merged;
-        let day = costs.days.entry(day).or_default();
-        day.merges += merged;
-        day.added += added;
-        day.deleted += deleted;
-        day.lines_unknown += unknown;
+    if by == "task" {
+        costs.costliest(db).map_err(error)?;
+    }
+    let merges = costs::landed(db, me.as_deref(), previous, until).map_err(error)?;
+    for merge in merges {
+        if machine.is_some_and(|machine| merge.runner.as_deref() != Some(machine)) {
+            continue;
+        }
+        let current = merge.time >= *start;
+        costs.windows[usize::from(!current)].2.merges += 1;
+        let day = costs.days.entry(merge.day).or_default();
+        day.merges += 1;
+        match merge.lines {
+            Some((added, deleted)) => {
+                day.added += added;
+                day.deleted += deleted;
+            }
+            None => day.lines_unknown += 1,
+        }
+        match day.landed.len() < costs::LANDED {
+            true => day.landed.push((merge.pull_request, merge.title)),
+            false => day.landed_more += 1,
+        }
     }
     // A task counts once per generation: when it was requested, and when it ended.
     let mut statement = db
@@ -733,6 +816,10 @@ pub fn costs(
         })
         .and_then(Iterator::collect)
         .map_err(error)?;
+    if by == "task" {
+        let kept = &costs.split;
+        costs.scores.retain(|(key, _, _)| kept.contains_key(key));
+    }
     Ok(costs)
 }
 
@@ -745,10 +832,44 @@ impl Costs {
         self
     }
 
+    /// Keeps the `costs::COSTLIEST` costliest tasks of the split, with their titles, and sums the
+    /// others into `rest`.
+    fn costliest(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let ranked: Vec<String> = self
+            .ranked()
+            .into_iter()
+            .map(|(key, _)| key.clone())
+            .collect();
+        let mut rest = (0, Total::default());
+        for key in ranked.iter().skip(costs::COSTLIEST) {
+            if let Some(total) = self.split.remove(key) {
+                rest.0 += 1;
+                rest.1.absorb(total);
+            }
+            self.tasks.remove(key);
+        }
+        self.rest = Some(rest);
+        for (key, (title, _)) in &mut self.tasks {
+            *title = costs::task_title(db, key)?;
+        }
+        Ok(())
+    }
+
+    /// The split's values in order: costliest first by task, else sorted.
+    fn ranked(&self) -> Vec<(&String, &Total)> {
+        let mut ranked: Vec<_> = self.split.iter().collect();
+        if self.by == "task" {
+            let dollars = |total: &Total| total.cost().unwrap_or(0.0);
+            ranked.sort_by(|(_, a), (_, b)| dollars(b).total_cmp(&dollars(a)));
+        }
+        ranked
+    }
+
     pub fn json(&self) -> Value {
         let window = |at: usize| {
             let (since, until, total) = &self.windows[at];
             let mut json = total.json();
+            json["missing"] = json!(total.missing);
             json["since"] = json!(since);
             json["since_day"] = json!(self.since_days[at]);
             json["until"] = json!(until);
@@ -759,13 +880,23 @@ impl Costs {
             "by": self.by,
             "current": window(0),
             "previous": window(1),
-            "days": self.days.iter().map(|(day, total)| total.day_json(day))
+            "days": self.days.iter()
+                .map(|(day, total)| total.day_json(day, self.counted, self.own))
                 .collect::<Vec<_>>(),
-            "split": self.split.iter().map(|(key, total)| {
+            "split": self.ranked().into_iter().map(|(key, total)| {
                 let mut json = total.json();
                 json[&self.by] = json!(key);
+                if let Some((title, machines)) = self.tasks.get(key) {
+                    json["title"] = json!(title);
+                    json["machines"] = json!(machines);
+                }
                 json
             }).collect::<Vec<_>>(),
+            "split_rest": self.rest.as_ref().map(|(tasks, total)| {
+                let mut json = total.json();
+                json["tasks"] = json!(tasks);
+                json
+            }),
             "scores": self.scores.iter().map(|(key, scorer, [pass, fail, error, not_applicable])| {
                 json!({ (&self.by): key, "scorer": scorer, "pass": pass, "fail": fail,
                         "error": error, "not_applicable": not_applicable })
@@ -790,12 +921,16 @@ impl Costs {
             "day\tcost\tnotes\tmerges\tadded\tdeleted\tdone\tdropped\trequested\tper_1k_added",
         );
         for (day, total) in &self.days {
-            crate::state::emit(&total.day_row(day));
+            crate::state::emit(&total.day_row(day, self.counted, self.own));
         }
         crate::state::emit("");
         crate::state::emit(&format!("{}\tcost\tnotes", self.by));
-        for (key, total) in &self.split {
+        for (key, total) in self.ranked() {
             crate::state::emit(&format!("{key}\t{}", total.cells()));
+        }
+        if let Some((tasks, total)) = self.rest.as_ref().filter(|(tasks, _)| *tasks > 0) {
+            let others = priory_factory::plural(*tasks, "other task", "other tasks");
+            crate::state::emit(&format!("{others}\t{}", total.cells()));
         }
         crate::state::emit("");
         crate::state::emit(&format!(
