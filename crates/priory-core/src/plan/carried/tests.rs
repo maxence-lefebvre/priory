@@ -680,6 +680,40 @@ fn a_run_names_only_an_ask_of_its_own_task() {
         foreign_to_run(&setup.db, Some("build-1"), &approved),
         Ok(())
     );
+
+    // On a runner, the ask's own runner's name names it too, and another runner's never does.
+    setup
+        .db
+        .execute("INSERT INTO runner (id, name) VALUES (1, 'server')", [])
+        .unwrap();
+    let of = |runner: &str| ApprovedBy {
+        runner: Some(runner.to_owned()),
+        ask: 1,
+    };
+    assert_eq!(own(&setup.db, 1, &of("server")), Ok(true));
+    assert_eq!(own(&setup.db, 1, &of("desk")), Ok(false));
+    assert_eq!(own(&setup.db, 1, &approved), Ok(true));
+}
+
+#[test]
+fn a_prompt_pasted_with_the_plan_unchanged_lets_the_build_go_on() {
+    let mut setup = approved("carry-pasted");
+    assert_eq!(setup.judged(), None);
+    setup.building();
+    let run: i64 = setup
+        .db
+        .query_row("SELECT id FROM runs WHERE session = 'build-1'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+
+    pasted(&setup.db, run).unwrap();
+    setup.write("plan.md", "# Plan\n- edited by the build\n", 0);
+
+    assert_eq!(
+        recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
+        Again::Holds
+    );
 }
 
 #[test]
