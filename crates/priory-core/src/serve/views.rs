@@ -63,6 +63,59 @@ pub(super) fn ask_picture(db: &Connection, ask: &str, n: &str, query: &str) -> R
     }
 }
 
+/// `GET /api/asks/{runner}:{ask}/pictures/{n}?v=SHA256`: this machine's copy of another runner's
+/// picture, served as a local one. Without a copy, it wants the bytes from that runner over the
+/// log and answers `202`, `422` with why the bytes it sent show none, or `503` while it is away.
+pub(super) fn remote_picture(
+    db: &Connection,
+    served: &Served,
+    runner: &str,
+    ask: &str,
+    n: &str,
+    query: &str,
+) -> Reply {
+    let (Ok(ask), Ok(n)) = (ask.parse::<i64>(), n.parse::<i64>()) else {
+        return Reply::error(404, "no such path");
+    };
+    let Some(sha256) = query.split('&').find_map(|pair| pair.strip_prefix("v=")) else {
+        return Reply::error(404, "no such picture");
+    };
+    let now = match intake::now() {
+        Ok(now) => now,
+        Err(error) => return Reply::error(500, &error),
+    };
+    let copy = match crate::runners::pictures::copy(db, runner, ask, n, sha256, now) {
+        Ok(Some(copy)) => copy,
+        Ok(None) => return Reply::error(404, "no such picture"),
+        Err(error) => return Reply::error(500, &error.to_string()),
+    };
+    use crate::runners::pictures::Copy;
+    match copy {
+        Copy::Kept(media, body) => Reply {
+            status: 200,
+            kind: crate::pictures::media(&media),
+            headers: Cow::Borrowed(EVIDENCE_INLINE),
+            body: body.into(),
+        },
+        Copy::Refused(reason) => Reply::error(422, &reason),
+        Copy::Away(since) => Reply::error(
+            503,
+            &format!("the picture is on {runner}, last seen {since}: it cannot be read now"),
+        ),
+        Copy::Missing => {
+            let from = match crate::runners::local_consumer(db) {
+                Ok((from, _)) => from,
+                Err(error) => return Reply::error(500, &error.to_string()),
+            };
+            let log = &served.remote.log;
+            match crate::runners::pictures::want(log, &from, runner, ask, n, sha256, now) {
+                Ok(()) => Reply::json(202, json!({ "fetching": runner }).to_string()),
+                Err(why) => super::remote::unsent(why, "picture"),
+            }
+        }
+    }
+}
+
 /// Every batch, or the one `which` names, as `priory batch show --json` prints it.
 /// `GET /api/runs/{id}/screen`: the run's screen, read by at most `SNAPSHOTS` requests at once.
 pub(super) fn terminal(db: &Connection, served: &Served, run: &str, query: &str) -> Reply {

@@ -1,0 +1,115 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.ask.picture.sent.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "PictureSent": {
+      "additionalProperties": false,
+      "description": "A runner sends one part of a picture's bytes that a machine wanted, at most once in 10 minutes\nper picture. The machine that wanted it joins the parts and checks them against the post.",
+      "properties": {
+        "ask": {
+          "description": "The ask's id on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "body": {
+          "description": "This part of the bytes in standard base64, at most 60 KB. The parts, joined in order and\ndecoded, are the file.",
+          "type": "string"
+        },
+        "n": {
+          "description": "The picture's place in the ask, from 0.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "part": {
+          "description": "This part's place among the parts, from 0.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "parts": {
+          "description": "How many parts the bytes take.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "runner": {
+          "description": "The runner that owns the ask.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The hash of the bytes, as the ask's post names it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "ask",
+        "n",
+        "sha256",
+        "part",
+        "parts",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner sends one part of a picture's bytes that a machine wanted, at most once in 10 minutes\nper picture. The machine that wanted it joins the parts and checks them against the post.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/PictureSent"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.ask.picture.sent",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.ask.picture.sent",
+  "type": "object"
+}

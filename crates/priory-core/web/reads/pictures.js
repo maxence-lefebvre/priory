@@ -3,19 +3,60 @@
 import { session } from "../session.js";
 import { store } from "../store.js";
 
+// The waits between reads of another runner's picture while this machine fetches it: a minute in all.
+const WAITS = [1000, 2000, 4000, 8000, 15000, 30000];
+
+const sleep = (ms, signal) => new Promise((done, fail) => {
+  const timer = setTimeout(done, ms);
+  signal?.addEventListener("abort", () => {
+    clearTimeout(timer);
+    fail(signal.reason);
+  }, { once: true });
+});
+
+/** Why the server shows no picture, in its own words: `refused` bytes, or a runner `away`. */
+class Unshown extends Error {
+  constructor(message, kind) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+const SAID = { 422: "refused", 503: "away" };
+
 // The address names the bytes' hash (`?v=`), so it never serves other bytes: a later revision's
-// picture has an address of its own, and a refresh need not read one again.
+// picture has an address of its own, and a refresh need not read one again. Another runner's
+// picture answers 202 until this machine holds a copy, so the read waits and asks again.
 export const picture = (url) => ({
   queryKey: ["picture", url],
   staleTime: Infinity,
   meta: { once: true },
   queryFn: async ({ signal }) => {
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${session.get().token}` }, signal });
-    // The error names the path without its 64-digit hash, which tells a person nothing.
-    if (!response.ok) throw new Error(`${url.split("?")[0]} answered ${response.status}`);
-    return URL.createObjectURL(await response.blob());
+    for (const wait of [...WAITS, null]) {
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${session.get().token}` }, signal });
+      if (response.status === 202) {
+        const { fetching } = await response.json().catch(() => ({}));
+        if (wait === null) throw new Unshown(`${fetching ?? "its runner"} did not send it within a minute`, "away");
+        await sleep(wait, signal);
+        continue;
+      }
+      if (SAID[response.status]) {
+        const { error } = await response.json().catch(() => ({}));
+        if (error) throw new Unshown(error, SAID[response.status]);
+      }
+      // The error names the path without its 64-digit hash, which tells a person nothing.
+      if (!response.ok) throw new Error(`${url.split("?")[0]} answered ${response.status}`);
+      return URL.createObjectURL(await response.blob());
+    }
   },
 });
+
+/** What a person reads when the picture at an address did not load: the server's reason, or the error. */
+export function unloaded(error) {
+  if (!(error instanceof Unshown)) return `Could not load it: ${error.message}.`;
+  if (error.kind === "refused") return `Not shown: ${error.message}.`;
+  return `${error.message[0].toUpperCase()}${error.message.slice(1)}.`;
+}
 
 /** Each picture address that did not load or draw, with why. */
 export const broken = store(new Map());

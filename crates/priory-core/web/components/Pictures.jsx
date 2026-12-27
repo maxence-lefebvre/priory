@@ -6,7 +6,7 @@
 import { createContext, memo, useContext, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { visible } from "../md.js";
-import { markBroken, picture as pictureRead } from "../reads/pictures.js";
+import { markBroken, picture as pictureRead, unloaded } from "../reads/pictures.js";
 import { Icon } from "./Icon.jsx";
 import { Large } from "./Viewer.jsx";
 
@@ -59,7 +59,7 @@ const Shot = memo(function Shot({ item, strict }) {
   const [undrawn, setUndrawn] = useState(false);
   const alt = item.alt || item.path;
   const caption = <Caption item={item} strict={strict} />;
-  const failed = read.error ? `Could not load it: ${read.error.message}.` : undrawn ? "Could not draw it: the browser cannot read it as a picture." : null;
+  const failed = read.error ? unloaded(read.error) : undrawn ? "Could not draw it: the browser cannot read it as a picture." : null;
   useBroken(item.url, failed, Boolean(read.data));
   const retry = () => {
     setUndrawn(false);
@@ -88,7 +88,7 @@ const Clip = memo(function Clip({ item, strict }) {
   const read = useQuery({ ...pictureRead(item.url), enabled: asked });
   const alt = item.alt || item.path;
   const meta = [lengthOf(item.duration_ms), sizeOf(item.bytes)].filter(Boolean).join(", ");
-  const failed = read.error ? `Could not load it: ${read.error.message}.` : unplayed ? "Could not play it: the browser cannot read it as a video." : null;
+  const failed = read.error ? unloaded(read.error) : unplayed ? "Could not play it: the browser cannot read it as a video." : null;
   useBroken(item.url, failed, Boolean(read.data));
   const loading = asked && (read.isFetching || (!read.data && !failed));
   const tap = () => {

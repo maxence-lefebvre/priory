@@ -1916,6 +1916,53 @@ pub struct AskPosted {
     /// `plan_file`, or null. An older runner leaves it out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_file: Option<serde_json::Value>,
+    /// The pictures and videos the ask shows, without their bytes: each with its `n`, `path`,
+    /// `alt`, `kind`, `media`, `bytes`, `width`, `height`, `duration_ms`, and its `sha256` or the
+    /// `reason` it shows none. An older runner leaves it out, and an older reader ignores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<Vec<serde_json::Value>>,
+}
+
+/// A machine whose page shows another runner's ask wants the bytes of one of its pictures, once a
+/// minute at most while the page waits. Only that runner answers, with `priory.ask.picture.sent`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PictureWanted {
+    /// The runner that owns the ask.
+    pub runner: String,
+    /// The ask's id on that runner.
+    pub ask: i64,
+    /// The picture's place in the ask, from 0.
+    pub n: i64,
+    /// The hash of the bytes the ask's post names.
+    pub sha256: String,
+    /// The log consumer of the machine that wants them, which alone keeps the parts.
+    pub from: String,
+    /// The message's own id.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A runner sends one part of a picture's bytes that a machine wanted, at most once in 10 minutes
+/// per picture. The machine that wanted it joins the parts and checks them against the post.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PictureSent {
+    /// The runner that owns the ask.
+    pub runner: String,
+    /// The ask's id on that runner.
+    pub ask: i64,
+    /// The picture's place in the ask, from 0.
+    pub n: i64,
+    /// The hash of the bytes, as the ask's post names it.
+    pub sha256: String,
+    /// This part's place among the parts, from 0.
+    pub part: i64,
+    /// How many parts the bytes take.
+    pub parts: i64,
+    /// This part of the bytes in standard base64, at most 60 KB. The parts, joined in order and
+    /// decoded, are the file.
+    pub body: String,
 }
 
 /// A runner posts one of its tasks each time a part its page shows changes, while it is active and

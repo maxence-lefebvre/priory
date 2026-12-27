@@ -327,3 +327,111 @@ fn a_step_plans_picture_shows_on_its_approval_ask_and_a_changed_one_asks_again()
     );
     assert_eq!(listed(&setup, 1)["pictures"][0]["width"], 5);
 }
+
+/// Runner `a`'s ask as runner `b` lists it, once its post reached `b`.
+fn mirrored(b: &Setup) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let output = b.priory(&["asks", "--json"]);
+        let asks: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found = asks["asks"].as_array().and_then(|asks| {
+            asks.iter()
+                .find(|ask| ask["runner"] == "a" && ask["title"] == "Ship the page?")
+                .cloned()
+        });
+        if let Some(ask) = found {
+            return ask;
+        }
+        assert!(Instant::now() < deadline, "b lists no ask of a: {asks}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn another_runner_fetches_a_picture_only_when_its_page_reads_it_and_says_when_the_owner_is_away() {
+    let mut a = runner("pictures-travel", "a", None);
+    let mut b = runner("pictures-travel", "b", Some(&a));
+    a.start();
+    b.start();
+    listening(&a);
+    let folder = work(&a);
+    assert!(ask_in(&a, &folder, "page.ship", SHOWN).status.success());
+
+    let ask = mirrored(&b);
+    let pictures = ask["pictures"].as_array().unwrap().clone();
+    let url = pictures[0]["url"].as_str().unwrap().to_owned();
+    assert!(
+        url.starts_with(&format!(
+            "/api/asks/{}/pictures/0?v=",
+            ask["id"].as_str().unwrap()
+        )),
+        "{url}"
+    );
+    assert_eq!(pictures[2]["kind"], "video");
+    assert!(
+        on_log(&a, "priory.ask.picture.wanted").is_empty(),
+        "nothing is wanted before a page reads it"
+    );
+    let settings = fs::read_to_string(b.dir.join("factory/factory.toml")).unwrap();
+    let (mut server, address) = serving(&b, SERVE, &[("TEST_TOKEN", SERVE_TOKEN)]);
+    let (first, _, _) = get(&address, &url, true);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let (status, head, bytes) = loop {
+        let (status, head, bytes) = get(&address, &url, true);
+        if status != 202 || Instant::now() > deadline {
+            break (status, head, bytes);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    server.kill().unwrap();
+    server.wait().unwrap();
+
+    assert_eq!(first, 202);
+    assert_eq!((status, bytes), (200, png(640, 400)), "{head}");
+    assert!(head.contains("Content-Type: image/png"), "{head}");
+    assert_eq!(
+        on_log(&a, "priory.ask.picture.sent").len(),
+        1,
+        "one part, sent once"
+    );
+
+    fs::write(b.dir.join("factory/factory.toml"), settings).unwrap();
+    a.crash();
+    let later = (jiff::Timestamp::now() + jiff::SignedDuration::from_mins(10)).to_string();
+    let env = [("TEST_TOKEN", SERVE_TOKEN), ("PRIORY_NOW", later.as_str())];
+    let (mut server, address) = serving(&b, SERVE, &env);
+    let walk = pictures[2]["url"].as_str().unwrap();
+    let (away, _, said) = get(&address, walk, true);
+    server.kill().unwrap();
+    server.wait().unwrap();
+    b.crash();
+
+    assert_eq!(away, 503);
+    let said: Value = serde_json::from_slice(&said).unwrap();
+    let said = said["error"].as_str().unwrap();
+    assert!(
+        said.starts_with("the picture is on a, last seen 20")
+            && said.ends_with(": it cannot be read now"),
+        "{said}"
+    );
+}
+
+#[test]
+fn an_older_runners_ask_post_lists_no_picture() {
+    let mut b = runner("pictures-older", "b", None);
+    b.start();
+    let listed = json!({ "id": 9, "state": "open", "revision": 1, "title": "Ship the page?",
+                         "text": "![Before](.priory/before.png)" });
+    b.publish(
+        &Message::new(
+            "priory.ask.posted",
+            json!({ "runner": "a", "ask": 9, "version": 1, "kind": "outside", "listed": listed }),
+        )
+        .subject("a:9"),
+    );
+
+    let ask = mirrored(&b);
+    b.crash();
+
+    assert_eq!(ask.get("pictures"), None, "{ask}");
+}

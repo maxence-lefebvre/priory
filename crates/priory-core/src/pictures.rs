@@ -24,7 +24,7 @@ const FOLDER: &str = ".priory";
 /// checks against it and an identical ask asked again is not a change.
 const NOT_KEPT: &str = "no longer kept";
 /// Days an outside ask that nobody answers keeps its pictures' bytes.
-const OPEN_DAYS: u32 = 90;
+pub(crate) const OPEN_DAYS: u32 = 90;
 
 /// What a picture is, by its first bytes, or why it is refused.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,19 +125,18 @@ impl Room {
         (self.bytes() + len > TASK_BYTES).then(|| self.past_bytes())
     }
 
-    /// Counts `read` in, or says which limit it passes.
-    fn take(&mut self, read: &Read) -> Result<(), String> {
-        if self.held.contains_key(&read.sha256) {
+    /// Counts in a file of `len` bytes whose hash is `sha256`, or says which limit it passes.
+    fn take(&mut self, sha256: &str, len: u64) -> Result<(), String> {
+        if self.held.contains_key(sha256) {
             return Ok(());
         }
         if self.held.len() >= MOST {
             return Err(self.past_items());
         }
-        let len = read.bytes.len() as u64;
         if self.bytes() + len > TASK_BYTES {
             return Err(self.past_bytes());
         }
-        self.held.insert(read.sha256.clone(), len);
+        self.held.insert(sha256.to_owned(), len);
         Ok(())
     }
 
@@ -148,6 +147,42 @@ impl Room {
     fn past_bytes(&self) -> String {
         format!("it takes the {} pictures past 50 MB", self.whose)
     }
+}
+
+/// The type of `bytes`, which another runner sent for a picture its post names as `posted`, a
+/// `sha256` and a `media`, or why they show none here. `held` is what the copies of the other
+/// pictures of the same task, or of the same outside ask, take of the limits.
+pub(crate) fn copied(
+    bytes: &[u8],
+    runner: &str,
+    posted: (&str, Option<&str>),
+    held: HashMap<String, u64>,
+    task: bool,
+) -> Result<&'static str, String> {
+    let (sha256, media) = posted;
+    let len = bytes.len() as u64;
+    if len > crate::evidence::MOST_BYTES {
+        return Err(format!(
+            "the file {runner} sent is {:.1} MB, over the limit of 10 MB",
+            len as f64 / 1_000_000.0
+        ));
+    }
+    if hex(bytes) != sha256 {
+        return Err(format!(
+            "the bytes {runner} sent do not match the hash it posted"
+        ));
+    }
+    let kind = sniff(bytes)?;
+    if media.is_some_and(|media| media != kind.media) {
+        return Err(format!(
+            "the bytes {runner} sent are {}, not the {} it posted",
+            kind.media,
+            media.unwrap_or_default()
+        ));
+    }
+    let whose = if task { "task's" } else { "ask's" };
+    Room { held, whose }.take(sha256, len)?;
+    Ok(kind.media)
 }
 
 /// Whether `reason` refused a picture by the limits, which other asks move, rather than by its
@@ -335,7 +370,10 @@ impl Pictures {
                     )),
                     None => Err("this ask has no folder to read a picture from".to_owned()),
                     Some(folder) => read_one(folder, &path, Some(&room))
-                        .and_then(|read| room.take(&read).map(|()| read)),
+                        .and_then(|read| {
+                            room.take(&read.sha256, read.bytes.len() as u64)
+                                .map(|()| read)
+                        }),
                 };
                 Picture { path, alt, found }
             })

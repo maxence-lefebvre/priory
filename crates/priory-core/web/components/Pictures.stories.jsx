@@ -115,3 +115,50 @@ export const VideoPlays = {
 
 /** On a phone, the pair stacks and each picture fits the width. */
 export const Phone = { ...Plan, globals: { viewport: { value: "phone" } } };
+
+// Another runner's picture, which this machine fetches over the log when the page reads it.
+const REMOTE = { ...BEFORE, url: `/api/asks/server:4/pictures/0?v=${"4".repeat(64)}` };
+const REMOTE_PATH = "/api/asks/server:4/pictures/0";
+const remote = { args: { text: "![Before: 12 results on one page](.priory/before.png)\n\nThe words under it.", pictures: [REMOTE] } };
+const desktop = { globals: { viewport: { value: "desktop" } } };
+const phone = { globals: { viewport: { value: "phone" } } };
+
+/** While its runner is away, the picture says it is on that machine, with Retry, as FailedReply's does. */
+export const Away = {
+  ...remote,
+  ...desktop,
+  parameters: { server: { [REMOTE_PATH]: fail(503, { error: "the picture is on server, last seen 2026-12-27T10:00:00Z: it cannot be read now" }) } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(await page.findByText("The picture is on server, last seen 2026-12-27T10:00:00Z: it cannot be read now.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  },
+};
+
+/** Bytes that do not match the post keep the caption and say why. */
+export const Mismatch = {
+  ...remote,
+  ...desktop,
+  parameters: { server: { [REMOTE_PATH]: fail(422, { error: "the bytes server sent do not match the hash it posted" }) } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(await page.findByText("Not shown: the bytes server sent do not match the hash it posted.")).toBeVisible();
+    await expect(page.getByText("Before: 12 results on one page")).toBeVisible();
+  },
+};
+
+/** While this machine fetches the bytes, the box keeps its height, then the picture loads in place. */
+export const Fetching = {
+  ...remote,
+  ...desktop,
+  parameters: { server: { [REMOTE_PATH]: [fail(202, { fetching: "server" }), () => shot(12)] } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(await page.findByRole("img", { name: "Before: 12 results on one page" })).toHaveAttribute("aria-busy", "true");
+    await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" }, { timeout: 5000 })).toBeVisible();
+  },
+};
+
+export const AwayPhone = { ...Away, ...phone };
+export const MismatchPhone = { ...Mismatch, ...phone };
+export const FetchingPhone = { ...Fetching, ...phone };

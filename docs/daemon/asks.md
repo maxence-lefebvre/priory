@@ -224,9 +224,57 @@ keeps its answer.
 
 Known limits:
 
-- Another runner's ask shows no picture yet: its post carries none.
 - A video shows its length but no frame until it plays.
 - A release before schema 251 shows no picture and checks no answer against one.
+
+### Another runner's pictures
+
+Another runner's open ask shows its pictures on the desk, the ask page and the task page, as a
+local one does. Its post carries no bytes: only each picture's place, caption, size, type and the
+SHA-256 of its bytes, about 250 bytes each. So an ask with 50 MB of pictures reaches the other
+desk as fast as one with none.
+
+A machine fetches the bytes only when a page reads a picture, so a machine whose desk nobody
+opens fetches nothing, and a video still loads nothing before Play video:
+
+1. The page reads `/api/asks/<runner>:<ask>/pictures/<n>?v=SHA256`. With no copy, the server
+   publishes [`priory.ask.picture.wanted`](../reference/events.md#prioryaskpicturewanted) and
+   answers `202`. The page reads again after 1, 2, 4, 8, 15 and 30 seconds, and keeps the box's
+   height meanwhile.
+2. The owner reads the want, checks it still keeps those bytes with that hash, and sends them as
+   [`priory.ask.picture.sent`](../reference/events.md#prioryaskpicturesent), in parts of at most
+   60 KB of base64, as [a report in parts](runners.md#every-runners-reports) travels. It sends
+   each picture at most once in 10 minutes, and every machine reads the same parts, so two desks
+   that want it cost one send.
+3. Only the machine that wanted it keeps the parts. Once all are there, it checks the bytes and
+   keeps a copy, which it then serves as a local picture.
+
+The receiving machine trusts nothing the owner says. It checks that the bytes hash to the hash the
+post named, takes the type from their first bytes and refuses one that is not the posted type, and
+applies the same limits: 10 MB a file, and 20 files and 50 MB for the copies of one task's asks,
+or of an outside ask alone. A mismatch shows the caption with why, such as `the bytes server sent
+do not match the hash it posted`. Parts that wait an hour for the rest are dropped.
+
+While the owner was last seen more than 3 minutes ago, the picture says `the picture is on
+<runner>, last seen <time>: it cannot be read now`, with Retry. A picture whose runner sends
+nothing within a minute says so the same way. Either way the answer waits as for any picture that
+does not load, until the person retries it or taps Answer without it, for that revision only.
+
+A copy goes by the original's rules: this machine drops it 30 days after the post says the ask
+was answered or withdrawn, and when an outside ask is still open after 90 days. A view-only machine
+sweeps its copies once an hour.
+
+An older runner posts no hashes, so its ask shows no picture on other machines, as before. An
+older machine ignores the hashes in a post and shows no picture.
+
+Known limits:
+
+- The parts stay on the log: a fetched 5 MB video adds about 7 MB of base64 to it.
+  `priory log compact` deletes journal messages only.
+- A machine on an older release records each part it reads as `ignored` in its inbox, with the
+  part's bytes.
+- A copy outlives a task that ended without its ask closing, since the post does not say when the
+  task ended.
 
 ## Comments on a plan
 

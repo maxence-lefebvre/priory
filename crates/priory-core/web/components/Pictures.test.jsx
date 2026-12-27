@@ -14,7 +14,7 @@ const { client, keyOf } = await import("../queries.js");
 const { Markdown } = await import("./Md.jsx");
 const { CommentedPart } = await import("./PlanComments.jsx");
 const { PicturesOf, lengthOf, sizeOf } = await import("./Pictures.jsx");
-const { answerWithout, broken, failedPictures, markBroken, picture } = await import("../reads/pictures.js");
+const { answerWithout, broken, failedPictures, markBroken, picture, unloaded } = await import("../reads/pictures.js");
 
 const BEFORE = { path: ".priory/before.png", alt: "Before: 12 results", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/7/pictures/0?v=${"1".repeat(64)}`, reason: null };
 const AFTER = { ...BEFORE, path: ".priory/after.png", alt: "After: 24 results", url: `/api/asks/7/pictures/1?v=${"2".repeat(64)}` };
@@ -98,4 +98,51 @@ test("a failed picture locks its open ask's answer until the person answers with
   assert.equal(failedPictures(ask, task), 0);
   assert.equal(failedPictures({ ...ask, revision: 2 }, task), 1, "revision 2 asks again");
   broken.set(new Map());
+});
+
+// Answers the reads of one address with `replies` in turn, each a status and a body, the last repeating.
+function serving(replies) {
+  const sent = [];
+  globalThis.fetch = async (url) => {
+    sent.push(url);
+    const [status, body] = replies[Math.min(sent.length, replies.length) - 1];
+    return body instanceof Blob ? new Response(body, { status }) : new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  };
+  return sent;
+}
+
+const REMOTE = `/api/asks/server:4/pictures/0?v=${"4".repeat(64)}`;
+const read = (url = REMOTE) => picture(url).queryFn({ signal: new AbortController().signal });
+const settled = () => new Promise((done) => setImmediate(done));
+
+test("another runner's picture waits while its machine fetches it, then loads", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sent = serving([[202, { fetching: "server" }], [202, { fetching: "server" }], [200, new Blob(["png"], { type: "image/png" })]]);
+  const loading = read();
+  await settled();
+  t.mock.timers.tick(1000);
+  await settled();
+  t.mock.timers.tick(2000);
+  assert.match(await loading, /^blob:/);
+  assert.equal(sent.length, 3);
+});
+
+test("a picture its runner never sends within a minute says so", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  serving([[202, { fetching: "server" }]]);
+  const loading = read().catch((error) => error);
+  for (const wait of [1000, 2000, 4000, 8000, 15000, 30000]) {
+    await settled();
+    t.mock.timers.tick(wait);
+  }
+  assert.equal(unloaded(await loading), "Server did not send it within a minute.");
+});
+
+test("bytes that do not match the post, and a runner away, say why in the server's words", async () => {
+  serving([[422, { error: "the bytes server sent do not match the hash it posted" }]]);
+  assert.equal(unloaded(await read().catch((error) => error)), "Not shown: the bytes server sent do not match the hash it posted.");
+  serving([[503, { error: "the picture is on server, last seen 2026-12-27T10:00:00Z: it cannot be read now" }]]);
+  assert.equal(unloaded(await read().catch((error) => error)), "The picture is on server, last seen 2026-12-27T10:00:00Z: it cannot be read now.");
+  serving([[500, { error: "disk I/O error" }]]);
+  assert.equal(unloaded(await read().catch((error) => error)), "Could not load it: /api/asks/server:4/pictures/0 answered 500.");
 });
