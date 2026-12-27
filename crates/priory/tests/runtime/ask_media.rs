@@ -408,11 +408,11 @@ fn another_runner_fetches_a_picture_only_when_its_page_reads_it_and_says_when_th
 
     assert_eq!(away, 503);
     let said: Value = serde_json::from_slice(&said).unwrap();
-    let said = said["error"].as_str().unwrap();
-    assert!(
-        said.starts_with("the picture is on a, last seen 20")
-            && said.ends_with(": it cannot be read now"),
-        "{said}"
+    assert_eq!(said["runner"], "a", "{said}");
+    let seen = said["last_seen"].as_str().unwrap();
+    assert_eq!(
+        said["error"],
+        format!("the picture is on a, last seen {seen}: it cannot be read now")
     );
 }
 

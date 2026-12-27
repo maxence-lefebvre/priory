@@ -168,8 +168,9 @@ pub(crate) fn copied(
         ));
     }
     if hex(bytes) != sha256 {
+        eprintln!("priory: the bytes {runner} sent do not match the hash {sha256} it posted");
         return Err(format!(
-            "the bytes {runner} sent do not match the hash it posted"
+            "what {runner} sent is not the picture this ask named"
         ));
     }
     let kind = sniff(bytes)?;

@@ -2,6 +2,7 @@
 // and the pictures that failed, which lock the ask's answer until the person sees they did.
 import { session } from "../session.js";
 import { store } from "../store.js";
+import { ago } from "../times.js";
 
 // The waits between reads of another runner's picture while this machine fetches it: a minute in all.
 const WAITS = [1000, 2000, 4000, 8000, 15000, 30000];
@@ -16,11 +17,17 @@ const sleep = (ms, signal) => new Promise((done, fail) => {
 
 /** Why the server shows no picture, in its own words: `refused` bytes, or a runner `away`. */
 class Unshown extends Error {
-  constructor(message, kind) {
+  constructor(message, kind, said = {}) {
     super(message);
     this.kind = kind;
+    this.runner = said.runner ?? null;
+    this.lastSeen = said.last_seen ?? null;
+    this.late = Boolean(said.late);
   }
 }
+
+/** The runner that holds the picture at `url`, another runner's, or null for this machine's own. */
+export const holderOf = (url) => /^\/api\/asks\/([^/:]+):/.exec(url ?? "")?.[1] ?? null;
 
 const SAID = { 422: "refused", 503: "away" };
 
@@ -36,13 +43,13 @@ export const picture = (url) => ({
       const response = await fetch(url, { headers: { Authorization: `Bearer ${session.get().token}` }, signal });
       if (response.status === 202) {
         const { fetching } = await response.json().catch(() => ({}));
-        if (wait === null) throw new Unshown(`${fetching ?? "its runner"} did not send it within a minute`, "away");
+        if (wait === null) throw new Unshown("it did not arrive within a minute", "away", { runner: fetching ?? holderOf(url), late: true });
         await sleep(wait, signal);
         continue;
       }
       if (SAID[response.status]) {
-        const { error } = await response.json().catch(() => ({}));
-        if (error) throw new Unshown(error, SAID[response.status]);
+        const said = await response.json().catch(() => ({}));
+        if (said.error) throw new Unshown(said.error, SAID[response.status], said);
       }
       // The error names the path without its 64-digit hash, which tells a person nothing.
       if (!response.ok) throw new Error(`${url.split("?")[0]} answered ${response.status}`);
@@ -55,6 +62,8 @@ export const picture = (url) => ({
 export function unloaded(error) {
   if (!(error instanceof Unshown)) return `Could not load it: ${error.message}.`;
   if (error.kind === "refused") return `Not shown: ${error.message}.`;
+  if (error.late) return `This picture is on ${error.runner}. It did not arrive within a minute.`;
+  if (error.runner) return `This picture is on ${error.runner}, last seen ${error.lastSeen ? ago(error.lastSeen) : "never"}. It cannot be read now.`;
   return `${error.message[0].toUpperCase()}${error.message.slice(1)}.`;
 }
 

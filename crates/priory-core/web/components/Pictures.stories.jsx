@@ -123,14 +123,20 @@ const remote = { args: { text: "![Before: 12 results on one page](.priory/before
 const desktop = { globals: { viewport: { value: "desktop" } } };
 const phone = { globals: { viewport: { value: "phone" } } };
 
-/** While its runner is away, the picture says it is on that machine, with Retry, as FailedReply's does. */
+// The owner's last alive message, 12 minutes before the story draws.
+const away = () => {
+  const seen = new Date(Date.now() - 12 * 60000).toISOString();
+  return fail(503, { error: `the picture is on server, last seen ${seen}: it cannot be read now`, runner: "server", last_seen: seen });
+};
+
+/** While its runner is away, the picture says where it is and when that runner was last seen, with Retry, as FailedReply's does. */
 export const Away = {
   ...remote,
   ...desktop,
-  parameters: { server: { [REMOTE_PATH]: fail(503, { error: "the picture is on server, last seen 2026-12-27T10:00:00Z: it cannot be read now" }) } },
+  parameters: { server: { [REMOTE_PATH]: away } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(await page.findByText("The picture is on server, last seen 2026-12-27T10:00:00Z: it cannot be read now.")).toBeVisible();
+    await expect(await page.findByText("This picture is on server, last seen 12 min ago. It cannot be read now.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
   },
 };
@@ -139,23 +145,29 @@ export const Away = {
 export const Mismatch = {
   ...remote,
   ...desktop,
-  parameters: { server: { [REMOTE_PATH]: fail(422, { error: "the bytes server sent do not match the hash it posted" }) } },
+  parameters: { server: { [REMOTE_PATH]: fail(422, { error: "what server sent is not the picture this ask named" }) } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(await page.findByText("Not shown: the bytes server sent do not match the hash it posted.")).toBeVisible();
+    await expect(await page.findByText("Not shown: what server sent is not the picture this ask named.")).toBeVisible();
     await expect(page.getByText("Before: 12 results on one page")).toBeVisible();
   },
 };
 
-/** While this machine fetches the bytes, the box keeps its height, then the picture loads in place. */
+const fetching = fail(202, { fetching: "server" });
+
+/** After a second of fetching, the box says where the picture comes from, keeps its height, then the picture loads in place. */
 export const Fetching = {
   ...remote,
   ...desktop,
-  parameters: { server: { [REMOTE_PATH]: [fail(202, { fetching: "server" }), () => shot(12)] } },
+  parameters: { server: { [REMOTE_PATH]: [fetching, fetching, fetching, () => shot(12)] } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
+    const words = page.getByText("The words under it.");
     await expect(await page.findByRole("img", { name: "Before: 12 results on one page" })).toHaveAttribute("aria-busy", "true");
-    await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" }, { timeout: 5000 })).toBeVisible();
+    const before = words.getBoundingClientRect().top;
+    await expect(await page.findByRole("status")).toHaveTextContent("Fetching it from server");
+    await expect(Math.abs(words.getBoundingClientRect().top - before)).toBeLessThan(2);
+    await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" }, { timeout: 12000 })).toBeVisible();
   },
 };
 

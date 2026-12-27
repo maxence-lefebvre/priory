@@ -179,7 +179,7 @@ fn bytes_that_do_not_match_the_post_show_why() {
         (
             hex(b"other"),
             picture.clone(),
-            "do not match the hash it posted",
+            "is not the picture this ask named",
         ),
         (hex(&svg), svg, "an SVG"),
         (hex(&html), html, "an SVG or HTML file is refused"),

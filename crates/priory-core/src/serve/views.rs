@@ -98,10 +98,14 @@ pub(super) fn remote_picture(
             body: body.into(),
         },
         Copy::Refused(reason) => Reply::error(422, &reason),
-        Copy::Away(since) => Reply::error(
-            503,
-            &format!("the picture is on {runner}, last seen {since}: it cannot be read now"),
-        ),
+        Copy::Away(since) => {
+            let said = json!({
+                "error": format!("the picture is on {runner}, last seen {since}: it cannot be read now"),
+                "runner": runner,
+                "last_seen": (since != "never").then_some(since),
+            });
+            Reply::json(503, said.to_string())
+        }
         Copy::Missing => {
             let from = match crate::runners::local_consumer(db) {
                 Ok((from, _)) => from,

@@ -240,7 +240,7 @@ opens fetches nothing, and a video still loads nothing before Play video:
 1. The page reads `/api/asks/<runner>:<ask>/pictures/<n>?v=SHA256`. With no copy, the server
    publishes [`priory.ask.picture.wanted`](../reference/events.md#prioryaskpicturewanted) and
    answers `202`. The page reads again after 1, 2, 4, 8, 15 and 30 seconds, and keeps the box's
-   height meanwhile.
+   height meanwhile. After 1 second the box says `Fetching it from <runner>`.
 2. The owner reads the want, checks it still keeps those bytes with that hash, and sends them as
    [`priory.ask.picture.sent`](../reference/events.md#prioryaskpicturesent), in parts of at most
    60 KB of base64, as [a report in parts](runners.md#every-runners-reports) travels. It sends
@@ -252,12 +252,13 @@ opens fetches nothing, and a video still loads nothing before Play video:
 The receiving machine trusts nothing the owner says. It checks that the bytes hash to the hash the
 post named, takes the type from their first bytes and refuses one that is not the posted type, and
 applies the same limits: 10 MB a file, and 20 files and 50 MB for the copies of one task's asks,
-or of an outside ask alone. A mismatch shows the caption with why, such as `the bytes server sent
-do not match the hash it posted`. Parts that wait an hour for the rest are dropped.
+or of an outside ask alone. A mismatch shows the caption with why, such as `Not shown: what server
+sent is not the picture this ask named.`, and the daemon's log names both hashes. Parts that
+wait an hour for the rest are dropped.
 
-While the owner was last seen more than 3 minutes ago, the picture says `the picture is on
-<runner>, last seen <time>: it cannot be read now`, with Retry. A picture whose runner sends
-nothing within a minute says so the same way. Either way the answer waits as for any picture that
+While the owner was last seen more than 3 minutes ago, the picture says `This picture is on
+<runner>, last seen 12 min ago. It cannot be read now.`, with Retry. A picture whose runner sends
+nothing within a minute says `This picture is on <runner>. It did not arrive within a minute.` Either way the answer waits as for any picture that
 does not load, until the person retries it or taps Answer without it, for that revision only.
 
 A copy goes by the original's rules: this machine drops it 30 days after the post says the ask

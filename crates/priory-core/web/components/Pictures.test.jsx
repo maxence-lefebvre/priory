@@ -135,14 +135,17 @@ test("a picture its runner never sends within a minute says so", async (t) => {
     await settled();
     t.mock.timers.tick(wait);
   }
-  assert.equal(unloaded(await loading), "Server did not send it within a minute.");
+  assert.equal(unloaded(await loading), "This picture is on server. It did not arrive within a minute.");
 });
 
-test("bytes that do not match the post, and a runner away, say why in the server's words", async () => {
-  serving([[422, { error: "the bytes server sent do not match the hash it posted" }]]);
-  assert.equal(unloaded(await read().catch((error) => error)), "Not shown: the bytes server sent do not match the hash it posted.");
-  serving([[503, { error: "the picture is on server, last seen 2026-12-27T10:00:00Z: it cannot be read now" }]]);
-  assert.equal(unloaded(await read().catch((error) => error)), "The picture is on server, last seen 2026-12-27T10:00:00Z: it cannot be read now.");
+test("bytes that do not match the post, and a runner away, say why in plain words", async () => {
+  serving([[422, { error: "what server sent is not the picture this ask named" }]]);
+  assert.equal(unloaded(await read().catch((error) => error)), "Not shown: what server sent is not the picture this ask named.");
+  const seen = new Date(Date.now() - 12 * 60000).toISOString();
+  serving([[503, { error: `the picture is on server, last seen ${seen}: it cannot be read now`, runner: "server", last_seen: seen }]]);
+  assert.equal(unloaded(await read().catch((error) => error)), "This picture is on server, last seen 12 min ago. It cannot be read now.");
+  serving([[503, { error: "the picture is on server, last seen never: it cannot be read now", runner: "server", last_seen: null }]]);
+  assert.equal(unloaded(await read().catch((error) => error)), "This picture is on server, last seen never. It cannot be read now.");
   serving([[500, { error: "disk I/O error" }]]);
   assert.equal(unloaded(await read().catch((error) => error)), "Could not load it: /api/asks/server:4/pictures/0 answered 500.");
 });
