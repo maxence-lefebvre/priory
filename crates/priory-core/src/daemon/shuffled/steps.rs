@@ -186,7 +186,49 @@ pub(super) fn chunk() -> impl Strategy<Value = Vec<Step>> {
             Step::Result { task, failed: false, stack },
             Step::AllGreen { task, pull },
         ]),
+        1 => held_asleep(),
     ]
+}
+
+/// A hold on a running task, a turn that ends asleep on an ask or on gates, news or a person's
+/// words while it is held, sometimes a restart, then the release.
+fn held_asleep() -> impl Strategy<Value = Vec<Step>> {
+    task().prop_flat_map(|task| {
+        let news = (pull(), check(), 0..3u8).prop_flat_map(move |(pull, check, ask)| {
+            prop::sample::select(vec![
+                Step::Say { task },
+                Step::Answer {
+                    ask,
+                    option: 0,
+                    stale: false,
+                },
+                Step::Comment { task, pull },
+                Step::Red { task, pull, check },
+            ])
+        });
+        (
+            any::<bool>(),
+            prop::collection::vec(news, 0..=2),
+            any::<bool>(),
+        )
+            .prop_map(move |(asks, news, restart)| {
+                let sleeps = match asks {
+                    true => Step::Ask { task },
+                    false => Step::Result {
+                        task,
+                        failed: false,
+                        stack: 1,
+                    },
+                };
+                let mut steps = vec![Step::Hold { task }, sleeps];
+                steps.extend(news);
+                if restart {
+                    steps.push(Step::Restart);
+                }
+                steps.push(Step::Release { task });
+                steps
+            })
+    })
 }
 
 /// A sequence a person can paste into a test.

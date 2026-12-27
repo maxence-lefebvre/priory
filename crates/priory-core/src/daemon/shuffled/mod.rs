@@ -24,11 +24,12 @@ use steps::{Step, pasteable};
 fn play(steps: &[Step]) -> Result<(), String> {
     let mut shuffle = Shuffle::new(0);
     let mut applied = BTreeMap::new();
-    let mut skipped = 0;
+    let (mut skipped, mut released_asleep) = (0, 0);
     for (at, step) in steps.iter().enumerate() {
         let digested = matches!(step, Step::Restart | Step::Upgrade | Step::Again { .. });
         let before = rules::before(&shuffle, digested);
         let done = shuffle.apply(step);
+        released_asleep += usize::from(rules::released_asleep(&before, &done));
         // Before the pass, whose timeout re-judges each old gate and so hides a wrong judgment.
         let broken = rules::timeout_withdrawn(&shuffle.db, &before);
         let unchanged = match step {
@@ -52,7 +53,7 @@ fn play(steps: &[Step]) -> Result<(), String> {
     }
     if std::env::var_os("PRIORY_SHUFFLE_STATS").is_some() {
         eprintln!(
-            "reached: {} steps, {skipped} skipped, {}",
+            "reached: {} steps, {skipped} skipped, {released_asleep} asleep releases, {}",
             steps.len(),
             reached(&shuffle)
         );
@@ -842,4 +843,64 @@ fn a_red_check_heard_during_a_hold_wakes_the_task_at_its_release() {
         Step::Release { task: 0 },
     ];
     assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_task_held_while_it_sleeps_hears_what_arrived_by_its_release() {
+    let started = vec![Step::Request { issue: 0 }];
+    let woken = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+    ];
+    let sleeps = [
+        Step::Ask { task: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+    ];
+    let news = [
+        None,
+        Some(Step::Say { task: 0 }),
+        Some(Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        }),
+        Some(Step::Comment { task: 0, pull: 0 }),
+        Some(Step::Red {
+            task: 0,
+            pull: 0,
+            check: 1,
+        }),
+    ];
+    for start in [&started, &woken] {
+        for sleep in &sleeps {
+            for heard in &news {
+                for restart in [false, true] {
+                    let mut steps = start.clone();
+                    steps.extend([Step::Hold { task: 0 }, sleep.clone()]);
+                    steps.extend(heard.clone());
+                    steps.extend(restart.then_some(Step::Restart));
+                    steps.push(Step::Release { task: 0 });
+                    assert_eq!(play(&steps), Ok(()), "{}", pasteable(&steps));
+                }
+            }
+        }
+    }
 }

@@ -59,6 +59,8 @@ pub(super) struct Done {
     pub(super) answered: Option<Answered>,
     /// The step delivered a message the inbox held already.
     pub(super) again: bool,
+    /// The task a person's release named.
+    pub(super) released: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -338,7 +340,10 @@ impl Shuffle {
                 task,
                 json!({ "act": "hold", "hold": { "reason": "Wait for the release.", "until": "2 hours" } }),
             ),
-            Step::Release { task } => self.act(task, json!({ "act": "release" })),
+            Step::Release { task } => Done {
+                released: self.task(task),
+                ..self.act(task, json!({ "act": "release" }))
+            },
             Step::Restart => self.restart(),
             Step::Upgrade => {
                 self.restart();
