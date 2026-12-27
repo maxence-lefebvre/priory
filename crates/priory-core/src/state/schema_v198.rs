@@ -768,10 +768,43 @@ pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
 PRAGMA user_version = 243;
 ";
 
+// The review guides, one per pull request head, and a person's quiz picks, which stay on this
+// machine. A guide's run reads `input` and clears it when it ends.
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS guides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo        TEXT NOT NULL,
+  pr          INTEGER NOT NULL,
+  head        TEXT NOT NULL,
+  task        INTEGER,
+  source      TEXT NOT NULL CHECK (source IN ('run', 'description')),
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'stopped')),
+  reason      TEXT,
+  input       TEXT,
+  guide       TEXT,
+  model       TEXT,
+  pid         INTEGER,
+  pid_started INTEGER,
+  asked       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started     TEXT,
+  ended       TEXT,
+  UNIQUE (repo, pr, head)
+);
+CREATE INDEX IF NOT EXISTS guides_waiting ON guides (id) WHERE state IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS guide_answers (
+  guide    INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  option   INTEGER NOT NULL,
+  right    INTEGER NOT NULL,
+  answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (guide, question)
+);
+PRAGMA user_version = 244;
+";
+
 // What the dialog that holds a run's prompts back shows: its question, its lines, when they last
 // changed, and the answer Priory gave the offer to resume from a summary. Its row goes with the
 // run's `run_dialogs` row.
-pub(super) const SCHEMA_244: &str = concat!(
+pub(super) const SCHEMA_245: &str = concat!(
     "CREATE TABLE IF NOT EXISTS run_dialog_screens (
   run      INTEGER PRIMARY KEY,
   question TEXT NOT NULL,
@@ -784,6 +817,6 @@ CREATE TRIGGER IF NOT EXISTS a_gone_dialog_takes_its_screen AFTER DELETE ON run_
 END;
 ",
     bumps!("run_dialog_screens"),
-    "PRAGMA user_version = 244;
+    "PRAGMA user_version = 245;
 "
 );

@@ -389,6 +389,47 @@ pub(crate) fn summarized(
     model: &str,
     usage: crate::handler::Usage,
 ) -> rusqlite::Result<()> {
+    one_shot(
+        tx,
+        trace,
+        "factory.summarizer.called",
+        task,
+        status,
+        model,
+        usage,
+    )
+}
+
+/// Appends a `factory.guide.called` record for the run that wrote, or failed to write, a review
+/// guide of `task`'s pull request.
+pub(crate) fn guided(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    status: &str,
+    model: &str,
+    usage: crate::handler::Usage,
+) -> rusqlite::Result<()> {
+    one_shot(
+        tx,
+        trace,
+        "factory.guide.called",
+        task,
+        status,
+        model,
+        usage,
+    )
+}
+
+fn one_shot(
+    tx: &Transaction,
+    trace: &Trace,
+    kind: &str,
+    task: i64,
+    status: &str,
+    model: &str,
+    usage: crate::handler::Usage,
+) -> rusqlite::Result<()> {
     let (workflow, step, key, generation, time): (String, String, String, i64, String) = tx
         .query_row(
             "SELECT workflow, step, key, generation, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -422,7 +463,7 @@ pub(crate) fn summarized(
     if let Value::Object(fields) = &mut data {
         fields.retain(|_, value| !value.is_null());
     }
-    append(tx, trace, "factory.summarizer.called", &time, data)
+    append(tx, trace, kind, &time, data)
 }
 
 /// Whether Priory recorded a harness's trust for `run` before it started: each of its paths granted

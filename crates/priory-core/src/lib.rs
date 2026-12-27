@@ -33,6 +33,7 @@ pub mod gauge;
 pub mod grades;
 mod grant;
 mod guard;
+mod guide;
 mod handler;
 pub mod handover;
 mod head_reads;
