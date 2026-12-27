@@ -1,8 +1,9 @@
-//! `GET /api/tasks/{id}/review`: the person's drafts on the task's pull request, each placed on
-//! the diff as it is now, the review being held, the reviews sent, and who GitHub's copy is from.
+//! `GET /api/tasks/{id}/review` and `GET /api/pulls/{owner}/{name}/{number}/review`: the person's
+//! drafts on the pull request, each placed on the diff as it is now, the review being held, the
+//! reviews sent, and who GitHub's copy is from.
 
 use super::place::{self, Diff};
-use super::{DRAFTS, PERSON, REVIEW, Side, TEXT, pull_of};
+use super::{DRAFTS, EVENT, PERSON, REVIEW, Side, Subject, TEXT, pull_of};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -26,6 +27,38 @@ pub(crate) fn read(db: &Connection, home: &Path, task: i64) -> rusqlite::Result<
             "reason": format!("task {task} has no pull request to review yet"),
         })));
     };
+    let subject = format!("{repo}#{pull}");
+    let located = crate::diff::locate_pull(db, home, task, &subject)?;
+    let subject = Subject {
+        repo,
+        pull,
+        task: Some(task),
+    };
+    listed(db, &subject, located).map(Some)
+}
+
+/// The review page's read of pull request `pull` of `repo`, which no task holds, on the diff at
+/// `located`.
+pub(crate) fn read_pull(
+    db: &Connection,
+    repo: &str,
+    pull: u64,
+    located: Result<crate::diff::Located, crate::diff::Missing>,
+) -> rusqlite::Result<Value> {
+    let subject = Subject {
+        repo: repo.to_owned(),
+        pull,
+        task: None,
+    };
+    listed(db, &subject, Some(located))
+}
+
+fn listed(
+    db: &Connection,
+    subject: &Subject,
+    located: Option<Result<crate::diff::Located, crate::diff::Missing>>,
+) -> rusqlite::Result<Value> {
+    let (repo, pull) = (subject.repo.as_str(), subject.pull);
     let paths: Vec<String> = db
         .prepare(
             "SELECT DISTINCT path FROM review_drafts WHERE repo = ?1 AND pull = ?2 AND by = ?3
@@ -34,8 +67,7 @@ pub(crate) fn read(db: &Connection, home: &Path, task: i64) -> rusqlite::Result<
         .query_map(params![repo, pull as i64, PERSON], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let subject = format!("{repo}#{pull}");
-    let diff = Diff::now(crate::diff::locate_pull(db, home, task, &subject)?, &paths);
+    let diff = Diff::now(located, &paths);
     let mut drafts = Vec::new();
     let mut statement = db.prepare(
         "SELECT id, kind, head, path, side, first, last, quote, evidence, x, y, body, at
@@ -91,28 +123,31 @@ pub(crate) fn read(db: &Connection, home: &Path, task: i64) -> rusqlite::Result<
         }
         drafts.push(draft);
     }
-    let held = held(db, &repo, pull)?;
-    let sent = sent(db, &repo, pull)?;
-    let waits = db
-        .query_row(
-            "SELECT id, revision, question FROM asks WHERE task = ?1 AND answer IS NULL
+    let held = held(db, repo, pull)?;
+    let sent = sent(db, repo, pull)?;
+    let waits = match subject.task {
+        None => Value::Null,
+        Some(task) => db
+            .query_row(
+                "SELECT id, revision, question FROM asks WHERE task = ?1 AND answer IS NULL
                AND withdrawn IS NULL ORDER BY id DESC LIMIT 1",
-            [task],
-            |row| {
-                Ok(json!({
-                    "ask": row.get::<_, i64>(0)?,
-                    "revision": row.get::<_, i64>(1)?,
-                    "question": row.get::<_, String>(2)?,
-                    "says": "the comments go with your answer to this ask",
-                }))
-            },
-        )
-        .unwrap_or(Value::Null);
+                [task],
+                |row| {
+                    Ok(json!({
+                        "ask": row.get::<_, i64>(0)?,
+                        "revision": row.get::<_, i64>(1)?,
+                        "question": row.get::<_, String>(2)?,
+                        "says": "the comments go with your answer to this ask",
+                    }))
+                },
+            )
+            .unwrap_or(Value::Null),
+    };
     let (head, reason) = match &diff {
         Ok(diff) => (json!(diff.head), Value::Null),
         Err(why) => (Value::Null, json!(why)),
     };
-    Ok(Some(json!({
+    Ok(json!({
         "state": "ready",
         "repo": repo,
         "pull_request": pull,
@@ -124,7 +159,7 @@ pub(crate) fn read(db: &Connection, home: &Path, task: i64) -> rusqlite::Result<
         "sent": sent,
         "waits": waits,
         "caps": { "drafts": DRAFTS, "text": TEXT, "review": REVIEW },
-    })))
+    }))
 }
 
 /// The comments review `call` sent, as they were written.
@@ -154,8 +189,10 @@ fn comments(db: &Connection, call: &str) -> rusqlite::Result<Vec<Value>> {
 fn held(db: &Connection, repo: &str, pull: u64) -> rusqlite::Result<Value> {
     let found = db
         .query_row(
-            "SELECT call, due, summary, ask FROM reviews
-             WHERE repo = ?1 AND pull = ?2 AND by = ?3 AND outcome IS NULL",
+            &format!(
+                "SELECT call, due, summary, ask, {EVENT} FROM reviews
+                 WHERE repo = ?1 AND pull = ?2 AND by = ?3 AND outcome IS NULL"
+            ),
             params![repo, pull as i64, PERSON],
             |row| {
                 Ok((
@@ -163,15 +200,16 @@ fn held(db: &Connection, repo: &str, pull: u64) -> rusqlite::Result<Value> {
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, String>(4)?,
                 ))
             },
         )
         .ok();
-    let Some((call, due, summary, ask)) = found else {
+    let Some((call, due, summary, ask, event)) = found else {
         return Ok(Value::Null);
     };
     Ok(json!({
-        "call": call, "due": due, "summary": summary, "ask": ask,
+        "call": call, "due": due, "summary": summary, "ask": ask, "event": event,
         "comments": comments(db, &call)?,
     }))
 }
@@ -179,7 +217,7 @@ fn held(db: &Connection, repo: &str, pull: u64) -> rusqlite::Result<Value> {
 fn sent(db: &Connection, repo: &str, pull: u64) -> rusqlite::Result<Value> {
     let mut statement = db.prepare(&format!(
         "SELECT call, outcome, ended, summary, ask, prompt, unheard, github, url, github_why,
-           tries, next_try, why, login
+           tries, next_try, why, login, {EVENT}
          FROM reviews WHERE repo = ?1 AND pull = ?2 AND by = ?3 AND outcome IS NOT NULL
          ORDER BY created DESC LIMIT {SENT}"
     ))?;
@@ -200,6 +238,7 @@ fn sent(db: &Connection, repo: &str, pull: u64) -> rusqlite::Result<Value> {
                 "login": row.get::<_, Option<String>>(13)?,
             },
             "why": row.get::<_, Option<String>>(12)?,
+            "event": row.get::<_, String>(14)?,
         }))
     })?;
     let mut sent = Vec::new();

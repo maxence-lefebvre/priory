@@ -1,7 +1,7 @@
 //! Sending a review with an optional answer, both or neither; its undo; and its delivery to the
 //! task's agent once the hold ends.
 
-use super::{NOW_MS, PERSON, REVIEW, TEXT, is_sha, no_pull, pull_of, refused};
+use super::{EVENT, Event, NOW_MS, PERSON, Pull, REVIEW, Subject, TEXT, is_sha, refused};
 use crate::tools::{self, Answer};
 use crate::trace::Trace;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -14,12 +14,17 @@ use std::path::Path;
 pub struct Send {
     #[serde(default)]
     pub task: i64,
+    /// A pull request no task holds, in place of `task`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<Pull>,
     pub drafts: Vec<i64>,
     #[serde(default)]
     pub summary: String,
     pub head: String,
     pub answer: Option<Answered>,
     pub hold_ms: Option<u64>,
+    #[serde(default)]
+    pub event: Event,
 }
 
 /// The answer a review carries: to ask `ask` at `revision`, an option or a written text.
@@ -56,16 +61,25 @@ pub(super) fn send(
             "a review needs a call id, which its undo names",
         )));
     };
-    let task = sent.task;
     if let Some(known) = known(tx, &call.to_string())? {
         return Ok(Err(known));
     }
-    let Some((repo, pull)) = pull_of(tx, task)? else {
-        return Ok(Err(no_pull(tx, task)?));
+    let subject = match Subject::of(tx, sent.task, sent.pull.as_ref())? {
+        Ok(subject) => subject,
+        Err(why) => return Ok(Err(why)),
     };
-    if let Some(why) = checked(tx, sent, &repo, pull)? {
+    let (repo, pull) = (subject.repo.clone(), subject.pull);
+    if let Some(why) = checked(tx, sent, &subject)? {
         return Ok(Err(why));
     }
+    let Some(task) = subject.task else {
+        if sent.event == Event::Approve
+            && let Some(why) = approvable(tx, &subject, &sent.head)?
+        {
+            return Ok(Err(why));
+        }
+        return store(tx, trace, sent, &subject, &call.to_string(), None);
+    };
     let answer = sent.answer.as_ref().map(|answer| Answer {
         ask: answer.ask,
         revision: answer.revision,
@@ -79,8 +93,6 @@ pub(super) fn send(
     {
         return Ok(Err(why));
     }
-    let hold_ms = sent.hold_ms.unwrap_or(0);
-    let call_text = call.to_string();
     match (&answer, sent.hold_ms) {
         (Some(answer), Some(hold_ms)) => {
             if let Err(why) = tools::undo::hold_in(tx, call, answer, hold_ms, trace, head)? {
@@ -106,28 +118,49 @@ pub(super) fn send(
             }
         }
     }
+    let ask = answer.as_ref().map(|answer| answer.ask);
+    store(tx, trace, sent, &subject, &call.to_string(), ask)
+}
+
+/// Stores the review of `sent` under `call` with the drafts it takes, held until its time, or
+/// applied now when it holds for no undo.
+fn store(
+    tx: &Transaction,
+    trace: &Trace,
+    sent: &Send,
+    subject: &Subject,
+    call: &str,
+    ask: Option<i64>,
+) -> rusqlite::Result<Result<String, String>> {
+    let (repo, pull) = (&subject.repo, subject.pull);
     let due: String = tx.query_row(
         "INSERT INTO reviews (call, repo, pull, head, task, by, summary, ask, due)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
            strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || (?9 / 1000.0) || ' seconds'))
          RETURNING due",
         params![
-            call_text,
+            call,
             repo,
             pull as i64,
             sent.head,
-            task,
+            subject.task,
             PERSON,
             sent.summary,
-            answer.as_ref().map(|answer| answer.ask),
-            hold_ms as i64
+            ask,
+            sent.hold_ms.unwrap_or(0) as i64
         ],
         |row| row.get(0),
     )?;
+    if sent.event != Event::Comment {
+        tx.execute(
+            "INSERT INTO review_events (call, event) VALUES (?1, ?2)",
+            params![call, sent.event.name()],
+        )?;
+    }
     for draft in &sent.drafts {
         tx.execute(
             "UPDATE review_drafts SET review = ?2 WHERE id = ?1",
-            params![draft, call_text],
+            params![draft, call],
         )?;
     }
     let what = format!(
@@ -135,12 +168,37 @@ pub(super) fn send(
         sent.drafts.len()
     );
     if sent.hold_ms.is_none() {
-        apply(tx, trace, &call_text)?;
+        apply(tx, trace, call)?;
         return Ok(Ok(format!("{what} is sent")));
     }
     Ok(Ok(format!(
         "{what} is sent at {due}, unless it is undone first"
     )))
+}
+
+/// Why an approval of `subject` at `read` cannot go: the last fetch pinned a newer head, or
+/// none yet. GitHub would take it on an older commit, which is not what the person read.
+fn approvable(tx: &Transaction, subject: &Subject, read: &str) -> rusqlite::Result<Option<String>> {
+    let home = priory_runtime::runtime::home();
+    let located = crate::diff::locate_pinned(tx, &home, &subject.repo, subject.pull)?;
+    let pinned = located.as_ref().and_then(crate::diff::pinned_head);
+    Ok(match pinned {
+        None => Some(refused(
+            409,
+            format!(
+                "Priory knows no head of {}#{} yet: read the diff, then approve",
+                subject.repo, subject.pull
+            ),
+        )),
+        Some((pinned, _)) if pinned != read => Some(refused(409, pushed(&pinned))),
+        Some(_) => None,
+    })
+}
+
+/// What the page says when a push came after the head `newer` the person did not read.
+pub(crate) fn pushed(newer: &str) -> String {
+    let short = &newer[..7.min(newer.len())];
+    format!("A push came: head {short}. Show it before you approve.")
 }
 
 /// Why call `call` sends no new review: an undo came first, or it sent one already.
@@ -161,12 +219,20 @@ fn known(tx: &Transaction, call: &str) -> rusqlite::Result<Option<String>> {
 
 /// Why `sent` cannot go: another review waits, a draft is not one of the person's on this pull
 /// request, or it passes a cap.
-fn checked(
-    tx: &Transaction,
-    sent: &Send,
-    repo: &str,
-    pull: u64,
-) -> rusqlite::Result<Option<String>> {
+fn checked(tx: &Transaction, sent: &Send, subject: &Subject) -> rusqlite::Result<Option<String>> {
+    let (repo, pull) = (subject.repo.as_str(), subject.pull);
+    if subject.task.is_some() && sent.event != Event::Comment {
+        return Ok(Some(refused(
+            422,
+            "a task's review goes to GitHub as a comment: approve or request changes on GitHub",
+        )));
+    }
+    if subject.task.is_none() && sent.answer.is_some() {
+        return Ok(Some(refused(
+            422,
+            format!("{repo}#{pull} is no task's: it has no ask to answer"),
+        )));
+    }
     let held: Option<String> = tx
         .query_row(
             "SELECT due FROM reviews WHERE repo = ?1 AND pull = ?2 AND by = ?3 AND outcome IS NULL",
@@ -186,7 +252,11 @@ fn checked(
             "head is the full sha of the commit the page read",
         )));
     }
-    if sent.drafts.is_empty() && sent.summary.trim().is_empty() && sent.answer.is_none() {
+    if sent.drafts.is_empty()
+        && sent.summary.trim().is_empty()
+        && sent.answer.is_none()
+        && sent.event != Event::Approve
+    {
         return Ok(Some(refused(
             422,
             "a review sends drafts, a summary or an answer",
@@ -539,14 +609,28 @@ pub(super) fn apply(tx: &Transaction, trace: &Trace, call: &str) -> rusqlite::Re
     let Some((task, repo, pull, summary)) = ended else {
         return Ok(());
     };
+    let event: String = tx.query_row(
+        &format!("SELECT {EVENT} FROM reviews WHERE call = ?1"),
+        [call],
+        |row| row.get(0),
+    )?;
     let pull = pull as u64;
     let comments = sent_with(tx, call)?;
-    let text = message(&repo, pull, &summary, &comments);
-    let heard = match task {
-        Some(task) => deliver(tx, trace, task, &repo, pull, &text)?,
-        None => Err("it names no task".to_owned()),
+    let on_code = comments
+        .iter()
+        .any(|comment| matches!(comment.anchor, super::Anchor::Line { .. }));
+    if on_code || !summary.trim().is_empty() || event != Event::Comment.name() {
+        tx.execute(
+            &format!("UPDATE reviews SET github = 'due', next_try = {NOW_MS} WHERE call = ?1"),
+            [call],
+        )?;
+    }
+    // A pull request no task holds has no agent to tell.
+    let Some(task) = task else {
+        return Ok(());
     };
-    match heard {
+    let text = message(&repo, pull, &summary, &comments);
+    match deliver(tx, trace, task, &repo, pull, &text)? {
         Ok(_) => {
             tx.execute(
                 "UPDATE reviews SET prompt = (SELECT max(id) FROM outbox WHERE task = ?2) WHERE call = ?1",
@@ -562,15 +646,6 @@ pub(super) fn apply(tx: &Transaction, trace: &Trace, call: &str) -> rusqlite::Re
             crate::post::report(tx, "priory", &line)
                 .map_err(|why| rusqlite::Error::ToSqlConversionFailure(why.into()))?;
         }
-    }
-    let on_code = comments
-        .iter()
-        .any(|comment| matches!(comment.anchor, super::Anchor::Line { .. }));
-    if on_code || !summary.trim().is_empty() {
-        tx.execute(
-            &format!("UPDATE reviews SET github = 'due', next_try = {NOW_MS} WHERE call = ?1"),
-            [call],
-        )?;
     }
     Ok(())
 }
@@ -632,34 +707,42 @@ pub(crate) fn withdrawn_with(tx: &Transaction, call: &str) -> rusqlite::Result<(
 /// the review is refused when it arrives.
 pub(super) fn withdraw(
     tx: &Transaction,
-    task: i64,
+    subject: &Subject,
     call: uuid::Uuid,
 ) -> rusqlite::Result<Result<String, String>> {
     let call = call.to_string();
-    let found: Option<(Option<i64>, Option<String>, Option<String>)> = tx
+    let found: Option<(Option<i64>, String, i64, Option<String>, Option<String>)> = tx
         .query_row(
-            "SELECT task, outcome, ended FROM reviews WHERE call = ?1",
+            "SELECT task, repo, pull, outcome, ended FROM reviews WHERE call = ?1",
             [&call],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((of, outcome, ended)) = found else {
+    let Some((of, repo, pull, outcome, ended)) = found else {
         tx.execute(
             &format!(
                 "INSERT INTO reviews (call, repo, pull, head, task, by, due, outcome, ended, why)
                  VALUES (?1, '', 0, '', ?2, ?3, {NOW_MS}, 'withdrawn', {NOW_MS},
                    'undone before it arrived')"
             ),
-            params![call, task, PERSON],
+            params![call, subject.task, PERSON],
         )?;
         return Ok(Ok(format!(
             "review {call} is undone before it arrived, and nothing will be sent"
         )));
     };
-    if of != Some(task) {
+    if !subject.sent(of, &repo, pull) {
         return Ok(Err(refused(
             404,
-            format!("task {task} sent no review {call}"),
+            format!("{} sent no review {call}", subject.name()),
         )));
     }
     match outcome.as_deref() {

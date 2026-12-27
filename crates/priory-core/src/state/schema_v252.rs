@@ -94,3 +94,13 @@ INSERT INTO claim_waits (task, since)
   WHERE state IN ('queued', 'ready') AND reason LIKE 'waits for its claim to reach the log%';
 PRAGMA user_version = 255;
 ";
+
+// The act of each review that sends more than a comment to GitHub: an approval or a request for
+// changes of a pull request no task holds. A review with no row is a comment. A side table, unlike
+// ADD COLUMN, runs again on a file the upgrade tests set back.
+pub(super) const SCHEMA_256: &str = "CREATE TABLE IF NOT EXISTS review_events (
+  call  TEXT PRIMARY KEY,
+  event TEXT NOT NULL CHECK (event IN ('APPROVE', 'REQUEST_CHANGES'))
+);
+PRAGMA user_version = 256;
+";

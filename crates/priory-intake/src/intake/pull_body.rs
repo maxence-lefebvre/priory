@@ -77,6 +77,81 @@ pub fn read(repo: &str, number: u64) -> Result<PullBody, String> {
         .map_err(super::gh::Failed::text)
 }
 
+/// What decides which ends a review of a pull request may take on GitHub, beside its state and
+/// author: whether an approval may merge it at once, and whether GitHub takes a review at all.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gates {
+    /// Auto-merge is on: an approval may be the last thing GitHub waits for.
+    pub auto_merge: bool,
+    pub merge_queue: bool,
+    /// Its conversation is locked: only collaborators may review it.
+    pub locked: bool,
+    pub archived: bool,
+    /// The reading login's permission on the repository, such as `WRITE`, when GitHub says.
+    pub permission: Option<String>,
+}
+
+/// The gates of pull request `number` of `repo`, read in one GraphQL query of 1 point within
+/// [`WITHIN`], with no retry: a page waits on it.
+pub fn gates(repo: &str, number: u64) -> Result<Gates, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        data: Option<Data>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Data {
+        repository: Option<Repository>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Repository {
+        #[serde(default)]
+        is_archived: bool,
+        viewer_permission: Option<String>,
+        pull_request: Option<Pull>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Pull {
+        auto_merge_request: Option<serde_json::Value>,
+        #[serde(default)]
+        is_in_merge_queue: bool,
+        #[serde(default)]
+        locked: bool,
+    }
+    const QUERY: &str = "query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { isArchived viewerPermission pullRequest(number: $number) { autoMergeRequest { enabledAt } isInMergeQueue locked } } }";
+    let Some((owner, name)) = repo.split_once('/') else {
+        return Err(format!("{repo} is not an owner/name"));
+    };
+    let (owner, name, numbered) = (
+        format!("owner={owner}"),
+        format!("name={name}"),
+        format!("number={number}"),
+    );
+    let fields = ["-f", QUERY, "-f", &owner, "-f", &name, "-F", &numbered];
+    let answer: Answer =
+        super::gh::gh_once_with("graphql", &fields, WITHIN).map_err(super::gh::Failed::text)?;
+    let repository = answer.data.and_then(|data| data.repository);
+    let Some(repository) = repository else {
+        return Err(format!("GitHub's GraphQL names no repository {repo}"));
+    };
+    let Some(pull) = repository.pull_request else {
+        return Err(format!(
+            "GitHub's GraphQL names no pull request {repo}#{number}"
+        ));
+    };
+    Ok(Gates {
+        auto_merge: pull
+            .auto_merge_request
+            .is_some_and(|request| !request.is_null()),
+        merge_queue: pull.is_in_merge_queue,
+        locked: pull.locked,
+        archived: repository.is_archived,
+        permission: repository.viewer_permission,
+    })
+}
+
 /// What `gh`'s failure `error` says of the read. A rate limit, primary or secondary, answers 403 or
 /// 429 and passes: the login keeps its access.
 pub fn unread(error: &str) -> Unread {

@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -84,6 +84,8 @@ pub struct Request<'a> {
     pub body: &'a [u8],
     /// When its head was read, before it waited for a worker.
     pub arrived: Instant,
+    /// The client's address and the server's, of the connection it came on.
+    pub peer: Option<(SocketAddr, SocketAddr)>,
 }
 
 impl<'a> Request<'a> {
@@ -95,6 +97,7 @@ impl<'a> Request<'a> {
             headers: &[],
             body: &[],
             arrived,
+            peer: None,
         }
     }
 
@@ -245,6 +248,7 @@ struct Job {
     head: Vec<u8>,
     body: Vec<u8>,
     arrived: Instant,
+    peer: Option<(SocketAddr, SocketAddr)>,
     reply: mpsc::Sender<Reply>,
 }
 
@@ -262,6 +266,7 @@ fn work(job: &Job, handle: &mut impl FnMut(&Request) -> Reply) -> Reply {
         headers: parsed.headers,
         body: &job.body,
         arrived: job.arrived,
+        peer: job.peer,
     };
     caught(|| handle(&request))
 }
@@ -304,6 +309,7 @@ fn answer<W: Fn(&Request) -> Reply>(
                     head: read[..end].to_vec(),
                     body: request.body.to_vec(),
                     arrived: request.arrived,
+                    peer: request.peer,
                     reply,
                 };
                 // A request that finds no room in its lane in time frees its connection for others.
@@ -528,6 +534,7 @@ fn respond(
         headers: parsed.headers,
         body: &[],
         arrived: Instant::now(),
+        peer: stream.peer_addr().ok().zip(stream.local_addr().ok()),
     };
     let bare = path.split_once('?').map_or(path, |(path, _)| path);
     if matches!(method, "POST" | "DELETE") && !same_origin(&request, &gate.origins) {

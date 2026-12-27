@@ -938,6 +938,7 @@ mod http;
 mod intercom;
 mod linear;
 mod links;
+mod pull_reviews;
 mod pulls;
 mod push;
 mod queue;
