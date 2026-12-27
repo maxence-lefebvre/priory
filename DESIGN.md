@@ -1423,7 +1423,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   with N comments" says "On repo#212, posted as login, the login this Priory uses." and lists them,
   each a button to its lines. A box "To the agent" lists the notes on screenshots. Three comments
   and a note fit above the options at 1440x900. A longer list ends in a strip, "2 more below", that
-  scrolls to them, and the options stay in the foot. A ghost "Add a summary" says "GitHub shows it
+  counts every comment, the summary and the written answer out of sight, and scrolls to them, and the options stay in the foot. A ghost "Add a summary" says "GitHub shows it
   as the review's text, and the agent reads it first." "Not sent: which files you viewed. That stays
   on this device." The foot holds each option of the ask, "Send
   back with 3 comments and 1 note", with "5 s to undo." or "It cannot be undone. Tap twice.", the
@@ -1435,7 +1435,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   and the written answer, kept per ask, outlive a visit to the diff, a reload, an Undo and a new
   ask. An answer written for an older revision stays, with "You wrote this answer for revision 2.
   The question changed since: read revision 3 before you send it." Once the review applies, a field
-  clears only while it holds the words that review carried. New options, options whose drafts,
+  clears only while it holds the words that review carried, also when it applied while the page was
+  away. New options, options whose drafts,
   words or head changed, and an answer box that opens, take no tap for 600 ms, and an armed option
   disarms. "Write an answer" keeps its room once the box opens, so nothing slides under a second tap.
 - **Undo**: one tap sends the comments and the answer together, held 5 s. A strip at the foot of
@@ -1445,8 +1446,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   again: Merge with 3 comments", and goes on the second, with no hold. A reload keeps the hold. An
   undo whose request failed keeps the strip and its Undo, with why beside them. A send whose reply
   dropped says "Not confirmed", then shows the hold or the review the server has. A held review the
-  server refused says why once its hold ends, and one it applied says "Sent:". "Not confirmed" stays
-  until a read names the call; only a call the server refused or withdrew reads "Not sent". An undo
+  server refused says why once its hold ends, and one it applied says "Sent:". "Not confirmed" stays,
+  with the options and sends off, until a read names the call; only a call the server refused or withdrew reads "Not sent". An undo
   whose reply dropped leaves the strip once a read shows the review gone.
 - **Not on GitHub**: on the end's 640 px, "The agent has your answer. GitHub does not have the
   review." and the time in 24 hours, or "GitHub may have the review." when the post did not say,

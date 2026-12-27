@@ -133,7 +133,7 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
     setNote(null);
     setLost(null);
   };
-  return { pending: shown, note: lost ? lostNote : note, busy, send, undo, clearNote };
+  return { pending: shown, note: lost ? lostNote : note, busy, looking, send, undo, clearNote };
 }
 
 /** The strip that holds a sent review's undo, wherever the person is on the page. */
@@ -164,7 +164,7 @@ export const UndoBar = memo(function UndoBar({ sender }) {
 const Out = memo(function Out({ draft, number, screen, onOpen }) {
   const where = draft.kind === "line" ? `${marked(draft.path).text} ${linesWords(draft)}` : `${screen ?? `Screenshot ${draft.evidence}`}, pin ${number}`;
   return (
-    <li className="outrow">
+    <li className="outrow" data-sends="">
       {draft.kind === "line" && onOpen ? <button type="button" className="outwhere mono" onClick={() => onOpen(draft)}>{where}</button> : <span className="outwhere mono">{where}</span>}
       <span className="outbody">{draft.body}</span>
     </li>
@@ -175,27 +175,35 @@ const Out = memo(function Out({ draft, number, screen, onOpen }) {
  * "2 more below" at the foot of the end's list, while comments sit under the bottom of `scroller`:
  * a press scrolls to them. The options below the list stay where they are.
  */
-const MoreBelow = memo(function MoreBelow({ scroller }) {
+const MoreBelow = memo(function MoreBelow({ scroller, foot, sends }) {
   const [below, setBelow] = useState(0);
   useEffect(() => {
     const element = scroller.current;
+    const under = foot.current;
     if (!element) return undefined;
-    const count = () => {
-      const bottom = element.getBoundingClientRect().bottom - 4;
-      setBelow([...element.querySelectorAll(".outrow")].filter((row) => row.getBoundingClientRect().bottom > bottom).length);
-    };
+    // Each comment, the summary and the written answer that will go out, under the bottom of the
+    // list or of the foot it sits in.
+    const hidden = (box) => [...(box?.querySelectorAll("[data-sends]") ?? [])].filter((one) => one.getBoundingClientRect().bottom > box.getBoundingClientRect().bottom - 4).length;
+    const count = () => setBelow(hidden(element) + hidden(under));
     count();
     element.addEventListener("scroll", count, { passive: true });
+    under?.addEventListener("scroll", count, { passive: true });
     const sizes = new ResizeObserver(count);
-    sizes.observe(element);
-    for (const child of element.children) sizes.observe(child);
+    for (const box of [element, under].filter(Boolean)) {
+      sizes.observe(box);
+      for (const child of box.children) sizes.observe(child);
+    }
     return () => {
       element.removeEventListener("scroll", count);
+      under?.removeEventListener("scroll", count);
       sizes.disconnect();
     };
-  }, [scroller]);
+  }, [scroller, foot, sends]);
   if (!below) return null;
-  const down = () => scroller.current?.scrollBy({ top: scroller.current.clientHeight * 0.8 });
+  const down = () => {
+    scroller.current?.scrollBy({ top: scroller.current.clientHeight * 0.8 });
+    foot.current?.querySelector(".outwrite[data-sends]")?.scrollIntoView({ block: "nearest" });
+  };
   return <button type="button" className="rvmore" onClick={down}><Icon name="chevron-down" size="s15" />{`${below} more below`}</button>;
 });
 
@@ -262,6 +270,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   const setText = (value) => onEnding((now) => ({ ...now, answer: typeof value === "function" ? value(now.answer) : value }));
   const [armed, setArmed] = useState(null);
   const list = useRef(null);
+  const foot = useRef(null);
   const answerField = useRef(null);
   const summaryField = useRef(null);
   const [retry, setRetry] = useState({ busy: false, note: null });
@@ -272,7 +281,9 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   const latest = review?.sent?.[0] ?? null;
   const stuck = latest && latest.outcome === "applied" && (latest.github.state === "failed" || latest.github.state === "unsure");
   const waits = ask && review?.waits?.ask === ask.id ? ask : null;
-  const off = Boolean(sender.pending) || sender.busy;
+  // While the page looks for a send whose reply dropped, nothing else sends: a second answer would
+  // race the first.
+  const off = Boolean(sender.pending) || sender.busy || sender.looking;
   const armedTimer = useRef(0);
   useEffect(() => () => clearTimeout(armedTimer.current), []);
   // What a tap answers: the ask's revision and options, the drafts and their words, and the head.
@@ -288,7 +299,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   // holds those words.
   const go = (answer, hold) => {
     const call = crypto.randomUUID();
-    onCarried({ call, summary, answer: answer?.text != null ? text : null });
+    onCarried({ call, summary, answer: answer?.text != null ? text : null, ask: waits?.id ?? null });
     sender.send({ fields: { head, drafts, summary, answer }, hold, call });
   };
   const choose = (option, written = false) => {
@@ -349,7 +360,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
             ) : null}
             {writing ? <p className="note warn">A comment you are writing is not a draft yet: save it to send it.</p> : null}
             {drafts.length || waits ? (summing || summary ? (
-              <label className="outsummary"><span>Summary, optional<small>GitHub shows it as the review's text, and the agent reads it first.</small></span><textarea className="field" rows={2} value={summary} ref={summaryField} onChange={(event) => setSummary(event.target.value)} /></label>
+              <label className="outsummary" data-sends={summary.trim() ? "" : undefined}><span>Summary, optional<small>GitHub shows it as the review's text, and the agent reads it first.</small></span><textarea className="field" rows={2} value={summary} ref={summaryField} onChange={(event) => setSummary(event.target.value)} /></label>
             ) : (
               <p className="outsummary"><button type="button" className="ghost" onClick={() => {
                 setSummary("");
@@ -361,9 +372,9 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
             {stuck ? <SentReview review={latest} pull={pull} onRetry={retryPost} retrying={retry.busy} retryNote={retry.note} /> : null}
           </>
         )}
-        <MoreBelow scroller={list} />
+        <MoreBelow scroller={list} foot={foot} sends={`${Boolean(summary.trim())}${Boolean(text?.trim())}`} />
       </div>
-      <div className="rvacts rvendacts">
+      <div className="rvacts rvendacts" ref={foot}>
         {waits ? (
           <>
             {(waits.options ?? []).map((option, index) => {
@@ -378,7 +389,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
               <Rebase pull={pr} repo={pr.repo} onPrefill={prefill} />
             ) : null}
             {text != null ? (
-              <div className="outwrite">
+              <div className="outwrite" data-sends={text.trim() ? "" : undefined}>
                 {ending.revision != null && ending.revision !== waits.revision ? <p className="note warn" role="status">{`You wrote this answer for revision ${ending.revision}. The question changed since: read revision ${waits.revision} before you send it.`}</p> : null}
                 <label htmlFor="rvanswer">Your answer<small>{`It goes to the agent only, with ${words === "no comment" ? "your review" : `the ${words}`}. GitHub gets the comments and the summary, not this answer.`}</small></label>
                 <textarea id="rvanswer" className="field" rows={2} ref={answerField} value={text} onChange={(event) => setText(event.target.value)} />

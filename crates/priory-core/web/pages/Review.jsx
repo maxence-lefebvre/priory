@@ -47,6 +47,9 @@ const writingKey = (pull) => `priory.review.writing.${pull}`;
 // with the revision it was written for: a revised question keeps the words, and the end says so.
 const summaryKey = (task, pull) => `priory.review.summary.${task}.${pull}`;
 const answerKey = (task, ask) => `priory.review.answer.${task}.${ask}`;
+// What the last send carried, kept beside the summary: a send that applies while the page is away
+// still clears its words when the page comes back.
+const carriedKey = (task, pull) => `priory.review.carried.${task}.${pull}`;
 const NO_END = { summary: null, answer: null, revision: null };
 const readKept = (key) => {
   try {
@@ -238,11 +241,18 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const ask0 = openAsk(task);
   const keyOfSummary = task && pull ? summaryKey(id, pull) : null;
   const keyOfAnswer = task && ask0 ? answerKey(id, ask0.id) : null;
+  const keyOfCarried = task && pull ? carriedKey(id, pull) : null;
   const [ending, setEndingNow] = useState(NO_END);
+  const [carried, setCarriedNow] = useState(null);
   useEffect(() => {
     const answer = keyOfAnswer ? readKept(keyOfAnswer) : null;
     setEndingNow({ summary: keyOfSummary ? readKept(keyOfSummary) : null, answer: answer?.text ?? null, revision: answer?.revision ?? null });
-  }, [keyOfSummary, keyOfAnswer]);
+    setCarriedNow(keyOfCarried ? readKept(keyOfCarried) : null);
+  }, [keyOfSummary, keyOfAnswer, keyOfCarried]);
+  const setCarried = useCallback((value) => {
+    if (keyOfCarried) keep(keyOfCarried, value);
+    setCarriedNow(value);
+  }, [keyOfCarried]);
   const revisionNow = ask0?.revision ?? null;
   const setEnding = useCallback((next) => {
     setEndingNow((now) => {
@@ -255,18 +265,17 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     });
   }, [keyOfSummary, keyOfAnswer, revisionNow]);
   // What the last send carried. Once it applies, a field clears only while it still holds those
-  // words: an answer the send left out, or words added during the hold, stay.
-  const [carried, setCarried] = useState(null);
+  // words: an answer the send left out, an answer to another ask, or words added during the hold, stay.
   const applied = carried != null && (review?.sent ?? []).some((one) => one.call === carried.call && one.outcome === "applied");
   useEffect(() => {
     if (!applied) return;
     setEnding((now) => ({
       ...now,
       summary: carried.summary != null && now.summary === carried.summary ? null : now.summary,
-      answer: carried.answer != null && now.answer === carried.answer ? null : now.answer,
+      answer: carried.answer != null && carried.ask === ask0?.id && now.answer === carried.answer ? null : now.answer,
     }));
     setCarried(null);
-  }, [applied, carried, setEnding]);
+  }, [applied, carried, setEnding, setCarried, ask0?.id]);
   // The hunks each file served, which C reads. While a box is open, the page draws from a copy: a
   // box whose lines they do not show sits above the file's lines. With no box, hunks that arrive
   // draw nothing again.

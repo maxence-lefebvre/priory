@@ -99,7 +99,7 @@ const pickByKeys = async (canvasElement) => {
 const forget = () => {
   localStorage.removeItem("priory.review.acme/shop#212");
   localStorage.removeItem("priory.review.writing.acme/shop#212");
-  for (const key of Object.keys(localStorage)) if (/^priory\.review\.(summary|answer)\./.test(key)) localStorage.removeItem(key);
+  for (const key of Object.keys(localStorage)) if (/^priory\.review\.(summary|answer|carried)\./.test(key)) localStorage.removeItem(key);
 };
 
 export default {
@@ -973,5 +973,110 @@ export const SaveOnce = {
     await expect(writes(server, DRAFTS_PATH)).toHaveLength(1);
     server.release();
     await waitFor(() => expect(canvas.queryByRole("button", { name: /Saving/ })).toBeNull());
+  },
+};
+
+// The page, with a control outside it that leaves it and comes back, as a person who opens
+// another page during the hold and returns later.
+const LeaveAndReturn = ({ href, id }) => {
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setShown((now) => !now)}>{shown ? "Leave the page" : "Come back"}</button>
+      {shown ? <Following href={href} id={id} /> : null}
+    </>
+  );
+};
+
+let awayCall = null;
+let awayApplied = false;
+/** A summary sent while the page was away does not go again with the next review. */
+export const SummaryNotSentTwice = {
+  render: ({ href, id = 1 }) => <LeaveAndReturn href={href} id={id} />,
+  parameters: {
+    server: routes({
+      "POST /api/tasks/1/review": (request) => {
+        awayCall ??= request.body.call;
+        return { ok: "held" };
+      },
+      "GET /api/tasks/1/review": () => (awayApplied ? { ...REVIEW, sent: [{ call: awayCall, outcome: "applied", ended: ago(0), summary: "Two things.", ask: 9, why: null, comments: DRAFTS, ...DONE }] } : REVIEW),
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    awayCall = null;
+    awayApplied = false;
+    const canvas = within(canvasElement);
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    await userEvent.click(canvas.getByRole("button", { name: "Add a summary" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), "Two things.");
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Send back with/ }));
+    await waitFor(() => expect(writes(server, "/api/tasks/1/review")).toHaveLength(1));
+    await userEvent.click(canvas.getByRole("button", { name: "Leave the page" }));
+    // The hold ends and the review applies while the page is away.
+    awayApplied = true;
+    await userEvent.click(canvas.getByRole("button", { name: "Come back" }));
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    // The agent asks again: the page reads the review once more.
+    server.refresh();
+    await waitFor(() => expect(canvas.queryByRole("textbox", { name: /Summary/ })).toBeNull());
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Send back with/ }));
+    await waitFor(() => expect(writes(server, "/api/tasks/1/review")).toHaveLength(2));
+    await expect(writes(server, "/api/tasks/1/review")[1].body).not.toHaveProperty("summary");
+  },
+};
+
+/** With four comments at 1440x900, a summary out of sight counts in "more below". */
+export const SummaryCounted = {
+  parameters: { server: routes({ "GET /api/tasks/1/review": { ...REVIEW, drafts: [...DRAFTS, line(5, "crates/mailer/src/retry.rs", 3, 3, "Why five seconds?")] } }) },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/To GitHub: one review with 4 comments/, {}, { timeout: 8000 });
+    await userEvent.click(canvas.getByRole("button", { name: "Add a summary" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), "Four small things.");
+    const list = canvasElement.querySelector(".rvend");
+    list.scrollTop = 0;
+    const out = (element) => element.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom - 4;
+    await waitFor(() => {
+      const summary = canvas.getByRole("textbox", { name: /Summary/ }).closest("label");
+      expect(out(summary)).toBe(true);
+      const rows = [...list.querySelectorAll(".outrow")].filter(out).length;
+      expect(canvas.getByRole("button", { name: /more below/ })).toHaveTextContent(`${rows + 1} more below`);
+    });
+  },
+};
+
+let lookCall = null;
+/** While the page looks for a send whose reply dropped, the options and sends stay off. */
+export const OffWhileLooking = {
+  parameters: {
+    server: routes({
+      "POST /api/tasks/1/review": (request) => {
+        lookCall ??= request.body.call;
+        return fail(504);
+      },
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    lookCall = null;
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Send back with/ }, { timeout: 8000 });
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Merge with/ }));
+    await wait(400);
+    await userEvent.click(canvas.getByRole("button", { name: /^Tap again: Merge/ }));
+    await canvas.findByText(/Not confirmed/);
+    await expect(canvas.getByRole("button", { name: /^Merge with/ })).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.getByRole("button", { name: /answer later$/ })).toBeDisabled();
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Merge with/ }));
+    await wait(400);
+    await userEvent.click(canvas.getByRole("button", { name: /^Merge with|^Tap again/ }));
+    await wait(300);
+    await expect(writes(server, "/api/tasks/1/review")).toHaveLength(1);
   },
 };
