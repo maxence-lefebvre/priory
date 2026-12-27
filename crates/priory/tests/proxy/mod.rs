@@ -1,8 +1,10 @@
-//! A TCP proxy to the test database that a test cuts or freezes, as a lost or hung link does.
+//! A TCP proxy to the test database that a test cuts, freezes or slows, as a lost, hung or slow
+//! link does.
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Link {
@@ -15,6 +17,8 @@ pub enum Link {
 
 struct Shared {
     link: Mutex<Link>,
+    /// The bytes a second each way and the delay each way, once a test slows the link.
+    pace: Mutex<Option<(u64, Duration)>>,
     changed: Condvar,
     streams: Mutex<Vec<TcpStream>>,
 }
@@ -35,6 +39,7 @@ impl Proxy {
         let port = listener.local_addr().unwrap().port();
         let shared = Arc::new(Shared {
             link: Mutex::new(Link::Up),
+            pace: Mutex::new(None),
             changed: Condvar::new(),
             streams: Mutex::new(Vec::new()),
         });
@@ -65,6 +70,13 @@ impl Proxy {
         }
     }
 
+    /// Carries `bytes_per_second` each way, and holds what follows a pause for `delay`, as a
+    /// slow, distant link does.
+    #[allow(dead_code, reason = "the log suite slows no link")]
+    pub fn slow(&self, bytes_per_second: u64, delay: Duration) {
+        *self.shared.pace.lock().unwrap() = Some((bytes_per_second, delay));
+    }
+
     pub fn set(&self, link: Link) {
         *self.shared.link.lock().unwrap() = link;
         self.shared.changed.notify_all();
@@ -84,11 +96,20 @@ impl Drop for Proxy {
 
 fn pipe(mut from: TcpStream, mut to: TcpStream, shared: &Shared) {
     let mut buffer = [0; 16 * 1024];
+    let mut last = Instant::now();
     loop {
         let read = match from.read(&mut buffer) {
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
+        if let Some((rate, delay)) = *shared.pace.lock().unwrap() {
+            // A pause longer than the delay starts a new exchange, which crosses the distance.
+            if last.elapsed() > delay {
+                std::thread::sleep(delay);
+            }
+            std::thread::sleep(Duration::from_secs_f64(read as f64 / rate as f64));
+        }
+        last = Instant::now();
         let mut link = shared.link.lock().unwrap();
         while *link == Link::Frozen {
             link = shared.changed.wait(link).unwrap();

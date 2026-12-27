@@ -7,6 +7,7 @@ use priory_intake::log::Log;
 use priory_intake::log::postgres::{Postgres, client};
 
 mod give_held;
+mod pictures;
 mod pools;
 mod run_requests;
 

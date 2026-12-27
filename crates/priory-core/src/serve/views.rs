@@ -63,6 +63,148 @@ pub(super) fn ask_picture(db: &Connection, ask: &str, n: &str, query: &str) -> R
     }
 }
 
+/// `GET /api/asks/{runner}:{ask}/pictures/{n}?v=SHA256`: this machine's copy of another runner's
+/// picture, served as a local one. Without a copy, it wants the bytes from that runner over the
+/// log and answers `202`, `422` with why the bytes it sent show none, or `503` while it is away.
+pub(super) fn remote_picture(
+    db: &Connection,
+    served: &Served,
+    runner: &str,
+    ask: &str,
+    n: &str,
+    query: &str,
+) -> Reply {
+    let (Ok(ask), Ok(n)) = (ask.parse::<i64>(), n.parse::<i64>()) else {
+        return Reply::error(404, "no such path");
+    };
+    let Some(sha256) = query.split('&').find_map(|pair| pair.strip_prefix("v=")) else {
+        return Reply::error(404, "no such picture");
+    };
+    let now = match intake::now() {
+        Ok(now) => now,
+        Err(error) => return Reply::error(500, &error),
+    };
+    let copy = match crate::runners::pictures::copy(db, runner, ask, n, sha256, now) {
+        Ok(Some(copy)) => copy,
+        Ok(None) => return Reply::error(404, "no such picture"),
+        Err(error) => return Reply::error(500, &error.to_string()),
+    };
+    use crate::runners::pictures::Copy;
+    match copy {
+        Copy::Kept(media, body) => Reply {
+            status: 200,
+            kind: crate::pictures::media(&media),
+            headers: Cow::Borrowed(EVIDENCE_INLINE),
+            body: body.into(),
+        },
+        Copy::Refused(reason) => Reply::error(422, &reason),
+        Copy::Away(since) => {
+            let said = json!({
+                "error": format!("the picture is on {runner}, last seen {since}: it cannot be read now"),
+                "runner": runner,
+                "last_seen": (since != "never").then_some(since),
+            });
+            Reply::json(503, said.to_string())
+        }
+        Copy::Missing { held, parts } => {
+            let from = match crate::runners::local_consumer(db) {
+                Ok((from, _)) => from,
+                Err(error) => return Reply::error(500, &error.to_string()),
+            };
+            let wanting = Wanting {
+                log: served.remote.log.clone(),
+                from,
+                runner: runner.to_owned(),
+                ask,
+                n,
+                sha256: sha256.to_owned(),
+                now,
+            };
+            match wanting.start(&WANTS) {
+                Ok(()) => Reply::json(
+                    202,
+                    json!({ "fetching": runner, "held": held, "parts": parts }).to_string(),
+                ),
+                Err(why) => super::remote::unsent(why, "picture"),
+            }
+        }
+    }
+}
+
+/// When this server last asked for each picture, by runner and hash, and why the last ask failed.
+type Wants = Mutex<HashMap<(String, String), (Instant, Option<crate::runners::Unsent>)>>;
+
+static WANTS: std::sync::LazyLock<Wants> = std::sync::LazyLock::new(Default::default);
+
+/// A want of another runner's picture that a page's read starts.
+struct Wanting {
+    log: priory_factory::factory::EventLog,
+    from: String,
+    runner: String,
+    ask: i64,
+    n: i64,
+    sha256: String,
+    now: jiff::Timestamp,
+}
+
+/// The one thread that publishes the wants a page's reads start, so the wants of 50 pictures hold
+/// one log connection and no request.
+static WANTER: std::sync::LazyLock<Mutex<std::sync::mpsc::Sender<Wanting>>> =
+    std::sync::LazyLock::new(|| {
+        let (sender, wanted) = std::sync::mpsc::channel::<Wanting>();
+        std::thread::spawn(move || {
+            for wanting in wanted {
+                wanting.publish(&WANTS);
+            }
+        });
+        Mutex::new(sender)
+    });
+
+impl Wanting {
+    /// Queues the want for the publishing thread, at most once a minute per picture. A want that
+    /// failed fails the next read, which asks again.
+    fn start(self, wants: &'static Wants) -> Result<(), crate::runners::Unsent> {
+        let key = (self.runner.clone(), self.sha256.clone());
+        let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
+        let again = Duration::from_secs(crate::runners::pictures::AGAIN as u64);
+        asked.retain(|_, (at, _)| at.elapsed() < again);
+        match asked.remove(&key) {
+            Some((_, Some(why))) => return Err(why),
+            Some(pending) => {
+                asked.insert(key, pending);
+                return Ok(());
+            }
+            None => {}
+        }
+        asked.insert(key, (Instant::now(), None));
+        drop(asked);
+        let queued = WANTER
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .send(self);
+        queued.map_err(|_| crate::runners::Unsent::Nothing("the server's wants stopped".into()))
+    }
+
+    /// Publishes the want, and notes why when it failed.
+    fn publish(self, wants: &Wants) {
+        let sent = crate::runners::pictures::want(
+            &self.log,
+            &self.from,
+            &self.runner,
+            self.ask,
+            self.n,
+            &self.sha256,
+            self.now,
+        );
+        if let Err(why) = sent {
+            let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(entry) = asked.get_mut(&(self.runner, self.sha256)) {
+                entry.1 = Some(why);
+            }
+        }
+    }
+}
+
 /// Every batch, or the one `which` names, as `priory batch show --json` prints it.
 /// `GET /api/runs/{id}/screen`: the run's screen, read by at most `SNAPSHOTS` requests at once.
 pub(super) fn terminal(db: &Connection, served: &Served, run: &str, query: &str) -> Reply {

@@ -1,12 +1,58 @@
+// Copies of other runners' pictures, which this machine fetched over the log when a page showed
+// them: each by its runner and hash, with its bytes and the type they sniff as, or why it shows
+// none. The parts of a fetch wait in `remote_picture_parts`, and `remote_picture_wants` names the
+// fetches this machine asked for. A part's `body` comes last, so a read of its other columns skips
+// it. `picture_sends` holds this runner's sends of its own pictures, one per picture and desk that
+// wants it: the next part to queue, when the last parts went, and when the send ended.
+pub(super) const SCHEMA_252: &str = "CREATE TABLE IF NOT EXISTS remote_pictures (
+  runner  TEXT NOT NULL,
+  sha256  TEXT NOT NULL,
+  media   TEXT,
+  bytes   BLOB,
+  reason  TEXT,
+  fetched INTEGER NOT NULL,
+  PRIMARY KEY (runner, sha256),
+  CHECK (bytes IS NOT NULL OR reason IS NOT NULL)
+);
+CREATE TABLE IF NOT EXISTS remote_picture_parts (
+  runner   TEXT NOT NULL,
+  sha256   TEXT NOT NULL,
+  part     INTEGER NOT NULL,
+  parts    INTEGER NOT NULL,
+  received INTEGER NOT NULL,
+  body     TEXT NOT NULL,
+  PRIMARY KEY (runner, sha256, part)
+);
+CREATE TABLE IF NOT EXISTS remote_picture_wants (
+  runner TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  wanted INTEGER NOT NULL,
+  PRIMARY KEY (runner, sha256)
+);
+CREATE TABLE IF NOT EXISTS picture_sends (
+  sha256  TEXT NOT NULL,
+  desk    TEXT NOT NULL,
+  ask     INTEGER NOT NULL,
+  n       INTEGER NOT NULL,
+  parts   INTEGER NOT NULL,
+  next    INTEGER NOT NULL,
+  started INTEGER NOT NULL,
+  last    INTEGER NOT NULL,
+  done    INTEGER,
+  PRIMARY KEY (sha256, desk)
+);
+PRAGMA user_version = 252;
+";
+
 // `priory costs` reads the cost messages of its windows by their record's time, each runner's
 // newest one, and the merged closes of its windows by day, not the whole inbox. The queries repeat
 // these expressions and the types literally.
-pub(super) const SCHEMA_252: &str = "CREATE INDEX IF NOT EXISTS inbox_costs_by_time
+pub(super) const SCHEMA_253: &str = "CREATE INDEX IF NOT EXISTS inbox_costs_by_time
   ON inbox (json_extract(data, '$.time')) WHERE type = 'priory.step.cost';
 CREATE INDEX IF NOT EXISTS inbox_costs_by_runner
   ON inbox (json_extract(data, '$.runner'), json_extract(data, '$.time'))
   WHERE type = 'priory.step.cost';
 CREATE INDEX IF NOT EXISTS inbox_closes_by_day
   ON inbox (julianday(time)) WHERE type = 'github.pull_request.closed';
-PRAGMA user_version = 252;
+PRAGMA user_version = 253;
 ";

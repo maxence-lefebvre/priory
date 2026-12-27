@@ -19,6 +19,14 @@
         "listed": {
           "description": "The ask as the runner's own `priory asks --json` lists it, with its `state`, `revision`,\n`revisions` and `refused`."
         },
+        "pictures": {
+          "description": "The pictures and videos the ask shows, without their bytes: each with its `n`, `path`,\n`alt`, `kind`, `media`, `bytes`, `width`, `height`, `duration_ms`, and its `sha256` or the\n`reason` it shows none. An older runner leaves it out, and an older reader ignores it.",
+          "items": true,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "plan_file": {
           "description": "The plan an open ask's current revision shows, as the owner's task detail serves it in\n`plan_file`, or null. An older runner leaves it out."
         },

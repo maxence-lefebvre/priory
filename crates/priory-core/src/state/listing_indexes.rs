@@ -109,9 +109,9 @@ fn the_upgrade_to_231_adds_the_pull_comment_index_and_keeps_the_floor() {
 }
 
 #[test]
-fn the_upgrade_to_252_reads_cost_messages_by_their_indexes_and_keeps_the_floor() {
+fn the_upgrade_to_253_reads_cost_messages_by_their_indexes_and_keeps_the_floor() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(&MIGRATIONS[..251].concat()).unwrap();
+    db.execute_batch(&MIGRATIONS[..252].concat()).unwrap();
     let floor = floor_after(0, 0);
     db.pragma_update(None, "application_id", floor).unwrap();
 
@@ -119,7 +119,7 @@ fn the_upgrade_to_252_reads_cost_messages_by_their_indexes_and_keeps_the_floor()
 
     let found = schema(&db).unwrap();
     assert_eq!((found.version, found.floor), (VERSION, floor));
-    assert!(found.floor > 0 && found.floor <= 251);
+    assert!(found.floor > 0 && found.floor <= 252);
     let plan = |sql: &str| -> String {
         db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
             .unwrap()

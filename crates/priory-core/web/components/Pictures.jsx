@@ -6,7 +6,7 @@
 import { createContext, memo, useContext, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { visible } from "../md.js";
-import { markBroken, picture as pictureRead } from "../reads/pictures.js";
+import { holderOf, markBroken, picture as pictureRead, unloaded } from "../reads/pictures.js";
 import { Icon } from "./Icon.jsx";
 import { Large } from "./Viewer.jsx";
 
@@ -54,12 +54,26 @@ function useBroken(url, failed, shown) {
   }, [url, failed, shown]);
 }
 
+// Whether a read of another runner's picture has taken over a second, so its box says it is on its
+// way. Each read is keyed by when the last one ended, so a Retry starts its second again.
+function useSlow(url, read) {
+  const [slowFor, setSlowFor] = useState(null);
+  const started = holderOf(url) != null && read.isFetching ? `${read.dataUpdatedAt}:${read.errorUpdatedAt}` : null;
+  useEffect(() => {
+    if (started == null) return undefined;
+    const timer = setTimeout(() => setSlowFor(started), 1000);
+    return () => clearTimeout(timer);
+  }, [started]);
+  return started != null && slowFor === started;
+}
+
 const Shot = memo(function Shot({ item, strict }) {
   const read = useQuery(pictureRead(item.url));
+  const slow = useSlow(item.url, read);
   const [undrawn, setUndrawn] = useState(false);
   const alt = item.alt || item.path;
   const caption = <Caption item={item} strict={strict} />;
-  const failed = read.error ? `Could not load it: ${read.error.message}.` : undrawn ? "Could not draw it: the browser cannot read it as a picture." : null;
+  const failed = read.error ? unloaded(read.error) : undrawn ? "Could not draw it: the browser cannot read it as a picture." : null;
   useBroken(item.url, failed, Boolean(read.data));
   const retry = () => {
     setUndrawn(false);
@@ -68,7 +82,16 @@ const Shot = memo(function Shot({ item, strict }) {
   if (failed && !read.isFetching) {
     return <figure className="pic refused"><div className="refbox"><Why>{failed}</Why><button type="button" className="ghost" onClick={retry}>Retry</button></div>{caption}</figure>;
   }
-  if (!read.data || read.isFetching) return <figure className="pic"><div className="picbox wait" role="img" aria-label={alt} aria-busy="true" style={boxOf(item)} />{caption}</figure>;
+  if (!read.data || read.isFetching) {
+    return (
+      <figure className="pic">
+        {slow
+          ? <div className="picbox wait" aria-busy="true" style={boxOf(item)}><p className="fetching" role="status">{`Fetching it from ${holderOf(item.url)}`}</p></div>
+          : <div className="picbox wait" role="img" aria-label={alt} aria-busy="true" style={boxOf(item)} />}
+        {caption}
+      </figure>
+    );
+  }
   const drawn = { url: read.data, alt, width: item.width ?? 800, height: item.height ?? 600 };
   return (
     <figure className="pic">
@@ -88,7 +111,7 @@ const Clip = memo(function Clip({ item, strict }) {
   const read = useQuery({ ...pictureRead(item.url), enabled: asked });
   const alt = item.alt || item.path;
   const meta = [lengthOf(item.duration_ms), sizeOf(item.bytes)].filter(Boolean).join(", ");
-  const failed = read.error ? `Could not load it: ${read.error.message}.` : unplayed ? "Could not play it: the browser cannot read it as a video." : null;
+  const failed = read.error ? unloaded(read.error) : unplayed ? "Could not play it: the browser cannot read it as a video." : null;
   useBroken(item.url, failed, Boolean(read.data));
   const loading = asked && (read.isFetching || (!read.data && !failed));
   const tap = () => {

@@ -1,0 +1,128 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.ask.picture.sent.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "PictureSent": {
+      "additionalProperties": false,
+      "description": "A runner sends one part of a picture's bytes to a desk that wanted it, at most 8 parts a second\nand after every other message it sends. The machine that wanted it joins the parts and checks\nthem against the post. A runner that no longer keeps the bytes sends `reason` and no part.",
+      "properties": {
+        "ask": {
+          "description": "The ask's id on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "body": {
+          "description": "This part of the bytes in standard base64, at most 16 KB. The parts, joined in order and\ndecoded, are the file. Absent with `reason`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "n": {
+          "description": "The picture's place in the ask, from 0.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "part": {
+          "description": "This part's place among the parts, from 0. Absent with `reason`.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "parts": {
+          "description": "How many parts the bytes take. Absent with `reason`.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why the runner sends no bytes, such as `a no longer keeps this picture`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runner": {
+          "description": "The runner that owns the ask.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The hash of the bytes, as the ask's post names it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "ask",
+        "n",
+        "sha256"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner sends one part of a picture's bytes to a desk that wanted it, at most 8 parts a second\nand after every other message it sends. The machine that wanted it joins the parts and checks\nthem against the post. A runner that no longer keeps the bytes sends `reason` and no part.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/PictureSent"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.ask.picture.sent",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.ask.picture.sent",
+  "type": "object"
+}
