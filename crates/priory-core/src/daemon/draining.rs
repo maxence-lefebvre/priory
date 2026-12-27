@@ -41,7 +41,9 @@ pub(super) fn drain_some(
 }
 
 /// Hands `handle` each message past `consumer`'s cursor and acknowledges it, until none is left
-/// (`true`) or a bound of one tick's drain is reached.
+/// (`true`) or a bound of one tick's drain is reached. A picture's part is acknowledged with the
+/// next other message, or at the end of what was read, so the hundreds of parts of a video cost a
+/// slow link few calls. Reading a part again after a crash keeps nothing twice.
 pub(super) fn some(
     bus: &dyn Log,
     consumer: &str,
@@ -58,13 +60,29 @@ pub(super) fn some(
         if deliveries.is_empty() {
             return Ok(true);
         }
+        let mut unacked = None;
+        let mut bounded = false;
         for delivery in deliveries {
             handle(&delivery)?;
-            bus.ack(consumer, &delivery)?;
             handled += 1;
-            if handled == DRAIN || started.elapsed() >= DRAIN_FOR {
-                return Ok(false);
+            // A part costs little to handle, so the bounds wait for the end of what was read:
+            // a pass that stopped amid the parts would read the rest again on a slow link.
+            if delivery.message.kind == intake::PICTURE_SENT {
+                unacked = Some(delivery);
+                continue;
             }
+            bus.ack(consumer, &delivery)?;
+            unacked = None;
+            if handled >= DRAIN || started.elapsed() >= DRAIN_FOR {
+                bounded = true;
+                break;
+            }
+        }
+        if let Some(part) = unacked {
+            bus.ack(consumer, &part)?;
+        }
+        if bounded || handled >= DRAIN || started.elapsed() >= DRAIN_FOR {
+            return Ok(false);
         }
     }
 }
@@ -265,6 +283,81 @@ mod tests {
             ]
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A log that counts its acknowledgements.
+    struct Counted(herdr_bus::Bus, std::cell::Cell<usize>);
+
+    impl Log for Counted {
+        fn declare(&self, output: &herdr_bus::Output) -> log::Result<()> {
+            Log::declare(&self.0, output)
+        }
+        fn publish(
+            &self,
+            output: &str,
+            message: &herdr_bus::Message,
+        ) -> log::Result<herdr_bus::Seq> {
+            Log::publish(&self.0, output, message)
+        }
+        fn message(&self, seq: herdr_bus::Seq) -> log::Result<herdr_bus::Stored> {
+            Log::message(&self.0, seq)
+        }
+        fn messages(
+            &self,
+            output: &str,
+            before: Option<herdr_bus::Seq>,
+            limit: usize,
+        ) -> log::Result<Vec<herdr_bus::Stored>> {
+            Log::messages(&self.0, output, before, limit)
+        }
+        fn read(
+            &self,
+            consumer: &str,
+            output: &str,
+            limit: usize,
+        ) -> log::Result<Vec<log::Delivery>> {
+            Log::read(&self.0, consumer, output, limit)
+        }
+        fn ack(&self, consumer: &str, delivery: &log::Delivery) -> log::Result<()> {
+            self.1.set(self.1.get() + 1);
+            Log::ack(&self.0, consumer, delivery)
+        }
+        fn backlog(&self, output: &str) -> log::Result<Vec<(String, u64)>> {
+            Log::backlog(&self.0, output)
+        }
+    }
+
+    #[test]
+    fn a_pictures_parts_are_acknowledged_with_the_next_other_message_or_at_the_end_of_a_read() {
+        let bus = Counted(backlog("parts-acked", 1), std::cell::Cell::new(0));
+        let part = |at: usize| {
+            herdr_bus::Message::new(intake::PICTURE_SENT, serde_json::json!({ "at": at }))
+        };
+        for at in 1..=150 {
+            Log::publish(&bus, OUTPUT, &part(at)).unwrap();
+        }
+        let say = herdr_bus::Message::new("t.event", serde_json::json!({ "at": 151 }));
+        Log::publish(&bus, OUTPUT, &say).unwrap();
+        for at in 152..=154 {
+            Log::publish(&bus, OUTPUT, &part(at)).unwrap();
+        }
+        let mut seen = Vec::new();
+
+        while !some(&bus, "c", false, &mut |delivery| {
+            seen.push(delivery.message.data["at"].as_u64().unwrap());
+            Ok(())
+        })
+        .unwrap()
+        {}
+
+        assert!(seen.iter().copied().eq(0..=154), "each message once");
+        assert!(
+            bus.1.get() <= 6,
+            "{} acknowledgements for 155 messages",
+            bus.1.get()
+        );
+        let left = Log::read(&bus.0, "c", OUTPUT, 10).unwrap();
+        assert!(left.is_empty(), "the last parts were acknowledged too");
     }
 
     #[test]
