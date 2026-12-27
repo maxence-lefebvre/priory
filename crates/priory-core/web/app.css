@@ -1832,6 +1832,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .rvhead { padding: 14px var(--gutter) 12px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
 .rvhead .back { display: inline-flex; align-items: center; gap: 2px; color: var(--text-2); font-weight: 500; }
 .rvhead .question { font-size: 22px; line-height: 28px; }
+.rvendq { font: 500 var(--type-body) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
 .rvhead .prpin { margin: 0; }
 .rvchips { display: flex; flex-wrap: wrap; gap: 8px; }
 .rvchips .tag { font: 500 13px/20px var(--font-ui); padding: 2px 8px; }
@@ -2150,7 +2151,9 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 /* A strip at the foot of the list, over what lies below it: it never hides a comment that shows. */
 .rvmore { position: sticky; bottom: -20px; margin: 0 calc(-1 * var(--gutter)) -20px; display: flex; justify-content: center; align-items: center; gap: 4px; min-height: 36px; padding: 4px var(--gutter) 24px; background: linear-gradient(transparent, var(--bg) 40%); font: 600 var(--type-small) var(--font-ui); color: var(--text); }
 .outsummary textarea { width: 100%; resize: vertical; font: 400 16px/22px var(--font-ui); padding: 8px 12px; }
-.rvendacts { flex-direction: column; align-items: stretch; gap: 6px; max-height: 60%; overflow-y: auto; }
+.rvendacts { flex-direction: column; align-items: stretch; gap: 6px; max-height: 50%; overflow-y: auto; }
+.rvendacts > * { flex-shrink: 0; }
+.review.places .rvendplace > .rvundo { position: static; translate: none; flex: none; margin: 6px auto; }
 .rvendacts .opt { padding-block: 8px; }
 .outmore { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .outmore .ghost { min-height: var(--control-fine); height: auto; }
