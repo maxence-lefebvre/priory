@@ -491,3 +491,42 @@ fn the_sweep_drops_a_copy_30_days_after_its_ask_closed_and_an_open_outside_ask_a
         assert_eq!(copies, i64::from(kept), "{state} {times}");
     }
 }
+
+#[test]
+fn a_5_mb_video_gets_a_part_every_second_while_small_pictures_keep_coming() {
+    let video = png(5_000_000, 0);
+    let sha256 = hex(&video);
+    let mut owner = owner(&video);
+    let tx = owner.transaction().unwrap();
+    wanted_by(&tx, &sha256, CONSUMER);
+    tx.execute("UPDATE picture_sends SET started = started - 60", [])
+        .unwrap();
+    for n in 1..=20 {
+        let small = png(64 * 1024, n as u8);
+        let small_sha256 = hex(&small);
+        tx.execute(
+            "INSERT INTO picture_bytes (sha256, bytes) VALUES (?1, ?2)",
+            params![small_sha256, small],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO ask_pictures (ask, n, path, alt, sha256, kind, media)
+             VALUES (4, ?1, '.priory/n.png', '', ?2, 'image', 'image/png')",
+            params![n, small_sha256],
+        )
+        .unwrap();
+        let data =
+            json!({ "runner": "a", "ask": 4, "n": n, "sha256": small_sha256, "from": CONSUMER });
+        wanted(&tx, &data, Some("a"), "priory.a", &factory()).unwrap();
+        // Two new 6-part pictures a second would take all 8 parts, smallest first.
+        let data = json!({ "runner": "a", "ask": 4, "n": n, "sha256": small_sha256,
+                           "from": "priory.view.c" });
+        wanted(&tx, &data, Some("a"), "priory.a", &factory()).unwrap();
+        pace(&tx, "a").unwrap();
+        let sent = flushed(&tx);
+        let video_parts = sent.iter().filter(|part| part["sha256"] == sha256).count();
+        assert_eq!(video_parts, 1, "second {n}: {} parts in all", sent.len());
+        assert_eq!(sent.len(), 8, "second {n}: the small ones take the rest");
+        a_second_later(&tx);
+    }
+}
