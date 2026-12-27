@@ -108,11 +108,14 @@ const chart = await bundleOf("./chart.js", "esm");
 // The page imports /chart.<hash>.js, so a page of one release never draws with another's chart.js.
 const chartHash = createHash("sha256").update(chart.outputFiles[0].contents).digest("hex").slice(0, 12);
 // app.js: main.jsx, and the modules page.js shares, each under its key.
-const kept = [...shared.values()].map(({ names, used }) => (used.has("*") ? null : names.filter((name) => used.has(name))));
+// The page's imports resolve in parallel, so they come in any order: sorted, app.js stays the same
+// from one build to the next.
+const sharedList = [...shared].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+const kept = sharedList.map(([, { names, used }]) => (used.has("*") ? null : names.filter((name) => used.has(name))));
 const registry = [
-  ...[...shared.values()].map(({ from }, at) => (kept[at] ? `import { ${kept[at].map((name) => `${name} as shared${at}_${name}`).join(", ")} } from ${JSON.stringify(from)};` : `import * as shared${at} from ${JSON.stringify(from)};`)),
+  ...sharedList.map(([, { from }], at) => (kept[at] ? `import { ${kept[at].map((name) => `${name} as shared${at}_${name}`).join(", ")} } from ${JSON.stringify(from)};` : `import * as shared${at} from ${JSON.stringify(from)};`)),
   'import "./main.jsx";',
-  `globalThis.__prioryShared = { ${[...shared.keys()].map((key, at) => `${JSON.stringify(key)}: ${kept[at] ? `{ ${kept[at].map((name) => `${name}: shared${at}_${name}`).join(", ")} }` : `shared${at}`}`).join(", ")} };`,
+  `globalThis.__prioryShared = { ${sharedList.map(([key], at) => `${JSON.stringify(key)}: ${kept[at] ? `{ ${kept[at].map((name) => `${name}: shared${at}_${name}`).join(", ")} }` : `shared${at}`}`).join(", ")} };`,
 ].join("\n");
 const builds = [
   { name: "app.js", result: await bundleOf("./main.jsx", "esm", [], { CHART_HASH: JSON.stringify(chartHash), DIFF_HASH: JSON.stringify(DIFF_HASH) }, { entryPoints: undefined, stdin: { contents: registry, resolveDir: here("."), sourcefile: "app-entry.js", loader: "js" } }) },
