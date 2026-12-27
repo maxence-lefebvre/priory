@@ -457,3 +457,51 @@ fn a_plan_row_an_older_release_wrote_carries_nothing_and_still_lists() {
     assert!(crate::listing::ask(&setup.db, 1).unwrap().is_some());
     setup.asks_because("Ask 1 showed no plan, so it approved none to carry over.");
 }
+
+#[test]
+fn a_plan_of_exactly_the_shown_size_is_read_whole_and_carries_over_to_the_start() {
+    let plan = format!("# Plan\n{}", "x".repeat(super::super::SHOWN - 7));
+    assert_eq!(plan.len(), super::super::SHOWN);
+    let mut setup = Setup::carrying("carry-whole", &plan);
+    setup.asked(&[("plan.md", &plan)], json!({}));
+    setup.answer_with(1, APPROVE).unwrap();
+    setup.requested_by("cli:7", None);
+
+    assert_eq!(setup.judged(), None);
+    assert_eq!(
+        recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
+        Again::Holds
+    );
+}
+
+#[test]
+fn an_approval_named_by_number_resolves_on_this_runner_or_in_its_mirror() {
+    let setup = approved("carry-resolve");
+    let ours = |runner: Option<&str>| ApprovedBy {
+        runner: runner.map(str::to_owned),
+        ask: 1,
+    };
+    assert_eq!(resolve(&setup.db, "1"), Ok(ours(None)));
+    assert_eq!(resolve(&setup.db, "plan.ok"), Ok(ours(None)));
+    assert!(resolve(&setup.db, "7").unwrap_err().contains("holds ask 7"));
+
+    setup
+        .db
+        .execute_batch(
+            "INSERT INTO runner (id, name) VALUES (1, 'server');
+             INSERT INTO remote_asks (runner, ask, version, data)
+             VALUES ('desk', 5, 1, '{\"id\":\"desk:5\"}');",
+        )
+        .unwrap();
+    assert_eq!(resolve(&setup.db, "server:1"), Ok(ours(Some("server"))));
+    assert_eq!(resolve(&setup.db, "1"), Ok(ours(Some("server"))));
+    assert_eq!(
+        resolve(&setup.db, "desk:5"),
+        Ok(ApprovedBy {
+            runner: Some("desk".to_owned()),
+            ask: 5
+        })
+    );
+    assert!(resolve(&setup.db, "desk:6").is_err());
+    assert!(resolve(&setup.db, "server:7").is_err());
+}
