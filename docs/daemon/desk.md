@@ -396,7 +396,8 @@ happens next depends on the task:
   leaves it in the run's queued first prompt, which the task's next run types.
 - A task that waits on a step's ask, at a human step or a plan's approval, runs no agent. TEXT is
   added to that ask as its next revision, `While this waited: A person says: TEXT`, so the person
-  who answers reads it, and queued for the task's next agent run.
+  who answers reads it, and queued for the task's next agent run. An answer that moves the task to
+  a model step wakes it there at once, so that run reads TEXT.
 - A task in a [debate](debates.md) holds TEXT for the step after the debate, so no debater reads it.
 - A `done` task whose pull request is open reopens as its next generation, with TEXT as the first
   prompt, as [feedback reopens a done task](routing.md#feedback-reopens-a-done-task). It reopens on

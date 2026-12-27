@@ -533,3 +533,65 @@ fn a_late_red_check_of_an_answered_head_keeps_a_restacked_task_asleep() {
     ];
     assert_eq!(play(&steps), Ok(()));
 }
+
+#[test]
+fn a_say_shown_on_an_approval_wakes_the_task_once_it_is_answered() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Say { task: 0 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Restart,
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_say_answered_on_an_approval_is_read_before_a_later_result_moves_the_task() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Request { issue: 1 },
+        Step::Result {
+            task: 1,
+            failed: false,
+            stack: 1,
+        },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 2,
+            option: 0,
+            stale: false,
+        },
+        Step::Say { task: 0 },
+        Step::Say { task: 0 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::AskOn { task: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
