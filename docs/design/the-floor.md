@@ -344,7 +344,7 @@ and dark.
    `priory.task.posted`, from the transcript's last tool call and last message and from progress,
    redacted. Proof: tests per source, for the order, the 10 minute fall back, the once-a-minute
    post and the redaction.
-7. **The floor.** Bands, columns, cards of one height, faces, folds, the stopped count that jumps
+7. **The floor.** Being built. Bands, columns, cards of one height, faces, folds, the stopped count that jumps
    to its card, the phone's runner switch, and By turn behind `m`. Proof: Busy factory stories that
    check every card in a row has the same height on a laptop and natural heights on a phone, and a
    test for the face hash.

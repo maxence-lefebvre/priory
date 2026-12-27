@@ -1,23 +1,21 @@
-// Work (DESIGN.md, Work): every active task once, under the party whose turn it is, by machine or by
-// lane. The room group keeps the queue's order, its Move menu and a drag; a wide screen opens the
-// picked task in a side pane, with its terminal when it runs here.
+// Work (DESIGN.md, Work): every active task once, on the floor by machine and stage, or By turn under
+// the party whose turn it is. By turn's room group keeps the queue's order, its Move menu and a drag;
+// a wide screen opens the picked task in the reader beside either.
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { ENDED } from "../acts.js";
 import { nextLabel, stepOf } from "../abbots.js";
-import { ARM_MS } from "../asks.js";
 import { askFor, asked, refresh } from "../data.js";
 import { actionNote, jamsOf, onRoom, plural } from "../desk.js";
 import { parts, where } from "../frame.js";
 import { idleText, laneCap, moveOptions, noneWaitText } from "../queue.js";
 import { go, replace, selecting } from "../router.js";
-import { left, named } from "../runbooks.js";
 import { linkedRun, runHref } from "../runs.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
-import { remoteId, rowKey, searched, taskFacets, taskHref, taskLabel, filtered } from "../tasks.js";
-import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, ownAsk, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
+import { rowKey, searched, taskFacets, taskHref, taskLabel, taskViews, filtered } from "../tasks.js";
+import { GROUPS, byTurn, reader, dropMove, paneId, ownAsk, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
 import { Icon } from "../components/Icon.jsx";
 import { Holders } from "../components/Jam.jsx";
 import { Facets, facetPicks } from "../components/Lists.jsx";
@@ -34,11 +32,11 @@ import { GroupHeader, TurnSentence } from "../components/Turn.jsx";
 import { useDesk, useQueue, useReads, useRuns, useStore, useTask, useTasks } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useLiveRuns } from "../hooks/useLiveRuns.js";
-import { useRunbooks } from "../hooks/useRunbooks.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { runbooksKey } from "../runbookkeys.js";
+import { Floor } from "./Floor.jsx";
 import { Runbooks } from "./Runbooks.jsx";
-import { Terminal, TaskHead, sayId } from "./TaskPage.jsx";
+import { TaskHead, sayId } from "./TaskPage.jsx";
 import { openPulls } from "../rebase.js";
 import { usePlace } from "./place.js";
 
@@ -123,7 +121,7 @@ const Run = ({ run, quiet }) => (
   </>
 );
 
-// A row opens its task's page on a phone, and on a wide screen the side pane.
+// A row opens its task's page on a phone, and on a wide screen the reader.
 const Row = memo(function Row({ task, run, quiet, current, query, pane, place, children }) {
   return (
     <TaskListRow task={task} query={query} place={place} open={pane ? paneId(task) : undefined} current={current}>
@@ -293,7 +291,8 @@ const Jam = memo(function Jam({ jam }) {
 // The groups by turn. The runs gone quiet too long lead the agents' group.
 // The queue keeps every row it holds mounted, the ones a search or a filter leaves out hidden, so
 // a letter typed never takes 400 rows out of the drag.
-function turnGroups({ rows, every, queue, jams, tasks, wide, props, keep }) {
+const TurnGroups = memo(function TurnGroups({ rows, every, queue, tasks, wide, props, keep }) {
+  const jams = jamsOf(useDesk().data);
   const groups = byTurn(rows, queue?.bands);
   const shown = new Set(groups.room.map((row) => rowKey(row.task)));
   const { agents } = groups;
@@ -306,107 +305,50 @@ function turnGroups({ rows, every, queue, jams, tasks, wide, props, keep }) {
     <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{jams.map((jam) => <Jam key={jam.id} jam={jam} />)}{hold ? <div className="whold"><TurnSentence party={hold.party} why={hold.why} /></div> : null}{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
     <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{name === "you" ? <Yours rows={groups.you} props={props} /> : rowsOf(groups[name], props)}</Group> : null))}</Group>,
   ];
-}
-
-const giving = store({ armed: null, busy: null, notes: new Map() });
-const gave = (part) => giving.set({ ...giving.get(), ...part });
-// An armed give disarms after ARM_MS, as Cancel does, and when its row leaves the page.
-let disarm = null;
-
-/** Gives another runner's task to `to`, as `priory give` without `--force`; the first tap arms it. */
-async function give(task, to) {
-  const id = remoteId(task);
-  const { armed, busy } = giving.get();
-  if (busy) return;
-  clearTimeout(disarm);
-  if (armed !== `${id} ${to}`) {
-    disarm = setTimeout(() => gave({ armed: null }), ARM_MS);
-    return gave({ armed: `${id} ${to}` });
-  }
-  gave({ armed: null, busy: id });
-  const reply = await send(`/api/tasks/${id}/give`, { to, call: crypto.randomUUID() });
-  if (reply.status === 401) {
-    gave({ busy: null });
-    return refuse();
-  }
-  const next = new Map(giving.get().notes).set(id, reply.status === 200 ? reply.body.ok : `Not given: ${reply.body?.error || `the server answered ${reply.status}`}.`);
-  gave({ armed: null, busy: null, notes: next });
-  refresh();
-}
-
-// Give on a silent machine's task: each other runner, and the CLI's warning that the task may run twice.
-const Give = memo(function Give({ task, to }) {
-  const { armed, busy, notes } = useStore(giving);
-  const id = remoteId(task);
-  useEffect(() => () => { if (giving.get().armed?.startsWith(`${id} `)) gave({ armed: null }); }, [id]);
-  if (!to.length) return null;
-  return (
-    <div className="give">
-      {to.map((name) => {
-        const on = armed === `${id} ${name}`;
-        return <button key={name} type="button" className={`btn secondary${on ? " armed" : ""}`} aria-busy={busy === id ? "true" : undefined} onClick={() => give(task, name)}>{on ? `Tap again to give to ${name}` : `Give to ${name}`}</button>;
-      })}
-      <p className="note">{notes.get(id) ?? `${task.runner} may still run ${taskLabel(task.key)}. A give starts it over from its request, and it runs on both until ${task.runner} reads the claim.`}</p>
-    </div>
-  );
 });
 
-// The groups by machine: what each runs, and when another was last seen. A silent one may still run.
-function machineGroups({ machines, every, queue, wide, props, keep }) {
-  // Give offers each machine that answers, whatever the filters leave in view.
-  // This machine always answers, with or without an active task of its own, unless it is view-only:
-  // it runs nothing, and the server refuses a give to it.
-  const self = queue?.view_only ? null : queue?.runner;
-  const names = [...new Set([self, ...byMachine(every, queue?.unheard).filter((machine) => machine.name && !machine.silent && !(queue?.view_only && machine.name === queue.runner)).map((machine) => machine.name)].filter(Boolean))];
-  return machines.map((machine) => {
-    const running = machine.rows.filter((row) => row.run).length;
-    const title = machine.name === null ? "No runner accepts it yet" : machine.name || "This machine";
-    const state = machine.never ? "never seen alive, may still run" : machine.silent ? `silent since ${span(machine.silent)}, may still run` : machine.here ? `here, ${running} running` : `${running} running`;
-    return (
-      <Group key={machine.name ?? "none"} id={`machine-${machine.name ?? "none"}`} title={title} count={machine.name === null ? machine.rows.length : state} wide={wide} keep={`${keep} ${machine.name}`}>
-        {machine.rows.length ? machine.rows.map((row) => <Row key={rowKey(row.task)} {...row} {...props}>{machine.silent ? <Give task={row.task} to={names.filter((name) => name !== machine.name)} /> : null}</Row>) : <Empty text="It holds no active task." />}
-      </Group>
-    );
+/** Closes the reader, and gives the focus back to the card or row that opened it. */
+function closePane(id) {
+  replace(withParam(here(), "task", null));
+  requestAnimationFrame(() => {
+    const opener = document.querySelector(`.work [data-pane="${CSS.escape(id)}"]`);
+    (opener?.matches(".fcard") ? opener : opener?.querySelector(".meta a"))?.focus();
   });
 }
 
-function laneGroups({ rows, wide, props, keep }) {
-  return byLane(rows).map(({ lane, rows: list }) => <Group key={lane ?? ""} id={`lane-${lane ?? "none"}`} title={lane ?? "No lane"} count={list.length} wide={wide} keep={`${keep} ${lane}`}>{rowsOf(list, props)}</Group>);
-}
-
-// The open runbooks, each with the steps left, opening it under Work.
-const RunbookRows = memo(function RunbookRows() {
-  const runbooks = useRunbooks().data?.runbooks;
-  if (!runbooks) return null;
-  return (
-    <section className="wgroup" id="work-runbooks" aria-label="Runbooks">
-      <GroupHeader title="Runbooks" count={`${runbooks.length} open`} />
-      {runbooks.map((runbook) => {
-        const { id, title } = named(runbook);
-        return <a key={id} className="row one" href={`/work/runbooks/${id}`}><Icon name="book-open" size="s15" /><span>{title}</span><span className="num t3">{`${left(runbook)} to do`}</span><Icon name="chevron-right" size="s15" /></a>;
-      })}
-      <a className="open" href="/work/runbooks">{runbooks.length ? "All runbooks" : "Start a runbook"}</a>
-    </section>
-  );
-});
-
-// The side pane: the picked task's turn, whose words name a held task's conditions, its acts, and its
-// live terminal when it runs here.
-// Another runner's task shows no terminal, diff or screen: none crosses the log.
+// The reader: the picked task's turn, whose words name a held task's conditions, Say and its acts.
+// The terminal is on the task's page; another runner's task shows no diff or screen, as none crosses the log.
 const Pane = memo(function Pane({ id }) {
   const read = useTask(/^\d+$/.test(id ?? "") ? Number(id) : id, { enabled: useReads() && Boolean(id) });
-  const task = id ? read.data : null;
+  const task = read.data;
+  const aside = useRef(null);
+  // A card opened from the keyboard hands the focus to the reader's first act once the task draws.
+  useEffect(() => {
+    if (!task || reader.focus !== id) return;
+    reader.focus = null;
+    aside.current.querySelector(".wacts a, .wacts button")?.focus();
+  }, [task, id]);
+  // Esc closes the reader from anywhere in Work, such as the card that opened it.
+  useEffect(() => {
+    const node = aside.current.closest(".work") ?? aside.current;
+    const keyDown = (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.target.closest("textarea, input, [role=menu]")) return;
+      event.preventDefault();
+      closePane(id);
+    };
+    node.addEventListener("keydown", keyDown);
+    return () => node.removeEventListener("keydown", keyDown);
+  }, [id]);
   return (
-    <aside className="wpane" aria-label="Picked task">
-      {!id ? <p className="empty">Pick a task to see its turn, acts and terminal here.</p> : !task ? <PageState what="the task" error={read.error} /> : (
+    <aside className="wpane" aria-label="Picked task" ref={aside}>
+      <button type="button" className="iconbtn wclose" aria-label="Close the task" onClick={() => closePane(id)}><Icon name="x" size="s20" /></button>
+      {!task ? <PageState what="the task" error={read.error} /> : (
         <>
           <TaskHead task={task} />
           <div className="wacts"><a className="btn primary" href={taskHref(task.id, task.key, task.runner)}>Open the task</a>
             {task.id == null ? <RemoteActs task={task} /> : <>{sayId(task) == null ? null : <Say id={task.id} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} />}<TaskActs task={task.id} state={task.state} revision={task.revision} prefix="pane-" /></>}</div>
-          <Terminal task={task} />
         </>
       )}
-      <RunbookRows />
     </aside>
   );
 });
@@ -454,9 +396,14 @@ const Search = memo(function Search({ query }) {
   );
 });
 
-const VIEW_NAMES = [["turn", "By turn"], ["machine", "By machine"], ["lane", "By lane"]];
-const KEYS = [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "reorder, or drag"], ["S", "say"], ["M", "by machine"], ["/", "search"]];
-const Keys = () => <p className="keybar" aria-label="Keys">{KEYS.map(([keys, what]) => <span key={what}>{keys.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}{what}</span>)}</p>;
+const VIEW_NAMES = [["floor", "Floor"], ["turn", "By turn"]];
+const KEYS = {
+  floor: [["J K", "move"], ["Enter", "open"], ["S", "say"], ["M", "by turn"], ["/", "search"]],
+  turn: [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "reorder, or drag"], ["S", "say"], ["M", "floor"], ["/", "search"]],
+};
+const Keys = memo(function Keys({ view }) {
+  return <p className="keybar" aria-label="Keys">{KEYS[view].map(([keys, what]) => <span key={what}>{keys.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}{what}</span>)}</p>;
+});
 
 // The history entries whose `?group=` was scrolled to: Back to one keeps the scroll the person left.
 const visited = new Set();
@@ -489,7 +436,6 @@ function Board({ wide }) {
   const at = workAt(href);
   const tasks = useTasks();
   const queue = useQueue().data;
-  const jams = jamsOf(useDesk().data);
   const runs = useLiveRuns().data?.runs;
   useMinute();
   // The rows follow the address a draw behind, so a letter typed never waits for 500 rows.
@@ -514,19 +460,20 @@ function Board({ wide }) {
     return () => node.removeEventListener("click", tap);
   }, [wide, drawn, scroll]);
   if (!tasks.data) return <><Head at={at} /><PageState what="tasks" error={tasks.error} /></>;
-  // The meta line names the machine only where there is more than one, and never by machine.
-  const one = at.view === "machine" || new Set(active.map((task) => task.runner)).size < 2 ? " one" : "";
+  const floor = at.view === "floor";
+  // The meta line names the machine only where there is more than one, and never on the floor, whose bands name it.
+  const one = floor || new Set(active.map((task) => task.runner)).size < 2 ? " one" : "";
   const props = { query: query || undefined, pane: wide };
   const current = wide ? at.task : null;
   const mark = (list) => (current ? list.map((row) => (paneId(row.task) === current ? { ...row, current: true } : row)) : list);
   const marked = mark(rows);
-  const machines = at.view === "machine" ? byMachine(marked, queue?.unheard) : null;
-  const input = { machines, rows: marked, every: mark(workRows(all, runs)), queue, jams, tasks: tasks.data, wide, props, keep };
-  const groups = at.view === "machine" ? machineGroups(input) : at.view === "lane" ? laneGroups(input) : turnGroups(input);
+  const groups = floor
+    ? <Floor rows={marked} ended={searched(filtered(taskViews(all).ended, picks, specs), query)} queue={queue} href={href} wide={wide} compact={size === "compact"} current={current} machine={at.machine} query={props.query} />
+    : <TurnGroups rows={marked} every={mark(workRows(all, runs))} queue={queue} tasks={tasks.data} wide={wide} props={props} keep={keep} />;
   const quiet = rows.filter((row) => row.quiet).length;
   const meta = `${rows.length} active${quiet ? `, ${quiet} quiet too long` : ""}`;
   const ended = queue?.ended?.length ? <a href="/history?kind=ended">{`${plural(queue.ended.length, "task")} ended in the last day`}</a> : null;
-  const kept = `${at.group ? `&group=${at.group}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
+  const kept = `${at.group ? `&group=${at.group}` : ""}${at.machine ? `&machine=${encodeURIComponent(at.machine)}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
   // On a phone the filters fold into one button, which says how many are on.
   const facets = <Facets picks={picks} specs={specs} items={active} at={`/work?view=${at.view}`} kept={kept} />;
   const head = (
@@ -534,50 +481,51 @@ function Board({ wide }) {
       <div className="views"><Search query={at.q} />{size === "compact" ? <details className="ffold"><summary className="btn secondary">Filters{picks.size ? <span className="num">{picks.size}</span> : null}</summary>{facets}</details> : facets}</div>
     </Head>
   );
-  const empty = !rows.length ? <Empty text={query || picks.size ? `No active task matches${query ? ` “${query}”` : " these filters"}.` : "No active task. Add one with +, or run priory add."} /> : null;
+  // The floor of an idle factory still draws each machine, empty.
+  const empty = !rows.length && (!floor || query || picks.size) ? <Empty text={query || picks.size ? `No active task matches${query ? ` “${query}”` : " these filters"}.` : "No active task. Add one with +, or run priory add."} /> : null;
   if (wide) {
     return (
       <>
         {head}
-        <div className={`wboard${one}`} ref={board}>{empty ?? groups}</div>
-        <Pane id={at.task} />
-        <Keys />
+        <div className={`wboard${one}${floor ? " onfloor" : ""}`} ref={board}>{empty ?? groups}</div>
+        {at.task ? <Pane id={at.task} /> : null}
+        <Keys view={at.view} />
       </>
     );
   }
   return (
     <div className={`scroll${one}`} ref={scroll}>
-      {head}{empty ?? groups}<RunbookRows />
+      {head}{empty ?? groups}
     </div>
   );
 }
 
-// A tap on a row opens its task, on a wide screen in the side pane, which replaces the address so Back leaves Work.
+// A tap on a row opens its task, on a wide screen in the reader, which replaces the address so Back leaves Work.
 function pick(event, wide) {
   const row = selecting() ? null : event.target.closest("[data-href]");
-  if (!row || event.target.closest("a,button,details,textarea")) return;
+  if (!row || event.target.closest("a,button,summary,textarea")) return;
   if (wide && row.dataset.pane) replace(withParam(here(), "task", row.dataset.pane));
   else go(row.dataset.href);
 }
 
 const Head = memo(function Head({ at, meta, ended, children }) {
-  const views = <Segmented options={VIEW_NAMES} value={at.view} label="Arrange the tasks" onPick={(view) => go(withParam(here(), "view", view === "turn" ? null : view))} />;
+  const views = <Segmented options={VIEW_NAMES} value={at.view} label="Arrange the tasks" onPick={(view) => go(withParam(withParam(here(), "group", null), "view", view === "floor" ? null : view))} />;
   return (
     <div className="whead">
       <h1>Work</h1>
       {meta || ended ? <p className="meta">{meta}{meta && ended ? ", " : null}{ended}</p> : null}
-      {views}{children}
+      {views}<a className="wbooks" href="/work/runbooks">Runbooks<Icon name="chevron-right" size="s15" /></a>{children}
     </div>
   );
 });
 
-// The width a slot beside other panels needs for the board's columns and the side pane. Work alone in
+// The width a slot beside other panels needs for the board's columns and the reader. Work alone in
 // the page takes them from DESIGN.md's 1024 px wide screen, whatever room the rail leaves it.
 const BOARD_PX = 1000;
 
 /**
  * Work in its slot: the board, or a runbook under `/work/runbooks`. A phone's top bar leads it, as
- * each phone page's does. The board takes its columns and side pane on a wide screen where it fills the
+ * each phone page's does. The board takes its columns and reader on a wide screen where it fills the
  * page or its own slot is wide enough, so a view file's narrow column draws it as on a phone.
  */
 export const Work = memo(function Work() {
@@ -597,25 +545,26 @@ export const Work = memo(function Work() {
   }, [size]);
   if (parts(href)[1] === "runbooks") return <Runbooks />;
   const wide = size === "wide" && fits !== false;
+  const picked = wide && workAt(href).task ? " picked" : "";
   // .flat draws no box of its own on a wide screen: .work is the slot's width.
-  return <div className="flat">{size === "compact" ? <PageTop title="Work" /> : null}<div className={wide ? "work wide-board" : "work"} ref={slot}><Board wide={wide} /></div></div>;
+  return <div className="flat">{size === "compact" ? <PageTop title="Work" /> : null}<div className={wide ? `work wide-board${picked}` : "work"} ref={slot}><Board wide={wide} /></div></div>;
 });
 
-const picked = () => document.querySelector(".work .trow[aria-current='true']");
+const pickedRow = () => document.querySelector(".work :is(.trow, .fcard)[aria-current='true']");
 
-/** Moves the pick by `step` rows; on a phone the focus moves instead. */
+/** Moves the pick by `step` rows or cards; on a phone the focus moves instead. */
 function stepPick(step) {
-  const rows = [...document.querySelectorAll(".work .trow[data-href]")].filter((row) => !row.closest("[hidden]"));
+  const rows = [...document.querySelectorAll(".work :is(.wboard, .scroll) :is(.trow[data-href], .fcard)")].filter((row) => !row.closest("[hidden], details:not([open])"));
   const at = rows.findIndex((row) => row.getAttribute("aria-current") === "true" || row.contains(document.activeElement));
   const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
   if (!next) return;
   next.scrollIntoView({ block: "nearest" });
   // A request no runner accepts opens no pane: the pick goes, so S speaks to no other task.
-  if (document.querySelector(".wpane")) replace(withParam(here(), "task", next.dataset.pane ?? null));
-  next.querySelector(".meta a")?.focus({ preventScroll: true });
+  if (document.querySelector(".wpane") || (next.dataset.pane && document.querySelector(".wide-board"))) replace(withParam(here(), "task", next.dataset.pane ?? null));
+  (next.matches(".fcard") ? next : next.querySelector(".meta a"))?.focus({ preventScroll: true });
 }
 
-/** Work's keys: J and K move, Enter opens, M switches to machines, S says to the picked task. */
+/** Work's keys: J and K move, Enter opens, M switches between the floor and By turn, S says to the picked task. */
 export function workKey(event) {
   const focus = document.activeElement, work = document.querySelector(".work");
   const page = where(location.pathname).here === "work";
@@ -623,11 +572,11 @@ export function workKey(event) {
   // Each entry hears every key: Work's act only while the person sees Work, with the focus in it,
   // or on its own page with the focus outside every panel, as on the rail.
   if (!work || !(work.contains(focus) || (page && !focus?.closest("main > :not(nav)")))) return false;
-  const { key } = event, say = document.getElementById("say"), pick = picked();
+  const { key } = event, say = document.getElementById("say"), pick = pickedRow();
   if (key === "j" || key === "k") stepPick(key === "j" ? 1 : -1);
-  else if (key === "m") go(withParam(here(), "view", workAt(here()).view === "machine" ? null : "machine"));
+  else if (key === "m") go(withParam(withParam(here(), "group", null), "view", workAt(here()).view === "floor" ? "turn" : null));
   else if (key === "s" && say) say.focus();
-  else if (key === "Enter" && document.activeElement === document.body && pick) go(pick.dataset.href);
+  else if (key === "Enter" && document.activeElement === document.body && pick) go(pick.dataset.href ?? pick.getAttribute("href"));
   else return false;
   event.preventDefault();
   return true;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { byLane, byMachine, byTurn, dropMove, paneId, queueHeld, quietFor, roomBands, span, stepMove, withParam, workAt, workRows } from "./work.js";
+import { byMachine, byTurn, dropMove, paneId, queueHeld, quietFor, roomBands, span, stepMove, withParam, workAt, workRows } from "./work.js";
 
 const NOW = Date.parse("2026-12-25T12:00:00Z");
 const ago = (minutes) => new Date(NOW - minutes * 60000).toISOString();
@@ -97,15 +97,12 @@ test("machines list this one first, then by name, and read silent past ten minut
   assert.deepEqual(unheard.map((one) => [one.name, one.never]), [["attic", true]], "a lapsed lease with no row still shows, never seen alive");
 });
 
-test("lanes run A to Z, with the tasks of no lane last", () => {
-  const rows = [task(1, { lane: "search" }), task(2), task(3, { lane: "payments" }), task(4, { lane: "search" })].map((one) => row(one));
-  assert.deepEqual(byLane(rows).map((lane) => [lane.lane, lane.rows.map((one) => one.task.id)]), [["payments", [3]], ["search", [1, 4]], [null, [2]]]);
-});
-
 test("the address holds the view, the group, the pane's task and the search, and a change keeps the rest", () => {
-  assert.deepEqual(workAt("/work"), { view: "turn", group: null, task: null, q: "" });
-  assert.deepEqual(workAt("/work?view=machine&group=room&task=7&q=perf"), { view: "machine", group: "room", task: "7", q: "perf" });
-  assert.equal(workAt("/work?view=nope").view, "turn");
+  assert.deepEqual(workAt("/work"), { view: "floor", group: null, task: null, q: "", machine: null });
+  assert.deepEqual(workAt("/work?view=turn&task=7&q=perf&machine=laptop"), { view: "turn", group: null, task: "7", q: "perf", machine: "laptop" });
+  assert.equal(workAt("/work?group=room").view, "turn", "a notification's group opens By turn there");
+  assert.deepEqual(["machine", "lane", "nope"].map((view) => workAt(`/work?view=${view}`).view), ["floor", "turn", "floor"], "older addresses still land");
+  assert.deepEqual(workAt("/work?group=runbooks"), { view: "floor", group: null, task: null, q: "", machine: null }, "a group By turn no longer has opens the floor");
   assert.equal(withParam("/work?state=queued&lane=search", "task", "7"), "/work?state=queued&lane=search&task=7");
   assert.equal(withParam("/work?q=perf&task=7", "task", null), "/work?q=perf");
   assert.equal(withParam("/work?q=perf", "q", null), "/work");

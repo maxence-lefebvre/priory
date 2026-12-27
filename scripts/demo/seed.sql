@@ -168,6 +168,8 @@ INSERT INTO results (run,task,step,outcome,summary) VALUES
 -- a live run: task 8's implement step is working now
 UPDATE tasks SET state='running', changed=strftime('%Y-%m-%dT%H:%M:%SZ','now','-6 minutes') WHERE id=8;
 INSERT INTO runs (id,task,step,tmux,session,agent,started) VALUES (108,8,'implement','demo','demo-108','implementer',strftime('%Y-%m-%dT%H:%M:%SZ','now','-6 minutes'));
+-- What ENG-240's agent is doing, which Work's floor says on its card
+INSERT INTO doings (task,source,text,time) VALUES (8,'tool','Running `cargo test -p billing`',strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 minutes'));
 -- a command ask on this runner: its answer runs a deploy
 INSERT INTO tasks (id,key,workflow,step,state,band,lane,trigger,source,repo,tldr,created,changed,entered,model,branch) VALUES
 (12,'ENG-250','implement','deploy','asleep','now','payments','linear','seed-12','example/shop','Deploy the invoice retries to staging',strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 hours'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 minutes'),strftime('%Y-%m-%dT%H:%M:%SZ','now','-8 minutes'),'claude-sonnet-5-5','eng-250');

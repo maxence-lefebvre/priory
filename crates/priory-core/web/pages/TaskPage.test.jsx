@@ -12,7 +12,7 @@ Object.assign(globalThis, {
 });
 const { acts, draft, pressTask, disarmTask } = await import("../acts.js");
 const { threadOf } = await import("../activity.js");
-const { client } = await import("../queries.js");
+const { client, keyOf } = await import("../queries.js");
 const { Thread } = await import("../components/Thread.jsx");
 const { Dock, TaskHead, Terminal, openOf } = await import("./TaskPage.jsx");
 const { answers, CardOptions, pressOption, undo } = await import("./Asks.jsx");
@@ -457,4 +457,25 @@ test("the thread says each thing once: a live run's minutes with no age beside t
   assert.match(ended, /<li id="run-3" class="e run">.*<time/, "an ended run keeps when it started");
   const html = draw(t, {}, { asks: [{ ...OPEN, title: "Deploy to staging", question: "Deploy to staging?", text: null }] });
   assert.equal(html.match(/>Deploy to staging/g).length, 1, "the heading alone says it; the options label names it for a screen reader");
+});
+
+// Give moved here from Work's machines: a silent machine's task goes to a machine that answers.
+function giving(t, queue, seen = 42, hold = "kept") {
+  const remote = { key: "ENG-264", runner: "desktop", hold, state: "waiting", workflow: "build", step: "implement", last_seen: new Date(Date.now() - seen * 60000).toISOString(), turn: { party: "you", why: "desktop was last seen 42 min ago" } };
+  const cache = client({ api: async () => ({}) });
+  const all = { all: { asks: false, tasks: false, runs: false } };
+  cache.setQueryData(keyOf("tasks", all), { revision: 1, tasks: [{ ...TASK, runner: "workstation" }, { key: "ENG-8", runner: "laptop", state: "running", last_seen: new Date().toISOString() }, remote] });
+  cache.setQueryData(keyOf("queue", all), queue);
+  t.after(() => cache.clear());
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Dock task={remote} open={[]} target={null} /></QueryClientProvider>);
+}
+
+test("another runner's task on a silent machine offers Give to each machine that answers, with the CLI's warning and no force", (t) => {
+  const html = giving(t, { runner: "workstation", unheard: [] });
+  assert.match(html, />Give to workstation<\/button>.*>Give to laptop<\/button>/);
+  assert.match(html, /desktop may still run ENG-264\. A give starts it over from its request, and it runs on both until desktop reads the claim\./);
+  assert.doesNotMatch(html, /Give to desktop|force/);
+  assert.doesNotMatch(giving(t, { runner: "viewer", view_only: true, unheard: [] }), /Give to viewer/, "a view-only machine runs nothing, and the server refuses a give to it");
+  assert.doesNotMatch(giving(t, { runner: "workstation", unheard: [] }, 2), /Give to/, "a machine that answers keeps its task");
+  assert.doesNotMatch(giving(t, { runner: "workstation", unheard: [] }, 42, "ended"), /Give to/, "an ended task has nothing to give");
 });

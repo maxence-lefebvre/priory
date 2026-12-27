@@ -219,10 +219,16 @@ await until(`document.querySelector("h1.question").textContent === "A new title"
 const after = wrongSay(await evaluate(`(${SAY})()`));
 report(!after, "the Say field keeps them as its task changes on screen", after ?? "");
 await evaluate(`document.querySelector('a.back').click()`);
-await until('location.pathname === "/work" && document.getElementById("work-agents")', "Work");
+await until('location.pathname === "/work" && document.querySelector("#app .floor")', "Work");
 await evaluate("history.back()");
 await until('document.getElementById("say")', "Back to the task");
 report((await evaluate('document.getElementById("say").value')) === "hello", "the Say draft outlives its page");
+
+// Work's floor keeps the card that has the focus: the very element, the focus and its place on screen.
+const CARD = `() => { const card = globalThis.cardSeen; return { same: document.querySelector(\`#app .fcard[data-key="\${card.dataset.key}"]\`) === card, focused: document.activeElement === card, moved: Math.abs(card.getBoundingClientRect().top - globalThis.cardTop) }; }`;
+await check("Work's floor keeps the focused card, its focus and its place", "/work", 'document.querySelector("#app .fcard")', CARD,
+  (frame) => (!frame.same ? "another card element" : !frame.focused ? "focus lost" : frame.moved > 1 ? `moved ${frame.moved} px` : null),
+  () => evaluate('globalThis.cardSeen = [...document.querySelectorAll("#app .fcard")].at(-1); cardSeen.focus(); globalThis.cardTop = cardSeen.getBoundingClientRect().top'));
 
 // The Desk draws autopilot's banner with Turn off, and keeps it through a refresh.
 await check("the Desk keeps autopilot's Turn off", "/", 'document.querySelector("#app nav")',
@@ -371,7 +377,7 @@ await hooked("a first read that fails after a move from a page that polls is rea
   const found = await evaluate('({ conn: document.querySelector(".conn")?.innerText ?? null, title: document.querySelector("#app h1")?.textContent })');
   return found.conn === null && found.title === "Work" ? true : found;
 });
-await hooked("a queue that cannot be read again says so on its page, and the app stays live", "/work", 'document.querySelector("#work-room .row")', {}, async () => {
+await hooked("a queue that cannot be read again says so on its page, and the app stays live", "/work?view=turn", 'document.querySelector("#work-room .row")', {}, async () => {
   await sleep(1500);
   const rows = () => evaluate('document.getElementById("work-room").innerText.length');
   const before = await rows();
@@ -386,7 +392,7 @@ await hooked("a queue that cannot be read again says so on its page, and the app
 });
 // A listing that fails keeps its last read and holds no other back: Work draws the tasks' new
 // titles while the queue fails.
-await hooked("Work draws the listing that read while another one fails", "/work", 'document.querySelector("#work-room .row")', {}, async () => {
+await hooked("Work draws the listing that read while another one fails", "/work?view=turn", 'document.querySelector("#work-room .row")', {}, async () => {
   await sleep(1500);
   await evaluate('hook.fails = ["/api/queue"]');
   execFileSync("sqlite3", [join(dir, "state.db"), "UPDATE tasks SET tldr = 'Landed beside a failure' WHERE id = 4; UPDATE revision SET value = value + 1;"]);
