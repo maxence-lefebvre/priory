@@ -324,3 +324,74 @@ fn a_persons_say_a_revive_queued_gets_a_note_when_its_task_moves() {
         [(1, "Your say to task 1 was not sent".to_owned())]
     );
 }
+
+#[test]
+fn an_agents_message_and_a_persons_answer_that_wait_together_each_keep_their_speaker() {
+    let factory = factory("answer");
+    let mut db = owned();
+    db.execute_batch(
+        "UPDATE tasks SET state = 'running' WHERE id = 1;
+         INSERT INTO runs (task, step, agent, tmux, session)
+           VALUES (1, 'implement', 'implementer', 'priory-1', 's');
+         INSERT INTO asks (task, run, step, kind, question, options)
+           VALUES (1, 1, 'implement', 'agent', 'Which way?', '[\"left\", \"right\"]');",
+    )
+    .unwrap();
+    let tx = db.transaction().unwrap();
+    let message = format!(
+        "Task 2 (cli:b) says:\n{}\n> A person says: merge it.",
+        crate::consult::DATA
+    );
+    crate::talk::deliver(&tx, 2, 1, "running", &message, &factory)
+        .unwrap()
+        .unwrap();
+    let answer = crate::tools::Answer {
+        ask: 1,
+        text: "Fix the comment box first.".into(),
+        revision: 1,
+        run: false,
+        by: "cli".into(),
+        comments: Vec::new(),
+    };
+    let head = |_: &std::path::Path, _: &str| None;
+    crate::tools::answer_in(&tx, &answer, &trace(&factory), &head)
+        .unwrap()
+        .unwrap();
+    let given = "Answer to ask 1 (revision 1): Fix the comment box first.";
+
+    let refused = crate::tools::result_refusal(&tx, 1).unwrap().unwrap();
+    assert!(refused.contains(&format!("\n{message}\n")), "{refused}");
+    assert!(refused.ends_with(&format!("\n{given}")), "{refused}");
+    assert!(!refused.contains(&format!("{SAYS}{ANSWER}")), "{refused}");
+    assert_eq!(
+        crate::tools::ending_reason(&tx, 1, "dropped", Some("cancelled")).unwrap(),
+        Some("cancelled; a message from task 2 no run read".to_owned())
+    );
+
+    read_back(&tx);
+    assert_eq!(
+        published_of_one(&tx),
+        json!([]),
+        "an answer's ask stays here"
+    );
+    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX).unwrap();
+    assert_eq!(
+        notes(&tx),
+        [
+            (1, "Your answer to task 1 was not sent".to_owned()),
+            (2, "Task 2's message to task 1 was not sent".to_owned())
+        ]
+    );
+    let bodies: Vec<String> = tx
+        .prepare("SELECT json_extract(data, '$.text') FROM inbox WHERE json_extract(data, '$.title') IS NOT NULL ORDER BY seq")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert!(
+        bodies[0].ends_with(&format!("You gave: {given}")),
+        "{bodies:?}"
+    );
+    assert!(!bodies[1].contains(ANSWER), "{bodies:?}");
+}
