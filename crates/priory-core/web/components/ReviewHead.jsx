@@ -60,9 +60,11 @@ const Source = memo(function Source({ diff, reload }) {
 });
 
 /** What came while the person reads: a push, shown only when they ask, and where the diff comes from. */
-export const Bars = memo(function Bars({ push, onShow, diff, reload = false }) {
+export const Bars = memo(function Bars({ push, onShow, diff, reload = false, pullHead = null }) {
+  const lags = pullHead && diff?.head && diff.head !== pullHead;
   return (
     <>
+      {lags ? <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>{"The pull request on GitHub is at "}<span className="mono">{pullHead.slice(0, 7)}</span>{", and this diff is at "}<span className="mono">{diff.head.slice(0, 7)}</span>{": Priory has not fetched the newer head. Reload the page in a minute."}</span></p> : null}
       {push ? <div className="rvpush" role="status"><Icon name="arrow-up" size="s15" /><span>{"A new push came: head "}<span className="mono">{push.head.slice(0, 7)}</span>{". The diff on screen stays until you show it."}</span><button type="button" className="ghost" onClick={onShow}>Show the new push</button></div> : null}
       <Source diff={diff} reload={reload} />
     </>
@@ -96,6 +98,8 @@ export const pullTask = (pull) => ({
   asks: [],
   results: [],
   diff: pull.diff,
+  // The head GitHub names now, which the diff's own head may lag.
+  pullHead: pull.head ?? null,
   own_pull_request: { repo: pull.repo, number: pull.number, title: pull.title ?? null, url: pull.url, state: pull.state ?? "open", author: pull.author ?? null, checks: null },
 });
 

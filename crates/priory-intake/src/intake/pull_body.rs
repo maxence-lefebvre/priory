@@ -44,6 +44,9 @@ pub struct Head {
 pub struct Base {
     #[serde(rename = "ref")]
     pub branch: String,
+    /// The base commit GitHub names: for a merged pull request, the base it was compared with.
+    #[serde(default)]
+    pub sha: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -74,9 +77,12 @@ pub fn read(repo: &str, number: u64) -> Result<PullBody, String> {
         .map_err(super::gh::Failed::text)
 }
 
-/// What `gh`'s failure `error` says of the read.
+/// What `gh`'s failure `error` says of the read. A rate limit, primary or secondary, answers 403 or
+/// 429 and passes: the login keeps its access.
 pub fn unread(error: &str) -> Unread {
-    if error.contains("HTTP 404") || error.contains("Not Found") {
+    if error.to_ascii_lowercase().contains("rate limit") || error.contains("HTTP 429") {
+        Unread::Away
+    } else if error.contains("HTTP 404") || error.contains("Not Found") {
         Unread::Missing
     } else if error.contains("HTTP 403") || error.contains("HTTP 401") {
         Unread::Refused
@@ -113,6 +119,11 @@ mod tests {
         let refused = "gh api repos/a/b/pulls/9 failed: gh: Resource not accessible (HTTP 403)";
         assert_eq!(unread(refused), Unread::Refused);
         assert_eq!(unread("gh: HTTP 502"), Unread::Away);
+        let limited = "gh: API rate limit exceeded for user ID 1. (HTTP 403)";
+        assert_eq!(unread(limited), Unread::Away);
+        let secondary = "gh: You have exceeded a secondary rate limit. (HTTP 403)";
+        assert_eq!(unread(secondary), Unread::Away);
+        assert_eq!(unread("gh: Too Many Requests (HTTP 429)"), Unread::Away);
         assert_eq!(unread("gh api repos/a/b/pulls/9: timed out"), Unread::Away);
     }
 

@@ -78,7 +78,12 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const taskRead0 = useTask(id, teammate ? { enabled: false } : { refetchInterval: (query) => (query.state.data?.diff?.state === "busy" ? 2000 : false) });
   const taskRead = teammate ? pullRead : taskRead0;
   const heldBy = pullRead.data?.task ?? null;
-  const task = teammate ? (pullRead.data?.diff && heldBy == null ? pullTask(pullRead.data) : null) : taskRead.data;
+  // Once a pull request's diff showed, a re-read that fails, is refused or finds no diff keeps it.
+  const keptPull = useRef(null);
+  if (teammate && pullRead.data?.diff?.state === "ready") keptPull.current = { id, data: pullRead.data };
+  const shownPull = keptPull.current?.id === id && !(pullRead.data?.diff?.state === "ready") ? keptPull.current.data : null;
+  const pullData = shownPull ?? pullRead.data;
+  const task = teammate ? (pullData?.diff && heldBy == null ? pullTask(pullData) : null) : taskRead.data;
   useEffect(() => {
     if (heldBy != null) replace(`/review/${heldBy}${searchOf(href)}`);
   }, [heldBy, href]);
@@ -165,27 +170,29 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     };
   }, []);
   // What the person is writing outlives a reload, kept on this device until it is saved or cancelled.
+  // A pull request no task holds has no comment box: words a task's page left stay stored for it.
+  const boxKey = pull && !teammate ? writingKey(pull) : null;
   useEffect(() => {
-    if (!pull) return;
+    if (!boxKey) return;
     try {
-      setWritingNow(JSON.parse(localStorage.getItem(writingKey(pull)) ?? "null"));
+      setWritingNow(JSON.parse(localStorage.getItem(boxKey) ?? "null"));
     } catch {
-      localStorage.removeItem(writingKey(pull));
+      localStorage.removeItem(boxKey);
     }
-  }, [pull]);
+  }, [boxKey]);
   // `typing` keeps a save that runs: words typed while it saves never enable a second save.
   const setWriting = useCallback((next, { typing = false } = {}) => {
     if (!state.current?.writing && !state.current?.drafts) setServed(new Map(hunksOf.current));
     setWritingNow((now) => {
       const value = typeof next === "function" ? next(now) : next;
-      if (pull) {
-        if (value) localStorage.setItem(writingKey(pull), JSON.stringify(value));
-        else localStorage.removeItem(writingKey(pull));
+      if (boxKey) {
+        if (value) localStorage.setItem(boxKey, JSON.stringify(value));
+        else localStorage.removeItem(boxKey);
       }
       return value;
     });
     setSaving((now) => (typing ? { busy: now.busy, error: null } : { busy: false, error: null }));
-  }, [pull]);
+  }, [boxKey]);
   // The box takes the focus once, when the person opened it, never when it is drawn again.
   // The person's open counts for the box drawn within a second of it, and for one box only.
   const openedBox = useRef(0);
@@ -209,9 +216,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // The summary and the written answer outlive the end, a visit to the diff, an Undo, a revised
   // question and an ask that arrives, until the review that carried them applies.
   const ask0 = openAsk(task);
-  const keyOfSummary = task && pull ? summaryKey(id, pull) : null;
+  const keyOfSummary = task && pull && !teammate ? summaryKey(id, pull) : null;
   const keyOfAnswer = task && ask0 ? answerKey(id, ask0.id) : null;
-  const keyOfCarried = task && pull ? carriedKey(id, pull) : null;
+  const keyOfCarried = task && pull && !teammate ? carriedKey(id, pull) : null;
   const [ending, setEndingNow] = useState(NO_END);
   const [carried, setCarriedNow] = useState(null);
   const readEnding = useCallback(() => {
@@ -221,8 +228,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }, [keyOfSummary, keyOfAnswer, keyOfCarried]);
   useEffect(readEnding, [readEnding]);
   // Another tab's words replace this tab's, so the next keystroke builds on them, never over them.
-  useOtherTab([pull ? writingKey(pull) : null, keyOfSummary, keyOfAnswer, keyOfCarried], (key) => {
-    if (key !== writingKey(pull)) return readEnding();
+  useOtherTab([boxKey, keyOfSummary, keyOfAnswer, keyOfCarried], (key) => {
+    if (key !== boxKey) return readEnding();
     const value = readKept(key);
     if (value && !state.current?.writing && !state.current?.drafts) setServed(new Map(hunksOf.current));
     setWritingNow(value);
@@ -673,7 +680,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setRoot(element);
   }, []);
 
-  const note = teammate ? pullNote(id, pullRead) : null;
+  const note = teammate && !shownPull ? pullNote(id, pullRead) : null;
   if (note) return <PullNote id={id} note={note} wide={wide} onRetry={pullRead.data?.read === "away" ? () => pullRead.refetch() : null} />;
   const backTo = teammate ? "/" : `/tasks/${task?.id}`;
   if (!task) return <div className="review"><PageState what={`the review of task ${id}`} error={taskRead.error} shape="detail" onRetry={() => taskRead.refetch()} /></div>;
@@ -714,7 +721,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setPicked(null);
     setAt(push);
   };
-  const bars = <Bars push={push} onShow={onShow} diff={task.diff} reload={teammate} />;
+  const bars = <Bars push={push} onShow={onShow} diff={task.diff} reload={teammate} pullHead={task.pullHead} />;
 
   const waits = review?.waits && ask?.id === review.waits.ask;
   const foot = writing?.kind === "shot" ? "Kept as a draft. A note on a screenshot goes to the agent only."

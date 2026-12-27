@@ -126,6 +126,7 @@ fn locate(
                 merged: false,
                 branch: None,
                 head: None,
+                base: None,
             };
             return diff::locate_pull_request(db, home, &pull).map(Ok);
         }
@@ -141,6 +142,7 @@ fn locate(
         merged: pull.merged,
         branch: pull.head.branch.as_deref(),
         head: Some(&pull.head.sha),
+        base: base.sha.as_deref(),
     };
     diff::locate_pull_request(db, home, &pull).map(Ok)
 }
@@ -175,12 +177,25 @@ fn head(db: &Connection, home: &Path, repo: &str, number: u64) -> Reply {
         Ok(held) => held,
         Err(error) => return Reply::error(500, &error.to_string()),
     };
-    let active = held
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|task| task["state"] != "done");
-    if let Some(task) = active {
+    // Only a task whose own branch opened this pull request takes the page over: a task that
+    // reviews it, waits on it or subscribes to it, or a stack's task that moved on, shows another
+    // pull request or none on its own review page.
+    let wanted = format!("{repo}#{number}");
+    let mut owner = None;
+    for task in held.as_array().into_iter().flatten() {
+        let Some(id) = task["id"].as_i64().filter(|_| task["state"] != "done") else {
+            continue;
+        };
+        match listing::own_pull_request(db, id) {
+            Ok(Some(own)) if own.eq_ignore_ascii_case(&wanted) => {
+                owner = Some(task);
+                break;
+            }
+            Ok(_) => {}
+            Err(error) => return Reply::error(500, &error.to_string()),
+        }
+    }
+    if let Some(task) = owner {
         let shown =
             json!({ "repo": repo, "number": number, "task": task["id"], "key": task["key"] });
         return Reply::json(200, shown.to_string());

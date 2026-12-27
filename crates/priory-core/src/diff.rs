@@ -80,23 +80,33 @@ pub struct Pull<'a> {
     pub branch: Option<&'a str>,
     /// The head GitHub named, which starts a fetch when it is new.
     pub head: Option<&'a str>,
+    /// The base commit GitHub names, pinned once the pull request is merged.
+    pub base: Option<&'a str>,
 }
 
 /// Where the diff of `pull` is. Its commits are pinned apart from every task's.
 pub fn locate_pull_request(db: &Connection, home: &Path, pull: &Pull) -> rusqlite::Result<Located> {
     let keep = kept_tasks(db, pull.repo)?;
-    Ok(Located {
-        wanted: fetched::Wanted {
-            mirror: mirror(home, pull.repo),
-            url: format!("https://github.com/{}.git", pull.repo),
-            pin: fetched::Pin::Pull(pull.number),
-            names: fetched::Names::Pull {
-                number: pull.number,
-                onto: pull.onto.to_owned(),
-                merged: pull.merged,
-            },
-            keep,
+    let mut wanted = fetched::Wanted {
+        mirror: mirror(home, pull.repo),
+        url: format!("https://github.com/{}.git", pull.repo),
+        pin: fetched::Pin::Pull(pull.number),
+        names: fetched::Names::Pull {
+            number: pull.number,
+            onto: pull.onto.to_owned(),
+            merged: false,
+            base: pull.base.filter(|_| pull.merged).map(str::to_owned),
         },
+        keep,
+    };
+    // A merged pull request stops fetching only once its pin holds the head GitHub names: a push
+    // before the merge that no read fetched is fetched once more.
+    let pinned = fetched::read(&wanted).pinned.map(|pinned| pinned.head);
+    if let fetched::Names::Pull { merged, .. } = &mut wanted.names {
+        *merged = fetched::settled(pull.merged, pinned.as_deref(), pull.head);
+    }
+    Ok(Located {
+        wanted,
         clone: None,
         branch: pull
             .branch
@@ -116,6 +126,7 @@ pub fn pinned_onto(home: &Path, repo: &str, number: u64) -> Option<String> {
             number,
             onto: String::new(),
             merged: false,
+            base: None,
         },
         keep: Default::default(),
     };
@@ -313,6 +324,7 @@ fn located(
                     number,
                     onto,
                     merged,
+                    base: None,
                 },
                 head,
             )

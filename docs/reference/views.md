@@ -46,7 +46,7 @@ address, `owner/name#12`, or `#12`, which gives one row for each repository the 
 repository the factory does not name gets a row that says so. The GitHub extension's strip adds
 "Review in Priory" on a pull request no task holds. None of these reads GitHub before the page
 opens. The page shows the files, the diff and the description, with no guide, comment or end. A
-pull request an active task holds opens that task's review instead. The server refuses a
+pull request that is an active task's own opens that task's review instead. The server refuses a
 repository no factory names, as [Pull request](serve.md#pull-request) says, and the page says
 which.
 

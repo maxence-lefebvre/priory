@@ -59,11 +59,14 @@ impl Pin {
 /// What GitHub names a task's diff by.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Names {
-    /// Pull request `number`, which goes into branch `onto`, and whether it is merged.
+    /// Pull request `number`, which goes into branch `onto`, and whether it is merged. `base` is
+    /// the base commit GitHub names for a merged one, pinned in place of the branch's tip: a merge
+    /// commit puts the head in that tip, which would leave no diff.
     Pull {
         number: u64,
         onto: String,
         merged: bool,
+        base: Option<String>,
     },
     /// The task's own branch, with no pull request, against the default branch.
     Branch { branch: String },
@@ -121,8 +124,8 @@ struct Tried {
     onto: Option<String>,
 }
 
-/// A repository whose last fetch ran past its limit: when the next may start, after what wait, and
-/// how long it may take.
+/// A pin of a repository whose last fetch ran past its limit: when its next may start, after what
+/// wait, and how long it may take. One huge pull request slows only its own reads.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Slow {
     again: Instant,
@@ -140,7 +143,7 @@ pub struct Running {
 struct Fetches {
     running: BTreeMap<PathBuf, Running>,
     tried: BTreeMap<(PathBuf, Pin), Tried>,
-    slow: BTreeMap<PathBuf, Slow>,
+    slow: BTreeMap<(PathBuf, Pin), Slow>,
 }
 
 static FETCHES: (Mutex<Fetches>, Condvar) = (
@@ -211,6 +214,12 @@ fn due(
     new_head || new_base
 }
 
+/// Whether a merged pull request's pin is final: it holds `head`, the head GitHub names. A pin of an
+/// older head is fetched once more, whatever the merge.
+pub fn settled(merged: bool, pinned: Option<&str>, head: Option<&str>) -> bool {
+    merged && pinned.is_some() && pinned == head
+}
+
 /// What ran past its limit, and how long that limit was.
 type Outcome = (Record, Option<Duration>);
 
@@ -234,7 +243,7 @@ fn awaited(
         let running = fetches.running.contains_key(&wanted.mirror);
         let record = read(wanted);
         let now = Instant::now();
-        let slow = fetches.slow.get(&wanted.mirror).copied();
+        let slow = fetches.slow.get(&key).copied();
         let waits = slow.is_some_and(|slow| slow.again > now);
         let tried = fetches.tried.get(&key);
         if !running && !waits && due(tried, &wanted.names, hint, &record, now) {
@@ -258,15 +267,16 @@ fn awaited(
                 let mut fetches = lock.lock().unwrap_or_else(PoisonError::into_inner);
                 match timed_out {
                     Some(limit) => {
-                        let last = fetches.slow.get(&wanted.mirror);
+                        let key = (wanted.mirror.clone(), wanted.pin);
+                        let last = fetches.slow.get(&key);
                         let next = slowed(last, limit, Instant::now());
                         if let Some(problem) = &mut record.problem {
                             let at = jiff::Timestamp::now() + next.wait;
                             problem.reason += &format!(": the next try starts at {at:.0}");
                         }
-                        fetches.slow.insert(wanted.mirror.clone(), next);
+                        fetches.slow.insert(key, next);
                     }
-                    None => drop(fetches.slow.remove(&wanted.mirror)),
+                    None => drop(fetches.slow.remove(&(wanted.mirror.clone(), wanted.pin))),
                 }
                 write(&wanted, &record);
                 fetches.running.remove(&wanted.mirror);
@@ -483,7 +493,13 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Un
     let named: Vec<&str> = refs.iter().map(String::as_str).collect();
     let (tips, default) =
         runtime::remote_tips(&wanted.mirror, &wanted.url, &named, deadline).map_err(unreached)?;
-    let (tip, head) = (tips[0].clone(), tips[1].clone());
+    let (mut tip, head) = (tips[0].clone(), tips[1].clone());
+    if let Names::Pull {
+        base: Some(base), ..
+    } = &wanted.names
+    {
+        tip = Some(base.clone());
+    }
     let (onto, tip, head) = match (&wanted.names, tip, head) {
         (Names::Pull { onto, .. }, Some(tip), Some(head)) => (onto.clone(), tip, head),
         (Names::Pull { onto, .. }, None, _) => {
@@ -585,6 +601,7 @@ mod tests {
             number: 7,
             onto: onto.to_owned(),
             merged,
+            base: None,
         }
     }
 
@@ -870,9 +887,8 @@ mod tests {
         assert_eq!(ref_pin("refs/priory/other/3"), None);
     }
 
-    #[test]
-    fn the_tidy_drops_a_pull_request_nobody_read_for_a_day_and_keeps_the_rest() {
-        let dir = scratch("tidy-pulls");
+    /// A bare mirror under `dir` holding one commit, and that commit.
+    fn mirror_with_a_commit(dir: &Path) -> (PathBuf, String) {
         let mirror = dir.join("owner/repo.git");
         fs::create_dir_all(&mirror).unwrap();
         git(&mirror, &["init", "--quiet", "--bare"]);
@@ -889,7 +905,25 @@ mod tests {
             ])
             .output()
             .unwrap();
-        let commit = String::from_utf8(commit.stdout).unwrap();
+        let commit = String::from_utf8(commit.stdout).unwrap().trim().to_owned();
+        (mirror, commit)
+    }
+
+    /// The refs under `refs/priory/` of `mirror`, one a line.
+    fn pinned_refs(mirror: &Path) -> String {
+        let listed = std::process::Command::new("git")
+            .arg("-C")
+            .arg(mirror)
+            .args(["for-each-ref", "--format=%(refname)", "refs/priory/"])
+            .output()
+            .unwrap();
+        String::from_utf8(listed.stdout).unwrap()
+    }
+
+    #[test]
+    fn the_tidy_drops_a_pull_request_nobody_read_for_a_day_and_keeps_the_rest() {
+        let dir = scratch("tidy-pulls");
+        let (mirror, commit) = mirror_with_a_commit(&dir);
         let records = mirror.join("priory");
         fs::create_dir_all(&records).unwrap();
         let now = std::time::SystemTime::now();
@@ -899,7 +933,7 @@ mod tests {
                 &[
                     "update-ref",
                     &format!("refs/priory/pulls/{number}/head"),
-                    commit.trim(),
+                    &commit,
                 ],
             );
             let record = records.join(format!("pull-{number}.json"));
@@ -909,23 +943,94 @@ mod tests {
         }
         git(
             &mirror,
-            &["update-ref", "refs/priory/tasks/9/head", commit.trim()],
+            &["update-ref", "refs/priory/tasks/9/head", &commit],
         );
         let mut task = wanted(&dir, 9);
         task.keep = BTreeSet::from([9]);
 
         tidy(&task, Instant::now() + Duration::from_secs(30)).unwrap();
 
-        let listed = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&mirror)
-            .args(["for-each-ref", "--format=%(refname)", "refs/priory/"])
-            .output()
-            .unwrap();
-        let refs = String::from_utf8(listed.stdout).unwrap();
+        let refs = pinned_refs(&mirror);
         assert_eq!(refs, "refs/priory/pulls/1/head\nrefs/priory/tasks/9/head\n");
         assert!(records.join("pull-1.json").exists());
         assert!(!records.join("pull-2.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pull_requests_fetch_keeps_the_pins_of_a_task_with_the_same_number() {
+        let dir = scratch("tidy-same-number");
+        let (mirror, commit) = mirror_with_a_commit(&dir);
+        let records = mirror.join("priory");
+        fs::create_dir_all(&records).unwrap();
+        for name in ["refs/priory/tasks/12/head", "refs/priory/tasks/12/base"] {
+            git(&mirror, &["update-ref", name, &commit]);
+        }
+        fs::write(records.join("12.json"), "{}").unwrap();
+        let mut read = wanted(&dir, 0);
+        read.pin = Pin::Pull(12);
+        read.names = pull("main", false);
+        read.keep = BTreeSet::from([12]);
+
+        tidy(&read, Instant::now() + Duration::from_secs(30)).unwrap();
+
+        let refs = pinned_refs(&mirror);
+        assert_eq!(
+            refs,
+            "refs/priory/tasks/12/base\nrefs/priory/tasks/12/head\n"
+        );
+        assert!(records.join("12.json").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pull_request_merged_after_a_push_no_read_fetched_fetches_that_head_once() {
+        // Opened at head a, pushed b, merged, opened again: b is fetched, and then never again.
+        assert!(!settled(true, Some("a"), Some("b")));
+        let at_a = pinned("main", "a");
+        assert!(due(
+            None,
+            &pull("main", false),
+            Some("b"),
+            &at_a,
+            Instant::now()
+        ));
+        assert!(settled(true, Some("b"), Some("b")));
+        let at_b = pinned("main", "b");
+        assert!(!due(
+            None,
+            &pull("main", true),
+            Some("b"),
+            &at_b,
+            Instant::now()
+        ));
+        assert!(!settled(false, Some("b"), Some("b")));
+    }
+
+    static AFTER_SLOW: AtomicUsize = AtomicUsize::new(0);
+
+    fn timed_out(_: &Wanted, limit: Duration) -> Outcome {
+        (offline(), Some(limit))
+    }
+
+    fn after_slow(_: &Wanted, _: Duration) -> Outcome {
+        AFTER_SLOW.fetch_add(1, Ordering::SeqCst);
+        (offline(), None)
+    }
+
+    #[test]
+    fn a_pull_request_whose_fetch_ran_out_of_time_does_not_hold_back_a_tasks_fetch() {
+        let dir = scratch("slow-apart");
+        let mut huge = wanted(&dir, 0);
+        huge.pin = Pin::Pull(12);
+        huge.names = pull("main", false);
+
+        awaited(&huge, Some("h"), Duration::from_secs(5), timed_out);
+        awaited(&wanted(&dir, 3), None, Duration::from_secs(5), after_slow);
+        awaited(&huge, Some("h2"), Duration::from_secs(5), after_slow);
+
+        // The task fetches at once; the pull request waits out its back-off.
+        assert_eq!(AFTER_SLOW.load(Ordering::SeqCst), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 }

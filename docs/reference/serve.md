@@ -735,30 +735,38 @@ GitHub call. The fetch then pins the base's tip and `refs/pull/{number}/head` in
 mirror, under `refs/priory/pulls/{number}/`, with its record in `priory/pull-{number}.json`. One
 fetch runs per repository at a time, as for a task's diff.
 
+A merged pull request pins the base commit GitHub names in place of the base branch's tip, so one
+merged with a merge commit keeps its diff. Its fetch stops once the pin holds the head GitHub
+names: a push before the merge that no read fetched is fetched once more. When the diff's head is
+not that head, the page says so. A fetch that runs past its limit backs off only that pull
+request's or task's next fetch, not the repository's.
+
 The mirror keeps a pull request's commits while a read touched its record in the last 24 h, at
 most for the 32 pull requests read last. The prune after each fetch of the repository drops the
 others' refs and records, and `git gc --auto` frees their objects on its own expiry. So the mirror
 holds the repository's history, the tasks' commits and the unique commits of at most 32 pull
 requests.
 
-`GET /api/pulls/{owner}/{name}/{number}` answers `{"repo", "number", "task", "key"}` when an
-active task holds the pull request, as [Tasks that hold a pull
-request](#tasks-that-hold-a-pull-request) finds it, and reads nothing from GitHub. The page then
-opens that task's review. Otherwise it answers:
+`GET /api/pulls/{owner}/{name}/{number}` answers `{"repo", "number", "task", "key"}` when the
+pull request is an active task's own, the newest one its branch opened, and reads nothing from
+GitHub. The page then opens that task's review. A task that reviews the pull request, waits on it
+or subscribes to it, or a stack's task whose own pull request is another, does not take the page.
+Otherwise it answers:
 
 | Field | Meaning |
 | ----- | ------- |
 | `repo`, `number`, `url` | The pull request |
 | `task` | `null` |
-| `read` | `ready`; `missing` when GitHub answers 404; `refused` when it answers 401 or 403; `away` when it does not answer |
+| `read` | `ready`; `missing` when GitHub answers 404; `refused` when it answers 401 or 403; `away` when it does not answer, or answers 403 or 429 for a rate limit |
 | `reason` | With any `read` but `ready`: what is true and what to do. A 404 reads the repository once more, to say whether GitHub has no such pull request or shows no such repository to the login |
 | `title`, `author`, `branch` | Untrusted text from GitHub. `branch` is `null` once GitHub deleted the head's branch |
 | `state` | `open`, `closed` or `merged` |
 | `onto`, `head`, `updated_at` | The base branch, the head commit and when GitHub last changed the pull request |
 | `diff` | The diff's totals, as the [task's detail](#task-in-detail) gives them. While GitHub is away, the last fetch's commits with their age, or `failed` with none. `null` with `read` `missing` or `refused` |
 
-A page reads this once as it opens, and again only while `diff` is `busy`. It reads GitHub again
-only on a reload, so a push since the last read shows then.
+A page reads this and the description once as it opens, and this again only while `diff` is
+`busy`. It reads GitHub again only on a reload, so a push since the last read shows then. Once a
+diff is on screen, a read that fails keeps it.
 
 ## Guide
 

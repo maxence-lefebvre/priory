@@ -232,3 +232,34 @@ export const GitHubAwayPhone = {
     await expect(canvas.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
   },
 };
+
+/** GitHub names a newer head than the diff's, as for a push before the merge that no read fetched: the page says so. */
+export const HeadLags = {
+  parameters: { server: pullRoutes({ ...PULL, state: "merged", head: "9b1e07c2aa44d5e6f7a8b9c0d1e2f3a4b5c6d7e8" }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/The pull request on GitHub is at/, {}, { timeout: 8000 });
+    await expect(canvas.getByText(/Priory has not fetched the newer head/)).toBeVisible();
+    await expect(canvas.getByText("9b1e07c")).toBeVisible();
+  },
+};
+
+const WRITING = "priory.review.writing.acme/shop#212";
+const WORDS = { kind: "line", key: null, path: "crates/mailer/src/retry.rs", range: { side: "RIGHT", first: 10, last: 10, quote: "x" }, head: HEAD, text: "Half a comment", edit: null };
+
+/** Words a task's page left in its comment box: this page opens no box, and the words stay stored for that page. */
+export const WordsOfATaskPage = {
+  beforeEach: () => {
+    localStorage.setItem(WRITING, JSON.stringify(WORDS));
+    return () => localStorage.removeItem(WRITING);
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: PULL.title }, { timeout: 8000 });
+    await canvas.findAllByText("lib.rs", {}, { timeout: 8000 });
+    await wait(500);
+    await expect(canvas.queryByRole("textbox")).toBeNull();
+    await expect(canvas.queryByText(/The agent gets it/)).toBeNull();
+    await expect(JSON.parse(localStorage.getItem(WRITING))).toEqual(WORDS);
+  },
+};

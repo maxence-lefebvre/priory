@@ -175,9 +175,10 @@ fn a_pull_request_an_active_task_holds_names_that_task_with_no_github_read() {
     setup.seed();
     setup
         .db()
-        .execute(
-            "INSERT INTO owns (task, resource) VALUES (1, 'github:owner/repo#12')",
-            [],
+        .execute_batch(
+            "UPDATE tasks SET branch = 'priory/1' WHERE id = 1;
+             INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:Owner/Repo#12', 'priory/1', 'main');",
         )
         .unwrap();
     let address = serve(&mut setup);
@@ -188,6 +189,65 @@ fn a_pull_request_an_active_task_holds_names_that_task_with_no_github_read() {
     assert_eq!(shown["task"], 1, "{shown}");
     assert_eq!(shown["key"], "cli:docs-1");
     assert_eq!(gh_calls(&setup).len(), before);
+}
+
+#[test]
+fn a_task_that_reviews_waits_on_subscribes_to_or_stacked_past_the_pull_request_keeps_the_page() {
+    let mut setup = Setup::new("pulls-not-owned", NAMED);
+    setup.seed();
+    let db = setup.db();
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, lane, trigger, source, repo, branch) VALUES
+           (20, 'github:owner/repo:pulls/12:review:1', 'review', 'review', 'asleep', 'none/misc', 'github', 'r', 'owner/repo', 'priory/20'),
+           (21, 'cli:watch-1', 'implement', 'implement', 'asleep', 'none/misc', 'cli', 's', 'owner/repo', 'priory/21'),
+           (22, 'cli:stack-1', 'implement', 'implement', 'asleep', 'none/misc', 'cli', 't', 'owner/repo', 'priory/22-top');
+         INSERT INTO subscriptions (task, resource) VALUES (21, 'github:owner/repo#12');
+         INSERT INTO pull_requests (task, resource, branch, base) VALUES
+           (22, 'github:owner/repo#12', 'priory/22-api', 'main'),
+           (22, 'github:owner/repo#13', 'priory/22-top', 'priory/22-api');",
+    )
+    .unwrap();
+    drop(db);
+    let address = serve(&mut setup);
+
+    let shown = api(&address, "/api/pulls/owner/repo/12");
+
+    assert_eq!(shown["task"], Value::Null, "{shown}");
+    assert!(shown["read"].is_string(), "{shown}");
+}
+
+#[test]
+fn a_pull_request_merged_with_a_merge_commit_and_first_opened_after_shows_its_diff() {
+    let mut setup = Setup::new("pulls-merge-commit", NAMED);
+    setup.seed();
+    let repo = Repo::new(&setup);
+    let base = git(&repo.clone, &["rev-parse", "main"]);
+    let head = teammate(&repo);
+    git(
+        &repo.clone,
+        &[
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "--message",
+            "merge",
+            "priory/1",
+        ],
+    );
+    repo.publish();
+    pull(&setup, &head, "closed", true);
+    let mut read: Value =
+        serde_json::from_str(&fs::read_to_string(setup.dir.join("fake/pull")).unwrap()).unwrap();
+    read["base"]["sha"] = json!(base);
+    fs::write(setup.dir.join("fake/pull"), read.to_string()).unwrap();
+    let address = serve(&mut setup);
+
+    let merged = api(&address, "/api/pulls/owner/repo/12");
+
+    assert_eq!(merged["state"], "merged", "{merged}");
+    assert_eq!(merged["diff"]["state"], "ready", "{merged}");
+    assert_eq!(merged["diff"]["head"], json!(head), "{merged}");
+    assert_eq!(merged["diff"]["files"], 5, "{merged}");
 }
 
 #[test]

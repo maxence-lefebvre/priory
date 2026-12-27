@@ -1,6 +1,6 @@
 // The review page's reads: the diff's files at two commits, one file's hunks from a line on, the
 // pull request's description and the person's comments. Commits never change, so a refresh reads no diff again.
-import { apiOf } from "../review.js";
+import { apiOf, isPull } from "../review.js";
 import { session } from "../session.js";
 
 // `task` is a task's id, or a pull request's `owner/name/number` (review.js).
@@ -24,9 +24,10 @@ export const hunks = (task, file, base, head) => ({
   getNextPageParam: (last) => last.next ?? undefined,
 });
 
+/** The description: a task's is read again at each change of the state, and that of a pull request no task holds only as the page opens. */
 export const description = (task) => ({
   queryKey: ["review-description", task],
-  meta: { read: (api, signal) => api(`${apiOf(task)}/description`, signal) },
+  meta: { once: isPull(task), read: (api, signal) => api(`${apiOf(task)}/description`, signal) },
 });
 
 /**
@@ -35,7 +36,7 @@ export const description = (task) => ({
  */
 export const pull = (id) => ({
   queryKey: ["review-pull", id],
-  meta: { read: (api, signal) => api(`/api/pulls/${id}`, signal) },
+  meta: { once: true, read: (api, signal) => api(`/api/pulls/${id}`, signal) },
 });
 
 /**
