@@ -454,8 +454,11 @@ pub const COMMANDS: &[Command] = &[
     Command {
         verb: "unsay",
         summary: "Takes back a say a task keeps for its next run",
-        usage: &["priory unsay TASK PROMPT"],
-        about: "Takes back the say PROMPT, as priory say and priory task TASK --json number it, before the task's next run reads it.",
+        usage: &[
+            "priory unsay TASK PROMPT",
+            "priory unsay [DIR] (KEY | RUNNER:KEY) SAY",
+        ],
+        about: "Takes back the say PROMPT, as priory say and priory task TASK --json number it, before the task's next run reads it. SAY names it as RUNNER:PROMPT, the runner that first kept it, and reaches the task on whichever runner holds KEY now.",
         flags: &[],
     },
     Command {

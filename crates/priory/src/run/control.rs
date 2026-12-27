@@ -228,14 +228,21 @@ pub(crate) fn move_task(args: Vec<String>) -> ExitCode {
     exit("move", moved)
 }
 
-/// Sends `priory unsay TASK PROMPT` to the daemon, which takes back the say the task keeps.
+/// Sends `priory unsay TASK PROMPT` to the daemon, which takes back the say the task keeps. With
+/// `[DIR] (KEY | RUNNER:KEY) SAY` it takes back the say `<runner>:<prompt>` on whichever runner
+/// holds the key.
 pub(crate) fn unsay(args: Vec<String>) -> ExitCode {
-    let [task, prompt] = &args[..] else {
-        return usage();
+    let (dir, task, prompt) = match &args[..] {
+        [task, prompt] => (None, task, prompt),
+        [dir, task, prompt] => (Some(dir.as_str()), task, prompt),
+        _ => return usage(),
     };
     let (Ok(task), Ok(prompt)) = (task.parse(), prompt.parse()) else {
-        return usage();
+        return unsay_by_key(dir, task, prompt);
     };
+    if dir.is_some() {
+        return usage();
+    }
     let line = serde_json::to_string(&tools::Act {
         act: "unsay".to_owned(),
         task,
@@ -246,9 +253,45 @@ pub(crate) fn unsay(args: Vec<String>) -> ExitCode {
         expected: None,
         now: false,
         prompt: Some(prompt),
+        say: None,
     })
     .expect("an action serializes");
     send("unsay", &line)
+}
+
+/// Takes back the say `say`, `<runner>:<prompt>`, of the task of `task`, a key or `RUNNER:KEY`.
+fn unsay_by_key(dir: Option<&str>, task: &str, say: &str) -> ExitCode {
+    if !say
+        .split_once(':')
+        .is_some_and(|(runner, prompt)| !runner.is_empty() && prompt.parse::<i64>().is_ok())
+    {
+        return usage();
+    }
+    let Some(factory) = load(&factory::folder(dir)) else {
+        return ExitCode::FAILURE;
+    };
+    match say_target(&factory, task) {
+        Ok(targets::Target::Local(task)) => {
+            let line = serde_json::to_string(&tools::Act {
+                act: "unsay".to_owned(),
+                task,
+                step: None,
+                hold: None,
+                text: None,
+                pull_request: None,
+                expected: None,
+                now: false,
+                prompt: None,
+                say: Some(say.to_owned()),
+            })
+            .expect("an action serializes");
+            send("unsay", &line)
+        }
+        Ok(targets::Target::Remote { runner, key }) => {
+            remote_and_wait(&factory, "unsay", &runner, &key, None, None, Some(say))
+        }
+        Err(error) => exit("unsay", Err(error)),
+    }
 }
 
 /// Sends `priory hold TASK --reason TEXT [CONDITION]` to the daemon, which applies it.
@@ -394,13 +437,20 @@ pub(crate) fn act(
                         expected: None,
                         now,
                         prompt: None,
+                        say: None,
                     })
                     .expect("an action serializes");
                     send(act, &line)
                 }
-                Ok(targets::Target::Remote { runner, key }) => {
-                    say_remote(&factory, &runner, &key, generation, text.as_deref())
-                }
+                Ok(targets::Target::Remote { runner, key }) => remote_and_wait(
+                    &factory,
+                    "say",
+                    &runner,
+                    &key,
+                    generation,
+                    text.as_deref(),
+                    None,
+                ),
                 Err(error) => exit(act, Err(error)),
             };
         }
@@ -439,6 +489,7 @@ pub(crate) fn act(
                     generation,
                     text: text.as_deref(),
                     step: step.as_deref(),
+                    say: None,
                     by: "cli",
                 };
                 runners::act(factory.log(), &sent).map_err(|why| why.said("task"))
@@ -472,6 +523,7 @@ pub(crate) fn act(
         expected,
         now,
         prompt: None,
+        say: None,
     })
     .expect("an action serializes");
     send(act, &line)
@@ -503,42 +555,45 @@ fn say_target(factory: &factory::Factory, task: &str) -> Result<targets::Target,
         .map_err(|error| error.to_string())?
 }
 
-/// How long `priory say` waits for another runner to apply or refuse what it sent.
+/// How long `priory say` and `unsay` wait for another runner to apply or refuse what they sent.
 const SAY_WAIT: Duration = Duration::from_secs(15);
 
-/// Publishes a say for runner `runner`'s task of `key`, then waits a while for that runner's outcome,
-/// which this machine's daemon reads from the log, unless that runner is not alive. A refusal fails
-/// with the owner's reason.
-fn say_remote(
+/// Publishes a say or an unsay of `say` for runner `runner`'s task of `key`, then waits a while for
+/// that runner's outcome, which this machine's daemon reads from the log, unless that runner is not
+/// alive. A refusal fails with the owner's reason.
+fn remote_and_wait(
     factory: &factory::Factory,
+    act: &str,
     runner: &str,
     key: &str,
     generation: Option<i64>,
     text: Option<&str>,
+    say: Option<&str>,
 ) -> ExitCode {
     let sent = remote_generation(runner, key, generation).and_then(|generation| {
         let sent = runners::TaskAct {
-            act: "say",
+            act,
             runner,
             key,
             generation,
             text,
             step: None,
+            say,
             by: "cli",
         };
         runners::act(factory.log(), &sent).map_err(|why| why.said("task"))
     });
     let submission = match sent {
         Ok(submission) => submission,
-        Err(error) => return exit("say", Err(error)),
+        Err(error) => return exit(act, Err(error)),
     };
-    let sent = format!("say of task {runner}:{key} sent to {runner} as submission {submission}");
+    let sent = format!("{act} of task {runner}:{key} sent to {runner} as submission {submission}");
     let away = state::current().and_then(|db| runners::away(&db, runner).ok().flatten());
     if let Some(seen) = away {
         return reply(
-            "say",
+            act,
             Ok(format!(
-                "{sent}: runner {runner} is not alive (last seen {seen}); the say applies when it starts again"
+                "{sent}: runner {runner} is not alive (last seen {seen}); the {act} applies when it starts again"
             )),
         );
     }
@@ -552,18 +607,18 @@ fn say_remote(
         match outcome {
             Some(Ok(())) => {
                 return reply(
-                    "say",
-                    Ok(format!("say of task {runner}:{key} applied by {runner}")),
+                    act,
+                    Ok(format!("{act} of task {runner}:{key} applied by {runner}")),
                 );
             }
             Some(Err(why)) => {
-                return exit("say", Err(format!("runner {runner} refused it: {why}")));
+                return exit(act, Err(format!("runner {runner} refused it: {why}")));
             }
             None => std::thread::sleep(Duration::from_millis(200)),
         }
     }
     reply(
-        "say",
+        act,
         Ok(format!("{sent}: it applies when {runner} reads the log")),
     )
 }

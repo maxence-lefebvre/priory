@@ -102,6 +102,9 @@ pub struct Act {
     /// The kept prompt `unsay` takes back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<i64>,
+    /// The say `unsay` takes back, by its id on every runner: `<runner>:<prompt>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
 }
 
 /// Applies a desk action. `resume` makes a blocked task `ready`, with a prompt that says why it
@@ -204,7 +207,16 @@ pub(crate) fn act_in_tx(
             };
             Ok((said, None))
         }
-        "unsay" => Ok((unsay(tx, act.task, act.prompt)?, None)),
+        "unsay" => Ok((
+            unsay(
+                tx,
+                trace.runner.as_deref(),
+                act.task,
+                act.prompt,
+                act.say.as_deref(),
+            )?,
+            None,
+        )),
         "wake" => {
             wake_for_attach(tx, act.task, &state, &factory.workflows).map(|woke| (woke, None))
         }

@@ -243,15 +243,58 @@ pub(crate) fn unstarted(tx: &Connection, task: i64) -> rusqlite::Result<bool> {
     )
 }
 
-/// Takes back the person's say `prompt` that `task` keeps for its next run, before that run reads it.
+/// Takes back the person's say `prompt` that `task` keeps for its next run, before that run reads
+/// it. `say` names it by its id on every runner instead. `me` is this machine's runner.
 pub(crate) fn unsay(
     tx: &Transaction,
+    me: Option<&str>,
     task: i64,
     prompt: Option<i64>,
+    say: Option<&str>,
 ) -> rusqlite::Result<Result<String, String>> {
-    let Some(prompt) = prompt else {
-        return Ok(Err("unsay needs a prompt".to_owned()));
+    let me = me.unwrap_or_default();
+    let prompt = match (prompt, say) {
+        (Some(prompt), _) => prompt,
+        (None, Some(say)) => {
+            let named = tx
+                .query_row(
+                    "SELECT outbox.id FROM outbox JOIN says ON says.outbox = outbox.id
+                       LEFT JOIN say_origins ON say_origins.outbox = outbox.id
+                     WHERE outbox.task = ?1 AND coalesce(origin, ?2 || ':' || outbox.id) = ?3",
+                    params![task, me, say],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(prompt) = named else {
+                return Ok(Err(format!(
+                    "task {task} keeps no say {say}: its run read it, or it was never kept here"
+                )));
+            };
+            prompt
+        }
+        (None, None) => return Ok(Err("unsay needs a prompt".to_owned())),
     };
+    let (key, reason): (String, Option<String>) = tx.query_row(
+        "SELECT key, reason FROM tasks WHERE id = ?1 AND state = 'dropped'
+         UNION ALL SELECT key, NULL FROM tasks WHERE id = ?1 AND state != 'dropped'",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if let Some(moved) = reason.filter(|reason| {
+        reason.starts_with("moved to runner ") || reason.starts_with("given to runner ")
+    }) {
+        let id: String = tx
+            .query_row(
+                "SELECT coalesce((SELECT origin FROM say_origins WHERE outbox = ?1), ?2 || ':' || ?1)",
+                params![prompt, me],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| format!("{me}:{prompt}"));
+        return Ok(Err(format!(
+            "task {task} was {moved}; priory unsay {key} {id} takes the say back on the runner that holds it"
+        )));
+    }
     let taken = tx.execute(
         "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND task = ?2 AND state = 'held'
          AND EXISTS (SELECT 1 FROM says WHERE says.outbox = outbox.id)",

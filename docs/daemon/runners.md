@@ -236,6 +236,47 @@ A `kept` task never moves by itself. A runner cut off from the others keeps its 
 going, so a second runner that started them over would run them twice. A task asleep on an ask
 keeps its ask and sessions on its runner, so an answer given elsewhere reaches it there.
 
+### A say moves with its task
+
+A person's say to a task that has not started is kept for its first run
+([desk.md](desk.md#say)), whether `priory say` ran on the task's runner or came over the log. So is
+a say to a done task whose pull request no event named yet. The owner lists each kept say in
+the task's [`priory.task.held`](../reference/events.md#priorytaskheld), in `says`, and publishes it
+again when the list changes. Each say keeps one name on every runner, `<runner>:<prompt>`, after
+the runner that first kept it.
+
+A runner that takes the task over, or is given it, keeps the says of the old owner's last held
+message before the claim. The task's first run on the new runner reads them after its step's
+prompt, as it would have on the old one. A say taken back over the log before the claim stays out.
+A claim of a key whose task ended carries the says kept for that done task the same way.
+
+Three rules keep a say the person's own and read once:
+
+- A runner keeps `says` only from the runner that owns the key in its claims. Another machine's
+  held message cannot add one.
+- A message carries only the person's words. The new runner adds `A person says: ` itself and
+  marks the prompt as a person's say, so the words never stand as a bare prompt.
+- The old owner drops its copy of the task when it reads the claim, and takes back each say it
+  kept, so no run there reads one.
+
+The old owner also compares its kept says with that same held message. A say the log did not carry,
+such as one kept just before the runner stopped, gets a note to the person:
+`Your say to task <id> was not sent: runner <name> took the task over before this runner put the
+say on the log. You said: TEXT`. The note waits until the old owner runs again.
+
+A runner names `carried-says` in its alive messages' `features`. An older runner ignores `says`
+without failing, and takes a task over without its says, as before. The old owner then sends the
+person the note above, ending `runner <name> took the task over, and its Priory carries no says`.
+An older old owner sends no `says`, so a newer runner that takes its task carries nothing and
+nobody is told.
+
+`priory unsay [DIR] <key> <runner>:<prompt>` takes a moved say back on whichever runner holds the
+key, through [`priory.task.acted`](../reference/events.md#priorytaskacted) with `act` `unsay`.
+`priory unsay <task> <prompt>` on the old runner, after the move, refuses and names that command.
+A say taken back with `priory unsay` on its own runner just before that runner stopped can still
+reach the new runner, when the last held message on the log lists it. One taken back over the log
+cannot.
+
 ### A log outage with a diocese
 
 When the log itself is down, no runner can publish an alive message. Once it is back, the first

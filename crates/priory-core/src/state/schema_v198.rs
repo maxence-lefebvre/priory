@@ -767,3 +767,22 @@ pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
 );
 PRAGMA user_version = 243;
 ";
+
+// The says each runner last published for a key's task, read from the log, and the ones this
+// runner sent for its own, so the runner that takes the task over keeps them. `say_origins` names a
+// say that came from another runner as `<runner>:<prompt>` where it was first kept. Tables of their
+// own for the same reason as `cloud_heads`. The index lets each tick read a task's held prompts
+// without a scan.
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS claim_says (
+  key       TEXT PRIMARY KEY,
+  runner    TEXT,
+  says      TEXT,
+  published TEXT
+);
+CREATE TABLE IF NOT EXISTS say_origins (
+  outbox INTEGER PRIMARY KEY,
+  origin TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS outbox_held ON outbox (task) WHERE state = 'held';
+PRAGMA user_version = 244;
+";

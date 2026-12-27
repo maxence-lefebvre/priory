@@ -199,6 +199,7 @@ fn remote_act(
             generation,
             text: body.text.as_deref(),
             step: body.step.as_deref(),
+            say: None,
             by: "serve",
         };
         let submission = runners::act(&remote.log, &sent).map_err(|why| unsent(why, "task"))?;

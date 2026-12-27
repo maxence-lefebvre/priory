@@ -1,8 +1,8 @@
 //! What this runner publishes: stamped messages, the minute tick, adoption and the flush.
 
 use super::{
-    Error, Hold, IDS, Said, UNCLAIMED, abbots, costs, hold, post, posts, reports, settled, stories,
-    wants,
+    Error, Hold, IDS, Said, UNCLAIMED, abbots, carried, costs, hold, post, posts, reports, settled,
+    stories, wants,
 };
 use herdr_bus::Message;
 use jiff::{SignedDuration, Timestamp};
@@ -53,7 +53,9 @@ pub(crate) fn tick(
     if *said != Some(minute) {
         let alive = stamped(
             ALIVE,
-            json!({ "runner": me, "jam": crate::jam::open(&tx)? }),
+            json!({
+                "runner": me, "jam": crate::jam::open(&tx)?, "features": [carried::FEATURE],
+            }),
             &format!("alive/{me}/{minute}"),
         );
         send(&tx, &alive.subject(me).time(now))?;
@@ -65,11 +67,13 @@ pub(crate) fn tick(
                tasks.generation, claims.published_generation, tasks.id, claims.hold,
                claims.generation IS claims.published_generation, said.published,
                tasks.step, tasks.changed, told.state, told.step,
-               tasks.changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')
+               tasks.changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days'),
+               told_says.published
              FROM claims JOIN tasks ON tasks.id =
                (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
                LEFT JOIN claim_holds AS said ON said.key = claims.key
                LEFT JOIN held_states AS told ON told.key = claims.key AND told.runner = ?1
+               LEFT JOIN claim_says AS told_says ON told_says.key = claims.key
              WHERE claims.runner = ?1",
         )?
         .query_map([me], |row| {
@@ -92,6 +96,7 @@ pub(crate) fn tick(
                     said_step: row.get(13)?,
                     recent: row.get::<_, Option<bool>>(14)?.unwrap_or(false),
                 },
+                row.get::<_, Option<String>>(15)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -106,6 +111,7 @@ pub(crate) fn tick(
         current,
         said_spec,
         said,
+        said_says,
     ) in changed
     {
         // Nothing may follow a `waiting` that gives a kept key back before it is read.
@@ -129,19 +135,24 @@ pub(crate) fn tick(
             Hold::Ended => None,
             _ => Some(crate::hold::spec(&tx, task)?.unwrap_or(Value::Null)),
         };
+        let says = carried::kept(&tx, me, task)?;
         if published.as_deref() == Some(hold.as_str())
             && said_generation == Some(generation)
             && spec
                 .as_ref()
                 .is_none_or(|spec| said_spec.as_deref() == Some(spec.to_string().as_str()))
             && said.unchanged(hold)
+            && said_says
+                .and_then(|said| serde_json::from_str::<Value>(&said).ok())
+                .unwrap_or_else(|| json!([]))
+                == says
         {
             continue;
         }
         let spec = spec.unwrap_or(Value::Null);
         let mut held = json!({
             "key": key, "runner": me, "hold": hold.as_str(), "generation": generation, "spec": spec,
-            "state": said.state, "step": said.step, "changed": said.changed,
+            "state": said.state, "step": said.step, "changed": said.changed, "says": says,
         });
         if hold == Hold::Ended {
             let (outcome, by) = crate::subjects::ended(&tx, task)?;
@@ -157,6 +168,11 @@ pub(crate) fn tick(
             "INSERT INTO claim_holds (key, published) VALUES (?1, ?2)
              ON CONFLICT (key) DO UPDATE SET published = excluded.published",
             params![key, spec.to_string()],
+        )?;
+        tx.execute(
+            "INSERT INTO claim_says (key, published) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET published = excluded.published",
+            params![key, says.to_string()],
         )?;
         tx.execute(
             "INSERT INTO held_states (key, runner, state, step) VALUES (?1, ?2, ?3, ?4)

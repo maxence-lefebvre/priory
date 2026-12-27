@@ -99,7 +99,7 @@ pub(crate) fn tick(db: &rusqlite::Connection, trace: &Trace) -> rusqlite::Result
 }
 
 /// Records how the kept say `id` ended, and tells the person of a refusal.
-fn end(
+pub(crate) fn end(
     tx: &Transaction,
     trace: &Trace,
     id: i64,
@@ -120,8 +120,20 @@ fn end(
     let Err(why) = reply else {
         return Ok(());
     };
+    unsent(tx, trace, task, &why, text, &now)
+}
+
+/// Tells the person that their say `text` to `task` was not sent, and `why`, at `now`.
+pub(crate) fn unsent(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    why: &str,
+    text: &str,
+    now: &str,
+) -> rusqlite::Result<()> {
     let said = text.strip_prefix(SAYS).unwrap_or(text);
     let title = format!("Your say to task {task} was not sent");
     let body = format!("{why}. You said: {said}");
-    crate::notes::post(tx, task, &title, Some(&body), trace.runner.as_deref(), &now).map(drop)
+    crate::notes::post(tx, task, &title, Some(&body), trace.runner.as_deref(), now).map(drop)
 }

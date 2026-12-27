@@ -243,6 +243,7 @@ pub(super) fn write_line(
                 expected: body.revision,
                 now: false,
                 prompt: body.prompt,
+                say: None,
             };
             Ok((line(&act), Sent::Task(act.task, act.expected)))
         }
