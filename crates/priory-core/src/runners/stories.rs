@@ -360,16 +360,17 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, trace: &Trace) -> rusq
     else {
         return Ok(());
     };
+    let servers = crate::doing::servers(trace.factory);
     let doing = |data: &Value| {
         data.get("doing")
-            .and_then(|doing| crate::doing::received(doing, message.time))
+            .and_then(|doing| crate::doing::received(doing, message.time, &servers))
     };
-    // A post of `doing` alone goes on the task post it follows, and on no newer one.
+    // A post of `doing` alone goes on the task post of its own version only.
     if !data["task"].is_object() {
         if let Some(doing) = doing(data) {
             tx.execute(
                 "UPDATE remote_task_posts SET data = json_set(data, '$.doing', json(?3))
-                 WHERE runner = ?1 AND key = ?2 AND version <= ?5
+                 WHERE runner = ?1 AND key = ?2 AND version = ?5
                    AND coalesce(json_extract(data, '$.doing.time'), '') <= ?4",
                 params![
                     runner,

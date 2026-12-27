@@ -18,6 +18,9 @@ use text::Files;
 
 /// How often a live run's transcript is read at most.
 const READ_EVERY: Duration = Duration::from_secs(10);
+pub(crate) use words::servers;
+/// How much later the same sentence must be said for its new time to be kept.
+const NEW_TIME: Duration = Duration::from_secs(60);
 /// The sources, as `doing.source` names them.
 pub(crate) const SOURCES: [&str; 3] = ["tool", "message", "progress"];
 
@@ -50,6 +53,7 @@ pub(crate) fn read(
         .0
         .retain(|run, _| live.iter().any(|(id, ..)| id == run));
     let mut secrets = None;
+    let mut servers = None;
     for (run, task, path, worktree) in live {
         let last = reading.0.get(&run);
         if last.is_some_and(|(_, read)| at.duration_since(*read) < READ_EVERY) {
@@ -57,8 +61,9 @@ pub(crate) fn read(
         }
         let secrets =
             secrets.get_or_insert_with(|| crate::screen::secrets(&trace.factory.secret_envs()));
+        let servers = servers.get_or_insert_with(|| words::servers(trace.factory));
         let worktree = worktree.as_deref().map(Path::new);
-        let shown = |latest: &Latest| said(latest, worktree, secrets, now);
+        let shown = |latest: &Latest| said(latest, worktree, secrets, servers, now);
         let Ok((said, cursor)) =
             transcript::latest(Path::new(&path), last.map(|(cursor, _)| cursor), shown)
         else {
@@ -72,12 +77,13 @@ pub(crate) fn read(
     Ok(())
 }
 
-/// The source, sentence and time `latest` shows as, or None when it may not show. A time after
-/// `now` is `now`.
+/// The source, sentence and time `latest` shows as, or None when it may not show: a message whose
+/// words may not, or a call whose file or tool name holds a secret. A time after `now` is `now`.
 fn said(
     latest: &Latest,
     worktree: Option<&Path>,
     secrets: &[String],
+    servers: &[String],
     now: Timestamp,
 ) -> Option<(&'static str, String, Timestamp)> {
     let (source, said) = match &latest.act {
@@ -85,10 +91,14 @@ fn said(
             let files = worktree.map_or(Files::None, Files::In);
             ("message", text::message(said, secrets, files)?)
         }
-        act => (
-            "tool",
-            crate::screen::plain_line(&words::tool(act, worktree)?),
-        ),
+        Act::File(_, name) | Act::Tool(name) if text::holds_secret(name, secrets) => return None,
+        act => {
+            let said = crate::screen::plain_line(&words::tool(act, worktree, servers)?);
+            (
+                "tool",
+                Some(said).filter(|said| !text::holds_secret(said, secrets))?,
+            )
+        }
     };
     let time = latest
         .time
@@ -124,7 +134,8 @@ pub(crate) fn progressed(
 }
 
 /// Keeps `said` from `source` at `time` as task `task`'s `doing`, unless its `doing` is newer or
-/// the same. The same sentence said later keeps the later time.
+/// the same. The same sentence said later keeps the later time once it is `NEW_TIME` later, since
+/// each write raises the revision and makes every open page read again.
 fn put(
     db: &Connection,
     task: i64,
@@ -137,9 +148,9 @@ fn put(
          ON CONFLICT (task) DO UPDATE SET source = excluded.source, text = excluded.text,
            time = excluded.time
          WHERE excluded.time >= doings.time
-           AND (excluded.source, excluded.text, excluded.time)
-             IS NOT (doings.source, doings.text, doings.time)",
-        params![task, source, said, second(time)],
+           AND ((excluded.source, excluded.text) IS NOT (doings.source, doings.text)
+             OR unixepoch(excluded.time) >= unixepoch(doings.time) + ?5)",
+        params![task, source, said, second(time), NEW_TIME.as_secs() as i64],
     )?;
     Ok(())
 }
@@ -170,8 +181,9 @@ pub(crate) fn json(db: &Connection, task: i64) -> rusqlite::Result<Option<Value>
 /// `doing` from another machine, posted at `posted`, kept only as this machine would show its
 /// own, since that machine may run another release: a known source, a time no later than the post,
 /// and a sentence that `words` would write for a tool, or whose every word may show for a
-/// message. None when it is not of that shape.
-pub(crate) fn received(doing: &Value, posted: Timestamp) -> Option<Value> {
+/// message, with no secret's shape and an MCP server of `servers`. None when it is not of that
+/// shape.
+pub(crate) fn received(doing: &Value, posted: Timestamp, servers: &[String]) -> Option<Value> {
     let source = doing["source"]
         .as_str()
         .filter(|source| SOURCES.contains(source))?;
@@ -182,7 +194,8 @@ pub(crate) fn received(doing: &Value, posted: Timestamp) -> Option<Value> {
         .min(posted);
     let said = crate::screen::plain_line(doing["text"].as_str()?);
     let said = match source {
-        "tool" => Some(said).filter(|said| words::written(said))?,
+        "tool" => Some(said)
+            .filter(|said| words::written(said, servers) && !text::holds_secret(said, &[]))?,
         _ => text::message(&said, &[], Files::Shaped)?,
     };
     Some(json!({ "text": said, "source": source, "time": second(time) }))

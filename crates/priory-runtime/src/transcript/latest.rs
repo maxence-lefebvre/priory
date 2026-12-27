@@ -197,7 +197,7 @@ fn codex(payload: &Value) -> Option<Act> {
             let name = payload["name"].as_str()?;
             let patched = payload["input"].as_str().and_then(patched_file);
             match (name, patched) {
-                ("apply_patch", Some(path)) => Some(Act::File("edit", path)),
+                ("apply_patch", Some((verb, path))) => Some(Act::File(verb, path)),
                 _ => Some(Act::Tool(name.to_owned())),
             }
         }
@@ -226,13 +226,16 @@ fn argv(command: &Value) -> Option<Act> {
     }
 }
 
-/// The first file an `apply_patch` input names.
-fn patched_file(patch: &str) -> Option<String> {
+/// The first file an `apply_patch` input names, with `write` for a file it adds, else `edit`.
+fn patched_file(patch: &str) -> Option<(&'static str, String)> {
     patch.lines().find_map(|line| {
-        ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
-            .iter()
-            .find_map(|head| line.strip_prefix(head))
-            .map(|path| path.trim().to_owned())
+        [
+            ("*** Update File: ", "edit"),
+            ("*** Add File: ", "write"),
+            ("*** Delete File: ", "edit"),
+        ]
+        .iter()
+        .find_map(|(head, verb)| Some((*verb, line.strip_prefix(head)?.trim().to_owned())))
     })
 }
 

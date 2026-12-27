@@ -204,6 +204,16 @@ fn another_runners_doing_follows_its_task_post_and_a_new_task_starts_with_none()
     read(
         &mut db,
         &factory,
+        light(4, "2026-12-27T10:11:00Z", "Of a post not here yet."),
+    );
+    assert_eq!(
+        kept(&db).unwrap()["doing"]["text"],
+        "Newest.",
+        "a light post goes on its own version only"
+    );
+    read(
+        &mut db,
+        &factory,
         light(3, "2026-12-27T10:10:00Z", "\x1b[0m"),
     );
     read(

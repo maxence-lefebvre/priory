@@ -117,6 +117,21 @@ const PROGRAMS: &[(&str, &[&str])] = &[
     ("bash", &[]),
     ("sh", &[]),
 ];
+/// The harness tools a sentence may name by their own name: Claude Code's and Codex's.
+const TOOLS: &[&str] = &[
+    "Bash",
+    "BashOutput",
+    "KillShell",
+    "NotebookRead",
+    "ExitPlanMode",
+    "Skill",
+    "SlashCommand",
+    "shell",
+    "exec_command",
+    "write_stdin",
+    "apply_patch",
+    "view_image",
+];
 /// Commands that only set up the shell, so the sentence names the command after them.
 const SET_UP: &[&str] = &[
     "cd", "pushd", "popd", "export", "unset", "set", "source", ".", "true", ":",
@@ -124,8 +139,9 @@ const SET_UP: &[&str] = &[
 /// The longest file or tool name a sentence shows.
 const NAME: usize = 60;
 
-/// The sentence for `act`, a tool call of a run in `worktree`, or None for a message.
-pub(super) fn tool(act: &Act, worktree: Option<&Path>) -> Option<String> {
+/// The sentence for `act`, a tool call of a run in `worktree`, or None for a message. A file shows
+/// by name only when it is there or the call makes it, and an MCP tool only on one of `servers`.
+pub(super) fn tool(act: &Act, worktree: Option<&Path>, servers: &[String]) -> Option<String> {
     Some(match act {
         Act::Shell(script) => {
             let words = guard::commands(script)
@@ -140,9 +156,19 @@ pub(super) fn tool(act: &Act, worktree: Option<&Path>) -> Option<String> {
                 "write" => "Writing",
                 _ => "Editing",
             };
-            format!("{verb} {}", quoted(&file(path, worktree), "a file"))
+            let full = match (Path::new(path).is_absolute(), worktree) {
+                (true, _) => Some(Path::new(path).to_owned()),
+                (false, Some(worktree)) => Some(worktree.join(path)),
+                (false, None) => None,
+            };
+            let there = verb == "Writing" || full.is_some_and(|full| full.exists());
+            let name = file(path, worktree);
+            format!(
+                "{verb} {}",
+                quoted(there.then_some(name.as_str()), "a file")
+            )
         }
-        Act::Tool(name) => named(name),
+        Act::Tool(name) => named(name, servers),
         Act::Message(_) => return None,
     })
 }
@@ -189,13 +215,14 @@ fn file(path: &str, worktree: Option<&Path>) -> String {
     }
 }
 
-/// A tool by a fixed phrase, or by its name: an MCP tool as its tool and server.
-fn named(name: &str) -> String {
+/// A tool by a fixed phrase, or by its name: a harness tool `TOOLS` lists, or an MCP tool as its
+/// tool and server when the server is one of `servers`.
+fn named(name: &str, servers: &[String]) -> String {
     if let Some((server, tool)) = name
         .strip_prefix("mcp__")
         .and_then(|rest| rest.split_once("__"))
     {
-        if safe_name(server) && safe_name(tool) {
+        if servers.iter().any(|known| known == server) && safe_name(server) && safe_name(tool) {
             return format!("Calling `{tool}` on `{server}`");
         }
         return "Calling a tool".to_owned();
@@ -205,30 +232,58 @@ fn named(name: &str) -> String {
         "WebFetch" | "WebSearch" | "web_search" => "Searching the web".to_owned(),
         "Task" | "Agent" => "Starting a subagent".to_owned(),
         "TodoWrite" | "update_plan" => "Updating its plan".to_owned(),
-        _ => format!("Using {}", quoted(name, "a tool")),
+        _ => format!(
+            "Using {}",
+            quoted(Some(name).filter(|name| TOOLS.contains(name)), "a tool")
+        ),
     }
 }
 
-/// `name` in backticks when it is safe to show, else `instead`.
-fn quoted(name: &str, instead: &str) -> String {
-    match safe_name(name) {
-        true => format!("`{name}`"),
-        false => instead.to_owned(),
+/// `name` in backticks when there is one and it is safe to show, else `instead`.
+fn quoted(name: Option<&str>, instead: &str) -> String {
+    match name.filter(|name| safe_name(name)) {
+        Some(name) => format!("`{name}`"),
+        None => instead.to_owned(),
     }
+}
+
+/// The MCP servers a sentence may name, as a tool's name spells them: Priory's own, those Priory
+/// provides, each agent's, and each the factory's settings state.
+pub(crate) fn servers(factory: &priory_factory::factory::Factory) -> Vec<String> {
+    let stated = factory
+        .settings
+        .iter()
+        .flat_map(|settings| settings.value.mcp.keys());
+    let mut servers: Vec<String> = factory
+        .agents
+        .values()
+        .flat_map(|agent| agent.value.mcp_servers.iter())
+        .chain(stated)
+        .map(String::as_str)
+        .chain(priory_runtime::servers::PROVIDED.iter().copied())
+        .chain(["priory"])
+        .map(priory_runtime::servers::tool_server)
+        .collect();
+    servers.sort();
+    servers.dedup();
+    servers
 }
 
 /// Whether `name` holds only letters, digits, `.`, `_`, `-` and `/`, and at most `NAME` of them.
+/// No part of it starts as a token does, such as `ghp_`.
 pub(super) fn safe_name(name: &str) -> bool {
     !name.is_empty()
+        && !name.split('/').any(super::text::token_like)
         && name.len() <= NAME
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
 }
 
-/// Whether `text` is one of the sentences `tool` writes, with names it may show. Another machine
-/// keeps a `tool` sentence only then, since a runner of another release may write others.
-pub(super) fn written(text: &str) -> bool {
+/// Whether `text` is one of the sentences `tool` writes, with names it may show and an MCP server
+/// of `servers`. Another machine keeps a `tool` sentence only then, since a runner of another
+/// release may write others.
+pub(super) fn written(text: &str, servers: &[String]) -> bool {
     let fixed = [
         "Running a command",
         "Reading a file",
@@ -254,7 +309,10 @@ pub(super) fn written(text: &str) -> bool {
         let words: Vec<String> = command.split(' ').map(str::to_owned).collect();
         return words.len() <= 2 && running(&words) == text;
     }
-    for verb in ["Reading ", "Editing ", "Writing ", "Using "] {
+    if let Some(name) = text.strip_prefix("Using ").and_then(ticked) {
+        return TOOLS.contains(&name.as_str());
+    }
+    for verb in ["Reading ", "Editing ", "Writing "] {
         if let Some(name) = text.strip_prefix(verb).and_then(ticked) {
             return safe_name(&name);
         }
@@ -262,5 +320,7 @@ pub(super) fn written(text: &str) -> bool {
     text.strip_prefix("Calling ")
         .and_then(|rest| rest.split_once(" on "))
         .and_then(|(tool, server)| Some((ticked(tool)?, ticked(server)?)))
-        .is_some_and(|(tool, server)| safe_name(&tool) && safe_name(&server))
+        .is_some_and(|(tool, server)| {
+            safe_name(&tool) && safe_name(&server) && servers.contains(&server)
+        })
 }

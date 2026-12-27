@@ -13,30 +13,70 @@ const READ: usize = 16 * 1024;
 const ELIDED: &str = "…";
 /// The longest plain word, in characters: a longer run of letters may be a key.
 const WORD: usize = 24;
-/// Words that name a credential, as a whole word or as a part of a name such as `GITHUB_TOKEN`.
+/// Words that name a credential wherever they appear in a word, so `dbPassword`, `accessToken` and
+/// `clientSecret` count, in English and in the word for password of French, German, Spanish,
+/// Italian and Portuguese.
 const CREDENTIALS: &[&str] = &[
     "password",
-    "passwords",
+    "passwort",
     "passwd",
     "passphrase",
+    "passcode",
+    "contraseña",
+    "contrasena",
+    "senha",
     "secret",
-    "secrets",
     "token",
-    "tokens",
     "jwt",
     "authorization",
     "authorisation",
     "bearer",
     "credential",
-    "credentials",
     "cookie",
-    "cookies",
     "apikey",
-    "apikeys",
 ];
+/// Words that name a credential as a whole word or a whole part of a name, since they are short
+/// enough to sit inside plain words, as `pin` in `spinning`.
+const SHORT: &[&str] = &["pin", "pins", "otp", "creds", "pw"];
+/// Two words that name a credential together, as "mot de passe" names a password.
+const PHRASES: &[&[&str]] = &[
+    &["pass", "word"],
+    &["one-time", "code"],
+    &["one", "time", "code"],
+    &["seed", "phrase"],
+    &["recovery", "phrase"],
+    &["mot", "de", "passe"],
+    &["parola", "d'ordine"],
+];
+/// Words before `key` that make it a credential, as "the API key".
+const KEY_KINDS: &[&str] = &["api", "private", "access", "signing", "ssh", "secret"];
 /// Words that name a credential only inside a name or with a value, as `DB_PASS=` or `key:`, since
 /// "tests pass" and "the key point" are plain English.
 const WITH_A_VALUE: &[&str] = &["pass", "pwd", "key", "keys", "auth"];
+/// How a token starts, at the start of a word or of a part of a path: a word that starts so is
+/// never plain, whatever its length.
+const TOKEN_STARTS: &[&str] = &[
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "glpat-",
+    "sk_",
+    "sk-",
+    "pk_live",
+    "rk_",
+    "xox",
+    "xapp-",
+    "AIza",
+    "npm_",
+    "eyJ",
+    "AKIA",
+    "ASIA",
+    "hf_",
+    "pypi-",
+];
 
 /// Where a word may name a file.
 #[derive(Clone, Copy)]
@@ -82,7 +122,7 @@ pub(super) fn message(text: &str, exact: &[String], files: Files) -> Option<Stri
 /// Whether `text` holds one of the `exact` values or a secret's shape: as it is, with its escapes
 /// and control characters gone, and with its spaces and line breaks gone too, so neither a code
 /// nor a line break can split one.
-fn holds_secret(text: &str, exact: &[String]) -> bool {
+pub(super) fn holds_secret(text: &str, exact: &[String]) -> bool {
     let plain = screen::plain_line(text);
     let joined: String = plain.chars().filter(|c| !c.is_whitespace()).collect();
     [text, plain.as_str(), joined.as_str()]
@@ -90,22 +130,55 @@ fn holds_secret(text: &str, exact: &[String]) -> bool {
         .any(|text| screen::holds_any_secret(text, exact))
 }
 
-/// Whether one of `words` names a credential.
+/// Whether `word`, or a part of a path in it, starts as a token does.
+pub(super) fn token_like(word: &str) -> bool {
+    let word = word.trim_start_matches(|c: char| !c.is_alphanumeric());
+    TOKEN_STARTS.iter().any(|start| word.starts_with(start))
+}
+
+/// Whether one of `words` names a credential, or mixes Latin letters with Cyrillic or Greek ones,
+/// as a word that looks like `password` but is not would.
 fn names_credential(words: &[&str]) -> bool {
-    words.iter().enumerate().any(|(at, word)| {
-        let lower = word.to_lowercase();
-        let parts: Vec<&str> = lower
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|part| !part.is_empty())
-            .collect();
-        let valued = lower.contains(['=', ':', '_'])
-            || words
-                .get(at + 1)
-                .is_some_and(|next| next.starts_with(['=', ':']));
-        parts
-            .iter()
-            .any(|part| CREDENTIALS.contains(part) || (valued && WITH_A_VALUE.contains(part)))
-    })
+    let lower: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
+    let bare: Vec<&str> = lower
+        .iter()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric() && c != '\''))
+        .collect();
+    let phrase = PHRASES
+        .iter()
+        .any(|phrase| bare.windows(phrase.len()).any(|window| window == *phrase));
+    phrase
+        || words.iter().any(|word| mixed_scripts(word))
+        || lower.iter().enumerate().any(|(at, word)| {
+            let parts: Vec<&str> = word
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|part| !part.is_empty())
+                .collect();
+            let valued = word.contains(['=', ':', '_'])
+                || lower
+                    .get(at + 1)
+                    .is_some_and(|next| next.starts_with(['=', ':']));
+            let kind = at
+                .checked_sub(1)
+                .is_some_and(|before| KEY_KINDS.contains(&bare[before]));
+            CREDENTIALS.iter().any(|long| word.contains(long))
+                || parts.iter().any(|part| {
+                    SHORT.contains(part)
+                        || (valued && WITH_A_VALUE.contains(part))
+                        || (kind && part.starts_with("key"))
+                })
+        })
+}
+
+/// Whether `word` holds Latin letters and Cyrillic or Greek ones.
+fn mixed_scripts(word: &str) -> bool {
+    let latin = word
+        .chars()
+        .any(|c| c.is_ascii_alphabetic() || ('\u{c0}'..='\u{24f}').contains(&c));
+    let other = word
+        .chars()
+        .any(|c| ('\u{370}'..='\u{3ff}').contains(&c) || ('\u{400}'..='\u{52f}').contains(&c));
+    latin && other
 }
 
 /// Whether `word` is known to be safe to show: a plain word with ordinary punctuation around it, a
@@ -120,7 +193,7 @@ fn plain(word: &str, files: Files) -> bool {
     if core.is_empty() {
         return word.chars().all(|c| ".,;:!?()-–—'\"".contains(c));
     }
-    letters(core) || number(core) || file(core, files)
+    !token_like(core) && (letters(core) || number(core) || file(core, files))
 }
 
 /// Letters, with `'` or `-` between them, as "don't" and "read-only".
@@ -153,6 +226,7 @@ fn file(core: &str, files: Files) -> bool {
         && core.split('/').all(|part| {
             !part.is_empty()
                 && part != ".."
+                && !token_like(part)
                 && part
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
