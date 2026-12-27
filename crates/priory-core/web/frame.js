@@ -93,7 +93,7 @@ const UTILITY = ["history", "menu", "journals", "abbots"];
  */
 export function shellOf(at, { size, list, layout }) {
   const { here, ask, task, batch, menu, review } = at;
-  // A review takes the screen: the rail folds to icons, and a smaller screen's tab bar goes.
+  // A review takes the screen: the top bar stays, and a smaller screen's bottom bar goes.
   if (review) return size === "wide" ? { grid: "wide no-drawer reviewing", nav: "work", panels: [] } : { grid: `${size} no-drawer`, nav: null, panels: [] };
   const detail = Boolean(task || batch);
   // The menu's Flows stays the Flows tab's, where a view file has one.

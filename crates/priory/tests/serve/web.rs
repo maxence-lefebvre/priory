@@ -175,6 +175,51 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     assert_eq!(fetch(&address, "/api/views").0, 401);
 }
 
+/// Each font's URL carries the start of the sha256 of its bytes, so a phone that installed the app
+/// fetches a font again when its file changes, and boot.js preloads the URL app.css names.
+#[test]
+fn every_font_is_named_under_the_hash_of_its_bytes() {
+    use sha2::{Digest, Sha256};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let web = root.join("crates/priory-core/web");
+    let css = fs::read_to_string(web.join("app.css")).unwrap();
+    let boot = fs::read_to_string(web.join("boot.js")).unwrap();
+    let named = |text: &str| -> Vec<(String, String)> {
+        text.split("/fonts/")
+            .skip(1)
+            .filter_map(|rest| {
+                let (name, rest) = rest.split_once("?v=")?;
+                Some((
+                    name.to_owned(),
+                    rest.chars().take_while(char::is_ascii_hexdigit).collect(),
+                ))
+            })
+            .collect()
+    };
+    let in_css = named(&css);
+    let fonts: Vec<String> = fs::read_dir(root.join("design/fonts"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".woff2"))
+        .collect();
+    for font in &fonts {
+        assert!(
+            in_css.iter().any(|(name, _)| name == font),
+            "app.css names /fonts/{font}?v=<hash>"
+        );
+    }
+    let preloaded = named(&boot);
+    assert_eq!(preloaded.len(), 2, "boot.js preloads Cobalt's two fonts");
+    for (name, version) in in_css.iter().chain(&preloaded) {
+        let digest = Sha256::digest(fs::read(root.join("design/fonts").join(name)).unwrap());
+        let hash: String = digest[..4]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(version, &hash, "/fonts/{name} is named with ?v={hash}");
+    }
+}
+
 /// The bytes a Brotli `body` decodes to.
 fn unbrotli(body: &[u8]) -> Vec<u8> {
     let mut plain = Vec::new();

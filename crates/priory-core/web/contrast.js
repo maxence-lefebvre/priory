@@ -45,7 +45,10 @@ const PAIRS = [
 ];
 // Where the count is also a word, it is small text on every ground it sits on.
 const WORD_COUNT = [["count", "bg", 4.5], ["count", "bar", 4.5], ["count", "raised", 4.5]];
+// Cobalt's marks: each state icon and the turn's outline stand 3:1 on the page, a card and the bars, and a control's line on a hover too.
+const MARKS = ["tile-live", "tile-warn", "tile-danger", "tile-ok", "tile-hold", "tile-muted", "you-line"];
 const ADDED = {
+  cobalt: [...WORD_COUNT, ...MARKS.flatMap((token) => ["bg", "surface", "bar"].map((ground) => [token, ground, 3])), ["control-line", "raised", 3]],
   graphite: WORD_COUNT,
   // The docs site's code colours sit on a code block's `--raised`, and its phone bar's labels on `--bar`.
   slate: [

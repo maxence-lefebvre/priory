@@ -4,8 +4,8 @@
 // revision moves, and checks the hidden tab, Back, a superseded refresh and a draw that throws.
 // Usage: node scripts/demo/refresh.mjs DIR [CHROMIUM]
 // DIR is the folder scripts/demo/serve.sh serves. CHROMIUM defaults to $CHROMIUM, then `chromium`.
-// With $WEB set to crates/priory-core/web, the page loads its bundle and app.css in place of the server's,
-// so a web change needs no Rust build to check.
+// With $WEB set to crates/priory-core/web, the page loads its bundle, app.css, boot.js, the tokens and
+// Cobalt's fonts in place of the server's, so a web change needs no Rust build to check.
 // It drives Chromium over the DevTools protocol with Node's own WebSocket, so it needs no package, only the `sqlite3` command.
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -38,7 +38,11 @@ await new Promise((resolve) => socket.addEventListener("open", resolve, { once: 
 let next = 0;
 const waiting = new Map();
 const web = process.env.WEB;
-const served = { "/app.js": ["dist/app.js", "text/javascript"], "/app.css": ["app.css", "text/css"] };
+const served = {
+  "/app.js": ["dist/app.js", "text/javascript"], "/app.css": ["app.css", "text/css"], "/boot.js": ["boot.js", "text/javascript"],
+  "/tokens/structure.css": ["../../../design/tokens/structure.css", "text/css"], "/tokens/themes.css": ["../../../design/tokens/themes.css", "text/css"],
+  "/fonts/geist-400-700.woff2": ["../../../design/fonts/geist-400-700.woff2", "font/woff2"], "/fonts/geist-mono-400-600.woff2": ["../../../design/fonts/geist-mono-400-600.woff2", "font/woff2"],
+};
 // Every page of the app is index.html, which names the dialogs the bundle draws in.
 const PAGE = ["index.html", "text/html"];
 socket.addEventListener("message", ({ data }) => {
@@ -81,7 +85,7 @@ await page("Page.enable");
 if (web) {
   await page("Network.enable");
   await page("Network.setBypassServiceWorker", { bypass: true });
-  await page("Fetch.enable", { patterns: [...Object.keys(served).map((path) => ({ urlPattern: `*${path}` })), { urlPattern: `${BASE}/*`, resourceType: "Document" }] });
+  await page("Fetch.enable", { patterns: [...Object.keys(served).map((path) => ({ urlPattern: `*${path}*` })), { urlPattern: `${BASE}/*`, resourceType: "Document" }] });
 }
 await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 // `reads` holds the paths the page read, and `hidden` is what the page says of its tab.
@@ -477,6 +481,21 @@ await hooked("a link that does not decode draws its page in the frame", "/menu",
   await evaluate('document.querySelector("#app nav a").setAttribute("href", "/asks/100%"); document.querySelector("#app nav a").click()');
   await until('document.getElementById("app").innerText.includes("No ask 100% here")', "the ask's page");
   return true;
+});
+
+// The frame: from 761 px the top bar holds the places and Settings, below it the bottom bar holds Add, and
+// Settings reaches every other place the rail did.
+await hooked("the top bar holds the places and Settings, the bottom bar Add, and Settings the rest", "/", 'document.querySelector("#app nav")', {}, async () => {
+  const top = await evaluate('[...document.querySelectorAll("#app .wtop .places a"), document.querySelector("#app .wtop a[aria-label=Settings]")].map((link) => link?.getAttribute("href")).join(" ")');
+  await screen(760, 900);
+  await until('document.querySelector("#app nav.tabbar button.add") && !document.querySelector("#app .wtop .places")', "the bottom bar's Add");
+  await screen(1440, 900);
+  await until('document.querySelector("#app .wtop .places")', "the top bar's places");
+  await evaluate('document.querySelector("#app .wtop a[aria-label=Settings]").click()');
+  await until('location.pathname === "/menu" && document.querySelector("#app .signout")', "Settings");
+  const rows = (await evaluate('[...document.querySelectorAll("#app .menu-page a")].map((link) => link.getAttribute("href")).join(" ")')).split(" ");
+  const missing = ["/menu/workflows", "/menu/memories", "/work/runbooks", "/menu/appearance", "/menu/notifications", "/menu/journals", "/abbots/lookout"].filter((href) => !rows.includes(href));
+  return /^\/ \/work \/history\S* \/abbots \/menu$/.test(top) && !missing.length ? true : { top, missing };
 });
 
 // A phone's Desk is a card, which scrolls only once its turn is taller than the screen.

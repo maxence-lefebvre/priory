@@ -2,8 +2,8 @@ import { ROWS, opensOnClick } from "../cells.mjs";
 
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/work", "/api/abbots/order /api/desk /api/queue /api/runbooks /api/runs?live=1 /api/tasks"],
-  ["/tasks/1", "/api/abbots/order /api/asks /api/desk /api/tasks /api/tasks/1"],
+  ["/work", "/api/desk /api/queue /api/runbooks /api/runs?live=1 /api/tasks"],
+  ["/tasks/1", "/api/asks /api/desk /api/tasks /api/tasks/1"],
 ];
 
 // Work's groups by turn, each a list of task rows.

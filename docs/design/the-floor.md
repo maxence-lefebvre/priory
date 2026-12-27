@@ -7,7 +7,7 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. It also redraws History's costs and gives each abbot three views. This note turns
 that prototype into slices that each ship alone, and decides what the prototype left open.
 
-Status: designed. No slice is on `main`. Slice 5 is in #1201, and slices 6 and 11 are being built.
+Status: designed. No slice is on `main`. Slice 5 is in #1201, and slices 1, 6 and 11 are being built.
 
 ## What is settled
 

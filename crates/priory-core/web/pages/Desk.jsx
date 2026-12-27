@@ -3,6 +3,7 @@
 // runs. A wide screen draws the list beside the card. The deck never moves by itself: only the
 // person's own act or answer moves it, and a new turn above says it is there.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { answerCobalt, offersCobalt } from "../appearance.js";
 import { answeredBy, askHeading, dismissable, heldOf, runnerOf, snoozeShortcut } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
 import { autopilotView, batchParts, cardAfter, cardHref, cardIn, cardKey, commentWords, deckOf, deskBanners, noteView, onRoom, plural, quietWords, stoppedView, taskRepo } from "../desk.js";
@@ -16,7 +17,7 @@ import { taskLabel } from "../tasks.js";
 import { ago, clock, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
 import { openKeys } from "../components/KeysSheet.jsx";
-import { Connection } from "../components/Frame.jsx";
+import { Connection, SettingsLink } from "../components/Frame.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { MenuButton } from "../components/MenuButton.jsx";
@@ -484,12 +485,27 @@ const Deck = memo(function Deck({ data, phone }) {
   );
 });
 
-// The phone's top: the factory's menu, the connection, the search and Add (DESIGN.md, Phone).
+// The phone's top: the factory's menu, the connection, the search and Settings; Add sits in the bottom bar (DESIGN.md, Phone).
 const DeskTop = memo(function DeskTop() {
   const factory = useViews().data?.factory;
+  return <div className="top"><MenuButton factory={factory} /><span className="sp" /><Connection /><SearchButton compact /><SettingsLink /></div>;
+});
+
+/**
+ * One line above the Desk's list for a person who picked another theme, once per device. It is
+ * decided as the Desk draws, so it never pushes a card down later; either answer ends it.
+ */
+const CobaltOffer = memo(function CobaltOffer() {
+  const [shown, setShown] = useState(offersCobalt);
+  if (!shown) return null;
+  const answer = (tried) => {
+    answerCobalt(tried);
+    setShown(false);
+  };
   return (
-    <div className="top"><MenuButton factory={factory} /><span className="sp" /><Connection /><SearchButton compact />
-      <button type="button" className="iconbtn" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={openAdd}><Icon name="plus" size="s20" /></button></div>
+    <div className="offer" role="region" aria-label="New look"><span>Priory has a new look, Cobalt.</span>
+      <button type="button" className="ghost" data-action="try-cobalt" onClick={() => answer(true)}>Try Cobalt</button>
+      <button type="button" className="iconbtn" data-action="close-offer" aria-label="Close, keep my theme" onClick={() => answer(false)}><Icon name="x" size="s15" /></button></div>
   );
 });
 
@@ -518,7 +534,7 @@ export const DeskList = memo(function DeskList() {
   // Only a list that shows the older asks reads them.
   useOlder("asks", showsOlder(list));
   return (
-    <div className="list" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Desk</h1></div>
+    <div className="list" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Desk</h1></div><CobaltOffer />
       {read.data ? <><ListBody data={read.data} list={list} phone={false} /><DeckKeys /></> : <PageState what="the desk" error={readError(read.results)} desk />}</div>
   );
 });
@@ -538,7 +554,7 @@ export const DeskPage = memo(function DeskPage() {
   const list = listOf(useListSearch());
   useOlder("asks", showsOlder(list));
   return (
-    <div className="flat"><DeskTop />
+    <div className="flat"><DeskTop /><CobaltOffer />
       <div className="panel" role="region" aria-label="Desk">{read.data ? (list ? <ListBody data={read.data} list={list} phone /> : <Deck data={read.data} phone />) : <PageState what="the desk" error={readError(read.results)} desk />}</div></div>
   );
 });

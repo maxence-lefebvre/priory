@@ -12,10 +12,11 @@ Explorer.
 The M2 test is "one working day of asks answered from a phone only". Every decision below serves
 that first: a person on a phone, often one-handed, reads an ask and answers it correctly.
 
-The view has one structure, called Explorer, and six themes: Graphite (the default), Indigo,
-Ink, Parchment, Abbey and Slate, each in light and dark. The
+The view has one structure, called Explorer, and seven themes: Cobalt (the default), Graphite,
+Indigo, Ink, Parchment, Abbey and Slate, each in light and dark. The frame, the type scale and
+Cobalt follow [the floor](docs/design/the-floor.md). The
 [Graphite board](https://claude.ai/artifact/PJWYYqCiEBRFnpVBE3HYRY) is the reviewed design for the
-default theme and the components below. A person picks a theme and a mode on the
+components below. A person picks a theme and a mode on the
 Appearance screen.
 
 Explorer treats every list as one query over the factory. Saved views and facet chips narrow it,
@@ -123,11 +124,14 @@ theme, in this file.
 The view sets two attributes on `<html>`:
 
 ```html
-<html data-theme="graphite" data-mode="system">
+<html data-theme="cobalt" data-mode="system">
 ```
 
-- `data-theme` is `graphite`, `indigo`, `ink`, `parchment`, `abbey` or `slate`. On `<html>`, a missing
-  or unknown value gives Graphite. A person who picked a theme before keeps it.
+- `data-theme` is `cobalt`, `graphite`, `indigo`, `ink`, `parchment`, `abbey` or `slate`. On
+  `<html>`, a missing or unknown value gives Cobalt. A person who picked a theme before keeps it.
+- The view stores a theme only when the person picks one, so a person who never picked follows
+  the default when it changes. A person who picked another theme sees the [Cobalt offer](#cobalt-offer)
+  once on that device.
 - `data-mode` is `system`, `light` or `dark`. `system` follows `prefers-color-scheme` through
   `color-scheme: light dark`, with no script. `light` and `dark` pin the mode.
 - The view stores both choices per device in local storage and applies them before first paint,
@@ -145,7 +149,7 @@ The view sets two attributes on `<html>`:
   `gap`, not margins. The side gutter is `--gutter`, 16 px or the safe-area inset, and 20 px
   in the wide layout.
 - **Radii:** two sizes. `--radius-md` (6 px) for buttons, saved views, inputs, the segmented
-  control, tab and rail items and the terminal. `--radius-card` (10 px) for panels: banners, the
+  control, the bar's places and the terminal. `--radius-card` (10 px) for panels: banners, the
   Desk card's dock, option buttons, the answer bar's buttons, sheets and theme
   cards. `--radius-sm` (4 px) for tags, key hints and facet chips. Progress and stage bars take
   `--radius-sm` too. `--radius-full` only for dots and radios, never for a button, a chip or a
@@ -153,7 +157,8 @@ The view sets two attributes on `<html>`:
 - **Elevation:** hairlines (`--line`) separate. Only sheets and menus (`--shadow-sheet`) cast a
   shadow. A sheet on a phone sits
   over `--scrim`, which dims and disables everything behind it.
-- **Sizes:** `--rail` (72 px) and `--drawer` (640 px) on wide screens, `--chip` (34 px) for views
+- **Sizes:** `--top-bar` (64 px from 761 px, 52 px for a phone's page top), `--tab-bar` (58 px
+  plus the bottom safe area) and `--drawer` (640 px) on wide screens, `--chip` (34 px) for views
   and chips, `--answer-bar` (64 px) for the sticky answer bar, `--measure` (68ch) for Markdown.
 - **Motion:** `--dur-1` (100 ms), `--dur-2` (160 ms) and `--dur-3` (200 ms), with `--ease-out` for
   what enters and `--ease-in` for what leaves. `--dur-wash` (1.2 s) fades a new row, and
@@ -165,24 +170,24 @@ The view sets two attributes on `<html>`:
 | Token             | Size / line | Role    | Weight   | Use                                            |
 | ----------------- | ----------- | ------- | -------- | ---------------------------------------------- |
 | `--type-count`    | 28 / 32     | display | theme    | the desk's ask count on a phone                |
-| `--type-count-wide` | 22 / 28   | display | theme    | the ask count in the wide list header          |
-| `--type-page`     | 22 / 28     | display | theme    | every page title, at every width               |
-| `--type-task`     | 32 / 38     | display | theme    | the task title on wide screens                 |
-| `--type-question` | 22 / 28     | display | theme    | the question in an ask's detail on a phone     |
-| `--type-question-wide` | 22 / 28 | display | theme   | the question in the ask drawer                 |
-| `--type-hero`     | 20 / 24     | display | theme    | "asks need you" beside the count               |
-| `--type-read-h1`  | 20 / 26     | display | theme    | Markdown h1                                    |
-| `--type-option`   | 17 / 22     | UI      | 600      | option labels, answer bar                      |
-| `--type-read-h2`  | 16 / 22     | UI      | 650      | Markdown h2 and h3, collapsible section titles |
-| `--type-read`     | 15 / 23     | UI      | 400      | Markdown body: ask text, briefs and plans      |
-| `--type-body`     | 15 / 20     | UI      | 400, 500 | row text, default text                         |
+| `--type-count-wide` | 21 / 26   | display | theme    | the ask count in the wide list header          |
+| `--type-page`     | 26 / 32     | display | theme    | every page title; 21 / 26 below 600 px         |
+| `--type-task`     | 30 / 36     | display | theme    | the task title on wide screens                 |
+| `--type-question` | 26 / 31     | display | theme    | the question in an ask's detail on a phone     |
+| `--type-question-wide` | 30 / 36 | display | theme   | the question in the ask drawer                 |
+| `--type-hero`     | 21 / 26     | display | theme    | "asks need you" beside the count               |
+| `--type-read-h1`  | 21 / 27     | display | theme    | Markdown h1                                    |
+| `--type-option`   | 16 / 21     | UI      | 600      | option labels, answer bar                      |
+| `--type-read-h2`  | 17 / 23     | UI      | 650      | Markdown h2 and h3, collapsible section titles |
+| `--type-read`     | 16 / 26     | UI      | 400      | Markdown body: ask text, briefs and plans; 15 / 23 below 600 px |
+| `--type-body`     | 14 / 21     | UI      | 400, 500 | row text, default text                         |
 | `--type-small`    | 14 / 20     | UI      | 400, 500 | reasons, trade-off, banner text                |
 | `--type-caption`  | 13 / 18     | UI      | 400, 600 | row metadata, section heads, ages              |
-| `--type-mono`     | 12.5 / 19   | mono    | 400, 500 | task keys, ids, shas, commands, wide terminal  |
+| `--type-mono`     | 12 / 18     | mono    | 400, 500 | task keys, ids, shas, commands, wide terminal  |
 | `--type-mono-compact` | 12 / 16 | mono    | 400      | the terminal on compact screens                |
-| `--type-tab`      | 11 / 14     | UI      | 600      | tab bar labels                                 |
+| `--type-tab`      | 12 / 16     | UI      | 600      | bottom bar labels                              |
 
-- The display role takes `--display-weight` (600 in Graphite and Slate, 700 elsewhere) and
+- The display role takes `--display-weight` (640 in Cobalt, 600 in Graphite and Slate, 700 elsewhere) and
   `--display-stretch`; the count takes `--count-weight`, `--count-stretch` and `--count-tracking`
   instead. Graphite sets all of them to plain values: normal width, no tracking. Indigo and Ink
   use them for Mona Sans's wide cut. The wide count halves `--count-tracking`.
@@ -197,13 +202,18 @@ The view sets two attributes on `<html>`:
 
 | Theme     | Character                                           | Display / UI / mono                         | Action | Waits on a person | Emphasis   |
 | --------- | --------------------------------------------------- | ------------------------------------------- | ------ | ----------------- | ---------- |
-| Graphite  | The default. A grey ramp, ink actions and one amber for what waits on you. | Instrument Sans / Instrument Sans / JetBrains Mono | ink | amber | ink |
+| Cobalt    | The default. Ink on white, one cobalt blue for actions and your turn, red for what stopped. | Geist / Geist / Geist Mono | cobalt | cobalt | ink |
+| Graphite  | A grey ramp, ink actions and one amber for what waits on you. | Instrument Sans / Instrument Sans / JetBrains Mono | ink | amber | ink |
 | Indigo    | Ink emphasis with an indigo action.                 | Mona Sans / Mona Sans / JetBrains Mono      | indigo | indigo            | ink        |
 | Ink       | Monochrome. What needs you is printed in solid ink. | Mona Sans / Mona Sans / JetBrains Mono      | ink    | ink               | ink        |
 | Parchment | Parchment and iron-gall ink, rubric red and lapis.  | EB Garamond / IBM Plex Sans / IBM Plex Mono | lapis  | rubric red        | ink        |
 | Abbey     | Vellum, lapis and gold, rubric red.                 | Alegreya / Alegreya Sans / IBM Plex Mono    | lapis  | rubric red        | deep lapis |
 | Slate     | Cool blue-grey grounds, slate ink actions, one gold for your turn and crimson for what stopped. | Instrument Sans / Instrument Sans / JetBrains Mono | slate ink | gold | slate ink |
 
+- **Cobalt marks actions and the person's turn.** In Cobalt, `--action` and `--you` are one blue,
+  `#315AE1` light, with `--action-text` and `--count` a step darker, `#254FC5`, and `#A7C2FF` in
+  dark mode. Red, `--tile-danger` `#AE3040`, marks only what stopped. The grounds are a cool
+  white ramp, `#F6F8FB` under `#FFFFFF` surfaces.
 - **Amber marks only what waits on a person.** In Graphite, `--wait` and `--count` are one amber,
   `#A84D06` light and `#F0A04B` dark: the ask icon, the ask count, the Desk count and the `ask`
   state word. Warnings take a darker ochre, `--warn-text`. The grounds are a neutral grey ramp
@@ -224,11 +234,16 @@ The view sets two attributes on `<html>`:
   danger text a pale rose in dark mode, both apart from rubric red in lightness.
 - **The recommended option is outlined in `--recommended`, which is the theme's action color in
   every theme.** It is never `--wait`, and it is filled only while armed.
-- **Fonts:** all eight families are under the SIL Open Font License 1.1. Ship their `woff2` files
+- **Fonts:** all ten families are under the SIL Open Font License 1.1. Ship their `woff2` files
   with the daemon and serve them from the view. Never load fonts from a CDN: the view must work on
   a factory with no internet. Load a theme's families only when that theme is active or shown
   in an Appearance preview. The `woff2` files and their licenses are in
   [`design/fonts/`](design/fonts/README.md). Slate uses Graphite's two families.
+- **No jump on load.** Each font URL carries `?v=` and the first 8 hex digits of the file's
+  SHA-256, so a new file is a new address. The page preloads Cobalt's two files when Cobalt is
+  active. Geist falls back to a local Arial, and Geist Mono to a local monospace, scaled with
+  `size-adjust` and the ascent and descent overrides to Geist's metrics, so text keeps its lines
+  when the font lands.
 
 ### Theme tokens
 
@@ -239,14 +254,14 @@ The view sets two attributes on `<html>`:
 | `--raised`                                  | pressed rows, the segmented control track, skeletons, code and commands |
 | `--line`                                    | hairlines between rows and around panels; never the only edge of a control |
 | `--control-line`                            | edges of inputs, option buttons and secondary buttons, at least 3:1    |
-| `--bar`                                     | the tab bar, the rail and the answer bar                               |
+| `--bar`                                     | the top bar, the bottom bar and the answer bar                         |
 | `--scrim`                                   | the dimmed backdrop behind a sheet; alpha over the page                |
 | `--text`, `--text-2`, `--text-3`            | primary, secondary and metadata text                                   |
 | `--emph`, `--on-emph`, `--on-emph-2`        | solid ink: the active saved view, an armed command option, a held answer's strip |
 | `--action`, `--on-action`                   | primary buttons and the recommended option's outline                   |
 | `--action-soft`, `--action-text`            | selected rows, set facet chips, links, ghost buttons, the focus ring   |
 | `--wait`, `--on-wait`                       | what waits on a person: the ask tile in a pane, stripes in charts |
-| `--count`                                   | the desk's ask count, the Desk count on the tab bar and rail, the ask icon and the `ask` state word |
+| `--count`                                   | the desk's ask count, the Desk count on the bottom bar and top bar, the ask icon and the `ask` state word |
 | `--badge`, `--on-badge`                     | the Desk badge in a pane                                               |
 | `--tile-live`, `--tile-warn`, `--tile-danger`, `--tile-ok`, `--tile-hold`, `--tile-muted` | chart and stage bar fills, and pane tiles |
 | `--on-tile`, `--on-tile-live`               | the danger button's text, and the icon on a pane tile                  |
@@ -264,7 +279,9 @@ Contrast, checked for every theme in both modes: text tokens, state text tokens 
 each of its eight colours included, reach 4.5:1 on their fill, and so does `--on-tile` on
 `--tile-danger`, which is also the danger button; state icons, `--on-wait` and `--control-line`
 reach 3:1; the count reaches 3:1 on `--bg`, and 4.5:1 on `--bg`, `--bar` and `--raised` in
-Graphite and Slate, where it is also a word. In Slate, `--text-3` also reaches 4.5:1 on
+Graphite and Slate, where it is also a word. In Cobalt, the tile fills and `--you-line` reach 3:1
+on `--bg`, `--surface` and `--bar`, and `--control-line` on `--raised`; a story script also fails
+on a drawn icon or mark under 3:1 against its ground. In Slate, `--text-3` also reaches 4.5:1 on
 `--raised`. `--text` reaches 4.5:1 on each line tint of a `diff` fence over `--raised`: `--tile-ok`
 at 16 %, `--tile-danger` at 14 % and `--tile-warn` at 16 %. On a risk callout's `--tile-warn` at
 12 %, `--text` reaches 4.5:1 and its `--warn-text` icon 3:1. For the turn, `--on-you` reaches
@@ -288,12 +305,14 @@ and the rubric red `--count`.
 
 | Name    | Width         | Layout                                                                |
 | ------- | ------------- | --------------------------------------------------------------------- |
-| compact | below 600 px  | One panel at a time. Bottom tab bar. Detail pages push over the list. |
-| medium  | 600 to 1023   | List and drawer side by side, list 320 to 400 px wide. Bottom tab bar. |
-| wide    | 1024 and up   | Rail, list and drawer, or the view file's tree as written.            |
+| compact | below 600 px  | One panel at a time. Bottom bar. Detail pages push over the list.     |
+| medium  | 600 to 1023   | List and drawer side by side, list 320 to 400 px wide. The top bar holds the places from 761 px, the bottom bar below. |
+| wide    | 1024 and up   | Top bar, list and drawer, or the view file's tree as written.         |
 
-- A view file (R8.2) describes the wide layout. On compact screens, each leaf panel becomes a tab
-  in the tree's order. The bottom bar shows the first four and a "Menu" tab, the [factory
+- The places move from the bottom bar to the top bar at 761 px, not at a size's edge: 760 px is
+  the bottom bar's widest screen.
+- A view file (R8.2) describes the wide layout. Each leaf panel becomes a place in the tree's
+  order. Settings, the gear at the end of the top bar, opens `/menu`, the [factory
   menu](#factory-menu), for the rest.
 - The default view puts the desk first, then Work, History and flows. On a phone, flows sit
   under "Menu". A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
@@ -314,32 +333,33 @@ and the rubric red `--count`.
   chevron, which opens the [factory menu](#factory-menu). The Desk's top bar holds the factory
   menu, the connection, Search and Add, with no title: its card names the turn.
   It stays sticky below the safe-area inset.
-- **Tab bar**, `--tab-bar` (60 px plus the bottom safe area), on `--bar`: Desk, Work,
-  History, Abbots in a factory that has one, and Menu, each an icon and a label. Menu stays until
-  the Desk has a top of its own that opens the menu. The active tab sits on `--raised` in `--text`, with
-  `--radius-md`. The Desk tab carries the open-ask count as an 11 px mono numeral in `--count`,
-  with no fill.
+- Every page top ends with Settings, a gear that opens `/menu`.
+- **Bottom bar**, `--tab-bar` (58 px plus the bottom safe area), on `--bar`, below 761 px: Desk,
+  Work, Add, History and Abbots in a factory that has one, each an icon over a `--type-tab` label.
+  Add opens the [Add](#add) sheet. The current place is in `--action-text`, with no fill. The
+  Desk carries the open-ask count on `--badge`.
 - The page never scrolls sideways. Only tables, diagrams and the terminal scroll inside their own
-  box. Use `height: 100dvh` so mobile browser bars do not hide the tab bar.
+  box. Use `height: 100dvh` so mobile browser bars do not hide the bottom bar.
 
 ### Frame on a wide screen
 
-- **Top bar**: the factory name with a chevron, which opens the [factory menu](#factory-menu), the
-  connection state while it is lost, then on the right the [search](#search) button, "Search or
-  run" with its `Ctrl K` key (`⌘ K` on a Mac), and the [Add](#add) button.
-- **Rail**, `--rail` (72 px) on `--bar`: the default view's panels (Desk, Work,
-  History and Flows), each an icon over a label, then the Abbots group: its head,
-  `users` over "Abbots", opens the [Abbots page](#abbot-panel), and each abbot follows with its
-  face, its name and, in `--count`, how many of its items wait on the person. Runbooks, Journals and
-  Settings sit at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
-  count as on the tab bar.
-  During a [review](#review) the rail folds to 64 px of icons, with no labels, and keeps its badges.
+- **Top bar**, `--top-bar` (64 px) on `--bar`, from 761 px: the brand mark and "Priory", the
+  factory name with a chevron, which opens the [factory menu](#factory-menu), the connection state
+  while it is lost, then the places: Desk, Work, History and Abbots in a factory that has one,
+  each an icon and a label, the current one on `--action-soft` in `--action-text`. The Desk
+  carries the open-ask count. On the right: the [search](#search) button, "Search or run" with its
+  `Ctrl K` key (`⌘ K` on a Mac), the [Add](#add) button, the mode button (moon or sun) and
+  Settings. Under 1100 px the places drop their icons and Search its key; under 930 px Search is
+  an icon.
+- The rail is gone. Flows, Journals, Runbooks, Memories, Appearance, Notifications, each abbot
+  with its waiting count, and sign out are rows of the factory menu, which Settings opens.
+  Runbooks also stay under Work and `g b`.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
   the list and never covers it. On the Desk it holds the current card, its row marked in the list. Tasks, Runs, Queue and History have no drawer: the list takes the width.
 - **Page width**: the task, batch and memories pages, and History's unrouted events, are at most 960 px
-  wide, against the rail. The Tasks and Runs tables and the Queue keep the full width.
+  wide, against the gutter. The Tasks and Runs tables and the Queue keep the full width.
 - **Back link**: its chevron lines up with the context line under it.
 - **Key hint bar** at the bottom of the Desk and Asks lists, 40 px: `J` `K` move, `Enter`
   open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
@@ -471,7 +491,7 @@ the `circle-help` icon. Add it here in the same change that adds it to the daemo
 Each role's fill in each theme, light / dark, from
 [`design/tokens/themes.css`](design/tokens/themes.css). The web view and the GitHub extension draw
 these only in charts, the stage bar and the danger button, never in a tile. The table leaves
-Graphite out; `themes.css` holds its values.
+Cobalt and Graphite out; `themes.css` holds their values.
 
 | Role   | Token           | States                                               | Indigo                | Ink                   | Parchment             | Abbey                 |
 | ------ | --------------- | ---------------------------------------------------- | --------------------- | --------------------- | --------------------- | --------------------- |
@@ -528,10 +548,15 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
   "1 new turn before this one: Ship the fix?", with Show it. The card moves only on the person's
   own act: an answer, Later, Done, Read, Release or a step with Previous and Next. Each move pushes
   the address, so Back returns to the card before, and a reload or a second tab shows the same one.
+- <a id="cobalt-offer"></a>**Cobalt offer.** A person who picked another theme on this device sees
+  one line under the Desk's top, on `--action-soft`: "Priory has a new look, Cobalt.", a ghost
+  "Try Cobalt" and a close button, "Close, keep my theme". Either answer ends the offer on that
+  device and the line leaves. It takes the line's own room above the list or card, so it never
+  pushes a card down after the first draw.
 - **Head.** "Your turn" with "2 of 9" in `--text-3`, Previous and Next turn as icon buttons, a
   disabled link at either end, and on a phone "All 9", which opens the Yours list. Under them the
   turn strip: one tick a turn, the current one in `--you` with `--you-line`, an alarm in `--danger`.
-  The Desk tab, the rail, the head and the app icon's badge show one number: the person's turns.
+  The Desk's place, the head and the app icon's badge show one number: the person's turns.
 - **Card.** The context line (key, step, runner, lane and how long it waits), then the title in
   `--type-question`. Each thing shows once. An ask's title is its question; under it comes what the
   [ask's page](#ask-detail) shows, drawn by the same components: what this desk sent another
@@ -662,17 +687,19 @@ takes the card's place.
 What the factory holds besides its places, under its name. A tap on the name opens it as a sheet
 over any page: from the bottom on a phone, and on a wide screen as a 380 px box under the name, on
 `--surface` with a `--line` edge and a clear backdrop. `/menu` draws the same list as a page, so a
-link, Back and a reload reach it, and the phone's Menu tab opens it.
+link, Back and a reload reach it, and Settings opens it.
 
-- **Head**: the factory name at `--type-page`.
+- **Head**: on the page, "Settings" at `--type-page`, the name of its button, with the factory name
+  beside it in `--type-small` and `--text-3`. The sheet the factory name opens takes the factory
+  name as its head.
 - **Rows**, 52 px, each an icon, a name and a line in `--text-2`, then a chevron: Workflows (how
   many, "drawn step by step"), Memories (the candidates on the Desk), Runbooks, Autopilot (the
   Desk banner's sentence, or "Off"; it opens the Desk, whose banner turns it off), Appearance (the
   theme and the mode), Notifications (on or off for this device, once read) and Journals (how many
   triggers).
 - **On a phone** the abbots follow, under a caption head "Abbots" with "Edit order" (see
-  [Abbot panel](#abbot-panel)). The four tabs and Workflows reach every panel, so the menu lists
-  none. A wide screen has the abbots on the rail.
+  [Abbot panel](#abbot-panel)), each with how many of its items wait on the person as "N yours",
+  at every width. The places and Workflows reach every panel, so the menu lists none.
 - **Journals with no abbot**: one row per trigger no abbot owns, its name in mono and its newest
   summary. An abbot owns its own journal, its projects' journals and its triggers' journals, as its
   panel lists them. The menu reads what each abbot owns once, since only a factory reload changes it.
@@ -700,7 +727,7 @@ the factory menu or the shortcuts sheet it closes that sheet first. Over the Add
 answer, which hold words, it does nothing. `/` opens it on a page with no filter of its own; on
 Tasks and Runbooks `/` still focuses the filter. On a phone the search icon sits in each list's
 top, in the back bar of the task, batch, abbot, Runbooks, Terminal and menu pages, and in the
-menu's head. The phone Desk's top waits for the Desk's own slice, so its search is the Menu tab's.
+menu's head. The phone Desk's top holds the factory menu, the connection, Search and Settings.
 On a wide screen it is a 640 px box at 12% from the top on `--surface`; on a phone it fills the
 screen, with Close at the top.
 
@@ -1346,7 +1373,7 @@ The review page, at `/review/<task>`, reads a task's pull request: its diff, its
 its description. The task's page, the Desk's card and the ask's detail open it with a secondary "Review
 the diff, N files". `docs/design/review-page.md` holds its plan and its measures.
 
-- **Wide screen**: the rail folds (above). Three columns sit beside it. The first is 376 px: a
+- **Wide screen**: three columns sit under the top bar. The first is 376 px: a
   context line ("‹ Task", the key, the step), the open ask's question in the question role, the
   pull request pin, chips for the checks, `+N -N` and the head sha, then the guide's strip and the
   guide's panel (below). The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
@@ -1657,7 +1684,7 @@ Settings, then Appearance. It holds:
 1. A screen title, "Appearance", in `--type-page`.
 2. **Mode**: a segmented control, System, Light and Dark, `--control` (44 px) tall on
    `--raised`. The selected segment sits on `--surface`.
-3. **Theme**: one card per theme, in the order Graphite, Indigo, Ink, Parchment, Abbey, Slate. Each card
+3. **Theme**: one card per theme, in the order Cobalt, Graphite, Indigo, Ink, Parchment, Abbey, Slate. Each card
    shows the desk in that theme, light and dark side by side at two fifths scale, the theme's
    name in the display role, one sentence about it, and a radio. The selected card has a 2 px
    `--action` edge and a filled radio.
@@ -1841,7 +1868,7 @@ server's `turn`.
   holds no place. A row's meta line starts with its place in the band (`#2`). Each row keeps its
   **Move** menu: To the top and Up one when a task is ahead, Down one when one is behind, then To
   band X for each of the factory's other bands. A row also drags: a press held 150 ms then moved
-  lifts it, as on the rail's abbots, and Alt+Up and Alt+Down move it past its neighbour. Each move
+  lifts it, as on the Abbots page, and Alt+Up and Alt+Down move it past its neighbour. Each move
   sends `POST /api/tasks/{id}/move` with the revision the page drew, as `priory move --expected`
   does. The row shows at its new place at once. A refused move puts it back and says why under it,
   with the `circle-x` icon in `--warn-text`. Move is an icon button under the row's age, named
@@ -2349,7 +2376,7 @@ with no change shows its line without an icon.
 
 The Journals panel shows what each trigger's runs keep between them: its
 [journal](docs/daemon/journals.md). It only reads. Runs write a journal and people read it.
-It lives under the [factory menu](#factory-menu), at `/menu/journals`, and above Settings on the rail. Its pages are at most 960 px wide,
+It lives under the [factory menu](#factory-menu), at `/menu/journals`. Its pages are at most 960 px wide,
 like the task page.
 
 - **List** (`/menu/journals`): one row per trigger with a journal, newest write first. A row holds the
@@ -2414,9 +2441,9 @@ except an abbot's page on a wide screen, which takes the whole width.
   not woken yet.", then "Next wake Fri 17:00." or "No schedule: a message or a trigger wakes it."
   Its daily compaction counts as no wake. A row repeats nothing its page or its head says. 390 x 844
   shows 10 rows without a scroll, or 8 when every line wraps; 1440 x 900 shows 11, or 9.
-- **Order**: the person's own, saved on the server for every device, so the rail, the Abbots page
-  and the phone's menu draw the same order. A new abbot joins at the end, in factory order.
-  - On the rail and the Abbots page, a press held 150 ms and then moved lifts an abbot, with a mouse or a touch. It
+- **Order**: the person's own, saved on the server for every device, so the Abbots page and the
+  factory menu draw the same order. A new abbot joins at the end, in factory order.
+  - On the Abbots page, a press held 150 ms and then moved lifts an abbot, with a mouse or a touch. It
     follows the pointer on `--surface` with `--shadow-sheet` and a `--line` edge, and the abbots it
     passes slide aside to show where it lands. Releasing saves at once, and Escape puts it back
     without the page's own Escape. An order another device saves during the drag shows once the
@@ -2424,10 +2451,10 @@ except an abbot's page on a wide screen, which takes the whole width.
     abbot keeps the focus, unless the person has put it elsewhere since. A release with no move
     opens the abbot, however long the press. A move before the 150 ms scrolls the list, and a drag
     near its top or bottom edge scrolls it under the abbot.
-  - A rail item cuts a long name with an ellipsis on one line, and so does a row's name. The page's
+  - A row cuts a long name with an ellipsis on one line. The page's
     head wraps a long name, even one with no space, so the page never scrolls sideways.
-  - The rail's badge counts what waits on the person for each abbot from the Desk's read, which
-    carries the counts, so the rail reads no panel.
+  - The factory menu's "N yours" counts what waits on the person for each abbot from the Desk's
+    read, which carries the counts, so the menu reads no panel.
   - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
     The live region says "NAME moved to position N of M."
   - "Edit order", a ghost button, turns each row into up and down buttons, 44 px each, labelled
@@ -2435,7 +2462,7 @@ except an abbot's page on a wide screen, which takes the whole width.
     "Done" saves. It sits at the Abbots page's head on a wide screen, under the rows beside "Hold
     and drag an abbot to move it." on a phone, and at the head of the phone menu's Abbots list.
   - A refused save puts the order back and says why in the live region.
-- **Face**: the avatar, 40 px on the page and 24 px on the rail, in a square with `--radius-md`.
+- **Face**: the avatar, 40 px on the page and 24 px in the factory menu, in a square with `--radius-md`.
   The image comes through the token's fetch, since an `img` request carries no token. A missing
   or unread avatar draws the name's first letter on `--raised`.
 - **Header**: the face, the name at `--type-page`, the description in `--text-2`, and the state

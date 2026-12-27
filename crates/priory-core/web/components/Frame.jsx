@@ -1,6 +1,7 @@
-// The frame around a page: the stale strip, the top bar, the navigation and the grid the page sits in.
-import { memo, useCallback, useSyncExternalStore } from "react";
+// The frame around a page: the stale strip, the top bar, the places and the grid the page sits in.
+import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { pick } from "../appearance.js";
 import { navPanels, panelHref } from "../frame.js";
 import { PANELS } from "../pages.js";
 import { oldestRead, unread } from "../queries.js";
@@ -9,7 +10,6 @@ import { ago } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon } from "./Icon.jsx";
-import { RailAbbots } from "./RailAbbots.jsx";
 import { MenuButton } from "./MenuButton.jsx";
 import { SearchButton } from "./SearchButton.jsx";
 
@@ -45,54 +45,93 @@ const StaleStrip = memo(function StaleStrip({ onRetry }) {
   return <div className="stale" role="status"><Icon name="unplug" size="s15" /><span>{`Reconnecting: ${failed}. ${since}`}</span>{retry}</div>;
 });
 
-const TopBar = memo(function TopBar({ factory, onAdd }) {
-  return (
-    <header className="wtop">
-      <MenuButton factory={factory} /><Connection /><span className="sp" /><SearchButton />
-      <button type="button" className="addtop" data-action="add-open" aria-label="Add a task" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size="s20" />Add</button>
-    </header>
-  );
+// The book with its ribbon, from design/logo/mark.svg.
+const MARK = "M6 2h16a2 2 0 0 1 2 2v18H6Z M8 24h8v4H8Z M10 6h6a4 4 0 0 1 0 8h-3v4h-3Z M13 9h3a1 1 0 0 1 0 2h-3Z";
+
+/** Whether the page shows dark now: pinned, or the system's while it follows it. */
+const darkNow = () => {
+  const mode = document.documentElement.dataset.mode;
+  return mode === "dark" || (mode !== "light" && Boolean(globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches));
+};
+
+/** The moon pins dark and the sun pins light; Appearance keeps System beside them. */
+const ModeButton = memo(function ModeButton() {
+  const [dark, setDark] = useState(() => typeof document !== "undefined" && darkNow());
+  useEffect(() => {
+    const query = matchMedia("(prefers-color-scheme: dark)");
+    const changed = () => setDark(darkNow());
+    query.addEventListener("change", changed);
+    return () => query.removeEventListener("change", changed);
+  }, []);
+  const flip = () => {
+    pick("mode", dark ? "light" : "dark");
+    setDark(!dark);
+  };
+  const label = dark ? "Use light mode" : "Use dark mode";
+  return <button type="button" className="iconbtn" data-action="mode" aria-label={label} title={label} onClick={flip}><Icon name={dark ? "sun" : "moon"} size="s20" /></button>;
 });
 
-const Tab = memo(function Tab({ panel, current, open, layout }) {
-  const [label, name] = PANELS[panel];
+// The menu's pages, and the factory's other pages it lists: Settings is current on each of them.
+const SETTINGS = ["menu", "journals", "workflow"];
+
+/** Settings: the factory's own pages, Appearance, Notifications and Sign out, at /menu. */
+export const SettingsLink = memo(function SettingsLink({ current = null }) {
+  return <a className="iconbtn" href="/menu" aria-label="Settings" title="Settings" aria-current={SETTINGS.includes(current) ? "page" : "false"}><Icon name="settings" size="s20" /></a>;
+});
+
+/** The places from 761 px, or in the bottom bar: Desk with the person's turns, Work, History, then Abbots in a factory that has one. */
+const placesOf = (layout, tab) => [...navPanels(layout).filter((panel) => panel !== "workflow"), ...(tab ? ["abbots"] : [])];
+
+const Place = memo(function Place({ panel, current, open, layout }) {
+  const [label, name] = PANELS[panel] ?? ["Abbots", "users"];
+  const href = panel === "abbots" ? "/abbots" : panelHref(panel, layout);
   return (
-    <a href={panelHref(panel, layout)} aria-current={current === panel ? "page" : "false"}>
-      <Icon name={name} size="s20" />{label}{panel === "desk" && open ? <span className="badge num" aria-label={`${open} ${open === 1 ? "turn" : "turns"} yours`}>{open}</span> : null}
+    <a href={href} aria-current={current === panel ? "page" : "false"}>
+      <Icon name={name} size="s20" /><span>{label}</span>{panel === "desk" && open ? <span className="badge num" aria-label={`${open} ${open === 1 ? "turn" : "turns"} yours`}>{open}</span> : null}
     </a>
   );
 });
 
-/**
- * The navigation: a rail on a wide screen, else a bar of the first four panels, Abbots in a factory
- * that has one, and the factory menu. On a phone Flows is in the menu, which lists it first.
- */
-const Nav = memo(function Nav({ layout, current, rail, open, abbots = [], here = null, tab = false, folded = false }) {
-  const panels = navPanels(layout);
-  const shown = rail ? panels : panels.filter((panel) => panel !== "workflow").slice(0, 4);
-  // Runbooks live under Work: on a wide screen their own link is the current one.
-  const runbooks = rail && current === "work" && here === "runbooks";
-  const tabs = shown.map((panel) => <Tab key={panel} panel={panel} current={runbooks ? null : current} open={open} layout={layout} />);
-  const menu = current === "menu";
-  const settings = menu && (here === "appearance" || here === "notifications");
-  const journals = current === "journals" || (menu && here === "journals");
-  if (rail) return <nav className={folded ? "rail folded" : "rail"} aria-label="Panels">{tabs}<RailAbbots abbots={abbots} current={current} here={here} /><a className="runbooks" href="/work/runbooks" aria-current={runbooks ? "page" : "false"}><Icon name="book-open" size="s20" />Runbooks</a><a className="journals" href="/menu/journals" aria-current={journals ? "page" : "false"}><Icon name="journal" size="s20" />Journals</a><a className="settings" href="/menu/appearance" aria-current={settings ? "page" : "false"}><Icon name="settings" size="s20" />Settings</a></nav>;
-  const abbotsTab = tab ? <a href="/abbots" aria-current={current === "abbots" ? "page" : "false"}><Icon name="users" size="s20" />Abbots</a> : null;
-  const away = menu || journals || (!tab && current === "abbots") || (PANELS[current] && !shown.includes(current));
-  return <nav className="tabbar" aria-label="Panels">{tabs}{abbotsTab}<a href="/menu" aria-current={away ? "page" : "false"}><Icon name="more" size="s20" />Menu</a></nav>;
+const AddButton = memo(function AddButton({ onAdd, label }) {
+  return <button type="button" className="add" data-action="add-open" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size="s20" /><span>{label}</span></button>;
 });
 
-/** `factory` and `open` are unknown until the views and the desk are read: the frame draws without them. */
-export const Frame = memo(function Frame({ shell, size, factory, abbots, tab = false, here, layout, open, onRetry, onAdd, children }) {
+/**
+ * The top bar from 600 px: the mark, the factory's name with its menu, the places from 761 px,
+ * then Search, Add, the mode and Settings.
+ */
+const TopBar = memo(function TopBar({ factory, onAdd, places, current }) {
+  return (
+    <header className="wtop">
+      <span className="brand"><svg className="mark" viewBox="0 0 32 32" aria-hidden="true"><path fillRule="evenodd" d={MARK} /><path d="M18 20h4v11l-2-2.5L18 31Z" /></svg>Priory</span>
+      <MenuButton factory={factory} /><Connection />{places}<span className="sp" /><SearchButton />
+      <AddButton onAdd={onAdd} label="Add task" /><ModeButton /><SettingsLink current={current} />
+    </header>
+  );
+});
+
+/** The places, in the top bar from 761 px, else in the bottom bar with Add in the middle. */
+const Places = memo(function Places({ layout, current, open, tab, bottom, onAdd }) {
+  const places = placesOf(layout, tab).map((panel) => <Place key={panel} panel={panel} current={current} open={open} layout={layout} />);
+  if (!bottom) return <nav className="places" aria-label="Places">{places}</nav>;
+  return <nav className="tabbar" aria-label="Places">{places.slice(0, 2)}<AddButton onAdd={onAdd} label="Add" />{places.slice(2)}</nav>;
+});
+
+/**
+ * `factory` and `open` are unknown until the views and the desk are read: the frame draws without
+ * them. `bottom` is whether the places sit in the bottom bar, below 761 px, as they always do on a phone.
+ */
+export const Frame = memo(function Frame({ shell, size, factory, tab = false, layout, open, bottom = true, onRetry, onAdd, children }) {
   const strip = <StaleStrip key="strip" onRetry={onRetry} />;
   const compact = size === "compact";
-  const wide = size === "wide";
+  const below = compact || bottom;
+  const places = (at) => <Places layout={layout} current={shell.nav} open={open} tab={tab} bottom={at} onAdd={onAdd} />;
   // One tree for every size, so a rotation keeps the page's elements.
   return (
     <>
-      {strip}{compact ? null : <TopBar factory={factory} onAdd={onAdd} />}
-      <main className={compact ? "flat" : shell.grid}>{wide ? <Nav rail layout={layout} current={shell.nav} open={open} abbots={abbots} here={here} folded={shell.grid.includes("reviewing")} /> : null}{children}</main>
-      {wide || !shell.nav ? null : <Nav layout={layout} current={shell.nav} open={open} tab={tab} />}
+      {strip}{compact ? null : <TopBar factory={factory} onAdd={onAdd} places={below ? null : places(false)} current={shell.nav} />}
+      <main className={compact ? "flat" : shell.grid}>{children}</main>
+      {below && shell.nav ? places(true) : null}
     </>
   );
 });

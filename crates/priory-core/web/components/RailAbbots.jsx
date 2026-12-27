@@ -1,4 +1,4 @@
-// The abbots in the person's order (DESIGN.md, Abbot panel), on the rail and on the Abbots page: a
+// The abbots in the person's order (DESIGN.md, Abbot panel), on the Abbots page: a
 // press held 150 ms, then moved, lifts one to drag it while the others make way, and Alt+Up and
 // Alt+Down move the focused one. Each move saves at once. Edit order does the same with buttons.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -9,7 +9,6 @@ import { Accessibility, Feedback, PointerSensor } from "@dnd-kit/dom";
 import { moveById, moveId, movedLine, stepOf, turnOf } from "../abbots.js";
 import { HoldThenMove } from "../hold.js";
 import { say, useSaveOrder } from "../hooks/useAbbotOrder.js";
-import { useDesk } from "../hooks/useData.js";
 import { useAbbotList } from "../hooks/useJournals.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Face } from "./Face.jsx";
@@ -18,7 +17,7 @@ import { Icon } from "./Icon.jsx";
 // --dur-2 and --ease-out (DESIGN.md, Motion). dnd-kit makes both 0 under prefers-reduced-motion.
 export const SLIDE = { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 export const sensors = [PointerSensor.configure({ activationConstraints: () => [new HoldThenMove()] })];
-// No keyboard sensor, so Space and Enter open the abbot, and the rail's own live region speaks.
+// No keyboard sensor, so Space and Enter open the abbot, and the list's own live region speaks.
 export const plugins = (defaults) => defaults.filter((plugin) => plugin !== Accessibility).map((plugin) => (plugin === Feedback ? Feedback.configure({ dropAnimation: SLIDE }) : plugin));
 
 // During a drag, Escape cancels it and must not reach the page's own Escape, which closes an open ask.
@@ -154,30 +153,6 @@ export function useTurns(wanted = true) {
   const listed = useAbbotList(wanted).data?.abbots;
   const now = useMinute() * 60000;
   return new Map(listed?.map((panel) => [panel.id, { panel, turn: turnOf(panel, now) }]));
-}
-
-/** What the rail says after an abbot's name: how many of its items wait on the person, if any. */
-const yoursWord = (count) => (count ? `, ${count} yours` : "");
-
-/**
- * The rail's group: its head opens the Abbots page, and each abbot shows how many of its items wait
- * on the person, as the desk it already reads counts them, so the rail reads no panel.
- */
-export function RailAbbots({ abbots, current, here }) {
-  const counts = useDesk().data?.abbots ?? {};
-  if (!abbots.length) return null;
-  const open = current === "abbots" ? here ?? "" : null;
-  const row = (abbot) => {
-    const yours = counts[abbot.id];
-    return (<><Face name={abbot.name} path={abbot.avatar} /><span className="name">{abbot.name}</span>
-      {yours ? <span className="badge num" aria-hidden="true">{yours}</span> : null}<span className="sr">{yoursWord(yours)}</span></>);
-  };
-  return (
-    <>
-      <a className="rhead" href="/abbots" aria-current={open === "" ? "page" : "false"}><Icon name="users" size="s20" />Abbots</a>
-      <SortedAbbots abbots={abbots} className="abbot" current={open} row={row} />
-    </>
-  );
 }
 
 /**

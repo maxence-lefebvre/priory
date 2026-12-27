@@ -21,9 +21,9 @@ const LAYOUT = placed({ tabs: ["desk", "asks", "tasks", "runs", "inbox", "queue"
 const ABBOTS = [{ id: "bonjour", name: "Bonjour", avatar: null }, { id: "lookout", name: "Lookout", avatar: null }, { id: "scribe", name: "Scribe", avatar: null }];
 const PANEL = (id, triggers) => ({ id, journal: `abbot-${id}`, automations: triggers.map((trigger) => ({ trigger })), projects: [] });
 
-function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = true, editing = false, autopilot = null } = {}) {
+function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = true, editing = false, autopilot = null, counts } = {}) {
   t.after(() => cache.clear());
-  cache.setQueryData(["desk"], { autopilot, items: [{ kind: "memories", candidates: [{ id: "c1" }, { id: "c2" }] }] });
+  cache.setQueryData(["desk"], { autopilot, abbots: counts, items: [{ kind: "memories", candidates: [{ id: "c1" }, { id: "c2" }] }] });
   cache.setQueryData(["journals"], { journals: [{ trigger: "daily-report", summary: "Sent" }, { trigger: "weekly-retro", summary: "Ranked 5 fixes" }, { trigger: "abbot-lookout", summary: "Woke" }] });
   cache.setQueryData(["views"], { abbots });
   if (read) cache.setQueryData(abbotOwners(abbots.map(({ id }) => id)).queryKey, [PANEL("bonjour", []), PANEL("lookout", ["daily-report"]), PANEL("scribe", [])]);
@@ -32,9 +32,9 @@ function draw(t, { href = "/menu", size = "compact", abbots = ABBOTS, read = tru
 }
 const hrefs = (html) => [...html.matchAll(/<a href="([^"]+)">/g)].map(([, href]) => href);
 
-test("the menu lists the factory's own pages, then on a phone the abbots, then the journals no abbot owns and the sign-out", (t) => {
+test("the menu lists the factory's own pages, then the abbots, then the journals no abbot owns and the sign-out", (t) => {
   const html = draw(t);
-  assert.match(html, /^<div class="flat"><div class="scroll menu-page"><div class="fhead"><h1 id="menu-title">shop<\/h1><button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"[^>]*>.*?<\/button><\/div>/);
+  assert.match(html, /^<div class="flat"><div class="scroll menu-page"><div class="fhead"><div class="ftitle"><h1 id="menu-title">Settings<\/h1><span class="fac">shop<\/span><\/div><button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"[^>]*>.*?<\/button><\/div>/);
   assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/work/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe", "/menu/journals/weekly-retro"], "the Desk holds the asks, so Work is the fourth tab");
   assert.match(html, /Memories<\/span><span class="mmeta">2 candidates on your Desk<\/span>/);
   assert.match(html, /<a href="\/">.*Autopilot<\/span><span class="mmeta">Off<\/span>/);
@@ -43,10 +43,15 @@ test("the menu lists the factory's own pages, then on a phone the abbots, then t
   assert.match(html, /<div class="signout"><button type="button" class="btn secondary">.*Sign out of this device<\/button><\/div><\/div><\/div>$/);
 });
 
-test("a wide screen's menu leaves the panels and abbots to the rail, and lists no journal until what the abbots own is read", (t) => {
+test("a wide screen's menu lists the abbots too, and no journal until what the abbots own is read", (t) => {
   const html = draw(t, { size: "wide", read: false });
-  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/work/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals"]);
+  assert.deepEqual(hrefs(html), ["/menu/workflows", "/menu/memories", "/work/runbooks", "/", "/menu/appearance", "/menu/notifications", "/menu/journals", "/abbots/bonjour", "/abbots/lookout", "/abbots/scribe"]);
   assert.doesNotMatch(html, /Journals with no abbot/);
+});
+
+test("each abbot in the menu says how many of its items wait on the person, as the rail did", (t) => {
+  const rows = [...draw(t, { size: "wide", counts: { lookout: 2 } }).matchAll(/href="\/abbots\/(\w+)">([^]*?)<\/a>/g)];
+  assert.deepEqual(rows.map(([, id, row]) => [id, row.match(/class="tag yours num">([^<]+)</)?.[1] ?? null]), [["bonjour", null], ["lookout", "2 yours"], ["scribe", null]]);
 });
 
 test("the abbots sit under their own head with Edit order, and in edit mode each has 44 px up and down buttons, with the ends disabled, and Done", (t) => {

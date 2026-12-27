@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/work/runbooks", "/api/abbots/order /api/desk /api/runbooks"],
+  ["/work/runbooks", "/api/desk /api/runbooks"],
 ];
 
 const STEPS = 'document.querySelector("#app .rbsteps")';
