@@ -31,8 +31,8 @@ The web view's Desk shows the same desk. It opens on the next thing: the alarm o
 first, with why it ranks there. The card shows what the ask's page shows, its plan and command
 included, and every option of the ask. An option that can be undone sends on one tap and waits 5 s
 for Undo; a command, a review ask, another runner's ask and an irreversible step take two taps. A
-plan approval's options wait until its plan is read. A task page's dock answers its open asks the
-same way; only an ask with no options keeps Answer…, which opens it. A plan part and a brief show
+plan approval's options wait until its plan is read. A task page's dock and an ask's own page answer
+the same way; only an ask with no options keeps Answer…, which opens it. A plan part and a brief show
 their paragraphs joined, as GitHub shows a Markdown file. Under Asks, Notes lists each unread report with its title on one line and Read, before Up
 next. A click or `Enter` on a note opens its whole text in a modal. Opening the Desk records the visit as `priory seen` does, which the changed marks count from.
 

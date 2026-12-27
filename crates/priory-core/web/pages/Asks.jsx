@@ -185,6 +185,10 @@ const unheld = new Set();
 // When each held answer applies by this device's clock, which may run fast or slow of the server's:
 // this tab's own from its send, any other from the time the server said was left when it was first read.
 const deadlines = new Map();
+// This tab's held answers by call id, oldest first, and how many Undo strips draw each: Z presses the newest one drawn.
+const mine = store({ order: [], drawn: new Map() });
+// What the last Undo took back, for a screen reader.
+const tookBack = store("");
 // The call whose Undo takes the focus once its strip draws: this tab's own one-tap answer.
 let focusUndo = null;
 // The ask and option that take the focus back once an Undo of this tab applies.
@@ -229,12 +233,16 @@ async function send(ask, text, written, run, hold) {
   if (sent && hold) {
     deadlines.set(body.call, at + HOLD_MS);
     focusUndo = body.call;
+    const { order, drawn } = mine.get();
+    mine.set({ order: [...order.filter((call) => deadlines.get(call) > at), body.call], drawn });
   }
   // A refused or lost answer keeps an open answer sheet, which shows its note.
   set(sent ? { pending: null, sheet: false } : { pending: null });
   if (!sent) return null;
   calls.delete(key);
-  await answered(ask, sent.ask);
+  // A held answer stays on the ask's page with its Undo: moving on would hide it.
+  if (hold && sent.ask) await acceptAsk(sent.ask);
+  else await answered(ask, sent.ask);
   return sent;
 }
 
@@ -336,18 +344,47 @@ export async function undo(ask) {
   const sent = await write(ask, `/api/asks/${encodeURIComponent(ask.id)}/answer/${held.call}`, undefined, null, "DELETE", undoNote);
   set({ pending: null });
   if (!sent) return false;
+  const { order, drawn } = mine.get();
+  mine.set({ order: order.filter((call) => call !== held.call), drawn });
+  tookBack.set(`Took back ${held.answer} to “${askHeading(ask)}”.`);
   if (document.activeElement?.closest?.(".sent")) focusOption = [ask.id, held.answer];
   await acceptAsk(sent.ask);
   return true;
 }
 
+// The call of this tab's newest answer that an Undo strip draws and that is still held at `at`.
+const lastCall = ({ order, drawn }, at) => order.findLast((call) => drawn.get(call) && deadlines.get(call) > at) ?? null;
+
+/** Z: presses the Undo of this tab's newest answer still held on the page. Another tab's, a phone's or autopilot's is never this tab's. */
+export function undoLast() {
+  const call = lastCall(mine.get(), Date.now());
+  if (call) document.querySelector(`.sent[data-call="${call}"] .btn`)?.click();
+}
+
+// An Undo strip of `call` on the page, while it draws.
+function useDrawn(call) {
+  useEffect(() => {
+    const count = (by) => {
+      const { order, drawn } = mine.get();
+      mine.set({ order, drawn: new Map(drawn).set(call, (drawn.get(call) ?? 0) + by) });
+    };
+    count(1);
+    return () => count(-1);
+  }, [call]);
+}
+
+/** The last Undo's words, for a screen reader: mounted while the page draws, so it speaks after its strip went. */
+export const TookBack = memo(function TookBack() {
+  return <p className="sr" role="status">{useStore(tookBack)}</p>;
+});
+
 // A press of an option, by its index: the detail's, the bar's, the sheet's, the cards' and the keys' own.
-// With `hold`, an option that can be undone sends on the first press.
+// An option that can be undone sends on the first press, held 5 s; any other arms first.
 // Resolves to the stored reply once an answer was sent and stored, else to nothing.
-export function pressOption(ask, index, off, hold = false) {
+export function pressOption(ask, index, off) {
   if (off || answers.get().pending) return Promise.resolve(null);
   const option = ask.options[index];
-  if (hold && oneTap(ask, option)) return answer(ask, option, false, false, true);
+  if (oneTap(ask, option)) return answer(ask, option, false, false, true);
   const pressed = press(answers.get().armed, ask, option, Date.now());
   if (pressed.send) return answer(ask, pressed.send.text, false, pressed.send.run);
   if (pressed.arm) arm(pressed.arm);
@@ -410,10 +447,12 @@ export function asksHeld(event) {
   return true;
 }
 
-/** S snoozes the ask on screen for 1 h, T opens its task, 1 to 9 press its options. Never inside an input. */
+/** S snoozes the ask on screen for 1 h, T opens its task, Z undoes this tab's last held answer, 1 to 9 press its options. Never inside an input. */
 export function asksKey(event) {
   const ask = onScreen.id !== null && onScreen.id === shownId() ? onScreen.ask : null;
-  if (event.key === "s" || event.key === "S") {
+  if (shownId() && (event.key === "z" || event.key === "Z")) {
+    if (!event.repeat) undoLast();
+  } else if (event.key === "s" || event.key === "S") {
     const body = ask && !offline() && !answers.get().pending && snoozeShortcut(ask, Date.now());
     if (body) snooze(ask, { for: body.for });
   } else if (shownId() && (event.key === "t" || event.key === "T")) {
@@ -451,12 +490,13 @@ const OptionList = memo(function OptionList({ ask, wide, locked, bound }) {
   const { pending: held, armed: armedAny } = useStore(answers);
   const pending = held?.id === ask.id ? held : null;
   const armed = armedOn(armedAny, ask);
+  const takes = useShownGuard(optionsShown(ask, false));
   return (ask.options || []).map((option, i) => {
     const recommended = option === ask.recommendation;
     const runs = runsCommand(ask, option);
     const chosen = pending?.text === option;
     const on = armed?.text === option;
-    const button = <AskOption key={i} option={option} index={i} recommended={recommended} runs={runs} sending={chosen} armed={on} off={Boolean(locked || pending)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} hint={wide ? i + 1 : null} describedBy={locked ? "answer-locked" : undefined} onPress={() => pressOption(ask, i, Boolean(locked))} />;
+    const button = <AskOption key={i} option={option} index={i} recommended={recommended} runs={runs} sending={chosen} armed={on} off={Boolean(locked || pending)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} hint={wide ? i + 1 : null} describedBy={locked ? "answer-locked" : undefined} onPress={(event) => takes(event) && pressOption(ask, i, Boolean(locked))} />;
     return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
   });
 });
@@ -511,10 +551,12 @@ const Held = memo(function Held({ ask, held, named, onUndone }) {
       });
     };
   }, []);
+  useDrawn(held.call);
+  const z = lastCall(useStore(mine), now()) === held.call;
   const busy = pending?.id === ask.id ? "true" : undefined;
   return (
-    <div className="sent" data-ask={ask.id}><span><b>Answered</b>{` ${held.answer}`}{named ? <> to <q>{askHeading(ask)}</q></> : null}{". "}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
-      <button ref={button} type="button" className="btn" aria-disabled={busy} aria-busy={busy} onKeyDown={keyOnce} onClick={() => undo(ask).then((undone) => undone && onUndone?.(ask))}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo</button></div>
+    <div className="sent" data-ask={ask.id} data-call={held.call}><span><b>Answered</b>{` ${held.answer}`}{named ? <> to <q>{askHeading(ask)}</q></> : null}{". "}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
+      <button ref={button} type="button" className="btn" aria-disabled={busy} aria-busy={busy} aria-keyshortcuts={z ? "Z" : undefined} onKeyDown={keyOnce} onClick={() => undo(ask).then((undone) => undone && onUndone?.(ask))}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo{z ? <kbd>Z</kbd> : null}</button></div>
   );
 });
 
@@ -566,13 +608,12 @@ export const AskNotice = memo(function AskNotice({ id }) {
 
 /**
  * The options of an ask on a Desk card or in a task's answer bar (DESIGN.md, Desk and Task
- * detail): each arms on the first tap and sends on the second, as in the detail. With `hold`, an
- * answer that can be undone sends on one tap, and the daemon holds it 5 s for Undo; new options
- * take no tap for SHOWN_MS. `onAnswered` hears each answer stored. Without `notice`, the place
+ * detail): as everywhere, an answer that can be undone sends on one tap, and the daemon holds it
+ * 5 s for Undo; any other arms on the first tap and sends on the second. New options take no tap for SHOWN_MS. `onAnswered` hears each answer stored. Without `notice`, the place
  * that draws the card shows the ask's notice itself, so it outlives the card. `locked` disables
  * them, an armed command option shows its command with `bound`, and `pairs` sets short options two to a row.
  */
-export const CardOptions = memo(function CardOptions({ ask, label = "Options", hold = false, named = false, notice = true, locked = null, bound = "", pairs = false, onSend, onAnswered }) {
+export const CardOptions = memo(function CardOptions({ ask, label = "Options", named = false, notice = true, locked = null, bound = "", pairs = false, onSend, onAnswered }) {
   // Offline disables the options.
   useStore(session);
   const id = ask.id;
@@ -588,9 +629,9 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
   useUndoneFocus(ask, group, kept);
   const takes = useShownGuard(optionsShown(ask, Boolean(kept)));
   const tap = (i, event) => {
-    if (hold && !takes(event)) return;
+    if (!takes(event)) return;
     if (!off && !held) onSend?.(ask);
-    pressOption(ask, i, off, hold).then((stored) => stored && onAnswered?.(ask, stored));
+    pressOption(ask, i, off).then((stored) => stored && onAnswered?.(ask, stored));
   };
   return (
     <>
@@ -598,7 +639,7 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", h
         const on = armed?.text === option;
         const recommended = option === ask.recommendation;
         const runs = runsCommand(ask, option);
-        const note = hold ? [recommended && "Recommended", runs && "Runs a command", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ") : undefined;
+        const note = [recommended && "Recommended", runs && "Runs a command", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ");
         const button = <AskOption key={i} option={option} index={i} recommended={recommended} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
         return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
       })}</div></HeldOr>
@@ -764,7 +805,7 @@ export const AskDock = memo(function AskDock({ ask, named = false, notice = fals
   const comments = commentsNote(answerComments(ask, task));
   return (
     <>
-      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold pairs named={named} notice={notice} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
+      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} pairs named={named} notice={notice} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
       <LockedNote ask={ask} task={task} locked={optionsLock(locked)} error={(ask.approves_plan ? taskError : batchError)?.message} />
       {comments ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{comments}</span></p> : null}
     </>
@@ -802,6 +843,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   // A resize moves the options in or out of the scroll.
   // A held answer takes the options away, and an Undo brings them back.
   useBar(part, scroll, `${wide} ${options.length} ${Boolean(heldOf(ask))}`);
+  const barTakes = useShownGuard(optionsShown(ask, Boolean(heldOf(ask))));
   const header = (
     <div className="ahead">
       {wide
@@ -848,7 +890,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     <div className="ask">
       <p className="ctx">{wide ? null : <Tile state="ask" size="sm" />}<TaskKey ask={ask} owner={owner} /><span>{ask.step}</span><span>{ask.lane || ""}</span>{ask.command ? <span className="tag">Command</span> : null}<RunnerTag ask={ask} />{wide ? null : <><span><Time iso={ask.since} /></span><span>{`revision ${ask.revision}`}</span></>}</p>
       <RiskLine ask={ask} />
-      {compact ? <h1 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h1> : <h2 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h2>}<IssueTitle title={ask.task_title} heading={askHeading(ask)} />{decided}</div>
+      {compact ? <h1 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h1> : <h2 className="question"><Linked text={askHeading(ask)} repo={ask.repo} /></h2>}<IssueTitle title={ask.task_title} heading={askHeading(ask)} />{decided}<TookBack /></div>
   );
   const sections = <AskSections ask={ask} task={task} taskError={taskError} batch={batch} batchRead={batchRead} batchError={batchError} editable={editable} />;
   if (wide) return <><div className="pinned">{header}{top}</div><div className="scroll" data-sections ref={scroll}>{sections}</div></>;
@@ -859,7 +901,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   // A refused or lost answer's note shows in the bar too, since the ask's own copy has scrolled away.
   const bar = (!pending || barSending) && ask.state === "open" && options.length && !heldOf(ask) ? (
     <div className="abar" hidden>{notice ? <p className="warnline" role="status">{notice}</p> : null}{barArmed && runs ? <CommandBlock ask={ask} note={bound} /> : null}<button type="button" className="btn secondary" aria-disabled={pending ? "true" : undefined} onClick={acting(Boolean(pending), () => set({ sheet: true }))}><Icon name="chevron-up" size="s15" />{plural(options.length, "option")}</button>
-      <button type="button" id="bar-answer" className={`btn primary ${barArmed ? "armed" : ""}`} data-answer={options.indexOf(recommended)} aria-disabled={locked || pending ? "true" : "false"} aria-busy={barSending ? "true" : undefined} onClick={() => pressOption(ask, options.indexOf(recommended), Boolean(locked))}>{barSending
+      <button type="button" id="bar-answer" className={`btn primary ${barArmed ? "armed" : ""}`} data-answer={options.indexOf(recommended)} aria-disabled={locked || pending ? "true" : "false"} aria-busy={barSending ? "true" : undefined} onClick={(event) => barTakes(event) && pressOption(ask, options.indexOf(recommended), Boolean(locked))}>{barSending
         ? <><Busy /><span>{recommended}</span><small>Sending…</small></>
         : barArmed
         ? <ArmedLabel option={recommended} runs={runs} at={armed.at} />

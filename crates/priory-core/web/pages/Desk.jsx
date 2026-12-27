@@ -31,7 +31,7 @@ import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { AskDock, AskNotice, AskPanel, HeldAnswer, SHOWN_MS, heldDue, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, useShownGuard, writeAnswer } from "./Asks.jsx";
+import { AskDock, AskNotice, AskPanel, HeldAnswer, SHOWN_MS, TookBack, heldDue, answers, dismiss, goKeepingFocus, snooze, undoLast, useAsksList, useListSearch, useShownGuard, writeAnswer } from "./Asks.jsx";
 import { ItemKey, TodoText, askOfItem, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { DeskLists, listOf, showsOlder, turnsWords } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
@@ -472,7 +472,7 @@ const Deck = memo(function Deck({ data, phone }) {
     <div className="deck" ref={head}>
       <Banners desk={data.desk} />
       {/* Mounted while empty, so a screen reader hears what the next card says about the last. */}
-      <p className={said?.on === key ? "note said" : "sr"} role="status">{said?.on === key ? said.text : ""}</p>
+      <p className={said?.on === key ? "note said" : "sr"} role="status">{said?.on === key ? said.text : ""}</p><TookBack />
       {heldAsks.map((each) => <div key={each.id} className="dstrip"><HeldAnswer ask={each} onUndone={() => goKeepingFocus(cardHref(`ask:${each.id}`))} /></div>)}
       {lost.map((each) => <p key={each.id} className="note warn lost" role="alert"><Icon name="circle-x" size="s15" /><span>{`Your answer to “${askHeading(each)}” did not go: ${notices.get(each.id)}`}</span><a href={cardHref(`ask:${each.id}`)}>Back to it</a></p>)}
       {quiet ? <Quiet data={data} waiting={deckList.length ? deckList : null} phone={phone} /> : <>
@@ -553,9 +553,9 @@ export const DeskPreview = memo(function DeskPreview() {
 let closedAt = -Infinity;
 if (typeof document !== "undefined") document.addEventListener("close", () => { closedAt = Date.now(); }, true);
 
-// The control each letter of the deck presses: J and K the next and previous turn, Z the held
-// answer's Undo, L Later and T the card's task.
-const DECK_KEYS = { j: '.deck .dhead a[aria-label="Next turn"]', k: '.deck .dhead a[aria-label="Previous turn"]', z: ".deck .sent .btn", l: '.deck [data-action="later"]', t: '.deck [data-action="open-task"]' };
+// The control each letter of the deck presses: J and K the next and previous turn, L Later and T
+// the card's task. Z undoes this tab's last held answer.
+const DECK_KEYS = { j: '.deck .dhead a[aria-label="Next turn"]', k: '.deck .dhead a[aria-label="Previous turn"]', l: '.deck [data-action="later"]', t: '.deck [data-action="open-task"]' };
 
 // Page Down, Page Up and Space read on in the card's scroll, whatever holds the focus outside a field or control.
 const PAGE_KEYS = { PageDown: 1, PageUp: -1, " ": 1 };
@@ -577,9 +577,13 @@ export function deskKey(event) {
   }
   const digit = /^[1-9]$/.test(event.key);
   const name = event.key.toLowerCase();
-  if (!digit && !DECK_KEYS[name]) return false;
+  if (!digit && !DECK_KEYS[name] && name !== "z") return false;
   if (["j", "k"].includes(name) && !document.querySelector(".deck .dhead")) return false;
   if (event.repeat || (digit && Date.now() - closedAt < SHOWN_MS)) return true;
+  if (name === "z") {
+    undoLast();
+    return true;
+  }
   document.querySelector(digit ? `.deck .card-opts [data-answer="${Number(event.key) - 1}"]` : DECK_KEYS[name])?.click();
   return true;
 }

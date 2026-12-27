@@ -269,21 +269,21 @@ test("options that change under the finger take no tap for 600 ms: a new revisio
   assert.notEqual(optionsShown(ask, true), first, "options back after an Undo");
 });
 
-test("1 to 9 press the card's option, Z its Undo, L its Later, J and K the next and previous turn and T its task, and a key held down presses nothing", (t) => {
+test("1 to 9 press the card's option, L its Later, J and K the next and previous turn and T its task, and a key held down presses nothing", (t) => {
   t.after(() => { clicked = []; history.push("/"); });
   history.push("/?card=ask:3");
   assert.equal(deskKey({ key: "2", repeat: false }), true);
   assert.deepEqual(clicked, ['.deck .card-opts [data-answer="1"]']);
   assert.equal(deskKey({ key: "2", repeat: true }), true, "a repeat is the Desk's, and does nothing");
   assert.equal(clicked.length, 1);
-  deskKey({ key: "z", repeat: false });
+  assert.equal(deskKey({ key: "z", repeat: false }), true, "Z is the Desk's, with no answer of this tab held to take back");
   deskKey({ key: "l", repeat: false });
-  assert.deepEqual(clicked.slice(1), [".deck .sent .btn", '.deck [data-action="later"]']);
+  assert.deepEqual(clicked.slice(1), ['.deck [data-action="later"]']);
   assert.equal(deskKey({ key: "x", repeat: false }), false);
   deskKey({ key: "j", repeat: false });
   deskKey({ key: "k", repeat: false });
   deskKey({ key: "t", repeat: false });
-  assert.deepEqual(clicked.slice(3), ['.deck .dhead a[aria-label="Next turn"]', '.deck .dhead a[aria-label="Previous turn"]', '.deck [data-action="open-task"]']);
+  assert.deepEqual(clicked.slice(2), ['.deck .dhead a[aria-label="Next turn"]', '.deck .dhead a[aria-label="Previous turn"]', '.deck [data-action="open-task"]']);
   history.push("/asks/3");
   assert.equal(deskKey({ key: "1", repeat: false }), false, "an ask's own page keeps its keys");
 });
