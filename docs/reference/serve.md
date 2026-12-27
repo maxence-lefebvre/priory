@@ -884,7 +884,7 @@ page reads it ([asks.md](../daemon/asks.md#another-runners-pictures)):
 | Status | When |
 |---|---|
 | `200` | This machine holds a copy whose bytes match the hash, served as a local picture is, with the type its first bytes show |
-| `202` | It holds no copy yet: it asked that runner for the bytes, and the body is `{"fetching": "<runner>"}`. Read the address again |
+| `202` | It holds no copy yet: it asked that runner for the bytes, and the body is `{"fetching": "<runner>", "held": 3, "parts": 9}`, the parts it holds of the parts the bytes take, 0 of 0 before the first. Read the address again |
 | `404` | The ask's post names no picture `n` with that hash |
 | `422` | The bytes that runner sent show no picture here. The `error` says why, such as `what server sent is not the picture this ask named` |
 | `503` | That runner was last seen more than 3 minutes ago, so nobody can send the bytes now. The body is `{"error": "the picture is on <runner>, last seen <time>: it cannot be read now", "runner": "<runner>", "last_seen": "<time>"}`, and `last_seen` is `null` when that runner was never seen. Or this machine cannot reach the log, with only `error` |

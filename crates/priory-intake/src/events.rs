@@ -1943,8 +1943,9 @@ pub struct PictureWanted {
     pub submission: String,
 }
 
-/// A runner sends one part of a picture's bytes that a machine wanted, at most once in 10 minutes
-/// per picture. The machine that wanted it joins the parts and checks them against the post.
+/// A runner sends one part of a picture's bytes to a desk that wanted it, at most 8 parts a second
+/// and after every other message it sends. The machine that wanted it joins the parts and checks
+/// them against the post. A runner that no longer keeps the bytes sends `reason` and no part.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PictureSent {
@@ -1956,13 +1957,19 @@ pub struct PictureSent {
     pub n: i64,
     /// The hash of the bytes, as the ask's post names it.
     pub sha256: String,
-    /// This part's place among the parts, from 0.
-    pub part: i64,
-    /// How many parts the bytes take.
-    pub parts: i64,
-    /// This part of the bytes in standard base64, at most 60 KB. The parts, joined in order and
-    /// decoded, are the file.
-    pub body: String,
+    /// This part's place among the parts, from 0. Absent with `reason`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<i64>,
+    /// How many parts the bytes take. Absent with `reason`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<i64>,
+    /// This part of the bytes in standard base64, at most 16 KB. The parts, joined in order and
+    /// decoded, are the file. Absent with `reason`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// Why the runner sends no bytes, such as `a no longer keeps this picture`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// A runner posts one of its tasks each time a part its page shows changes, while it is active and

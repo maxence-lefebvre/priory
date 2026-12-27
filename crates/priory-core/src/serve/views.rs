@@ -106,17 +106,85 @@ pub(super) fn remote_picture(
             });
             Reply::json(503, said.to_string())
         }
-        Copy::Missing => {
+        Copy::Missing { held, parts } => {
             let from = match crate::runners::local_consumer(db) {
                 Ok((from, _)) => from,
                 Err(error) => return Reply::error(500, &error.to_string()),
             };
-            let log = &served.remote.log;
-            match crate::runners::pictures::want(log, &from, runner, ask, n, sha256, now) {
-                Ok(()) => Reply::json(202, json!({ "fetching": runner }).to_string()),
+            let wanting = Wanting {
+                log: served.remote.log.clone(),
+                from,
+                runner: runner.to_owned(),
+                ask,
+                n,
+                sha256: sha256.to_owned(),
+            };
+            match wanting.start(&WANTS, now) {
+                Ok(()) => Reply::json(
+                    202,
+                    json!({ "fetching": runner, "held": held, "parts": parts }).to_string(),
+                ),
                 Err(why) => super::remote::unsent(why, "picture"),
             }
         }
+    }
+}
+
+/// When this server last asked for each picture, by runner and hash, and why the last ask failed.
+type Wants = Mutex<HashMap<(String, String), (Instant, Option<crate::runners::Unsent>)>>;
+
+static WANTS: std::sync::LazyLock<Wants> = std::sync::LazyLock::new(Default::default);
+
+/// A want of another runner's picture that a page's read starts.
+struct Wanting {
+    log: priory_factory::factory::EventLog,
+    from: String,
+    runner: String,
+    ask: i64,
+    n: i64,
+    sha256: String,
+}
+
+impl Wanting {
+    /// Publishes the want on a thread of its own, so a log that hangs holds no request: at most once
+    /// a minute per picture. A want that failed fails the next read, which asks again.
+    fn start(
+        self,
+        wants: &'static Wants,
+        now: jiff::Timestamp,
+    ) -> Result<(), crate::runners::Unsent> {
+        let key = (self.runner.clone(), self.sha256.clone());
+        let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
+        let again = Duration::from_secs(crate::runners::pictures::AGAIN as u64);
+        asked.retain(|_, (at, _)| at.elapsed() < again);
+        match asked.remove(&key) {
+            Some((_, Some(why))) => return Err(why),
+            Some(pending) => {
+                asked.insert(key, pending);
+                return Ok(());
+            }
+            None => {}
+        }
+        asked.insert(key.clone(), (Instant::now(), None));
+        drop(asked);
+        std::thread::spawn(move || {
+            let sent = crate::runners::pictures::want(
+                &self.log,
+                &self.from,
+                &self.runner,
+                self.ask,
+                self.n,
+                &self.sha256,
+                now,
+            );
+            if let Err(why) = sent {
+                let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(entry) = asked.get_mut(&key) {
+                    entry.1 = Some(why);
+                }
+            }
+        });
+        Ok(())
     }
 }
 

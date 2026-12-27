@@ -12,7 +12,7 @@ import { keyOf } from "../queries.js";
 import { go, history, hrefOf, replace, toHash } from "../router.js";
 import { keepOpen, keysHeld, plansHeldNote, unsent } from "../plandrafts.js";
 import { onSignOut, post, refuse, session } from "../session.js";
-import { answerWithout, broken, answeredWithout, failedPictures } from "../reads/pictures.js";
+import { answerWithout, broken, answeredWithout, failedPictures, fetching, fetchingPictures } from "../reads/pictures.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
@@ -623,7 +623,7 @@ const CutNote = memo(function CutNote({ ask, task }) {
 function lockOf(ask, task, batch) {
   if (offline()) return "offline";
   if (planLocked(ask, task, batch)) return "plan";
-  return failedPictures(ask, task) ? "pictures" : null;
+  return failedPictures(ask, task) || fetchingPictures(ask, task) ? "pictures" : null;
 }
 
 // What a lock of the options shows them as: offline, the options say so themselves.
@@ -632,6 +632,7 @@ const optionsLock = (locked) => (locked === "offline" ? null : locked);
 /** Reads the pictures that failed, so the options lock and open as they do. */
 const usePictureFails = () => {
   useStore(broken);
+  useStore(fetching);
   useStore(answeredWithout);
 };
 
@@ -639,6 +640,14 @@ const LockedNote = memo(function LockedNote({ ask, task, locked, error, id }) {
   if (locked === "offline") return <p className="note" id={id}><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p>;
   if (locked === "pictures") {
     const failed = failedPictures(ask, task);
+    if (!failed) {
+      const coming = fetchingPictures(ask, task);
+      return (
+        <p className="note" id={id}><Icon name="hourglass" size="s15" />
+          <span>{`${coming === 1 ? "A picture" : `${coming} pictures`} of this ask ${coming === 1 ? "is" : "are"} still on the way. Wait, or answer without ${coming === 1 ? "it" : "them"}.`}</span>
+          <button type="button" className="ghost" onClick={() => answerWithout(ask)}>Answer without {coming === 1 ? "it" : "them"}</button></p>
+      );
+    }
     return (
       <p className="note" id={id}><Icon name="triangle-alert" size="s15" />
         <span>{`${failed === 1 ? "A picture" : `${failed} pictures`} of this ask did not load. Retry above, or answer without ${failed === 1 ? "it" : "them"}.`}</span>

@@ -570,6 +570,43 @@ fn postgres_stamps_each_delivery_with_the_servers_clock_not_the_publishers() {
 
 #[cfg(feature = "postgres")]
 #[test]
+fn postgres_reads_at_most_a_megabyte_at_once_and_always_one_message() {
+    let Some(store) = Postgres::new("bytes") else {
+        return;
+    };
+    let log = declared(&store);
+    let big = |n: u32, len: usize| {
+        Message::new(
+            "test.happened",
+            serde_json::json!({ "n": n, "pad": "x".repeat(len) }),
+        )
+    };
+    for n in 1..=3 {
+        log.publish(OUTPUT, &big(n, 400 * 1024)).unwrap();
+    }
+    log.publish(OUTPUT, &big(4, 3 * 1024 * 1024)).unwrap();
+    log.publish(OUTPUT, &event(5)).unwrap();
+
+    let mut passes = Vec::new();
+    loop {
+        let read = log.read("daemon", OUTPUT, 100).unwrap();
+        let Some(last) = read.last() else { break };
+        log.ack("daemon", last).unwrap();
+        passes.push(numbers_of(&read));
+    }
+
+    assert_eq!(passes, [vec![1, 2], vec![3], vec![4], vec![5]]);
+}
+
+#[cfg(feature = "postgres")]
+fn numbers_of(read: &[priory_intake::log::Delivery]) -> Vec<u64> {
+    read.iter()
+        .map(|delivery| delivery.message.data["n"].as_u64().unwrap())
+        .collect()
+}
+
+#[cfg(feature = "postgres")]
+#[test]
 fn postgres_reconnects_after_the_server_drops_its_connection() {
     let Some(store) = Postgres::new("reconnect") else {
         return;

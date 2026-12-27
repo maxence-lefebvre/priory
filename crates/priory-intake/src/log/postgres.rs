@@ -115,6 +115,10 @@ impl Postgres {
 }
 
 /// How long a quiet connection waits before TCP checks the server is there, and between checks.
+/// The most bytes of messages one read carries past the first: a 4 Mbit/s link carries them in
+/// about 2 seconds, well within the timeout.
+const READ_BYTES: i64 = 1024 * 1024;
+
 const KEEPALIVE: Duration = Duration::from_secs(10);
 
 /// Runs `operation` on `client`, or on a new connection when there is none or the server dropped
@@ -270,19 +274,25 @@ impl Log for Postgres {
         Ok(rows.iter().filter_map(|row| stored(row).ok()).collect())
     }
 
-    /// Skips a row that does not parse as a message, such as one a restricted role wrote with a
-    /// duplicate `type`: it reports the row once and moves `consumer`'s cursor past it, so one bad
-    /// row never stops a reader.
+    /// Reads at most `limit` messages and `READ_BYTES` of them, and always the first, so a reader
+    /// that is behind moves on a slow link too. Skips a row that does not parse as a message, such
+    /// as one a restricted role wrote with a duplicate `type`: it reports the row once and moves
+    /// `consumer`'s cursor past it, so one bad row never stops a reader.
     fn read(&self, consumer: &str, output: &str, limit: usize) -> Result<Vec<Delivery>> {
         loop {
             let (owned_consumer, owned_output) = (consumer.to_owned(), output.to_owned());
             let query_limit = i64::try_from(limit)?;
             let rows = self.run(move |client| {
                 Ok(client.query(
-                    "SELECT * FROM priory_log_messages WHERE output = $1 AND seq > COALESCE(
-                        (SELECT seq FROM priory_log_cursors WHERE consumer = $2 AND output = $1), 0)
-                     ORDER BY seq LIMIT $3",
-                    &[&owned_output, &owned_consumer, &query_limit],
+                    "SELECT * FROM (
+                       SELECT head.*, sum(octet_length(head.message)) OVER (ORDER BY head.seq)
+                         AS through, row_number() OVER (ORDER BY head.seq) AS place
+                       FROM (SELECT * FROM priory_log_messages WHERE output = $1 AND seq > COALESCE(
+                           (SELECT seq FROM priory_log_cursors WHERE consumer = $2 AND output = $1),
+                           0)
+                         ORDER BY seq LIMIT $3) AS head) AS sized
+                     WHERE place = 1 OR through <= $4 ORDER BY seq",
+                    &[&owned_output, &owned_consumer, &query_limit, &READ_BYTES],
                 )?)
             })?;
             let mut deliveries = Vec::new();

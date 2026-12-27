@@ -23,7 +23,7 @@
     },
     "PictureSent": {
       "additionalProperties": false,
-      "description": "A runner sends one part of a picture's bytes that a machine wanted, at most once in 10 minutes\nper picture. The machine that wanted it joins the parts and checks them against the post.",
+      "description": "A runner sends one part of a picture's bytes to a desk that wanted it, at most 8 parts a second\nand after every other message it sends. The machine that wanted it joins the parts and checks\nthem against the post. A runner that no longer keeps the bytes sends `reason` and no part.",
       "properties": {
         "ask": {
           "description": "The ask's id on that runner.",
@@ -31,8 +31,11 @@
           "type": "integer"
         },
         "body": {
-          "description": "This part of the bytes in standard base64, at most 60 KB. The parts, joined in order and\ndecoded, are the file.",
-          "type": "string"
+          "description": "This part of the bytes in standard base64, at most 16 KB. The parts, joined in order and\ndecoded, are the file. Absent with `reason`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "n": {
           "description": "The picture's place in the ask, from 0.",
@@ -40,14 +43,27 @@
           "type": "integer"
         },
         "part": {
-          "description": "This part's place among the parts, from 0.",
+          "description": "This part's place among the parts, from 0. Absent with `reason`.",
           "format": "int64",
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "parts": {
-          "description": "How many parts the bytes take.",
+          "description": "How many parts the bytes take. Absent with `reason`.",
           "format": "int64",
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why the runner sends no bytes, such as `a no longer keeps this picture`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "runner": {
           "description": "The runner that owns the ask.",
@@ -62,15 +78,12 @@
         "runner",
         "ask",
         "n",
-        "sha256",
-        "part",
-        "parts",
-        "body"
+        "sha256"
       ],
       "type": "object"
     }
   },
-  "description": "A runner sends one part of a picture's bytes that a machine wanted, at most once in 10 minutes\nper picture. The machine that wanted it joins the parts and checks them against the post.",
+  "description": "A runner sends one part of a picture's bytes to a desk that wanted it, at most 8 parts a second\nand after every other message it sends. The machine that wanted it joins the parts and checks\nthem against the post. A runner that no longer keeps the bytes sends `reason` and no part.",
   "properties": {
     "data": {
       "$ref": "#/definitions/PictureSent"

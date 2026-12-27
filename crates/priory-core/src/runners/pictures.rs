@@ -13,18 +13,26 @@ use std::collections::{HashMap, HashSet};
 
 /// The key of a mirrored ask that holds the pictures its post named.
 pub(super) const POSTED: &str = "posted_pictures";
-/// The most base64 one part holds, which keeps the message under 64 KB like the log's posts.
-const PART: usize = 60 * 1024;
-/// The longest base64 of one picture: 10 MB, the limit of a file.
-const ENCODED: usize = (crate::evidence::MOST_BYTES as usize).div_ceil(3) * 4;
-/// The most parts one picture takes.
-const PARTS: i64 = ENCODED.div_ceil(PART) as i64;
-/// Seconds that parts and wants wait for the rest before they go.
+/// The most base64 one part holds. A release that reads 100 messages a pass then reads at most
+/// 1.7 MB in one, which a 4 Mbit/s link carries within the log's 10 second timeout.
+const PART: usize = 16 * 1024;
+/// The bytes one part carries: base64 makes 3 bytes 4 characters.
+const RAW: usize = PART / 4 * 3;
+/// The most parts one picture takes: 10 MB, the limit of a file.
+const PARTS: i64 = (crate::evidence::MOST_BYTES as usize).div_ceil(RAW) as i64;
+/// The most parts a runner queues in a second, after every other message it sends: 128 KB, so a
+/// reader meets at most a few parts before an answer or a say.
+const BATCH: i64 = 8;
+/// Seconds that parts, wants and sends wait for the rest before they go.
 const STALE: i64 = 3600;
-/// Seconds before a runner sends the same picture again.
-const RESEND: i64 = 600;
+/// Seconds after a send to one desk ends before that desk gets the same picture again.
+const RESEND: i64 = 120;
+/// Seconds a refusal shows before a page fetches the picture again.
+const REFUSED: i64 = 600;
 /// Seconds between two wants of the same picture from one machine.
-const AGAIN: i64 = 60;
+pub(crate) const AGAIN: i64 = 60;
+/// The longest reason an owner gives for sending no bytes.
+const REASON: usize = 200;
 const IDS: uuid::Uuid = uuid::Uuid::from_u128(0x3c51_9a0e_77d2_4b8f_a6e4_1d0b_5f2c_8e91);
 
 /// The pictures of a local ask's listing as its post carries them: each with its place `n` and the
@@ -54,7 +62,7 @@ pub(super) fn posted(listed: &Value) -> Option<Value> {
 /// The pictures runner `runner`'s ask `ask` posted, as this machine lists them: each with the
 /// address that serves this machine's copy, or why it shows none.
 pub(super) fn shown(runner: &str, ask: i64, posted: &Value) -> Value {
-    let shown = posted.as_array().into_iter().flatten().map(|picture| {
+    let shown = listed(posted).map(|picture| {
         let mut picture = picture.clone();
         let Some(fields) = picture.as_object_mut() else {
             return picture;
@@ -79,6 +87,15 @@ pub(super) fn mirrored(db: &Connection, runner: &str, ask: i64) -> rusqlite::Res
     Ok(posted_of(db, runner, ask)?.map_or(Value::Null, |posted| shown(runner, ask, &posted)))
 }
 
+/// The pictures a post names, at most the 20 a task holds: a longer list is one no runner posts.
+fn listed(posted: &Value) -> impl Iterator<Item = &Value> {
+    posted
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(crate::pictures::MOST)
+}
+
 fn posted_of(db: &Connection, runner: &str, ask: i64) -> rusqlite::Result<Option<Value>> {
     let found = db
         .query_row(
@@ -101,9 +118,7 @@ fn named(
     sha256: &str,
 ) -> rusqlite::Result<Option<Value>> {
     Ok(posted_of(db, runner, ask)?.and_then(|posted| {
-        posted
-            .as_array()?
-            .iter()
+        listed(&posted)
             .find(|picture| {
                 picture["n"] == n && picture["sha256"] == sha256 && picture["reason"].is_null()
             })
@@ -121,8 +136,9 @@ pub enum Copy {
     /// That runner was last seen at this time, or never, more than 3 minutes ago: nobody can
     /// fetch the bytes now.
     Away(String),
-    /// Nothing yet: a want fetches it.
-    Missing,
+    /// Nothing yet: a want fetches it. This machine holds `held` of its `parts`, 0 of 0 before
+    /// the first part.
+    Missing { held: i64, parts: i64 },
 }
 
 /// What this machine has of picture `n` of runner `runner`'s ask `ask`, when the post names it with
@@ -138,10 +154,12 @@ pub fn copy(
     if named(db, runner, ask, n, sha256)?.is_none() {
         return Ok(None);
     }
+    // A refusal older than `REFUSED` shows no more, so a page fetches the picture again.
     let kept = db
         .query_row(
-            "SELECT media, bytes, reason FROM remote_pictures WHERE runner = ?1 AND sha256 = ?2",
-            params![runner, sha256],
+            "SELECT media, bytes, reason FROM remote_pictures WHERE runner = ?1 AND sha256 = ?2
+             AND (bytes IS NOT NULL OR fetched > ?3 - ?4)",
+            params![runner, sha256, now.as_second(), REFUSED],
             |row| {
                 Ok((
                     row.get::<_, Option<String>>(0)?,
@@ -164,8 +182,14 @@ pub fn copy(
         )
         .optional()?
         .and_then(|second| Timestamp::from_second(second).ok());
+    let (held, parts) = db.query_row(
+        "SELECT count(*), coalesce(max(parts), 0) FROM remote_picture_parts
+         WHERE runner = ?1 AND sha256 = ?2",
+        params![runner, sha256],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     Ok(Some(match alive {
-        Some(alive) if now.duration_since(alive) <= GAP => Copy::Missing,
+        Some(alive) if now.duration_since(alive) <= GAP => Copy::Missing { held, parts },
         Some(alive) => Copy::Away(alive.to_string()),
         None => Copy::Away("never".to_owned()),
     }))
@@ -198,7 +222,7 @@ pub fn want(
 }
 
 /// Reads a want: this machine notes its own, so it keeps the parts that follow, and the owner, when
-/// this is runner `me`, sends the bytes unless it sent them in the last 10 minutes.
+/// this is runner `me`, starts a send to the desk that wants it.
 pub(crate) fn wanted(
     tx: &Transaction,
     data: &Value,
@@ -218,7 +242,13 @@ pub(crate) fn wanted(
         return Ok(());
     }
     if me == Some(runner) {
-        return sent(tx, runner, ask, n, sha256);
+        return match data["from"]
+            .as_str()
+            .filter(|from| desk(from, runner, factory))
+        {
+            Some(desk) => start(tx, runner, ask, n, sha256, desk),
+            None => Ok(()),
+        };
     }
     if data["from"] == consumer {
         tx.execute(
@@ -231,52 +261,135 @@ pub(crate) fn wanted(
     Ok(())
 }
 
-/// Queues the bytes of picture `n` of ask `ask` of runner `me` in parts, when it still keeps
-/// those bytes and did not send them in the last `RESEND` seconds.
-fn sent(tx: &Transaction, me: &str, ask: i64, n: i64, sha256: &str) -> rusqlite::Result<()> {
-    let recent = tx
+/// Whether `from` is a desk runner `me` sends pictures to: another runner's daemon, or a view-only
+/// machine's.
+fn desk(from: &str, me: &str, factory: &Factory) -> bool {
+    if let Some(viewer) = from.strip_prefix("priory.view.") {
+        return !viewer.is_empty();
+    }
+    from.strip_prefix("priory.")
+        .is_some_and(|runner| runner != me && factory.runners.contains_key(runner))
+}
+
+/// Starts a send of picture `n` of ask `ask` of runner `me` to `desk`, unless one is under way or
+/// ended in the last `RESEND` seconds. When `me` no longer keeps those bytes, says why instead.
+fn start(
+    tx: &Transaction,
+    me: &str,
+    ask: i64,
+    n: i64,
+    sha256: &str,
+    desk: &str,
+) -> rusqlite::Result<()> {
+    let now: i64 = tx.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
+    let under_way = tx
         .query_row(
-            "SELECT 1 FROM picture_sends WHERE sha256 = ?1 AND sent > unixepoch('now') - ?2",
-            params![sha256, RESEND],
+            "SELECT 1 FROM picture_sends WHERE sha256 = ?1 AND desk = ?2
+             AND (done IS NULL OR done > ?3 - ?4) AND started > ?3 - ?5",
+            params![sha256, desk, now, RESEND, STALE],
             |_| Ok(()),
         )
         .optional()?;
-    if recent.is_some() {
+    if under_way.is_some() {
         return Ok(());
     }
-    let bytes = tx
+    let Some(len) = kept(tx, ask, n, sha256)? else {
+        let reason = format!("{me} no longer keeps this picture");
+        let data = json!({ "runner": me, "ask": ask, "n": n, "sha256": sha256, "reason": reason });
+        let minute = now / AGAIN;
+        let id = format!("picture/{me}/{sha256}/{desk}/gone/{minute}");
+        return send(tx, &stamped(SENT, data, &id).subject(format!("{me}:{ask}")));
+    };
+    let parts = (len as usize).div_ceil(RAW).max(1) as i64;
+    tx.execute(
+        "INSERT OR REPLACE INTO picture_sends (sha256, desk, ask, n, parts, next, started, last, done)
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, 0, NULL)",
+        params![sha256, desk, ask, n, parts, now],
+    )?;
+    Ok(())
+}
+
+/// The size of the bytes runner `me` keeps for picture `n` of its ask `ask`, when they hash to
+/// `sha256` and show.
+fn kept(tx: &Connection, ask: i64, n: i64, sha256: &str) -> rusqlite::Result<Option<i64>> {
+    tx.query_row(
+        "SELECT length(picture_bytes.bytes) FROM ask_pictures
+         JOIN picture_bytes ON picture_bytes.sha256 = ask_pictures.sha256
+         WHERE ask_pictures.ask = ?1 AND ask_pictures.n = ?2 AND ask_pictures.sha256 = ?3
+           AND ask_pictures.reason IS NULL",
+        params![ask, n, sha256],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// Queues the next parts of runner `me`'s sends, oldest send first: at most `BATCH` in a second,
+/// and none while parts it queued before still wait for the log, so every other message it queues
+/// goes first and a lost log does not pile parts up.
+pub(crate) fn pace(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
+    let now: i64 = tx.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
+    let waiting = tx
         .query_row(
-            "SELECT picture_bytes.bytes FROM ask_pictures
-             JOIN picture_bytes ON picture_bytes.sha256 = ask_pictures.sha256
-             WHERE ask_pictures.ask = ?1 AND ask_pictures.n = ?2 AND ask_pictures.sha256 = ?3
-               AND ask_pictures.reason IS NULL",
-            params![ask, n, sha256],
-            |row| row.get::<_, Vec<u8>>(0),
+            "SELECT 1 FROM sends WHERE json_extract(message, '$.type') = ?1
+             UNION ALL SELECT 1 FROM picture_sends WHERE last = ?2 LIMIT 1",
+            params![SENT, now],
+            |_| Ok(()),
         )
         .optional()?;
-    let Some(bytes) = bytes else {
+    if waiting.is_some() {
         return Ok(());
-    };
-    let now: i64 = tx.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
-    let encoded = Base64::encode_string(&bytes);
-    let pieces: Vec<&str> = encoded
-        .as_bytes()
-        .chunks(PART)
-        .map(|piece| std::str::from_utf8(piece).expect("base64 is ASCII"))
-        .collect();
-    for (part, body) in pieces.iter().enumerate() {
-        let data = json!({
-            "runner": me, "ask": ask, "n": n, "sha256": sha256, "part": part,
-            "parts": pieces.len(), "body": body,
-        });
-        let message = stamped(SENT, data, &format!("picture/{me}/{sha256}/{now}/{part}"));
-        send(tx, &message.subject(format!("{me}:{ask}")))?;
     }
-    tx.execute(
-        "INSERT INTO picture_sends (sha256, sent) VALUES (?1, ?2)
-         ON CONFLICT (sha256) DO UPDATE SET sent = excluded.sent",
-        params![sha256, now],
-    )?;
+    let sends = tx
+        .prepare(
+            "SELECT sha256, desk, ask, n, parts, next, started FROM picture_sends
+             WHERE done IS NULL ORDER BY started, desk",
+        )?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, i64>(6)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut left = BATCH;
+    for (sha256, desk, ask, n, parts, mut next, started) in sends {
+        if left == 0 {
+            break;
+        }
+        if kept(tx, ask, n, &sha256)?.is_none() {
+            tx.execute(
+                "UPDATE picture_sends SET done = ?3, last = ?3 WHERE sha256 = ?1 AND desk = ?2",
+                params![sha256, desk, now],
+            )?;
+            continue;
+        }
+        while next < parts && left > 0 {
+            let piece: Vec<u8> = tx.query_row(
+                "SELECT substr(bytes, ?2, ?3) FROM picture_bytes WHERE sha256 = ?1",
+                params![sha256, next * RAW as i64 + 1, RAW as i64],
+                |row| row.get(0),
+            )?;
+            let data = json!({
+                "runner": me, "ask": ask, "n": n, "sha256": sha256, "part": next,
+                "parts": parts, "body": Base64::encode_string(&piece),
+            });
+            let id = format!("picture/{me}/{sha256}/{desk}/{started}/{next}");
+            send(tx, &stamped(SENT, data, &id).subject(format!("{me}:{ask}")))?;
+            next += 1;
+            left -= 1;
+        }
+        tx.execute(
+            "UPDATE picture_sends SET next = ?3, last = ?4,
+               done = CASE WHEN ?3 >= parts THEN ?4 END
+             WHERE sha256 = ?1 AND desk = ?2",
+            params![sha256, desk, next, now],
+        )?;
+    }
     Ok(())
 }
 
@@ -292,6 +405,16 @@ pub(crate) fn received(
     let runner = data["runner"]
         .as_str()
         .filter(|runner| me != Some(*runner) && factory.runners.contains_key(*runner));
+    if let (Some(runner), Some(sha256), Some(reason)) =
+        (runner, data["sha256"].as_str(), data["reason"].as_str())
+    {
+        prune(tx)?;
+        if !wants(tx, runner, sha256)? {
+            return Ok(());
+        }
+        let reason: String = reason.chars().take(REASON).collect();
+        return refuse(tx, runner, sha256, &reason);
+    }
     let (Some(runner), Some(ask), Some(n), Some(sha256), Some(part), Some(parts), Some(body)) = (
         runner,
         data["ask"].as_i64(),
@@ -307,26 +430,13 @@ pub(crate) fn received(
         return Ok(());
     }
     prune(tx)?;
-    let wanted = tx
-        .query_row(
-            "SELECT 1 FROM remote_picture_wants WHERE runner = ?1 AND sha256 = ?2
-             AND NOT EXISTS (SELECT 1 FROM remote_pictures WHERE runner = ?1 AND sha256 = ?2)",
-            params![runner, sha256],
-            |_| Ok(()),
-        )
-        .optional()?;
-    if wanted.is_none() {
+    if !wants(tx, runner, sha256)? {
         return Ok(());
     }
     // Each part holds at most `PART`, so `PARTS` bounds the whole; the decoded file is checked too.
     if parts > PARTS {
         let reason = format!("the file {runner} sent is over the limit of 10 MB");
-        tx.execute(
-            "INSERT OR REPLACE INTO remote_pictures (runner, sha256, reason, fetched)
-             VALUES (?1, ?2, ?3, unixepoch('now'))",
-            params![runner, sha256, reason],
-        )?;
-        return forget(tx, runner, sha256);
+        return refuse(tx, runner, sha256, &reason);
     }
     tx.execute(
         "INSERT OR IGNORE INTO remote_picture_parts (runner, sha256, part, parts, body, received)
@@ -384,6 +494,31 @@ pub(crate) fn received(
     forget(tx, runner, sha256)
 }
 
+/// Whether this machine wants runner `runner`'s picture `sha256`: it asked, and holds neither a
+/// copy nor a refusal that still shows.
+fn wants(tx: &Connection, runner: &str, sha256: &str) -> rusqlite::Result<bool> {
+    Ok(tx
+        .query_row(
+            "SELECT 1 FROM remote_picture_wants WHERE runner = ?1 AND sha256 = ?2
+             AND NOT EXISTS (SELECT 1 FROM remote_pictures WHERE runner = ?1 AND sha256 = ?2
+               AND (bytes IS NOT NULL OR fetched > unixepoch('now') - ?3))",
+            params![runner, sha256, REFUSED],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Keeps why runner `runner`'s picture `sha256` shows none here, for `REFUSED` seconds.
+fn refuse(tx: &Transaction, runner: &str, sha256: &str, reason: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO remote_pictures (runner, sha256, reason, fetched)
+         VALUES (?1, ?2, ?3, unixepoch('now'))",
+        params![runner, sha256, reason],
+    )?;
+    forget(tx, runner, sha256)
+}
+
 /// Drops the parts and the want of a picture.
 fn forget(tx: &Transaction, runner: &str, sha256: &str) -> rusqlite::Result<()> {
     for table in ["remote_picture_parts", "remote_picture_wants"] {
@@ -395,7 +530,8 @@ fn forget(tx: &Transaction, runner: &str, sha256: &str) -> rusqlite::Result<()> 
     Ok(())
 }
 
-/// Drops the parts and wants that waited longer than `STALE`, and the sends older than `RESEND`.
+/// Drops the parts and wants that waited longer than `STALE`, the sends that ended `RESEND`
+/// seconds ago or began `STALE` seconds ago, and the refusals older than `REFUSED`.
 fn prune(db: &Connection) -> rusqlite::Result<()> {
     db.execute(
         "DELETE FROM remote_picture_parts WHERE received < unixepoch('now') - ?1",
@@ -406,8 +542,13 @@ fn prune(db: &Connection) -> rusqlite::Result<()> {
         [STALE],
     )?;
     db.execute(
-        "DELETE FROM picture_sends WHERE sent < unixepoch('now') - ?1",
-        [RESEND],
+        "DELETE FROM picture_sends
+         WHERE done < unixepoch('now') - ?1 OR started < unixepoch('now') - ?2",
+        params![RESEND, STALE],
+    )?;
+    db.execute(
+        "DELETE FROM remote_pictures WHERE bytes IS NULL AND fetched < unixepoch('now') - ?1",
+        [REFUSED],
     )?;
     Ok(())
 }
@@ -445,7 +586,7 @@ fn room(
     let mut hashes = HashSet::new();
     for posted in asks.into_iter().flatten() {
         let posted: Value = serde_json::from_str(&posted).unwrap_or_default();
-        for picture in posted.as_array().into_iter().flatten() {
+        for picture in listed(&posted) {
             if let Some(other) = picture["sha256"].as_str()
                 && other != sha256
             {
@@ -509,7 +650,7 @@ pub(crate) fn sweep(db: &Connection, now: Timestamp) -> rusqlite::Result<()> {
         if gone {
             continue;
         }
-        for picture in listed[POSTED].as_array().into_iter().flatten() {
+        for picture in self::listed(&listed[POSTED]) {
             if let Some(sha256) = picture["sha256"].as_str() {
                 kept.insert((runner.clone(), sha256.to_owned()));
             }

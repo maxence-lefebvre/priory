@@ -149,6 +149,25 @@ export const PictureFailsToLoad = {
   },
 };
 
+// Another runner's picture on its way locks the options from the first 202, with Answer without it.
+const REMOTE_SHOT = { ...SHOT, url: `/api/asks/server:9/pictures/0?v=${"b".repeat(64)}` };
+const REMOTE_PICTURE_ASK = { ...PICTURE_ASK, id: "server:9", runner: "server", pictures: [REMOTE_SHOT] };
+export const PictureOnItsWay = {
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/?card=ask:server:9" },
+  parameters: { seed: seeded(REMOTE_PICTURE_ASK), server: { "GET /api/asks/server:9/pictures/0": fail(202, { fetching: "server", held: 0, parts: 0 }) } },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await page.findByText("A picture of this ask is still on the way. Wait, or answer without it.");
+    await waitFor(() => expect(page.getByRole("button", { name: /^ship/ })).toHaveAttribute("aria-disabled", "true"));
+    await later(600);
+    await step("Answer without it opens the options", async () => {
+      await tap(page.getByRole("button", { name: "Answer without it" }));
+      await waitFor(() => expect(page.getByRole("button", { name: /^ship/ })).not.toHaveAttribute("aria-disabled", "true"));
+    });
+  },
+};
+
 // A plan that cannot be read says so and offers Retry; the options wait for it.
 export const PlanFailsToLoad = {
   globals: { viewport: { value: "phone" } },

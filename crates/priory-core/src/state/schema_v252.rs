@@ -2,7 +2,8 @@
 // them: each by its runner and hash, with its bytes and the type they sniff as, or why it shows
 // none. The parts of a fetch wait in `remote_picture_parts`, and `remote_picture_wants` names the
 // fetches this machine asked for. A part's `body` comes last, so a read of its other columns skips
-// it. `picture_sends` keeps when this runner last sent each of its own.
+// it. `picture_sends` holds this runner's sends of its own pictures, one per picture and desk that
+// wants it: the next part to queue, when the last parts went, and when the send ended.
 pub(super) const SCHEMA_252: &str = "CREATE TABLE IF NOT EXISTS remote_pictures (
   runner  TEXT NOT NULL,
   sha256  TEXT NOT NULL,
@@ -29,8 +30,16 @@ CREATE TABLE IF NOT EXISTS remote_picture_wants (
   PRIMARY KEY (runner, sha256)
 );
 CREATE TABLE IF NOT EXISTS picture_sends (
-  sha256 TEXT PRIMARY KEY,
-  sent   INTEGER NOT NULL
+  sha256  TEXT NOT NULL,
+  desk    TEXT NOT NULL,
+  ask     INTEGER NOT NULL,
+  n       INTEGER NOT NULL,
+  parts   INTEGER NOT NULL,
+  next    INTEGER NOT NULL,
+  started INTEGER NOT NULL,
+  last    INTEGER NOT NULL,
+  done    INTEGER,
+  PRIMARY KEY (sha256, desk)
 );
 PRAGMA user_version = 252;
 ";

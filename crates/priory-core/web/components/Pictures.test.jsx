@@ -14,7 +14,7 @@ const { client, keyOf } = await import("../queries.js");
 const { Markdown } = await import("./Md.jsx");
 const { CommentedPart } = await import("./PlanComments.jsx");
 const { PicturesOf, lengthOf, sizeOf } = await import("./Pictures.jsx");
-const { answerWithout, broken, failedPictures, markBroken, picture, unloaded } = await import("../reads/pictures.js");
+const { answerWithout, broken, failedPictures, fetching, fetchingPictures, markBroken, picture, unloaded } = await import("../reads/pictures.js");
 
 const BEFORE = { path: ".priory/before.png", alt: "Before: 12 results", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/7/pictures/0?v=${"1".repeat(64)}`, reason: null };
 const AFTER = { ...BEFORE, path: ".priory/after.png", alt: "After: 24 results", url: `/api/asks/7/pictures/1?v=${"2".repeat(64)}` };
@@ -125,6 +125,34 @@ test("another runner's picture waits while its machine fetches it, then loads", 
   t.mock.timers.tick(2000);
   assert.match(await loading, /^blob:/);
   assert.equal(sent.length, 3);
+});
+
+test("another runner's picture locks its ask's answer from the first 202 until it loads", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ask = { id: 4, revision: 1, state: "open", pictures: [{ ...BEFORE, url: REMOTE }] };
+  serving([[202, { fetching: "server" }], [200, new Blob(["png"], { type: "image/png" })]]);
+  assert.equal(fetchingPictures(ask, null), 0);
+  const loading = read();
+  await settled();
+  assert.equal(fetchingPictures(ask, null), 1, "the answer waits from the first 202");
+  assert.equal(fetchingPictures({ ...ask, state: "answered" }, null), 0);
+  answerWithout(ask);
+  assert.equal(fetchingPictures(ask, null), 0, "Answer without it opens it");
+  t.mock.timers.tick(1000);
+  await loading;
+  assert.equal(fetching.get().size, 0, "a picture that loaded holds nothing");
+});
+
+test("a minute counts from the last part that arrived, so a large file loads", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const parts = (held) => [202, { fetching: "server", held, parts: 9 }];
+  serving([parts(0), ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((held) => [parts(held), parts(held)]), [200, new Blob(["png"], { type: "image/png" })]]);
+  const loading = read();
+  for (let wait = 0; wait < 40; wait += 1) {
+    await settled();
+    t.mock.timers.tick(30000);
+  }
+  assert.match(await loading, /^blob:/);
 });
 
 test("a picture its runner never sends within a minute says so", async (t) => {

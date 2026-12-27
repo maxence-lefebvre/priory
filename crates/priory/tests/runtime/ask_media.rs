@@ -5,7 +5,7 @@ use super::*;
 use serde_json::Value;
 use std::os::unix::fs::symlink;
 
-const SERVE: &str = "[serve]\nlisten = \"127.0.0.1:0\"\ntoken_env = \"TEST_TOKEN\"\n";
+pub(super) const SERVE: &str = "[serve]\nlisten = \"127.0.0.1:0\"\ntoken_env = \"TEST_TOKEN\"\n";
 
 /// A PNG of `width` by `height`: its signature and header chunk, which is all Priory reads.
 fn png(width: u32, height: u32) -> Vec<u8> {
@@ -17,7 +17,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 }
 
 /// An MP4 whose movie header says `seconds` at a time scale of 600.
-fn mp4(seconds: u32) -> Vec<u8> {
+pub(super) fn mp4(seconds: u32) -> Vec<u8> {
     let boxed = |kind: &[u8], body: &[u8]| {
         let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
         out.extend(kind);
@@ -35,7 +35,7 @@ fn mp4(seconds: u32) -> Vec<u8> {
 const GIF: &[u8] = b"GIF89a\x20\x03\x58\x02\0\0\0;";
 
 /// A folder of `setup` whose `.priory/` holds a before PNG, an after GIF and a video.
-fn work(setup: &Setup) -> PathBuf {
+pub(super) fn work(setup: &Setup) -> PathBuf {
     let folder = setup.dir.join("work");
     fs::create_dir_all(folder.join(".priory")).unwrap();
     fs::write(folder.join(".priory/before.png"), png(640, 400)).unwrap();
@@ -45,7 +45,7 @@ fn work(setup: &Setup) -> PathBuf {
 }
 
 /// `priory ask NAME` from `folder` with `text` as the ask's text.
-fn ask_in(setup: &Setup, folder: &Path, name: &str, text: &str) -> Exit {
+pub(super) fn ask_in(setup: &Setup, folder: &Path, name: &str, text: &str) -> Exit {
     let fields = json!({ "title": "Ship the page?", "text": text, "options": ["ship", "wait"] });
     setup
         .command(env!("CARGO_BIN_EXE_priory"))
@@ -70,7 +70,7 @@ fn listed(setup: &Setup, id: impl Into<Value>) -> Value {
 }
 
 /// A `GET` of `path`, with the token or without it: its status, head and body.
-fn get(address: &str, path: &str, token: bool) -> (u16, String, Vec<u8>) {
+pub(super) fn get(address: &str, path: &str, token: bool) -> (u16, String, Vec<u8>) {
     use std::io::{Read, Write};
     let mut stream = std::net::TcpStream::connect(address).unwrap();
     let auth = match token {

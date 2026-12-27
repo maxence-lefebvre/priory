@@ -1972,7 +1972,8 @@ never posted. Subject: `<runner>:<ask>`.
 A machine whose page reads a picture of another runner's ask, and holds no copy of it, wants its
 bytes. It sends one want a minute at most while the page waits. Only the runner that owns the ask
 answers, with [`priory.ask.picture.sent`](#prioryaskpicturesent), and only the machine named in
-`from` keeps the parts. See [asks.md](../daemon/asks.md#another-runners-pictures). Subject:
+`from` keeps the parts. The owner answers only another runner's consumer or a view-only machine's,
+`priory.view.<host>`. See [asks.md](../daemon/asks.md#another-runners-pictures). Subject:
 `<runner>:<ask>`.
 
 | Field | Type | Meaning |
@@ -1997,10 +1998,12 @@ answers, with [`priory.ask.picture.sent`](#prioryaskpicturesent), and only the m
 
 ### `priory.ask.picture.sent`
 
-The runner that owns an ask sends a picture's bytes that a machine wanted, at most once in 10 minutes
-per picture, in parts of at most 60 KB of base64. The machine that wanted it joins the parts, checks
-them against the post and keeps a copy, or why it shows none. A machine that wanted nothing drops
-them. Subject: `<runner>:<ask>`.
+The runner that owns an ask sends a picture's bytes to each desk that wanted it, in parts of at most
+16 KB of base64. It queues at most 8 parts a second, after every other message it sends. A desk
+that wants the same picture again within 2 minutes of its send ending gets nothing more. The
+machine that wanted it joins the parts, checks them against the post and keeps a copy, or why it
+shows none. A machine that wanted nothing drops them. An owner that no longer keeps the bytes
+sends `reason` and no part. Subject: `<runner>:<ask>`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
@@ -2008,9 +2011,10 @@ them. Subject: `<runner>:<ask>`.
 | `ask` | integer | The ask's id on that runner |
 | `n` | integer | The picture's place in the ask, from 0 |
 | `sha256` | string | The hash of the bytes, as the ask's post names it |
-| `part` | integer | This part's place among the parts, from 0 |
-| `parts` | integer | How many parts the bytes take |
-| `body` | string | This part of the bytes in standard base64. The parts, joined in order and decoded, are the file |
+| `part` | integer, optional | This part's place among the parts, from 0. Absent with `reason` |
+| `parts` | integer, optional | How many parts the bytes take. Absent with `reason` |
+| `body` | string, optional | This part of the bytes in standard base64. The parts, joined in order and decoded, are the file. Absent with `reason` |
+| `reason` | string, optional | Why the runner sends no bytes, such as `desktop no longer keeps this picture` |
 
 ```json
 {
