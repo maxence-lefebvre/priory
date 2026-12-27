@@ -800,3 +800,23 @@ CREATE TABLE IF NOT EXISTS guide_answers (
 );
 PRAGMA user_version = 244;
 ";
+
+// What the dialog that holds a run's prompts back shows: its question, its lines, when they last
+// changed, and the answer Priory gave the offer to resume from a summary. Its row goes with the
+// run's `run_dialogs` row.
+pub(super) const SCHEMA_245: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS run_dialog_screens (
+  run      INTEGER PRIMARY KEY,
+  question TEXT NOT NULL,
+  shown    TEXT NOT NULL,
+  moved    TEXT NOT NULL,
+  answered TEXT CHECK (answered IN ('summary', 'full'))
+);
+CREATE TRIGGER IF NOT EXISTS a_gone_dialog_takes_its_screen AFTER DELETE ON run_dialogs BEGIN
+  DELETE FROM run_dialog_screens WHERE run = OLD.run;
+END;
+",
+    bumps!("run_dialog_screens"),
+    "PRAGMA user_version = 245;
+"
+);

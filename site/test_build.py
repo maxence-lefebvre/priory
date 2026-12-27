@@ -27,7 +27,7 @@ class RewriteTarget(unittest.TestCase):
 
     def test_keeps_a_copied_file_under_docs(self):
         self.check("docs/images/web-view-ask-390-light.png", "README.md", "docs/images/web-view-ask-390-light.png")
-        self.check("../images/diagrams/ask.svg", "docs/daemon/waits.md", "../docs/images/diagrams/ask.svg")
+        self.check("../images/diagrams/runners.svg", "docs/daemon/runners.md", "../docs/images/diagrams/runners.svg")
 
     def test_points_a_file_outside_the_book_at_github(self):
         self.check("DESIGN.md#copy", "README.md", f"{build.REPO}/blob/main/DESIGN.md#copy")
