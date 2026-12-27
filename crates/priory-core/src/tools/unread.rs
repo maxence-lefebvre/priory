@@ -206,20 +206,50 @@ pub(crate) fn heard_at_start(db: &mut Connection, workflows: &Workflows) -> rusq
             heard_from_person(&tx, prompt, words)?;
         }
     }
-    let asleep: Vec<(i64, String, String)> = tx
-        .prepare(
-            "SELECT DISTINCT tasks.id, tasks.workflow, tasks.step FROM tasks
-             JOIN outbox ON outbox.task = tasks.id JOIN says ON says.outbox = outbox.id
-             WHERE tasks.state = 'asleep' AND outbox.state = 'queued'",
-        )?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+    let asleep: Vec<i64> = tx
+        .prepare("SELECT id FROM tasks WHERE state = 'asleep'")?
+        .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    for (task, workflow, at) in asleep {
-        if step(workflows, &workflow, &at).is_some_and(|step| step.decides == Decider::Model) {
+    for task in asleep {
+        if wakes_over_words(&tx, task, workflows)? {
             set_ready(&tx, task)?;
         }
     }
     tx.commit()
+}
+
+/// Whether the asleep `task` must wake over words no run read, as a say to it would wake it: it
+/// is at a model step, a queued prompt holds them, and no open step ask shows them to a person.
+fn wakes_over_words(tx: &Connection, task: i64, workflows: &Workflows) -> rusqlite::Result<bool> {
+    let found: Option<(String, String)> = tx
+        .query_row(
+            "SELECT tasks.workflow, tasks.step FROM tasks WHERE id = ?1 AND state = 'asleep'
+               AND EXISTS (SELECT 1 FROM outbox JOIN says ON says.outbox = outbox.id
+                 WHERE outbox.task = tasks.id AND outbox.state = 'queued')
+               AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.task = tasks.id AND kind = 'step'
+                 AND answer IS NULL AND withdrawn IS NULL)",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(found.is_some_and(|(workflow, at)| {
+        step(workflows, &workflow, &at).is_some_and(|step| step.decides == Decider::Model)
+    }))
+}
+
+/// Puts `task` to sleep at step `at`, or wakes it at once when words wait for its run there, so
+/// a say that showed on an ask the person answered still reaches the agent.
+pub(super) fn sleep_or_hear(
+    tx: &Transaction,
+    task: i64,
+    at: &str,
+    workflows: &Workflows,
+) -> rusqlite::Result<()> {
+    set(tx, task, "asleep", Some(at), None)?;
+    if wakes_over_words(tx, task, workflows)? {
+        set_ready(tx, task)?;
+    }
+    Ok(())
 }
 
 /// Whether the ask that the answer `words` in `prompt` names was answered by a person.
@@ -240,9 +270,9 @@ fn answered_by_person(tx: &Transaction, prompt: i64, words: &str) -> rusqlite::R
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_start_marks_and_delivers_an_active_tasks_queued_answer_and_leaves_an_ended_one() {
-        let dir = std::env::temp_dir().join(format!("priory-unread-{}", std::process::id()));
+    /// A factory whose one workflow runs `implement`, a model step, in a folder named for `name`.
+    fn factory(name: &str) -> priory_factory::factory::Factory {
+        let dir = std::env::temp_dir().join(format!("priory-unread-{name}-{}", std::process::id()));
         let files = [
             ("factory.toml", "name = \"demo\"\n"),
             (
@@ -261,6 +291,12 @@ mod tests {
         }
         let factory = priory_factory::factory::load(&dir).0;
         std::fs::remove_dir_all(&dir).unwrap();
+        factory
+    }
+
+    #[test]
+    fn the_start_marks_and_delivers_an_active_tasks_queued_answer_and_leaves_an_ended_one() {
+        let factory = factory("answers");
         let mut db = crate::state::memory();
         db.execute_batch(
             "INSERT INTO tasks
@@ -304,5 +340,40 @@ mod tests {
                 ("asleep".to_owned(), None, false),
             ]
         );
+    }
+
+    #[test]
+    fn the_start_wakes_a_task_over_a_say_only_when_no_open_step_ask_shows_it() {
+        let factory = factory("says");
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:a', 'build', 'implement', 'asleep', 'now', 'cli', 0, 'cli', 'a', 'now'),
+                    ('cli:b', 'build', 'implement', 'asleep', 'now', 'cli', 0, 'cli', 'b', 'now'),
+                    ('cli:c', 'build', 'implement', 'asleep', 'now', 'cli', 0, 'cli', 'c', 'now');
+             INSERT INTO asks (task, step, kind, question, options, answer, answered_by, text)
+             VALUES (1, 'implement', 'step', 'Approve?', '[]', NULL, NULL,
+                       'While this waited: A person says: Merge main in.'),
+                    (2, 'implement', 'step', 'Approve?', '[]', 'approve', 'cli',
+                       'While this waited: A person says: Merge main in.');
+             INSERT INTO outbox (task, text, wakes) VALUES
+               (1, 'A person says: Merge main in.', 1),
+               (2, 'A person says: Merge main in.', 1),
+               (3, 'A person says: Merge main in.', 1);
+             INSERT INTO says (outbox, said) SELECT id, text FROM outbox;",
+        )
+        .unwrap();
+
+        heard_at_start(&mut db, &factory.workflows).unwrap();
+
+        let states: Vec<String> = db
+            .prepare("SELECT state FROM tasks ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(states, ["asleep", "ready", "ready"]);
     }
 }

@@ -364,7 +364,7 @@ pub(super) fn step_in(
                 continue;
             }
             ask_stack(tx, task, asked)?;
-            set(tx, task, "asleep", Some(&at), None)?;
+            sleep_or_hear(tx, task, &at, workflows)?;
             set_ending(tx, task, step(workflows, workflow, &at))?;
             return rest();
         }
@@ -409,7 +409,7 @@ pub(super) fn step_in(
                 waits.push(tx.last_insert_rowid());
             }
             // The agent of the result's step fixes what the checks find, even after a human step.
-            set(tx, task, "asleep", Some(&at), None)?;
+            sleep_or_hear(tx, task, &at, workflows)?;
             set_ending(tx, task, step(workflows, workflow, &at))?;
             for wait in waits {
                 judge(tx, wait, factory)?;

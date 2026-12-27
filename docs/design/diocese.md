@@ -152,7 +152,17 @@ daemon's follows in its own change.
 Each restricted role holds a capped number of connections: the intake's 3, its one and two spare
 for a restart, and the gateway's 10, one per write worker, its read of the log and one spare. A
 connection the cap refuses is an error its caller retries, not an outage. Running the role's SQL
-again upgrades a role an older version made.
+again brings a role an older version made to the current rights, and otherwise changes nothing.
+
+`priory log intake-role ROLE`, `gateway-role ROLE` and `compact-role ROLE` print each role's SQL.
+`ROLE` is lowercase letters, digits and underscores, at most 49 bytes, so the policy names stay
+under Postgres's 63. The SQL sets no password: set one with `ALTER ROLE ROLE PASSWORD`. Until the
+intake's SQL runs again after an upgrade that adds a type the intake publishes, the log refuses that
+type, and the intake prints the error and keeps polling.
+
+The compaction role reads every message and cursor, deletes only `priory.journal.appended`,
+`priory.journal.put` and `priory.journal.pruned` messages, and publishes nothing. The intake's and
+the gateway's roles cannot delete.
 
 A restricted role still takes the advisory lock that orders publishes, since it publishes. Postgres
 grants the advisory lock functions to every role, and no grant can limit one key. So a restricted

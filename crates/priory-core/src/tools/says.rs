@@ -45,8 +45,9 @@ pub(crate) fn say_or_hold(
     speaker: Speaker,
 ) -> rusqlite::Result<Result<String, String>> {
     if !["done", "failed", "dropped"].contains(&state) && tell_ask(tx, task, text)? {
+        // It wakes as any say does, so a run that reads a merge of it never sleeps over it.
         tx.execute(
-            "INSERT INTO outbox (task, text) VALUES (?1, ?2)",
+            "INSERT INTO outbox (task, text, wakes) VALUES (?1, ?2, 1)",
             params![task, text],
         )?;
         hear(tx, tx.last_insert_rowid(), Some(text))?;
