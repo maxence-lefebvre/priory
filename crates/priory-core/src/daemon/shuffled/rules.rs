@@ -627,7 +627,7 @@ fn twice(db: &Connection) -> Option<String> {
 }
 
 /// No task sleeps or ends while a person's say or answer waits in a queued prompt, unless the
-/// words showed on a step's ask a person answers, or the ended task's reason names them (runs.md,
+/// words show on the open step ask it waits on, or the ended task's reason names them (runs.md,
 /// A person's words before a result).
 fn unheard(db: &Connection) -> Option<String> {
     db.query_row(
@@ -637,7 +637,7 @@ fn unheard(db: &Connection) -> Option<String> {
            AND (says.said IS NOT NULL
              OR instr(char(10) || outbox.text, char(10) || 'Answer to ask ') > 0)
            AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.task = tasks.id AND kind = 'step'
-             AND instr(asks.text, says.said) > 0)
+             AND answer IS NULL AND withdrawn IS NULL AND instr(asks.text, says.said) > 0)
            AND (tasks.state = 'asleep' OR instr(coalesce(tasks.reason, ''), 'no run read') = 0)",
         [],
         |row| {

@@ -9,7 +9,9 @@ export const reads = [
 // Work's groups by turn, each a list of task rows.
 const GROUPS = ["#work-agents", "#work-room", "#work-world", "#work-you"];
 const ROOM = 'document.querySelector("#work-room .scroll")';
-const MENU = 'document.querySelector("#work-room details.move")';
+const MENU = 'document.querySelector("#work-room .move")';
+const OPEN = `${MENU}.getAttribute("aria-expanded") === "true"`;
+const OPTION = 'document.querySelector("[role=menu] [data-action=move]")';
 const HELD = '({ row: document.querySelector("#work-room .row[data-href]") })';
 const DOWN = '["/api/desk", "/api/asks", "/api/views", "/api/tasks", "/api/queue"]';
 
@@ -71,20 +73,20 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
   });
   // A task with a place in the queue stays in it, whatever its turn: ENG-231 has an open ask.
   await hooked("a queued task whose turn is not the room's keeps its place, its Move and its whole sentence", "/work", ROOM_READY, {}, async () => {
-    const found = await evaluate('(() => { const row = [...document.querySelectorAll("#work-room [role=listitem]")].find((each) => each.querySelector(".mk.you")); return row ? { move: Boolean(row.querySelector("details.move")), words: row.querySelector(".turn .party").getBoundingClientRect().width > 1, place: row.querySelector(".num").innerText } : null; })()');
+    const found = await evaluate('(() => { const row = [...document.querySelectorAll("#work-room [role=listitem]")].find((each) => each.querySelector(".mk.you")); return row ? { move: Boolean(row.querySelector(".move")), words: row.querySelector(".turn .party").getBoundingClientRect().width > 1, place: row.querySelector(".num").innerText } : null; })()');
     return found?.move && found.words && found.place.startsWith("#") ? true : found;
   });
   // An open Move menu sends the revision the queue has now, not the one it drew with.
   await hooked("a Move picked after the queue changed sends the newest revision", "/work", MENU, { reply: { error: "refused by the check" } }, async () => {
     await sleep(1500);
-    await evaluate(`${MENU}.querySelector("summary").click()`);
-    await until(`${MENU}.open && ${MENU}.querySelector(".pick button")`, "the Move menu to open");
+    await evaluate(`${MENU}.click()`);
+    await until(`${OPEN} && ${OPTION}`, "the Move menu to open");
     await evaluate("reads.length = 0");
     change();
     await until('reads.includes("/api/tasks")', "Work to read again");
     await sleep(1500);
     const now = await evaluate('fetch("/api/tasks", { headers: { Authorization: "Bearer demo-token" } }).then((reply) => reply.json()).then((body) => body.revision)');
-    await evaluate(`${MENU}.querySelector(".pick button").click()`);
+    await evaluate(`${OPTION}.click()`);
     await until("posts.length", "the move");
     const sent = await evaluate("posts[0][1].revision");
     return sent === now ? true : { sent, now };
@@ -145,37 +147,37 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
   });
   await hooked("Work keeps its rows, a facet's focus and the queue's scroll through a refresh", "/work", `${ROOM}?.querySelector(".row[data-href]")`, {}, async () => {
     await sleep(1500);
-    await evaluate(`globalThis.held = ${HELD}; document.querySelector("#app .facet summary").focus(); ${ROOM}.scrollTop = 20; reads.length = 0`);
+    await evaluate(`globalThis.held = ${HELD}; document.querySelector("#app button.facet").focus(); ${ROOM}.scrollTop = 20; reads.length = 0`);
     const scroll = await evaluate(`${ROOM}.scrollTop`);
     change();
     await until('reads.includes("/api/tasks")', "Work to read again");
     await sleep(1000);
-    const found = await evaluate(`({ same: ${HELD}.row === held.row, focus: document.activeElement.matches(".facet summary"), scroll: ${ROOM}.scrollTop })`);
+    const found = await evaluate(`({ same: ${HELD}.row === held.row, focus: document.activeElement.matches("button.facet"), scroll: ${ROOM}.scrollTop })`);
     return found.same && found.focus && found.scroll === scroll ? true : { ...found, before: scroll };
   });
   await hooked("the queue keeps an open Move menu and its focus through a refresh", "/work", MENU, {}, async () => {
     await sleep(1500);
-    await evaluate(`${MENU}.querySelector("summary").click()`);
-    await until(`${MENU}.open`, "the Move menu to open");
-    await evaluate(`globalThis.held = ${HELD}; globalThis.menu = ${MENU}; menu.querySelector("summary").focus(); reads.length = 0`);
+    await evaluate(`${MENU}.click()`);
+    await until(OPEN, "the Move menu to open");
+    await evaluate(`globalThis.held = ${HELD}; globalThis.menu = ${MENU}; reads.length = 0`);
     change();
     await until('reads.includes("/api/queue")', "the queue to read again");
     await sleep(1000);
-    const found = await evaluate(`({ same: ${HELD}.row === held.row && ${MENU} === menu, open: menu.open, focus: document.activeElement === menu.querySelector("summary") })`);
+    const found = await evaluate(`({ same: ${HELD}.row === held.row && ${MENU} === menu, open: ${OPEN}, focus: Boolean(document.activeElement.closest("[role=menu]")) })`);
     return found.same && found.open && found.focus ? true : found;
   });
   await hooked("a refused Move says why under its row, closes its menu and gives its button the focus; Esc closes a menu", "/work", MENU, { reply: { error: "refused by the check" } }, async () => {
     await sleep(1500);
-    await evaluate(`${MENU}.querySelector("summary").click()`);
-    await until(`${MENU}.open && ${MENU}.querySelector(".pick button")`, "the Move menu to open");
-    await evaluate(`${MENU}.querySelector(".pick button").click()`);
+    await evaluate(`${MENU}.click()`);
+    await until(`${OPEN} && ${OPTION}`, "the Move menu to open");
+    await evaluate(`${OPTION}.click()`);
     await until('document.querySelector("#work-room .note.warn")', "the refusal");
-    const sent = await evaluate(`({ posts, open: ${MENU}.open, focus: document.activeElement?.id, note: document.querySelector("#work-room .note.warn").innerText, menu: ${MENU}.querySelector("summary").id })`);
-    await evaluate(`${MENU}.querySelector("summary").click()`);
-    await until(`${MENU}.open`, "the Move menu to open again");
+    const sent = await evaluate(`({ posts, open: ${OPEN}, focus: document.activeElement?.id, note: document.querySelector("#work-room .note.warn").innerText, menu: ${MENU}.id })`);
+    await evaluate(`${MENU}.click()`);
+    await until(OPEN, "the Move menu to open again");
     await page("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await sleep(300);
-    const closed = await evaluate(`!${MENU}.open && document.activeElement === ${MENU}.querySelector("summary")`);
+    const closed = await evaluate(`!(${OPEN}) && document.activeElement === ${MENU}`);
     const moved = sent.posts.length === 1 && sent.posts[0][0].endsWith("/move") && typeof sent.posts[0][1].revision === "number";
     return moved && !sent.open && sent.focus === sent.menu && sent.note.startsWith("The state changed since this page loaded.") && closed ? true : { ...sent, closed };
   });

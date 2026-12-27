@@ -135,6 +135,8 @@ while the run works, and the run reads it at the end of its turn.
   TEXT`, `done with an answer no run read: Answer to ask ...`, or its own reason followed by
   `; a say no run read: TEXT`. A reopen or a revive starts the next generation with them.
 - A say to a task that waits on a step's ask shows on that ask, so the person who answers it reads it.
+  The answer leaves the say queued: when it leads to a model step, the task wakes there at once and
+  its run reads the say.
 - An answer autopilot gives, and an answer to an ask that was withdrawn or replaced, are not a
   person's words here.
 - Another task's words, from its `message` or `hand_over` tool or a run's `priory add`, refuse a
@@ -147,8 +149,8 @@ while the run works, and the run reads it at the end of its turn.
   ([runners.md](runners.md#a-say-moves-with-its-task)).
 
 On its start, the daemon marks the queued answers of active tasks that a person gave before an
-upgrade to these rules, and wakes each asleep task at a model step that holds such words, as a say
-would. Tasks that ended stay as they are.
+upgrade to these rules, and wakes each asleep task at a model step that holds such words and waits on
+no open step ask, as a say would. Tasks that ended stay as they are.
 
 ## Requesting a task from a run
 
