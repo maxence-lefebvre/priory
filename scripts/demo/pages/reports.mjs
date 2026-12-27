@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/history?report=21", "/api/abbots/order /api/desk /api/reports /api/reports/21 /api/tasks"],
+  ["/history?report=21", "/api/desk /api/reports /api/reports/21 /api/tasks"],
 ];
 
 const refused = { error: "refused by the check" };

@@ -2,7 +2,7 @@
 // The Desk is a deck of the person's turns: its table, its rows and its capsule are gone, and so are
 // their checks.
 export const reads = [
-  ["/", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks /api/tasks/3"],
+  ["/", "/api/asks /api/desk /api/queue /api/tasks /api/tasks/3"],
 ];
 
 const POS = 'document.querySelector(".deck .dhead .pos")?.textContent';
