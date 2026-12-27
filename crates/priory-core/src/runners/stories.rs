@@ -5,6 +5,8 @@ use super::{send, stamped};
 use crate::trace::Trace;
 use herdr_bus::Message;
 use jiff::Timestamp;
+use priory_factory::factory::Factory;
+use priory_factory::stage::Stages;
 use priory_intake::intake::TASK_POSTED;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
@@ -28,10 +30,11 @@ const SHORT: usize = 512;
 /// What a cut text ends with.
 const CUT: &str = "\n\n[cut: the rest is on its runner]";
 /// The task detail's parts a post carries. Runs cross as `priory.run.posted`.
-const PARTS: [&str; 17] = [
+const PARTS: [&str; 18] = [
     "key",
     "workflow",
     "step",
+    "stage",
     "state",
     "band",
     "lane",
@@ -71,7 +74,13 @@ const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.ch
 /// Posts each task runner `me` holds whose page changed since it last said it: an active task, or
 /// one it posted before, so a task that ends posts its end. A task that ended before this runner
 /// first posted stays unposted.
-pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
+pub(super) fn tasks(
+    tx: &Transaction,
+    me: &str,
+    factory: &Factory,
+    now: Timestamp,
+) -> rusqlite::Result<()> {
+    let stages = Stages::of(factory);
     let changed = tx
         .prepare(&changed())?
         .query_map(params![me, CHUNK], |row| {
@@ -79,9 +88,10 @@ pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Res
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, said) in changed {
-        let Some(task) = crate::listing::posted(tx, id)? else {
+        let Some(mut task) = crate::listing::posted(tx, id)? else {
             continue;
         };
+        crate::listing::with_stage(&mut task, &stages);
         let key = task["key"].as_str().unwrap_or_default().to_owned();
         // One count for every task, so a later task of the same key posts over an earlier one.
         let version: i64 = tx.query_row(

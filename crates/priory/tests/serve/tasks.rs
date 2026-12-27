@@ -111,6 +111,55 @@ fn a_task_endpoint_names_the_batch_of_a_batch_entry() {
     assert_eq!(api(&address, "/api/tasks/1")["batch"], Value::Null);
 }
 
+const STAGED: &str = r#"
+start = "implement"
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = { passed = "approve", failed = "stop" }
+
+[[steps]]
+id = "approve"
+decides = "human"
+effect = "none"
+options = ["open", "stop"]
+approves = ["open"]
+next = { open = "open", stop = "stop" }
+
+[[steps]]
+id = "open"
+decides = "code"
+action = "open-pr"
+effect = "irreversible"
+next = { opened = "done", failed = "stop" }
+"#;
+
+#[test]
+fn a_task_endpoint_names_the_stage_of_the_step_a_task_runs_or_waits_at() {
+    let mut setup = Setup::new("task-stage", SERVE);
+    setup.seed();
+    fs::write(setup.dir.join("factory/workflows/implement.toml"), STAGED).unwrap();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let stage = |state: &str, step: &str| {
+        db.execute(
+            "UPDATE tasks SET state = ?1, step = ?2 WHERE id = 1",
+            [state, step],
+        )
+        .unwrap();
+        api(&address, "/api/tasks/1")["stage"].clone()
+    };
+
+    assert_eq!(stage("running", "implement"), "build");
+    assert_eq!(stage("asleep", "approve"), "review");
+    assert_eq!(stage("queued", "open"), "land");
+    assert_eq!(stage("done", "done"), Value::Null);
+}
+
 #[test]
 fn the_runs_endpoint_lists_the_runs_of_the_last_week_newest_first_with_outcome_model_and_tokens_and_the_live_ones_alone()
  {

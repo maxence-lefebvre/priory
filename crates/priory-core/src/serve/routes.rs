@@ -30,6 +30,8 @@ pub(super) struct Served {
     views: String,
     links: String,
     flows: serde_json::Value,
+    /// The stage of each workflow step, which a task's detail names.
+    stages: priory_factory::stage::Stages,
     /// The gates of each irreversible step, for the flows' `risk_estimate`.
     gates: crate::risk::Gates,
     schedules: Vec<(String, Trigger)>,
@@ -82,6 +84,7 @@ impl Served {
             views: listing::views(factory).to_string(),
             links: listing::links(factory).to_string(),
             flows: listing::flows(factory, None),
+            stages: priory_factory::stage::Stages::of(factory),
             gates: crate::risk::Gates::of(factory),
             schedules: listing::schedule_triggers(factory),
             workflows: factory.requestable(),
@@ -459,7 +462,7 @@ pub(super) fn route(
             .strip_prefix("/api/tasks/")
             .is_some_and(|rest| rest.contains(':') && !rest.contains('/')) =>
         {
-            return remote_task(db, home, &path["/api/tasks/".len()..]);
+            return remote_task(db, home, &served.stages, &path["/api/tasks/".len()..]);
         }
         _ if let Some((task, "guide")) = path
             .strip_prefix("/api/tasks/")
@@ -485,7 +488,13 @@ pub(super) fn route(
             path.strip_prefix("/api/reports/").and_then(decode),
         ) {
             (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id))
-                .and_then(|task| crate::diff::attach(db, home, id, task)),
+                .and_then(|task| crate::diff::attach(db, home, id, task))
+                .map(|task| {
+                    task.map(|mut task| {
+                        listing::with_stage(&mut task, &served.stages);
+                        task
+                    })
+                }),
             (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
             _ => return Reply::error(404, "no such path"),
         },

@@ -508,6 +508,9 @@ first created from, or null for a task with no worktree yet or one created befor
 `auto_answer` (`high`, `medium` or null; see [triggers.md](triggers.md#auto_answer)), `lead` (the agent that answers a `hands-off` task's asks, or null), `merge_risk` (as in
 [Asks](#asks)), `plan_goal`, `plan_testing`, `plan_brief` and `verification` (what the latest result that gave
 them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-replies-batch-links)),
+`stage` (the [stage](workflows.md#stages) of the step the task is at: `plan`, `build`, `review` or
+`land`, or null at `done`, `stop` or a step the factory no longer has; the server and the MCP
+`task` tool give it, `priory task ID --json` does not),
 and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |
@@ -773,7 +776,7 @@ guide that is not the task's or not `ready`, or a question or option it does not
 `/api/tasks/{runner}:{key}` serves a task another runner holds, with `{key}` percent-encoded, as
 `/api/tasks/a:github%3Aowner%2Frepo%2342` for `github:owner/repo#42` on runner `a`. It reads the
 newest [`priory.task.posted`](events.md#priorytaskposted) of that key: its `key`, `workflow`,
-`step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
+`step`, `stage` (absent from an older runner's post, and never worked out here), `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
 `plan`, `results`, `asks`, `steps` and `pull_request`, as in [Task in detail](#task-in-detail),
 and `posted`, when that runner posted it, and `dropped` when the post lost its oldest items.
 `dropped.links` counts the links of the results it dropped. A result from an older runner has no

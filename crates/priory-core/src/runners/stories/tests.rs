@@ -508,3 +508,94 @@ fn an_hour_of_check_runs_on_7500_tasks_860_claims_and_300000_inbox_rows() {
     );
     assert_eq!(played.posts, 1_200, "the first 20 changed pages, each pass");
 }
+
+/// A factory whose workflow `ship` has a Build, a Review and a Land step.
+fn staged() -> Factory {
+    let thread = format!("{:?}", std::thread::current().id()).replace(['(', ')'], "");
+    let dir = std::env::temp_dir().join(format!("priory-stage-{}-{thread}", std::process::id()));
+    for (path, text) in [
+        ("factory.toml", "name = \"demo\"\n"),
+        (
+            "agents/a/agent.md",
+            "+++\ndescription = \"Builds.\"\nharness = \"claude-code\"\n+++\n",
+        ),
+        (
+            "workflows/ship.toml",
+            "start = \"build\"\n\n[[steps]]\nid = \"build\"\ndecides = \"model\"\nagent = \"a\"\n\
+             prompt = \"Build.\"\neffect = \"reversible\"\nnext = { passed = \"approve\" }\n\n\
+             [[steps]]\nid = \"approve\"\ndecides = \"human\"\neffect = \"none\"\n\
+             options = [\"open\"]\napproves = [\"open\"]\nnext = { open = \"open\" }\n\n\
+             [[steps]]\nid = \"open\"\ndecides = \"code\"\naction = \"open-pr\"\n\
+             effect = \"irreversible\"\nnext = { opened = \"done\" }\n",
+        ),
+    ] {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let factory = priory_factory::factory::load(&dir).0;
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(factory.workflows.contains_key("ship"));
+    factory
+}
+
+#[test]
+fn a_post_names_the_stage_of_the_step_each_task_runs_or_waits_at() {
+    let mut db = crate::state::memory();
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
+           (1, 'cli:a', 'ship', 'build', 'running', 'cli', 'e1'),
+           (2, 'cli:b', 'ship', 'approve', 'asleep', 'cli', 'e2'),
+           (3, 'cli:c', 'ship', 'open', 'queued', 'cli', 'e3'),
+           (4, 'cli:d', 'gone', 'build', 'running', 'cli', 'e4');
+         INSERT INTO claims (key, runner, request) SELECT key, 'desktop', '{}' FROM tasks;",
+    )
+    .unwrap();
+    let now = "2026-12-17T08:00:00Z".parse().unwrap();
+
+    crate::runners::tick(&mut db, "desktop", &staged(), now, &mut None).unwrap();
+
+    let stages: Vec<(String, Value)> = db
+        .prepare(
+            "SELECT json_extract(message, '$.data.key'), json_extract(message, '$.data.task')
+             FROM sends WHERE json_extract(message, '$.type') = 'priory.task.posted' ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            let task: Value = serde_json::from_str(&row.get::<_, String>(1)?).unwrap();
+            Ok((row.get(0)?, task["stage"].clone()))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        stages,
+        [
+            ("cli:a".to_owned(), json!("build")),
+            ("cli:b".to_owned(), json!("review")),
+            ("cli:c".to_owned(), json!("land")),
+            ("cli:d".to_owned(), Value::Null),
+        ]
+    );
+}
+
+#[test]
+fn another_runners_task_shows_the_stage_its_post_carries_and_none_from_an_older_runner() {
+    let db = crate::state::memory();
+    db.execute_batch(
+        "INSERT INTO remote_task_posts (runner, key, version, data) VALUES
+           ('laptop', 'cli:new', 2, '{\"key\": \"cli:new\", \"workflow\": \"ship\", \"step\": \"approve\", \"stage\": \"review\"}'),
+           ('laptop', 'cli:old', 1, '{\"key\": \"cli:old\", \"workflow\": \"ship\", \"step\": \"approve\"}');",
+    )
+    .unwrap();
+
+    let shown = |key: &str| {
+        crate::runners::remote_task(&db, "laptop", key)
+            .unwrap()
+            .unwrap()["stage"]
+            .clone()
+    };
+
+    assert_eq!(shown("cli:new"), "review");
+    assert_eq!(shown("cli:old"), Value::Null);
+}
