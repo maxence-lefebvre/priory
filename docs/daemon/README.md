@@ -31,6 +31,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [outbox.md](outbox.md): prompt states and how the daemon types a prompt.
 - [skills.md](skills.md): skills, `instructions.md` and memories for every run, and the kit.
 - [writing.md](writing.md): the factory's writing guide in every agent's system prompt.
+- [markdown.md](markdown.md): how agent text renders, its limits, its charts and what agents are told.
 - [guard.md](guard.md): the tool guard, which denies irreversible calls no person approved.
 
 ## Turns, asks and checks

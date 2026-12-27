@@ -67,7 +67,7 @@ test("a run quiet past its step's usual time shows both spans, and its last line
 test("the queue keeps its bands, places and Move menus, and each row drags by pointer and by keys", (t) => {
   const html = draw(t);
   assert.match(html, /<div class="sec">Band now<span>2<\/span><\/div><div role="list" aria-label="Band now"><div role="listitem" class="drag" data-task-id="5" data-band="now" data-index="0" data-below="6" aria-keyshortcuts="Alt\+ArrowUp Alt\+ArrowDown">/);
-  assert.match(html, /<span class="num">#2<\/span>.*?<details class="move" data-move="6"><summary id="move-6" class="btn secondary" aria-label="Move ENG-6"><svg/, "Move is an icon named for its task");
+  assert.match(html, /<span class="num">#2<\/span>.*?<button type="button"[^>]* aria-haspopup="menu" aria-expanded="false" id="move-6" data-move="6" aria-label="Move ENG-6" class="btn secondary move"><svg/, "Move is an icon named for its task");
   assert.match(html, /Waiting for room<span class="count">2<\/span><\/h2>/, "its head stays on one line; the key bar says it drags");
   assert.match(html, /<kbd>↓<\/kbd>reorder, or drag<\/span>/);
 });

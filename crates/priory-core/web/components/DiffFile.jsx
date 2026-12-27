@@ -1,11 +1,13 @@
 // One file of the review's diff (DESIGN.md, Review): our header, then its lines as @pierre/diffs draws
 // them, read once the file nears the screen. A file with no lines to draw says what it is instead.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { endingsOnly, joined, marked } from "../diffs.js";
 import { useHunks } from "../hooks/useReview.js";
 import { failureWords } from "../session.js";
 import { kindOf, linesOf } from "../reading.js";
 import { loadDiffs } from "../review.js";
+import { inField } from "../shortcuts.js";
 import { windowOf } from "../steps.js";
 import { Icon } from "./Icon.jsx";
 
@@ -40,6 +42,9 @@ export const DiffHead = memo(function DiffHead({ file, kind, viewed, onViewed, h
 /** Why a read of the file did not land, in a person's words. */
 const unread = (error) => (error ? failureWords(error) : "the server did not answer");
 
+const librarySide = (side) => (side === "old" ? "deletions" : "additions");
+const single = (mark) => (mark?.line ? { start: mark.line, end: mark.line, side: librarySide(mark.side) } : null);
+
 /**
  * `file` from the files read, `fileKey` its key in the tree, `label` its name for a screen reader, `at` the commits on screen, `root` the
  * element that scrolls, `style` split or unified, `wrap` whether long lines wrap, `mark` the line the
@@ -47,8 +52,10 @@ const unread = (error) => (error ? failureWords(error) : "the server did not ans
  * `step` is a guide's step on this file: `range` and `side`, the lines it shows, which draw as a window
  * of the file with bars that say what it leaves out, and `marks`, the lines it marks. `guided` is the
  * tag the head shows: its step, or that no step shows it.
+ * `pick` is the lines picked in this file, `onPick(file, range, hunks)` a new pick and `onPlus(file,
+ * range, hunks)` the "+". `notes` draw between the lines, each `{ key, side, line, node }`, and `aside` above them.
  */
-export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, wrap, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek, step = null, guided = null }) {
+export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, wrap, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek, pick = null, onPick, onPlus, onHunks, notes = [], aside = null, step = null, guided = null }) {
   const box = useRef(null);
   const body = useRef(null);
   const host = useRef(null);
@@ -71,6 +78,10 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
   const lines = useMemo(() => (served?.hunks ? linesOf(served.hunks) : []), [served]);
   const endings = useMemo(() => Boolean(served?.hunks && endingsOnly(served.hunks)), [served]);
   const [drawn, setDrawn] = useState({ hidden: 0, cut: 0, plain: false });
+  // The page reads the lines a key comments on from here.
+  useEffect(() => {
+    if (served?.hunks) onHunks?.(fileKey, served.hunks);
+  }, [served, fileKey, onHunks]);
 
   useEffect(() => {
     const element = box.current;
@@ -98,11 +109,29 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
   const cacheKey = `${at?.base}:${at?.head}:${file.path}:${pages?.length ?? 0}:${cutOut ? windowKey : "all"}`;
   // What a draw takes besides its lines: a new layout restyles the drawn view, and the rest never changes for a file.
   const given = useRef(null);
-  given.current = { drawFile: module.loaded?.drawFile, root, served, style, wrap, windowed: Boolean(cutOut), marks: step?.marks ?? null, label: label ?? marked(file.path).text, onLine: (line, side) => onLine(file, line, side), onPlain: () => setDrawn((now) => ({ ...now, plain: true })) };
+  // The elements notes draw into, one per note's key: the library moves them, React keeps their content.
+  const hosts = useRef(new Map());
+  const hostFor = (key) => {
+    if (!hosts.current.has(key)) {
+      const element = document.createElement("div");
+      element.className = "dfnotehost";
+      hosts.current.set(key, element);
+    }
+    return hosts.current.get(key);
+  };
+  given.current = {
+    drawFile: module.loaded?.drawFile, root, served, style, wrap, label: label ?? marked(file.path).text,
+    windowed: Boolean(cutOut), marks: step?.marks ?? null,
+    onLine: (line, side) => onLine(file, line, side),
+    onPlain: () => setDrawn((now) => ({ ...now, plain: true })),
+    onPick: (range) => onPick?.(file, range, served.hunks),
+    onPlus: onPlus ? (range) => onPlus(file, range, served.hunks) : null,
+    hostOf: (key) => hosts.current.get(key),
+  };
   useEffect(() => {
     if (!ready || !host.current) return undefined;
     const { drawFile, root: scrolls, served: lines, ...options } = given.current;
-    const drawnView = drawFile(host.current, scrolls, lines, cacheKey, options);
+    const drawnView = drawFile(host.current, scrolls, lines, cacheKey, { ...options, onPick: (range) => given.current.onPick(range), onPlus: options.onPlus && ((range) => given.current.onPlus?.(range)) });
     view.current = drawnView;
     setDrawn((now) => ({ ...now, hidden: drawnView.hidden, cut: drawnView.cut }));
     return () => {
@@ -115,12 +144,23 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
   useEffect(() => {
     view.current?.restyle({ style, wrap });
   }, [style, wrap]);
+  // The picked lines, or else the line the address names.
+  const shownPick = pick ?? single(mark);
+  // The pick's value and the notes' keys and lines say when the view changes, not their objects.
+  const pickKey = JSON.stringify(shownPick);
+  const placed = useMemo(() => JSON.parse(pickKey), [pickKey]);
   useEffect(() => {
     view.current?.decorate(step?.marks ?? null);
-  }, [step?.marks, ready]);
+  }, [step?.marks, ready, cacheKey]);
   useEffect(() => {
-    view.current?.mark(mark?.line, mark?.side);
-  }, [mark?.line, mark?.side, ready]);
+    view.current?.select(placed);
+  }, [placed, ready, cacheKey]);
+  const noteKey = JSON.stringify(notes.map((note) => ({ side: note.side, lineNumber: note.line, metadata: { key: note.key } })));
+  const annotations = useMemo(() => JSON.parse(noteKey), [noteKey]);
+  for (const note of notes) hostFor(note.key);
+  useEffect(() => {
+    view.current?.annotate(annotations);
+  }, [annotations, ready, cacheKey]);
   // The line an address names comes into view once, when its file has drawn.
   const sought = useRef(null);
   useEffect(() => {
@@ -134,9 +174,21 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
   const at0 = mark ? lines.findIndex((one) => one.line === mark.line && one.side === mark.side) : -1;
   const said = at0 >= 0 ? lines[at0] : null;
   const onKeyDown = (event) => {
-    if (!lines.length || !["ArrowDown", "ArrowUp", "j", "k", "Home", "End"].includes(event.key)) return onKeys?.(event);
+    if (inField(event)) return undefined;
+    if (!lines.length || !["ArrowDown", "ArrowUp", "j", "k", "J", "K", "Home", "End"].includes(event.key)) return onKeys?.(event);
     event.preventDefault();
     event.stopPropagation();
+    if (event.shiftKey && shownPick && event.key !== "Home" && event.key !== "End") {
+      // Shift moves the pick's far end, a line at a time; its first end stays.
+      const by = event.key === "ArrowDown" || event.key.toLowerCase() === "j" ? 1 : -1;
+      const endSide = shownPick.endSide ?? shownPick.side;
+      const end = lines.findIndex((one) => one.line === shownPick.end && librarySide(one.side) === endSide);
+      const to = lines[Math.min(Math.max(end + by, 0), lines.length - 1)];
+      if (end < 0 || !to) return undefined;
+      onPick?.(file, { ...shownPick, end: to.line, endSide: librarySide(to.side) }, served.hunks);
+      view.current?.scrollTo(to.line);
+      return undefined;
+    }
     const step = event.key === "ArrowDown" || event.key === "j" ? 1 : event.key === "ArrowUp" || event.key === "k" ? -1 : 0;
     const next = event.key === "Home" ? 0 : event.key === "End" ? lines.length - 1 : Math.min(Math.max(at0 + step, 0), lines.length - 1);
     const to = lines[at0 < 0 && step ? 0 : next];
@@ -168,6 +220,7 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
         // The library's sides of the lines take the focus and the textbox role (diff/view.js), and
         // their keys come up to this group's listener.
         <div ref={body} className="dfbody" role="group" aria-label={`The lines of ${label ?? marked(file.path).text}`} aria-busy={!view.current}>
+          {aside}
           {cutOut?.above ? <p className="dfout"><span>{`${cutOut.above} ${cutOut.above === 1 ? "line" : "lines"} of the diff above, outside this step.`}</span><button type="button" className="ghost" onClick={() => setAll(windowKey)}>Show</button></p> : null}
           <div ref={host} className="dfhost" />
           {cutOut?.below ? <p className="dfout"><span>{`${cutOut.below} ${cutOut.below === 1 ? "line" : "lines"} of the diff below, outside this step.`}</span><button type="button" className="ghost" onClick={() => setAll(windowKey)}>Show</button></p> : null}
@@ -179,6 +232,7 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
           {mark?.line && at0 < 0 ? <span role="status">{` Line ${mark.line} is past the lines drawn: read on to reach it.`}</span> : null}
           {read.isFetchNextPageError ? <span className="fail">{` Could not read on: ${unread(read.error)}.`}</span> : null}</p>
       ) : null}
+      {notes.map((note) => createPortal(note.node, hostFor(note.key), note.key))}
       <p className="visually-hidden" aria-live="polite">{said ? `${said.kind === "add" ? "Added" : said.kind === "delete" ? "Removed" : "Unchanged"}, ${said.side} line ${said.line}: ${marked(said.text).text}` : ""}</p>
     </section>
   );

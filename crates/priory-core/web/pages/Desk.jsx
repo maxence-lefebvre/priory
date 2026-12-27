@@ -20,7 +20,7 @@ import { Connection } from "../components/Frame.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { MenuButton } from "../components/MenuButton.jsx";
-import { MoreItem, MoreLink, MoreMenu } from "../components/MoreMenu.jsx";
+import { MenuItem, MenuLink, PopMenu } from "../components/PopMenu.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
 import { SearchButton } from "../components/SearchButton.jsx";
 import { Linked, Time } from "../components/Text.jsx";
@@ -29,10 +29,11 @@ import { useDesk, useQueue, useStore, useTask, useTasks, useViews } from "../hoo
 import { useHistory } from "../hooks/useHistory.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
+import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { AskDock, AskNotice, AskPanel, HeldAnswer, SHOWN_MS, heldDue, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, useShownGuard, writeAnswer } from "./Asks.jsx";
 import { ItemKey, TodoText, askOfItem, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
-import { DeskLists, listOf, turnsWords } from "./DeskLists.jsx";
+import { DeskLists, listOf, showsOlder, turnsWords } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
 import { usePlace } from "./place.js";
 import { useRowClicks } from "../components/Lists.jsx";
@@ -335,6 +336,8 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
   );
 });
 
+const MORE = { className: "ghost iconbtn", "aria-label": "More" };
+
 // The card's second row: write an answer, Later, and the task or ask that holds the rest.
 const CardMore = memo(function CardMore({ item, ask, order, title, writing, setWriting }) {
   const { failed } = useStore(session);
@@ -354,10 +357,10 @@ const CardMore = memo(function CardMore({ item, ask, order, title, writing, setW
         {snoozable ? ghost("Later", () => later(item, ask, order, title), { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
         {reviewable(task) ? <a className="ghost" data-action="review" href={reviewHref(task.id)}>Review the diff</a> : null}
         {open}
-        {ask && ask.state === "open" ? <MoreMenu>
-          {snoozable ? <MoreItem onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</MoreItem> : null}
-          {dismissable(ask) && !runnerOf(ask) ? <MoreItem onClick={() => dismiss(ask).then((done) => done && moveOn(key, order))}>Dismiss</MoreItem> : null}
-          <MoreLink href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</MoreLink></MoreMenu> : null}
+        {ask && ask.state === "open" ? <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} side="top" align="end">
+          {snoozable ? <MenuItem onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</MenuItem> : null}
+          {dismissable(ask) && !runnerOf(ask) ? <MenuItem onClick={() => dismiss(ask).then((done) => done && moveOn(key, order))}>Dismiss</MenuItem> : null}
+          <MenuLink href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history and a note`}</MenuLink></PopMenu> : null}
       </div>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
@@ -382,6 +385,7 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
   // the early tap itself, so it moves no focus off the title either.
   const takes = useShownGuard(key);
   useTitleFocus();
+  const scroll = useKeptScroll(`card ${key}`);
   const guard = (event) => {
     if (takes(event)) return;
     event.preventDefault();
@@ -396,6 +400,8 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
   const draft = useStore(answers).drafts.get(ask?.id)?.trim();
   const repo = ask?.repo || taskRepo(tasks, item.task);
   const title = turnTitle(item, ask, tasks);
+  // A task's own title can run to 120 characters: its card cuts it at three lines, two on a wide screen.
+  const clamped = ["blocked", "failed", "prompt", "command"].includes(item.kind);
   const dock = gone ? <><p className="gone"><span><GoneWords item={item} ask={ask} tasks={tasks} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
     {draft ? <div className="keptdraft"><label htmlFor="deck-kept">Your words were not sent. Copy them from here:</label><textarea id="deck-kept" readOnly rows="3" value={draft} /></div> : null}</>
     : ask ? <><AskDock ask={ask} onSend={(sent) => tried.set(String(sent.id), sent)} onAnswered={answered} />
@@ -403,9 +409,9 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
       : itemActs(item, desk.revision, "card-", moved);
   return (
     <article className="card" aria-labelledby="card-q">
-      <div className="scroll" data-sections>
+      <div className="scroll" data-sections ref={scroll}>
         <Context item={item} ask={ask} />
-        <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
+        <h2 className={`q${clamped ? " clamp" : ""}`} id="card-q" tabIndex={-1} title={clamped ? title : undefined}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
         {ask ? <AskPanel ask={ask} /> : <ItemBody item={item} tasks={tasks} title={title} />}
         {next && !gone ? <p className="then"><span>Then</span><Tile state={itemTile(next)} size="sm" /><span>{turnTitle(next, null, tasks)}</span></p> : null}
       </div>
@@ -509,6 +515,8 @@ export const DeskList = memo(function DeskList() {
   const part = useRef(null);
   useKeptFocus(part);
   const list = listOf(useListSearch()) ?? "yours";
+  // Only a list that shows the older asks reads them.
+  useOlder("asks", showsOlder(list));
   return (
     <div className="list" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Desk</h1></div>
       {read.data ? <><ListBody data={read.data} list={list} phone={false} /><DeckKeys /></> : <PageState what="the desk" error={readError(read.results)} desk />}</div>
@@ -528,6 +536,7 @@ export const DeskDrawer = memo(function DeskDrawer() {
 export const DeskPage = memo(function DeskPage() {
   const read = useDeskData();
   const list = listOf(useListSearch());
+  useOlder("asks", showsOlder(list));
   return (
     <div className="flat"><DeskTop />
       <div className="panel" role="region" aria-label="Desk">{read.data ? (list ? <ListBody data={read.data} list={list} phone /> : <Deck data={read.data} phone />) : <PageState what="the desk" error={readError(read.results)} desk />}</div></div>

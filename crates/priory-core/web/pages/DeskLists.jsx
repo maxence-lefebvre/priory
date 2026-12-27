@@ -1,18 +1,16 @@
 // The Desk's lists (DESIGN.md, Desk): every turn of the person, grouped, then what waits on others,
 // and the asks by state with their facets and older asks, which the Asks list held.
 import { memo, useState } from "react";
-import { placePick } from "../facets.js";
 import { askGroups, cardOptions, shownGroups } from "../asks.js";
 import { cardHref, cardKey, deckGroups, othersOf, plural } from "../desk.js";
 import { refresh } from "../data.js";
 import { post, refuse, writeRefusal } from "../session.js";
 import { clock, date, today } from "../times.js";
-import { Icon } from "../components/Icon.jsx";
+import { Facets } from "../components/Lists.jsx";
 import { Mark } from "../components/Mark.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader } from "../components/Turn.jsx";
-import { useOlder } from "../hooks/useOlder.js";
 import { AskRow, OlderRow, facetQuery, facetsOf, faceted, picksOf, useListSearch } from "./Asks.jsx";
 import { ItemRow, PlannedRow, TodoText, TurnMeta, turnLine, turnTitle, useLeft } from "./DeskActs.jsx";
 
@@ -21,6 +19,9 @@ const LISTS = [["yours", "Yours"], ["snoozed", "Snoozed"], ["answered", "Answere
 // Each list of asks, by the Asks list's view it took.
 const ASK_VIEW = { snoozed: "snoozed", answered: "answered", asks: "all" };
 
+/** Whether the list `list` shows the older asks, which only Answered and All asks do. */
+export const showsOlder = (list) => ["answered", "asks"].includes(list);
+
 /** The list an address names, or null for the deck's card. @param {string} search */
 export const listOf = (search) => {
   const name = new URLSearchParams(search).get("list");
@@ -28,19 +29,6 @@ export const listOf = (search) => {
 };
 
 const EMPTY_WORDS = { snoozed: "No snoozed asks. A snoozed ask waits here until its time.", answered: "No answered asks yet. An ask moves here once someone answers it.", asks: "No asks yet. Agents ask here when they need you." };
-
-const Facet = memo(function Facet({ list, picks, spec: [key, label, values, order, named = (name) => name], asks }) {
-  const others = new Map([...picks].filter(([other]) => other !== key));
-  const picked = picks.get(key);
-  if (picked) return <a className="facet" aria-current="true" href={`/?list=${list}${facetQuery(others)}`} aria-label={`${label}: ${picked}. Clear`}>{picked}<Icon name="x" size="s13" /></a>;
-  const counts = new Map();
-  for (const item of asks) for (const value of values(item)) counts.set(value, (counts.get(value) || 0) + 1);
-  const offered = [...counts].sort(([a], [b]) => (order ? order().indexOf(a) - order().indexOf(b) : a.localeCompare(b)));
-  return (
-    <details className="facet" onToggle={placePick}><summary aria-label={`Filter by ${key}`}>{label}<Icon name="chevron-down" size="s13" /></summary>
-      <div className="pick">{offered.map(([name, count]) => <a key={name} href={`/?list=${list}${facetQuery(others)}&${key}=${encodeURIComponent(name)}`}>{named(name)}<span className="num">{count}</span></a>)}</div></details>
-  );
-});
 
 /** One turn of the person, which opens its card: the shared task row's title and age, its key and step, then one sentence. */
 const TurnRow = memo(function TurnRow({ item, ask, tasks, current }) {
@@ -105,7 +93,6 @@ const AskLists = memo(function AskLists({ list, listing, selected }) {
   const view = ASK_VIEW[list];
   const picks = picksOf(useListSearch());
   const asks = faceted(listing.asks, picks);
-  useOlder("asks", ["answered", "all"].includes(view));
   const { open, snoozed: asleep, answered, withdrawn } = askGroups(asks, Date.now());
   const pending = listing.older;
   const left = picks.size ? { answered: 0, withdrawn: 0 } : pending;
@@ -120,7 +107,7 @@ const AskLists = memo(function AskLists({ list, listing, selected }) {
   const total = { snoozed: asleep.length, answered: answered.length + left.answered, all: asks.length + left.answered + left.withdrawn }[view];
   return (
     <>
-      <div className="facets" aria-label="Facets">{facets.map((spec) => <Facet key={spec[0]} list={list} picks={picks} spec={spec} asks={listing.asks} />)}</div>
+      <Facets picks={picks} specs={facets} items={listing.asks} at={`/?list=${list}`} />
       {total || unloaded ? <>
         {shows("open") ? section("Open", open, `${open.length}, oldest first`) : null}
         {shows("snoozed") ? section("Snoozed", asleep, asleep.length) : null}

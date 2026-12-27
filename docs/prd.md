@@ -1,6 +1,6 @@
 # Priory: product requirements
 
-Status: draft, 2026-11-17.
+Status: M0, M1, M2 and M4 are built on `main`, and M3 is partly built. [Milestones](#milestones) says what each one holds.
 
 ## Summary
 

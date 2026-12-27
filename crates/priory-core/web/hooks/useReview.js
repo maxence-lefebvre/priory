@@ -1,6 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { guide } from "../reads/guide.js";
-import { description, files, hunks, moves } from "../reads/review.js";
+import { comments, description, files, hunks, moves, shot } from "../reads/review.js";
+import { post } from "../session.js";
 import { moved } from "../steps.js";
 import { usePageReads } from "./useData.js";
 
@@ -44,4 +46,73 @@ export function useMoves(task, from, to, names) {
     return placed && { path: file.path, ...placed };
   };
   return { state: "ready", at };
+}
+
+/** The person's drafts, held review and sent reviews on the task's pull request. */
+export const useComments = (task, wanted) => useQuery({ ...comments(task), enabled: usePageReads() && wanted, retry: false });
+
+/** A screenshot as an object URL. */
+export const useShot = (id) => useQuery({ ...shot(id), enabled: id != null });
+
+/** Why a review write did not apply, in a person's words. */
+function refusal(status, body) {
+  if (status === 0 || status === 504) return "The connection dropped before Priory confirmed this. It may be stored: try again, and it is stored once.";
+  if (status === 503) return "No priory daemon runs beside this server. Start priory daemon, then try again.";
+  const why = body?.error || `the server answered ${status}`;
+  return `${why[0].toUpperCase()}${why.slice(1)}${why.endsWith(".") ? "" : "."}`;
+}
+
+// Each write keeps its call id until it applies, so trying the same write again stores it once.
+const calls = new Map();
+const callOf = (key) => {
+  if (!calls.has(key)) calls.set(key, crypto.randomUUID());
+  return calls.get(key);
+};
+
+/**
+ * The review's writes on task `task`. Each resolves to null once applied, else to why not, and reads
+ * the comments again either way, since a write that timed out may have applied.
+ */
+export function useReviewWrites(task) {
+  const cache = useQueryClient();
+  return useMemo(() => {
+    const base = `/api/tasks/${task}/review`;
+    const run = async (key, path, body, method) => {
+      const sent = await post(path, body, method).catch(() => ({ status: 0, body: {} }));
+      if (sent.status === 200 && key) calls.delete(key);
+      await cache.invalidateQueries({ queryKey: comments(task).queryKey });
+      return sent.status === 200 ? null : { status: sent.status, words: refusal(sent.status, sent.body) };
+    };
+    // A save whose reply dropped keeps its call id, and the server replays its "kept" to that id.
+    // Once a delete applies, the draft that save stored may be the one deleted: a save sent again
+    // takes a new call id, so it stores a draft.
+    const forgetSaves = () => {
+      const prefix = JSON.stringify(["draft", task]).slice(0, -1);
+      for (const key of calls.keys()) if (key.startsWith(`${prefix},`)) calls.delete(key);
+    };
+    return {
+      /** Resolves to why the save did not apply, or null; `onKept` hears the id of the draft it stored. */
+      saveDraft: async (draft, onKept) => {
+        const key = JSON.stringify(["draft", task, draft]);
+        const call = callOf(key);
+        const sent = await post(`${base}/drafts`, { ...draft, call }).catch(() => ({ status: 0, body: {} }));
+        if (sent.status === 200) {
+          calls.delete(key);
+          const id = Number(/^draft (\d+)/.exec(sent.body?.ok ?? "")?.[1]);
+          if (id) onKept?.(id);
+        }
+        await cache.invalidateQueries({ queryKey: comments(task).queryKey });
+        return sent.status === 200 ? null : { status: sent.status, words: refusal(sent.status, sent.body) };
+      },
+      deleteDraft: async (id) => {
+        const key = JSON.stringify(["undraft", task, id]);
+        const failed = await run(key, `${base}/drafts/${id}/delete`, { call: callOf(key) });
+        if (!failed) forgetSaves();
+        return failed;
+      },
+      send: (body) => run(null, base, body),
+      undo: (call) => run(null, `${base}/${call}`, undefined, "DELETE"),
+      retry: (call) => run(null, `${base}/${call}/retry`, {}),
+    };
+  }, [cache, task]);
 }

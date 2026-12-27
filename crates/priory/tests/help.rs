@@ -89,20 +89,28 @@ fn help_tasks_and_tasks_help_print_the_same_page() {
     assert_eq!(flag.status.code(), Some(0), "{flag:?}");
     assert_eq!(stdout(&help), stdout(&flag));
     assert_eq!(stdout(&help), stdout(&short));
-    assert_eq!(
-        stdout(&help),
-        "usage: priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]... [--json]\n       \
-         priory tasks --graph [TASK] [--mermaid]\n\n\
-         Lists tasks in start order. A task parked by priory adopt shows only with --all. --graph draws how\n\
-         tasks relate, as a tree or a Mermaid flowchart.\n\n\
-         Flags:\n  \
-         --all                     includes parked tasks\n  \
+    let page = stdout(&help);
+    assert!(
+        page.starts_with(
+            "usage: priory tasks [--all] [--lane <lane>] [--grade red|yellow|green] [--label KEY=VALUE]... [--json]\n       \
+             priory tasks --graph [TASK] [--mermaid]\n\n"
+        ),
+        "{page}"
+    );
+    assert!(
+        page.contains(
+            "\nFlags:\n  \
+         --all                     includes the tasks priory adopt parked\n  \
          --lane <lane>             only this lane's tasks\n  \
          --grade red|yellow|green  only tasks with this grade\n  \
-         --label KEY=VALUE         only tasks that carry this label; repeat for all\n  \
+         --label KEY=VALUE         only tasks that carry this label, another runner's included unless\n                            \
+         --lane or --grade is given; repeated, only tasks that carry every one,\n                            \
+         so `priory tasks --label focus=2026-12-04` lists the day's focus\n  \
          --json                    prints JSON\n  \
-         --graph                   draws the relations, of TASK or of every task\n  \
-         --mermaid                 draws them as a Mermaid flowchart\n"
+         --graph                   draws the relations, of TASK or of every task, as a tree\n  \
+         --mermaid                 draws them as a Mermaid flowchart\n\n"
+        ),
+        "{page}"
     );
 }
 
@@ -133,6 +141,7 @@ fn every_verbs_help_shows_its_usage_lines_and_describes_each_of_their_flags() {
             .map(|(_, flags)| {
                 flags
                     .lines()
+                    .take_while(|line| !line.is_empty())
                     .map(|line| line.split_whitespace().next().unwrap().to_owned())
                     .collect()
             })
@@ -223,5 +232,85 @@ fn help_with_an_unknown_verb_and_more_words_exits_2_as_unknown() {
     assert_eq!(
         stderr(&output),
         format!("priory: unknown command 'nosuch'\n{HINT}\n")
+    );
+}
+
+#[test]
+fn help_json_holds_each_verbs_usage_text_flags_and_pages_as_its_help_prints_them() {
+    let output = priory(&["help", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let table: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let groups = table["groups"].as_array().unwrap();
+    let titles: Vec<&str> = groups
+        .iter()
+        .map(|g| g["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Set up",
+            "Run",
+            "Watch",
+            "Answer",
+            "Inspect",
+            "Called by runs and the daemon"
+        ]
+    );
+    let commands: Vec<&serde_json::Value> = groups
+        .iter()
+        .flat_map(|g| g["commands"].as_array().unwrap())
+        .collect();
+    let mut verbs: Vec<String> = commands
+        .iter()
+        .map(|c| c["verb"].as_str().unwrap().to_owned())
+        .collect();
+    verbs.sort();
+    assert_eq!(verbs, every_verb());
+    for command in commands {
+        let verb = command["verb"].as_str().unwrap();
+        let page = stdout(&priory(&["help", verb]));
+        let strings = |key: &str| -> Vec<String> {
+            command[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_owned())
+                .collect()
+        };
+        let usage = strings("usage").join("\n       ");
+        assert!(
+            page.starts_with(&format!("usage: {usage}\n\n")),
+            "{verb}: {page}"
+        );
+        let flat = page.split_whitespace().collect::<Vec<_>>().join(" ");
+        for paragraph in strings("about") {
+            assert!(
+                flat.contains(&paragraph),
+                "{verb}'s help lacks: {paragraph}"
+            );
+        }
+        for flag in command["flags"].as_array().unwrap() {
+            assert!(page.contains(flag[0].as_str().unwrap()), "{verb}: {flag}");
+        }
+        for path in strings("see") {
+            assert!(
+                page.contains(&format!("\n  docs/{path}\n")),
+                "{verb}: {path}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_verbs_help_ends_with_the_docs_pages_it_names() {
+    let output = priory(&["help", "unpause"]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        stdout(&output),
+        "usage: priory unpause\n\n\
+         Lets the tasks that `priory pause` stopped start again.\n\n\
+         See:\n  docs/daemon/desk.md#pause\n"
     );
 }

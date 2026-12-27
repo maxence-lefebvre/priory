@@ -8,7 +8,7 @@ import { ENDED } from "../acts.js";
 import { nextLabel, stepOf } from "../abbots.js";
 import { ARM_MS } from "../asks.js";
 import { askFor, asked, refresh } from "../data.js";
-import { actionNote, onRoom, plural } from "../desk.js";
+import { actionNote, jamsOf, onRoom, plural } from "../desk.js";
 import { parts, where } from "../frame.js";
 import { idleText, laneCap, moveOptions, noneWaitText } from "../queue.js";
 import { go, replace, selecting } from "../router.js";
@@ -19,9 +19,11 @@ import { store } from "../store.js";
 import { remoteId, rowKey, searched, taskFacets, taskHref, taskLabel, filtered } from "../tasks.js";
 import { GROUPS, byLane, byMachine, byTurn, dropMove, paneId, ownAsk, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
 import { Icon } from "../components/Icon.jsx";
+import { Holders } from "../components/Jam.jsx";
 import { Facets, facetPicks } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { PageTop } from "../components/PhonePage.jsx";
+import { MenuItem, PopMenu } from "../components/PopMenu.jsx";
 import { RemoteActs, Say } from "../components/RemoteActs.jsx";
 import { SLIDE, Settled, keepEscape, plugins, sensors } from "../components/RailAbbots.jsx";
 import { Segmented } from "../components/Segmented.jsx";
@@ -29,7 +31,7 @@ import { TaskActs } from "../components/TaskActs.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader, TurnSentence } from "../components/Turn.jsx";
-import { useQueue, useReads, useRuns, useStore, useTask, useTasks } from "../hooks/useData.js";
+import { useDesk, useQueue, useReads, useRuns, useStore, useTask, useTasks } from "../hooks/useData.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useLiveRuns } from "../hooks/useLiveRuns.js";
 import { useRunbooks } from "../hooks/useRunbooks.js";
@@ -88,20 +90,23 @@ const placeOf = (id) => drawn.bands.map((band) => `${band.band} ${band.tasks.fin
 function pickMove(task, label, seen) {
   if (placeOf(task.id) !== seen) return change({ seen: placeOf(task.id) });
   const option = moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).find((each) => each.label === label);
+  change({ open: null });
   if (option) moveTask(task, option.body, null, true);
 }
 
 const MoveMenu = memo(function MoveMenu({ task }) {
   const { busy, open, seen } = useStore(moving);
-  const toggle = (event) => {
-    if (event.currentTarget.open) change({ open: task.id, seen: placeOf(task.id) });
+  const toggle = (opened) => {
+    if (opened) change({ open: task.id, seen: placeOf(task.id) });
     else if (moving.get().open === task.id) change({ open: null });
   };
+  const trigger = { id: `move-${task.id}`, className: "btn secondary move", "data-move": task.id, "aria-label": `Move ${taskLabel(task.key)}`, "aria-busy": busy === task.id ? "true" : undefined };
   return (
-    <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`} aria-busy={busy === task.id ? "true" : undefined}><Icon name="more" size="s15" /></summary>
-      <div className="pick">{open === task.id ? moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).map((option, at) => (
-        <button key={option.label} type="button" id={`move-${task.id}-${at}`} data-action="move" aria-disabled={busy === task.id ? "true" : undefined} onClick={() => pickMove(task, option.label, seen)}>{option.label}</button>
-      )) : null}</div></details>
+    <PopMenu trigger={trigger} label={<Icon name="more" size="s15" />} align="end" open={open === task.id} onOpenChange={toggle}>
+      {open === task.id ? moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).map((option, at) => (
+        <MenuItem key={option.label} id={`move-${task.id}-${at}`} data-action="move" disabled={busy === task.id} stay onClick={() => pickMove(task, option.label, seen)}>{option.label}</MenuItem>
+      )) : null}
+    </PopMenu>
   );
 });
 
@@ -109,15 +114,6 @@ const MoveNote = memo(function MoveNote({ task }) {
   const notice = useStore(moving).notices.get(task.id);
   return notice ? <p className="note warn" role="status"><Icon name="circle-x" size="s15" /><span>{notice}</span></p> : null;
 });
-
-/** Esc closes an open Move menu and gives its button the focus. */
-function closeMove(event) {
-  const menu = event.key === "Escape" && document.querySelector("details.move[open]");
-  if (!menu) return false;
-  change({ open: null });
-  menu.querySelector("summary").focus();
-  return true;
-}
 
 // A row's run: its last terminal line, and how long it has said nothing when that is far past its step's usual time.
 const Run = ({ run, quiet }) => (
@@ -289,11 +285,15 @@ function Yours({ rows, props }) {
   return <>{rowsOf(open ? rows : rows.slice(0, 3), props)}{open ? null : <button type="button" className="wmore" onClick={() => setAll(true)}>{`${more} more wait on you`}</button>}<a className="open" href="/">Open the Desk</a></>;
 }
 const Empty = ({ text }) => <p className="empty">{text}</p>;
+// A queue jam above the queue it holds (DESIGN.md, Work): its short title, what happens next and its holders.
+const Jam = memo(function Jam({ jam }) {
+  return <div className="wjam"><p>{jam.title ?? jam.what}</p>{jam.next ? <p>{jam.next}</p> : null}<Holders holders={jam.holders} /></div>;
+});
 
 // The groups by turn. The runs gone quiet too long lead the agents' group.
 // The queue keeps every row it holds mounted, the ones a search or a filter leaves out hidden, so
 // a letter typed never takes 400 rows out of the drag.
-function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
+function turnGroups({ rows, every, queue, jams, tasks, wide, props, keep }) {
   const groups = byTurn(rows, queue?.bands);
   const shown = new Set(groups.room.map((row) => rowKey(row.task)));
   const { agents } = groups;
@@ -303,7 +303,7 @@ function turnGroups({ rows, every, queue, tasks, wide, props, keep }) {
   const room = groups.room.length ? <Queue rows={byTurn(every, queue?.bands).room} shown={shown} factoryBands={queue?.bands ?? []} revision={tasks.revision} props={props} /> : <Empty text={queue ? noneWaitText(queue) : "Nothing waits for room."} />;
   return [
     <Group key="agents" id="agents" title={GROUPS[0][1]} count={quiet ? `${agents.length}, ${quiet} quiet too long` : agents.length} wide={wide} keep={`${keep} agents`}>{agents.length ? rowsOf(agents, props) : <Empty text={queue ? idleText(queue) : "No agent runs now."} />}</Group>,
-    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{hold ? <div className="whold"><TurnSentence party={hold.party} why={hold.why} /></div> : null}{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
+    <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{jams.map((jam) => <Jam key={jam.id} jam={jam} />)}{hold ? <div className="whold"><TurnSentence party={hold.party} why={hold.why} /></div> : null}{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
     <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{name === "you" ? <Yours rows={groups.you} props={props} /> : rowsOf(groups[name], props)}</Group> : null))}</Group>,
   ];
 }
@@ -489,6 +489,7 @@ function Board({ wide }) {
   const at = workAt(href);
   const tasks = useTasks();
   const queue = useQueue().data;
+  const jams = jamsOf(useDesk().data);
   const runs = useLiveRuns().data?.runs;
   useMinute();
   // The rows follow the address a draw behind, so a letter typed never waits for 500 rows.
@@ -520,14 +521,14 @@ function Board({ wide }) {
   const mark = (list) => (current ? list.map((row) => (paneId(row.task) === current ? { ...row, current: true } : row)) : list);
   const marked = mark(rows);
   const machines = at.view === "machine" ? byMachine(marked, queue?.unheard) : null;
-  const input = { machines, rows: marked, every: mark(workRows(all, runs)), queue, tasks: tasks.data, wide, props, keep };
+  const input = { machines, rows: marked, every: mark(workRows(all, runs)), queue, jams, tasks: tasks.data, wide, props, keep };
   const groups = at.view === "machine" ? machineGroups(input) : at.view === "lane" ? laneGroups(input) : turnGroups(input);
   const quiet = rows.filter((row) => row.quiet).length;
   const meta = `${rows.length} active${quiet ? `, ${quiet} quiet too long` : ""}`;
   const ended = queue?.ended?.length ? <a href="/history?kind=ended">{`${plural(queue.ended.length, "task")} ended in the last day`}</a> : null;
   const kept = `${at.group ? `&group=${at.group}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
   // On a phone the filters fold into one button, which says how many are on.
-  const facets = <Facets view={at.view} picks={picks} specs={specs} base="/work" items={active} kept={kept} />;
+  const facets = <Facets picks={picks} specs={specs} items={active} at={`/work?view=${at.view}`} kept={kept} />;
   const head = (
     <Head at={at} meta={meta} ended={ended}>
       <div className="views"><Search query={at.q} />{size === "compact" ? <details className="ffold"><summary className="btn secondary">Filters{picks.size ? <span className="num">{picks.size}</span> : null}</summary>{facets}</details> : facets}</div>
@@ -622,7 +623,6 @@ export function workKey(event) {
   // Each entry hears every key: Work's act only while the person sees Work, with the focus in it,
   // or on its own page with the focus outside every panel, as on the rail.
   if (!work || !(work.contains(focus) || (page && !focus?.closest("main > :not(nav)")))) return false;
-  if (closeMove(event)) return true;
   const { key } = event, say = document.getElementById("say"), pick = picked();
   if (key === "j" || key === "k") stepPick(key === "j" ? 1 : -1);
   else if (key === "m") go(withParam(here(), "view", workAt(here()).view === "machine" ? null : "machine"));

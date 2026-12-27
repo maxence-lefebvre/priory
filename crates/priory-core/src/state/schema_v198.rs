@@ -925,3 +925,24 @@ CREATE TABLE IF NOT EXISTS say_speakers (
 CREATE INDEX IF NOT EXISTS outbox_held ON outbox (task) WHERE state = 'held';
 PRAGMA user_version = 248;
 ";
+
+// The head's key and title of another runner's jam, which this machine's tasks table lacks. A side
+// table, unlike ADD COLUMN, runs again on a file the upgrade tests set back.
+pub(super) const SCHEMA_249: &str = "CREATE TABLE IF NOT EXISTS jam_heads (
+  jam   INTEGER PRIMARY KEY,
+  key   TEXT,
+  title TEXT
+);
+PRAGMA user_version = 249;
+";
+
+/// The commit of each branch of a task's stack, read from its worktree when a result arrives, or
+/// null when the read failed.
+pub(super) const SCHEMA_250: &str = "CREATE TABLE IF NOT EXISTS result_heads (
+  run        INTEGER NOT NULL,
+  branch     TEXT NOT NULL,
+  commit_sha TEXT,
+  PRIMARY KEY (run, branch)
+);
+PRAGMA user_version = 250;
+";

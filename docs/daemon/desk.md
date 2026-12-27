@@ -31,7 +31,7 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `memory` | the memory grant | `waits for <N> GB: <command>`, then `; grant <id> of task <task> holds <N> GB for <time>` for the longest held grant. A grant held past an hour while others wait has its own row: `holds <N> GB for <time> while <n> grants wait: <command>` (see [room.md](room.md#memory-gate)) | it was requested, or granted for the held row |
 | `memories` | `memories` | `` <n> memory candidates wait for a person: <name>, <name>; see them with `priory memories` ``. One row while any candidate waits (see [Memory candidates](#memory-candidates)) | the oldest candidate was written |
 | `stall` | the stall | `short of <resource> by <missing>; task <task> waits for room`, while the [queue is stalled](room.md). A `warning` for its first 5 minutes, then an `alarm` unless a person [acknowledged](#acknowledge) it | the queue stalled |
-| `jam` | the jam | `task <task> waits for <resource>, short <missing>; held by <holders>`, each holder a live run's promise or a held memory grant with its task and start, once the [queue is jammed](room.md#jams). An `alarm` unless a person [acknowledged](#acknowledge) it | the head began to wait |
+| `jam` | the jam | `The queue[ on <runner>] is full: <key> has waited <time> for <missing>; held by <holders>`, each holder a live run's promise or a held memory grant with its task's key and title and its start, largest first, once the [queue is jammed](room.md#jams). The item also carries `title`, the first sentence; `head`, the head's `name`, `key` and `title`; `next`, what happens next; `holders`, the list; and `runner`. An `alarm` unless a person [acknowledged](#acknowledge) it, and the room's turn | the head began to wait |
 | `review` | the record's id | `<lane or batch> stayed at its review limit since <time>: its pull requests wait for a person and its new tasks wait to start`, without the new tasks for a batch whose every entry ended, once the count stayed at the limit for `[queue] review_limit_notice` (see [runs.md](runs.md#a-limit-held-too-long)) | the count reached the limit |
 | `pattern` | the failure pattern's id | `` <workflow>/<step>: <n> tasks stopped for one reason: <text>; see it with `priory patterns show <id>` ``, for an open pattern of at least `[patterns] least` tasks, 2 by default (see [patterns.md](patterns.md)) | its latest task stopped |
 | `base` | the repository and branch, such as `owner/repo@main` | `main of owner/repo is red: lint, test (test a::b panicked); 2 tasks wait on it: 12, 14`, each red check of the base's newest snapshot followed by its error line in parentheses when the intake read one, one row per base branch that the checks gates of active tasks wait on (see [waits.md](waits.md#a-red-base-branch)) | the first gate began to wait |
@@ -396,7 +396,8 @@ happens next depends on the task:
   leaves it in the run's queued first prompt, which the task's next run types.
 - A task that waits on a step's ask, at a human step or a plan's approval, runs no agent. TEXT is
   added to that ask as its next revision, `While this waited: A person says: TEXT`, so the person
-  who answers reads it, and queued for the task's next agent run.
+  who answers reads it, and queued for the task's next agent run. An answer that moves the task to
+  a model step wakes it there at once, so that run reads TEXT.
 - A task in a [debate](debates.md) holds TEXT for the step after the debate, so no debater reads it.
 - A `done` task whose pull request is open reopens as its next generation, with TEXT as the first
   prompt, as [feedback reopens a done task](routing.md#feedback-reopens-a-done-task). It reopens on
@@ -430,8 +431,8 @@ moves with its task to another runner, and `priory unsay KEY RUNNER:PROMPT` take
 A TEXT the daemon accepted is never dropped, except a done task's kept TEXT that its note
 reports. When a task ends before its run read TEXT, TEXT stays
 queued, and a reopen or a revive starts the next generation with TEXT in its first prompt. A task
-that ends done with TEXT unread shows `done with a say no run read: TEXT` as its reason, the only
-place it shows when its pull request merged.
+that ends with TEXT unread names it in its reason, such as `done with a say no run read: TEXT`, the
+only place it shows when its pull request merged ([runs.md](runs.md#a-persons-words-before-a-result)).
 
 ## Pause
 

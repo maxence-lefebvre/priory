@@ -1,7 +1,7 @@
 // The review page's reading model: its address, what each file is, the description's sections,
 // folds and summary, a push while the person reads, and the lines a keyboard walks. Only page.js holds
 // it: app.js keeps review.js, what other pages and the keys need.
-const PLACES = ["guide", "diff", "files", "description"];
+const PLACES = ["guide", "diff", "files", "description", "shots", "send"];
 
 /** What the address `search` names: a file, a line on its old or new side, and a place. */
 export function reviewOf(search) {

@@ -104,9 +104,14 @@ fn with_no_max_prs_a_stack_of_four_opens_four_pull_requests() {
     assert_eq!(pull_requests_created(&setup), 4);
 }
 
-/// Task 1, which opened the stack `STACK` and sleeps on its checks.
+/// Task 1, which opened the stack `STACK` and sleeps on its checks. Its result came before its
+/// lower branches, so GitHub's read of each lower head confirms the head its events name.
 pub(crate) fn opened_stack(name: &str) -> Setup {
     let setup = asked_to_open_stack(name, OPEN_PR, &STACK);
+    for number in [7, 8] {
+        let head = format!("{number}{} 0", "0".repeat(39));
+        fs::write(setup.dir.join(format!("fake/pr-head-{number}")), head).unwrap();
+    }
     let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
     assert!(answered.status.success(), "{answered:?}");
     setup.until("tasks", |rows| rows[0][4] == "asleep");
@@ -296,9 +301,21 @@ fn a_stack_whose_every_pull_request_is_green_posts_one_report_naming_the_one_to_
     stays_asleep_after(&setup, 1);
     assert_eq!(reports(), Vec::<serde_json::Value>::new());
 
+    // GitHub reads #7 at its new head too.
+    let read = format!("{} 0", moved.data["head_sha"].as_str().unwrap());
+    fs::write(setup.dir.join("fake/pr-head-7"), read).unwrap();
     setup.publish(&green_again);
 
-    setup.until("inbox", |rows| rows.len() == 8);
+    // The reads of #7 and #8 land in any order, so wait for the report, not for a row count.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while reports().is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "no report: {:?}",
+            setup.rows("inbox")
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
     stays_asleep_after(&setup, 1);
     assert_eq!(
         reports(),

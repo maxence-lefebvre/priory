@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
-import { tap } from "../.storybook/hands.js";
+import { pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { history as address } from "../router.js";
 import { ReviewPage } from "./Review.jsx";
@@ -368,7 +368,7 @@ const quizInFoot = async (canvasElement, canvas, hand) => {
   await canvas.findByText("Not this one");
   const foot = within(canvasElement.querySelector(".rvacts"));
   for (const name of [/Try again/, /Next question/, /Skip/, /Answer/]) {
-    const button = foot.getByRole(name.source === "Answer" ? "link" : "button", { name });
+    const button = foot.getByRole("button", { name });
     const box = button.getBoundingClientRect();
     await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
     await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
@@ -405,8 +405,11 @@ export const QuizFootKeyboard = { ...phoneQuiz, globals: { viewport: { value: "k
 // The four places of a phone's header on one row: each radio at the same top.
 const oneRow = async (canvasElement) => {
   const tops = [...canvasElement.querySelectorAll('.rvtop [role="radio"]')].map((one) => Math.round(one.getBoundingClientRect().top));
-  await expect(tops).toHaveLength(4);
+  await expect(tops.length).toBeGreaterThanOrEqual(4);
   await expect(new Set(tops).size).toBe(1);
+  // No place's word is cut, and the header stays inside the screen.
+  for (const one of canvasElement.querySelectorAll('.rvtop [role="radio"]')) await expect(one.scrollWidth).toBeLessThanOrEqual(one.clientWidth);
+  await expect(canvasElement.querySelector(".rvtop").scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 };
 const placesInARow = {
   parameters: { server: routes({ "GET /api/tasks/1/guide": READ }) },
@@ -427,3 +430,82 @@ const placesInARow = {
 export const PlacesInARow = { ...placesInARow, globals: { viewport: { value: "phone" } } };
 /** At 360 wide too. */
 export const PlacesInARowSmall = { ...placesInARow, globals: { viewport: { value: "small" } } };
+
+// The task with screenshots, so a phone's header has a fifth place, Shots.
+const SHOT = { id: 31, run: 7, kind: "image", caption: "order page", commit_sha: HEAD, bytes: 1000, sha256: "0", created: ago(30), approved: false, viewport: { width: 390, height: 600 }, scheme: "light", before: null };
+const WITH_SHOTS = { ...TASK, results: [{ run: 7, step: "implement", outcome: "done", attachments: [SHOT] }] };
+const PICTURE = () => new Response(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="390" height="600"><rect width="390" height="600" fill="#eee"/></svg>'], { type: "image/svg+xml" }), { status: 200 });
+/** At 360 wide with screenshots: Guide, Diff, Files, Description and Shots on one row, Shots open too. */
+export const FivePlacesInARow = {
+  globals: { viewport: { value: "small" } },
+  parameters: { server: routes({ "GET /api/tasks/1": WITH_SHOTS, "GET /api/tasks/1/guide": READ, "GET /api/evidence/31": PICTURE }) },
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await waitFor(() => expect(canvasElement.querySelectorAll('.rvtop [role="radio"]')).toHaveLength(5));
+    await step("ready", () => oneRow(canvasElement));
+    for (const name of ["Diff", "Files", "Description", "Shots", "Guide"]) {
+      await tap(canvas.getByRole("radio", { name }));
+      await step(name, () => oneRow(canvasElement));
+    }
+  },
+};
+
+// The person's review on the pull request: no drafts yet.
+const REVIEW = { state: "ready", repo: "acme/shop", pull_request: 212, head: HEAD, diff_reason: null, login: "sam-acme", drafts: [], held: null, sent: [], waits: null, caps: { drafts: 200, text: 4096, review: 60000 } };
+const WORDS = "Name the limit in the config.";
+const boxOf = (canvas) => canvas.queryByRole("textbox", { name: "Comment on lines 10 to 11" });
+
+/** An open comment box keeps its words through a step, the quiz and the end of the review. */
+export const CommentThroughTheGuide = {
+  args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" },
+  parameters: { server: routes({ "GET /api/tasks/1/guide": READ, "GET /api/tasks/1/review": REVIEW }) },
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await step("lines 10 and 11 of retry.rs get an open box with words", async () => {
+      const code = await waitFor(() => {
+        const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector("code[data-code]");
+        expect(found).toBeTruthy();
+        return found;
+      }, { timeout: 8000 });
+      code.focus();
+      for (let at = 1; at <= 10; at += 1) {
+        await userEvent.keyboard("{ArrowDown}");
+        await waitFor(() => expect(address.location.search).toContain(`line=${at}`));
+      }
+      await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+      await waitFor(() => expect(address.location.search).toContain("line=11"));
+      await pressKey("c");
+      await userEvent.type(await waitFor(() => {
+        const box = boxOf(canvas);
+        expect(box).toBeTruthy();
+        return box;
+      }), WORDS);
+    });
+    await step("step 2, then step 1, which shows lines 20 to 24 of the box's file: the box and its words stay", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: /^Walk / }));
+      await canvas.findByRole("heading", { name: "The module is public" });
+      await wait(300);
+      await expect(boxOf(canvas)).toHaveValue(WORDS);
+      await userEvent.click(within(canvasElement.querySelector(".gdwalk")).getAllByRole("button", { name: /Backoff: 1, 5 and 25 minutes/ })[0]);
+      await canvas.findByRole("heading", { name: "Backoff: 1, 5 and 25 minutes" });
+      await wait(500);
+      await waitFor(() => expect(boxOf(canvas)).toHaveValue(WORDS));
+    });
+    await step("the quiz: the box and its words stay", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: "Quiz" }));
+      await canvas.findByText("Quiz, question 1 of 2");
+      await wait(300);
+      await expect(boxOf(canvas)).toHaveValue(WORDS);
+    });
+    await step("the end of the review and back: the box and its words stay", async () => {
+      await userEvent.click(within(canvasElement.querySelector(".rvacts")).getByRole("button", { name: /^Answer/ }));
+      await waitFor(() => expect(address.location.search).toContain("place=send"));
+      await wait(300);
+      await pressKey("Escape");
+      await waitFor(() => expect(address.location.search).not.toContain("place=send"));
+      await waitFor(() => expect(boxOf(canvas)).toHaveValue(WORDS));
+    });
+  },
+};

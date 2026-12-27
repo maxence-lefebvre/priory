@@ -55,17 +55,19 @@ export const keysOf = (tree) => {
   return keys;
 };
 
-/** A folder's files, its added and deleted lines, and how many of them `viewed(file)` counts. */
-export function countOf(folder, viewed) {
+/** A folder's files, its added and deleted lines, how many of them `viewed(file)` counts, and the drafts on them by path. */
+export function countOf(folder, viewed, drafts = new Map()) {
   let added = 0;
   let deleted = 0;
   let seen = 0;
+  let drafted = 0;
+  for (const path of new Set(folder.all.map((file) => file.path))) drafted += drafts.get(path) ?? 0;
   for (const file of folder.all) {
     added += file.added ?? 0;
     deleted += file.deleted ?? 0;
     if (viewed(file)) seen += 1;
   }
-  return { files: folder.all.length, added, deleted, viewed: seen };
+  return { files: folder.all.length, added, deleted, viewed: seen, drafts: drafted };
 }
 
 const matches = (path, filter) => path.toLowerCase().includes(filter);

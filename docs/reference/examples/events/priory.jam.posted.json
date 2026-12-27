@@ -7,10 +7,24 @@
     "runner": "desktop",
     "state": "opened",
     "key": "github:acme/widgets#42",
+    "title": "Speed up the build",
     "resource": "memory",
     "missing": "6.0 GB",
     "line": "task 3 waits for memory, short 6.0 GB; held by task 7 holds a 10.0 GB grant since 08:12",
-    "since": "2026-11-21T09:30:00Z"
+    "since": "2026-11-21T09:30:00Z",
+    "holders": [
+      {
+        "holds": "grant",
+        "task": 7,
+        "key": "github:acme/widgets#40",
+        "title": "Fix the login",
+        "bytes": 10737418240,
+        "memory": "10.0 GB",
+        "since": "2026-11-21T08:12:00Z",
+        "is": null,
+        "marked": false
+      }
+    ]
   },
   "links": []
 }

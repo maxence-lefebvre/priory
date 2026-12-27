@@ -22,6 +22,50 @@ Explorer treats every list as one query over the factory. Saved views and facet 
 so nobody has to learn a syntax. The Desk is a deck of the person's turns. An ask opens into a detail that
 puts the decision first and everything to read after it.
 
+## Index of components
+
+Each component's rules are under [Components](#components), in this order:
+
+- [Turn marks](#turn-marks)
+- [State tile](#state-tile)
+- [Explorer list](#explorer-list)
+- [Desk](#desk)
+- [Factory menu](#factory-menu)
+- [Search](#search)
+- [Memory candidates](#memory-candidates)
+- [History](#history)
+- [Unrouted events](#unrouted-events)
+- [Add](#add)
+- [Asks list](#asks-list)
+- [Routed ask](#routed-ask)
+- [Another runner's ask](#another-runners-ask)
+- [Ask detail](#ask-detail)
+- [Markdown](#markdown)
+- [Link cards](#link-cards)
+- [Review](#review)
+- [Pull request summary](#pull-request-summary)
+- [Trace waterfall and run blocks](#trace-waterfall-and-run-blocks)
+- [Answer history](#answer-history)
+- [Appearance screen](#appearance-screen)
+- [Notifications screen](#notifications-screen)
+- [Task row and run row](#task-row-and-run-row)
+- [Another runner's task](#another-runners-task)
+- [Work](#work)
+- [Task detail](#task-detail)
+- [Batch page and lane graph](#batch-page-and-lane-graph)
+- [Panel chrome](#panel-chrome)
+- [Terminal pane](#terminal-pane)
+- [Reports and tables](#reports-and-tables)
+- [Reports panel](#reports-panel)
+- [Flows panel](#flows-panel)
+- [Costs panel](#costs-panel)
+- [Journals panel](#journals-panel)
+- [Abbot panel](#abbot-panel)
+- [Runbooks page](#runbooks-page)
+- [Buttons and inputs](#buttons-and-inputs)
+- [Empty, loading and error states](#empty-loading-and-error-states)
+- [Motion](#motion)
+
 ## Principles
 
 1. **The desk comes first.** What waits on a person (asks, blocked tasks, uncertain prompts, room
@@ -323,6 +367,17 @@ and the rubric red `--count`.
 Every component below lists its states. Build no state that is not listed without adding it here
 first. Icons come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG.
 
+### Popup menus
+
+Every popup menu is `PopMenu` in `components/PopMenu.jsx`, on Base UI's Menu: the Desk card's
+More, the terminal's More, Work's Move and the facet chips. Its button says `aria-haspopup="menu"`
+and `aria-expanded`. The menu sits on `--surface` with a `--line` edge, one `--control` row per
+act, and stays 8 px inside the screen, scrolling when the screen is too short. The arrow keys walk
+its acts. Esc and a tap outside close it and give the focus back to its button, and the tap that
+closes it presses nothing under it. A sheet stays a modal `dialog`, never a menu.
+
+States: closed, open, and an act disabled while its write is in flight, in `--text-3`.
+
 ### Turn marks
 
 A turn mark says whose turn it is: a 16 px shape with a name for screen readers, drawn by `Mark`
@@ -450,8 +505,8 @@ Every list panel (desk, asks, tasks, runs, inbox) is the same explorer over one 
    moves to the view's menu, and the row never scrolls sideways.
 2. **Facet chips**: one chip per facet the panel offers (lane, band, risk, step, runner, age, task, command),
    `--chip` tall like the views, with `--radius-sm` and a `--control-line` edge. Tapping one
-   opens a menu under it with values and counts, at every width. The menu starts at the chip's left edge,
-   or ends at its right edge when it would cross the panel's. A set chip takes `--action-soft` and `--action-text`, shows its value
+   opens a [menu](#popup-menus) under it with values and counts, at every width. The menu starts at
+   the chip's left edge, and shifts or flips to stay on screen. A chip holds one value. A set chip takes `--action-soft` and `--action-text`, shows its value
    and an `x` that clears it. The facet row shows on a phone too.
 3. **Rows**, grouped by the view's sections, as described for each panel below.
 
@@ -462,7 +517,9 @@ question wraps to two lines instead of truncating.
 
 The Desk is a deck of the person's turns, one card at a time. Its address names the card:
 `/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`. A turn is an item of the desk's
-`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm. The deck keeps the
+`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm that is not the
+room's. A queue jam, and a stall whose sweeper is at work, wait on the room: they are no turn, and
+the count and the badges leave them out. The deck keeps the
 order of the Yours list: Work stopped, Quick, To read, then From abbots and the factory, each in the
 server's order. So the card's "6 of 15" is the sixth row, and Next and J open the row under it.
 
@@ -575,7 +632,15 @@ factory. Each row is the [task row](#task-row-and-run-row) and opens its card: t
 then the key, step and runner, then one sentence, such as "The agent recommends staging-b", the
 command its answer runs, or why its task stopped. An ask's options never show in a row. Under them, **Waiting on others** lists the rest of the desk
 with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and
-worktrees that stay. Snoozed opens with **Work put off**: each stopped task or prompt put off with
+worktrees that stay. A queue jam's row has the head's key, title and runner, the daemon's one
+sentence as its title, three lines at most, what happens next in `--text-2`, then the holders as a
+list: one per line over a `--line` rule, the task's key and title, what it holds and since when in
+`--text-3`, and the memory in mono at the line's end, largest first. Work shows the same block above
+the queue it holds.
+
+A card whose title is a task's own, a stopped task, a prompt or a command, cuts the title at three
+lines on a phone and two from 600 px, with the whole title in its tooltip. Every other alarm's title
+is the daemon's short sentence. Snoozed opens with **Work put off**: each stopped task or prompt put off with
 Later, when it comes back, and Bring back, which ends its snooze now.
 
 - A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest
@@ -1127,7 +1192,7 @@ written, in a `.mdl` span that takes the Markdown link and code styles. Text a p
 accepts is `strict`, as a plan is: every plan, and a memory candidate's text and current text, with
 its name and description showing hidden characters as code points. Text a person typed shows as typed, with autolinks and line breaks, since GFM would
 read `__init__.py` or `a *b* c` as emphasis: their message to an abbot, their report thread
-comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.md)).
+comments and every plan comment ([markdown.md](docs/daemon/markdown.md)).
 
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
@@ -1203,10 +1268,10 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   on its opening line, or whose source styles, configures or comments, draws with its Source row
   open under the note "This chart sets styles or holds text that the drawing may not show." A
   chart never holds an answer back
-  ([agent-markdown.md](docs/design/agent-markdown.md#charts)).
+  ([markdown.md](docs/daemon/markdown.md#charts)).
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
-  ([agent-markdown.md](docs/design/agent-markdown.md#limits)).
+  ([markdown.md](docs/daemon/markdown.md#limits)).
 - A table scrolls sideways inside its box, which a keyboard reaches: a region named "Table, N
   columns".
 - A check list's open item shows an empty box in `--text-3`.
@@ -1268,14 +1333,15 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   ask is open, a secondary "Answer `A`", which opens the ask's own options. The tree takes 264 px
   on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
   the file's path, then each file as a card. A key hint bar spans the foot.
-- **Phone**: the frame's tab bar hides. A header holds "‹" and four places as a segmented
-  control: Guide, Diff, Files and Description, each as wide as its word, on one row down to 360 px. Each place keeps its own
-  scroll and its position in the header. The guide's strip sits under the header in every place.
-  The diff is unified, with wrapped lines. The first place is Guide, unless the address names a
-  file. Guide holds the head, the guide's panel and the description's summary, or the walk, where
-  a step draws its own lines under its text. The foot holds "Read the diff, N files" or "Next file:
-  name", and Answer. While a step is open, the Diff place's foot holds "Back to step N, at line L
-  `0`", which returns to the step's line. The header's "‹" is the only way
+- **Phone**: the frame's tab bar hides. A header holds "‹" and the places as a segmented control:
+  Guide, Diff, Files and Description, and Shots when the task has screenshots, each as wide as its
+  word, on one row down to 360 px. Each place keeps its own scroll and its position in the header.
+  The guide's strip sits under the header in every place. The diff is unified, with wrapped lines.
+  The first place is Guide, unless the address names a file. Guide holds the head, the guide's
+  panel and the description's summary, or the walk, where a step draws its own lines under its
+  text. The foot holds "Read the diff, N files" or "Next file: name", and Answer. While a step is
+  open, the Diff place's foot holds "Back to step N, at line L `0`", which returns to the step's
+  line. The header's "‹" is the only way
   back: the head drops "‹ Task".
 - **File card**: `--surface`, a `--line` edge, `--radius-card`. Its sticky head holds the path in
   mono with its folder in `--text-3`, a tag for what the file is ("new", "deleted", "renamed, 98%
@@ -1286,7 +1352,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   lines".
 - **Lines**: an added line on `--ok-soft`, a removed one on `--danger-soft`, its number on the same
   tint, with a 4 px bar in `--ok-text` or `--danger-text`. A changed word sits on `--diff-add-word`
-  or `--diff-del-word`. The picked line sits on `--you-soft`. Code is mono, 12.5 px on 20 px.
+  or `--diff-del-word`. Picked lines and their numbers sit on `--you-soft`, unmixed with the line's
+  tint. Code is mono, 12.5 px on 20 px.
 - **Syntax**: `--syn-keyword`, `--syn-function`, `--syn-constant`, `--syn-string` and
   `--syn-comment` (italic), each at 4.5:1 or more on every line background, as `contrast.js`
   asserts. No gold: gold stays the person's. Colours come after the text with no change of layout.
@@ -1329,9 +1396,12 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   page says "The diff is being fetched from GitHub" and reads the task again every 2 s.
 - **Keys**: a touch screen shows no key hints: no hint bar, and no `kbd` on a button or the filter.
   `]` and `[` the next and previous file, `↓` `↑` a file's lines, and `J` `K` too until a guide is
-  ready. With a ready guide, `J` and `K` open the next and previous station, and `0` returns to the
-  open step or to where a quiz's line moved the diff from. `V` mark
-  viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
+  ready, `Shift` with them more or fewer lines. With a ready guide, `J` and `K` open the next and
+  previous station, and `0` returns to the open step or to where a quiz's line moved the diff from.
+  `C` comment on the picked lines, `V` mark viewed, `D` the description, `T` the tree, `/` the
+  filter, `S` the screenshots, except while the quiz holds the focus, `A` the end of the review,
+  `Esc` the Desk. In the screenshots, `]` and `[` move between them, `F` shows the diff and `Esc`
+  goes back. In a comment, `Ctrl` `Enter` saves and `Esc` cancels.
   `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
   file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
   the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
@@ -1397,6 +1467,74 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Screen reader**: the tree is a `tree` of `treeitem`s with one tab stop. Each line reads its
   change and its number, such as "added line 12:", and the gutter is hidden. A move between lines
   is announced in a live region. Focus never jumps: only the diff's own column scrolls.
+- **Comment**: a click or a drag on line numbers, a tap, or `Shift` with the arrows picks lines.
+  A named "+" ("Comment on these lines", 24 px, 30 px on a coarse pointer, `--text` on `--surface`
+  with a `--control-line` edge) sits left of the last picked line's number, in room the gutter keeps
+  for it, so it hides no number. It opens the box under the lines: "Comment on lines 21 to 23", a
+  hint, a 16 px field, "Kept as a draft until you send. It goes with your answer, and GitHub gets
+  it as login.", Cancel and a primary "Save draft". The box scrolls itself into the room between the
+  bar and the keyboard, with its last line above it. A save that fails keeps the words, says why in
+  `--danger-text` and turns the button to "Save again". No "+" shows where no comment can go.
+  One box is open at a time: "+", `C`, Edit or a pin over a box with unsaved words says "Save or
+  cancel the comment you are writing first." and keeps it. A new comment's words move to new lines.
+  The box keeps the head its lines were picked on, through a push shown, and keeps its focus when a
+  draft arrives on its file. An edit whose draft was sent or deleted stays, as a new comment. A
+  box whose lines the diff on screen does not show sits above the file's lines with its quote, and
+  above the list when its file left the diff: an open box is always on the page. It takes the
+  focus when the person opens it, never when it is drawn again. A save runs once at a time.
+- **Drafts**: a draft is a card on `--you-soft` between its lines: "Your draft" and its lines in
+  mono, its words, ghost Edit and Delete. Delete reads "Deleting" until the reply. A draft a push
+  moved says "A push moved it here from lines 11 to 12."; one on lines a push removed sits above
+  its file's lines, "On an older commit: abc1234 lines 40.", with the line it quoted. The tree shows
+  a gold count per file and per folder, named "2 drafts". "Your drafts N" lists them under the
+  description, each a button that opens it.
+- **Screenshots**: a desktop shows before and after side by side under a bar: previous and next,
+  "1 of 2: order page, 390 light", "Click the picture to pin a note.", and "Show the diff `F`". A
+  phone shows "Screenshots", Before and After as a segmented control, the picture within 52% of the
+  screen, then the bar. Each picture is a button named for its screenshot: arrows move a cross,
+  `Enter` pins. A pin is a 26 px gold disc with its number. The foot says "A note on a screenshot
+  goes to the agent only. GitHub does not get it."
+- **End**: `A` or Answer opens "What your answer sends", or "What your review sends" with no ask.
+  On a wide screen the end takes the Files column's width, 640 px, and the head drops the pull
+  request pin and "N of M files viewed", which the end names itself. A box "To GitHub: one review
+  with N comments" says "On repo#212, posted as login, the login this Priory uses." and lists them,
+  each a button to its lines. A box "To the agent" lists the notes on screenshots. Three comments
+  and a note fit above the options at 1440x900. A longer list ends in a strip, "2 more below", that
+  counts every comment, the summary and the written answer out of sight, and scrolls to them, and the options stay in the foot. A ghost "Add a summary" says "GitHub shows it
+  as the review's text, and the agent reads it first." "Not sent: which files you viewed. That stays
+  on this device." The foot holds each option of the ask, "Send
+  back with 3 comments and 1 note", with "5 s to undo." or "It cannot be undone. Tap twice.", the
+  recommended one drawn as the Desk draws it and marked "Recommended.". Then a secondary "Rebase and
+  resolve conflicts", which writes its line into the answer and sends nothing, and ghost "Write an
+  answer", "Send 3 comments, answer later" and "Open the ask". The written answer says "It goes to
+  the agent only, with the 3 comments. GitHub gets the comments and the summary, not this answer."
+  Without an ask it says the agent reads them at its next turn. The summary, kept per pull request,
+  and the written answer, kept per ask, outlive a visit to the diff, a reload, an Undo and a new
+  ask. An answer written for an older revision stays, with "You wrote this answer for revision 2.
+  The question changed since: read revision 3 before you send it." Once the review applies, a field
+  clears only while it holds the words that review carried, also when it applied while the page was
+  away. New options, options whose drafts,
+  words or head changed, and an answer box that opens, take no tap for 600 ms, and an armed option
+  disarms. "Write an answer" keeps its room once the box opens, so nothing slides under a second tap.
+- **Undo**: one tap sends the comments and the answer together, held 5 s. A strip at the foot of
+  the page shows the countdown, "Sending your answer and your 3 comments. Nothing goes to the agent
+  or GitHub for 5 s." and "Undo `Z`". An undo brings the drafts back as they were, "Undone: ...,
+  back as they were." An answer that cannot be undone, such as Merge, arms on the first tap, "Tap
+  again: Merge with 3 comments", and goes on the second, with no hold. A reload keeps the hold. An
+  undo whose request failed keeps the strip and its Undo, with why beside them. A send whose reply
+  dropped says "Not confirmed", then shows the hold or the review the server has. A held review the
+  server refused says why once its hold ends, and one it applied says "Sent:". "Not confirmed" stays,
+  with the options and sends off, until a read names the call; only a call the server refused or withdrew reads "Not sent". An undo
+  whose reply dropped leaves the strip once a read shows the review gone.
+- **Not on GitHub**: on the end's 640 px, "The agent has your answer. GitHub does not have the
+  review." and the time in 24 hours, or "GitHub may have the review." when the post did not say,
+  a box "Delivered to the agent", a `--danger-soft` box "Not posted on GitHub" with GitHub's reason
+  and the comments, what to do ("sign in again with gh auth login on the runner, then post again"),
+  then a primary "Post the review again" and "Copy the 3" in the foot.
+- **Cannot comment**: a task on another runner says "This task runs on runner name: its drafts and
+  its diff stay there. Comment in that runner's web view." A merged or closed pull request says
+  comments still reach the agent. Offline, a warning line says "You are offline. What you write
+  stays in its box: save it once you are back." No button stays that does nothing.
 
 ### Pull request summary
 
@@ -1657,7 +1795,8 @@ server's `turn`.
   sends `POST /api/tasks/{id}/move` with the revision the page drew, as `priory move --expected`
   does. The row shows at its new place at once. A refused move puts it back and says why under it,
   with the `circle-x` icon in `--warn-text`. Move is an icon button under the row's age, named
-  "Move ENG-239", 44 px square on a coarse pointer. The group's head reads "Waiting for room 4" on
+  "Move ENG-239", 44 px square on a coarse pointer. Its [menu](#popup-menus) opens under it, at its
+  right edge, and closes once a move is picked; Move stays busy until the reply. The group's head reads "Waiting for room 4" on
   one line, and the key bar says the rows drag. Up next,
   the strip of the next 3 runs as on the Desk, and the Lane caps strip end the group. With no task
   waiting it says "Nothing waits. A new task starts as soon as a runner has room."
@@ -1947,7 +2086,8 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
   the input and a `--term-yellow` line says why. Escape or "Type" again closes it. An ended run
   has no "Type".
 - Header: the `terminal` icon, session name in mono, run id, "Type" with the `message-text` icon,
-  "Copy screen", "Fit", and a menu (`more`). The menu holds "Copy attach command", which copies
+  "Copy screen", "Fit", and More (`more`), whose [menu](#popup-menus) opens under it, at its
+  right edge, outside the pane's clip. The menu holds "Copy attach command", which copies
   `priory attach N --read-only`, since a page cannot open a tmux client, and the keyboard rows
   below. Under 480 px of pane width the buttons show their icon only, with their name as a label,
   and under 400 px the run id hides.

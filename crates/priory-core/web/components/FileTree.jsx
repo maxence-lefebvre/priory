@@ -6,11 +6,18 @@ import { countOf, foldersOf, keyed, rowsOf } from "../filetree.js";
 import { kindOf } from "../reading.js";
 import { Icon } from "./Icon.jsx";
 
+const NO_DRAFTS = new Map();
+
 const Lines = memo(function Lines({ added, deleted }) {
   return <span className="rvlines num">{added ? <span className="add">{`+${added}`}</span> : null}{deleted ? <span className="del">{`-${deleted}`}</span> : null}</span>;
 });
 
-const Row = memo(function Row({ row, on, current, folded, viewed, count, steps, step, onOpen, onFold, onFocus, onViewed, onKeyDown }) {
+/** The person's drafts on a file or under a folder, in gold, which marks what is theirs. */
+const Drafts = memo(function Drafts({ count }) {
+  return count ? <span className="ftdrafts" role="img" aria-label={count === 1 ? "1 draft" : `${count} drafts`}>{count}</span> : null;
+});
+
+const Row = memo(function Row({ row, on, current, folded, viewed, count, drafts, steps, step, onOpen, onFold, onFocus, onViewed, onKeyDown }) {
   const shown = marked(row.name);
   const folder = row.kind === "folder";
   const kind = folder ? null : kindOf(row.node);
@@ -22,10 +29,8 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, steps, 
       onFocus={onFocus} onKeyDown={onKeyDown} onClick={() => (folder ? onFold(row.path, !folded) : onOpen(row.node))}>
       {folder ? <Icon name={folded ? "chevron-right" : "chevron-down"} size="s15" />
         : <input type="checkbox" tabIndex={-1} checked={viewed} aria-label={`Viewed ${shown.text}`} onClick={(event) => event.stopPropagation()} onChange={(event) => onViewed(row.node, event.target.checked)} />}
-      <span className="ftname mono"><span className="ftn">{shown.text}</span>{folder ? <span className="ftsub">{`${count.files} ${count.files === 1 ? "file" : "files"}, ${count.viewed} viewed `}<Lines added={count.added} deleted={count.deleted} /></span> : null}</span>
-      {folder ? null : tag ? <span className="ftmeta">{tag}</span> : null}
-      {steps?.length ? <span className="ftsteps" aria-label={steps.length === 1 ? `step ${steps[0]}` : `steps ${steps.join(", ")}`}>{steps.map((n) => <span key={n} className={n === step ? "on" : undefined}>{n}</span>)}</span> : null}
-      {folder ? null : <Lines added={row.node.added} deleted={row.node.deleted} />}
+      <span className="ftname mono"><span className="ftn">{shown.text}</span>{folder ? <span className="ftsub">{`${count.files} ${count.files === 1 ? "file" : "files"}, ${count.viewed} viewed `}<Lines added={count.added} deleted={count.deleted} /><Drafts count={count.drafts} /></span> : null}</span>
+      {folder ? null : <span className="ftend">{tag ? <span className="ftmeta">{tag}</span> : null}<Drafts count={drafts} />{steps?.length ? <span className="ftsteps" aria-label={steps.length === 1 ? `step ${steps[0]}` : `steps ${steps.join(", ")}`}>{steps.map((n) => <span key={n} className={n === step ? "on" : undefined}>{n}</span>)}</span> : null}<Lines added={row.node.added} deleted={row.node.deleted} /></span>}
     </li>
   );
 });
@@ -38,7 +43,7 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, steps, 
  * With a guide, `steps` maps a file to the numbers of the steps that show it, `step` is the step
  * walked now, and `only` the files a choice above the tree keeps, as the guide's outside.
  */
-export const FileTree = memo(function FileTree({ tree, current, folded, isViewed, onOpen, onFold, onViewed, filterRef, steps = null, step = null, only = null, above = null }) {
+export const FileTree = memo(function FileTree({ tree, current, folded, isViewed, onOpen, onFold, onViewed, filterRef, drafts = NO_DRAFTS, steps = null, step = null, only = null, above = null }) {
   const [filter, setFilter] = useState("");
   const foldedSet = useMemo(() => new Set(folded), [folded]);
   const rows = useMemo(() => rowsOf(tree, { folded: foldedSet, filter, only }), [tree, foldedSet, filter, only]);
@@ -72,7 +77,7 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
     if (done.foldAll) onFold(foldersOf(tree), true);
     if (done.open) onOpen(done.open);
   };
-  const counts = useMemo(() => new Map(rows.filter((row) => row.kind === "folder").map((row) => [row.key, countOf(row.node, isViewed)])), [rows, isViewed]);
+  const counts = useMemo(() => new Map(rows.filter((row) => row.kind === "folder").map((row) => [row.key, countOf(row.node, isViewed, drafts)])), [rows, isViewed, drafts]);
   const all = foldersOf(tree);
   const allFolded = all.length > 0 && all.every((path) => foldedSet.has(path));
   return (
@@ -101,7 +106,7 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
           {rows.map((row, index) => (
             <Row key={row.key} row={row} on={index === stop} current={row.key === currentKey} folded={row.kind === "folder" && foldedSet.has(row.path)} viewed={row.kind === "file" && isViewed(row.node)}
               steps={row.kind === "file" ? steps?.get(row.node) : undefined} step={step}
-              count={counts.get(row.key)} onOpen={onOpen} onFold={(path, on) => onFold([path], on)} onFocus={() => setAt(index)} onViewed={onViewed} onKeyDown={onKeyDown} />
+              count={counts.get(row.key)} drafts={row.kind === "file" ? drafts.get(row.path) ?? 0 : 0} onOpen={onOpen} onFold={(path, on) => onFold([path], on)} onFocus={() => setAt(index)} onViewed={onViewed} onKeyDown={onKeyDown} />
           ))}
         </ul>
       ) : <p className="note">{filter ? `No file's path holds “${filter}”.` : "No file is left out of the guide."}</p>}

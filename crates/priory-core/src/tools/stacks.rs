@@ -316,8 +316,9 @@ fn lone_cancels(
         .collect())
 }
 
-/// Records whether gate `wait` of `task`'s stack is green. When that makes every open gate green,
-/// posts one report naming the pull request to merge first, since only a person merges a stack.
+/// Records whether gate `wait` of `task`'s stack is green. When that makes every open pull request
+/// green at a gate of the task's newest result, posts one report naming the pull request to merge
+/// first, since only a person merges a stack.
 pub(super) fn stack_green(
     tx: &Transaction,
     wait: i64,
@@ -328,7 +329,11 @@ pub(super) fn stack_green(
     let all_green = || -> rusqlite::Result<bool> {
         tx.query_row(
             "SELECT NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND daemon
-               AND fired IS NULL AND withdrawn IS NULL AND green IS NOT 1)",
+               AND fired IS NULL AND withdrawn IS NULL AND green IS NOT 1)
+             AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = ?1 AND state = 'open'
+               AND NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND daemon AND kind = 'checks'
+                 AND resource = pull_requests.resource AND fired IS NULL AND withdrawn IS NULL
+                 AND green IS 1 AND run = (SELECT max(run) FROM results WHERE task = ?1)))",
             [task],
             |row| row.get(0),
         )
@@ -642,8 +647,7 @@ pub(super) fn done(
         None => None,
     };
     let Some(after) = after else {
-        let reason = stranded_say(tx, task)?;
-        set(tx, task, "done", None, reason.as_deref())?;
+        set(tx, task, "done", None, None)?;
         let Some(from) = from else {
             return Ok((true, None));
         };
@@ -661,24 +665,6 @@ pub(super) fn done(
         false,
     )?;
     Ok((true, kill))
-}
-
-/// The reason a task ends done with a person's `say` that no run read, such as at a merge. The say
-/// stays queued, so a reopen still carries it.
-fn stranded_say(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
-    let said: Option<String> = tx
-        .query_row(
-            "SELECT said FROM says CROSS JOIN outbox ON outbox.id = says.outbox WHERE task = ?1
-         AND state IN ('queued', 'attempted') ORDER BY id LIMIT 1",
-            [task],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(said.map(|said| {
-        let said = one_line(&said);
-        let said = said.strip_prefix(SAYS).unwrap_or(&said);
-        format!("done with a say no run read: {said}")
-    }))
 }
 
 /// Whether `task` owns a pull request and every one of its stack merged.
