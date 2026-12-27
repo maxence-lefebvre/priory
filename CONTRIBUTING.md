@@ -1,8 +1,8 @@
 # Contributing
 
 This file holds the rules for changing Priory: the checks to run, how to write code, UI and
-docs, and how pull requests work. [GETTING_STARTED.md](GETTING_STARTED.md) covers building and
-running Priory. [docs/prd.md](docs/prd.md) holds the product requirements: read it before you
+docs, and how pull requests work. [How to install Priory](docs/installing-a-release.md#from-a-clone)
+covers building Priory, and [GETTING_STARTED.md](GETTING_STARTED.md) covers running it. [docs/prd.md](docs/prd.md) holds the product requirements: read it before you
 change behaviour or name a concept, and use the terms of its Concepts table.
 
 ## Verify
@@ -121,7 +121,9 @@ the one CI uses.
   stalled queue's banner, a chain of planned holds, a skipped check, a task with a brief and a plan, and that task's
   answered asks, one answered by auto, and the abbot Lookout with an avatar, an ask and two notes in
   its journal. It also holds two reports: the newest has an open, an agreed
-  and an applied pick, and a thread.
+  and an applied pick, and a thread. The demo has a GitHub of its own: git reads a bare
+  repository in `DIR/github` for every github.com address, and a `gh` stub answers ENG-212's
+  pull request. So the review page reads ENG-212's diff and description, and nothing reaches GitHub.
 - Retake every picture the docs show with `scripts/demo/shots.sh [PRIORY_BIN]`, after
   `corepack pnpm install`. It serves the demo on `PORT`, 7391 by default, gives the running task a
   terminal in a tmux server of its own, and writes each PNG that `scripts/demo/shoot.mjs` lists into
@@ -134,8 +136,8 @@ the one CI uses.
 - Write docs, commits and pull request bodies in plain English: short sentences, active voice, no
   em dashes.
 - Follow the Diátaxis types for docs: a tutorial, a how-to guide, a reference or an explanation,
-  one type per page. The tutorial is `GETTING_STARTED.md`. A how-to guide is a file directly in
-  `docs/`. Lookup tables go in `docs/reference/`, and every command goes in its `cli.md`.
+  one type per page. The tutorial is `GETTING_STARTED.md` and its second page,
+  `docs/letting-github-start-tasks.md`. Any other file directly in `docs/` is a how-to guide. Lookup tables go in `docs/reference/`, and every command goes in its `cli.md`.
   `docs/daemon/` and `docs/intake/` explain how each part works.
 - Keep each fact in one place and link to it. Add a new page directly in `docs/` to `SECTIONS`
   in `site/sections.py`, which gives each page its group and its address on the site. A page in
