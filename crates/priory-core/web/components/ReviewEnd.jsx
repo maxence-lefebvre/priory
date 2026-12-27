@@ -26,16 +26,22 @@ const sentWords = (count, answered) => [answered ? "your answer" : null, count =
  * The send and its undo for task `task`: `pending` is the review in its hold, from this device's tap
  * or from the read after a reload, and `note` what the last send or undo did.
  */
-export function useReviewSend({ writes, held, reread }) {
+export function useReviewSend({ writes, held, sent = null, reread }) {
   const [pending, setPending] = useState(null);
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
+  // A send whose reply dropped: each later read looks for its call, in the hold or in the sent list,
+  // and the note says what the server has once it names the call.
+  const [lost, setLost] = useState(null);
   // A hold this device did not start, read after a reload or from another device, shows too.
   // The call of the hold the person undid: its strip goes at once, though the read still holds it.
   const [gone, setGone] = useState(null);
   const shown = useMemo(() => pending ?? (held && held.call !== gone ? { call: held.call, until: Date.parse(held.due), count: countWords(outgoing(held.comments ?? [])), answered: held.ask != null } : null), [pending, held, gone]);
   const until = shown?.until;
   const holding = shown?.call;
+  // What the hold carries, for the note once it applies.
+  const holdCount = shown?.count;
+  const holdAnswered = shown?.answered;
   useEffect(() => {
     if (until == null) return undefined;
     // The hold ends on the server: the page reads what came of it a moment after, and says why
@@ -45,13 +51,32 @@ export function useReviewSend({ writes, held, reread }) {
       reread().then((read) => {
         const done = read?.sent?.find((one) => one.call === holding);
         if (done?.outcome === "refused") setNote({ tone: "fail", text: `Not sent: ${sentence(done.why)} Your drafts and your words stay here.` });
+        else if (done?.outcome === "applied") setNote({ tone: "ok", text: `Sent: ${sentWords(holdCount, holdAnswered)}.` });
       }, () => {});
     }, Math.max(until - Date.now(), 0) + 700);
     return () => clearTimeout(timer);
-  }, [until, holding, reread]);
+  }, [until, holding, holdCount, holdAnswered, reread]);
+  const lostHeld = lost != null && held?.call === lost.call;
+  const lostDone = lost ? sent?.find((one) => one.call === lost.call) : null;
+  let lostNote = null;
+  if (lostDone?.outcome === "applied") lostNote = { tone: "ok", text: `Sent: ${sentWords(lost.count, lost.answered)}.` };
+  else if (lostDone) lostNote = { tone: "fail", text: `Not sent: ${lostDone.outcome === "withdrawn" ? "it was undone." : sentence(lostDone.why) || "Priory refused it."} Your drafts stay here.` };
+  else if (lost && !lostHeld) lostNote = { tone: "warn", text: "Not confirmed: the connection dropped before Priory answered. This page looks for the review on the server, and says what it finds." };
+  // A daemon may apply the send seconds after the reply dropped: the page reads again a while.
+  const looking = lost != null && !lostHeld && !lostDone;
+  useEffect(() => {
+    if (!looking) return undefined;
+    let reads = 0;
+    const timer = setInterval(() => {
+      if (++reads > 20) clearInterval(timer);
+      reread().catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [looking, reread]);
   const send = useCallback(async ({ fields, hold, call = crypto.randomUUID() }) => {
     const body = sendBody({ ...fields, call, hold });
     setNote(null);
+    setLost(null);
     setBusy(true);
     const count = countWords(outgoing(fields.drafts));
     const answered = Boolean(fields.answer);
@@ -59,16 +84,12 @@ export function useReviewSend({ writes, held, reread }) {
     const failed = await writes.send(body);
     setBusy(false);
     if (failed && dropped(failed.status)) {
-      // The server may hold or have sent it: the page looks for the call before it says either.
+      // The server may hold it, send it, or apply it seconds later: "Not confirmed" stays until a
+      // read names the call.
       setPending((now) => (now?.call === call ? null : now));
-      setNote({ tone: "warn", text: "Not confirmed: the connection dropped before Priory answered. Looking for this review on the server." });
-      const read = await reread().catch(() => null);
-      const done = read?.sent?.find((one) => one.call === call);
-      if (read?.held?.call === call) setNote(null);
-      else if (done?.outcome === "applied") setNote({ tone: "ok", text: `Sent: ${sentWords(count, answered)}.` });
-      else if (done) setNote({ tone: "fail", text: `Not sent: ${sentence(done.why) || "it was undone."} Your drafts stay here.` });
-      else setNote({ tone: "fail", text: `Not sent: ${read ? "the connection dropped, and Priory has no record of this review." : "the connection dropped, and Priory could not be read to see whether it has this review."} Your drafts stay here.` });
-      return read?.held?.call === call || done?.outcome === "applied";
+      setLost({ call, count, answered });
+      reread().catch(() => {});
+      return false;
     }
     if (failed) {
       setPending((now) => (now?.call === call ? null : now));
@@ -87,20 +108,32 @@ export function useReviewSend({ writes, held, reread }) {
     const held = shown;
     const { call, count, answered } = held;
     setNote(null);
+    setLost(null);
     setPending(null);
     setGone(call);
     const failed = await writes.undo(call);
     if (!failed) setNote({ tone: "ok", text: `Undone: ${sentWords(count, answered)}, back as ${answered && count === "no comment" ? "it was" : "they were"}.` });
     else if (failed.status === 409) setNote({ tone: "fail", text: "Too late to undo: the review went out." });
     else {
-      // The review is still held: the strip and its Undo stay, with the note beside them, as on the Desk.
+      // The review may still be held: the strip and its Undo stay, with the note beside them, as on
+      // the Desk, until a read shows the review gone.
       setGone(null);
       setPending((now) => now ?? held);
       setNote({ tone: "fail", text: dropped(failed.status) ? "The connection dropped before Priory confirmed the undo. The strip stays while the review is held: undo it again." : `Could not undo: ${failed.words} The strip stays while the review is held: undo it again.` });
     }
-    reread().catch(() => {});
+    const read = await reread().catch(() => null);
+    if (failed && failed.status !== 409 && read && read.held?.call !== call) {
+      const done = read.sent?.find((one) => one.call === call);
+      setPending((now) => (now?.call === call ? null : now));
+      setGone(call);
+      setNote(done?.outcome === "applied" ? { tone: "fail", text: "Too late to undo: the review went out." } : { tone: "ok", text: `Undone: ${sentWords(count, answered)}, back as ${answered && count === "no comment" ? "it was" : "they were"}.` });
+    }
   }, [shown, writes, reread]);
-  return { pending: shown, note, busy, send, undo, clearNote: () => setNote(null) };
+  const clearNote = () => {
+    setNote(null);
+    setLost(null);
+  };
+  return { pending: shown, note: lost ? lostNote : note, busy, send, undo, clearNote };
 }
 
 /** The strip that holds a sent review's undo, wherever the person is on the page. */
@@ -220,7 +253,7 @@ const SentReview = memo(function SentReview({ review, pull, onRetry, retrying, r
  * `screenOf(id)` a screenshot's name, `pr` the pull request, `sender` from `useReviewSend`, and
  * `top` the task's head, which stays above.
  */
-export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, ending, onEnding, top = null }) {
+export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, ending, onEnding, onCarried, top = null }) {
   // The summary and the written answer live in the page, so they outlive the end and an Undo.
   const summing = ending.summary != null;
   const summary = ending.summary ?? "";
@@ -244,15 +277,18 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   useEffect(() => () => clearTimeout(armedTimer.current), []);
   // What a tap answers: the ask's revision and options, the drafts and their words, and the head.
   // Options newly drawn take no tap for 600 ms, and a change disarms an armed option.
-  const shown = JSON.stringify([waits ? optionsShown(waits, false) : null, drafts.map((one) => [one.id, one.body]), head]);
+  // An answer box that opens moves the controls below it: that counts as a change too.
+  const shown = JSON.stringify([waits ? optionsShown(waits, false) : null, drafts.map((one) => [one.id, one.body]), head, text != null]);
   const takes = useShownGuard(shown);
   // An option armed on what no longer shows is not armed.
   const armedNow = armed?.shown === shown ? armed : null;
 
   // The words stay until the review applies: the page clears them once the sent list has its call.
+  // The page keeps what this send carried: once it applies, a field clears only while it still
+  // holds those words.
   const go = (answer, hold) => {
     const call = crypto.randomUUID();
-    onEnding((now) => ({ ...now, call }));
+    onCarried({ call, summary, answer: answer?.text != null ? text : null });
     sender.send({ fields: { head, drafts, summary, answer }, hold, call });
   };
   const choose = (option, written = false) => {
@@ -343,13 +379,15 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
             ) : null}
             {text != null ? (
               <div className="outwrite">
+                {ending.revision != null && ending.revision !== waits.revision ? <p className="note warn" role="status">{`You wrote this answer for revision ${ending.revision}. The question changed since: read revision ${waits.revision} before you send it.`}</p> : null}
                 <label htmlFor="rvanswer">Your answer<small>{`It goes to the agent only, with ${words === "no comment" ? "your review" : `the ${words}`}. GitHub gets the comments and the summary, not this answer.`}</small></label>
                 <textarea id="rvanswer" className="field" rows={2} ref={answerField} value={text} onChange={(event) => setText(event.target.value)} />
                 <button type="button" className="btn primary" disabled={off || !text.trim()} onClick={(event) => takes(event) && choose(text.trim(), true)}>{`Send the answer${goesWith}`}</button>
               </div>
             ) : null}
             <p className="outmore">
-              {waits.takes_text !== false && text == null ? <button type="button" className="ghost" onClick={() => setText("")}>Write an answer</button> : null}
+              {/* Once the answer box opens, this button keeps its room, so nothing slides under a second tap. */}
+              {waits.takes_text !== false ? <button type="button" className={`ghost${text == null ? "" : " kept"}`} disabled={text != null} aria-hidden={text == null ? undefined : "true"} tabIndex={text == null ? undefined : -1} onClick={() => setText("")}>Write an answer</button> : null}
               {drafts.length ? <button type="button" className="ghost" disabled={off} onClick={(event) => takes(event) && go(null, HOLD_MS)}>{`Send ${words}, answer later`}</button> : null}
               <a className="ghost" href={`/asks/${encodeURIComponent(waits.id)}`}>Open the ask</a>
             </p>

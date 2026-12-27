@@ -43,11 +43,13 @@ function room(scroller, element) {
  * `foot` where it goes. `above` is the height, in pixels, of the lines over the box that must stay
  * in sight with it. Ctrl or Cmd and Enter saves, Esc cancels.
  */
-export const Composer = memo(function Composer({ title, hint, foot, label, text, onText, onSave, onCancel, saving, error, above = 0, quote = "", blocked = null }) {
+export const Composer = memo(function Composer({ title, hint, foot, label, text, onText, onSave, onCancel, saving, error, above = 0, quote = "", blocked = null, claim = null }) {
   const box = useRef(null);
   const field = useRef(null);
   const aboveRef = useRef(above);
   aboveRef.current = above;
+  const claimRef = useRef(claim);
+  claimRef.current = claim;
   useEffect(() => {
     const element = box.current;
     const fit = () => {
@@ -65,7 +67,9 @@ export const Composer = memo(function Composer({ title, hint, foot, label, text,
         frame = requestAnimationFrame(settle);
         return;
       }
-      field.current?.focus({ preventScroll: true });
+      // The box takes the focus when the person opened it; one drawn again, after a push or a
+      // send, leaves the focus where the person put it. With no `claim`, it always takes it.
+      if (!claimRef.current || claimRef.current()) field.current?.focus({ preventScroll: true });
       fit();
     };
     frame = requestAnimationFrame(settle);

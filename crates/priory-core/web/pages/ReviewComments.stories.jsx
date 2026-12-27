@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
-import { pressKey, tap } from "../.storybook/hands.js";
+import { middle, pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { history as address } from "../router.js";
 import { ReviewPage } from "./Review.jsx";
@@ -105,7 +105,7 @@ export default {
   beforeEach: () => {
     localStorage.removeItem("priory.review.acme/shop#212");
     localStorage.removeItem("priory.review.writing.acme/shop#212");
-    for (const key of Object.keys(localStorage)) if (key.startsWith("priory.review.end.")) localStorage.removeItem(key);
+    for (const key of Object.keys(localStorage)) if (/^priory\.review\.(summary|answer)\./.test(key)) localStorage.removeItem(key);
   },
 };
 
@@ -666,11 +666,23 @@ export const MergeDisarms = {
 };
 
 /** An undo whose request drops keeps the strip and its Undo, with a note. */
+let heldCall = null;
 export const UndoDropped = {
-  parameters: { server: routes({ "POST /api/tasks/1/review": { ok: "held" }, "DELETE /api/tasks/1/review/*": fail(0) }) },
+  parameters: {
+    server: routes({
+      "POST /api/tasks/1/review": (request) => {
+        heldCall = request.body.call;
+        return { ok: "held" };
+      },
+      // The server still holds the review: the strip stays.
+      "GET /api/tasks/1/review": () => (heldCall ? { ...REVIEW, drafts: [], held: { call: heldCall, due: soon(4000), summary: "", ask: 9, comments: DRAFTS.slice(0, 3) } } : REVIEW),
+      "DELETE /api/tasks/1/review/*": fail(0),
+    }),
+  },
   args: { href: "/review/1?place=send" },
   play: async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
+    heldCall = null;
     await canvas.findByRole("button", { name: /^Send back with/ }, { timeout: 8000 });
     await wait(700);
     await userEvent.click(canvas.getByRole("button", { name: /^Send back with/ }));
@@ -760,5 +772,199 @@ export const PostUnsure = {
     const canvas = within(canvasElement);
     await canvas.findByText("The agent has your answer. GitHub may have the review.", {}, { timeout: 8000 });
     await expect(canvas.queryByText(/does not have the review/)).toBeNull();
+  },
+};
+
+/** An answer written as the agent revises the ask stays, with a note that the question changed. */
+export const AnswerOutlivesRevision = {
+  parameters: {
+    server: routes({
+      "GET /api/tasks/1": [TASK, { ...TASK, asks: [{ ...ASK, revision: 3, question: "Merge pull request #212 now?" }] }],
+      "GET /api/tasks/1/review": [REVIEW, { ...REVIEW, waits: { ...REVIEW.waits, revision: 3 } }],
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    await userEvent.click(canvas.getByRole("button", { name: "Write an answer" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: /Your answer/ }), "Rename the limit.");
+    server.refresh();
+    await canvas.findByText(/You wrote this answer for revision 2/);
+    await expect(canvas.getByRole("textbox", { name: /Your answer/ })).toHaveValue("Rename the limit.");
+  },
+};
+
+/** A summary written with no ask open stays when an ask arrives. */
+export const SummaryOutlivesAsk = {
+  parameters: {
+    server: routes({
+      "GET /api/tasks/1": [{ ...TASK, asks: [] }, TASK],
+      "GET /api/tasks/1/review": [{ ...REVIEW, waits: null }, REVIEW],
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    await expect(canvas.getByText("What your review sends")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Add a summary" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), "Two small things.");
+    server.refresh();
+    await canvas.findByText("What your answer sends");
+    await expect(canvas.getByRole("textbox", { name: /Summary/ })).toHaveValue("Two small things.");
+  },
+};
+
+let laterCall = null;
+let laterApplied = false;
+/** "Answer later" keeps the answer it did not send, and words added to the summary during the hold. */
+export const AnswerLaterKeepsWords = {
+  parameters: {
+    server: routes({
+      "POST /api/tasks/1/review": (request) => {
+        laterCall = request.body.call;
+        return { ok: "held" };
+      },
+      "GET /api/tasks/1/review": () => (laterApplied ? { ...REVIEW, sent: [{ call: laterCall, outcome: "applied", ended: ago(0), summary: "Two things.", ask: null, why: null, comments: DRAFTS, ...DONE }] } : REVIEW),
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    laterCall = null;
+    laterApplied = false;
+    const canvas = within(canvasElement);
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    await userEvent.click(canvas.getByRole("button", { name: "Add a summary" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), "Two things.");
+    await userEvent.click(canvas.getByRole("button", { name: "Write an answer" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: /Your answer/ }), "Rename the limit.");
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /answer later$/ }));
+    await waitFor(() => expect(writes(server, "/api/tasks/1/review")).toHaveLength(1));
+    await expect(writes(server, "/api/tasks/1/review")[0].body.answer).toBeUndefined();
+    await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), " And one more.");
+    // The hold ends and the review applies.
+    laterApplied = true;
+    server.refresh();
+    await waitFor(() => expect(writes(server, "/api/tasks/1/review")).toHaveLength(1));
+    await wait(500);
+    await expect(canvas.getByRole("textbox", { name: /Summary/ })).toHaveValue("Two things. And one more.");
+    await expect(canvas.getByRole("textbox", { name: /Your answer/ })).toHaveValue("Rename the limit.");
+  },
+};
+
+/** An edit of a draft on an older commit, whose draft went away, stays on the page above the file's lines. */
+export const BoxOffTheDiff = {
+  parameters: { server: routes({ "GET /api/tasks/1/review": [REVIEW, { ...REVIEW, drafts: DRAFTS.filter((one) => one.id !== 3) }] }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    const said = "This helper went away; was that meant?";
+    await userEvent.click(within(await cardOf(canvas, said)).getByRole("button", { name: "Edit" }));
+    await userEvent.type(await canvas.findByRole("textbox", { name: /Edit your draft/ }), " Please say.");
+    server.refresh();
+    const box = await canvas.findByRole("textbox", { name: "Comment on line 40" }, { timeout: 8000 });
+    await expect(box).toHaveValue(`${said} Please say.`);
+    await waitFor(() => expect(box.getBoundingClientRect().height).toBeGreaterThan(20));
+    await expect(canvas.getByText(/These lines are not in the diff on screen/)).toBeVisible();
+  },
+};
+
+/** A double tap on "Write an answer" opens the box and sends nothing. */
+export const DoubleTapWriteAnswer = {
+  parameters: { server: routes({ "POST /api/tasks/1/review": { ok: "held" } }) },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    await wait(700);
+    const point = middle(canvas.getByRole("button", { name: "Write an answer" }));
+    await tap(point);
+    await tap(point);
+    await wait(400);
+    await expect(canvas.getByRole("textbox", { name: /Your answer/ })).toBeVisible();
+    await expect(writes(server, "/api/tasks/1/review")).toHaveLength(0);
+  },
+};
+
+let lateState = { call: null, phase: "none" };
+/** A send whose reply dropped, whose read failed, then applied: the note says "Not confirmed", then "Sent". */
+export const SendAppliedLate = {
+  parameters: {
+    server: routes({
+      "POST /api/tasks/1/review": (request) => {
+        lateState = { call: request.body.call, phase: "error" };
+        return fail(504);
+      },
+      "GET /api/tasks/1/review": () => {
+        if (lateState.phase === "error") return fail(500, { error: "the daemon is busy" });
+        if (lateState.phase === "applied") return { ...REVIEW, drafts: [], sent: [{ call: lateState.call, outcome: "applied", ended: ago(0), summary: "", ask: 9, why: null, comments: DRAFTS, ...DONE }] };
+        return REVIEW;
+      },
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    lateState = { call: null, phase: "none" };
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Send back with/ }, { timeout: 8000 });
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Send back with/ }));
+    await canvas.findByText(/Not confirmed/);
+    await wait(500);
+    await expect(canvas.queryByText(/no record|Your drafts stay here/)).toBeNull();
+    lateState.phase = "applied";
+    server.refresh();
+    await canvas.findByText(/Sent: your answer and your 3 comments/, {}, { timeout: 8000 });
+  },
+};
+
+/** A box restored after a reload leaves the focus where it was: it takes it only when the person opens it. */
+export const RestoredBoxLeavesFocus = {
+  beforeEach: () => {
+    localStorage.setItem("priory.review.writing.acme/shop#212", JSON.stringify({ kind: "line", key: null, path: "crates/mailer/src/retry.rs", range: { side: "RIGHT", first: 10, last: 10, quote: "x" }, head: HEAD, text: "Half", edit: null }));
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const box = await canvas.findByRole("textbox", { name: "Comment on line 10" }, { timeout: 8000 });
+    await waitFor(() => expect(box.isConnected).toBe(true));
+    await wait(500);
+    await expect(box).not.toHaveFocus();
+  },
+};
+
+/** An undo whose reply dropped, though the server undid it: once a read shows the review gone, the strip goes. */
+export const UndoDroppedButDone = {
+  parameters: { server: routes({ "POST /api/tasks/1/review": { ok: "held" }, "DELETE /api/tasks/1/review/*": fail(0) }) },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Send back with/ }, { timeout: 8000 });
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Send back with/ }));
+    await userEvent.click(await canvas.findByRole("button", { name: /Undo/ }));
+    await waitFor(() => expect(server.sent.filter((request) => request.method === "DELETE")).toHaveLength(1));
+    await canvas.findByText(/Undone: your answer and your 3 comments/);
+    await expect(canvas.queryByRole("button", { name: /Undo/ })).toBeNull();
+  },
+};
+
+/** While a save runs, words typed into its box never enable a second save. */
+export const SaveOnce = {
+  parameters: { server: routes({ "POST /api/tasks/1/review/drafts": late({ ok: "draft 5 kept on acme/shop#212" }) }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await pickByKeys(canvasElement);
+    await pressKey("c");
+    const box = await canvas.findByRole("textbox", { name: "Comment on lines 10 to 11" });
+    await userEvent.type(box, "Name it.");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(writes(server, DRAFTS_PATH)).toHaveLength(1));
+    await userEvent.type(box, " Now.");
+    await expect(canvas.getByRole("button", { name: /Saving/ })).toBeDisabled();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await wait(300);
+    await expect(writes(server, DRAFTS_PATH)).toHaveLength(1);
+    server.release();
   },
 };

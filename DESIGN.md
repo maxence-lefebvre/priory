@@ -1357,7 +1357,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   One box is open at a time: "+", `C`, Edit or a pin over a box with unsaved words says "Save or
   cancel the comment you are writing first." and keeps it. A new comment's words move to new lines.
   The box keeps the head its lines were picked on, through a push shown, and keeps its focus when a
-  draft arrives on its file. An edit whose draft was sent or deleted stays, as a new comment.
+  draft arrives on its file. An edit whose draft was sent or deleted stays, as a new comment. A
+  box whose lines the diff on screen does not show sits above the file's lines with its quote, and
+  above the list when its file left the diff: an open box is always on the page. It takes the
+  focus when the person opens it, never when it is drawn again. A save runs once at a time.
 - **Drafts**: a draft is a card on `--you-soft` between its lines: "Your draft" and its lines in
   mono, its words, ghost Edit and Delete. Delete reads "Deleting" until the reply. A draft a push
   moved says "A push moved it here from lines 11 to 12."; one on lines a push removed sits above
@@ -1384,9 +1387,13 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   resolve conflicts", which writes its line into the answer and sends nothing, and ghost "Write an
   answer", "Send 3 comments, answer later" and "Open the ask". The written answer says "It goes to
   the agent only, with the 3 comments. GitHub gets the comments and the summary, not this answer."
-  Without an ask it says the agent reads them at its next turn. The summary and the written answer
-  outlive a visit to the diff, a reload and an Undo, until the review applies. New options, and
-  options whose drafts, words or head changed, take no tap for 600 ms, and an armed option disarms.
+  Without an ask it says the agent reads them at its next turn. The summary, kept per pull request,
+  and the written answer, kept per ask, outlive a visit to the diff, a reload, an Undo and a new
+  ask. An answer written for an older revision stays, with "You wrote this answer for revision 2.
+  The question changed since: read revision 3 before you send it." Once the review applies, a field
+  clears only while it holds the words that review carried. New options, options whose drafts,
+  words or head changed, and an answer box that opens, take no tap for 600 ms, and an armed option
+  disarms. "Write an answer" keeps its room once the box opens, so nothing slides under a second tap.
 - **Undo**: one tap sends the comments and the answer together, held 5 s. A strip at the foot of
   the page shows the countdown, "Sending your answer and your 3 comments. Nothing goes to the agent
   or GitHub for 5 s." and "Undo `Z`". An undo brings the drafts back as they were, "Undone: ...,
@@ -1394,7 +1401,9 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   again: Merge with 3 comments", and goes on the second, with no hold. A reload keeps the hold. An
   undo whose request failed keeps the strip and its Undo, with why beside them. A send whose reply
   dropped says "Not confirmed", then shows the hold or the review the server has. A held review the
-  server refused says why once its hold ends.
+  server refused says why once its hold ends, and one it applied says "Sent:". "Not confirmed" stays
+  until a read names the call; only a call the server refused or withdrew reads "Not sent". An undo
+  whose reply dropped leaves the strip once a read shows the review gone.
 - **Not on GitHub**: on the end's 640 px, "The agent has your answer. GitHub does not have the
   review." and the time in 24 hours, or "GitHub may have the review." when the post did not say,
   a box "Delivered to the agent", a `--danger-soft` box "Not posted on GitHub" with GitHub's reason

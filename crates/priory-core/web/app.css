@@ -2045,6 +2045,7 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .outmore { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .outmore .ghost { min-height: var(--control-fine); height: auto; }
 .outmore .ghost { padding-left: 0; }
+.outmore .ghost.kept { visibility: hidden; }
 .outwrite { display: grid; gap: 6px; }
 .outwrite label { font: 500 var(--type-small) var(--font-ui); }
 .rvendacts .rebase { width: 100%; justify-content: center; }

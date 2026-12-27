@@ -549,7 +549,7 @@ const agrees = async (canvas, root) => {
     await waitFor(() => {
       named = barPath(canvas);
       expect(onScreen(sectionOf(canvas, named), root)).toBe(true);
-    }, { interval: 50, timeout: 2000 });
+    }, { interval: 50, timeout: 400 });
     const at = root.scrollTop;
     const before = new Set(viewedKeys());
     await pressKey("v");
