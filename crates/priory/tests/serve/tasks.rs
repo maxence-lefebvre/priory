@@ -431,11 +431,17 @@ fn task_json_prints_the_task_endpoints_body() {
     setup.seed();
     let address = setup.start(&["serve", &setup.factory()]);
 
-    let output = setup.priory(&["task", "1", "--json"]);
+    let output = setup
+        .command()
+        .env("PRIORY_FACTORY", setup.factory())
+        .args(["task", "1", "--json"])
+        .output()
+        .unwrap();
     succeeded(&output);
     let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
 
     assert_eq!(printed, api(&address, "/api/tasks/1"));
+    assert_eq!(printed["stage"], "build");
     assert_eq!(printed["id"], 1);
     let missing = setup.priory(&["task", "9", "--json"]);
     assert!(!missing.status.success());

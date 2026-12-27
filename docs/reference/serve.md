@@ -509,8 +509,8 @@ first created from, or null for a task with no worktree yet or one created befor
 [Asks](#asks)), `plan_goal`, `plan_testing`, `plan_brief` and `verification` (what the latest result that gave
 them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-replies-batch-links)),
 `stage` (the [stage](workflows.md#stages) of the step the task is at: `plan`, `build`, `review` or
-`land`, or null at `done`, `stop` or a step the factory no longer has; the server and the MCP
-`task` tool give it, `priory task ID --json` does not),
+`land`, or null at `done`, `stop` or a step the factory no longer has; `priory task ID --json`
+gives it only when `PRIORY_FACTORY` names the factory),
 and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |
