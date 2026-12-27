@@ -1,6 +1,7 @@
 // Settings: Appearance, with the keyboard setting, and Notifications (DESIGN.md, Settings). A phone opens them from the factory menu.
 import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useEffect, useState } from "react";
+import { pick } from "../appearance.js";
 import { Icon } from "../components/Icon.jsx";
 import { KeysBox } from "../components/KeysSheet.jsx";
 import { Segmented } from "../components/Segmented.jsx";
@@ -39,7 +40,8 @@ const NotificationsLink = () => (
 
 // Appearance
 export const THEMES = [
-  ["graphite", "Graphite", "The default. A grey ramp, ink actions and one amber for what waits on you."],
+  ["cobalt", "Cobalt", "The default. Ink on white, cobalt for actions and your turn, red for what stopped."],
+  ["graphite", "Graphite", "A grey ramp, ink actions and one amber for what waits on you."],
   ["indigo", "Indigo", "Ink emphasis with an indigo action."],
   ["ink", "Ink", "Monochrome. What needs you is printed in solid ink."],
   ["parchment", "Parchment", "Parchment and iron-gall ink, rubric red and lapis."],
@@ -48,13 +50,6 @@ export const THEMES = [
 ];
 const MODES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 
-/** Sets the mode or the theme of the whole document, and keeps both on this device. */
-export function pick(name, value) {
-  const root = document.documentElement;
-  root.dataset[name] = value;
-  localStorage.setItem("priory.mode", root.dataset.mode);
-  localStorage.setItem("priory.theme", root.dataset.theme);
-}
 
 // Space or Enter picks a theme, which is no button.
 const pickKey = (event, choose) => {

@@ -67,16 +67,17 @@ test("the rows come by group, tasks first and commands last, and a filter keeps 
 
 test("with nothing typed the search offers the pages, the settings and the commands", () => {
   const found = findLocal(localItems({ layout: LAYOUT }), "  ");
-  assert.deepEqual(found.map((item) => item.title), ["Desk", "Work", "Flows", "Runbooks", "Journals", "Memories", "Factory menu", "Appearance", "Notifications", "Add a task", "Keyboard shortcuts"]);
+  assert.deepEqual(found.map((item) => item.title), ["Desk", "Work", "Flows", "Runbooks", "Journals", "Memories", "Settings", "Appearance", "Notifications", "Add a task", "Keyboard shortcuts"]);
   assert.equal(found.find((item) => item.title === "Flows").href, "/menu/workflows", "the Flows tab and the menu's Workflows are one page");
 });
 
 test("a page or setting is found by its old name, and says so", () => {
   const items = localItems({ layout: LAYOUT });
   const titled = (q) => findLocal(items, q).filter((item) => !item.act).map((item) => [item.title, item.meta]);
-  assert.deepEqual(titled("settings"), [["Appearance", "Was Settings"], ["Notifications", "Was Settings"]]);
-  assert.deepEqual(titled("set"), [["Appearance", "Was Settings"], ["Notifications", "Was Settings"]]);
-  assert.deepEqual(titled("more"), [["Factory menu", "Was More"]]);
+  assert.deepEqual(titled("settings"), [["Settings", undefined], ["Appearance", "Was Settings"], ["Notifications", "Was Settings"]]);
+  assert.deepEqual(titled("set"), [["Settings", undefined], ["Appearance", "Was Settings"], ["Notifications", "Was Settings"]]);
+  assert.deepEqual(titled("more"), [["Settings", "Was More"]]);
+  assert.deepEqual(titled("factory menu"), [["Settings", "Was Factory menu"]]);
   assert.deepEqual(titled("inbox"), [["Unrouted events, in History", "Was Inbox"]]);
   assert.deepEqual(titled("reports"), [["Reports, in History", undefined]]);
   assert.deepEqual(titled("costs"), [["Costs, in History", undefined]]);

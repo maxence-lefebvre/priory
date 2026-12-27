@@ -27,6 +27,18 @@ const watchShort = (changed) => {
 /** Whether the screen is short, as a phone's is above its keyboard. */
 export const useShort = () => useSyncExternalStore(watchShort, short, () => false);
 
+// Below 761 px the places sit in the bottom bar, with Add in the middle; from 761 px, in the top bar.
+const NARROW = "(max-width: 760px)";
+const narrow = () => matchMedia(NARROW).matches;
+const watchNarrow = (changed) => {
+  const query = matchMedia(NARROW);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+
+/** Whether the places sit in the bottom bar. */
+export const useBottomBar = () => useSyncExternalStore(watchNarrow, narrow, () => true);
+
 const minute = () => Math.floor(Date.now() / 60000);
 // One clock for every component that shows an age, stopped while the tab is hidden.
 const clocks = new Set();

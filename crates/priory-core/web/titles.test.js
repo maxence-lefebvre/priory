@@ -21,8 +21,9 @@ test("every page title takes its size from --type-page", () => {
   }
 });
 
-test("--type-page is 22 / 28 and --type-screen is retired", () => {
-  assert.match(STRUCTURE, /--type-page:\s*22px\/28px;/);
+test("--type-page is 26 / 32, 21 / 26 on a phone, and --type-screen is retired", () => {
+  assert.match(STRUCTURE, /--type-page:\s*26px\/32px;/);
+  assert.match(STRUCTURE, /@media \(max-width: 599px\) \{[^}]*--type-page:\s*21px\/26px;/);
   assert.doesNotMatch(STRUCTURE, /--type-screen/);
   assert.doesNotMatch(APP, /--type-screen/);
 });

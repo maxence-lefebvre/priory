@@ -2,8 +2,8 @@
 // Usage: [PORT=N] PLAYWRIGHT=/path/to/playwright-core/index.mjs node scripts/demo/shoot.mjs OUT_DIR
 // scripts/demo/shots.sh runs it with the web view's own Playwright, against a demo it starts.
 // $SET picks the list below, docs by default. $SHOTS, a JSON list of rows, replaces it. A row's last field can be a CSS selector
-// to scroll into view. An optional seventh field lists keys to press before the shot, such as ["?"]. With $WEB set to crates/priory-core/web, the page loads that folder's bundle
-// and app.css in place of the server's, as refresh.mjs does. PRIORY_CHROMIUM names a Chromium to use.
+// to scroll into view. An optional seventh field lists keys to press before the shot, such as ["?"]. With $WEB set to crates/priory-core/web, the page loads that folder's bundle,
+// app.css, boot.js, tokens and Cobalt's fonts in place of the server's, as refresh.mjs does. PRIORY_CHROMIUM names a Chromium to use.
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -61,9 +61,16 @@ for (const [name, path, width, height, mode, scroll, keys = []] of shots) {
   }, mode);
   const web = process.env.WEB;
   if (web) {
-    await context.route(/\/app\.(js|css)$/, (route) => {
-      const css = route.request().url().endsWith(".css");
-      route.fulfill({ contentType: css ? "text/css" : "text/javascript", body: readFileSync(join(web, css ? "app.css" : "dist/app.js")) });
+    // The frame's files and the tokens and fonts they name, so a server without Cobalt draws it.
+    const served = {
+      "/app.js": "dist/app.js", "/app.css": "app.css", "/boot.js": "boot.js",
+      "/tokens/structure.css": "../../../design/tokens/structure.css", "/tokens/themes.css": "../../../design/tokens/themes.css",
+      "/fonts/geist-400-700.woff2": "../../../design/fonts/geist-400-700.woff2", "/fonts/geist-mono-400-600.woff2": "../../../design/fonts/geist-mono-400-600.woff2",
+    };
+    const types = { js: "text/javascript", css: "text/css", woff2: "font/woff2" };
+    await context.route((url) => url.pathname in served, (route) => {
+      const file = served[new URL(route.request().url()).pathname];
+      route.fulfill({ contentType: types[file.split(".").pop()], body: readFileSync(join(web, file)) });
     });
   }
   const page = await context.newPage();

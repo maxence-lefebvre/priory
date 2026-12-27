@@ -22,8 +22,8 @@
   --radius-full: 999px;  /* live dots */
 
   /* Sizes */
-  --top-bar: 52px;
-  --tab-bar: calc(60px + env(safe-area-inset-bottom));
+  --top-bar: 64px;           /* the frame's top bar from 761 px; a phone's page top, 52 px */
+  --tab-bar: calc(58px + env(safe-area-inset-bottom)); /* the bottom bar below 761 px */
   --row-min: 64px;           /* phone rows */
   --row-wide: 38px;          /* table rows on wide screens */
   --tile: 20px;              /* the state icon's column in a phone row; wide tables show a 15px icon beside the word */
@@ -32,7 +32,6 @@
   --control-fine: 32px;      /* buttons and inputs on a fine pointer */
   --chip: 34px;              /* saved views and facet chips; the row keeps a 44px target */
   --answer-bar: 64px;        /* the sticky answer bar in an ask's detail, plus the bottom safe area */
-  --rail: 72px;              /* the view rail on wide screens */
   --drawer: 640px;           /* the ask or task drawer on wide screens */
   --measure: 68ch;           /* the longest line of Markdown */
 
@@ -48,23 +47,23 @@
 
   /* Type scale: size / line height. The family comes from the theme's font roles. */
   --type-count: 28px/32px;    /* the desk's ask count on a phone, display role */
-  --type-count-wide: 22px/28px; /* the ask count in the wide list header, display role */
-  --type-page: 22px/28px;     /* every page title, display role */
-  --type-task: 32px/38px;     /* task title on wide screens, display role */
-  --type-question: 22px/28px; /* the question in an ask's detail on a phone, display role */
-  --type-question-wide: 22px/28px; /* the question in the ask drawer, display role */
-  --type-hero: 20px/24px;     /* "asks need you" beside the count, display role */
-  --type-read: 15px/23px;     /* Markdown body: ask text, briefs and plans, UI role */
-  --type-read-h1: 20px/26px;  /* Markdown h1, display role */
-  --type-read-h2: 16px/22px;  /* Markdown h2 and h3, UI role, 650 */
-  --type-option: 17px/22px;   /* option labels and the answer bar, UI role */
-  --type-body: 15px/20px;     /* row text, UI role */
+  --type-count-wide: 21px/26px; /* the ask count in the wide list header, display role */
+  --type-page: 26px/32px;     /* every page title, display role; 21 px on a phone */
+  --type-task: 30px/36px;     /* task title on wide screens, display role */
+  --type-question: 26px/31px; /* the question in an ask's detail on a phone, display role */
+  --type-question-wide: 30px/36px; /* the question in the ask drawer, display role */
+  --type-hero: 21px/26px;     /* "asks need you" beside the count, display role */
+  --type-read: 16px/26px;     /* Markdown body: ask text, briefs and plans, UI role; 15 px on a phone */
+  --type-read-h1: 21px/27px;  /* Markdown h1, display role */
+  --type-read-h2: 17px/23px;  /* Markdown h2 and h3, UI role, 650 */
+  --type-option: 16px/21px;   /* option labels and the answer bar, UI role */
+  --type-body: 14px/21px;     /* row text, UI role */
   --type-small: 14px/20px;    /* reasons, trade-off, banner, UI role */
   --type-caption: 13px/18px;  /* row metadata, section heads, UI role */
-  --type-mono: 12.5px/19px;   /* keys, ids, shas, terminal on wide screens, mono role */
+  --type-mono: 12px/18px;     /* keys, ids, shas, terminal on wide screens, mono role */
   --type-mono-compact: 12px/16px; /* the terminal on compact screens, mono role */
-  --type-tab: 11px/14px;      /* tab bar labels, UI role */
-  --type-pane-question: 18px/24px; /* an ask's question in a pane, display role */
+  --type-tab: 12px/16px;      /* bottom bar labels, UI role */
+  --type-pane-question: 19px/24px; /* an ask's question in a pane, display role */
   --type-pane-count: 40px/1;  /* the desk count in a pane, display role */
 
   /* Elevation: hairlines separate; only a sheet or a menu casts a shadow. */
@@ -78,6 +77,11 @@
   --busy-delay: 300ms;  /* a pending button waits this long before it shows its ring */
   --ease-out: cubic-bezier(0.2, 0, 0, 1); /* what enters or opens */
   --ease-in: cubic-bezier(0.4, 0, 1, 1);  /* what leaves or closes */
+}
+
+/* A phone: page titles and reading text a step smaller, and its own page tops under the safe area. */
+@media (max-width: 599px) {
+  :root { --top-bar: 52px; --type-page: 21px/26px; --type-read: 15px/23px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

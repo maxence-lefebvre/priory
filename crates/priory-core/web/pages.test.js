@@ -28,7 +28,7 @@ test("each page has its own title, a task by its key", () => {
   assert.equal(pageTitle("/tasks/8", data), "Task 8 · Priory");
   assert.equal(pageTitle("/asks/3", data), "Ask #3 · Priory");
   assert.equal(pageTitle("/batches/2", data), "Batch 2 · Priory");
-  assert.equal(pageTitle("/menu", data), "Factory menu · Priory");
+  assert.equal(pageTitle("/menu", data), "Settings · Priory");
   assert.equal(pageTitle("/menu/memories", data), "Memory candidates · Priory");
   assert.equal(pageTitle("/menu/appearance", data), "Appearance · Priory");
   assert.equal(pageTitle("/menu/notifications", data), "Notifications · Priory");
