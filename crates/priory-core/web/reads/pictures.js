@@ -11,7 +11,8 @@ export const picture = (url) => ({
   meta: { once: true },
   queryFn: async ({ signal }) => {
     const response = await fetch(url, { headers: { Authorization: `Bearer ${session.get().token}` }, signal });
-    if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+    // The error names the path without its 64-digit hash, which tells a person nothing.
+    if (!response.ok) throw new Error(`${url.split("?")[0]} answered ${response.status}`);
     return URL.createObjectURL(await response.blob());
   },
 });
