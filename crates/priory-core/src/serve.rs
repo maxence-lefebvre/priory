@@ -24,6 +24,7 @@ mod lines;
 mod relay;
 mod remote;
 mod reports;
+mod reviews;
 mod routes;
 mod runbooks;
 mod typing;

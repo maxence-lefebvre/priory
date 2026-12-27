@@ -128,6 +128,7 @@ pub enum SocketLine {
     Comment,
     PlanComment,
     PlanUncomment,
+    Review,
     Push,
     Subscribe,
     Unsubscribe,
@@ -146,7 +147,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 49] = [
+    pub const ALL: [SocketLine; 50] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -182,6 +183,7 @@ impl SocketLine {
         SocketLine::Comment,
         SocketLine::PlanComment,
         SocketLine::PlanUncomment,
+        SocketLine::Review,
         SocketLine::Push,
         SocketLine::Subscribe,
         SocketLine::Unsubscribe,
@@ -236,6 +238,7 @@ impl SocketLine {
             SocketLine::Comment => "comment",
             SocketLine::PlanComment => "plan_comment",
             SocketLine::PlanUncomment => "plan_uncomment",
+            SocketLine::Review => "review",
             SocketLine::Push => "push",
             SocketLine::Subscribe => "subscribe",
             SocketLine::Unsubscribe => "unsubscribe",
@@ -295,6 +298,7 @@ impl SocketLine {
             | SocketLine::Comment
             | SocketLine::PlanComment
             | SocketLine::PlanUncomment
+            | SocketLine::Review
             | SocketLine::Push
             | SocketLine::Subscribe
             | SocketLine::Unsubscribe

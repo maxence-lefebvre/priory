@@ -391,3 +391,50 @@ fn an_empty_verdict_and_another_logins_review_are_not_judged_by_their_comments()
     );
     assert_eq!(requests(&setup).len(), 2);
 }
+
+#[test]
+fn a_review_priory_copied_to_github_starts_no_task_and_its_mark_from_another_login_proves_nothing()
+{
+    let setup = own_review_setup("pr-copied-review");
+    let mark = "<!-- priory-review:0a1b2c3d-0000-4000-8000-0000000000a1 -->";
+    let mut forged = own_review(602, &format!("Ship it.\n\n{mark}"));
+    forged["author"]["login"] = json!("eve");
+    answer_reviews(
+        &setup,
+        json!([
+            own_review(601, &format!("Two notes.\n\n{mark}")),
+            forged,
+            own_review(603, "One thing."),
+        ]),
+        json!([]),
+        &[],
+    );
+
+    succeeded(&setup.intake());
+    succeeded(&setup.intake());
+
+    let copies: Vec<_> = setup
+        .published()
+        .iter()
+        .map(|stored| &stored.message)
+        .filter(|message| message.kind == "github.pull_request_review.submitted")
+        .map(|message| {
+            let data = &message.data;
+            (
+                data["github_id"].as_u64().unwrap(),
+                data["agent"].clone(),
+                data["copy"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        copies,
+        [
+            (601, json!(true), json!(true)),
+            (602, json!(false), json!(null)),
+            (603, json!(false), json!(null)),
+        ]
+    );
+    let request = ("my-reviews".to_owned(), "github:owner/repo#43".to_owned());
+    assert_eq!(requests(&setup), [request]);
+}
