@@ -94,7 +94,7 @@ const Rendered = ({ part, parsed, repo, under, low, high, onPick, remarks, compo
         // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the row's Pick button is its keyboard path
         <li key={at} className={on ? "on" : ""} onClick={(event) => tap(event, row)}>
           {table ? null : <Pick first={row.first} last={row.last} on={on} onPick={onPick} />}
-          <Block node={row.node} list={row.list} at={row.at} source={parsed.source} repo={repo} number={table ? number : null} />
+          <Block node={row.node} list={row.list} at={row.at} source={parsed.source} repo={repo} number={table ? number : null} flow />
           {remarks(held[at])}
           {low !== null && rowOf(rows, high) === at ? composer : null}
         </li>

@@ -137,6 +137,7 @@ fn wake<T>(task: i64, found: impl Fn(state::Attached) -> Option<T>) -> Result<T,
         expected: None,
         now: false,
         prompt: None,
+        say: None,
     })
     .expect("an action serializes");
     runtime::call(&runtime::home(), &line, runtime::REPLY).and_then(|reply| {
