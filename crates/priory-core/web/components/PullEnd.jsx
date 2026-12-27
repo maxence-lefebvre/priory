@@ -72,7 +72,9 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
   const ends = review?.ends ?? null;
   const latest = review?.sent?.[0] ?? null;
   const said = Boolean(out.code.length || summary.trim());
-  const off = !head || Boolean(sender.pending) || sender.busy || sender.looking || checking;
+  // The last review may still land on GitHub: another send now could post the same review twice.
+  const onItsWay = latest?.outcome === "applied" && ["due", "posting", "unsure"].includes(latest.github?.state);
+  const off = !head || Boolean(sender.pending) || sender.busy || sender.looking || checking || onItsWay;
   // What a tap answers: the drafts and their words, the head, a push, and the ends. A change
   // disarms Approve, and new ends take no tap for 600 ms.
   const shown = JSON.stringify([drafts.map((one) => [one.id, one.body]), head, push?.head ?? null, ends]);
@@ -172,6 +174,7 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
             })}
           </div>
         ) : null}
+        {onItsWay && open.length ? <p className="note" role="status">Your last review is still on its way to GitHub. Send again once it is posted or refused.</p> : null}
         {shut.map((why) => <p className="note" key={why}>{sentence(why)}</p>)}
         {unread ? <button type="button" className="btn" onClick={onReread}>Read it again</button> : null}
       </div>

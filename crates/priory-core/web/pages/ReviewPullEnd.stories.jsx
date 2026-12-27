@@ -322,6 +322,18 @@ export const GitHubMayHaveIt = {
   },
 };
 
+/** The last review is posting: the ends stay shut until GitHub has it or refuses it, so no second send posts it twice. */
+export const LastReviewOnItsWay = {
+  parameters: { server: routes({ [`GET ${BASE}`]: { ...REVIEW, sent: [{ ...UNSURE, github: { ...UNSURE.github, state: "posting", why: null } }] } }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Your last review is still on its way to GitHub. Send again once it is posted or refused.", {}, { timeout: 8000 });
+    for (const name of [/^Approve as octocat/, /^Request changes as octocat/, /^Comment as octocat/]) {
+      await expect(canvas.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+    }
+  },
+};
+
 export const Posted = {
   parameters: { server: routes({ [`GET ${BASE}`]: { ...REVIEW, drafts: [], sent: [{ call: "c-1", outcome: "applied", why: null, ended: ago(1), summary: "", ask: null, event: "APPROVE", agent: null, comments: DRAFTS, github: { state: "posted", url: `${PULL.url}#pullrequestreview-1`, why: null, tries: 1, next_try: null, login: "octocat" } }] } }) },
   play: async ({ canvasElement }) => {
