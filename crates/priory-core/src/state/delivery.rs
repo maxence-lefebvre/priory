@@ -511,6 +511,11 @@ pub(crate) fn resend(db: &Connection, outbox: i64) -> rusqlite::Result<Option<i6
             [outbox, copy],
         )?;
         tx.execute(
+            "INSERT INTO say_speakers (outbox, task) SELECT ?2, task FROM say_speakers
+             WHERE outbox = ?1",
+            [outbox, copy],
+        )?;
+        tx.execute(
             "UPDATE runs SET idle = 1 WHERE id = (SELECT run FROM outbox WHERE id = ?1)
              AND ended IS NULL AND turn IS NULL",
             [outbox],

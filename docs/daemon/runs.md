@@ -137,6 +137,14 @@ while the run works, and the run reads it at the end of its turn.
 - A say to a task that waits on a step's ask shows on that ask, so the person who answers it reads it.
 - An answer autopilot gives, and an answer to an ask that was withdrawn or replaced, are not a
   person's words here.
+- Another task's words, from its `message` or `hand_over` tool or a run's `priory add`, refuse a
+  `result` the same way. The reply quotes them as data under that task's name, and an ended task's
+  reason reads `a message from task N no run read`. They never count as a person's: prompts merge,
+  so a prompt that holds any agent's words is that agent's, and only the says and answers that a
+  merge put in it, each after the words Priory puts before it, stay a person's.
+- An answer belongs to the ask it names, which stays on its runner. So a takeover never carries
+  it, and the person gets the note `Your answer to task N was not sent`
+  ([runners.md](runners.md#a-say-moves-with-its-task)).
 
 On its start, the daemon marks the queued answers of active tasks that a person gave before an
 upgrade to these rules, and wakes each asleep task at a model step that holds such words, as a say

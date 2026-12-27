@@ -122,17 +122,12 @@ pub(crate) fn call(
     if let Some(refused) = refused {
         return Ok((Err(refused), None));
     }
-    // A result is final, so a person's words that wait must reach the agent before it.
+    // A result is final, so words that wait for the run must reach the agent before it.
     if call.tool == "result"
         && !cloud
-        && let Some(words) = unread_words(&tx, run.task)?
+        && let Some(refused) = result_refusal(&tx, run.task)?
     {
-        return Ok((
-            Err(format!(
-                "a person's words for this run are queued: end your turn, read them as your next prompt, then call result again. They say:\n{words}"
-            )),
-            None,
-        ));
+        return Ok((Err(refused), None));
     }
     // A result moves the task, maybe to another agent's conversation, before the compact is typed.
     if !cloud

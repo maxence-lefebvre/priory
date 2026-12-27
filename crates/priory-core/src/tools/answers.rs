@@ -174,21 +174,22 @@ fn replace_autopilot(
     )))
 }
 
-/// The line that carries `text`, the answer to ask `label`, to its agent.
-/// Marks the queued `prompt` as holding a person's `words`, as a `say` is marked, so the rules
-/// for a person's words reach it.
+/// Marks the queued `prompt` as holding a person's `words`, as a person's `say` is marked, so the
+/// rules for a person's words reach it.
 pub(super) fn heard_from_person(
     tx: &Transaction,
     prompt: i64,
     words: &str,
 ) -> rusqlite::Result<()> {
     tx.execute("UPDATE outbox SET wakes = 1 WHERE id = ?1", [prompt])?;
-    hear(tx, prompt, Some(words))
+    hear(tx, prompt, Some(words))?;
+    spoke(tx, prompt, Some(Speaker::Person))
 }
 
 /// The first words of the line that carries an answer to its agent.
-pub(super) const ANSWER: &str = "Answer to ask ";
+pub(crate) const ANSWER: &str = "Answer to ask ";
 
+/// The line that carries `text`, the answer to ask `label`, to its agent.
 fn answer_prompt(label: &str, revision: i64, text: &str) -> String {
     format!("{ANSWER}{label} (revision {revision}): {text}")
 }

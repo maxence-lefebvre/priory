@@ -283,7 +283,7 @@ fn an_answer_given_during_a_turn_refuses_its_result_until_the_agent_reads_it() {
     let (refused, error) = reply(&replies[1]);
     assert!(error, "{replies:?}");
     assert!(
-        refused.starts_with("a person's words for this run are queued") && refused.contains(fix),
+        refused.starts_with("words for this run are queued") && refused.contains(fix),
         "{replies:?}"
     );
     let typed = setup.typed();
