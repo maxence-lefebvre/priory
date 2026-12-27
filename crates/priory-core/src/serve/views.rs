@@ -288,22 +288,23 @@ pub(super) fn batches(db: &Connection, which: Option<&str>) -> Reply {
     }
 }
 
-/// A report's `since=WINDOW&by=SPLIT` query: its window, and its split, one of `splits`, the
-/// first by default.
+/// A report's `since=WINDOW&by=SPLIT` query: its window, its split, one of `splits`, the first by
+/// default, and with `machines`, a `machine=RUNNER` that names one of them.
 fn window_by(
     db: &Connection,
     report: &str,
     query: &str,
     splits: &[&str],
-) -> Result<(report::Window, String), Reply> {
-    let (mut since, mut by) = (None, splits[0].to_owned());
+    machines: Option<&[String]>,
+) -> Result<(report::Window, String, Option<String>), Reply> {
+    let (mut since, mut by, mut machine) = (None, splits[0].to_owned(), None);
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
-        let Some((name @ ("since" | "by"), value)) = pair.split_once('=') else {
-            return Err(Reply::error(
-                400,
-                &format!("{report} takes since=WINDOW and by=SPLIT"),
-            ));
+        let Some((name @ ("since" | "by" | "machine"), value)) = pair.split_once('=') else {
+            return Err(refused(report, machines));
         };
+        if name == "machine" && machines.is_none() {
+            return Err(refused(report, machines));
+        }
         let Some(value) = decode(value) else {
             return Err(Reply::error(
                 400,
@@ -312,8 +313,17 @@ fn window_by(
         };
         match name {
             "since" => since = Some(value),
+            "machine" => machine = Some(value),
             _ => by = value,
         }
+    }
+    if let (Some(machine), Some(machines)) = (&machine, machines)
+        && !machines.contains(machine)
+    {
+        return Err(Reply::error(
+            400,
+            &format!("machine is none of the runners {}", machines.join(", ")),
+        ));
     }
     if !splits.contains(&by.as_str()) {
         return Err(Reply::error(
@@ -324,12 +334,21 @@ fn window_by(
     let now = intake::now().map_err(|error| Reply::error(500, &error))?;
     let window = report::window(db, since.as_deref(), &now.to_string())
         .map_err(|refusal| Reply::error(400, &refusal))?;
-    Ok((window, by))
+    Ok((window, by, machine))
 }
 
-/// `GET /api/costs?since=WINDOW&by=SPLIT`: what `priory costs --json` prints.
+fn refused(report: &str, machines: Option<&[String]>) -> Reply {
+    let takes = match machines {
+        Some(_) => "since=WINDOW, by=SPLIT and machine=RUNNER",
+        None => "since=WINDOW and by=SPLIT",
+    };
+    Reply::error(400, &format!("{report} takes {takes}"))
+}
+
+/// `GET /api/costs?since=WINDOW&by=SPLIT&machine=RUNNER`: what `priory costs --json` prints.
 pub(super) fn costs(db: &Connection, served: &Served, query: &str) -> Reply {
-    let (window, by) = match window_by(db, "costs", query, &report::BY) {
+    let runners = Some(&served.runners[..]);
+    let (window, by, machine) = match window_by(db, "costs", query, &report::BY, runners) {
         Ok(window_by) => window_by,
         Err(reply) => return reply,
     };
@@ -343,7 +362,8 @@ pub(super) fn costs(db: &Connection, served: &Served, query: &str) -> Reply {
         Ok(spend) => spend,
         Err(error) => return Reply::error(500, &error.to_string()),
     };
-    match report::costs(db, &served.prices, &served.runners, &window, &by) {
+    let machine = machine.as_deref();
+    match report::costs(db, &served.prices, &served.runners, &window, &by, machine) {
         Ok(costs) => Reply::json(200, costs.with_caps(caps, held).json().to_string()),
         Err(error) => Reply::error(500, &error),
     }
@@ -380,7 +400,7 @@ pub(super) fn grades(db: &Connection, query: &str) -> Reply {
 
 /// `GET /api/attention?since=WINDOW&by=SPLIT`: what `priory report attention --json` prints.
 pub(super) fn attention(db: &Connection, query: &str) -> Reply {
-    let (window, by) = match window_by(db, "attention", query, &report::attention::BY) {
+    let (window, by, _) = match window_by(db, "attention", query, &report::attention::BY, None) {
         Ok(window_by) => window_by,
         Err(reply) => return reply,
     };

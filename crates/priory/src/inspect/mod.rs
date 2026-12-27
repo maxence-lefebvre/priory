@@ -70,12 +70,17 @@ pub(crate) fn recap(args: Vec<String>) -> ExitCode {
 
 pub(crate) fn costs(args: Vec<String>) -> ExitCode {
     let (mut since, mut by, mut json, mut dirs) = (None, "workflow".to_owned(), false, Vec::new());
+    let mut machine = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--json" => json = true,
             "--since" => match args.next() {
                 Some(window) => since = Some(window),
+                None => return usage(),
+            },
+            "--machine" => match args.next() {
+                Some(runner) => machine = Some(runner),
                 None => return usage(),
             },
             "--by" => match args.next() {
@@ -94,7 +99,17 @@ pub(crate) fn costs(args: Vec<String>) -> ExitCode {
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
+    let runners = factory.runners.keys().cloned().collect::<Vec<_>>();
     let printed = intake::now().and_then(|now| {
+        if let Some(machine) = machine
+            .as_ref()
+            .filter(|machine| !runners.contains(machine))
+        {
+            return Err(format!(
+                "--machine {machine:?} is none of the runners {}",
+                runners.join(", ")
+            ));
+        }
         let now = now.to_string();
         let db = state::open()?;
         let window = report::window(&db, since.as_deref(), &now)?;
@@ -104,9 +119,10 @@ pub(crate) fn costs(args: Vec<String>) -> ExitCode {
         let costs = report::costs(
             &db,
             &factory.prices,
-            &factory.runners.keys().cloned().collect::<Vec<_>>(),
+            &runners,
             &window,
             &by,
+            machine.as_deref(),
         )?
         .with_caps(caps, held);
         match json {
