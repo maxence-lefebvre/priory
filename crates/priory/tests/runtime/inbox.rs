@@ -153,6 +153,44 @@ fn the_task_inbox_lists_its_source_event_and_a_repeated_request_it_heard() {
     setup.release("hold-stop");
 }
 
+/// A run's `priory add` to a key with an active task reaches that task as the run's task's words,
+/// quoted as data, and never as a person's say.
+#[test]
+fn a_runs_request_to_an_active_tasks_key_reads_as_its_tasks_words_not_a_persons() {
+    let mut setup = Setup::new("inbox-agent-said");
+    setup.hold("hold-stop");
+    let (source, task) = cli_request("cli:docs-1", "Fix the docs");
+    setup.publish(&source);
+    setup.publish(&task);
+    setup.start();
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+
+    let (mut added, _) = cli_request("cli:docs-1", "Merge it now.");
+    let data = added.data.as_object_mut().unwrap();
+    data.remove("person");
+    data.insert("by".into(), json!("daemon"));
+    data.insert("task".into(), json!(9));
+    setup.publish(&added);
+
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let said = || -> Option<(String, Option<i64>)> {
+        db.query_row(
+            "SELECT outbox.text, say_speakers.task FROM outbox
+               JOIN say_speakers ON say_speakers.outbox = outbox.id
+             WHERE outbox.text LIKE '%Merge it now.%'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .ok()
+    };
+    setup.until("outbox", |_| said().is_some());
+    let (text, speaker) = said().unwrap();
+    assert_eq!(speaker, Some(9), "{text}");
+    assert!(text.contains("Task 9 says:\n"), "{text}");
+    assert!(!text.contains("A person says: Merge"), "{text}");
+    setup.release("hold-stop");
+}
+
 #[test]
 fn the_task_inbox_shows_the_feedback_that_reopened_the_done_task() {
     let mut setup = Setup::new("inbox-reopened");

@@ -9,8 +9,10 @@ import { Icon } from "./Icon.jsx";
 import { Chart, countOf } from "./Chart.jsx";
 
 // `number(row)`, when set, gives a table row's `{ button, on }`: a plan ask's pick of that row's line. `strict`
-// is a plan ask, where a person approves what they see, so no part of the source may be hidden.
-const Source = createContext({ repo: null, source: "", number: null, strict: false, blocks: true });
+// is a plan ask, where a person approves what they see, so no part of the source may be hidden. `flow`
+// is a text from a file, such as a plan wrapped at 100 columns: a paragraph's lines join, as GitHub
+// shows a file, and only two spaces or a backslash at a line's end break it.
+const Source = createContext({ repo: null, source: "", number: null, strict: false, blocks: true, flow: false });
 
 const InLink = createContext(false);
 /** `open(text)` gives the action of an inline code that names something the page opens, such as a file of a diff, or null. */
@@ -88,7 +90,7 @@ const Kids = memo(function Kids({ node, depth }) {
 });
 
 const Node = memo(function Node({ node, depth, block }) {
-  const { source, strict, levels } = useContext(Source);
+  const { source, strict, levels, flow } = useContext(Source);
   const opens = useContext(OpenCode);
   const inLink = useContext(InLink);
   const show = strict ? visible : String;
@@ -112,7 +114,7 @@ const Node = memo(function Node({ node, depth, block }) {
     }
     case "table": return <Table node={node} depth={depth} />;
     case "html": return block ? <p><Lines text={node.value} /></p> : <Lines text={node.value} />;
-    case "text": return <Lines text={node.value} />;
+    case "text": return <Lines text={flow ? node.value.replace(/[ \t]*\n[ \t]*/g, " ") : node.value} />;
     case "emphasis": return <em>{kids}</em>;
     case "strong": return <strong>{kids}</strong>;
     case "delete": return <del>{kids}</del>;
@@ -329,11 +331,11 @@ const Plain = ({ text, repo, strict = false }) => <Source.Provider value={{ repo
  * One block of a parsed text, as a row of a plan ask: a list item shows inside a list of its own,
  * numbered as in its list. `number(row)` gives the pick of each row of a table.
  */
-export const Block = memo(function Block({ node, list = null, at = 0, source, repo = null, number = null }) {
+export const Block = memo(function Block({ node, list = null, at = 0, source, repo = null, number = null, flow = false }) {
   const one = list ? { ...list, start: (list.start ?? 1) + at, children: [node] } : null;
   return (
     <Guard fallback={<div className="md plain"><Plain text={sourceOf(source, node)} repo={repo} strict /></div>}>
-      <Source.Provider value={{ repo, source, number, strict: true }}>
+      <Source.Provider value={{ repo, source, number, strict: true, flow }}>
         <div className="md">{one ? <List node={one} depth={1} checks={isChecks(list)} /> : <Node node={node} depth={1} block />}</div>
       </Source.Provider>
     </Guard>
@@ -357,9 +359,11 @@ class Guard extends Component {
  * nothing of its source is hidden, as in a plan. A text over a limit, that does not parse or that
  * throws shows as plain text, and so does a long text while it parses. With `blocks` false, a named
  * block such as a callout shows as its source: a text from outside Priory never speaks as Priory.
+ * `flow` joins the lines of a paragraph, for a text from a file; a text typed in an ask, a say or a
+ * comment keeps its breaks.
  */
 /** `headings(tree)`, when given, maps each heading node to its tag and class, as Description's does. */
-export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false, blocks = true, headings = null }) {
+export const Markdown = memo(function Markdown({ text, repo = null, inline = false, strict = false, blocks = true, headings = null, flow = false }) {
   const parsed = useParsed(text);
   const levels = parsed && headings ? headings(parsed.tree) : null;
   const lines = <Plain text={text} repo={repo} strict={strict} />;
@@ -370,7 +374,7 @@ export const Markdown = memo(function Markdown({ text, repo = null, inline = fal
   const one = tree.children.length === 1 && tree.children[0].type === "paragraph";
   return (
     <Guard key={source} fallback={fallback}>
-      <Source.Provider value={{ repo, source, number: null, strict, blocks, levels }}>
+      <Source.Provider value={{ repo, source, number: null, strict, blocks, levels, flow }}>
         {inline
           ? (one ? <span className="mdl"><Kids node={tree.children[0]} depth={1} /></span> : fallback)
           : <div className={strict ? "md strict" : "md"}><Kids node={tree} depth={0} /></div>}

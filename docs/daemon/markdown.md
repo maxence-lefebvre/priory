@@ -77,6 +77,10 @@ Every node carries its source position, which comments need. The page's policy, 
   characters at a space, since autolinking takes time that grows with the square of a piece.
 - A newline inside a paragraph breaks the line, as GitHub shows a comment. CommonMark would join
   the two lines.
+- A text from a file, a plan part or a brief, takes `flow`: its paragraph's lines join, as GitHub
+  shows a Markdown file, so a plan wrapped at 100 columns fills a wide page. Two spaces or a
+  backslash at a line's end still break it. A plan comment still names the source lines of its
+  block, and "Source lines" shows them as written.
 - Headings draw two levels down, at most at `h5`, under the page's own headings.
 - The daemon numbers lines at `\n` only, so the parser reads `\r\n` as `\n` and a lone `\r` as a
   space.

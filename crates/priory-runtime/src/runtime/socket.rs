@@ -393,6 +393,14 @@ pub const NO_DAEMON: &str = "no priory daemon listens on";
 /// How `call`'s error starts when a reply was lost and then no daemon took the line again.
 const MAY_HAVE_APPLIED: &str = "the daemon may have applied this call, then stopped listening on";
 
+/// How `call`'s error ends when it gave up on a reply: the daemon took the line.
+const MAY_STILL_APPLY: &str = "and it may still apply this call";
+
+/// Whether `error`, from a `call`, says the daemon took the line and may have applied it.
+pub fn may_have_applied(error: &str) -> bool {
+    error.starts_with("the daemon may have applied this call") || error.ends_with(MAY_STILL_APPLY)
+}
+
 /// How long `call_through_restart` tries again while the daemon's socket refuses it.
 pub const RESTART: Duration = Duration::from_secs(30);
 
@@ -494,7 +502,8 @@ fn exchange(path: &Path, line: &str, wait: Duration) -> Result<String, Failed> {
 /// the same id for up to `retry`, so a restart applies it once. While a daemon that stopped there
 /// restarts, a refused or missing socket, and a line the stop did not apply, go again too; with
 /// `crash`, any refused socket. Once connected, the reply has the whole of `wait`. Only an error
-/// for a line no daemon ever took starts with `NO_DAEMON`.
+/// for a line no daemon ever took starts with `NO_DAEMON`. One whose replies never came names how
+/// long it waited in all and ends with `MAY_STILL_APPLY`.
 pub(super) fn call_at(
     path: &Path,
     line: &str,
@@ -502,7 +511,9 @@ pub(super) fn call_at(
     retry: Duration,
     crash: bool,
 ) -> Result<String, String> {
-    let deadline = Instant::now() + retry;
+    let started = Instant::now();
+    let deadline = started + retry;
+    let mut tries = 0;
     let mut sent = envelope(line);
     let (mut plain, mut lost, mut said) = (false, false, false);
     let unsent = |lost: bool, error: String| {
@@ -512,6 +523,7 @@ pub(super) fn call_at(
         )
     };
     loop {
+        tries += 1;
         let failed = match exchange(path, &sent, wait) {
             // A daemon from before call ids never applied it, so the plain line is safe, until a
             // reply is lost: that daemon would apply it again.
@@ -524,11 +536,11 @@ pub(super) fn call_at(
             }
             Ok(reply) if reply.contains(NOT_APPLIED) => Ok(reply),
             Ok(reply) => return Ok(reply),
-            Err(Failed::Lost(error)) if plain => return Err(error),
+            Err(Failed::Lost(error)) if plain => return Err(format!("{error}, {MAY_STILL_APPLY}")),
             Err(Failed::Lost(error)) => {
                 lost = true;
                 if Instant::now() >= deadline {
-                    return Err(error);
+                    return Err(gave_up(&error, tries, started.elapsed()));
                 }
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
@@ -553,6 +565,17 @@ pub(super) fn call_at(
             );
         }
         std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// The error of a call whose `tries` all lost their reply, the last with `error`, after `waited`.
+fn gave_up(error: &str, tries: u32, waited: Duration) -> String {
+    match tries {
+        1 => format!("{error}, {MAY_STILL_APPLY}"),
+        _ => format!(
+            "{error} (the last of {tries} tries, {} s in all), {MAY_STILL_APPLY}",
+            waited.as_secs_f64().round()
+        ),
     }
 }
 
