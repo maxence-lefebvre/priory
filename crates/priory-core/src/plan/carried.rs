@@ -620,6 +620,17 @@ pub(crate) fn retyped(
     again(db, "plan_carries.prompt = ?1", params![outbox], factory)
 }
 
+/// A carry whose next step has not started yet.
+struct Pending {
+    id: i64,
+    task: i64,
+    approval_step: String,
+    author: String,
+    files: String,
+    workflow: String,
+    prompt: Option<i64>,
+}
+
 /// Checks the documents of the newest pending carry that `pending` selects, with `params`.
 fn again(
     db: &mut Connection,
@@ -628,7 +639,7 @@ fn again(
     factory: &priory_factory::factory::Factory,
 ) -> rusqlite::Result<Again> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let found: Option<(i64, i64, String, String, String, String, Option<i64>)> = tx
+    let found = tx
         .query_row(
             &format!(
                 "SELECT plan_carries.id, plan_carries.task, plan_carries.step, plan_carries.author,
@@ -639,19 +650,28 @@ fn again(
             ),
             params,
             |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                ))
+                Ok(Pending {
+                    id: row.get(0)?,
+                    task: row.get(1)?,
+                    approval_step: row.get(2)?,
+                    author: row.get(3)?,
+                    files: row.get(4)?,
+                    workflow: row.get(5)?,
+                    prompt: row.get(6)?,
+                })
             },
         )
         .optional()?;
-    let Some((id, task, approval_step, author, files, workflow, prompt)) = found else {
+    let Some(Pending {
+        id,
+        task,
+        approval_step,
+        author,
+        files,
+        workflow,
+        prompt,
+    }) = found
+    else {
         return Ok(Again::Holds);
     };
     let approved: Vec<Approved> =

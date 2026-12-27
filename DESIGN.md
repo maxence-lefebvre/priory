@@ -1022,7 +1022,10 @@ for a decision. Every ask has its own URL, such as `/asks/42`.
    is at least `--option-min` (58 px) tall with `--radius-card` and a left-aligned label in
    `--type-option`. Ordinary options sit on `--surface` with a 1 px `--control-line` edge. The
    recommended option keeps the `--surface` fill with a 2 px `--recommended` edge, and shows
-   "Recommended" under its label in `--text-3`, plus "Runs a command" when its answer runs one. In the drawer the options sit in one row, each with
+   "Recommended" under its label in `--text-3`, plus "Runs a command" when its answer runs one. An
+  option its asker marked as approving the attached plan adds "Approves the plan as shown. The task
+  will not ask again." between them, on any option, so a person knows what the mark does before
+  they tap. In the drawer the options sit in one row, each with
    its key `1` to `9`.
 6. **Write an answer**: a ghost button that expands into a 16 px text field with a "Send"
    button, on every open ask. A step's ask and a hold's ask need an answer, so they show no
@@ -1997,6 +2000,11 @@ keeps it there while late parts draw, until the person scrolls, touches or types
 - **Panes**: on a wide screen with a live terminal here, the thread and its dock fill the left, and
   the terminal fills a right pane of at least 320 px, 44 % of the page. Otherwise the terminal is an
   entry of the thread.
+- A **carried approval** is an entry with Priory's own mark, the double chevron: Priory passed the
+  step, and the person answered earlier. It reads "Priory passed approve-plan" and its time, then
+  one line that links the earlier ask: "Plan approved in ask 893 on 26 Dec, unchanged". When the
+  plan changed before the next step started, the line says so in the ask's own sentence, and the
+  step's ask follows as an open ask.
 - An **answered ask** is an entry with a [Mark](#mark) for who answered: auto for auto, autopilot
   or a lead agent, you for a person or a session. It reads "Answered by a person" and its time,
   the ask's title, then the answer in 600 on `--you-soft`, or in a dashed `--control-line` outline

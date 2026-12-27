@@ -210,8 +210,10 @@ other runners carries its `approval`, so a task on another runner checks it ther
 
 Known limits:
 
-- An approval carries over to plan approval steps only, never before a command, a batch's go or an
-  irreversible step. `priory check` refuses such an `approves_plan`.
+- An approval carries over to plan approval steps only. `priory check` refuses an `approves_plan`
+  whose step runs a command or approves an irreversible step, and one whose option leads to a
+  step that runs a command, or to an irreversible step with no `autonomous`.
+- A carried approval never counts as the approval that an irreversible step or its guard needs.
 - An edit after the next step's run started is not checked.
 - A release before schema 253 carries no approval over, so the step asks as before.
 

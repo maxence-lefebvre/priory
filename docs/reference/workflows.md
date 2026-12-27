@@ -459,7 +459,7 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` outcome `<outcome>` leads to `<target>`, which is not a step, `done` or `stop` `` | A `next` target that does not exist |
 | `no path from start reaches it` | No chain of `next` from `start` reaches the step |
 | `` approves `<id>`, which is not an irreversible step `` | `approves` names a missing or reversible step |
-| `` `approves_plan` is `<option>`, but <why> `` | `approves_plan` is not one of the step's options, the step's answer runs a `command`, the step approves an irreversible step, no `groom`, `plan` or grading step leads to the step, or the option leads to an irreversible step or a command |
+| `` `approves_plan` is `<option>`, but <why> `` | `approves_plan` is not one of the step's options, the step's answer runs a `command`, the step approves an irreversible step, no `groom`, `plan` or grading step leads to the step, or the option leads to a step that runs a command, or to an irreversible step with no `autonomous` |
 | `` `autonomous` needs a reason `` | `autonomous` is empty |
 | `irreversible, and a path from start reaches it with no human step that approves it` | An irreversible step without `autonomous` and without an approving human step on every path |
 | `` band `<band>` is not one of <bands> `` | `band` is not a band of the factory |

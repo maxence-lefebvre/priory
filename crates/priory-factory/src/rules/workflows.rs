@@ -652,10 +652,15 @@ fn plan_carry_refused(step: &Step, option: &str, steps: &BTreeMap<&str, &Step>) 
         );
     }
     let target = step.next.get(option)?;
-    let leads = steps.get(target.as_str());
-    if leads.is_some_and(|next| next.effect == Effect::Irreversible || next.run.is_some()) {
+    let next = steps.get(target.as_str())?;
+    if next.run.is_some() {
+        return Some(format!("it leads to `{target}`, which runs a command"));
+    }
+    // A carried approval never stands in for a person's approval of an irreversible step, so only
+    // one that may run without it, with its own `autonomous`, can follow.
+    if next.effect == Effect::Irreversible && next.autonomous.is_none() {
         return Some(format!(
-            "it leads to `{target}`, which is irreversible or runs a command"
+            "it leads to `{target}`, which is irreversible and not `autonomous`"
         ));
     }
     None

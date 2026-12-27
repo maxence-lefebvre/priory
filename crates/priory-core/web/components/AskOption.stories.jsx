@@ -31,3 +31,6 @@ export const Off = { render: () => <div className="opts" style={{ display: "grid
 
 /** A long option wraps inside its button. */
 export const Long = { render: () => <div className="opts" style={{ display: "grid", gap: 8, padding: 16, maxWidth: 360 }}><AskOption option="Keep the page size at 20 and add a cursor on the order id, then backfill every shop's index before the morning report" index={0} recommended /></div> };
+
+/** The options of an ask that attaches a plan: the marked one says it approves the plan, and that the task will not ask again. */
+export const ApprovesPlan = { render: () => <div className="opts" style={{ display: "grid", gap: 8, padding: 16, maxWidth: 360 }}><AskOption option="Approve with all three recommendations" index={0} recommended approves /><AskOption option="Approve, but take the D4 alternative" index={1} /><AskOption option="Do not build it" index={2} /></div> };

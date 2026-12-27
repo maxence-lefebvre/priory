@@ -426,3 +426,21 @@ fn approval_names_resolve_to_a_runner_and_a_number() {
         assert_eq!(ApprovedBy::parse(name), None, "{name}");
     }
 }
+
+#[test]
+fn a_carried_approval_is_never_the_approval_of_the_irreversible_step_it_leads_to() {
+    let mut setup = approved("carry-irreversible");
+    let flow = &mut setup.factory.workflows.get_mut("groom").unwrap().value;
+    let step = flow.steps.iter_mut().find(|step| step.id == "implement");
+    let step = step.unwrap();
+    step.effect = priory_factory::factory::Effect::Irreversible;
+    step.autonomous = Some("draft pull requests only".to_owned());
+
+    assert_eq!(setup.judged(), None);
+
+    let approvals: i64 = setup
+        .db
+        .query_row("SELECT count(*) FROM approvals", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!((setup.step().as_str(), approvals), ("implement", 0));
+}
