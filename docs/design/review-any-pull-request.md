@@ -11,7 +11,9 @@ that the person reviewed.
 Decided by the person, after the design review:
 
 - The guide starts on a press, never on open.
-- Approve and Request changes ship in the last slice, after Comment and the guide.
+- Approve and Request changes ship with Comment, in slice 2. Where an approval can merge, Approve
+  takes a second tap.
+- The diff beside the end is always readable: no line of code is cut without a way to read it.
 
 ## What the page has today
 
@@ -95,9 +97,51 @@ A closed or merged pull request keeps Comment only, since approving a merged cha
 nothing. GitHub refuses an approval of a person's own pull request, so the page offers no
 Approve on a pull request the login wrote.
 
-Rejected: a second tap for Approve. An answer that cannot be undone needs a second tap, but the
-hold makes Approve undoable for 5 s, as Merge's single send is not. One tap and the hold follow
-[principle 8](../../DESIGN.md#principles).
+### An approval that can merge
+
+On a pull request with auto-merge on, or one in a merge queue, an approval can be the last thing
+GitHub waits for. Approve then merges once the hold ends, and the 5 s hold is the only stop. So
+there Approve takes a second tap, as Merge does. The first tap arms it, and the button reads
+"Tap again: approve as octocat. This may merge it at once." The 5 s hold still follows.
+
+The page reads both facts from one GraphQL query on the pull request, `autoMergeRequest` and
+`isInMergeQueue`. It costs 1 point of GraphQL's 5,000 an hour. The query runs when the page
+opens, beside the description's read, and is kept 60 s as that read is. It runs again at the
+first tap, since a teammate can turn auto-merge on during the review. When the query fails, the
+page counts the approval as one that may merge.
+
+Rejected: a second tap for every Approve. On a pull request with no auto-merge and no merge
+queue, the hold makes Approve undoable for 5 s, which Merge's single send is not. One tap and the
+hold follow [principle 8](../../DESIGN.md#principles) there.
+
+### The diff beside the end
+
+The end takes 640 px in place of both left columns, the head's 376 px and the tree's 264 px
+(`.review.wide3.ending` in `app.css`). So the diff keeps the width it had while the person read.
+Measured on the demo's review page with the end open, the diff column and each file card are:
+
+| Window | Diff column | File card | Each side's code in split |
+| ------ | ----------- | --------- | ------------------------- |
+| 1280 px | 576 px | 536 px | 266 px |
+| 1440 px | 736 px | 696 px | 346 px |
+| 1920 px | 1216 px | 1176 px | 586 px |
+
+A character of the code is 7.5 px wide, so 346 px holds 46 characters. Today's page for a task
+already cuts code there: in split at 1280 and 1440 px, the demo's 57-character lines need 430 px
+and stop at the column's edge. Unified cuts a line longer than its column in the same way. The cut
+part scrolls sideways only with a trackpad or Shift and the wheel, and no scrollbar shows. The
+same widths hold while the person reads, with no end open.
+
+The rule, for both pages:
+
+- The diff draws split only when each side's code column is at least 480 px, 64 characters. Below
+  that it draws unified. At 1280 and 1440 px that is unified, and at 1920 px split.
+- A line longer than its column wraps, in both layouts. No line of code is cut without a way to
+  read it. The 4 KB cut of a very long line stays, with its mark.
+- The person's own Split choice stays kept. It comes back when the column is wide enough again,
+  such as when the end closes on a wider window.
+
+This is part of slice 1, for the page of a task and the page of a teammate's pull request.
 
 ## The guide
 
@@ -152,12 +196,11 @@ untrusted text between the lines.
 
 1. Not built. Read: the address, the `/api/pulls/` reads of files, diff and description, the
    mirror's pull request pins, Ctrl K's row, the extension's link, and the closed and unknown
-   repository states. No comments, no guide.
-2. Not built. Comment: drafts and the Comment act through the `/api/pulls/` review endpoints,
-   with the 5 s hold and the placement after a push.
+   repository states. The diff's width rule, for a task's page too. No comments, no guide.
+2. Not built. Comment, Approve and Request changes: drafts and the three acts through the
+   `/api/pulls/` review endpoints, the 5 s hold, the placement after a push, the head check for
+   Approve at the press and at the hold's end, and the second tap where an approval can merge.
 3. Not built. The guide on a press, and a description's block on open.
-4. Not built. Approve and Request changes, with the head check at the press and at the hold's
-   end.
 
 Later, not planned here: the list of review requests on the Desk, and teammates' comments on
 their lines.
