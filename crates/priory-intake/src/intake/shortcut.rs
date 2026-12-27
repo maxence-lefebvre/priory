@@ -299,6 +299,8 @@ fn submit(factory: &Factory, payload: &Value, ended: Ended) -> String {
         auto_answer: None,
         labels: Vec::new(),
         alongside: false,
+        approved_by: None,
+        approved_named: None,
     };
     let key = format!("slack:{channel}:{thread}");
     let ended = match ended(&key) {

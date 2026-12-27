@@ -11,17 +11,50 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub(crate) fn request(args: Vec<String>) -> ExitCode {
-    let Some((dir, request)) = request::parse(args) else {
+    let Some((dir, mut request)) = request::parse(args) else {
         return usage();
     };
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
+    if let Some(named) = request.approved_named().map(str::to_owned) {
+        let resolved = match state::current() {
+            Some(db) => priory_core::approval_named(&db, &named),
+            None => Err(format!(
+                "--approved-by {named}: this machine has no current state file to find the ask in"
+            )),
+        };
+        match resolved {
+            Ok(approved) => request.approve_by(approved),
+            Err(error) => {
+                eprintln!("priory request: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     // A run starts without the log's connection string, so its daemon publishes for it.
+    let marker = priory_runtime::peer::run_marker();
     if factory.log().url_unset()
-        && let Some(marker) = priory_runtime::peer::run_marker()
+        && let Some(marker) = &marker
     {
-        return request_from_run(&factory, &request, &marker);
+        return request_from_run(&factory, &request, marker);
+    }
+    // A run that publishes itself names only an ask of its own task, as the daemon checks.
+    if marker.is_some()
+        && let Some(approved) = request.approved_by()
+    {
+        let session = std::env::var("PRIORY_SESSION").ok();
+        let checked = match state::current() {
+            Some(db) => priory_core::approval_of_run(&db, session.as_deref(), approved),
+            None => Err(format!(
+                "--approved-by {}: this machine has no current state file to check the ask in",
+                approved.named()
+            )),
+        };
+        if let Err(error) = checked {
+            eprintln!("priory request: {error}");
+            return ExitCode::FAILURE;
+        }
     }
     if let Err(error) = related(request.relates()) {
         eprintln!("priory request: {error}");

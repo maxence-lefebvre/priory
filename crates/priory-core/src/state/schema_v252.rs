@@ -94,3 +94,23 @@ INSERT INTO claim_waits (task, since)
   WHERE state IN ('queued', 'ready') AND reason LIKE 'waits for its claim to reach the log%';
 PRAGMA user_version = 255;
 ";
+
+// What each task's agent is doing, in one sentence, from its newest source, and the sentence its
+// runner last posted on the log apart from a task post, with when.
+pub(super) const SCHEMA_256: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS doings (
+  task   INTEGER PRIMARY KEY,
+  source TEXT NOT NULL CHECK (source IN ('tool', 'message', 'progress')),
+  text   TEXT NOT NULL,
+  time   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS doing_posts (
+  task   INTEGER PRIMARY KEY,
+  said   TEXT NOT NULL,
+  posted TEXT NOT NULL
+);
+",
+    bumps!("doings"),
+    "PRAGMA user_version = 256;
+"
+);

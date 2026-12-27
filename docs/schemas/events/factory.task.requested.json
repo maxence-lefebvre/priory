@@ -18,6 +18,28 @@
       ],
       "description": "What a hold's `after` waits for: another task to end, or a Linear issue to close. A task named\nby its key, such as `cli:login`, deserializes as `Issue` and parses again as `Key`."
     },
+    "ApprovedBy": {
+      "additionalProperties": false,
+      "description": "The ask in which a person approved the plan that a new task may carry over to its approval\nstep: `--approved-by`, resolved against the state file of the machine that requests.",
+      "properties": {
+        "ask": {
+          "description": "The ask's number on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "runner": {
+          "description": "The runner that holds the ask, in a factory of several runners.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ask"
+      ],
+      "type": "object"
+    },
     "BatchRequest": {
       "additionalProperties": false,
       "description": "The issues a batch's planning task plans, as task keys, and the workflow of its entries' tasks.",
@@ -634,6 +656,17 @@
             "boolean",
             "null"
           ]
+        },
+        "approved_by": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ApprovedBy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "From `priory request --approved-by` or the outside `add` tool's `approvedBy`: the ask in\nwhich a person approved the task's plan, which its approval step may take. Absent otherwise."
         },
         "auto_answer": {
           "anyOf": [

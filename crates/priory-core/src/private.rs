@@ -214,6 +214,11 @@ fn read(dir: &Path, args: &[&str]) -> Option<String> {
         .map(|out| out.trim().to_owned())
 }
 
+/// The GitHub `owner/name` that the `origin` remote of the checkout holding `dir` names.
+pub(crate) fn origin(dir: &Path) -> Option<String> {
+    slug(&read(dir, &["remote", "get-url", "origin"])?)
+}
+
 /// The GitHub `owner/name` at the end of a remote's URL, or the text itself when it is one.
 fn slug(url: &str) -> Option<String> {
     let url = url.trim_end_matches('/');

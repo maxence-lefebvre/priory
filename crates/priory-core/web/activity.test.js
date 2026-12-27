@@ -22,6 +22,14 @@ test("the thread merges results, runs, answered asks and inbox events, oldest fi
   assert.deepEqual(threadOf({ id: 7 }), [], "a bare task has an empty thread");
 });
 
+test("a step Priory passed on an earlier approval joins the thread at its time", () => {
+  const carried = { step: "approve-plan", target: "implement", ask_id: "desk:893", at: at(26), line: "Plan approved in ask 893 on 26 Dec, unchanged" };
+  const task = { id: 7, runs: [run(101, 20), run(102, 30)], results: [result(101, 25, { step: "plan" })], plan_carried: [carried] };
+  assert.deepEqual(threadOf(task).map((row) => row.key), ["run 101", "result 101 plan", "carried 0", "run 102"]);
+  assert.deepEqual(threadOf(task)[2], { kind: "carried", key: "carried 0", id: "carried-0", time: at(26), item: carried });
+  assert.equal(foldWords(threadOf(task).slice(2, 3)), "1 carried approval");
+});
+
 const keys = (parts) => parts.map((part) => (part.kind === "fold" ? `fold ${part.rows.length}` : part.key));
 const NONE = new Set();
 

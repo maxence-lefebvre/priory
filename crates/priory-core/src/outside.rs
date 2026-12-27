@@ -54,6 +54,10 @@ struct AddArguments {
     lane: Option<String>,
     #[serde(default)]
     repo: Option<String>,
+    /// The ask whose approved plan the task carries over: its number, `RUNNER:ID` or an outside
+    /// ask's name.
+    #[serde(default, rename = "approvedBy")]
+    approved_by: Option<Value>,
 }
 
 /// The quick request the `add` tool asks for, naming the session that added it.
@@ -64,9 +68,15 @@ pub fn request(call: &Call) -> Result<priory_intake::request::Add, String> {
     };
     let added: AddArguments = serde_json::from_value(arguments).map_err(|error| {
         format!(
-            "add takes text, and optionally workflow, band, lane and repo, all strings: {error}"
+            "add takes text, and optionally workflow, band, lane and repo, all strings, and approvedBy: {error}"
         )
     })?;
+    let approved_named = match &added.approved_by {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(ask)) => Some(ask.to_string()),
+        Some(Value::String(named)) => Some(named.clone()),
+        Some(_) => return Err("approvedBy is an ask's number or name".to_owned()),
+    };
     Ok(priory_intake::request::Add {
         text: added.text,
         workflow: added.workflow,
@@ -78,6 +88,8 @@ pub fn request(call: &Call) -> Result<priory_intake::request::Add, String> {
         auto_answer: None,
         labels: Vec::new(),
         alongside: false,
+        approved_by: None,
+        approved_named,
         session: Some(call.session.clone().unwrap_or_else(|| ANONYMOUS.to_owned())),
     })
 }

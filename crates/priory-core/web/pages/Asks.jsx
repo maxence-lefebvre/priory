@@ -3,7 +3,7 @@
 // second within ARM_MS sends it with the revision drawn. A draft outlives the page.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ARM_MS, HOLD_MS, answerComments, answeredBy, byLine, heldOf, holdable, threadOfAsk, undoNote, commentsNote, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planLocked, planWait, press, routedMark, routedNote, runnerOf, runsCommand, seenAgo, sentNote, shrunkHead, snoozeShortcut, snoozed, writeLock, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, HOLD_MS, answerComments, answeredBy, byLine, heldOf, holdable, threadOfAsk, undoNote, commentsNote, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planLocked, planWait, press, routedMark, routedNote, runnerOf, runsCommand, approvesPlan, APPROVES_NOTE, seenAgo, sentNote, shrunkHead, snoozeShortcut, snoozed, writeLock, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deckOf, plural } from "../desk.js";
 import { pathOf, searchOf, where } from "../frame.js";
@@ -479,7 +479,7 @@ const OptionList = memo(function OptionList({ ask, wide, locked, bound }) {
     const runs = runsCommand(ask, option);
     const chosen = pending?.text === option;
     const on = armed?.text === option;
-    const button = <AskOption key={i} option={option} index={i} recommended={recommended} runs={runs} sending={chosen} armed={on} off={Boolean(locked || pending)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} hint={wide ? i + 1 : null} describedBy={locked ? "answer-locked" : undefined} onPress={(event) => takes(event) && pressOption(ask, i, Boolean(locked))} />;
+    const button = <AskOption key={i} option={option} index={i} recommended={recommended} approves={approvesPlan(ask, option)} runs={runs} sending={chosen} armed={on} off={Boolean(locked || pending)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} hint={wide ? i + 1 : null} describedBy={locked ? "answer-locked" : undefined} onPress={(event) => takes(event) && pressOption(ask, i, Boolean(locked))} />;
     return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
   });
 });
@@ -629,7 +629,7 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
         const on = armed?.text === option;
         const recommended = option === ask.recommendation;
         const runs = runsCommand(ask, option);
-        const note = [recommended && "Recommended", runs && "Runs a command", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ");
+        const note = [recommended && "Recommended", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ");
         const button = <AskOption key={i} option={option} index={i} recommended={recommended} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} kept={fit && i === keep} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
         return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
       })}</div>)}

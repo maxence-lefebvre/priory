@@ -447,7 +447,7 @@ See [Abbots: Wakes](abbots.md#wakes) and [`priory request` and `priory add`](../
 
 ### `priory request`
 
-- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--hold <reason> [CONDITION]...] <text>`
+- `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--approved-by <ask>] [--hold <reason> [CONDITION]...] <text>`
 
 Asks for a task with a key of your own, and every field as a flag. It runs the `pre` script of `triggers/cli.toml` first, if it has one.
 
@@ -458,6 +458,8 @@ A request about an issue that an active task of another workflow holds, on any r
 A hold whose `--merge` names a repository that the state file says the intake cannot read is still requested, with a warning such as `priory request: warning: the intake on server cannot read owner/repo since 2026-12-24T10:00:00Z: <error>; its merge cannot release the hold`.
 
 Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks and publishes the request for the run's task, on the daemon's own factory only. Outside a run, with that variable unset, it fails with `[log] backend = "postgres" reads its connection string from $PRIORY_LOG_URL, which is not set`.
+
+`--approved-by` names the ask in which a person approved this work's plan: its number, `RUNNER:ID` or an outside ask's name, found in this machine's state file. When the task reaches an approval step with `approves_plan`, and its plan is byte for byte the one that ask showed, the step passes with no ask. A run names only an ask of its own task.
 
 | Flag | Meaning |
 | ---- | ------- |
@@ -475,8 +477,9 @@ Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks
 | `--alongside` | Starts the task though another workflow's active task holds its issue |
 | `--hold <reason>` | Holds the task until its conditions are met |
 | `--stack-on <task>` | Starts from that task's branch once it waits on its open pull request; an id or cli:KEY |
+| `--approved-by <ask>` | The ask whose approved plan the task's approval step takes, unchanged; an id, RUNNER:ID or an outside ask's name |
 
-See [`priory request` and `priory add`](../intake/cli.md) and [Runs: Requesting a task from a run](../daemon/runs.md#requesting-a-task-from-a-run).
+See [`priory request` and `priory add`](../intake/cli.md), [Runs: Requesting a task from a run](../daemon/runs.md#requesting-a-task-from-a-run) and [Delivering outside answers: A plan approved before its task](../daemon/asks.md#a-plan-approved-before-its-task).
 
 ### `priory batch`
 

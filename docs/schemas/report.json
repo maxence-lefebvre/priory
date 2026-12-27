@@ -18,6 +18,28 @@
       ],
       "description": "What a hold's `after` waits for: another task to end, or a Linear issue to close. A task named\nby its key, such as `cli:login`, deserializes as `Issue` and parses again as `Key`."
     },
+    "ApprovedBy": {
+      "additionalProperties": false,
+      "description": "The ask in which a person approved the plan that a new task may carry over to its approval\nstep: `--approved-by`, resolved against the state file of the machine that requests.",
+      "properties": {
+        "ask": {
+          "description": "The ask's number on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "runner": {
+          "description": "The runner that holds the ask, in a factory of several runners.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ask"
+      ],
+      "type": "object"
+    },
     "AskAct": {
       "description": "What a pick's option does to an open ask, named by the id `priory asks` lists.",
       "oneOf": [
@@ -405,6 +427,17 @@
         "alongside": {
           "description": "Starts the task even while an active task of another workflow holds its subject.",
           "type": "boolean"
+        },
+        "approved_by": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ApprovedBy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The ask whose approved plan the task may carry over to its approval step."
         },
         "auto_answer": {
           "anyOf": [

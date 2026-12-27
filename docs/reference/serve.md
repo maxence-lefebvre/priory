@@ -305,6 +305,8 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `dismissable` | boolean | Whether a person may dismiss the ask. False for a step's ask and a hold's ask, which need an answer. Which asks take a written answer is in [waits.md](../daemon/waits.md#asks-and-answers) |
 | `takes_text` | boolean | Whether the ask takes a person's written answer, by the rule `priory answer` applies. False for an answered or withdrawn ask, for the ask of a debate step a model decides, for the ask of a step no longer in the factory, and for a human step's ask whose task ran no model step, in its current generation, that reads one; the views then disable Write an answer and say "This ask takes only a choice." See [waits.md](../daemon/waits.md#asks-and-answers) |
 | `approves_plan` | boolean | Whether the ask approves a plan, which `plan_file` of [the task](#task-in-detail) holds. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves) |
+| `plan_options` | array of strings or null | The options its asker marked in `approves`, which approve the attached plan as it stands. Null when it marked none |
+| `approval` | object or null | What a task's approval step checks to carry this ask's approval over, also in the ask's post to other runners: `revision`, `answered_at`, `answered_by`, `by_person`, `answer`, `approving`, whether the answer is one of `plan_options`, `written`, whether it came with comments or a redirect, `withdrawn`, `repo`, `documents`, each with `path`, `hash` and `cut`, `bound`, the request key it carries over to, or null, and `request`, that request's message id. Null when the ask shows no plan. See [A plan approved before its task](../daemon/asks.md#a-plan-approved-before-its-task) |
 | `review` | boolean | Whether its agent set `review`: only a person answers it. See [Review asks](tools.md#review-asks) |
 | `redirected` | boolean | Whether a written answer sent the task back: a `plan` task's approval to its grading step (see [tools.md](../daemon/tools.md#plan)), or a score gate's ask each task it held to its gated step (see [score.md](../daemon/score.md#a-scorer-that-gave-no-score)) |
 | `audit` | boolean | Whether the ask was an audit sample of `auto_answer`. False while it is open, so an open sample lists as any other ask; its `confidence` and `rationale` read as null until it is answered. See [The audit sample](../daemon/waits.md#the-audit-sample) |
@@ -368,7 +370,8 @@ or the planning task of, or null), `labels` (its labels as an object, which
 `changed`, when the task last [changed since `me` looked](../daemon/desk.md#changed-marks),
 or null, `turn`, [whose turn it is](#turn), and `stage`, the [stage](workflows.md#stages) of the
 step the task runs at or waits at, as the daemon last loaded the factory: `plan`, `build`,
-`review` or `land`, or null at `done`, `stop` or a step the factory no longer has. Desk items carry
+`review` or `land`, or null at `done`, `stop` or a step the factory no longer has, and `doing`, as
+[Task in detail](#task-in-detail) serves it, absent until the task has a source. Desk items carry
 no `stage`: read it here by the item's `task`. The listing also carries `last_visit`, the time
 of that visit, or null. See Grades in [tools.md](tools.md#grades).
 
@@ -397,6 +400,7 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 | `conditions` | array or null | Set only while `state` is `held`: each condition of that hold, as [Conditions](#conditions) lists them, with `task`, `met` and `met_as` null |
 | `submissions` | array | Every resume, revive, cancel, release and say sent to it from any machine, oldest first: `submission`, `act`, `generation`, `text`, `step`, `sent`, then `outcome` (`applied` or `refused`), `why` and `applied`, null until its runner applied it |
 | `turn` | object | [Whose turn it is](#turn), from its published state, and `you` once that runner's lease lapsed |
+| `doing` | object, absent | The `doing` of that runner's newest task post, as [Task in detail](#task-in-detail) serves it. Absent until a post carries one |
 
 Last comes the first request of each key that [no runner's filters
 accept](../daemon/runners.md#placing-tasks-with-filters). Its `runner`, `hold` and `id` are null, and
@@ -541,8 +545,10 @@ And these objects:
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `brief` | object | `title` and `request`, the request's title and text, each null when it has none, `description`, the description of the issue the task came from, in Markdown and cut at 20,000 characters, or null, `url`, that issue's page, null without a description, `result`, the latest result of a step named `groom`, or null, `intent`, its trigger's [`intent`](triggers.md#intent-and-noop) or null, and `noop`, its trigger's no-op cases, `[]` with none, and `issue_state`, the state the newest event of a `linear:` task's issue names, as `name` and `at`, or null |
+| `doing` | object, absent | What the task's agent is doing: `text`, one sentence of at most 140 characters, `source`, `tool`, `message` or `progress`, and `time`, when that source said it. Absent until the task has a source. See [doing.md](../daemon/doing.md) |
 | `plan` | object or null | The latest result of a step named `plan`, or else of a step whose name starts with `plan-`, such as `plan-implementation`. A result has `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha` and `created`. When it is null, `progress` holds the plan the agent published |
 | `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body`, `at` and `reply`, the agent's reply or null. `earlier_comments` lists the comments on the task's earlier asks the same way, each with its `ask`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
+| `plan_carried` | array | Each time an earlier approval passed the task's approval step: `step`, `target`, `runner`, `ask`, `ask_id`, the ask's number and its `RUNNER:NUMBER` id on another runner, `revision`, `answered_at`, `at`, `launched`, `broken`, `closed`, `documents` and `line`, such as "Plan approved in ask 893 on 26 Dec, unchanged". `broken` is true when the plan changed before the next step started, and `line` then says how. `closed` is true when a later ask of the task replaced the carry before the next step started, and `line` then ends "then asked again". See [A plan approved before its task](../daemon/asks.md#a-plan-approved-before-its-task) |
 | `check_of` | string or null | The key of the task that left this one as a later check, else null |
 | `diff` | object or null | The totals of the task's [diff](#diff), without its files. Null for a task removed while it was read |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at`. `conflict` is null, or, while the pull request is open and the intake's newest merge news says its head conflicts with its base ([`github.pull_request.conflicted`](events.md#githubpull_requestconflicted) with no later `conflict_ended`): `base`, `base_sha`, `head_sha`, `since`, the news's time, and `woken`, whether the daemon already woke the task's agent to resolve it at that head |
@@ -842,7 +848,7 @@ guide that is not the task's or not `ready`, or a question or option it does not
 `/api/tasks/a:github%3Aowner%2Frepo%2342` for `github:owner/repo#42` on runner `a`. It reads the
 newest [`priory.task.posted`](events.md#priorytaskposted) of that key: its `key`, `workflow`,
 `step`, `stage` (absent from an older runner's post, and never worked out here), `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
-`plan`, `results`, `asks`, `steps` and `pull_request`, as in [Task in detail](#task-in-detail),
+`plan`, `results`, `asks`, `steps`, `pull_request` and `doing`, as in [Task in detail](#task-in-detail),
 and `posted`, when that runner posted it, and `dropped` when the post lost its oldest items.
 `dropped.links` counts the links of the results it dropped. A result from an older runner has no
 `links`. The
@@ -1562,7 +1568,7 @@ as the web view:
   and `cancel`; see [Queue](#queue) and [runs.md](../daemon/runs.md#queue).
 - Reports, picks and comments on rows: [reports.md](../daemon/reports.md).
 - Ask fields: `what_waits`, `next_action`, `title` and a Markdown `text`, in
-  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links-plans).
+  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links-plans-approves).
 - Ask history: each ask's `revisions` and `refused` answers, in `priory asks --json`.
 - Task detail: `priory task ID --json` prints a task's `brief`, `plan`, `pull_request` and runs.
 

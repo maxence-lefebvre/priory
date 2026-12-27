@@ -80,6 +80,9 @@ pub(crate) struct NewTask {
     /// From `priory request --again`: no settle against the subject's last task.
     #[serde(default)]
     pub again: bool,
+    /// From `priory request --approved-by`: the ask whose approved plan the task may carry over.
+    #[serde(default)]
+    pub approved_by: Option<priory_intake::request::ApprovedBy>,
 }
 
 /// The `pre` object of a request, as far as a task keeps it.

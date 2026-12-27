@@ -93,7 +93,7 @@ fn unfit(label: &str, text: &str) -> Option<String> {
 }
 
 /// Whether `by`, an answer's author, is a person, and no agent, session or the daemon itself.
-pub(super) fn by_person(by: &str) -> bool {
+pub(crate) fn by_person(by: &str) -> bool {
     by != AUTO && by != AUTOPILOT && !by.starts_with("agent:") && !by.starts_with(SESSION)
 }
 
@@ -459,7 +459,8 @@ pub(crate) fn answer_in(
                 "ask {label} answered; its command does not run: Priory runs only the commands of its own runs' asks"
             )));
         }
-        return Ok(Ok(format!("ask {label} answered")));
+        let confirms = crate::plan::carried::confirms(tx, answer.ask, &answer.text);
+        return Ok(Ok(format!("ask {label} answered{confirms}")));
     };
     if let Some(runs) = runs {
         if kind == "step" {
@@ -567,5 +568,6 @@ pub(crate) fn answer_in(
             raise(tx, task)?;
         }
     }
-    Ok(Ok(format!("ask {label} answered")))
+    let confirms = crate::plan::carried::confirms(tx, answer.ask, &answer.text);
+    Ok(Ok(format!("ask {label} answered{confirms}")))
 }
