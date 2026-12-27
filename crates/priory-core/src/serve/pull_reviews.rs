@@ -20,9 +20,10 @@ const KEPT: usize = 16;
 type Kept = (String, Instant, Result<Gates, String>);
 static GATES: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 /// The login `gh` posts as, read at most once a minute, since a person can switch it.
-static LOGIN: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+static LOGIN: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 
 /// The login `gh` posts as, asked again when `fresh` or when the kept one is older than a minute.
+/// A `gh` that names none is asked again on the next read, so a page offers its ends once it does.
 fn login(fresh: bool) -> Option<String> {
     let now = Instant::now();
     let mut kept = LOGIN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -30,10 +31,10 @@ fn login(fresh: bool) -> Option<String> {
         && let Some((at, login)) = kept.as_ref()
         && now.duration_since(*at) < FRESH
     {
-        return login.clone();
+        return Some(login.clone());
     }
     let login = priory_intake::intake::github_login_now();
-    *kept = Some((now, login.clone()));
+    *kept = login.clone().map(|login| (now, login));
     login
 }
 

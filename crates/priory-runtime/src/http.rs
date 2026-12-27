@@ -294,6 +294,9 @@ fn answer<W: Fn(&Request) -> Reply>(
     lanes: &Lanes<W>,
 ) -> io::Result<()> {
     let deadline = Instant::now() + TIMEOUT;
+    // Read before the request: a client that resets the connection after its request leaves no
+    // peer to read, so a check of who sent it would have nothing to look at.
+    let peer = stream.peer_addr().ok().zip(stream.local_addr().ok());
     let reply = match read_head(&mut stream, deadline) {
         Ok((read, end)) => {
             let mut pooled = |request: &Request| {
@@ -332,7 +335,7 @@ fn answer<W: Fn(&Request) -> Reply>(
                     .recv()
                     .unwrap_or_else(|_| Reply::error(500, "the request failed inside Priory"))
             };
-            respond(&mut stream, deadline, &read, end, gate, &mut pooled)
+            respond(&mut stream, peer, deadline, &read, end, gate, &mut pooled)
         }
         Err(reply) => reply,
     };
@@ -511,6 +514,7 @@ fn read_body(
 
 fn respond(
     stream: &mut TcpStream,
+    peer: Option<(SocketAddr, SocketAddr)>,
     deadline: Instant,
     read: &[u8],
     end: usize,
@@ -534,7 +538,7 @@ fn respond(
         headers: parsed.headers,
         body: &[],
         arrived: Instant::now(),
-        peer: stream.peer_addr().ok().zip(stream.local_addr().ok()),
+        peer,
     };
     let bare = path.split_once('?').map_or(path, |(path, _)| path);
     if matches!(method, "POST" | "DELETE") && !same_origin(&request, &gate.origins) {

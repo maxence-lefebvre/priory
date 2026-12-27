@@ -192,12 +192,8 @@ pub(super) fn write(
         return Reply::error(405, "only GET is served");
     }
     if matches!(act, Act::Send | Act::Retry(_))
-        && let Some((client, server)) = request.peer
-        && let Some(why) = priory_runtime::peer::http_refusal(client, server)
+        && let Some(why) = refusal(request.peer)
     {
-        let why = format!(
-            "a review goes to GitHub in the person's name, and this request comes from inside a run ({why}). Priory changed nothing."
-        );
         return Reply::error(403, &why);
     }
     let named = match named(db, repos, owner) {
@@ -220,6 +216,27 @@ pub(super) fn write(
             Reply::error(status, why)
         }
         Err(error) => Reply::error(500, &format!("unreadable reply {reply:?}: {error}")),
+    }
+}
+
+/// Why a send or a retry over the connection `peer` cannot act as the person: a review goes to
+/// GitHub in their name. A connection whose ends the server could not read is refused too.
+fn refusal(peer: Option<(std::net::SocketAddr, std::net::SocketAddr)>) -> Option<String> {
+    use priory_runtime::peer::{self, Refused};
+    let head = "a review goes to GitHub in the person's name";
+    let unknown = |why: &str| {
+        format!(
+            "{head}, and Priory could not tell which program sent this request ({why}). Priory changed nothing. Send it again from the page, in a browser started outside any run."
+        )
+    };
+    let Some((client, server)) = peer else {
+        return Some(unknown("the connection named no address"));
+    };
+    match peer::http_refusal(client, server)? {
+        Refused::Run(why) => Some(format!(
+            "{head}, and this request comes from inside a run ({why}). Priory changed nothing."
+        )),
+        Refused::Unknown(why) => Some(unknown(&why)),
     }
 }
 

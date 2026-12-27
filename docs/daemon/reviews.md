@@ -163,18 +163,25 @@ name, so these rules hold:
 - **A run's request is refused.** The server refuses a send or a retry from inside a run with
   `403`. It finds the client's socket in `/proc/net/tcp` and the process that holds it. It refuses
   that process when it sets `PRIORY_SESSION`, descends from a run's process, or runs in a run's
-  slice, as the daemon's socket refuses a run's `Person` lines. A client at one of this machine's
-  addresses is refused too when no live socket holds its end, as when it wrote its request and hung
-  up. So is one whose end the daemon's user holds in a process the daemon cannot find. A browser
-  first started from inside a run descends from it, so its requests are refused too: start the
-  browser outside any run. No agent tool sends, approves or requests changes, and autopilot answers
-  asks only, so no agent and no autopilot ever sends a review.
+  slice, as the daemon's socket refuses a run's `Person` lines. The server reads the connection's
+  addresses when it accepts it, before the request, so a client that resets the connection after
+  its request is still checked. A client at one of this machine's addresses, IPv6 link-local ones
+  included, is refused when no live socket holds its end, as when it wrote its request and hung up.
+  When the daemon's user holds that end in a process the daemon cannot find, the server looks at
+  that user's processes whose open files it cannot read, as an `ssh -L` session's under `sshd`. One
+  that descends from a run or runs in a run's slice refuses the request, and none lets it pass. A
+  request whose connection names no address, or whose sender the server cannot find at all, gets
+  `403` saying that Priory could not tell which program sent it, and to send it again from the
+  page in a browser started outside any run. A browser first started from inside a run descends
+  from it, so its requests are refused too. No agent tool sends, approves or requests changes, and
+  autopilot answers asks only, so no agent and no autopilot ever sends a review.
 - **What the check cannot see.** The server reads only this machine's processes. A request from
   another machine, such as a phone, passes with the token alone. So does one through a proxy that
   another user runs, such as root: its socket is not the daemon user's, and its process may not be
-  readable. A run that holds the token and reaches the server from another machine, or through
-  such a proxy, is not told apart from the person. Off Linux, the server reads no peer and refuses
-  none.
+  readable. A tunnel through this machine's `sshd` passes too, since its session process descends
+  from `sshd`, not from the run that opened it. A run that holds the token and reaches the server
+  from another machine, through such a proxy or through such a tunnel, is not told apart from the
+  person. Off Linux, the server reads no peer and refuses only a connection that names no address.
 - **A task's pull request is reviewed on its page.** When a task's own branch opened the pull
   request, its review goes through that task, at `/review/{id}`. The send is refused with `409`,
   naming the task and that address. A task can take the pull request during the hold, so the
@@ -204,7 +211,11 @@ name, so these rules hold:
 - **A refused review gives its drafts back.** When GitHub refuses the post, or the approval stops,
   the review ends `refused` with GitHub's words, and its comments turn back into drafts, as they
   were. A desk report says so. The page keeps the summary until GitHub has the review, so a
-  refusal after the hold keeps it too. A post that failed for any other reason keeps its comments with the
+  refusal after the hold keeps it too.
+- **One review on its way at a time.** While the last review of a pull request is `due`,
+  `posting` or `unsure` on GitHub, for up to 30 minutes when GitHub is down, a send of that pull
+  request gets `409` from any device. The page shuts its ends and says the last review is still on
+  its way, since a second send would post the same review twice. A post that failed for any other reason keeps its comments with the
   review, as a task's does.
 
 The send happens once in the same ways as a task's: the call id makes a resend reply the same, the

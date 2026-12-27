@@ -37,8 +37,10 @@ do.
 ## Ways in
 
 The page's address is `/review/<owner>/<name>/<number>`. It has three segments, so it never
-collides with `/review/<task>`. When an active task holds the pull request, the address opens
-`/review/<task>` instead, so its asks and its agent stay in reach.
+collides with `/review/<task>`. When an active task's own branch opened the pull request, the
+address opens `/review/<task>` instead, so its asks and its agent stay in reach. A task that only
+reviews the pull request, waits on it or subscribes to it, or a stack's task that moved on, leaves
+the page as it is.
 
 | Way in | What it does | GitHub reads before the page opens |
 | ------ | ------------ | ---------------------------------- |

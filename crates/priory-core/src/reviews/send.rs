@@ -252,6 +252,22 @@ fn checked(tx: &Transaction, sent: &Send, subject: &Subject) -> rusqlite::Result
             format!("a review of {repo}#{pull} is sent at {due}: undo it or wait"),
         )));
     }
+    // A pull request's review is all its copy on GitHub: a second one while the first may still
+    // land would post the same review twice.
+    let on_its_way: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM reviews WHERE repo = ?1 AND pull = ?2 AND task IS NULL
+           AND outcome = 'applied' AND github IN ('due', 'posting', 'unsure'))",
+        params![repo, pull as i64],
+        |row| row.get(0),
+    )?;
+    if subject.task.is_none() && on_its_way {
+        return Ok(Some(refused(
+            409,
+            format!(
+                "your last review of {repo}#{pull} is still on its way to GitHub: send again once it is posted or refused"
+            ),
+        )));
+    }
     if !is_sha(&sent.head) {
         return Ok(Some(refused(
             422,

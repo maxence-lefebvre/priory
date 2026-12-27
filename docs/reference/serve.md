@@ -909,8 +909,10 @@ A resend with the same `call` gets the same reply.
 
 A send or a retry that comes from inside a run gets `403`, and Priory changes nothing: the server
 finds the client's process from its connection, and refuses one that sets `PRIORY_SESSION` or
-descends from a run's process. A review goes to GitHub in the person's name, so only a person's
-page sends one.
+descends from a run's process. A send whose sender the server cannot tell, such as one on a
+connection that names no address, gets `403` too, with what to do. A review goes to GitHub in the
+person's name, so only a person's page sends one. See
+[A pull request no task holds](../daemon/reviews.md#a-pull-request-no-task-holds).
 
 ### A pull request's review
 
@@ -926,7 +928,8 @@ with these differences. [reviews.md](../daemon/reviews.md#a-pull-request-no-task
   boolean, and `login`, the login the read named. It takes no `answer`, and a comment on a
   screenshot gets `422`. A send with no `login` gets `422`.
 - A pull request that a task's own branch opened gets `409`, naming the task and its page,
-  `/review/{id}`. A `login` other than the one `gh` names now gets `409`.
+  `/review/{id}`. A `login` other than the one `gh` names now gets `409`, and so does a send while
+  the pull request's last review is `due`, `posting` or `unsure` on GitHub.
 - An end that is not open gets `409` with its why. `APPROVE` reads the pull request from GitHub at
   the send, and gets `409` when its head is not the sent `head`, or not the head the diff's last
   fetch pinned. An approval that may merge at once gets `409` unless `merges` is true.

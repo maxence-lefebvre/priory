@@ -571,6 +571,26 @@ fn a_run_its_agent_and_autopilot_never_send_a_review() {
     );
 }
 
+/// A run's process that writes `request` to `address` and resets the connection: SO_LINGER 0, then
+/// close, so no row of the socket stays and the server may find no peer to read.
+fn reset(address: &str, request: &str) {
+    let (host, port) = address.rsplit_once(':').unwrap();
+    let sent = harness::command("python3")
+        .args([
+            "-c",
+            "import socket, struct, sys\ns = socket.create_connection((sys.argv[1], int(sys.argv[2])))\n\
+             s.sendall(sys.argv[3].encode())\n\
+             s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))\ns.close()",
+            host,
+            port,
+            request,
+        ])
+        .env("PRIORY_SESSION", "run-1")
+        .status()
+        .unwrap();
+    assert!(sent.success());
+}
+
 /// A run's process that writes `request` to `address` and exits without reading the reply.
 fn hang_up(address: &str, request: &str) {
     let (host, port) = address.rsplit_once(':').unwrap();
@@ -594,7 +614,10 @@ fn a_run_that_hangs_up_after_its_request_sends_nothing() {
     let address = daemon(&mut setup);
     let on_ten = draft(&address, &head, 10, "ten", "Name it.");
 
-    for call in [CALL, OTHER, THIRD] {
+    let fourth = "0a1b2c3d-0000-4000-8000-0000000000c4";
+    let fifth = "0a1b2c3d-0000-4000-8000-0000000000c5";
+    let calls = [CALL, OTHER, THIRD, fourth, fifth];
+    for (at, call) in calls.iter().enumerate() {
         let body = json!({ "drafts": [on_ten], "head": head, "call": call, "event": "APPROVE",
             "login": "sam" })
         .to_string();
@@ -603,11 +626,15 @@ fn a_run_that_hangs_up_after_its_request_sends_nothing() {
              Content-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
-        hang_up(&address, &request);
+        // The first three hang up, and the last two reset the connection.
+        match at {
+            0..3 => hang_up(&address, &request),
+            _ => reset(&address, &request),
+        }
     }
     std::thread::sleep(Duration::from_secs(3));
 
-    for call in [CALL, OTHER, THIRD] {
+    for call in calls {
         assert_eq!(column(&setup, call, "call"), "", "{call} is stored");
     }
     assert!(posted(&setup).is_empty());
@@ -699,4 +726,35 @@ fn another_login_auto_merge_or_a_merge_during_the_hold_stops_the_review() {
     assert!(merged.contains("is merged"), "{merged}");
     assert!(posted(&setup).is_empty());
     assert_eq!(drafts(&address), [(on_ten, "Name it.".to_owned())]);
+}
+
+#[test]
+fn a_second_review_waits_while_the_first_is_on_its_way_to_github() {
+    let (mut setup, _repo, head) = teammates("pull-review-on-its-way");
+    let address = daemon(&mut setup);
+    let on_ten = draft(&address, &head, 10, "ten", "Name it.");
+    fs::write(setup.dir.join("fake/review-post-hang"), "").unwrap();
+
+    let first = send(
+        &address,
+        json!({ "drafts": [on_ten], "summary": "Looks right.", "head": head, "call": CALL,
+                "event": "COMMENT" }),
+    );
+    eventually("the post to start", || {
+        ["posting", "unsure"].contains(&column(&setup, CALL, "github").as_str())
+    });
+    // Another device sends the same words while the first may still land.
+    let again = send(
+        &address,
+        json!({ "summary": "Looks right.", "head": head, "call": OTHER, "event": "COMMENT" }),
+    );
+    eventually("the first to reach GitHub", || {
+        column(&setup, CALL, "github") == "posted"
+    });
+
+    assert_eq!(first.0, 200, "{first:?}");
+    assert_eq!(again.0, 409, "{again:?}");
+    assert!(why(&again).contains("still on its way"), "{again:?}");
+    assert_eq!(column(&setup, OTHER, "call"), "");
+    assert_eq!(posted(&setup).len(), 1);
 }

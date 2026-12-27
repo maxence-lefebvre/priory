@@ -301,13 +301,24 @@ fn session_from(proc: &Path, start: Option<u32>, stop: &HashSet<u32>) -> Option<
     None
 }
 
+/// Why an HTTP request may not act as a person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The process that sent it runs inside a run, for this reason.
+    Run(String),
+    /// The server could not tell which program sent it, for this reason.
+    Unknown(String),
+}
+
 /// Why an HTTP request on the connection from `client` to `server` cannot act as a person: the
 /// process that holds the client's end runs inside a run. A client at one of this machine's
 /// addresses is refused too when no live socket holds its end, as when it hung up before the
-/// reply, and when the daemon's user holds that end in a process the daemon cannot find. None for
-/// a client at another machine's address, such as a phone, and for a socket another user holds,
-/// such as a proxy that runs as root. Linux only.
-pub fn http_refusal(client: SocketAddr, server: SocketAddr) -> Option<String> {
+/// reply. When the daemon's user holds that end in a process the daemon cannot find, it looks at
+/// that user's processes whose open files it cannot read, as an `ssh -L` session's: one inside a
+/// run refuses it, and none refused lets it pass. None for a client at another machine's address,
+/// such as a phone, and for a socket another user holds, such as a proxy that runs as root. Linux
+/// only.
+pub fn http_refusal(client: SocketAddr, server: SocketAddr) -> Option<Refused> {
     if !cfg!(target_os = "linux") {
         return None;
     }
@@ -336,8 +347,22 @@ struct Own {
 
 /// Whether `client` is one of this machine's addresses: only a local address can be bound.
 fn local(client: SocketAddr) -> bool {
-    client.ip().to_canonical().is_loopback()
-        || std::net::UdpSocket::bind(SocketAddr::new(client.ip().to_canonical(), 0)).is_ok()
+    let probe = probe(client);
+    probe.ip().is_loopback() || std::net::UdpSocket::bind(probe).is_ok()
+}
+
+/// The address to bind to learn whether `client` is local: its IP on port 0, an IPv4 one as itself,
+/// and an IPv6 one with its scope, since a link-local address binds only on its own interface.
+fn probe(client: SocketAddr) -> SocketAddr {
+    match client {
+        SocketAddr::V6(v6) if let Some(v4) = v6.ip().to_ipv4_mapped() => {
+            SocketAddr::new(IpAddr::V4(v4), 0)
+        }
+        mut other => {
+            other.set_port(0);
+            other
+        }
+    }
 }
 
 /// `http_refusal` read from `proc`, for the daemon `own`, and a client `local` to this machine.
@@ -348,21 +373,94 @@ fn refusal_in(
     own: Own,
     local: bool,
     slices: &[String],
-) -> Option<String> {
-    let gone = "no live socket on this machine holds the client's end: it hung up";
+) -> Option<Refused> {
+    let gone = || {
+        Refused::Unknown(
+            "no live socket on this machine holds the client's end: it hung up".to_owned(),
+        )
+    };
     let Some(socket) = tcp_socket(proc, client, server) else {
-        return local.then(|| gone.to_owned());
+        return local.then(gone);
     };
     if socket.inode == 0 {
-        return local.then(|| gone.to_owned());
+        return local.then(gone);
     }
-    match holder(proc, socket.inode) {
-        Some(pid) => run_marker_of(proc, pid, own.pid, slices),
-        None if socket.uid == own.uid => {
-            Some("the daemon cannot find which of its user's processes holds it".to_owned())
+    if let Some(pid) = holder(proc, socket.inode) {
+        let id = pid.to_string();
+        if fs::read(proc.join(&id).join("environ")).is_err() {
+            return Some(Refused::Unknown(format!(
+                "the daemon cannot read process {pid}"
+            )));
         }
-        None => None,
+        return run_marker_of(proc, pid, own.pid, slices).map(Refused::Run);
     }
+    if socket.uid != own.uid {
+        return None;
+    }
+    let hidden = hidden(proc, own.uid);
+    if hidden.is_empty() {
+        return Some(Refused::Unknown(
+            "the daemon cannot find which of its user's processes holds it".to_owned(),
+        ));
+    }
+    let daemons = ancestors(proc, own.pid);
+    hidden
+        .iter()
+        .find_map(|pid| hidden_marker(proc, *pid, own.pid, &daemons, slices))
+        .map(Refused::Run)
+}
+
+/// The processes of user `uid` in `proc` whose open files no one but root can read, such as the
+/// session process of an `ssh -L` tunnel.
+fn hidden(proc: &Path, uid: u32) -> Vec<u32> {
+    let Ok(entries) = fs::read_dir(proc) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| uid_of(proc, *pid) == Some(uid))
+        .filter(|pid| {
+            fs::read_dir(proc.join(pid.to_string()).join("fd"))
+                .is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound)
+        })
+        .collect()
+}
+
+/// The real user of process `pid`, from its `status`, which anyone can read.
+fn uid_of(proc: &Path, pid: u32) -> Option<u32> {
+    let status = fs::read_to_string(proc.join(pid.to_string()).join("status")).ok()?;
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// What shows that hidden process `pid` runs inside a run, from what anyone can read: an
+/// ancestor's `PRIORY_SESSION`, below the daemon's own ancestors, or a run's slice.
+fn hidden_marker(
+    proc: &Path,
+    pid: u32,
+    own: u32,
+    daemons: &HashSet<u32>,
+    slices: &[String],
+) -> Option<String> {
+    if session_from(proc, Some(pid), daemons).is_some() {
+        return Some(format!(
+            "process {pid}, whose files are hidden, descends from a run"
+        ));
+    }
+    let path = crate::cgroup::path_in(proc, &pid.to_string())?;
+    if crate::cgroup::path_in(proc, &own.to_string()).as_deref() == Some(path.as_str()) {
+        return None;
+    }
+    slices
+        .iter()
+        .find(|slice| crate::cgroup::in_slice(&path, slice))
+        .map(|slice| format!("process {pid}, whose files are hidden, runs in {slice}"))
 }
 
 /// A line of `/proc/net/tcp`: the socket's inode, 0 once no process holds it, and its user.
@@ -484,6 +582,20 @@ mod tests {
                 .collect();
             fs::write(dir.join("environ"), environ).unwrap();
             fs::write(dir.join("cgroup"), format!("0::{cgroup}\n")).unwrap();
+            fs::write(
+                dir.join("status"),
+                "Name:\ta\nUid:\t1000\t1000\t1000\t1000\n",
+            )
+            .unwrap();
+            self
+        }
+
+        /// Makes the open files of process `pid` unreadable, as root's `fd` of an `ssh -L`
+        /// session is: its `fd` is no folder.
+        fn hide_fds(&self, pid: u32) -> &Proc {
+            let fd = self.0.join(pid.to_string()).join("fd");
+            let _ = fs::remove_dir_all(&fd);
+            fs::write(fd, "").unwrap();
             self
         }
 
@@ -861,9 +973,10 @@ mod tests {
             refusal_in(&proc.0, client, server, own, local, &slices)
         };
 
-        assert!(refused(45000, true).is_some_and(|why| why.contains("hung up")));
-        assert!(refused(45004, true).is_some_and(|why| why.contains("hung up")));
-        assert!(refused(45001, true).is_some_and(|why| why.contains("cannot find")));
+        let unknown = |refused: Option<Refused>, words: &str| matches!(refused, Some(Refused::Unknown(why)) if why.contains(words));
+        assert!(unknown(refused(45000, true), "hung up"));
+        assert!(unknown(refused(45004, true), "hung up"));
+        assert!(unknown(refused(45001, true), "cannot find"));
         assert_eq!(refused(45002, true), None, "a proxy that runs as root");
         assert_eq!(refused(45003, true), None, "the person's own process");
         assert_eq!(
@@ -871,12 +984,61 @@ mod tests {
             None,
             "another machine, such as a phone"
         );
+        let scoped: SocketAddr = "[fe80::1%7]:45000".parse().unwrap();
+        assert_eq!(
+            probe(scoped).to_string(),
+            "[fe80::1%7]:0",
+            "the scope stays"
+        );
         assert!(local("127.0.0.1:1".parse().unwrap()));
         assert!(local("[::ffff:127.0.0.1]:1".parse().unwrap()));
         assert!(
             !local("192.0.2.9:1".parse().unwrap()),
             "a documentation address"
         );
+    }
+
+    #[test]
+    fn a_socket_no_one_can_find_passes_for_a_hidden_tunnel_and_is_refused_for_a_runs() {
+        let tunnel = |name: &str, environ: &[&str], cgroup: &str| {
+            let proc = daemon(name);
+            // An ssh -L session, 40, under its sshd, 3: the user's, with its open files hidden.
+            proc.process(3, 1, &[], "/system.slice/ssh.service")
+                .process(40, 3, environ, cgroup)
+                .hide_fds(40);
+            let net = proc.0.join("net");
+            fs::create_dir_all(&net).unwrap();
+            let ip = format!("{:08X}", u32::from_ne_bytes([127, 0, 0, 1]));
+            let row = format!(
+                "   0: {ip}:AFC8 {ip}:1CDF 01 00000000:00000000 00:00000000 00000000  1000        0 6001 1\n"
+            );
+            fs::write(net.join("tcp"), format!("  sl  local_address\n{row}")).unwrap();
+            let client: SocketAddr = "127.0.0.1:45000".parse().unwrap();
+            let server: SocketAddr = "127.0.0.1:7391".parse().unwrap();
+            let own = Own { pid: 10, uid: 1000 };
+            refusal_in(
+                &proc.0,
+                client,
+                server,
+                own,
+                true,
+                &[DAEMON_SLICE.to_owned()],
+            )
+        };
+
+        assert_eq!(
+            tunnel("tunnel", &[], "/system.slice/ssh.service"),
+            None,
+            "a person's ssh -L"
+        );
+        assert!(matches!(
+            tunnel("tunnel-run", &["PRIORY_SESSION=abc"], "/system.slice/ssh.service"),
+            Some(Refused::Run(why)) if why.contains("descends from a run")
+        ));
+        assert!(matches!(
+            tunnel("tunnel-slice", &[], &scope("run-1")),
+            Some(Refused::Run(why)) if why.contains(DAEMON_SLICE)
+        ));
     }
 
     #[test]
