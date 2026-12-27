@@ -661,6 +661,8 @@ export const GuideNewerThanScreen = {
       await expect(within(canvasElement.querySelector(".gdbox")).getByRole("button", { name: "Show the new push" })).toBeVisible();
     });
     await step("step 1 opens at its lines on the diff on screen, says they differ, and marks no line new", async () => {
+      // A step's lines on the diff on screen are known once the line map of its file is read.
+      await waitFor(() => expect(sectionOf(canvasElement, "crates/mailer/src/retry.rs").querySelector(".dfhead").textContent).toMatch(/step 1, differs/));
       document.activeElement?.blur?.();
       await userEvent.keyboard("j");
       await canvas.findByRole("heading", { name: "Backoff: 1, 5 and 25 minutes" });

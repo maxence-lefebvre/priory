@@ -22,3 +22,6 @@ export function parsePr(href) {
 
 /** The head commit in a pull request page's embedded data, or null. @param {string} html */
 export const headSha = (html) => html.match(/"headSha":"([0-9a-f]{40})"/)?.[1] ?? null;
+
+/** The review page of `pr` in the Priory at `origin`, for a pull request no task holds. */
+export const reviewHref = (origin, pr) => `${origin}/review/${pr.repo}/${pr.number}`;

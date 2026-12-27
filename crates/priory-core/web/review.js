@@ -9,6 +9,12 @@ import { chording, inField } from "./shortcuts.js";
  */
 export const ownPull = (task) => task?.own_pull_request ?? null;
 
+/** Whether review `id` is a pull request's that no task holds, `owner/name/number`, not a task's. */
+export const isPull = (id) => typeof id === "string" && id.split("/").length === 3;
+
+/** The address of the reads of review `id`: a task's, or a pull request's that no task holds. */
+export const apiOf = (id) => (isPull(id) ? `/api/pulls/${id}` : `/api/tasks/${id}`);
+
 /** Whether the review page can open for `task`: its own diff, read, with a pull request. */
 export const reviewable = (task) => task?.id != null && task.diff?.state === "ready" && Boolean(ownPull(task));
 
