@@ -23,6 +23,7 @@ export function where(href) {
     ask: here === "asks" && id ? decoded(id) : null,
     task: here === "tasks" ? (number ? Number(number) : remoteTask(id)) : null,
     batch: here === "batches" && number ? number : null,
+    review: here === "review" && number ? Number(number) : null,
     menu: here === "menu" ? decoded(id ?? "") : null,
   };
 }
@@ -87,7 +88,9 @@ const UTILITY = ["history", "menu", "journals", "abbots"];
  * list panels it draws.
  */
 export function shellOf(at, { size, list, layout }) {
-  const { here, ask, task, batch, menu } = at;
+  const { here, ask, task, batch, menu, review } = at;
+  // A review takes the screen: the rail folds to icons, and a smaller screen's tab bar goes.
+  if (review) return size === "wide" ? { grid: "wide no-drawer reviewing", nav: "work", panels: [] } : { grid: `${size} no-drawer`, nav: null, panels: [] };
   const detail = Boolean(task || batch);
   // The menu's Flows stays the Flows tab's, where a view file has one.
   const entry = detail ? "work" : menu === "workflows" && leaves(layout).includes("workflow") ? "workflow" : here;
@@ -104,7 +107,8 @@ export function shellOf(at, { size, list, layout }) {
  * What fills the shell: `main` is one part or the view file's tree, and `drawer` whether a drawer
  * stands beside it. A part is { kind, name, id }: a `list` beside others, a `page` alone, a `detail`.
  */
-export function partsOf({ here, ask, task, batch }, { grid, panels }, { size, layout }) {
+export function partsOf({ here, ask, task, batch, review }, { grid, panels }, { size, layout }) {
+  if (review) return { main: { kind: "detail", name: "review", id: review }, drawer: false };
   if (task) return { main: { kind: "detail", name: "tasks", id: task }, drawer: false };
   if (batch) return { main: { kind: "detail", name: "batches", id: batch }, drawer: false };
   if (size === "compact") return { main: ask ? { kind: "detail", name: "asks", id: ask } : { kind: "page", name: here }, drawer: false };
