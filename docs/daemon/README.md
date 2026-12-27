@@ -11,6 +11,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [routing.md](routing.md): recording and routing an event, a task's inbox, news, feedback.
 - [home.md](home.md): what `PRIORY_HOME` holds: clones, worktrees, the socket, the spool, the lock.
 - [batches.md](batches.md): batches, their plan, split issues, the go, `merged` and `waiting`.
+- [runbooks.md](runbooks.md): standalone runbooks, their key, holder, pull request steps and writes.
 - [relations.md](relations.md): how tasks relate, `priory relate` and `priory tasks --graph`.
 - [search.md](search.md): TL;DRs, the summarizer, `priory search` and embeddings.
 - [journals.md](journals.md): why a trigger keeps a journal on the log, its security and its limits.

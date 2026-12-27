@@ -31,9 +31,13 @@ pub(super) fn post(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Resu
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (ask, version, kind) in moved {
-        let Some(listed) = crate::listing::ask(tx, ask)? else {
+        let Some(mut listed) = crate::listing::ask(tx, ask)? else {
             continue;
         };
+        // The post carries the plan once, beside the listing.
+        if let Some(listed) = listed.as_object_mut() {
+            listed.remove("plan_file");
+        }
         // Only an open ask carries its plan, so a closed one does not resend up to 128 KB.
         let plan_file = if listed["state"] == "open" {
             crate::listing::ask_plan(tx, ask)?

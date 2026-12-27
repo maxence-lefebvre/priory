@@ -963,7 +963,7 @@ read from its entries and their pull requests on each request, and are never sto
 steps, gates, notes and order come from the [`priory.runbook.*` messages](events.md#runbooks) that
 `priory runbook` publishes. See
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page) and
-[docs/design/standalone-runbooks.md](../design/standalone-runbooks.md).
+[docs/daemon/runbooks.md](../daemon/runbooks.md).
 
 | Field | Meaning |
 | ----- | ------- |
@@ -1431,7 +1431,7 @@ as the web view:
   and `cancel`; see [Queue](#queue) and [runs.md](../daemon/runs.md#queue).
 - Reports, picks and comments on rows: [reports.md](../daemon/reports.md).
 - Ask fields: `what_waits`, `next_action`, `title` and a Markdown `text`, in
-  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links).
+  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links-plans).
 - Ask history: each ask's `revisions` and `refused` answers, in `priory asks --json`.
 - Task detail: `priory task ID --json` prints a task's `brief`, `plan`, `pull_request` and runs.
 
