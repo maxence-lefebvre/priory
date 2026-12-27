@@ -1,0 +1,105 @@
+# Speed: where a person or an agent waits
+
+This page explains where Priory's time goes when a person or an agent waits on it, and ranks the
+fixes, costliest first. The aim is a Priory 10 times faster where someone waits. Every number here
+comes from the benchmark that [measuring-speed.md](../measuring-speed.md) runs, on its generated
+state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for the daemon's pass,
+and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
+
+Status: designed. The benchmark is on `main`. No fix below is built.
+
+## What was measured
+
+Each time is the median of 7 runs unless a row says otherwise.
+
+| What | Scale 1 | Scale 10 |
+| ---- | ------- | -------- |
+| A daemon pass's runs phase (`tend`), warm | 22 ms, 26 MB read | 172 ms, 301 MB read |
+| Handling one message in the drain | 2.2 ms | 14 ms |
+| Log calls to drain 100 messages | 1 read, 100 acks | the same |
+| Log calls to flush 20 queued messages | 20 publishes | the same |
+| `runners::prune`, once an hour | 0.28 s | 2.9 s |
+| `GET /api/desk` after a write | 24 ms, 213 KB | 169 ms, 2.1 MB |
+| `GET /api/tasks` after a write | 35 ms, 262 KB | 327 ms, 2.6 MB |
+| `GET /api/asks` after a write | 20 ms, 312 KB | 192 ms, 3.1 MB |
+| `GET /api/attention` after a write | 20 ms, 127 KB | 304 ms, 1.3 MB |
+| `GET /api/abbots`, even unchanged | 124 ms, 113 KB | 1.15 s, 1.0 MB |
+| A read with nothing changed, other pages | under 1 ms | under 1 ms |
+| `priory request` until the task is stored | 1.09 s | 1.04 s, but 74 s behind the catch-up |
+| The seed's TL;DR catch-up, one pass | 7.5 s | about 73 s |
+| `priory hook PreToolUse --outside`, `hook StatusLine` | 2.7 ms, 2.3 ms | the same |
+| `priory ask`, `priory progress`, `priory memory` | 26 ms, 49 ms, 10 ms | 45 ms, 44 ms, 9 ms |
+| `app.js`, `chart.js`, `diff/view.js`, gzipped | 399 KB, 287 KB, 182 KB | the same |
+
+The benchmark's log is a local file. On a Postgres log each call is one or more round trips: a
+statement is a prepare and an execute, and a publish runs four statements in one transaction.
+
+## The ranking
+
+1. **The messages phase on a distant log.** Each pass reads up to 100 messages and acknowledges
+   each in its own call, then publishes each queued message in its own transaction. At 100 ms a
+   round trip, a drain of 100 messages costs about 20 s and a flush of 20 messages about 12 s,
+   while the work on the state takes 0.2 s. The drain stops after 1 s, but the flush has no
+   bound. *Smallest fix:* acknowledge once, the last message of each read, since a cursor only
+   moves forward. Publish the queued messages with `publish_all`, one transaction, as a picture's
+   parts already do. *Target:* 3 round trips a pass, 30 times fewer. *Must not break:* order,
+   since `publish_all` keeps the queue's order; exactly-once, since a crash before the one
+   acknowledgement hands the read's messages again and each must stay a no-op the second time;
+   older releases on the log, since the messages do not change.
+2. **A request waits for the next pass.** `priory request` takes 87 ms, then the task waits
+   about 1 s for the next pass to read the log, which a slow messages phase stretches. *Smallest
+   fix:* wake the pass when the log gets a message, as a socket line already does. *Target:*
+   0.2 s. *Floor:* one read on the log and one transaction on the state. Do it after fix 1, or a
+   woken pass only meets the slow phase sooner.
+3. **Pages read whole listings again after any write.** An open page reads every listing it
+   shows again each time the revision moves, and every pass that changed something moves it.
+   The Desk, Work and the asks grow with every task kept, ten times the tasks giving ten times
+   the time and the bytes. *Smallest fix:* a revision per listing, so a write to the outbox does
+   not make the Desk read its asks again. Then page `GET /api/tasks` and `GET /api/asks`.
+   *Target:* the Desk under 30 ms at scale 10. *Must not break:* a page that misses a change.
+4. **The Abbots page reads without the server's cache.** It takes the same 124 ms with nothing
+   changed, ten times that at scale 10. Its cause is not profiled yet. *Smallest fix:* serve it
+   by revision as the other listings are, after a profile names the slow statement.
+5. **Each pass scans the outbox, actions, asks and waits.** The runs phase joins live runs to the
+   outbox, and `EXPLAIN QUERY PLAN` shows `SCAN outbox`, `SCAN asks`, `SCAN waits` and an
+   automatic index on `actions`: no index covers `outbox (task, state)`, `asks (run)`,
+   `waits (run)` or `actions (task)`. The outbox holds every prompt ever sent, so the scan grows
+   with history. `gauge::time_out` scans the outbox too, 83 ms at scale 10. *Smallest fix:* those
+   four indexes, in one migration. *Target:* under 5 ms a pass at scale 10. *Risk:* building them
+   takes seconds on a large state file, once, at the upgrade.
+6. **Each message scans the waits.** Two statements that find the CI asks of a wait join `waits`
+   on a name built from its task and id, so SQLite scans `waits` for every message: 5 ms each at
+   scale 10, a third of a message's time. *Smallest fix:* store the wait's id on the ask, or
+   index the name. *Target:* 1 ms a message at scale 10.
+7. **Work that waits for one pass to finish.** The hourly `runners::prune` takes 2.9 s at scale 10,
+   and a factory with no summarizer marks every task without a TL;DR skipped in one pass, about
+   15 ms a task. Nothing reads the log meanwhile. *Smallest fix:* bound each to a share of a pass.
+
+The hooks and commands an agent runs take 2 to 50 ms, under what a person notices: they need no
+fix. The browser's first draw on a slow phone is not measured yet.
+
+## Where 10 times is possible
+
+- Fix 1 gives more than 10 times on a distant log: the floor is one read, one acknowledgement and
+  one publish a pass.
+- Fixes 3, 5 and 6 give 10 times at scale 10, since each removes a scan that grows with history.
+- Fix 2 cannot: a request costs at least one round trip to the log and one write to the state.
+
+## Order and conflicts
+
+1. Fix 1 first: it shortens every pass on a distant log, and fix 2 depends on it.
+2. Fixes 5 and 6 each add a migration. Put them in one, or merge them one after the other, since
+   two pull requests that bump the schema version conflict.
+3. Fix 3 changes the web view and the server. Its revision per listing needs the writes of fixes 5
+   and 6 to bump the right listing, so it comes after them.
+4. Fixes 2, 4 and 7 stand alone.
+
+## Later slices
+
+1. Not built. Batch the acknowledgements and the outbox flush (fix 1).
+2. Not built. Wake the pass on a new message (fix 2).
+3. Not built. The four indexes and the wait's id on the ask (fixes 5 and 6).
+4. Not built. A revision per listing, then paged listings (fix 3).
+5. Not built. Profile and cache the Abbots page (fix 4).
+6. Not built. Bound the prune and the TL;DR catch-up (fix 7).
+7. Not built. The browser's first draw and a refresh at a 4 times CPU throttle, in the benchmark.
