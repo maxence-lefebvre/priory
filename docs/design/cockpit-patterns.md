@@ -46,7 +46,9 @@ that ranks by what waits on a person.
 
 Reopened: a person decided to comment on the lines of a diff and pin notes on screenshots inside
 Priory, with the comments on code copied to GitHub. Line review is no longer left to GitHub alone.
-See open question 3 of [whose-turn.md](whose-turn.md#open-questions).
+See open question 3 of [whose-turn.md](whose-turn.md#open-questions). The server keeps the drafts,
+sends them with an answer under one undo, and posts the copy as a plain review: see
+[reviews.md](../daemon/reviews.md).
 
 Changes 1, 2, 4 and 7 are drawn at 390 px, and changes 1, 5, 6 and 7 wide, in light and dark, in the
 [cockpit patterns boards artifact](https://claude.ai/artifact/CNtJps7zKipzrqEBkuJbbh). The

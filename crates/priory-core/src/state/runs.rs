@@ -423,16 +423,21 @@ pub(crate) fn unread(
     let pending = crate::decision::PENDING;
     // Merge state reaches the worker only through its checks gate's wake line.
     let [conflicted, ended] = crate::tools::MERGE_STATE;
+    // A person's review that Priory copied to GitHub reached the task when it was sent.
+    let feedback = priory_intake::intake::FEEDBACK
+        .map(|kind| format!("'{kind}'"))
+        .join(", ");
+    let copy = format!("(json_extract(inbox.data, '$.copy') IS 1 AND inbox.type IN ({feedback}))");
     let mut statement = tx.prepare(&format!(
         "SELECT seq, 0, type, subject, data, id = (SELECT source FROM tasks WHERE id = ?1)
-         FROM inbox WHERE outbox IS NULL AND seq IS NOT ?3 AND NOT {pending}
+         FROM inbox WHERE outbox IS NULL AND seq IS NOT ?3 AND NOT {pending} AND NOT {copy}
            AND ((task = ?1 AND outcome = 'kept' AND type NOT IN ('{conflicted}', '{ended}'))
              OR (?2 AND id = (SELECT source FROM tasks WHERE id = ?1)))
          UNION ALL
          SELECT inbox.seq, 1, inbox.type, inbox.subject, inbox.data, 0
          FROM subscription_deliveries AS heard JOIN inbox ON inbox.seq = heard.seq
          WHERE heard.task = ?1 AND heard.outcome = 'kept' AND heard.outbox IS NULL
-           AND heard.seq IS NOT ?3 AND NOT {pending}
+           AND heard.seq IS NOT ?3 AND NOT {pending} AND NOT {copy}
            AND inbox.type NOT IN ('{conflicted}', '{ended}')
          ORDER BY 1"
     ))?;
