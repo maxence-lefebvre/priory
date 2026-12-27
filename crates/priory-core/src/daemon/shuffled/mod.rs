@@ -177,6 +177,7 @@ fn found_a_stack_is_green_while_its_top_has_a_newer_head() {
         },
         Step::AllGreen { task: 0, pull: 1 },
         Step::Say { task: 0 },
+        Step::Elapse { seconds: 2 },
         Step::Result {
             task: 0,
             failed: false,
@@ -398,6 +399,31 @@ fn a_merged_top_ends_a_stack_whose_closed_bottom_was_restacked() {
         },
         Step::Elapse { seconds: 2 },
         Step::Merge { task: 0, pull: 0 },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn an_answer_queued_while_a_run_works_is_read_before_its_result_moves_the_task() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::AskOn { task: 0 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::AllGreen { task: 0, pull: 0 },
     ];
     assert_eq!(play(&steps), Ok(()));
 }

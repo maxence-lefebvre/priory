@@ -158,6 +158,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut probed = factory.sandboxed();
     let mut jailing = if probed { probe() } else { Ok(()) };
     state::uncertain(&db)?;
+    crate::tools::heard_at_start(&mut db, &factory.workflows)?;
     priory_runtime::cloud::sweep_servers(&home);
     // A key the push scan cannot find must stop the daemon, never leave pushes unscreened.
     crate::diocese::cloud_key()?;

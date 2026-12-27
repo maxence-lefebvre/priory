@@ -139,8 +139,18 @@ pub(crate) fn unsent(
     text: &str,
     now: &str,
 ) -> rusqlite::Result<()> {
-    let said = text.strip_prefix(SAYS).unwrap_or(text);
-    let title = format!("Your say to task {task} was not sent");
-    let body = format!("{why}. You said: {said}");
+    let (title, body) = match text.strip_prefix(crate::tools::ANSWER) {
+        Some(_) => (
+            format!("Your answer to task {task} was not sent"),
+            format!("{why}. You gave: {text}"),
+        ),
+        None => (
+            format!("Your say to task {task} was not sent"),
+            format!(
+                "{why}. You said: {}",
+                text.strip_prefix(SAYS).unwrap_or(text)
+            ),
+        ),
+    };
     crate::notes::post(tx, task, &title, Some(&body), trace.runner.as_deref(), now).map(drop)
 }

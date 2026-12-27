@@ -1,7 +1,7 @@
 //! A person's says a task keeps for its next run, carried in `priory.task.held` so that the runner
 //! that takes the task over keeps them (docs/daemon/runners.md#a-say-moves-with-its-task).
 
-use crate::tools::SAYS;
+use crate::tools::{ANSWER, SAYS};
 use crate::trace::Trace;
 use priory_intake::intake::TASK_ACTED as ACTED;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -96,7 +96,7 @@ pub(super) fn published(tx: &Connection, me: &str) -> rusqlite::Result<HashMap<i
                  JOIN says ON says.outbox = outbox.id
                  JOIN say_speakers ON say_speakers.outbox = outbox.id AND say_speakers.task IS NULL
                  LEFT JOIN say_origins ON say_origins.outbox = outbox.id
-               WHERE owned.state NOT IN {ENDED}
+               WHERE owned.state NOT IN {ENDED} AND substr(says.said, 1, length(?3)) != ?3
                UNION ALL
                SELECT owned.id, ?1 || ':late/' || late_says.id, late_says.text, 1, late_says.id
                FROM owned JOIN late_says ON late_says.task = owned.id AND late_says.ended IS NULL)
@@ -104,7 +104,7 @@ pub(super) fn published(tx: &Connection, me: &str) -> rusqlite::Result<HashMap<i
                (PARTITION BY task ORDER BY late DESC, at DESC) AS newest FROM kept)
              WHERE newest <= ?2 ORDER BY task, late, at"
         ))?
-        .query_map(params![me, MOST], |row| {
+        .query_map(params![me, MOST, ANSWER], |row| {
             let said: String = row.get(2)?;
             Ok((
                 row.get::<_, i64>(0)?,
@@ -246,7 +246,18 @@ pub(super) fn left(
     })?;
     for say in says {
         let moved = carried.contains(&say.id);
-        let text = format!("{SAYS}{}", say.said);
+        // An answer belongs to the ask it names, which stays on this runner: it never moves.
+        let answer = say.said.starts_with(ANSWER);
+        let text = match answer {
+            true => say.said.clone(),
+            false => format!("{SAYS}{}", say.said),
+        };
+        let why = match answer {
+            true => format!(
+                "runner {taker} took the task over, and the ask this answers stays on this runner"
+            ),
+            false => why.clone(),
+        };
         match (say.kept, say.spoken) {
             (Kept::Late(id), _) => {
                 let reply = match moved {
@@ -264,6 +275,19 @@ pub(super) fn left(
                 )?;
                 match spoken {
                     Spoken::Agent(sender) => {
+                        let (said, persons) = crate::tools::agents_and_persons(&say.said, sender);
+                        // A person's words that a merge put beside the message never move either.
+                        for person in persons {
+                            let why = match person.starts_with(ANSWER) {
+                                true => format!(
+                                    "runner {taker} took the task over, and the ask this answers stays on this runner"
+                                ),
+                                false => format!(
+                                    "runner {taker} took the task over, and the say shared a prompt with a task's message, which stays on its runner"
+                                ),
+                            };
+                            crate::late_says::unsent(tx, trace, task, &why, &person, &now)?;
+                        }
                         let here: bool = tx.query_row(
                             "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1)",
                             [sender],
@@ -282,8 +306,7 @@ pub(super) fn left(
                         };
                         let body = format!(
                             "runner {taker} took task {task} over before its first run, and a \
-                             task's message stays on its runner. It said: {}",
-                            say.said
+                             task's message stays on its runner. It said: {said}"
                         );
                         let runner = trace.runner.as_deref();
                         crate::notes::post(tx, on, &title, Some(&body), runner, &now)?;
