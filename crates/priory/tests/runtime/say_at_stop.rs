@@ -121,7 +121,11 @@ fn a_say_queued_before_a_task_is_dropped_opens_the_revived_runs_first_prompt() {
     );
     let cancelled = setup.priory(&["cancel", "1"]);
     assert!(cancelled.status.success(), "{cancelled:?}");
-    setup.until("tasks", |rows| rows[0][4] == "dropped");
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "dropped");
+    assert!(
+        tasks[0][7].ends_with("; a say no run read: Keep the old API."),
+        "{tasks:?}"
+    );
     setup.release("hold-stop");
     setup.gone("priory-1");
 
@@ -258,6 +262,86 @@ fn a_merge_ends_a_task_with_a_queued_say_named_in_its_reason() {
         "{tasks:?}"
     );
     setup.gone("priory-1");
+}
+
+#[test]
+fn an_answer_given_during_a_turn_refuses_its_result_until_the_agent_reads_it() {
+    let mut setup = Setup::new("answer-before-result");
+    let fix = "Fix the comment box first.";
+    let result_once_answered = json!({ "name": "result",
+        "arguments": { "outcome": "passed", "summary": "passed it" }, "until": fix });
+    setup.calls(&[json!([ask(), result_once_answered]), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    let asks = setup.until("asks", |rows| rows.len() == 1);
+
+    let answered = setup.priory(&["answer", &asks[0][0], fix, "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    let replies = setup.replies();
+    let (refused, error) = reply(&replies[1]);
+    assert!(error, "{replies:?}");
+    assert!(
+        refused.starts_with("words for this run are queued") && refused.contains(fix),
+        "{replies:?}"
+    );
+    let typed = setup.typed();
+    let read = typed.iter().position(|text| text.contains(fix));
+    assert_eq!(read, Some(1), "{typed:?}");
+    assert_eq!(setup.rows("runs").len(), 1);
+}
+
+#[test]
+fn green_checks_wait_for_an_answer_given_during_a_turn() {
+    let setup = answered_in_a_held_turn("answer-green");
+
+    setup.publish(&check(1, 0));
+    setup.until("inbox", |rows| rows.len() == 3);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(setup.rows("tasks")[0][4], "running", "the answer waits");
+    setup.release("hold-stop");
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    let typed = setup.typed();
+    assert!(
+        typed
+            .iter()
+            .any(|text| text.contains("Answer to ask 1 (revision 1): Use sqlite.")),
+        "{typed:?}"
+    );
+}
+
+#[test]
+fn a_merge_ends_a_task_with_a_queued_answer_named_in_its_reason() {
+    let setup = answered_in_a_held_turn("answer-merged");
+
+    setup.publish(&closed());
+
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "done");
+    assert_eq!(
+        tasks[0][7], "done with an answer no run read: Answer to ask 1 (revision 1): Use sqlite.",
+        "{tasks:?}"
+    );
+    setup.gone("priory-1");
+}
+
+/// Task 1 asleep on its checks gate, woken by a say into a turn that asks and holds its `Stop`,
+/// with a person's answer to that ask queued.
+fn answered_in_a_held_turn(name: &str) -> Setup {
+    let setup = gated(name);
+    setup.calls(&[ask(), serde_json::Value::Null]);
+    setup.hold("hold-stop");
+    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
+    let asks = setup.until("asks", |rows| rows.len() == 1);
+    assert_eq!(asks[0][0], "1", "{asks:?}");
+    let answered = setup.priory(&["answer", "1", "Use sqlite.", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[3] == "queued" && row[4].starts_with("Answer to ask 1"))
+    });
+    setup
 }
 
 /// A comment `id` from ana on pull request 7, written now.

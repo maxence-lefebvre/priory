@@ -14,7 +14,11 @@ pub(crate) enum Speaker {
 }
 
 /// Records who spoke the prompt `prompt`. Any agent's words in it make it no person's own.
-fn spoke(tx: &Transaction, prompt: i64, speaker: Option<Speaker>) -> rusqlite::Result<()> {
+pub(super) fn spoke(
+    tx: &Transaction,
+    prompt: i64,
+    speaker: Option<Speaker>,
+) -> rusqlite::Result<()> {
     let Some(speaker) = speaker else {
         return Ok(());
     };

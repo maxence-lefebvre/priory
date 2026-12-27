@@ -626,6 +626,33 @@ fn twice(db: &Connection) -> Option<String> {
     })
 }
 
+/// No task sleeps or ends while a person's say or answer waits in a queued prompt, unless the
+/// words showed on a step's ask a person answers, or the ended task's reason names them (runs.md,
+/// A person's words before a result).
+fn unheard(db: &Connection) -> Option<String> {
+    db.query_row(
+        "SELECT tasks.id, tasks.state, outbox.id FROM tasks JOIN outbox ON outbox.task = tasks.id
+         LEFT JOIN says ON says.outbox = outbox.id
+         WHERE outbox.state = 'queued' AND tasks.state IN ('asleep', 'done', 'failed', 'dropped')
+           AND (says.said IS NOT NULL
+             OR instr(char(10) || outbox.text, char(10) || 'Answer to ask ') > 0)
+           AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.task = tasks.id AND kind = 'step'
+             AND instr(asks.text, says.said) > 0)
+           AND (tasks.state = 'asleep' OR instr(coalesce(tasks.reason, ''), 'no run read') = 0)",
+        [],
+        |row| {
+            Ok(format!(
+                "task {} is {} while a person's words wait in queued prompt {}",
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?
+            ))
+        },
+    )
+    .optional()
+    .expect("outbox read")
+}
+
 /// The rules after a step and its pass. `unchanged` says the step must leave the state as it was.
 pub(super) fn broken(
     shuffle: &Shuffle,
@@ -649,4 +676,5 @@ pub(super) fn broken(
         .or_else(|| red_sleeps(shuffle))
         .or_else(|| green_finishes(shuffle, before))
         .or_else(|| twice(&shuffle.db))
+        .or_else(|| unheard(&shuffle.db))
 }
