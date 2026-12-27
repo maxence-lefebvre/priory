@@ -946,3 +946,34 @@ pub(super) const SCHEMA_250: &str = "CREATE TABLE IF NOT EXISTS result_heads (
 );
 PRAGMA user_version = 250;
 ";
+
+// The pictures and videos an ask shows: each one its question, text or plan names beneath
+// `.priory/`, with what Priory measured of it or why it shows none, and the bytes stored once
+// per content. A row whose bytes the sweep dropped keeps its hash, with the reason "no longer kept".
+pub(super) const SCHEMA_251: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS ask_pictures (
+  ask         INTEGER NOT NULL,
+  n           INTEGER NOT NULL,
+  folder      TEXT,
+  path        TEXT NOT NULL,
+  alt         TEXT NOT NULL,
+  sha256      TEXT,
+  kind        TEXT CHECK (kind IN ('image', 'video')),
+  media       TEXT,
+  bytes       INTEGER,
+  width       INTEGER,
+  height      INTEGER,
+  duration_ms INTEGER,
+  reason      TEXT,
+  PRIMARY KEY (ask, n),
+  CHECK (sha256 IS NOT NULL OR reason IS NOT NULL)
+);
+CREATE TABLE IF NOT EXISTS picture_bytes (
+  sha256 TEXT PRIMARY KEY,
+  bytes  BLOB NOT NULL
+);
+",
+    bumps!("ask_pictures"),
+    "PRAGMA user_version = 251;
+"
+);

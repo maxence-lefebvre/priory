@@ -256,13 +256,14 @@ export const PushInTheMiddle = {
   },
 };
 
-/** A phone shows one place at a time, each kept: the description first, then the files and the diff. */
+/** A phone shows one place at a time, each kept: the guide first, then the files and the diff. */
 export const Phone = {
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await step("the description is the first place, and the tab bar is hidden", async () => {
-      await waitFor(() => expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true"));
+    await step("the guide is the first place, with the description's summary, and the tab bar is hidden", async () => {
+      await waitFor(() => expect(canvas.getByRole("radio", { name: "Guide" })).toHaveAttribute("aria-checked", "true"));
+      await waitFor(() => expect(canvasElement.querySelector(".rvplace:not([hidden])").textContent).toContain("Failed invoice emails retry three times"));
       await expect(canvasElement.querySelector(".tabbar")).toBeNull();
     });
     await step("a tap on Files shows the tree, and a tap on a file opens it in the diff", async () => {

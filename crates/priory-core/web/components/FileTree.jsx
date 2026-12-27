@@ -17,7 +17,7 @@ const Drafts = memo(function Drafts({ count }) {
   return count ? <span className="ftdrafts" role="img" aria-label={count === 1 ? "1 draft" : `${count} drafts`}>{count}</span> : null;
 });
 
-const Row = memo(function Row({ row, on, current, folded, viewed, count, drafts, onOpen, onFold, onFocus, onViewed, onKeyDown }) {
+const Row = memo(function Row({ row, on, current, folded, viewed, count, drafts, steps, step, onOpen, onFold, onFocus, onViewed, onKeyDown }) {
   const shown = marked(row.name);
   const folder = row.kind === "folder";
   const kind = folder ? null : kindOf(row.node);
@@ -30,7 +30,7 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, drafts,
       {folder ? <Icon name={folded ? "chevron-right" : "chevron-down"} size="s15" />
         : <input type="checkbox" tabIndex={-1} checked={viewed} aria-label={`Viewed ${shown.text}`} onClick={(event) => event.stopPropagation()} onChange={(event) => onViewed(row.node, event.target.checked)} />}
       <span className="ftname mono"><span className="ftn">{shown.text}</span>{folder ? <span className="ftsub">{`${count.files} ${count.files === 1 ? "file" : "files"}, ${count.viewed} viewed `}<Lines added={count.added} deleted={count.deleted} /><Drafts count={count.drafts} /></span> : null}</span>
-      {folder ? null : <span className="ftend">{tag ? <span className="ftmeta">{tag}</span> : null}<Drafts count={drafts} /><Lines added={row.node.added} deleted={row.node.deleted} /></span>}
+      {folder ? null : <span className="ftend">{tag ? <span className="ftmeta">{tag}</span> : null}<Drafts count={drafts} />{steps?.length ? <span className="ftsteps" aria-label={steps.length === 1 ? `step ${steps[0]}` : `steps ${steps.join(", ")}`}>{steps.map((n) => <span key={n} className={n === step ? "on" : undefined}>{n}</span>)}</span> : null}<Lines added={row.node.added} deleted={row.node.deleted} /></span>}
     </li>
   );
 });
@@ -40,11 +40,13 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, drafts,
  * the pull request, `isViewed(file)`, and the acts: `onOpen(file)`, `onFold(paths, on)`, `onViewed(file, on)`.
  * V is the page's: it marks the file the bar names, wherever the focus is. Enter opens the row.
  * A row is found by its key, of its kind and its file: a folder can have a deleted file's path.
+ * With a guide, `steps` maps a file to the numbers of the steps that show it, `step` is the step
+ * walked now, and `only` the files a choice above the tree keeps, as the guide's outside.
  */
-export const FileTree = memo(function FileTree({ tree, current, folded, isViewed, onOpen, onFold, onViewed, filterRef, drafts = NO_DRAFTS }) {
+export const FileTree = memo(function FileTree({ tree, current, folded, isViewed, onOpen, onFold, onViewed, filterRef, drafts = NO_DRAFTS, steps = null, step = null, only = null, above = null }) {
   const [filter, setFilter] = useState("");
   const foldedSet = useMemo(() => new Set(folded), [folded]);
-  const rows = useMemo(() => rowsOf(tree, { folded: foldedSet, filter }), [tree, foldedSet, filter]);
+  const rows = useMemo(() => rowsOf(tree, { folded: foldedSet, filter, only }), [tree, foldedSet, filter, only]);
   const [at, setAt] = useState(0);
   const list = useRef(null);
   const focused = useRef(false);
@@ -96,16 +98,18 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
         }} /><kbd>/</kbd></label>
         {all.length ? <button type="button" className="ghost" onClick={() => onFold(all, !allFolded)}>{allFolded ? "Unfold all" : "Fold all"}</button> : null}
       </div>
+      {above}
       {rows.length ? (
         <ul ref={list} role="tree" aria-label="Files" className="ftlist" onFocus={() => (focused.current = true)} onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) focused.current = false;
         }}>
           {rows.map((row, index) => (
             <Row key={row.key} row={row} on={index === stop} current={row.key === currentKey} folded={row.kind === "folder" && foldedSet.has(row.path)} viewed={row.kind === "file" && isViewed(row.node)}
+              steps={row.kind === "file" ? steps?.get(row.node) : undefined} step={step}
               count={counts.get(row.key)} drafts={row.kind === "file" ? drafts.get(row.path) ?? 0 : 0} onOpen={onOpen} onFold={(path, on) => onFold([path], on)} onFocus={() => setAt(index)} onViewed={onViewed} onKeyDown={onKeyDown} />
           ))}
         </ul>
-      ) : <p className="note">{`No file's path holds “${filter}”.`}</p>}
+      ) : <p className="note">{filter ? `No file's path holds “${filter}”.` : "No file is left out of the guide."}</p>}
     </div>
   );
 });

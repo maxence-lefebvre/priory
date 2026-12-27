@@ -239,6 +239,11 @@ An ask whose question, title or text names a local Markdown file, by absolute pa
 `.priory/`, and attaches no plan is stored all the same. Its reply then names the file and says to
 pass it in `plans`.
 
+The ask's text, and any plan it shows, can show pictures and videos beneath `.priory/` as Markdown
+images, such as `![Before: 12 rows](.priory/before.png)`. The reply ends with `<path> shows no
+picture: <why>` for each one Priory refused, and the ask is stored all the same (see [Pictures in
+an ask](../daemon/asks.md#pictures-in-an-ask)).
+
 `priory asks` and `priory asks --json` show them, the JSON as `title`, `text`, `what_waits`,
 `next_action` and `command`. `priory asks --all --json`, `/api/asks` and the task page's API carry
 `confidence`, `rationale`, `review` and `answered_by`.

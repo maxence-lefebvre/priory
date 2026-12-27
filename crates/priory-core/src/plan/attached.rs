@@ -72,6 +72,11 @@ impl Attachment {
         }))
     }
 
+    /// The text the ask shows of each document.
+    pub(crate) fn texts(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().map(|file| file.text.as_str())
+    }
+
     /// The hash of each document, as `ask_outside` compares it with the stored one.
     pub(crate) fn hashes(&self) -> String {
         serde_json::to_string(&self.contents).expect("hashes serialize")

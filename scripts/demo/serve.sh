@@ -55,6 +55,8 @@ clone="$PRIORY_HOME/repos/example/shop"
 branch=eng-212-retry-invoice-emails
 head=$(node "$here/review.mjs" "$clone")
 sqlite3 "$PRIORY_DB" "UPDATE inbox SET data = json_set(data, '\$.head_sha', '$head') WHERE subject = 'example/shop#212' AND json_extract(data, '\$.head_sha') IS NOT NULL"
+# A ready review guide at that head, as a run would have written it
+node "$here/guide.mjs" "$clone" "$head" | sqlite3 "$PRIORY_DB"
 # The demo's own GitHub: a bare repository that git reads for every github.com address, so the
 # review page's diff reads with no network and no login, and nothing reaches the real GitHub.
 github="$dir/github/example/shop.git"

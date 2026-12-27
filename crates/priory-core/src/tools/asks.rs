@@ -263,6 +263,7 @@ pub(super) fn ask(
     if let Some(attached) = &attached {
         attached.store(tx, id)?;
     }
+    let unshown = crate::pictures::take(tx, id, worktree.as_deref().map(Path::new))?;
     if review {
         tx.execute("INSERT INTO ask_reviews (ask) VALUES (?1)", [id])?;
     }
@@ -292,8 +293,9 @@ pub(super) fn ask(
     let hint = unattached
         .map(|path| plan_hint(&path, "the plans field"))
         .unwrap_or_default();
+    let unshown = unshown_hint(&unshown);
     Ok(Ok(format!(
-        "ask {id} stored: end your turn now; the answer arrives as your next prompt{hint}"
+        "ask {id} stored: end your turn now; the answer arrives as your next prompt{hint}{unshown}"
     )))
 }
 
@@ -312,6 +314,14 @@ pub fn plan_hint(path: &str, how: &str) -> String {
     format!(
         ". It names {path} but attaches no plan, so the person cannot open it: pass the file in {how} to show it in the ask's Plan section, where the person can comment on its lines"
     )
+}
+
+/// What a stored ask's reply adds for each picture it names that shows none.
+pub fn unshown_hint(unshown: &[String]) -> String {
+    unshown
+        .iter()
+        .map(|line| format!(". {line}"))
+        .collect::<String>()
 }
 
 /// `described` with `why` as the last paragraph of its text.
@@ -360,6 +370,8 @@ const OUTSIDE_FIELDS: [&str; 14] = [
 pub struct Stored {
     pub ignored: Vec<String>,
     pub unattached: Option<String>,
+    /// A line per picture the ask names that shows none, and why.
+    pub unshown: Vec<String>,
 }
 
 /// Stores an ask from a session Priory did not start, under `name`, with the plans its `plans`
@@ -422,6 +434,12 @@ pub fn ask_outside(
         Ok(parsed) => parsed,
         Err(error) => return Ok(Err(error)),
     };
+    let shown = [Some(&question), texts[3].as_ref()]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .chain(attached.iter().flat_map(crate::plan::Attachment::texts));
+    let pictures = crate::pictures::Pictures::read(folder, shown);
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
         "INSERT INTO asks (kind, name, question, options, recommendation, tradeoff, title, text,
@@ -441,7 +459,9 @@ pub fn ask_outside(
            excluded.next_action, excluded.command, excluded.coordinator, excluded.key,
            excluded.run_id, excluded.session)
            OR (SELECT links FROM ask_links WHERE ask = asks.id) IS NOT ?15
-           OR (SELECT contents FROM ask_attachments WHERE ask = asks.id) IS NOT ?16",
+           OR (SELECT contents FROM ask_attachments WHERE ask = asks.id) IS NOT ?16
+           OR (SELECT group_concat(path || ' ' || coalesce(sha256, reason), char(10) ORDER BY n)
+               FROM ask_pictures WHERE ask = asks.id) IS NOT ?17",
         rusqlite::params_from_iter(
             [Some(name.to_owned()), Some(question.clone()), Some(options)]
                 .into_iter()
@@ -449,6 +469,7 @@ pub fn ask_outside(
                 .chain([
                     crate::links::stored(&links),
                     attached.as_ref().map(crate::plan::Attachment::hashes),
+                    pictures.digest(),
                 ]),
         ),
     )?;
@@ -456,6 +477,7 @@ pub fn ask_outside(
         row.get(0)
     })?;
     store_links(&tx, id, &links)?;
+    pictures.store(&tx, id)?;
     match &attached {
         Some(attached) => attached.store(&tx, id)?,
         None => {
@@ -483,6 +505,7 @@ pub fn ask_outside(
     Ok(Ok(Stored {
         ignored,
         unattached,
+        unshown: pictures.refused(),
     }))
 }
 

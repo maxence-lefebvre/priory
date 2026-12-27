@@ -168,6 +168,7 @@ fn ask(
     let tools::Stored {
         ignored,
         unattached,
+        unshown,
     } = match tools::ask_outside(
         db,
         &id,
@@ -200,7 +201,10 @@ fn ask(
     let hint = unattached
         .map(|path| tools::plan_hint(&path, "the plans field"))
         .unwrap_or_default();
-    Ok(Ok(format!("stored as ask {id}; {reach}{ignored}{hint}")))
+    let unshown = tools::unshown_hint(&unshown);
+    Ok(Ok(format!(
+        "stored as ask {id}; {reach}{ignored}{hint}{unshown}"
+    )))
 }
 
 /// Answers a call of `answer` or `dismiss`: the session decides an ask a lead could answer, at the
