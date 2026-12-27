@@ -21,6 +21,7 @@ mod diffs;
 mod files;
 mod guides;
 mod lines;
+mod pulls;
 mod relay;
 mod remote;
 mod reports;

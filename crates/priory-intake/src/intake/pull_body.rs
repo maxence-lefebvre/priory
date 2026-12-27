@@ -1,5 +1,6 @@
-//! A pull request's description as GitHub holds it now, for the web view's review page: the intake
-//! stores a body only when a pull request closes.
+//! A pull request as GitHub holds it now, for the web view's review page: its description, which
+//! the intake stores only when a pull request closes, and its state, base, head and author, which
+//! a pull request no task holds is read from.
 
 use priory_factory::factory::Factory;
 use serde::Deserialize;
@@ -8,18 +9,57 @@ use std::time::Duration;
 /// How long the page waits for GitHub: a hung GitHub must not hold the server's lane for diffs.
 pub const WITHIN: Duration = Duration::from_secs(10);
 
-/// What GitHub says of a pull request: its body, its head and when it last changed.
-#[derive(Debug, Deserialize)]
+/// What GitHub says of a pull request: its body, its head and when it last changed, and the rest
+/// the review page of a pull request no task holds shows. Every text field is untrusted.
+#[derive(Debug, Clone, Deserialize)]
 pub struct PullBody {
     #[serde(default)]
     pub body: Option<String>,
     pub head: Head,
     pub updated_at: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    /// `open` or `closed`.
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub merged: bool,
+    #[serde(default)]
+    pub user: Option<User>,
+    #[serde(default)]
+    pub base: Option<Base>,
+    #[serde(default)]
+    pub html_url: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Head {
     pub sha: String,
+    /// The branch, absent once GitHub deleted it.
+    #[serde(default, rename = "ref")]
+    pub branch: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Base {
+    #[serde(rename = "ref")]
+    pub branch: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct User {
+    pub login: String,
+}
+
+/// Why a read of a pull request answered nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unread {
+    /// GitHub answered 404: no such pull request, or a repository the login cannot read.
+    Missing,
+    /// GitHub answered 401 or 403: the login may not read it.
+    Refused,
+    /// No answer: GitHub or the network is away, or `gh` failed another way.
+    Away,
 }
 
 /// Sets the GitHub tokens of `factory`, which a read below takes as the intake's own reads do.
@@ -32,4 +72,59 @@ pub fn configure(factory: &Factory) {
 pub fn read(repo: &str, number: u64) -> Result<PullBody, String> {
     super::gh::gh_once(&format!("repos/{repo}/pulls/{number}"), WITHIN)
         .map_err(super::gh::Failed::text)
+}
+
+/// What `gh`'s failure `error` says of the read.
+pub fn unread(error: &str) -> Unread {
+    if error.contains("HTTP 404") || error.contains("Not Found") {
+        Unread::Missing
+    } else if error.contains("HTTP 403") || error.contains("HTTP 401") {
+        Unread::Refused
+    } else {
+        Unread::Away
+    }
+}
+
+/// Whether the login reads repository `repo`, asked once within [`WITHIN`] after a pull request's
+/// read answered 404: `false` when GitHub answers 404 for it too.
+pub fn repo_readable(repo: &str) -> Result<bool, String> {
+    #[derive(Deserialize)]
+    struct Named {}
+    match super::gh::gh_once::<Named>(&format!("repos/{repo}"), WITHIN) {
+        Ok(_) => Ok(true),
+        Err(failed) => {
+            let text = failed.text();
+            match unread(&text) {
+                Unread::Missing => Ok(false),
+                _ => Err(text),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_names_a_missing_a_refused_or_an_away_read() {
+        let missing = "gh api repos/a/b/pulls/9 failed: gh: Not Found (HTTP 404)";
+        assert_eq!(unread(missing), Unread::Missing);
+        let refused = "gh api repos/a/b/pulls/9 failed: gh: Resource not accessible (HTTP 403)";
+        assert_eq!(unread(refused), Unread::Refused);
+        assert_eq!(unread("gh: HTTP 502"), Unread::Away);
+        assert_eq!(unread("gh api repos/a/b/pulls/9: timed out"), Unread::Away);
+    }
+
+    #[test]
+    fn a_read_without_the_new_fields_still_parses() {
+        let read: PullBody = serde_json::from_str(
+            r#"{"body": null, "head": {"sha": "abc"}, "updated_at": "2026-11-17T10:05:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (read.head.branch, read.merged, read.title),
+            (None, false, None)
+        );
+    }
 }
