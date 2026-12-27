@@ -339,8 +339,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 245 only adds `run_dialog_screens` and the trigger that clears it: a release before it
     // answers no dialog, ends no run a dialog holds, and leaves the rows.
     Kind::Additive,
-    // 246 only adds `claim_says`, `say_origins` and an index: a release before it carries no says,
-    // as before, and leaves the rows.
+    // 246 only adds `claim_says`, `say_origins`, `say_speakers` and an index: a release before it
+    // carries no says, as before, and leaves the rows.
     Kind::Additive,
 ];
 

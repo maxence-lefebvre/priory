@@ -90,7 +90,14 @@ pub(crate) fn tick(db: &rusqlite::Connection, trace: &Trace) -> rusqlite::Result
                     )),
                     _ => say_reopens(tx, trace, task, &text, None)?,
                 },
-                _ => say_or_hold(tx, task, &text, &state, &trace.factory.workflows)?,
+                _ => say_or_hold(
+                    tx,
+                    task,
+                    &text,
+                    &state,
+                    &trace.factory.workflows,
+                    crate::tools::Speaker::Person,
+                )?,
             };
             end(tx, trace, id, task, &text, reply)?;
         }

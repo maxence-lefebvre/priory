@@ -261,10 +261,11 @@ pub(crate) fn unsay(args: Vec<String>) -> ExitCode {
 
 /// Takes back the say `say`, `<runner>:<prompt>`, of the task of `task`, a key or `RUNNER:KEY`.
 fn unsay_by_key(dir: Option<&str>, task: &str, say: &str) -> ExitCode {
-    if !say
-        .split_once(':')
-        .is_some_and(|(runner, prompt)| !runner.is_empty() && prompt.parse::<i64>().is_ok())
-    {
+    let named = |(runner, prompt): (&str, &str)| {
+        let prompt = prompt.strip_prefix("late/").unwrap_or(prompt);
+        !runner.is_empty() && prompt.parse::<i64>().is_ok()
+    };
+    if !say.split_once(':').is_some_and(named) {
         return usage();
     }
     let Some(factory) = load(&factory::folder(dir)) else {

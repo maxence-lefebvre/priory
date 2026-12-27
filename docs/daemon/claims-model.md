@@ -100,7 +100,9 @@ The model is simpler than the code in these ways:
 - Two runners and one key: a third runner or a second key multiplies the states past what a
   desktop checks in minutes.
 - One run per task, and no task ends. Feedback that reopens an ended key, subjects, filters,
-  keep-busy pools and the diocese heartbeat are left out.
+  keep-busy pools and the diocese heartbeat are left out. So the model holds no says of an ended
+  task: the code publishes none of its held prompts and carries only a done task's late says,
+  which the carry test in `carried/tests.rs` checks.
 - Times are whole ticks, and a lease is a few ticks long, not 30 minutes.
 - A flush publishes the whole queue in one step. The log keeps each message id once, so a crash
   partway through only publishes a prefix twice.
@@ -110,6 +112,13 @@ The model is simpler than the code in these ways:
   reach the new runner, as runners.md says. No config holds both an unsay and a published say
   before the takeover: that needs a log of 9 messages, past what a desktop checks in minutes.
 - A held message carries every kept say, not only the newest 20, and an older build is left out.
+  The code notes each say past the 20 when its task moves, as one the log did not carry.
+- Every say is a person's. The code records who spoke each kept prompt, and an agent's message
+  never moves: its sender's task gets a note instead.
+- An unsay always names the generation its target holds. The code counts one at another
+  generation as its owner does: refused, so the say still moves.
+- Gives and says are never in one config: `claims-give.cfg` has no say, and `claims-say.cfg` and
+  `claims-carry.cfg` have no give. A given task starts over, so `SayOnce` excepts it.
 - An upgrade's swap is the same step as a crash here: the daemon stops between two transactions
   and its runs' panes stay.
 

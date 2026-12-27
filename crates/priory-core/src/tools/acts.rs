@@ -203,7 +203,14 @@ pub(crate) fn act_in_tx(
                 "done" => {
                     crate::late_says::say(tx, trace, act.task, &text, act.pull_request.as_deref())?
                 }
-                _ => say_or_hold(tx, act.task, &text, &state, &factory.workflows)?,
+                _ => say_or_hold(
+                    tx,
+                    act.task,
+                    &text,
+                    &state,
+                    &factory.workflows,
+                    Speaker::Person,
+                )?,
             };
             Ok((said, None))
         }

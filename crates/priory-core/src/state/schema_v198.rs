@@ -821,20 +821,26 @@ END;
 "
 );
 
-// The says each runner last published for a key's task, read from the log, and the ones this
-// runner sent for its own, so the runner that takes the task over keeps them. `say_origins` names a
-// say that came from another runner as `<runner>:<prompt>` where it was first kept. Tables of their
-// own for the same reason as `cloud_heads`. The index lets each tick read a task's held prompts
-// without a scan.
+// The says each runner last published for a key's task, at the generation its held named, read
+// from the log, and the ones this runner sent for its own, so the runner that takes the task over
+// keeps them. `say_origins` names a say that came from another runner as `<runner>:<prompt>` where
+// it was first kept. `say_speakers` says who spoke a kept prompt: a person when `task` is null,
+// else the task whose agent sent it. Tables of their own for the same reason as `cloud_heads`. The
+// index lets each tick read a task's held prompts without a scan.
 pub(super) const SCHEMA_246: &str = "CREATE TABLE IF NOT EXISTS claim_says (
-  key       TEXT PRIMARY KEY,
-  runner    TEXT,
-  says      TEXT,
-  published TEXT
+  key        TEXT PRIMARY KEY,
+  runner     TEXT,
+  says       TEXT,
+  generation INTEGER,
+  published  TEXT
 );
 CREATE TABLE IF NOT EXISTS say_origins (
   outbox INTEGER PRIMARY KEY,
   origin TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS say_speakers (
+  outbox INTEGER PRIMARY KEY,
+  task   INTEGER
 );
 CREATE INDEX IF NOT EXISTS outbox_held ON outbox (task) WHERE state = 'held';
 PRAGMA user_version = 246;

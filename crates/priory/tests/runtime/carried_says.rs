@@ -202,3 +202,33 @@ fn a_say_the_log_never_carried_reaches_the_person_as_a_note_once_its_runner_is_b
         )]
     );
 }
+
+#[test]
+fn priory_unsay_takes_back_a_say_kept_for_a_done_task_by_its_late_id() {
+    let (a, _b) = waiting("unsay-late");
+    // As a say to the task once it is done, before an event names its pull request.
+    let db = rusqlite::Connection::open(a.dir.join("priory.db")).unwrap();
+    db.execute_batch(&format!(
+        "UPDATE tasks SET state = 'done' WHERE id = 1;
+         INSERT INTO late_says (task, text, until)
+         VALUES (1, 'A person says: {SAID}', '2099-01-01T00:00:00Z');"
+    ))
+    .unwrap();
+    let id = on_the_log(&a);
+    assert_eq!(id, "a:late/1");
+
+    let factory = a.dir.join("factory");
+    let unsaid = a.priory(&["unsay", factory.to_str().unwrap(), KEY, &id]);
+
+    assert!(unsaid.status.success(), "{unsaid:?}");
+    assert!(
+        String::from_utf8_lossy(&unsaid.stdout).ends_with("late say 1 of task 1 taken back\n"),
+        "{unsaid:?}"
+    );
+    let ended: Option<String> = db
+        .query_row("SELECT ended_as FROM late_says WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(ended.as_deref(), Some("refused"));
+}

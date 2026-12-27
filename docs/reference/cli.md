@@ -456,7 +456,8 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
 - `priory unsay TASK PROMPT`: takes back the say PROMPT that the task keeps for its next run, before
   that run reads it. See [desk.md](../daemon/desk.md#say).
 - `priory unsay [DIR] (KEY | RUNNER:KEY) SAY`: takes back the say SAY, named `RUNNER:PROMPT` after
-  the runner that first kept it, on whichever runner holds KEY now. See
+  the runner that first kept it, or `RUNNER:late/N` for a say kept for a done task, on whichever
+  runner holds KEY now. See
   [runners.md](../daemon/runners.md#a-say-moves-with-its-task).
 - `priory cancel TASK [--expected REVISION]`: drops an active task and ends its run.
 - `priory revive TASK [--step STEP]`: restarts a failed or dropped task as a new generation. While

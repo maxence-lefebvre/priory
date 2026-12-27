@@ -100,6 +100,7 @@ pub(crate) fn tick(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut says_of = carried::published(&tx, me)?;
     for (
         key,
         hold,
@@ -135,7 +136,7 @@ pub(crate) fn tick(
             Hold::Ended => None,
             _ => Some(crate::hold::spec(&tx, task)?.unwrap_or(Value::Null)),
         };
-        let says = carried::kept(&tx, me, task)?;
+        let says = says_of.remove(&task).unwrap_or_else(|| json!([]));
         if published.as_deref() == Some(hold.as_str())
             && said_generation == Some(generation)
             && spec
