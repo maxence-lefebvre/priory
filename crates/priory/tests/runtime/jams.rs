@@ -33,9 +33,9 @@ fn a_head_held_back_by_a_grant_jams_the_queue_and_starts_one_jam_agent() {
     let desk = setup.until("desk", |rows| rows.iter().any(|row| row[1] == "jam"));
     let jam = desk.iter().find(|row| row[1] == "jam").unwrap();
     assert!(
-        jam[5].starts_with("task 1 waits for memory, short ")
+        jam[5].starts_with("The queue is full: owner/repo#42 has waited ")
             && jam[5].contains("; held by ")
-            && jam[5].contains("a person holds a 50.0 GB grant since "),
+            && jam[5].contains("a person: a 50.0 GB grant since "),
         "{jam:?}"
     );
     assert_eq!(setup.stall(), None, "backpressure opens no stall");

@@ -367,6 +367,17 @@ and the rubric red `--count`.
 Every component below lists its states. Build no state that is not listed without adding it here
 first. Icons come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG.
 
+### Popup menus
+
+Every popup menu is `PopMenu` in `components/PopMenu.jsx`, on Base UI's Menu: the Desk card's
+More, the terminal's More, Work's Move and the facet chips. Its button says `aria-haspopup="menu"`
+and `aria-expanded`. The menu sits on `--surface` with a `--line` edge, one `--control` row per
+act, and stays 8 px inside the screen, scrolling when the screen is too short. The arrow keys walk
+its acts. Esc and a tap outside close it and give the focus back to its button, and the tap that
+closes it presses nothing under it. A sheet stays a modal `dialog`, never a menu.
+
+States: closed, open, and an act disabled while its write is in flight, in `--text-3`.
+
 ### Turn marks
 
 A turn mark says whose turn it is: a 16 px shape with a name for screen readers, drawn by `Mark`
@@ -494,8 +505,8 @@ Every list panel (desk, asks, tasks, runs, inbox) is the same explorer over one 
    moves to the view's menu, and the row never scrolls sideways.
 2. **Facet chips**: one chip per facet the panel offers (lane, band, risk, step, runner, age, task, command),
    `--chip` tall like the views, with `--radius-sm` and a `--control-line` edge. Tapping one
-   opens a menu under it with values and counts, at every width. The menu starts at the chip's left edge,
-   or ends at its right edge when it would cross the panel's. A set chip takes `--action-soft` and `--action-text`, shows its value
+   opens a [menu](#popup-menus) under it with values and counts, at every width. The menu starts at
+   the chip's left edge, and shifts or flips to stay on screen. A chip holds one value. A set chip takes `--action-soft` and `--action-text`, shows its value
    and an `x` that clears it. The facet row shows on a phone too.
 3. **Rows**, grouped by the view's sections, as described for each panel below.
 
@@ -506,7 +517,9 @@ question wraps to two lines instead of truncating.
 
 The Desk is a deck of the person's turns, one card at a time. Its address names the card:
 `/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`. A turn is an item of the desk's
-`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm. The deck keeps the
+`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm that is not the
+room's. A queue jam, and a stall whose sweeper is at work, wait on the room: they are no turn, and
+the count and the badges leave them out. The deck keeps the
 order of the Yours list: Work stopped, Quick, To read, then From abbots and the factory, each in the
 server's order. So the card's "6 of 15" is the sixth row, and Next and J open the row under it.
 
@@ -619,7 +632,15 @@ factory. Each row is the [task row](#task-row-and-run-row) and opens its card: t
 then the key, step and runner, then one sentence, such as "The agent recommends staging-b", the
 command its answer runs, or why its task stopped. An ask's options never show in a row. Under them, **Waiting on others** lists the rest of the desk
 with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and
-worktrees that stay. Snoozed opens with **Work put off**: each stopped task or prompt put off with
+worktrees that stay. A queue jam's row has the head's key, title and runner, the daemon's one
+sentence as its title, three lines at most, what happens next in `--text-2`, then the holders as a
+list: one per line over a `--line` rule, the task's key and title, what it holds and since when in
+`--text-3`, and the memory in mono at the line's end, largest first. Work shows the same block above
+the queue it holds.
+
+A card whose title is a task's own, a stopped task, a prompt or a command, cuts the title at three
+lines on a phone and two from 600 px, with the whole title in its tooltip. Every other alarm's title
+is the daemon's short sentence. Snoozed opens with **Work put off**: each stopped task or prompt put off with
 Later, when it comes back, and Bring back, which ends its snooze now.
 
 - A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest
@@ -1646,7 +1667,8 @@ server's `turn`.
   sends `POST /api/tasks/{id}/move` with the revision the page drew, as `priory move --expected`
   does. The row shows at its new place at once. A refused move puts it back and says why under it,
   with the `circle-x` icon in `--warn-text`. Move is an icon button under the row's age, named
-  "Move ENG-239", 44 px square on a coarse pointer. The group's head reads "Waiting for room 4" on
+  "Move ENG-239", 44 px square on a coarse pointer. Its [menu](#popup-menus) opens under it, at its
+  right edge, and closes once a move is picked; Move stays busy until the reply. The group's head reads "Waiting for room 4" on
   one line, and the key bar says the rows drag. Up next,
   the strip of the next 3 runs as on the Desk, and the Lane caps strip end the group. With no task
   waiting it says "Nothing waits. A new task starts as soon as a runner has room."
@@ -1936,7 +1958,8 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
   the input and a `--term-yellow` line says why. Escape or "Type" again closes it. An ended run
   has no "Type".
 - Header: the `terminal` icon, session name in mono, run id, "Type" with the `message-text` icon,
-  "Copy screen", "Fit", and a menu (`more`). The menu holds "Copy attach command", which copies
+  "Copy screen", "Fit", and More (`more`), whose [menu](#popup-menus) opens under it, at its
+  right edge, outside the pane's clip. The menu holds "Copy attach command", which copies
   `priory attach N --read-only`, since a page cannot open a tmux client, and the keyboard rows
   below. Under 480 px of pane width the buttons show their icon only, with their name as a label,
   and under 400 px the run id hides.

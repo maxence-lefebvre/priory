@@ -802,7 +802,8 @@ fn every_task_state_hold_kind_wait_kind_and_desk_kind_has_a_rule() {
         assert!(DESK_KINDS.contains(&kind), "no rule for desk kind {kind}");
         let item = json!({ "kind": kind, "task": null, "id": 1, "since": NOW, "what": "w" });
         assert!(
-            desk_turn(&facts, &Reports::default(), &item).is_ok() || kind == "ask",
+            desk_turn(&facts, &Reports::default(), &BTreeSet::new(), &item).is_ok()
+                || kind == "ask",
             "desk kind {kind}"
         );
     }

@@ -10,6 +10,7 @@ import { prStack } from "../stack.js";
 import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
 import { Icon, Tile } from "../components/Icon.jsx";
+import { Holders } from "../components/Jam.jsx";
 import { Line1 } from "../components/Lists.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { Linked, Time } from "../components/Text.jsx";
@@ -155,12 +156,15 @@ export const askOfItem = (item, state = "open") => ({ ...item, question: questio
 
 /**
  * The title of a turn, on its row and its card (DESIGN.md, Desk): an ask's heading, a note's title, a
- * comment's subject, a task's own title, else the daemon's words.
+ * comment's subject, a jam's or a stall's sentence, a task's own title, else the daemon's words. An
+ * alarm report of no task and no note, as the intake's, takes the daemon's title, since its line can
+ * quote an error.
  */
 export function turnTitle(item, ask, tasks) {
   if (item.kind === "ask") return askHeading(ask ?? askOfItem(item));
-  if (item.kind === "report") return noteView(item).title;
+  if (item.kind === "report") return (item.priority === "alarm" && !item.note && item.task == null ? item.title : null) ?? noteView(item).title;
   if (item.kind === "comment") return commentWords(item.what).title;
+  if (item.kind === "jam" || item.kind === "stall") return item.title ?? item.what;
   if (item.task != null && item.kind !== "batch") return ownTitle(taskOf(tasks, item.task)) ?? item.what;
   return item.title ?? item.what;
 }
@@ -177,6 +181,8 @@ export function turnLine(item, ask, tasks, title = turnTitle(item, ask, tasks)) 
   if (ask?.recommendation) return `The agent recommends ${ask.recommendation}`;
   if (stoppedKind(item)) return taskOf(tasks, item.task)?.reason ?? item.what;
   if (item.kind === "comment") return commentWords(item.what).line;
+  // A jam's `what` lists its holders, which its card draws as a list.
+  if (item.kind === "jam") return item.next ?? null;
   // An ask's other words repeat its question; its runner is on the meta line.
   if (item.kind === "ask") return null;
   const words = item.kind === "report" ? noteView(item).text : item.what;
@@ -221,6 +227,7 @@ export const ItemKey = ({ item }) => {
 export const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
   const left = useLeft(`${item.kind}-${item.id}`);
   if (item.kind === "memories") return <MemoriesRow item={item} />;
+  if (item.kind === "jam") return <JamRow item={item} left={left} />;
   const kind = itemTile(item);
   const { line, next } = item.kind === "batch" ? batchParts(item.what) : { line: item.kind === "ask" ? questionOf(item) : item.what, next: null };
   const repo = taskRepo(tasks, item.task);
@@ -230,6 +237,20 @@ export const ItemRow = memo(function ItemRow({ item, tasks, revision }) {
       <Line1 age={<span className="age"><Time iso={item.since} /></span>}><ItemKey item={item} /><span>{item.step || ""}</span><span>{item.kind}</span>{item.task && item.kind !== "batch" ? <PrsTag id={item.task} tasks={tasks} /> : null}</Line1>
       <span className={`l2 r t-${role(kind)}`}><Linked text={line} repo={repo} /></span>{next ? <span className="l3"><Linked text={next} repo={repo} /></span> : null}
       {itemActs(item, revision)}</div>
+  );
+});
+
+// A queue jam: its short title, the head's key, title and runner, what happens next and what holds the room.
+const JamRow = memo(function JamRow({ item, left }) {
+  const head = item.head ?? {};
+  return (
+    <div className="row jam" inert={left}>
+      <Tile state="queued" />
+      <Line1 age={<span className="age"><Time iso={item.since} /></span>}>{head.key ? <span className="mono">{taskLabel(head.key)}</span> : null}{head.title ? <span>{head.title}</span> : null}{item.runner ? <span>{item.runner}</span> : null}</Line1>
+      <span className="l2">{turnTitle(item)}</span>
+      {item.next ? <span className="l3"><span>{item.next}</span></span> : null}
+      <Holders holders={item.holders} />
+    </div>
   );
 });
 

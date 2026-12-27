@@ -3,10 +3,92 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "JamHolder": {
+      "additionalProperties": false,
+      "description": "A live run's memory promise or a held memory grant that holds a jammed queue's room.",
+      "properties": {
+        "bytes": {
+          "description": "The memory it holds, in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "holds": {
+          "description": "`run` for a live run's promise, `grant` for a held memory grant.",
+          "type": "string"
+        },
+        "is": {
+          "description": "`sweeper` or `jam agent` for a run of that task, else null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "The task's key, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "marked": {
+          "description": "Whether an urgent wake stops the run at its next turn end.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "memory": {
+          "description": "The memory it holds, such as `4.0 GB`.",
+          "type": "string"
+        },
+        "since": {
+          "description": "When the run started or the grant was granted.",
+          "type": "string"
+        },
+        "task": {
+          "description": "The task's id on the runner, or null for a grant a person holds.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The task's title, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "holds",
+        "task",
+        "key",
+        "title",
+        "bytes",
+        "memory",
+        "since",
+        "is",
+        "marked"
+      ],
+      "type": "object"
+    },
     "JamPosted": {
       "additionalProperties": false,
       "description": "A runner posts its queue's jam when the jam turns an alarm, and again when it ends. Only a\nview-only machine keeps it, on its desk, and notifies for a fresh one.",
       "properties": {
+        "holders": {
+          "description": "What holds the room, oldest first. An older runner sends none, and its jam then shows its\ntitle alone.",
+          "items": {
+            "$ref": "#/definitions/JamHolder"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "key": {
           "description": "The key of the task at the head of the queue.",
           "type": "string"
@@ -41,6 +123,13 @@
             }
           ],
           "description": "`opened` when the jam turned an alarm, `ended` when no head waits for room any more."
+        },
+        "title": {
+          "description": "The head's title. An older runner sends none, and neither does a head without a title.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

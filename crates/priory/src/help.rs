@@ -29,8 +29,19 @@ struct Command {
     verb: &'static str,
     summary: &'static str,
     usage: &'static [&'static str],
+    /// Paragraphs split by a blank line. Code goes in backticks, which the docs page renders.
     about: &'static str,
+    /// The docs pages that say more, each a path under `docs/` with its anchor.
+    see: &'static [&'static str],
     flags: &'static [(&'static str, &'static str)],
+}
+
+/// What `priory help VERB` prints for one command.
+struct Page {
+    usage: Vec<&'static str>,
+    paragraphs: Vec<String>,
+    flags: Vec<(&'static str, &'static str)>,
+    see: &'static [&'static str],
 }
 
 /// The line that ends the overview and an unknown command's error.
@@ -52,6 +63,7 @@ pub fn intercept(words: &[String]) -> Option<ExitCode> {
     if matches!(first.as_str(), "help" | "--help" | "-h") {
         return Some(match rest {
             [] => printed(overview()),
+            [json, ..] if json == "--json" => printed(table()),
             [verb, ..] => {
                 let verb = if matches!(verb.as_str(), "--help" | "-h") {
                     "help"
@@ -96,9 +108,72 @@ fn overview() -> String {
     text
 }
 
-/// A command's usage lines, every line other commands share with it, its description and flags.
+/// Every command's page, group by group, as JSON: the table the docs' command reference is built from.
+fn table() -> String {
+    let groups: Vec<serde_json::Value> = GROUPS
+        .iter()
+        .map(|(title, commands)| {
+            let commands: Vec<serde_json::Value> = commands
+                .iter()
+                .map(|command| {
+                    let page = sheet(command);
+                    serde_json::json!({
+                        "verb": command.verb,
+                        "summary": command.summary,
+                        "usage": page.usage,
+                        "about": page.paragraphs,
+                        "flags": page.flags,
+                        "see": page.see,
+                    })
+                })
+                .collect();
+            serde_json::json!({ "title": title, "commands": commands })
+        })
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({ "groups": groups })).expect("plain JSON")
+        + "\n"
+}
+
+/// A command's usage lines, every line other commands share with it, its description, flags and
+/// the docs pages it names.
 fn page(verb: &str) -> Option<String> {
-    let own = find(verb)?;
+    let page = sheet(find(verb)?);
+    let mut text = format!("usage: {}\n", page.usage.join("\n       "));
+    for paragraph in &page.paragraphs {
+        text.push('\n');
+        for line in wrap(paragraph, 100) {
+            text.push_str(&format!("{line}\n"));
+        }
+    }
+    if !page.flags.is_empty() {
+        let width = page
+            .flags
+            .iter()
+            .map(|(flag, _)| flag.len())
+            .max()
+            .unwrap_or(0)
+            + 2;
+        text.push_str("\nFlags:\n");
+        for (flag, about) in &page.flags {
+            let mut lines = wrap(about, 100usize.saturating_sub(width + 2).max(40)).into_iter();
+            let first = lines.next().unwrap_or_default();
+            text.push_str(&format!("  {flag:<width$}{first}\n"));
+            for line in lines {
+                text.push_str(&format!("  {:width$}{line}\n", ""));
+            }
+        }
+    }
+    if !page.see.is_empty() {
+        text.push_str("\nSee:\n");
+        for path in page.see {
+            text.push_str(&format!("  docs/{path}\n"));
+        }
+    }
+    Some(text)
+}
+
+fn sheet(own: &'static Command) -> Page {
+    let verb = own.verb;
     let mut lines: Vec<(&str, &Command)> = Vec::new();
     for command in commands() {
         for line in command.usage {
@@ -116,19 +191,16 @@ fn page(verb: &str) -> Option<String> {
             }
         }
     }
-    let usage: Vec<&str> = lines.iter().map(|(line, _)| *line).collect();
-    let mut text = format!("usage: {}\n\n", usage.join("\n       "));
-    for line in wrap(own.about, 100) {
-        text.push_str(&format!("{line}\n"));
+    Page {
+        usage: lines.iter().map(|(line, _)| *line).collect(),
+        paragraphs: own
+            .about
+            .split("\n\n")
+            .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect(),
+        flags,
+        see: own.see,
     }
-    if !flags.is_empty() {
-        let width = flags.iter().map(|(flag, _)| flag.len()).max().unwrap_or(0) + 2;
-        text.push_str("\nFlags:\n");
-        for (flag, about) in flags {
-            text.push_str(&format!("  {flag:<width$}{about}\n"));
-        }
-    }
-    Some(text)
 }
 
 /// The verbs a usage line is for: its first word, or each word of a leading `(a | b)` group.

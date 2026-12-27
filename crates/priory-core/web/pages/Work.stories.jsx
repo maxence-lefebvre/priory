@@ -1,11 +1,12 @@
-import { expect, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
-import { letGo, moveTo, pressAt } from "../.storybook/hands.js";
+import { letGo, middle, moveTo, pressAt, tap } from "../.storybook/hands.js";
+import { fail, late } from "../.storybook/server.js";
 import { HOLD } from "../hold.js";
 import { keyOf } from "../queries.js";
 import { liveRuns } from "../reads/live.js";
 import { runbooks } from "../reads/runbooks.js";
-import { Work } from "./Work.jsx";
+import { Work, moving } from "./Work.jsx";
 
 // Work over seeded reads, whose reads never answer: each party's tasks with long titles and keys, a
 // run gone quiet, a silent machine, an empty factory, a failed read and one still read.
@@ -100,6 +101,110 @@ export const DragIntoAnotherBand = {
       await expect(server.sent.find((request) => request.method === "POST").body.band).toBe("now");
       // React draws the row in its new band once the drop settles.
       await waitFor(() => expect(canvasElement.querySelector('#work-room [data-task-id="62"]')).toHaveAttribute("data-band", "now"));
+      // The story ends once dnd-kit's drop has ended: a provider unmounted mid-drop goes idle during React's cleanup.
+      await waitFor(() => expect(document.querySelector("[data-dnd-dragging], [data-dnd-dropping], [data-dnd-placeholder]")).toBeNull());
     });
   },
 };
+
+// Move and the facet chips are menus: a tap opens one inside the screen, arrow keys walk it, Esc and
+// a tap outside close it and give the focus back to its button, and the tap outside presses no row.
+const menuOf = () => within(document.body).findByRole("menu");
+const closed = () => waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
+const inside = (element) => {
+  const box = element.getBoundingClientRect();
+  return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+};
+const posts = (server) => server.sent.filter((request) => request.method === "POST").map((request) => request.path);
+// Rows off screen draw late, so a control scrolled to keeps moving until the rows around it drew, and
+// the story's frame may still be taking its size: wait until both hold still and a tap at its middle lands on it.
+const still = async (element) => {
+  await document.fonts.ready;
+  let last = "";
+  await waitFor(async () => {
+    await new Promise(requestAnimationFrame);
+    const now = JSON.stringify([element.getBoundingClientRect(), frameElement?.getBoundingClientRect()]);
+    const same = now === last;
+    last = now;
+    const { x, y } = middle(element);
+    await expect(same && element.contains(document.elementFromPoint(x, y))).toBe(true);
+  });
+};
+const menuStory = (viewport) => ({
+  globals: { viewport: { value: viewport } },
+  // The page's Move state outlives a story, as it outlives a page.
+  beforeEach: () => moving.set({ busy: null, notices: new Map(), open: null, pending: null, seen: null }),
+  parameters: { server: { "POST /api/tasks/239/move": [late({}), fail(409, { error: "refused by the check" })] } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const move = await page.findByRole("button", { name: "Move ENG-239" });
+    const address = location.pathname;
+    move.scrollIntoView({ block: "center" });
+    await still(move);
+    await expect(move).toHaveAttribute("aria-haspopup", "menu");
+    await step("a tap opens Move inside the screen", async () => {
+      await tap(move);
+      const menu = await menuOf();
+      await expect(move).toHaveAttribute("aria-expanded", "true");
+      await waitFor(() => expect(inside(menu)).toBe(true));
+    });
+    await step("a tap outside, on another row, closes it and opens no row", async () => {
+      // The row's left edge, clear of the menu, which opens leftwards from Move.
+      await tap({ x: 20, y: middle(move.closest(".row")).y });
+      await closed();
+      await expect(location.pathname).toBe(address);
+    });
+    await step("from the keyboard, the arrow keys walk its moves and Esc gives the focus back", async () => {
+      move.focus();
+      await userEvent.keyboard("{Enter}");
+      const items = within(await menuOf()).getAllByRole("menuitem");
+      await waitFor(() => expect(items[0]).toHaveFocus());
+      await userEvent.keyboard("{ArrowDown}");
+      await waitFor(() => expect(items[1]).toHaveFocus());
+      await userEvent.keyboard("{Escape}");
+      await closed();
+      await waitFor(() => expect(move).toHaveFocus());
+    });
+    await step("a move closes the menu at once and Move stays busy until the late reply", async () => {
+      await tap(move);
+      await tap(within(await menuOf()).getAllByRole("menuitem")[0]);
+      await closed();
+      await waitFor(() => expect(move).toHaveAttribute("aria-busy", "true"));
+      await expect(posts(server)).toEqual(["/api/tasks/239/move"]);
+      server.release();
+      await waitFor(() => expect(move).not.toHaveAttribute("aria-busy"));
+    });
+    await step("a refused move says why under its row", async () => {
+      await tap(move);
+      await tap(within(await menuOf()).getAllByRole("menuitem")[0]);
+      await waitFor(() => expect(canvasElement.querySelector("#work-room .note.warn")).not.toBeNull());
+    });
+    await step("a facet chip opens its values with their counts, each link keeping the view", async () => {
+      const fold = canvasElement.querySelector(".ffold:not([open]) > summary");
+      if (fold) {
+        fold.scrollIntoView({ block: "center" });
+        await still(fold);
+        await tap(fold);
+      }
+      const runner = await page.findByRole("button", { name: "Filter by runner" });
+      runner.scrollIntoView({ block: "center" });
+      await still(runner);
+      await tap(runner);
+      const menu = await menuOf();
+      await waitFor(() => expect(inside(menu)).toBe(true));
+      await expect(within(menu).getByRole("menuitem", { name: /laptop/ })).toHaveAttribute("href", "/work?view=turn&runner=laptop");
+      await userEvent.keyboard("{Escape}");
+      await closed();
+      await waitFor(() => expect(runner).toHaveFocus());
+    });
+  },
+});
+
+/** Move and a facet on a phone. */
+export const MenusOnAPhone = menuStory("phone");
+
+/** Move and a facet above a phone's keyboard, with half the height. */
+export const MenusAboveTheKeyboard = menuStory("keyboard");
+
+/** Move and a facet on a desktop, where the last chip sits at the panel's right edge. */
+export const MenusOnADesktop = menuStory("desktop");
