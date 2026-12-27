@@ -63,3 +63,38 @@ export const Held = {
 export const Irreversible = {
   args: { width: 390, asks: [{ ...ASK, risk: ["irreversible"] }] },
 };
+
+// A plan file as an editor wraps it, at 100 columns: on a wide page its paragraphs flow to the width.
+// It has no heading: the task page's plan headings skip a level after its h1, a fault of their own.
+const PLAN = [
+  "**Measured now.** The mailer drops an invoice email when the provider answers 5xx. Over the last 7",
+  "days 212 of 18,400 emails failed that way, and each one needed a person to send it again by hand",
+  "from the admin page.",
+  "",
+  "**The change.**",
+  "",
+  "1. Add `RetryQueue` to the mailer. A failed send goes back in the queue with a 1, 5 and 25 minute",
+  "   backoff, and a fourth failure lands in the failures table for the weekly report.",
+  "2. Keep the send idempotent: each email carries its invoice id, so a retry after a timeout never",
+  "   sends the same invoice twice.",
+  "",
+  "**Risks.** A provider outage longer than 31 minutes still drops emails into the failures table. That",
+  "is the same place a person looks today, so nothing is lost.  ",
+  "This line ends with two spaces, so it breaks here.",
+].join("\n");
+const PLAN_ASK = { ...ASK, id: 62, title: "Approve the plan?", question: "Approve the plan?", approves_plan: true, options: ["approve", "revise", "stop"], recommendation: "approve", what_waits: "The implement step waits on your answer." };
+const PLAN_TASK = { ...TASK, step: "plan", turn: { party: "you", why: "Approve the plan?", since: ago(3) }, pull_request: null, plan_file: { ask: 62, revision: 2, comments: [], files: [{ path: ".priory/plan.md", text: PLAN }] } };
+const planSeed = (cache) => {
+  seed(cache);
+  cache.setQueryData(["task", 7], PLAN_TASK);
+};
+
+/** A plan approval: its options sit in the dock, with no Answer link, and the plan's paragraphs flow. */
+export const PlanPhone390 = { args: { width: 390, task: PLAN_TASK, asks: [PLAN_ASK] }, parameters: { seed: planSeed } };
+
+export const PlanWide1440 = { args: { width: 1440, task: PLAN_TASK, asks: [PLAN_ASK] }, parameters: { seed: planSeed } };
+
+/** An ask of more than 4 options and a command: the dock answers both, two taps for the command. */
+export const ManyOptions = { args: { width: 390, asks: [{ ...ASK, options: ["1 minute", "5 minutes", "25 minutes", "1 hour", "never"], recommendation: "5 minutes" }] } };
+
+export const Command = { args: { width: 390, asks: [{ ...ASK, command: { argv: ["gh", "pr", "create", "--fill"], runs: ["open"], target: "worktree", dir: "~/work/shop" } }] } };
