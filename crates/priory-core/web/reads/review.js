@@ -24,3 +24,20 @@ export const description = (task) => ({
   queryKey: ["review-description", task],
   meta: { read: (api, signal) => api(`/api/tasks/${task}/description`, signal) },
 });
+
+/**
+ * The files `names` names that changed between two commits, each with its first page of hunks: a
+ * line map needs no more. A file that is not listed did not change.
+ */
+export const moves = (task, base, head, names) => ({
+  queryKey: ["review-moves", task, base, head, ...names],
+  meta: {
+    once: true,
+    read: async (api, signal) => {
+      const listed = ready(await api(path(task, "files", { base, head }), signal));
+      const touched = listed.files.filter((file) => names.includes(file.path) || names.includes(file.old_path));
+      const pages = await Promise.all(touched.map((file) => api(path(task, "diff", { path: file.path, base, head, from: 0 }), signal).then(ready)));
+      return { files: touched.map((file, at) => ({ ...file, hunks: pages[at].hunks ?? [], next: pages[at].next ?? null })) };
+    },
+  },
+});

@@ -39,7 +39,26 @@ export const loadDiffs = () => load("view.js");
 /** The page's own code, page.js, which build.mjs builds beside the library. */
 export const loadPage = () => load("page.js");
 
-const KEYS = new Set(["[", "]", "v", "V", "d", "D", "t", "T", "a", "A", "/", "Escape"]);
+const KEYS = new Set(["[", "]", "v", "V", "d", "D", "t", "T", "a", "A", "j", "J", "k", "K", "0", "/", "Escape"]);
+
+const GUIDE_ON_OPEN = "priory.review.guide-on-open";
+
+/** Whether this device starts a review's guide as the review opens: on unless the person turned it off. */
+export function guideOnOpen() {
+  try {
+    return localStorage.getItem(GUIDE_ON_OPEN) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function keepGuideOnOpen(on) {
+  try {
+    localStorage.setItem(GUIDE_ON_OPEN, on ? "on" : "off");
+  } catch {
+    // The choice lasts this visit.
+  }
+}
 
 /** The mounted page's key handler, which the page sets: the entry asks it first, so no other shortcut takes its keys. */
 export const reviewKeys = { press: null };

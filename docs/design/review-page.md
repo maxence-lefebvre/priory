@@ -28,7 +28,8 @@ push.
 changes, wrapped lines and only the rows on screen. The page loads it on demand, so no other page
 loads a byte of it:
 
-- `dist/diff/page.js` holds the page's own code: its tree, its diff files and its description.
+- `dist/diff/page.js` holds the page's own code: its tree, its diff files, its description and
+  the review guide's panel, walk and quiz, 67 KB, 21 KB with Brotli.
   `app.js` keeps only the route, the links other pages show and the keys, 3.7 KB. The page imports
   React, the router and the query client from `app.js` through a table that `build.mjs` writes, so
   both share one copy of each.
@@ -66,9 +67,11 @@ On a server with a 4x CPU slowdown, at 390 px, cold, on a change of 40 files and
 
 ## Later slices
 
-1. Not built. The review guide: an agent's walk through the change in up to 8 steps, started on
-   open, each step a window of a file. On a phone it is a fourth place, Guide.
+1. Built. The review guide: an agent's walk through the change in up to 8 steps, started on
+   open, each step a window of a file. On a phone it is a fourth place, Guide. The server writes
+   it (`docs/reference/serve.md`), and the page draws it.
 2. Not built. Comments on lines and drafts, kept on the server, posted as a GitHub review under
    the person's own login.
-3. Not built. Screenshots with pins, and the quiz, a reading aid that blocks nothing.
+3. The quiz is built: a reading aid that blocks nothing, its first tries kept on the device.
+   Not built: screenshots with pins.
 4. Not built. Progress and drafts on the server, so a second device sees them.

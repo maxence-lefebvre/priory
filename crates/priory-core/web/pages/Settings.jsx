@@ -6,6 +6,7 @@ import { KeysBox } from "../components/KeysSheet.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { useStore } from "../hooks/useData.js";
 import { PUSH_KINDS, confirmPush, saveKinds } from "../push.js";
+import { guideOnOpen, keepGuideOnOpen } from "../review.js";
 import { KEPT_KINDS, api, post } from "../session.js";
 import { store } from "../store.js";
 import { DeskPreview } from "./Desk.jsx";
@@ -83,9 +84,21 @@ export const Appearance = memo(function Appearance() {
           <span className="name">{name}<span className="radio" /></span><p>{line}</p></div>)}</div>
       <p className="note">A theme changes color and type only. Every screen keeps the same layout.</p>
       <h2>Keyboard</h2>
-      <KeysBox className="push-kind" /></div>
+      <KeysBox className="push-kind" />
+      <h2>Review</h2>
+      <GuideBox /></div>
       <NotificationsLink /></div>
   );
+});
+
+/** Whether a review's guide starts as the review opens, on this device. */
+const GuideBox = memo(function GuideBox() {
+  const [on, setOn] = useState(guideOnOpen);
+  const change = (next) => {
+    keepGuideOnOpen(next);
+    setOn(next);
+  };
+  return <label className="push-kind"><input type="checkbox" checked={on} onChange={(event) => change(event.target.checked)} /><span>Start a review's guide when the review opens, on this device</span></label>;
 });
 
 // Notifications

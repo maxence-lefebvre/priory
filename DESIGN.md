@@ -1262,15 +1262,19 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 
 - **Wide screen**: the rail folds (above). Three columns sit beside it. The first is 376 px: a
   context line ("‹ Task", the key, the step), the open ask's question in the question role, the
-  pull request pin, chips for the checks, `+N -N` and the head sha, then "N of M files viewed".
-  The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
+  pull request pin, chips for the checks, `+N -N` and the head sha, then the guide's strip and the
+  guide's panel (below). The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
   ask is open, a secondary "Answer `A`", which opens the ask's own options. The tree takes 264 px
   on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
   the file's path, then each file as a card. A key hint bar spans the foot.
-- **Phone**: the frame's tab bar hides. A header holds "‹" and three places as a segmented
-  control: Diff, Files and Description. Each place keeps its own scroll. The diff is unified, with
-  wrapped lines. The first place is the description, unless the address names a file. The foot
-  holds "Read the diff, N files" or "Next file: name", and Answer. The header's "‹" is the only way
+- **Phone**: the frame's tab bar hides. A header holds "‹" and four places as a segmented
+  control: Guide, Diff, Files and Description, each as wide as its word. Each place keeps its own
+  scroll and its position in the header. The guide's strip sits under the header in every place.
+  The diff is unified, with wrapped lines. The first place is Guide, unless the address names a
+  file. Guide holds the head, the guide's panel and the description's summary, or the walk, where
+  a step draws its own lines under its text. The foot holds "Read the diff, N files" or "Next file:
+  name", and Answer. While a step is open, the Diff place's foot holds "Back to step N, at line L
+  `0`", which returns to the step's line. The header's "‹" is the only way
   back: the head drops "‹ Task".
 - **File card**: `--surface`, a `--line` edge, `--radius-card`. Its sticky head holds the path in
   mono with its folder in `--text-3`, a tag for what the file is ("new", "deleted", "renamed, 98%
@@ -1323,7 +1327,9 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   GitHub's failure first, then the clone's sentence. While the first fetch runs, the
   page says "The diff is being fetched from GitHub" and reads the task again every 2 s.
 - **Keys**: a touch screen shows no key hints: no hint bar, and no `kbd` on a button or the filter.
-  `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
+  `]` and `[` the next and previous file, `↓` `↑` a file's lines, and `J` `K` too until a guide is
+  ready. With a ready guide, `J` and `K` open the next and previous station, and `0` returns to the
+  open step or to where a quiz's line moved the diff from. `V` mark
   viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
   `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
   file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
@@ -1338,6 +1344,51 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   off too, and `G` then a letter stays the place's. A file stays viewed while both its sides and its modes stay the same.
   In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
   No key on this page answers an ask.
+- **Guide strip**: under the head, one bar per step, a dashed square for "Outside the guide" and a
+  square for the quiz. The open station is a 14 px outlined bar, a visited one is filled in
+  `--text`. Its line says "Step 2 of 5", "5 steps, not started" or "Outside the guide, 0 of 35
+  viewed". Before a guide is ready, the same strip shows the files viewed, one bar per file or per
+  group of files, so the guide's arrival moves nothing.
+- **Guide panel**: one `--surface` box with a `--control-line` edge and a fixed least height of
+  156 px, so its states replace each other in place. Its title is a live `status` and takes no
+  focus. It says what the guide does, in one of these states:
+  - reading: "Reading the guide's state".
+  - waiting or writing: a spinner, "A review guide waits to be written" with the server's reason,
+    such as "Waits for room: 0.4 GB of memory free, 1 GB needed", or "A review guide is being
+    written", the commit it is for, and a secondary Stop. Another guide of the pull request that
+    waits or runs is listed with its own Stop.
+  - idle: "No guide yet" and why none started: a change under 50 lines ("A small change, 12 lines:
+    a guide starts on a tap."), the device's setting off, with a link to Settings, or a closed
+    pull request. A secondary "Write a guide" starts one.
+  - failed or stopped: `triangle-alert` in `--warn-text`, the reason, "The diff is whole without
+    a guide", and "Try again" or "Write it again".
+  - ready: "Guide ready: 5 steps, quiz of 3", who wrote it ("Written by a run of haiku" or "From
+    the pull request's description") and for which commit, then a primary "Walk from step N `J`"
+    and a secondary "Keep reading", which shrinks the box to one line.
+  - after a push: "A push came after this guide was written", which steps changed, and a
+    secondary "Write a fresh guide". The steps move to the diff on screen.
+  - another runner's task, offline or a failed read: one sentence that says where the guide is or
+    what failed, with no dead button.
+- **Guide walk**: the panel gives way to the stations as rows: a numbered square, the step's title
+  and its place in mono, then "Outside the guide" and "Quiz". The open step is a card: "Step 2 of
+  5", its title, its text through the Markdown component in strict mode, with a named block shown
+  as its source, and its place. A one-line `--text-3` note above says who wrote it and that its text
+  is untrusted. A wide screen's foot holds "Next: title `J`".
+- **Step lines**: a step takes the diff to its file and line. Its file draws only the step's lines
+  and 3 around them, between two `--raised` bars: "386 lines of the diff above, outside this
+  step." with a ghost Show. A step's lines carry a 2 px `--text` rail in the gutter. After a push,
+  a line new since the guide carries a diamond, and a quiz's cited line an outline. The file's
+  head carries a "step 3" tag, or a dashed "not in the guide" for a file outside it. A guide never
+  marks a file viewed. Away from the step's file, the diff bar holds "Back to step N `0`".
+- **Outside the guide**: its station says how many files and lines no step shows, and the tree
+  shows only those files, in the same folders, under All and Outside as a segmented control. The
+  diff opens the first of them.
+- **Quiz**: a card that blocks nothing: "Quiz, question 1 of 3", "A reading aid. It never blocks
+  your answer or a merge.", the question, and up to four options as radio rows with their digit.
+  `1` to `4`, `Enter` and `S` act only while the quiz holds the focus. A wrong answer says "Not this
+  one", why, and the cited line, and the diff moves to that line with "The diff moved to line 22
+  of retry.rs, for the quiz" and `0` to go back. The score shows at the end, and the first tries
+  stay on the device.
 - **Screen reader**: the tree is a `tree` of `treeitem`s with one tab stop. Each line reads its
   change and its number, such as "added line 12:", and the gutter is hidden. A move between lines
   is announced in a live region. Focus never jumps: only the diff's own column scrolls.

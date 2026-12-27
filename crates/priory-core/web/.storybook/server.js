@@ -6,8 +6,11 @@
 /** A reply that waits until the story calls `release()`. */
 export const late = (reply) => ({ late: reply });
 
+// Marks a reply that `fail` made, so a body with its own `status` or `dropped` field, as a guide's read has, stays a body.
+const FAILED = Symbol("failed");
+
 /** A reply with `status` and `body`; status 0 drops the connection. */
-export const fail = (status, body = {}) => ({ status, body, dropped: status === 0 });
+export const fail = (status, body = {}) => ({ [FAILED]: true, status, body, dropped: status === 0 });
 
 const routeOf = (routes, method, path) => {
   const bare = path.split("?")[0];
@@ -15,8 +18,8 @@ const routeOf = (routes, method, path) => {
 };
 
 const respond = (reply) => {
-  if (reply?.dropped) throw new TypeError("Failed to fetch");
-  const { status = 200, body = reply } = reply?.status ? reply : {};
+  if (reply?.[FAILED] && reply.dropped) throw new TypeError("Failed to fetch");
+  const { status = 200, body = reply } = reply?.[FAILED] ? reply : {};
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 };
 
