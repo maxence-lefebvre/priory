@@ -219,8 +219,7 @@ test("the asks lists keep the Asks list's facets, groups and Older asks, under t
   const answered = { ...ASKS[0], id: 4, state: "answered", answer: "a", answered_at: "2026-11-24T10:00:00Z", question: "Ship it?" };
   const html = draw(t, DeskPage, { search: "?list=asks", asks: [...ASKS, answered] });
   assert.match(html, /href="\/\?list=asks"[^>]*aria-current="true"/);
-  assert.match(html, /<div class="facets" aria-label="Facets"><details class="facet"><summary aria-label="Filter by band">/);
-  assert.match(html, /<a href="\/\?list=asks&amp;band=/, "a facet keeps its list");
+  assert.match(html, /<div class="facets" aria-label="Facets"><button type="button"[^>]* aria-haspopup="menu" aria-expanded="false"[^>]* aria-label="Filter by band" class="facet">/);
   assert.ok(html.indexOf(">Open<") < html.indexOf(">Answered earlier<"));
   assert.match(html, /href="\/asks\/4"/, "an ask row opens the ask");
   const changed = draw(t, DeskPage, { search: "?list=asks", asks: [{ ...ASKS[0], changed: "2026-11-25T11:00:00Z" }] });

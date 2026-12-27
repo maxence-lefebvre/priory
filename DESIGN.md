@@ -322,6 +322,17 @@ and the rubric red `--count`.
 Every component below lists its states. Build no state that is not listed without adding it here
 first. Icons come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG.
 
+### Popup menus
+
+Every popup menu is `PopMenu` in `components/PopMenu.jsx`, on Base UI's Menu: the Desk card's
+More, the terminal's More, Work's Move and the facet chips. Its button says `aria-haspopup="menu"`
+and `aria-expanded`. The menu sits on `--surface` with a `--line` edge, one `--control` row per
+act, and stays 8 px inside the screen, scrolling when the screen is too short. The arrow keys walk
+its acts. Esc and a tap outside close it and give the focus back to its button, and the tap that
+closes it presses nothing under it. A sheet stays a modal `dialog`, never a menu.
+
+States: closed, open, and an act disabled while its write is in flight, in `--text-3`.
+
 ### Turn marks
 
 A turn mark says whose turn it is: a 16 px shape with a name for screen readers, drawn by `Mark`
@@ -449,8 +460,8 @@ Every list panel (desk, asks, tasks, runs, inbox) is the same explorer over one 
    moves to the view's menu, and the row never scrolls sideways.
 2. **Facet chips**: one chip per facet the panel offers (lane, band, risk, step, runner, age, task, command),
    `--chip` tall like the views, with `--radius-sm` and a `--control-line` edge. Tapping one
-   opens a menu under it with values and counts, at every width. The menu starts at the chip's left edge,
-   or ends at its right edge when it would cross the panel's. A set chip takes `--action-soft` and `--action-text`, shows its value
+   opens a [menu](#popup-menus) under it with values and counts, at every width. The menu starts at
+   the chip's left edge, and shifts or flips to stay on screen. A chip holds one value. A set chip takes `--action-soft` and `--action-text`, shows its value
    and an `x` that clears it. The facet row shows on a phone too.
 3. **Rows**, grouped by the view's sections, as described for each panel below.
 
@@ -1512,7 +1523,8 @@ server's `turn`.
   sends `POST /api/tasks/{id}/move` with the revision the page drew, as `priory move --expected`
   does. The row shows at its new place at once. A refused move puts it back and says why under it,
   with the `circle-x` icon in `--warn-text`. Move is an icon button under the row's age, named
-  "Move ENG-239", 44 px square on a coarse pointer. The group's head reads "Waiting for room 4" on
+  "Move ENG-239", 44 px square on a coarse pointer. Its [menu](#popup-menus) opens under it, at its
+  right edge, and closes once a move is picked; Move stays busy until the reply. The group's head reads "Waiting for room 4" on
   one line, and the key bar says the rows drag. Up next,
   the strip of the next 3 runs as on the Desk, and the Lane caps strip end the group. With no task
   waiting it says "Nothing waits. A new task starts as soon as a runner has room."
@@ -1800,7 +1812,8 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
   the input and a `--term-yellow` line says why. Escape or "Type" again closes it. An ended run
   has no "Type".
 - Header: the `terminal` icon, session name in mono, run id, "Type" with the `message-text` icon,
-  "Copy screen", "Fit", and a menu (`more`). The menu holds "Copy attach command", which copies
+  "Copy screen", "Fit", and More (`more`), whose [menu](#popup-menus) opens under it, at its
+  right edge, outside the pane's clip. The menu holds "Copy attach command", which copies
   `priory attach N --read-only`, since a page cannot open a tmux client, and the keyboard rows
   below. Under 480 px of pane width the buttons show their icon only, with their name as a label,
   and under 400 px the run id hides.

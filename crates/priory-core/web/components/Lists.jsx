@@ -1,11 +1,11 @@
 // What the lists of rows draw around their rows: the panel, the facets and the older rows.
-import { placePick } from "../facets.js";
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { searchOf } from "../frame.js";
 import { go, selecting } from "../router.js";
 import { loadOlder } from "../data.js";
 import { Icon } from "./Icon.jsx";
 import { PageTop, Panel } from "./PhonePage.jsx";
+import { MenuLink, PopMenu } from "./PopMenu.jsx";
 
 /** A row's line 1: `age` keeps the first line's right end, and each part that does not fit moves whole to the next line. */
 export const Line1 = memo(function Line1({ age = null, as: Tag = "span", children }) {
@@ -20,23 +20,25 @@ export const facetPicks = (href, facets) => {
 };
 const facetQuery = (picks) => [...picks].map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join("");
 
-// A facet chip of the list at `base` over `items`; a facet with no order offers its values A to Z.
-// `kept` ends each of its links, such as the list's search.
-const Facet = memo(function Facet({ view, picks, spec: [key, label, values, order, named = (name) => name], base, items, kept }) {
-  const others = new Map([...picks].filter(([other]) => other !== key));
+// A facet chip over `items`: a menu of its values with their counts, or its picked value, which
+// clears it. A facet with no order offers its values A to Z. Each link is `at`, the facet query, then `kept`.
+const Facet = memo(function Facet({ picks, spec: [key, label, values, order, named = (name) => name], items, at, kept }) {
+  const others = facetQuery(new Map([...picks].filter(([other]) => other !== key)));
   const picked = picks.get(key);
-  if (picked) return <a className="facet" aria-current="true" href={`${base}?view=${view}${facetQuery(others)}${kept}`} aria-label={`${label}: ${picked}. Clear`}>{picked}<Icon name="x" size="s13" /></a>;
+  if (picked) return <a className="facet" aria-current="true" href={`${at}${others}${kept}`} aria-label={`${label}: ${picked}. Clear`}>{picked}<Icon name="x" size="s13" /></a>;
   const counts = new Map();
   for (const item of items) for (const value of values(item)) counts.set(value, (counts.get(value) || 0) + 1);
   const offered = [...counts].sort(([a], [b]) => (order ? order().indexOf(a) - order().indexOf(b) : a.localeCompare(b)));
   return (
-    <details className="facet" onToggle={placePick}><summary aria-label={`Filter by ${key}`}>{label}<Icon name="chevron-down" size="s13" /></summary>
-      <div className="pick">{offered.map(([name, count]) => <a key={name} href={`${base}?view=${view}${facetQuery(others)}&${key}=${encodeURIComponent(name)}${kept}`}>{named(name)}<span className="num">{count}</span></a>)}</div></details>
+    <PopMenu trigger={{ className: "facet", "aria-label": `Filter by ${key}` }} label={<>{label}<Icon name="chevron-down" size="s13" /></>}>
+      {offered.map(([name, count]) => <MenuLink key={name} href={`${at}${others}&${key}=${encodeURIComponent(name)}${kept}`}>{named(name)}<span className="num">{count}</span></MenuLink>)}
+    </PopMenu>
   );
 });
 
-export const Facets = memo(function Facets({ view, picks, specs, base, items, kept = "" }) {
-  return <div className="facets" aria-label="Facets">{specs.map((spec) => <Facet key={spec[0]} view={view} picks={picks} spec={spec} base={base} items={items} kept={kept} />)}</div>;
+/** The facet chips of the list at `at`, such as `/work?view=turn`, over `items`; `kept` ends each link, such as the list's search. */
+export const Facets = memo(function Facets({ picks, specs, items, at, kept = "" }) {
+  return <div className="facets" aria-label="Facets">{specs.map((spec) => <Facet key={spec[0]} picks={picks} spec={spec} items={items} at={at} kept={kept} />)}</div>;
 });
 
 /** The last row of a list that left out older rows; scrolling to it loads them. */
