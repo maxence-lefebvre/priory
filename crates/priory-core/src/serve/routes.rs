@@ -172,6 +172,7 @@ pub(super) fn lane(request: &Request) -> Lane {
         _ if path.starts_with("/api/tasks/")
             && (path.ends_with("/files")
                 || path.ends_with("/diff")
+                || path.ends_with("/description")
                 || path.ends_with("/guide")) =>
         {
             Lane::Diff
@@ -458,6 +459,12 @@ pub(super) fn route(
             && let Some(reply) = super::diffs::read(db, home, task, read, query) =>
         {
             return reply;
+        }
+        _ if let Some(task) = path
+            .strip_prefix("/api/tasks/")
+            .and_then(|rest| rest.strip_suffix("/description")) =>
+        {
+            return super::description::read(db, task, query);
         }
         _ => match (
             path.strip_prefix("/api/tasks/").map(str::parse),
