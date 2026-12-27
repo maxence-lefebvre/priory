@@ -317,6 +317,31 @@ fn a_merged_top_ends_a_stack_whose_closed_bottom_was_restacked() {
 }
 
 #[test]
+fn an_answer_queued_while_a_run_works_is_read_before_its_result_moves_the_task() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::AskOn { task: 0 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::AllGreen { task: 0, pull: 0 },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
 fn a_result_after_a_say_waits_for_checks_at_its_own_commit() {
     let steps = vec![
         Step::Request { issue: 0 },
@@ -504,6 +529,68 @@ fn a_late_red_check_of_an_answered_head_keeps_a_restacked_task_asleep() {
             ask: 0,
             option: 0,
             stale: false,
+        },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_say_shown_on_an_approval_wakes_the_task_once_it_is_answered() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Say { task: 0 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Restart,
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_say_answered_on_an_approval_is_read_before_a_later_result_moves_the_task() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Request { issue: 1 },
+        Step::Result {
+            task: 1,
+            failed: false,
+            stack: 1,
+        },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 2,
+            option: 0,
+            stale: false,
+        },
+        Step::Say { task: 0 },
+        Step::Say { task: 0 },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::AskOn { task: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
         },
     ];
     assert_eq!(play(&steps), Ok(()));

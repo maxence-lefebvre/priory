@@ -93,16 +93,33 @@ pub fn attach_desk(db: &Connection, lists: &mut [&mut [Value]]) -> rusqlite::Res
         .collect();
     let facts = Facts::read(db, &ids, now())?;
     let reports = Reports::read(db, lists.iter().flat_map(|items| items.iter()))?;
+    let swept = swept(db)?;
     for item in lists.iter_mut().flat_map(|items| items.iter_mut()) {
         if item.get("turn").is_none() {
             item["turn"] =
-                desk_turn(&facts, &reports, item).map_or_else(unruled, |turn| turn.json());
+                desk_turn(&facts, &reports, &swept, item).map_or_else(unruled, |turn| turn.json());
         }
     }
     Ok(())
 }
 
-pub(super) fn desk_turn(facts: &Facts, reports: &Reports, item: &Value) -> Result<Turn, Unruled> {
+/// The open stalls whose sweeper task is still active: the room's to clear. Any other stall, with
+/// no sweeper or one that ended, waits on a person.
+fn swept(db: &Connection) -> rusqlite::Result<BTreeSet<i64>> {
+    db.prepare_cached(
+        "SELECT stalls.id FROM stalls JOIN tasks ON tasks.id = stalls.sweeper
+         WHERE stalls.ended IS NULL AND tasks.state NOT IN ('done', 'failed', 'dropped')",
+    )?
+    .query_map([], |row| row.get(0))?
+    .collect()
+}
+
+pub(super) fn desk_turn(
+    facts: &Facts,
+    reports: &Reports,
+    swept: &BTreeSet<i64>,
+    item: &Value,
+) -> Result<Turn, Unruled> {
     let kind = item["kind"].as_str().unwrap_or_default();
     let task = item["task"].as_i64();
     let since = item["since"].as_str();
@@ -131,6 +148,20 @@ pub(super) fn desk_turn(facts: &Facts, reports: &Reports, item: &Value) -> Resul
             return Ok(Turn::new(party, since, &why, Source::Ask, None));
         }
         ("report", _) => return Ok(reports.turn(item)),
+        ("stall", _) => {
+            let party = match item["id"].as_i64().is_some_and(|id| swept.contains(&id)) {
+                true => Party::Room,
+                false => Party::You,
+            };
+            let why = item["what"].as_str().unwrap_or(kind);
+            return Ok(Turn::new(
+                party,
+                since,
+                why,
+                Source::Item,
+                item["id"].as_i64(),
+            ));
+        }
         (
             "blocked" | "failed" | "held" | "queue" | "batch" | "retired" | "worktree",
             Some(task),

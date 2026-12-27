@@ -680,8 +680,7 @@ fn a_burst_of_50_adds_runs_at_most_4_pre_scripts_and_answers_every_add() {
         log.display()
     );
     with_pre(&setup, &body, "10s");
-    // The queue takes in 4 adds a daemon pass. A pass that started a run for each new worker
-    // took 10 s on a loaded runner, so the last adds outlasted the client's 30 s of retries.
+    // One running worker keeps each pass short, so the `todo add` beside the burst waits on lines.
     let lanes = "[lane.\"me/burst\"]\nmax_running = 1\n";
     fs::write(setup.dir.join("factory/lanes.toml"), lanes).unwrap();
     let session = acting(&mut setup);
@@ -731,6 +730,45 @@ wait"#,
     }
     assert!(most <= 4, "{most} pre scripts ran at once");
     assert!(slowest < Duration::from_secs(6), "{slowest:?}");
+    setup.until("tasks", |rows| rows.len() == 51);
+}
+
+#[test]
+fn a_burst_of_50_adds_that_start_runs_answers_every_add_at_the_speed_of_its_scripts() {
+    let mut setup = lookout("abbot-add-burst-runs");
+    with_pre(&setup, "sleep 0.5\n", "10s");
+    let session = acting(&mut setup);
+    let out = setup.dir.join("burst");
+    fs::create_dir_all(&out).unwrap();
+    let mut burst = setup.command("sh");
+    burst
+        .arg("-c")
+        .arg(
+            r#"date +%s.%N >"$2/at.0"
+for i in $(seq 50); do
+  ( "$0" add --workflow implement --repo owner/repo "$1" "Burst add $i." >"$2/out.$i" 2>&1
+    echo $? >"$2/code.$i"; date +%s.%N >"$2/at.$i" ) &
+done
+wait"#,
+        )
+        .arg(env!("CARGO_BIN_EXE_priory"))
+        .arg(setup.dir.join("factory"))
+        .arg(&out);
+
+    let added = setup.in_pane(&session, &burst).output();
+
+    assert!(added.status.success(), "{added:?}");
+    let read = |name: String| fs::read_to_string(out.join(name)).unwrap();
+    let failed: Vec<String> = (1..=50)
+        .filter(|i| read(format!("code.{i}")).trim() != "0")
+        .map(|i| read(format!("out.{i}")))
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
+    let at = |i: usize| read(format!("at.{i}")).trim().parse::<f64>().unwrap();
+    let mut replies: Vec<f64> = (1..=50).map(|i| at(i) - at(0)).collect();
+    replies.sort_by(f64::total_cmp);
+    // The 50 scripts take 6.3 s, 4 at a time. A queue that moved once a daemon pass took 27 to 31 s.
+    assert!(replies[49] < 20.0, "replies after {replies:.1?} s");
     setup.until("tasks", |rows| rows.len() == 51);
 }
 

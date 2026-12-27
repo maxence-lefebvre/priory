@@ -653,7 +653,7 @@ The `[journal]` table sets how long it keeps entries, and which other journals i
 
 Each write carries its trigger's `keep`, and every runner prunes a journal by the keep its last
 write carried, so a changed `keep` takes effect at the trigger's next write. `priory journal prune`
-applies it at once (see [cli.md](cli.md#commands-a-run-calls)). Every runner deletes the entries
+applies it at once (see [cli.md](cli.md#priory-journal)). Every runner deletes the entries
 past `keep` from its own tables on its tick, and before and after it applies each write. A count
 keeps the newest entries in log order. A duration compares each entry's time with the journal
 clock, which every applied journal message moves to its time, by at most one day. No runner reads

@@ -22,6 +22,50 @@ Explorer treats every list as one query over the factory. Saved views and facet 
 so nobody has to learn a syntax. The Desk is a deck of the person's turns. An ask opens into a detail that
 puts the decision first and everything to read after it.
 
+## Index of components
+
+Each component's rules are under [Components](#components), in this order:
+
+- [Turn marks](#turn-marks)
+- [State tile](#state-tile)
+- [Explorer list](#explorer-list)
+- [Desk](#desk)
+- [Factory menu](#factory-menu)
+- [Search](#search)
+- [Memory candidates](#memory-candidates)
+- [History](#history)
+- [Unrouted events](#unrouted-events)
+- [Add](#add)
+- [Asks list](#asks-list)
+- [Routed ask](#routed-ask)
+- [Another runner's ask](#another-runners-ask)
+- [Ask detail](#ask-detail)
+- [Markdown](#markdown)
+- [Link cards](#link-cards)
+- [Review](#review)
+- [Pull request summary](#pull-request-summary)
+- [Trace waterfall and run blocks](#trace-waterfall-and-run-blocks)
+- [Answer history](#answer-history)
+- [Appearance screen](#appearance-screen)
+- [Notifications screen](#notifications-screen)
+- [Task row and run row](#task-row-and-run-row)
+- [Another runner's task](#another-runners-task)
+- [Work](#work)
+- [Task detail](#task-detail)
+- [Batch page and lane graph](#batch-page-and-lane-graph)
+- [Panel chrome](#panel-chrome)
+- [Terminal pane](#terminal-pane)
+- [Reports and tables](#reports-and-tables)
+- [Reports panel](#reports-panel)
+- [Flows panel](#flows-panel)
+- [Costs panel](#costs-panel)
+- [Journals panel](#journals-panel)
+- [Abbot panel](#abbot-panel)
+- [Runbooks page](#runbooks-page)
+- [Buttons and inputs](#buttons-and-inputs)
+- [Empty, loading and error states](#empty-loading-and-error-states)
+- [Motion](#motion)
+
 ## Principles
 
 1. **The desk comes first.** What waits on a person (asks, blocked tasks, uncertain prompts, room
@@ -323,6 +367,17 @@ and the rubric red `--count`.
 Every component below lists its states. Build no state that is not listed without adding it here
 first. Icons come from [Lucide](https://lucide.dev) (ISC license), inlined as SVG.
 
+### Popup menus
+
+Every popup menu is `PopMenu` in `components/PopMenu.jsx`, on Base UI's Menu: the Desk card's
+More, the terminal's More, Work's Move and the facet chips. Its button says `aria-haspopup="menu"`
+and `aria-expanded`. The menu sits on `--surface` with a `--line` edge, one `--control` row per
+act, and stays 8 px inside the screen, scrolling when the screen is too short. The arrow keys walk
+its acts. Esc and a tap outside close it and give the focus back to its button, and the tap that
+closes it presses nothing under it. A sheet stays a modal `dialog`, never a menu.
+
+States: closed, open, and an act disabled while its write is in flight, in `--text-3`.
+
 ### Turn marks
 
 A turn mark says whose turn it is: a 16 px shape with a name for screen readers, drawn by `Mark`
@@ -450,8 +505,8 @@ Every list panel (desk, asks, tasks, runs, inbox) is the same explorer over one 
    moves to the view's menu, and the row never scrolls sideways.
 2. **Facet chips**: one chip per facet the panel offers (lane, band, risk, step, runner, age, task, command),
    `--chip` tall like the views, with `--radius-sm` and a `--control-line` edge. Tapping one
-   opens a menu under it with values and counts, at every width. The menu starts at the chip's left edge,
-   or ends at its right edge when it would cross the panel's. A set chip takes `--action-soft` and `--action-text`, shows its value
+   opens a [menu](#popup-menus) under it with values and counts, at every width. The menu starts at
+   the chip's left edge, and shifts or flips to stay on screen. A chip holds one value. A set chip takes `--action-soft` and `--action-text`, shows its value
    and an `x` that clears it. The facet row shows on a phone too.
 3. **Rows**, grouped by the view's sections, as described for each panel below.
 
@@ -462,7 +517,9 @@ question wraps to two lines instead of truncating.
 
 The Desk is a deck of the person's turns, one card at a time. Its address names the card:
 `/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`. A turn is an item of the desk's
-`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm. The deck keeps the
+`ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm that is not the
+room's. A queue jam, and a stall whose sweeper is at work, wait on the room: they are no turn, and
+the count and the badges leave them out. The deck keeps the
 order of the Yours list: Work stopped, Quick, To read, then From abbots and the factory, each in the
 server's order. So the card's "6 of 15" is the sixth row, and Next and J open the row under it.
 
@@ -575,7 +632,15 @@ factory. Each row is the [task row](#task-row-and-run-row) and opens its card: t
 then the key, step and runner, then one sentence, such as "The agent recommends staging-b", the
 command its answer runs, or why its task stopped. An ask's options never show in a row. Under them, **Waiting on others** lists the rest of the desk
 with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and
-worktrees that stay. Snoozed opens with **Work put off**: each stopped task or prompt put off with
+worktrees that stay. A queue jam's row has the head's key, title and runner, the daemon's one
+sentence as its title, three lines at most, what happens next in `--text-2`, then the holders as a
+list: one per line over a `--line` rule, the task's key and title, what it holds and since when in
+`--text-3`, and the memory in mono at the line's end, largest first. Work shows the same block above
+the queue it holds.
+
+A card whose title is a task's own, a stopped task, a prompt or a command, cuts the title at three
+lines on a phone and two from 600 px, with the whole title in its tooltip. Every other alarm's title
+is the daemon's short sentence. Snoozed opens with **Work put off**: each stopped task or prompt put off with
 Later, when it comes back, and Bring back, which ends its snooze now.
 
 - A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest
@@ -1127,12 +1192,13 @@ written, in a `.mdl` span that takes the Markdown link and code styles. Text a p
 accepts is `strict`, as a plan is: every plan, and a memory candidate's text and current text, with
 its name and description showing hidden characters as code points. Text a person typed shows as typed, with autolinks and line breaks, since GFM would
 read `__init__.py` or `a *b* c` as emphasis: their message to an abbot, their report thread
-comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.md)).
+comments and every plan comment ([markdown.md](docs/daemon/markdown.md)).
 
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
   strikethrough, inline code, fenced code blocks, links and images. A newline inside a paragraph
-  breaks the line. Raw HTML and text and leaf directives show as their source text. A fence line's
+  breaks the line, except in a text from a file, a plan part or a brief, whose lines join as GitHub
+  shows a file; two spaces or a backslash at a line's end still break it. Raw HTML and text and leaf directives show as their source text. A fence line's
   other words show as a `.info` line in mono over the block. A link or image whose target is not
   `https:` shows as its source text.
 - Four **named blocks** draw from container directives. A block draws only when its opening line is
@@ -1202,10 +1268,10 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   on its opening line, or whose source styles, configures or comments, draws with its Source row
   open under the note "This chart sets styles or holds text that the drawing may not show." A
   chart never holds an answer back
-  ([agent-markdown.md](docs/design/agent-markdown.md#charts)).
+  ([markdown.md](docs/daemon/markdown.md#charts)).
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
-  ([agent-markdown.md](docs/design/agent-markdown.md#limits)).
+  ([markdown.md](docs/daemon/markdown.md#limits)).
 - A table scrolls sideways inside its box, which a keyboard reaches: a region named "Table, N
   columns".
 - A check list's open item shows an empty box in `--text-3`.
@@ -1601,7 +1667,8 @@ server's `turn`.
   sends `POST /api/tasks/{id}/move` with the revision the page drew, as `priory move --expected`
   does. The row shows at its new place at once. A refused move puts it back and says why under it,
   with the `circle-x` icon in `--warn-text`. Move is an icon button under the row's age, named
-  "Move ENG-239", 44 px square on a coarse pointer. The group's head reads "Waiting for room 4" on
+  "Move ENG-239", 44 px square on a coarse pointer. Its [menu](#popup-menus) opens under it, at its
+  right edge, and closes once a move is picked; Move stays busy until the reply. The group's head reads "Waiting for room 4" on
   one line, and the key bar says the rows drag. Up next,
   the strip of the next 3 runs as on the Desk, and the Lane caps strip end the group. With no task
   waiting it says "Nothing waits. A new task starts as soon as a runner has room."
@@ -1712,13 +1779,15 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   what the person reads.
 - **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. It answers
   the open ask the address names, else one whose answer is held, else the oldest not snoozed. For an
-  ask that the [next thing](#desk) card would answer in place, its options, then "Answer with a
-  note…"; for any other, a primary "Answer: " and its heading, to the ask page. With more than one
+  ask with options, the [next thing](#desk) card's dock: every option, a plan approval's locked
+  until its plan is read, short ones two to a row, then "Answer with a note…". For an ask with no options, a primary
+  "Answer: " and its heading, to the ask page. With more than one
   open ask, a line in `--type-small` and `--text-2` first names the ask it answers, "Answering
   **Which cluster?**", and leads to the next, "1 more waits: show the next", which puts that ask in
   the address. The line names the ask too once its options took another ask's place, and new
   options in the dock, or a new revision of the same ask's, ignore taps for 0.5 s, so a late tap
-  meant for the options before answers nothing. An abbot's dock shares this rule. A
+  meant for the options before answers nothing. An abbot's dock shares the rule for an ask of up to
+  4 options with no command and no plan to read. A
   `--line` hairline sets the answer apart from the task's own say field and acts below it. The say
   field grows with its text up to 40dvh, then scrolls inside, and shrinks again after the send. As
   the dock grows, a thread read to its end keeps its newest entry above it. On a phone the say field
@@ -1889,7 +1958,8 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
   the input and a `--term-yellow` line says why. Escape or "Type" again closes it. An ended run
   has no "Type".
 - Header: the `terminal` icon, session name in mono, run id, "Type" with the `message-text` icon,
-  "Copy screen", "Fit", and a menu (`more`). The menu holds "Copy attach command", which copies
+  "Copy screen", "Fit", and More (`more`), whose [menu](#popup-menus) opens under it, at its
+  right edge, outside the pane's clip. The menu holds "Copy attach command", which copies
   `priory attach N --read-only`, since a page cannot open a tmux client, and the keyboard rows
   below. Under 480 px of pane width the buttons show their icon only, with their name as a label,
   and under 400 px the run id hides.

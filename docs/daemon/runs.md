@@ -115,6 +115,43 @@ reached `SessionStart`: then it is queued again after the one that says the run 
 A code step's [`run` action](tools.md#the-run-action) is not a run: it starts a command without
 tmux, an agent or a room check, and a restarted daemon kills that command and fails its step.
 
+## A person's words before a result
+
+A task never sleeps, moves to its next step or ends over a person's words that no run read. Those
+words are a person's `say` and a person's answer to an agent's ask. Each waits in a queued prompt
+while the run works, and the run reads it at the end of its turn.
+
+- A `result` that arrives while such words wait is refused. The reply quotes the words and tells
+  the agent to end its turn, read them as its next prompt, then call `result` again. A result is
+  final, so the words must be able to change it. The words stay queued, so a reply that a crash
+  or a harness loses still leaves them to type. The agent may read them twice. A cloud run reads
+  nothing after its start, so its result is not refused.
+- Words that arrive after the `result`, before the turn's `Stop`, keep the run live: they are typed
+  first, and the run's next `Stop` settles the result. When the result leads to a model step, that
+  step's first prompt carries them instead.
+- A checks gate that turns green waits for them ([waits.md](waits.md#done-and-checks)).
+- A task that must end anyway, such as at a merge, a cancel or a close of a parked pull request,
+  keeps the words queued and names the first of them in its reason: `done with a say no run read:
+  TEXT`, `done with an answer no run read: Answer to ask ...`, or its own reason followed by
+  `; a say no run read: TEXT`. A reopen or a revive starts the next generation with them.
+- A say to a task that waits on a step's ask shows on that ask, so the person who answers it reads it.
+  The answer leaves the say queued: when it leads to a model step, the task wakes there at once and
+  its run reads the say.
+- An answer autopilot gives, and an answer to an ask that was withdrawn or replaced, are not a
+  person's words here.
+- Another task's words, from its `message` or `hand_over` tool or a run's `priory add`, refuse a
+  `result` the same way. The reply quotes them as data under that task's name, and an ended task's
+  reason reads `a message from task N no run read`. They never count as a person's: prompts merge,
+  so a prompt that holds any agent's words is that agent's, and only the says and answers that a
+  merge put in it, each after the words Priory puts before it, stay a person's.
+- An answer belongs to the ask it names, which stays on its runner. So a takeover never carries
+  it, and the person gets the note `Your answer to task N was not sent`
+  ([runners.md](runners.md#a-say-moves-with-its-task)).
+
+On its start, the daemon marks the queued answers of active tasks that a person gave before an
+upgrade to these rules, and wakes each asleep task at a model step that holds such words and waits on
+no open step ask, as a say would. Tasks that ended stay as they are.
+
 ## Requesting a task from a run
 
 A run starts without the factory's secret variables (see [secrets.md](secrets.md)), so it never
@@ -586,7 +623,7 @@ The same problem again posts no second report, and the next good reload marks it
 ### A person's claim
 
 A person who works on an issue in their own session, outside Priory, holds its key with
-[`priory claim KEY`](../reference/cli.md#tasks), or with `/priory:claim` from the [Claude Code
+[`priory claim KEY`](../reference/cli.md#priory-claim), or with `/priory:claim` from the [Claude Code
 plugin](../adapters/claude-plugin.md). The claim goes on the log as
 [`priory.key.claimed`](../reference/events.md#priorykeyclaimed), so every runner reads it. It names
 who holds the key and until when: 4 hours by default, at most 7 days.

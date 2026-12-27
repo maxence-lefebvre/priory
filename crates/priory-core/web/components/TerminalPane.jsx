@@ -10,6 +10,7 @@ import { store } from "../store.js";
 import { clock } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { Icon, Tile } from "./Icon.jsx";
+import { MenuItem, PopMenu } from "./PopMenu.jsx";
 
 const REFUSED = "The daemon refused this token. Paste the current one.";
 // Moves whenever the screen, the keyboard or the pane's own state changed, so the pane draws again.
@@ -44,9 +45,8 @@ onSignOut(() => {
 
 // The pane's own state for run `run`. `left` is its sideways scroll, kept while the page draws again.
 // `typing` opens the Say line, `line` holds its text, `said` its last note and whether it was said.
-// `menu` opens the header's More, `keys` holds the text the keys bar pastes, and `sheet` the open
-// keyboard sheet, { kind, run, tail }.
-const RESET = { left: 0, typing: false, line: "", said: null, saying: false, menu: false, keys: "" };
+// `keys` holds the text the keys bar pastes, and `sheet` the open keyboard sheet, { kind, run, tail }.
+const RESET = { left: 0, typing: false, line: "", said: null, saying: false, keys: "" };
 const terminal = { fit: false, copied: null, run: null, sheet: null, ...RESET };
 
 const screenText = (screen) => screenRows(screen.lines).map((parts) => parts.map((part) => part.text).join("")).join("\n").trimEnd();
@@ -105,7 +105,6 @@ function toggleTyping() {
 }
 
 function askKeyboard(kind) {
-  terminal.menu = false;
   // The sheet acts on the run it names, never on one the pane switched to under it.
   const tail = (watch.state().screen?.lines || []).map((line) => line.replace(/\x1b\[[0-9;:]*m/g, "")).filter((line) => line.trim()).slice(-2).join("\n");
   terminal.sheet = { kind, run: keyboard.state().run, tail };
@@ -113,6 +112,7 @@ function askKeyboard(kind) {
 }
 
 const sheet = () => document.getElementById("keyboard");
+const MORE = { "data-action": "term-menu", "aria-label": "More" };
 // Closing the sheet hands focus back to the pane's More.
 function sheetClosed() {
   terminal.sheet = null;
@@ -137,15 +137,10 @@ async function keyboardAct(kind) {
 
 function escape(event) {
   if (event.key !== "Escape") return;
-  if (terminal.menu) {
-    terminal.menu = false;
-    paintNow();
-    focus('[data-action="term-menu"]');
-  } else if (event.target.id === "term-line") {
-    Object.assign(terminal, { typing: false, said: null });
-    paintNow();
-    focus('[data-action="term-type"]');
-  } else return;
+  if (event.target.id !== "term-line") return;
+  Object.assign(terminal, { typing: false, said: null });
+  paintNow();
+  focus('[data-action="term-type"]');
   event.stopPropagation();
 }
 
@@ -248,7 +243,7 @@ export const TerminalPane = memo(function TerminalPane({ run, task, tmux, end })
     };
   }, [run, end, token]);
   useEffect(() => () => keyboard.leave(), []);
-  // Escape closes the More menu or the Say line before the document's shortcuts hear it.
+  // Escape closes the Say line before the document's shortcuts hear it.
   useEffect(() => {
     const element = term.current;
     element.addEventListener("keydown", escape);
@@ -291,12 +286,6 @@ export const TerminalPane = memo(function TerminalPane({ run, task, tmux, end })
   const typing = terminal.typing && !end;
   const copied = (what, text) => (terminal.copied === what ? "Copied" : text);
   const tag = held ? <span className="ro keys">keys</span> : <span className={`ro${typing ? " on" : ""}`}>{typing ? "say" : "read-only"}</span>;
-  const menu = terminal.menu ? (
-    <div className="term-menu" id="term-more">
-      {offer ? <button type="button" data-action="term-take-ask" onClick={() => askKeyboard("take")}><Icon name="keyboard" size="s15" /><span>Take the keyboard<small>Send keys straight into the pane</small></span></button> : null}
-      {held ? <button type="button" data-action="term-give-ask" onClick={() => askKeyboard("give")}><Icon name="keyboard" size="s15" /><span>Give the keyboard back</span></button> : null}
-      <button type="button" data-action="term-attach" data-task={task} onClick={() => copy(`priory attach ${task} --read-only`, "attach")}><Icon name="eye" size="s15" /><span>{copied("attach", "Copy attach command")}</span></button></div>
-  ) : null;
   const sayNow = (event) => {
     event.preventDefault();
     say(task);
@@ -322,8 +311,11 @@ export const TerminalPane = memo(function TerminalPane({ run, task, tmux, end })
           {end ? null : <button type="button" data-action="term-type" aria-label="Type" aria-pressed={String(typing)} onClick={toggleTyping}><Icon name="message-text" size="s15" /><span>Type</span></button>}
           <button type="button" data-action="term-copy" aria-label="Copy screen" aria-disabled={screen ? undefined : "true"} onClick={() => { if (screen) copy(screenText(screen), "screen"); }}><Icon name="copy" size="s15" /><span>{copied("screen", "Copy screen")}</span></button>
           <button type="button" data-action="term-fit" aria-label="Fit" aria-pressed={String(terminal.fit)} onClick={() => { terminal.fit = !terminal.fit; paint(); }}><Icon name="fit" size="s15" /><span>Fit</span></button>
-          <button type="button" data-action="term-menu" aria-label="More" aria-controls="term-more" aria-expanded={String(terminal.menu)} onClick={() => { terminal.menu = !terminal.menu; paint(); }}><Icon name="more" size="s15" /></button></div>
-        {menu}{top}
+          <PopMenu trigger={MORE} label={<Icon name="more" size="s15" />} align="end">
+            {offer ? <MenuItem data-action="term-take-ask" onClick={() => askKeyboard("take")}><Icon name="keyboard" size="s15" /><span>Take the keyboard<small>Send keys straight into the pane</small></span></MenuItem> : null}
+            {held ? <MenuItem data-action="term-give-ask" onClick={() => askKeyboard("give")}><Icon name="keyboard" size="s15" /><span>Give the keyboard back</span></MenuItem> : null}
+            <MenuItem data-action="term-attach" data-task={task} stay onClick={() => copy(`priory attach ${task} --read-only`, "attach")}><Icon name="eye" size="s15" /><span>{copied("attach", "Copy attach command")}</span></MenuItem></PopMenu></div>
+        {top}
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the screen scrolls sideways, so a keyboard must reach it */}
         <pre id="term-screen" tabIndex="0" aria-label={`Screen${screen ? `, ${screen.width} by ${screen.height}` : ""}`} ref={pre} onScroll={(event) => { terminal.left = event.currentTarget.scrollLeft; }}><Rows screen={screen} end={end} /></pre>
         {typing ? (

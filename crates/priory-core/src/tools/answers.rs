@@ -149,6 +149,7 @@ fn replace_autopilot(
         "UPDATE outbox SET text = ?2 WHERE id = ?1",
         params![id, &text[1..]],
     )?;
+    heard_from_person(tx, id, &prompt(&answer.text))?;
     tx.execute(
         &format!("UPDATE asks SET answer = ?2, answered = {NOW}, answered_by = ?3 WHERE id = ?1"),
         params![answer.ask, answer.text, answer.by],
@@ -173,9 +174,24 @@ fn replace_autopilot(
     )))
 }
 
+/// Marks the queued `prompt` as holding a person's `words`, as a person's `say` is marked, so the
+/// rules for a person's words reach it.
+pub(super) fn heard_from_person(
+    tx: &Transaction,
+    prompt: i64,
+    words: &str,
+) -> rusqlite::Result<()> {
+    tx.execute("UPDATE outbox SET wakes = 1 WHERE id = ?1", [prompt])?;
+    hear(tx, prompt, Some(words))?;
+    spoke(tx, prompt, Some(Speaker::Person))
+}
+
+/// The first words of the line that carries an answer to its agent.
+pub(crate) const ANSWER: &str = "Answer to ask ";
+
 /// The line that carries `text`, the answer to ask `label`, to its agent.
 fn answer_prompt(label: &str, revision: i64, text: &str) -> String {
-    format!("Answer to ask {label} (revision {revision}): {text}")
+    format!("{ANSWER}{label} (revision {revision}): {text}")
 }
 
 /// The longest answer an ask takes.
@@ -540,11 +556,11 @@ pub(crate) fn answer_in(
         }
     } else {
         withdraw_waits(tx, answer.ask, "answered-elsewhere")?;
-        wake(
-            tx,
-            task,
-            &answer_prompt(&label, answer.revision, &answer.text),
-        )?;
+        let line = answer_prompt(&label, answer.revision, &answer.text);
+        let prompt = wake(tx, task, &line)?;
+        if by_person(&answer.by) {
+            heard_from_person(tx, prompt, &line)?;
+        }
         // An answer that beats the run's Stop leaves it running: the answer is its next prompt.
         if state == "asleep" {
             set(tx, task, "ready", None, None)?;

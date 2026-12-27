@@ -60,10 +60,15 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     let mut merged = text.to_owned();
     let mut said: Option<String> = None;
     let mut queued = Vec::new();
+    // Who spoke the merged words: any agent's make them no person's own, and words of no recorded
+    // speaker leave the merged prompt with none.
+    let (mut person, mut agent, mut unknown) = (false, None, false);
     {
         let mut statement = tx.prepare(
-            "SELECT id, text, said FROM outbox LEFT JOIN says ON says.outbox = outbox.id
-             WHERE task = ?1 AND state = 'queued' AND compact = 0 ORDER BY id",
+            "SELECT id, text, said, say_speakers.outbox IS NOT NULL, say_speakers.task
+             FROM outbox LEFT JOIN says ON says.outbox = outbox.id
+               LEFT JOIN say_speakers ON say_speakers.outbox = outbox.id
+             WHERE outbox.task = ?1 AND state = 'queued' AND compact = 0 ORDER BY id",
         )?;
         let mut rows = statement.query([task])?;
         while let Some(row) = rows.next()? {
@@ -72,9 +77,19 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
             merged.push_str(&row.get::<_, String>(1)?);
             if let Some(text) = row.get::<_, Option<String>>(2)? {
                 said = Some(said.map_or(text.clone(), |said| format!("{said}\n{text}")));
+                match (row.get::<_, bool>(3)?, row.get::<_, Option<i64>>(4)?) {
+                    (false, _) => unknown = true,
+                    (true, None) => person = true,
+                    (true, Some(sender)) => agent = agent.or(Some(sender)),
+                }
             }
         }
     }
+    let speaker = match (agent, unknown, person) {
+        (Some(sender), ..) => Some(Speaker::Agent(sender)),
+        (None, false, true) => Some(Speaker::Person),
+        _ => None,
+    };
     tx.execute(
         "INSERT INTO outbox (task, text, wakes) VALUES (?1, ?2, (SELECT coalesce(max(wakes), 0)
            FROM outbox WHERE task = ?1 AND state = 'queued' AND compact = 0))",
@@ -82,6 +97,7 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
     )?;
     let id = tx.last_insert_rowid();
     hear(tx, id, said.as_deref())?;
+    spoke(tx, id, speaker)?;
     for old in queued {
         // The merged prompt holds more than the news, so reading the news must not withdraw it.
         tx.execute("UPDATE news SET outbox = NULL WHERE outbox = ?1", [old])?;
@@ -96,6 +112,7 @@ pub(crate) fn queue_first(tx: &Transaction, task: i64, text: &str) -> rusqlite::
         )?;
         tx.execute("DELETE FROM attach_prompts WHERE outbox = ?1", [old])?;
         tx.execute("DELETE FROM says WHERE outbox = ?1", [old])?;
+        tx.execute("DELETE FROM say_speakers WHERE outbox = ?1", [old])?;
         // A merged copy stays one, so its original is never typed a third time. It holds other
         // prompts now, so a late submit of its original no longer withdraws it.
         tx.execute(
@@ -191,6 +208,12 @@ pub(super) fn set(
     step: Option<&str>,
     reason: Option<&str>,
 ) -> rusqlite::Result<()> {
+    let ended = ["done", "failed", "dropped"].contains(&state);
+    let named = match ended {
+        true => ending_reason(tx, task, state, reason)?,
+        false => None,
+    };
+    let reason = named.as_deref().or(reason);
     tx.execute(
         "UPDATE tasks SET state = ?2, step = coalesce(?3, step), reason = ?4,
          entered = iif(?3 IS NULL, entered, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -341,7 +364,7 @@ pub(super) fn step_in(
                 continue;
             }
             ask_stack(tx, task, asked)?;
-            set(tx, task, "asleep", Some(&at), None)?;
+            sleep_or_hear(tx, task, &at, workflows)?;
             set_ending(tx, task, step(workflows, workflow, &at))?;
             return rest();
         }
@@ -386,7 +409,7 @@ pub(super) fn step_in(
                 waits.push(tx.last_insert_rowid());
             }
             // The agent of the result's step fixes what the checks find, even after a human step.
-            set(tx, task, "asleep", Some(&at), None)?;
+            sleep_or_hear(tx, task, &at, workflows)?;
             set_ending(tx, task, step(workflows, workflow, &at))?;
             for wait in waits {
                 judge(tx, wait, factory)?;

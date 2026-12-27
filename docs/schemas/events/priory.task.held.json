@@ -45,6 +45,25 @@
       ],
       "type": "object"
     },
+    "HeldSay": {
+      "additionalProperties": false,
+      "description": "A person's say a task keeps for its next run, as the runner it moves to takes it.",
+      "properties": {
+        "id": {
+          "description": "The say's name on every runner, `<runner>:<prompt>`, after the runner that first kept it.",
+          "type": "string"
+        },
+        "said": {
+          "description": "The person's words, without the `A person says: ` its prompt adds.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "said"
+      ],
+      "type": "object"
+    },
     "HeldSpec": {
       "additionalProperties": false,
       "description": "A task's open hold, as the runner it moves to takes it.",
@@ -130,6 +149,16 @@
         "runner": {
           "description": "The runner that owns it.",
           "type": "string"
+        },
+        "says": {
+          "description": "The person's says the task keeps for its next run, at most the newest 20, oldest first. The\nrunner that takes the task over keeps them for its first run. A build before it sends none.",
+          "items": {
+            "$ref": "#/definitions/HeldSay"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "spec": {
           "anyOf": [

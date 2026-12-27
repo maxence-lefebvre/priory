@@ -5,7 +5,7 @@ reach it from a phone, install it there and get notifications.
 
 ## Before you start
 
-- A factory that [`priory check`](reference/cli.md#the-factory) accepts.
+- A factory that [`priory check`](reference/cli.md#priory-check) accepts.
 - A daemon you can restart.
 - To reach the view from a phone, as this guide does: Tailscale running on the machine and on the
   phone.

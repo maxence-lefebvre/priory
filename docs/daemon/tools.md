@@ -237,7 +237,8 @@ something ([routing.md](routing.md#what-a-kept-message-does)), waits in a queued
 typed, `result`, `ask` and `wait` are refused with `feedback for this run is queued: end your turn
 to read it`, so the agent reads a review comment before the task ends or sleeps. Other kept events,
 such as check runs, do not refuse them. Unread news that may end the task's work refuses them once
-([News during a turn](routing.md#news-during-a-turn)).
+([News during a turn](routing.md#news-during-a-turn)). A person's `say` or answer that waits
+refuses `result` ([A person's words before a result](runs.md#a-persons-words-before-a-result)).
 
 ## Subscriptions
 
@@ -441,7 +442,7 @@ cost. Its trace records carry [`reused`](../trace-schema.md#factoryconsultasked-
 ### A consult from a person
 
 A person asks an investigator with
-[`priory consult AGENT QUESTION`](../reference/cli.md#the-desk-and-its-asks), on the desk's machine
+[`priory consult AGENT QUESTION`](../reference/cli.md#priory-consult), on the desk's machine
 or in their own session. The command stores the consult and queues the investigator's task as the
 tool does, then waits and prints the report, under the same outside-data line, or why none came.
 The run, the secret search, `deadline` and `cap` are the tool's. `[consult.allow]` and `per_task`
@@ -787,7 +788,7 @@ The daemon reads `staged` from the trigger file each time it reaches such a step
 trigger, remove `staged`. Then `priory resume <task>` runs a blocked trial task's step for real,
 once its approval still holds, and `priory cancel <task>` drops it ([desk.md](desk.md#resume)).
 
-[`priory trigger try NAME`](../reference/cli.md#asking-for-work) stages one task of a trigger that
+[`priory trigger try NAME`](../reference/cli.md#priory-trigger) stages one task of a trigger that
 is not staged, from the oldest new event the trigger matches, judged as the intake does. The task
 keeps the flag, so editing the trigger file does not promote it: a resumed task blocks at the step
 again. While the trial task is active, it owns the event's key, so the trigger's real request joins

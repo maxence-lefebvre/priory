@@ -95,16 +95,8 @@ option { background: var(--surface); color: var(--text); }
 .views a[aria-current="true"] { background: var(--emph); color: var(--on-emph); box-shadow: none; }
 .views a[aria-current="true"] span { color: var(--on-emph-2); }
 .facets { flex: none; display: flex; gap: var(--space-2); padding: 0 var(--gutter) 5px; flex-wrap: wrap; }
-.facet { position: relative; }
-.facet > summary, a.facet { list-style: none; height: var(--chip); padding: 0 10px; border-radius: var(--radius-sm); display: inline-flex; align-items: center; gap: 4px; font: 500 14px/1 var(--font-ui); color: var(--text); background: var(--surface); box-shadow: inset 0 0 0 1px var(--control-line); white-space: nowrap; cursor: pointer; }
-.facet > summary::-webkit-details-marker { display: none; }
+.facet { height: var(--chip); padding: 0 10px; border-radius: var(--radius-sm); display: inline-flex; align-items: center; gap: 4px; font: 500 14px/1 var(--font-ui); color: var(--text); background: var(--surface); box-shadow: inset 0 0 0 1px var(--control-line); white-space: nowrap; cursor: pointer; }
 a.facet[aria-current="true"] { background: var(--action-soft); color: var(--action-text); box-shadow: inset 0 0 0 1px var(--action-soft); }
-.facet .pick { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 160px; padding: 4px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--control-line); display: grid; }
-.facet .pick a { min-height: var(--chip); padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: var(--radius-sm); font: 400 14px/1 var(--font-ui); color: var(--text); }
-/* A menu near the panel's right edge opens leftwards from its chip's right edge (facets.js). */
-.facet .pick[data-edge="end"] { left: auto; right: 0; }
-.facet .pick a:hover { background: var(--action-soft); }
-.facet .pick span { color: var(--text-3); }
 
 /* Room banner */
 .banner { margin: 6px var(--gutter); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); display: grid; grid-template-columns: 20px 1fr; gap: 10px; font: 400 var(--type-small) var(--font-ui); }
@@ -151,6 +143,16 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 .row.one .tile, .row.one .chev { grid-row: auto; grid-column: auto; margin: 0; }
 button.row { width: 100%; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; }
 .planned-held .row { padding-left: calc(var(--gutter) + 16px); }
+/* A jam's title is one sentence, two lines on a wide screen and three on a phone at most. */
+.row.jam .l2 { -webkit-line-clamp: 3; }
+.row.jam .l3 { white-space: normal; color: var(--text-2); font: 400 var(--type-small) var(--font-ui); }
+.holders { grid-column: 2; list-style: none; margin: 4px 0 0; padding: 0; max-width: 560px; font: 400 var(--type-caption) var(--font-ui); color: var(--text); }
+.holders li { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); }
+.holders .quiet { color: var(--text-3); }
+.holders .num { flex: none; font: 400 12px/18px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.wjam { padding: 10px var(--gutter); border-bottom: 1px solid var(--line); }
+.wjam > p { margin: 0; font: 500 var(--type-body) var(--font-ui); }
+.wjam > p + p { margin-top: 2px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .tbl tr.planned-held > td:first-child { padding-left: 16px; }
 .row.past .l2 { color: var(--text-2); font-weight: 400; }
 /* A task's row (DESIGN.md, Task row): its turn's mark, the title and its age, the meta line, then whose turn it is. */
@@ -598,7 +600,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .lhead .cnt .n { font: var(--count-weight) var(--type-count-wide) var(--font-display); font-stretch: var(--count-stretch); letter-spacing: calc(var(--count-tracking) / 2); color: var(--count); }
 .lhead .cnt .w { font: 650 15px/18px var(--font-ui); padding-bottom: 4px; }
 .lhead .cnt .w span { display: block; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.wide .facet > summary, .wide a.facet { height: var(--control-fine); font-size: 13.5px; }
+.wide .facet { height: var(--control-fine); font-size: 13.5px; }
 .wide .views a { height: var(--control-fine); font-size: 13.5px; }
 .wide .top .back { margin-left: -16px; }
 /* A page reads at 960 px against the rail; the Tasks, Runs and Queue tables keep the full width. */
@@ -753,13 +755,12 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .opt[aria-disabled="true"]:not(.rec-opt):not(.chosen), .abar .btn.secondary[aria-disabled="true"] { color: var(--text-3); }
 .medium.no-drawer, .compact.no-drawer { display: flex; flex-direction: column; }
 @media (pointer: coarse) {
-  .views a, .jump a, .facet > summary, a.facet, .ctx a, .erow .l1 a.mono, .remote .chev { position: relative; }
-  .views a::after, .jump a::after, .facet > summary::after, a.facet::after, .ctx a::after, .erow .l1 a.mono::after, .remote .chev::after {
+  .views a, .jump a, .facet, .ctx a, .erow .l1 a.mono, .remote .chev { position: relative; }
+  .views a::after, .jump a::after, .facet::after, .ctx a::after, .erow .l1 a.mono::after, .remote .chev::after {
     content: ""; position: absolute;
     inset: calc(50% - var(--control) / 2) min(0px, calc(50% - var(--control) / 2));
   }
   .ahead .iconbtn { width: var(--control); }
-  .facet .pick a { min-height: var(--control); }
 }
 .drawer { container-type: inline-size; }
 @container (max-width: 600px) { .drawer .opts { flex-direction: column; } }
@@ -1113,21 +1114,11 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .ilist li:first-child { border-top: 0; }
 .ilist li .ico { color: var(--text-3); margin-top: 2px; }
 .ilist .mono { color: var(--text); }
-/* Work: each queued row's Move menu under its age (DESIGN.md, Work). */
-.trow > .move { grid-column: 3; grid-row: 2 / span 2; align-self: start; justify-self: end; }
-/* Work's Move is an icon under the row's age, 44 px square on touch. */
-.trow > .move > summary { width: var(--control-fine); padding: 0; justify-content: center; }
+/* Work: each queued row's Move, an icon under its age, 44 px square on touch (DESIGN.md, Work). */
+.trow > .move { grid-column: 3; grid-row: 2 / span 2; align-self: start; justify-self: end; width: var(--control-fine); padding: 0; justify-content: center; }
 .trow > .note { grid-column: 2 / 4; }
-.move { position: relative; }
-.move > summary { list-style: none; height: var(--control-fine); padding: 0 10px; gap: 4px; font-size: 13.5px; cursor: pointer; }
-.move > summary::-webkit-details-marker { display: none; }
-.move .pick { position: absolute; z-index: 5; right: 0; top: calc(100% + 4px); min-width: 180px; padding: 4px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--control-line), var(--shadow-sheet); display: grid; }
-.move .pick button { min-height: var(--chip); padding: 0 10px; display: flex; align-items: center; border-radius: var(--radius-sm); font: 400 14px/1 var(--font-ui); color: var(--text); text-align: left; }
-.move .pick button:hover { background: var(--action-soft); }
-.move .pick button[aria-disabled="true"] { color: var(--text-3); }
-@media (pointer: coarse) { .move > summary { height: var(--control); } .trow > .move > summary { width: 44px; height: 44px; } .move .pick button { min-height: var(--control); } }
-/* An open Move menu on the last rows needs room below them to scroll into view. */
-.scroll:has(.move[open]) { padding-bottom: 280px; }
+.move { height: var(--control-fine); padding: 0 10px; gap: 4px; font-size: 13.5px; }
+@media (pointer: coarse) { .move { height: var(--control); } .trow > .move { width: 44px; height: 44px; } }
 
 
 /* Terminal pane: dark in every theme, rows never wrap */
@@ -1193,11 +1184,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .term { position: relative; }
 .term.held { box-shadow: 0 0 0 2px var(--term-yellow); }
 .term-head .ro.keys { color: var(--term-yellow); box-shadow: inset 0 0 0 1px var(--term-yellow); }
-.term-menu { position: absolute; right: 8px; top: 40px; z-index: 2; display: grid; min-width: 220px; padding: 6px; background: var(--surface); color: var(--text); border-radius: var(--radius-md); box-shadow: var(--shadow-sheet); }
-.term-menu button { min-height: var(--control-fine); display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-radius: var(--radius-sm); font: 500 14px/1.2 var(--font-ui); }
-@media (pointer: coarse) { .term-menu button { min-height: var(--control); } }
-.term-menu button:hover, .term-menu button:focus-visible { background: var(--action-soft); color: var(--action-text); }
-.term-menu small { display: block; margin-top: 2px; font: 400 12px/1.3 var(--font-ui); color: var(--text-3); }
 .keys-bar { display: grid; gap: 8px; padding: 8px 8px 10px 12px; border-top: 1px solid color-mix(in srgb, var(--term-yellow) 45%, transparent); }
 .keys-bar .who { display: flex; gap: 6px; align-items: center; font: 400 var(--type-caption) var(--font-ui); color: var(--term-yellow); }
 .keys-bar .who b { font-weight: 600; }
@@ -1646,7 +1632,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .give { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .give .note { flex-basis: 100%; }
 /* A row off screen skips its layout, so 500 of them scroll and filter in a frame. An open Move menu passes its row's box. */
-.work .trow:not(:has(.move[open])) { content-visibility: auto; contain-intrinsic-size: auto 76px; }
+.work .trow:not(:has(.move[aria-expanded="true"])) { content-visibility: auto; contain-intrinsic-size: auto 76px; }
 .drag[data-dnd-dragging] > .trow { background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); }
 .wgroup .wgroup + .wgroup { border-top: 1px solid var(--line); }
 /* Factory menu (DESIGN.md, Factory menu): the factory's name opens it, as a sheet on a phone and under the name on a wide screen. */
@@ -1738,6 +1724,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .card > .scroll { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 8px var(--gutter) 16px; }
 .card .q { font: var(--display-weight) var(--type-question) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.017em; text-wrap: balance; overflow-wrap: anywhere; }
+.card .q.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+@media (min-width: 600px) { .card .q.clamp { -webkit-line-clamp: 2; } }
 .card .dline { max-width: var(--measure); color: var(--text-2); }
 .card > .scroll > .then { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); }
 .card > .scroll > .then > span:first-child { font-weight: 600; color: var(--text-2); }
@@ -1748,8 +1736,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card .tdock { animation: rise var(--dur-2) var(--ease-out); }
 /* The dock stays under the thumb at a third of the screen at most, and scrolls when the options do not fit. A written answer takes what it needs. */
 .card .tdock:not(:has(.writeform)) { max-height: 33dvh; }
-/* Short options stand two to a row, so the plan shows more. */
-.card .card-opts.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Short options stand two to a row in a dock, on a card or a task page, so the plan shows more. */
+.tdock .card-opts.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* A written answer: the keyboard takes the tab bar's room, so the question, the field and Send stay in view. */
 :root:has(.card .writeform:focus-within) .tabbar { display: none; }
 @keyframes rise { from { translate: 0 12px; opacity: 0.6; } }
@@ -1758,12 +1746,15 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .cmore .ghost { padding: 0 10px; color: var(--text-2); font-weight: 500; white-space: nowrap; }
 .wide .cmore { justify-content: flex-start; gap: 8px; }
 .cmore > .iconbtn { width: var(--control); padding: 0; justify-content: center; }
-/* The card's More: Base UI places .cpos above its button, with inline styles set from script. Its
-   backdrop, which takes the tap that closes the menu, lies over the sticky top and tab bars. */
+/* Every popup menu (PopMenu.jsx): Base UI places .cpos by its button, with inline styles set from
+   script. Its backdrop, which takes the tap that closes the menu, lies over the sticky top and tab bars. */
 .cportal > [data-base-ui-inert], .cpos { z-index: 10; }
-.cpick { display: flex; flex-direction: column; min-width: 240px; max-width: calc(100vw - 16px); padding: 4px; border-radius: var(--radius-card); background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px -12px var(--scrim); outline: 0; }
+.cpick { display: flex; flex-direction: column; max-height: var(--available-height); overflow-y: auto; min-width: 240px; max-width: calc(100vw - 16px); padding: 4px; border-radius: var(--radius-card); background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px -12px var(--scrim); outline: 0; }
 .cpick > :hover, .cpick > [data-highlighted] { background: var(--action-soft); outline: 0; }
-.cpick > * { display: flex; align-items: center; min-height: var(--control); padding: 0 12px; border-radius: var(--radius-md); text-align: left; font: 500 var(--type-small) var(--font-ui); color: var(--text); }
+.cpick > * { display: flex; flex: none; align-items: center; gap: 10px; min-height: var(--control); padding: 6px 12px; border-radius: var(--radius-md); text-align: left; font: 500 var(--type-small) var(--font-ui); color: var(--text); }
+.cpick > [data-disabled] { color: var(--text-3); }
+.cpick .num { margin-left: auto; padding-left: 12px; font-weight: 400; color: var(--text-3); }
+.cpick small { display: block; margin-top: 2px; font: 400 12px/1.3 var(--font-ui); color: var(--text-3); }
 .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .gone b { color: var(--text); font-weight: 600; }
 .lhero { padding: 12px var(--gutter) 4px; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); }

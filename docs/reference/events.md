@@ -26,7 +26,7 @@ Every GitHub, Linear, Slack and webhook event also carries these in `data`:
 | `baseline` | boolean | True when it came from the first poll of its stream |
 | `triggers` | array of strings | The triggers it matched, so the triggers it requests tasks for; may be empty |
 | `delivery` | string or null, optional | The id of the webhook delivery that published it, on the types its section names; absent when a poll did |
-| `trial` | boolean, optional | True on the copy [`priory trigger try`](cli.md#asking-for-work) publishes, under its own id. The intake keeps no stream position from it, and the daemon routes it to no task |
+| `trial` | boolean, optional | True on the copy [`priory trigger try`](cli.md#priory-trigger) publishes, under its own id. The intake keeps no stream position from it, and the daemon routes it to no task |
 
 A field typed "or null" is always present. A field marked optional may be absent.
 
@@ -63,6 +63,7 @@ Feedback, on an issue too, carries these:
 | `write_access` | boolean, optional | Whether the author has write access to the repository: the association is `OWNER`, `MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent when `association` is, and from an older intake's events, whose `association` decides. `false` reaches no task (see [routing.md](../daemon/routing.md#outcomes)) |
 | `own` | boolean, optional | Whether the login `gh api user` names wrote it; absent while `gh` cannot say. `false` wakes a task even when written during its agent's turn (see [Subscriptions](../daemon/tools.md#subscriptions)) |
 | `agent` | boolean, optional | Whether an agent wrote it: `own`, and its body holds `<!-- agent-comment -->`; for a review, also when its body is empty and every thread comment it wraps holds that. Absent while `gh` cannot say. `true` starts no task, and `false` wakes a task even when written during its agent's turn (see [routing.md](../daemon/routing.md#an-agents-own-comments)) |
+| `copy` | boolean, optional | `true` when it is a person's review that Priory copied to GitHub: `own`, and its body, or every thread comment it wraps, holds `<!-- priory-review:`. It is `agent` too, so it starts and wakes nothing. Absent otherwise (see [reviews.md](../daemon/reviews.md#no-echo)) |
 
 The two review request types carry these:
 
@@ -175,7 +176,7 @@ One message per issue closed, read from the issue events. A closed pull request 
 
 One message per comment on an issue, from a person; bots' comments are skipped. A comment on a pull
 request is [`github.pull_request.comment`](#githubpull_requestcomment). It carries `association`,
-`write_access`, `own` and `agent`.
+`write_access`, `own`, `agent` and `copy`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
@@ -1224,7 +1225,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `text` | string, optional | The task's request text in place of the source event's, at most 16 KiB. From the trigger's `pre` script |
 | `context` | string, optional | Text the task reads after its request, under a line that names the script, at most 16 KiB. From the trigger's `pre` script |
 | `pre` | object, optional | What the trigger's `pre` script did, below. A trigger with one only. See [pre.md](../intake/pre.md) |
-| `staged` | boolean, optional | True from [`priory trigger try`](cli.md#asking-for-work): no irreversible step of the task runs, whatever its trigger says. See [tools.md](../daemon/tools.md#staged-tasks) |
+| `staged` | boolean, optional | True from [`priory trigger try`](cli.md#priory-trigger): no irreversible step of the task runs, whatever its trigger says. See [tools.md](../daemon/tools.md#staged-tasks) |
 | `picked` | boolean, optional | True when the keep-busy picker requests the task for an item of a pool: the daemon creates the task instead of keeping the request in the pool again |
 | `runner` | string, optional | The runner whose pool the picker took the item from, in a factory of several runners. Only that runner claims the task. Picked requests only |
 | `debounce` | object, optional | How a [debounced trigger](triggers.md#debounce)'s group started the task, below. Debounced triggers only |
@@ -1491,6 +1492,9 @@ key.
 | `changed` | string, optional | When the task's state last changed, RFC 3339. An ended task counts as ended at this time |
 | `outcome` | string, optional | How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person` (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds only |
 | `by` | string, optional | Who decided the end: `person`, `settled` for a [settled repeat](../intake/task-requests.md#subjects), else the task's workflow and step as `<workflow>/<step>`. Ended holds only |
+| `says` | array, optional | The person's says the task keeps for its next run, at most the newest 20, oldest first. Only a person's own say, never another task's message. A `done`, `failed` or `dropped` task lists only its late says. The owner publishes it again when it changes. A runner that takes the task over keeps them for its first run, as [runners.md](../daemon/runners.md#a-say-moves-with-its-task) says. A build before it sends none, and a held without it clears the says before it |
+| `says[].id` | string | The say's name on every runner: `<runner>:<prompt>`, after the runner that first kept it. A say kept for a done task is `<runner>:late/<n>` |
+| `says[].said` | string | The person's words, without the `A person says: ` the prompt adds |
 
 ```json
 {
@@ -1709,7 +1713,7 @@ message's `time`. Subject: the runner.
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
 | `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
-| `features` | array of strings, optional | What its build knows beyond older builds. No feature is named yet. A message without it names none. `priory runners` shows the newest list |
+| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. A message without it names none. `priory runners` shows the newest list |
 
 ```json
 { "runner": "desktop", "jam": false }
@@ -2059,16 +2063,22 @@ minutes. Subject: `<runner>`.
 | `missing` | string or null | How much of it the head lacks |
 | `line` | string | The runner's desk line for the jam |
 | `since` | RFC 3339 | When the head started to wait |
+| `title` | string, optional | The head's title. An older runner sends none, and neither does a head without a title |
+| `holders` | array, optional | What holds the room, oldest first: each with `holds` (`run` or `grant`), `task`, `key`, `title`, `bytes`, `memory`, `since`, `is` (`sweeper`, `jam agent` or null) and `marked`. An older runner sends none, and the diocese shows the jam's first sentence alone |
 
 ```json
 {
   "runner": "desktop",
   "state": "opened",
   "key": "github:acme/widgets#42",
+  "title": "Speed up the build",
   "resource": "memory",
   "missing": "6.0 GB",
   "line": "task 3 waits for memory, short 6.0 GB; held by task 7 holds a 10.0 GB grant since 08:12",
-  "since": "2026-11-21T09:30:00Z"
+  "since": "2026-11-21T09:30:00Z",
+  "holders": [
+    { "holds": "grant", "task": 7, "key": "github:acme/widgets#40", "title": "Fix the login", "bytes": 10737418240, "memory": "10.0 GB", "since": "2026-11-21T08:12:00Z", "is": null, "marked": false }
+  ]
 }
 ```
 
@@ -2096,8 +2106,8 @@ Subject: `<runner>:<ask>`.
 
 ### `priory.task.acted`
 
-One message per resume, revive, cancel, release or say of another runner's task, from `priory ACT
-[DIR] RUNNER:KEY` or `POST /api/tasks/RUNNER:KEY/ACT`. Only that runner applies it, with the checks
+One message per resume, revive, cancel, release, say or unsay of another runner's task, from
+`priory ACT [DIR] RUNNER:KEY` or `POST /api/tasks/RUNNER:KEY/ACT`. Only that runner applies it, with the checks
 of the same local action, and only while it holds the key and the task is at `generation`. It says
 what became of it in `priory.task.applied`. Subject: `<runner>:<key>`.
 
@@ -2106,8 +2116,9 @@ what became of it in `priory.task.applied`. Subject: `<runner>:<key>`.
 | `runner` | string | The runner it is sent to |
 | `key` | string | The task's key |
 | `generation` | integer | The task's generation the person saw |
-| `act` | `resume`, `revive`, `cancel`, `release` or `say` | The action |
+| `act` | `resume`, `revive`, `cancel`, `release`, `say` or `unsay` | The action. A build before `unsay` refuses it as malformed |
 | `text` | string, optional | What `say` tells the task's agent |
+| `say` | string, optional | The say `unsay` takes back, by its `id` in [`priory.task.held`](#priorytaskheld). A runner that takes the task over leaves the say out only when `generation` is that held's |
 | `step` | string, optional | The step `revive` restarts at |
 | `by` | string | `cli` or `serve` |
 | `submission` | UUID string | The message's own `id`, which `priory.task.applied` names |
@@ -2683,7 +2694,7 @@ applies them in log order, whether or not it holds the batch. A runner records o
 it is malformed, names a runner with no file in `runners/`, names a step, gate or note that does not
 exist, or adds a gate that closes a loop. A write to a runbook that belongs to no batch is `refused`
 too unless that runbook is open. `GET /api/runbooks` and `priory runbook show` read the result (see
-[serve.md](serve.md#runbooks) and [cli.md](cli.md#asking-for-work)). Subject: the runbook's key.
+[serve.md](serve.md#runbooks) and [cli.md](cli.md#priory-runbook)). Subject: the runbook's key.
 
 A release before state schema 222 records `opened` and `closed` as `ignored`, and refuses every other
 write to a runbook that belongs to no batch. A release with that schema keeps a mark: the inbox seq
