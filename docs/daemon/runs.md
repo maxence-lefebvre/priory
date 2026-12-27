@@ -802,6 +802,8 @@ longer to be held`. At the turn's end, the run settles as an
 - A turn that ended with no tool, or whose process would carry on, parks the task held. A result
   moves the task to its next step first.
 - A turn that ended with an ask or a wait puts the task to sleep, and it is held once it is ready.
+  A say, an answer or an event that wakes an asleep task still wakes it, so it is held then, and
+  its run after the release reads them. A release while it still sleeps leaves it asleep.
 - A result that ends the task closes the hold.
 
 A running task with no live run, such as one whose code step runs a command, has no turn to end. The
