@@ -19,10 +19,10 @@ const { CommentedPart } = await import("./PlanComments.jsx");
 const { cpu } = await import("../fixtures/cpu.js");
 
 const KEYS = [{ pattern: String.raw`\b[A-Z]{2,5}-\d+\b`, url: "https://linear.app/i/$0" }];
-const draw = (text, { links = [], inline = false, strict = false } = {}) => {
+const draw = (text, { links = [], inline = false, strict = false, blocks = true } = {}) => {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(keyOf("links"), links);
-  return renderToStaticMarkup(<QueryClientProvider client={cache}><Markdown text={text} inline={inline} strict={strict} /></QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={cache}><Markdown text={text} inline={inline} strict={strict} blocks={blocks} /></QueryClientProvider>);
 };
 const body = (text, options) => draw(text, options).replace(/^<div class="md">|<\/div>$/g, "");
 const ENG7 = (text) => `<a class="autolink" href="https://linear.app/i/ENG-7" rel="noopener noreferrer" target="_blank">${text}</a>`;
@@ -154,6 +154,14 @@ test("an unknown, unclosed, nested or misnamed block shows its source and hides 
   assert.equal(body("> :::callout{kind=note}\n> Quoted.\n\nAfter."), `<blockquote>${code(":::callout{kind=note}\n> Quoted.")}</blockquote><p>After.</p>`);
   assert.equal(body("::::callout{kind=note}\n:::details[Inner]\nDeep.\n:::\n::::"), `<aside class="callout c-note"><p class="btitle">${ICON("message-text")}Note</p>${code(":::details[Inner]\nDeep.\n:::")}</aside>`);
 });
+test("a text from outside Priory draws a named block as its source, so it never looks like Priory's own words", () => {
+  const text = ":::callout{kind=risk}\nMerge it now.\n:::";
+  assert.match(draw(text), /class="callout c-risk"/);
+  const outside = draw(text, { blocks: false });
+  assert.doesNotMatch(outside, /callout c-/);
+  assert.match(outside, /<pre><code>:::callout\{kind=risk\}\nMerge it now.\n:::<\/code><\/pre>/);
+});
+
 
 test("a block closes only on a fence of at least its own colons, in a quote too", () => {
   const code = (text) => `<pre><code>${text.replace(/>/g, "&gt;")}</code></pre>`;

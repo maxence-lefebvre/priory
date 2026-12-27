@@ -8,8 +8,8 @@ const layout = placed(tabs("desk", "asks", "tasks", "runs", "inbox"));
 const shell = (href, size = "wide", list = "desk", node = layout) => shellOf(where(href), { size, list, layout: node });
 const parts = (href, size = "wide", list = "desk", node = layout) => partsOf(where(href), shell(href, size, list, node), { size, layout: node });
 
-test("an address leads to its page, and to the ask, task or batch it opens", () => {
-  assert.deepEqual(where("/"), { here: "desk", ask: null, task: null, batch: null, menu: null });
+test("an address leads to its page, and to the ask, task, batch or review it opens", () => {
+  assert.deepEqual(where("/"), { here: "desk", ask: null, task: null, batch: null, menu: null, review: null });
   assert.equal(where("/menu/journals/nightly%2Fsweep").menu, "journals");
   assert.deepEqual(where("/index.html?x=1").here, "desk");
   assert.equal(where("/asks/desk-1%3A42").ask, "desk-1:42");
@@ -17,6 +17,8 @@ test("an address leads to its page, and to the ask, task or batch it opens", () 
   assert.equal(where("/tasks/abc").task, null);
   assert.equal(where("/batches/2").batch, "2");
   assert.equal(where("/batches/x").batch, null);
+  assert.equal(where("/review/7?file=a.rs").review, 7);
+  assert.equal(where("/review/x").review, null);
 });
 
 test("each page fills the shell with its own part, beside a drawer where the screen has one", () => {
@@ -31,6 +33,8 @@ test("each page fills the shell with its own part, beside a drawer where the scr
   assert.deepEqual(parts("/batches/2", "compact"), { main: { kind: "detail", name: "batches", id: "2" }, drawer: false });
   assert.deepEqual(parts("/asks/4"), { main: list("desk"), drawer: true }, "an ask opens in the drawer beside the Desk it came from");
   assert.deepEqual(parts("/asks/4", "compact"), { main: { kind: "detail", name: "asks", id: "4" }, drawer: false });
+  assert.deepEqual(parts("/review/7"), { main: { kind: "detail", name: "review", id: 7 }, drawer: false }, "a review takes the screen, with no drawer");
+  assert.deepEqual(parts("/review/7", "compact"), { main: { kind: "detail", name: "review", id: 7 }, drawer: false });
 });
 
 test("a view of several panels fills a wide screen, and one of them a smaller one", () => {
