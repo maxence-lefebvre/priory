@@ -74,19 +74,22 @@ const matches = (path, filter) => path.toLowerCase().includes(filter);
 
 /**
  * The rows on screen, in order: `{ kind, key, path, name, depth, node }`. A folder in `folded` hides its
- * rows; with a `filter`, only the files whose path holds it show, with their folders open.
+ * rows; with a `filter`, only the files whose path holds it show, with their folders open. With
+ * `only`, a set of files, the other files and the folders that hold none of them are left out.
  */
-export function rowsOf(tree, { folded = new Set(), filter = "" } = {}) {
+export function rowsOf(tree, { folded = new Set(), filter = "", only = null } = {}) {
   const wanted = filter.trim().toLowerCase();
   const rows = [];
   const walk = (folder, depth) => {
     for (const child of folder.folders) {
       if (wanted && !child.all.some((file) => matches(file.path, wanted))) continue;
+      if (only && !child.all.some((file) => only.has(file))) continue;
       rows.push({ kind: "folder", key: `folder:${child.path}`, path: child.path, name: child.name, depth, node: child, parent: folder.path });
       if (wanted || !folded.has(child.path)) walk(child, depth + 1);
     }
     for (const leaf of folder.files) {
       if (wanted && !matches(leaf.path, wanted)) continue;
+      if (only && !only.has(leaf.file)) continue;
       rows.push({ kind: "file", key: leaf.key, path: leaf.path, name: leaf.name, depth, node: leaf.file, parent: folder.path });
     }
   };
