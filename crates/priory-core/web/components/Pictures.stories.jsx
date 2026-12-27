@@ -16,7 +16,7 @@ async function shot(count) {
   return canvas.convertToBlob({ type: "image/png" });
 }
 
-const picture = (n, path, alt, more = {}) => ({ path, alt, kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/7/pictures/${n}`, reason: null, ...more });
+const picture = (n, path, alt, more = {}) => ({ path, alt, kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/7/pictures/${n}?v=${String(n).repeat(64)}`, reason: null, ...more });
 const BEFORE = picture(0, ".priory/before.png", "Before: 12 results on one page");
 const AFTER = picture(1, ".priory/after.png", "After: 24 results, with Next");
 const WALK = { ...picture(2, ".priory/walk.mp4", "Paging forward through three pages"), kind: "video", media: "video/mp4", bytes: 5_000_000, width: null, height: null, duration_ms: 126_000 };

@@ -190,29 +190,37 @@ The web view draws a picture where its text names it, in the Desk's card, on the
 the task's thread. Its caption is the image's alt text, with the path under it. A tap opens it
 large, with a zoom. Two pictures in one paragraph draw side by side as a pair, in a panel 900 px
 wide or more. A video loads nothing until the person taps Play video. Until a picture loads, its
-box keeps the height of the size Priory measured, so the text under it does not move.
+box keeps the height of the size Priory measured, so the text under it does not move. A picture
+that does not load, or that the browser cannot draw, says so with Retry. Until the person retries
+it or taps Answer without it, the options wait, as they wait for an unread plan.
 
 A file shows when all of these hold, or the ask shows its caption and why in its place:
 
 1. Its path holds only letters, digits, dots, dashes, underscores and slashes.
 2. It is a regular file beneath `.priory/` of the folder after its links resolve, with no symlink
    at its end, no FIFO and no symlinked `.priory/`.
-3. It is at most 10 MB, and the ask's pictures stay within 20 files and 50 MB.
+3. It is at most 10 MB, and the pictures of the task's asks stay within 20 files and 50 MB, as
+   its evidence does. A file another ask of the task shows counts once. An outside ask has no
+   task, so its own pictures are all it counts. Priory checks a file's size before it reads it.
 4. Its first bytes are a PNG, JPEG, WebP, GIF, MP4 or WebM file, whatever its name. An SVG or an
    HTML file is refused, since it can carry script.
 
 The ask is stored all the same. The `ask` tool's reply, and `priory ask` on stderr, says `<path>
 shows no picture: <why>` for each file refused. An image on the web, an image inside a code fence
-and a path Markdown does not mark as an image stay text and are not read.
+and a path Markdown does not mark as an image stay text and are not read. Past 20 pictures, one
+more row says that it and the rest are not shown, and Priory reads no further names.
 
 An answer checks the pictures as it checks a plan. When one changed, went or can no longer be
-read, Priory refuses the answer and asks again as the next revision, with the new bytes. An
+read, Priory refuses the answer and asks again as the next revision, with the new bytes. A
+picture the limits refused is not compared, since another ask's pictures move them. An
 outside ask asked again with other pictures gets a new revision. `priory asks --json` lists them
 as the ask's `pictures`, and `priory task ID --json` as its `plan_file`'s, and
-`/api/asks/{ask}/pictures/{n}` serves each ([serve.md](../reference/serve.md#an-asks-pictures)).
+`/api/asks/{ask}/pictures/{n}?v=SHA256` serves each by the hash of its bytes ([serve.md](../reference/serve.md#an-asks-pictures)).
 
-Priory deletes the bytes 30 days after the task ends, or after an outside ask is answered or
-withdrawn.
+Priory drops the bytes 30 days after the ask is answered or withdrawn, or after its task ends,
+and those of an outside ask still open after 90 days. The rows keep each picture's hash, with the
+reason "no longer kept", so an answer still checks against them and an identical ask asked again
+keeps its answer.
 
 Known limits:
 

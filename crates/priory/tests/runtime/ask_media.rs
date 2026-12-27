@@ -171,7 +171,14 @@ fn an_ask_shows_each_picture_beneath_priory_and_the_server_serves_the_bytes_stor
     let (status, head, bytes) = get(&address, &url, true);
     let (unauthorized, _, _) = get(&address, &url, false);
     let (missing, _, _) = get(&address, &url.replace("/pictures/0", "/pictures/9"), true);
+    let (bare, _, _) = get(&address, url.split('?').next().unwrap(), true);
     let stale = setup.priory(&["answer", "--expected", "1", "--", "page.ship", "ship"]);
+    let again = listed(&setup, "page.ship")["pictures"][0]["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (earlier, _, _) = get(&address, &url, true);
+    let (now, _, fresh) = get(&address, &again, true);
     server.kill().unwrap();
     server.wait().unwrap();
 
@@ -192,6 +199,13 @@ fn an_ask_shows_each_picture_beneath_priory_and_the_server_serves_the_bytes_stor
         "a picture that changed is a changed plan"
     );
     assert_eq!(listed(&setup, "page.ship")["pictures"][0]["width"], 1);
+    assert_ne!(again, url, "revision 2's picture has an address of its own");
+    assert_eq!(
+        (bare, earlier, now),
+        (404, 404, 200),
+        "an address without its hash, or with revision 1's, is not found"
+    );
+    assert_eq!(fresh, png(1, 1));
 }
 
 #[test]

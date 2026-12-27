@@ -12,6 +12,7 @@ import { keyOf } from "../queries.js";
 import { go, history, hrefOf, replace, toHash } from "../router.js";
 import { keepOpen, keysHeld, plansHeldNote, unsent } from "../plandrafts.js";
 import { onSignOut, post, refuse, session } from "../session.js";
+import { answerWithout, broken, answeredWithout, failedPictures } from "../reads/pictures.js";
 import { store } from "../store.js";
 import { filtered, taskLabel } from "../tasks.js";
 import { age, ago, clock, date, today } from "../times.js";
@@ -620,11 +621,29 @@ const CutNote = memo(function CutNote({ ask, task }) {
 // revision, so no answer approves a plan the page did not show.
 function lockOf(ask, task, batch) {
   if (offline()) return "offline";
-  return planLocked(ask, task, batch) ? "plan" : null;
+  if (planLocked(ask, task, batch)) return "plan";
+  return failedPictures(ask, task) ? "pictures" : null;
 }
+
+// What a lock of the options shows them as: offline, the options say so themselves.
+const optionsLock = (locked) => (locked === "offline" ? null : locked);
+
+/** Reads the pictures that failed, so the options lock and open as they do. */
+const usePictureFails = () => {
+  useStore(broken);
+  useStore(answeredWithout);
+};
 
 const LockedNote = memo(function LockedNote({ ask, task, locked, error, id }) {
   if (locked === "offline") return <p className="note" id={id}><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p>;
+  if (locked === "pictures") {
+    const failed = failedPictures(ask, task);
+    return (
+      <p className="note" id={id}><Icon name="triangle-alert" size="s15" />
+        <span>{`${failed === 1 ? "A picture" : `${failed} pictures`} of this ask did not load. Retry above, or answer without ${failed === 1 ? "it" : "them"}.`}</span>
+        <button type="button" className="ghost" onClick={() => answerWithout(ask)}>Answer without {failed === 1 ? "it" : "them"}</button></p>
+    );
+  }
   if (locked) return <p className="note" id={id}><Icon name="layers" size="s15" /><span>{planWait(ask, error)}</span></p>;
   return <CutNote ask={ask} task={task} />;
 });
@@ -726,6 +745,7 @@ export const AskPanel = memo(function AskPanel({ ask }) {
 export const AskDock = memo(function AskDock({ ask, onSend, onAnswered }) {
   const { data: task, error: taskError } = useAskTask(ask);
   const { read, error: batchError } = useGoBatch(ask);
+  usePictureFails();
   const locked = lockOf(ask, task, read);
   if (!ask.options?.length) return null;
   const owner = runnerOf(ask);
@@ -733,8 +753,8 @@ export const AskDock = memo(function AskDock({ ask, onSend, onAnswered }) {
   const comments = commentsNote(answerComments(ask, task));
   return (
     <>
-      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold pairs notice={false} locked={locked === "plan" ? locked : null} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
-      <LockedNote ask={ask} task={task} locked={locked === "plan" ? locked : null} error={(ask.approves_plan ? taskError : batchError)?.message} />
+      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} hold pairs notice={false} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
+      <LockedNote ask={ask} task={task} locked={optionsLock(locked)} error={(ask.approves_plan ? taskError : batchError)?.message} />
       {comments ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{comments}</span></p> : null}
     </>
   );
@@ -747,6 +767,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const { pending: held, armed: armedAny, notices, writing, drafts } = useStore(answers);
   const { data: task, error: taskError } = useAskTask(ask);
   const { batch, read: batchRead, error: batchError } = useGoBatch(ask);
+  usePictureFails();
   const scroll = useKeptScroll(`ask ${wide} ${compact} ${id}`);
   const pending = held?.id === ask.id ? held : null;
   const armed = armedOn(armedAny, ask);

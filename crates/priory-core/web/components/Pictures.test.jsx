@@ -14,10 +14,10 @@ const { client, keyOf } = await import("../queries.js");
 const { Markdown } = await import("./Md.jsx");
 const { CommentedPart } = await import("./PlanComments.jsx");
 const { PicturesOf, lengthOf, sizeOf } = await import("./Pictures.jsx");
-const { picture } = await import("../reads/pictures.js");
+const { answerWithout, broken, failedPictures, markBroken, picture } = await import("../reads/pictures.js");
 
-const BEFORE = { path: ".priory/before.png", alt: "Before: 12 results", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: "/api/asks/7/pictures/0", reason: null };
-const AFTER = { ...BEFORE, path: ".priory/after.png", alt: "After: 24 results", url: "/api/asks/7/pictures/1" };
+const BEFORE = { path: ".priory/before.png", alt: "Before: 12 results", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/7/pictures/0?v=${"1".repeat(64)}`, reason: null };
+const AFTER = { ...BEFORE, path: ".priory/after.png", alt: "After: 24 results", url: `/api/asks/7/pictures/1?v=${"2".repeat(64)}` };
 const WALK = { path: ".priory/walk.mp4", alt: "Paging forward", kind: "video", media: "video/mp4", bytes: 5_000_000, width: null, height: null, duration_ms: 126_000, url: "/api/asks/7/pictures/2", reason: null };
 const SVG = { path: ".priory/draw.svg", alt: "The icon", kind: null, media: null, bytes: null, width: null, height: null, duration_ms: null, url: null, reason: "an SVG or HTML file is refused: it can carry script" };
 
@@ -75,4 +75,27 @@ test("a plan's block that holds a picture draws it in its commented row", () => 
     <QueryClientProvider client={cacheOf()}><PicturesOf pictures={[BEFORE]}><CommentedPart part={part} plan={{ comments: [] }} ask={ask} /></PicturesOf></QueryClientProvider>,
   );
   assert.match(html, /<li class=""><button type="button" class="bpick" data-pick="3"[^>]*>[^]*?<div class="md"><figure class="pic"><div class="picbox wait" role="img" aria-label="Before: 12 results"/);
+});
+
+test("revision 2's picture has an address of its own, so the view reads it rather than revision 1's bytes", () => {
+  const changed = { ...BEFORE, url: `/api/asks/7/pictures/0?v=${"3".repeat(64)}` };
+  const html = draw("![Before: 12 results](.priory/before.png)", [changed], { loaded: { [BEFORE.url]: "blob:revision-1" } });
+  assert.ok(!html.includes("blob:revision-1"), html);
+  assert.match(html, /<div class="picbox wait" role="img" aria-label="Before: 12 results" aria-busy="true"/);
+});
+
+test("a failed picture locks its open ask's answer until the person answers without it, for that revision only", () => {
+  const ask = { id: 7, revision: 1, state: "open", pictures: [BEFORE, AFTER] };
+  const task = { plan_file: { ask: 7, pictures: [AFTER] } };
+  assert.equal(failedPictures(ask, task), 0);
+  markBroken(BEFORE.url, "Could not draw it.");
+  markBroken(AFTER.url, "Could not load it.");
+  assert.equal(failedPictures(ask, null), 2);
+  assert.equal(failedPictures({ ...ask, state: "answered" }, null), 0, "a closed ask waits for nothing");
+  markBroken(AFTER.url);
+  assert.equal(failedPictures(ask, task), 1, "a retried picture that loads opens its part");
+  answerWithout(ask);
+  assert.equal(failedPictures(ask, task), 0);
+  assert.equal(failedPictures({ ...ask, revision: 2 }, task), 1, "revision 2 asks again");
+  broken.set(new Map());
 });

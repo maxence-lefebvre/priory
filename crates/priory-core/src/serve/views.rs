@@ -40,13 +40,18 @@ pub(super) fn evidence(db: &Connection, home: &Path, id: &str) -> Reply {
     }
 }
 
-/// `GET /api/asks/{id}/pictures/{n}`: the bytes Priory stored of the ask's picture when it was
-/// asked, with its content type, served as evidence is.
-pub(super) fn ask_picture(db: &Connection, ask: &str, n: &str) -> Reply {
+/// `GET /api/asks/{id}/pictures/{n}?v=SHA256`: the bytes Priory stored of the ask's picture when
+/// it was asked, with its content type, served as evidence is. A `v` that is not the stored hash,
+/// such as an earlier revision's, is not found.
+pub(super) fn ask_picture(db: &Connection, ask: &str, n: &str, query: &str) -> Reply {
     let (Ok(ask), Ok(n)) = (ask.parse(), n.parse()) else {
         return Reply::error(404, "no such path");
     };
-    match crate::pictures::served(db, ask, n) {
+    // The address names the content, so a later revision's picture never reads as an earlier one.
+    let Some(sha256) = query.split('&').find_map(|pair| pair.strip_prefix("v=")) else {
+        return Reply::error(404, "no such picture");
+    };
+    match crate::pictures::served(db, ask, n, sha256) {
         Ok(Some((media, body))) => Reply {
             status: 200,
             kind: crate::pictures::media(&media),

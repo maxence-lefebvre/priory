@@ -60,7 +60,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
-| `/api/asks/{ask}/pictures/{n}` | | the bytes of picture `n` of the ask, as Priory stored them. See [An ask's pictures](#an-asks-pictures) |
+| `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them. See [An ask's pictures](#an-asks-pictures) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](serve-web.md#notifications) |
@@ -803,12 +803,13 @@ that the ask's text or plan names, in order ([asks.md](../daemon/asks.md#picture
 | `bytes` | integer or null | The file's size |
 | `width`, `height` | integer or null | An image's size in pixels, when Priory could read it |
 | `duration_ms` | integer or null | A video's length, when Priory could read it |
-| `url` | string or null | The path that serves its bytes, `/api/asks/{ask}/pictures/{n}`. Null when Priory refused the file |
-| `reason` | string or null | Why Priory shows no picture, such as `it is not a PNG, JPEG, WebP, GIF, MP4 or WebM file` |
+| `url` | string or null | The path that serves its bytes, `/api/asks/{ask}/pictures/{n}?v=SHA256`, where `SHA256` is their hash, so a later revision's picture has another path. Null when Priory refused the file or no longer keeps it |
+| `reason` | string or null | Why Priory shows no picture, such as `it is not a PNG, JPEG, WebP, GIF, MP4 or WebM file`, or `no longer kept` once the sweep dropped its bytes |
 
-`GET /api/asks/{ask}/pictures/{n}` returns the bytes stored when the ask's revision was raised,
-with its `media` type, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff` and
-`Content-Security-Policy: sandbox`. It answers `404` for a picture Priory refused or does not hold.
+`GET /api/asks/{ask}/pictures/{n}?v=SHA256` returns the bytes stored when the ask's revision was
+raised, with its `media` type, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff` and
+`Content-Security-Policy: sandbox`. It answers `404` for a picture Priory refused or does not keep,
+and when `v` is missing or is not the stored hash, such as an earlier revision's.
 
 ## Queue
 

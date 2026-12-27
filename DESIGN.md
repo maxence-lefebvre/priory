@@ -1228,7 +1228,10 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   `--action-text`, over its length and size in `--type-small` `--text-2` and "Loads when you play
   it" in `--text-3`. A picture that did not load, or that Priory refused, keeps its caption and
   says why in `--type-small` `--warn-text` with a `triangle-alert` icon: "Not shown: an SVG or
-  HTML file is refused: it can carry script." A picture that did not load adds a Retry button
+  HTML file is refused: it can carry script." A picture that did not load or draw adds a Retry
+  button, and locks the options as an unread plan does. The options' note then says "A picture of
+  this ask did not load. Retry above, or answer without it." with an "Answer without it" ghost
+  button that opens them for that revision
   ([asks.md](docs/daemon/asks.md#pictures-in-an-ask)).
 - A quote sits in a 1 px `--line` box with `--radius-md` and 8 px by 12 px of padding, its text in
   `--text-2`. No block has a rule down one side. Strikethrough is in

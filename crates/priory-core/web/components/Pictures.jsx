@@ -1,10 +1,12 @@
 // An ask's pictures and videos in its markdown: each `![alt](path)` whose file Priory stored when the
 // ask was asked (docs/daemon/asks.md#pictures-in-an-ask). A picture keeps its box's height until it
-// loads, a video loads nothing until a tap, and a picture Priory refused says why in its place.
-import { createContext, memo, useContext, useState } from "react";
+// loads, a video loads nothing until a tap, and a picture Priory refused says why in its place. One
+// that does not load or draw says so, and locks the ask's answer until the person retries it or
+// chooses to answer without it (reads/pictures.js).
+import { createContext, memo, useContext, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { visible } from "../md.js";
-import { picture as pictureRead } from "../reads/pictures.js";
+import { markBroken, picture as pictureRead } from "../reads/pictures.js";
 import { Icon } from "./Icon.jsx";
 import { Large } from "./Viewer.jsx";
 
@@ -44,20 +46,35 @@ const Why = ({ children }) => <p className="why" role="note"><Icon name="triangl
 // The box a picture takes before it loads, from the size Priory measured, so the text under it never moves.
 const boxOf = (item) => ({ maxWidth: item.width ? `${item.width}px` : undefined, aspectRatio: item.width && item.height ? `${item.width} / ${item.height}` : undefined });
 
+// Notes a picture that did not load or draw, so the ask's answer waits, and one that now did.
+function useBroken(url, failed, shown) {
+  useEffect(() => {
+    if (failed) markBroken(url, failed);
+    else if (shown) markBroken(url, null);
+  }, [url, failed, shown]);
+}
+
 const Shot = memo(function Shot({ item, strict }) {
   const read = useQuery(pictureRead(item.url));
+  const [undrawn, setUndrawn] = useState(false);
   const alt = item.alt || item.path;
   const caption = <Caption item={item} strict={strict} />;
-  if (read.error) {
-    return <figure className="pic refused"><div className="refbox"><Why>{`Could not load it: ${read.error.message}.`}</Why><button type="button" className="ghost" onClick={() => read.refetch()}>Retry</button></div>{caption}</figure>;
+  const failed = read.error ? `Could not load it: ${read.error.message}.` : undrawn ? "Could not draw it: the browser cannot read it as a picture." : null;
+  useBroken(item.url, failed, Boolean(read.data));
+  const retry = () => {
+    setUndrawn(false);
+    read.refetch();
+  };
+  if (failed && !read.isFetching) {
+    return <figure className="pic refused"><div className="refbox"><Why>{failed}</Why><button type="button" className="ghost" onClick={retry}>Retry</button></div>{caption}</figure>;
   }
-  if (!read.data) return <figure className="pic"><div className="picbox wait" role="img" aria-label={alt} aria-busy="true" style={boxOf(item)} />{caption}</figure>;
+  if (!read.data || read.isFetching) return <figure className="pic"><div className="picbox wait" role="img" aria-label={alt} aria-busy="true" style={boxOf(item)} />{caption}</figure>;
   const drawn = { url: read.data, alt, width: item.width ?? 800, height: item.height ?? 600 };
   return (
     <figure className="pic">
       <Large drawn={drawn}>{(open) => (
         <button type="button" className="picbox" aria-label={`Open large: ${alt}`} onClick={open}>
-          <img src={read.data} alt={alt} width={item.width ?? undefined} height={item.height ?? undefined} style={boxOf(item)} />
+          <img src={read.data} alt={alt} width={item.width ?? undefined} height={item.height ?? undefined} style={boxOf(item)} onError={() => setUndrawn(true)} />
         </button>
       )}</Large>
       {caption}
@@ -67,20 +84,28 @@ const Shot = memo(function Shot({ item, strict }) {
 
 const Clip = memo(function Clip({ item, strict }) {
   const [asked, setAsked] = useState(false);
+  const [unplayed, setUnplayed] = useState(false);
   const read = useQuery({ ...pictureRead(item.url), enabled: asked });
   const alt = item.alt || item.path;
   const meta = [lengthOf(item.duration_ms), sizeOf(item.bytes)].filter(Boolean).join(", ");
-  const loading = asked && !read.data && !read.error;
+  const failed = read.error ? `Could not load it: ${read.error.message}.` : unplayed ? "Could not play it: the browser cannot read it as a video." : null;
+  useBroken(item.url, failed, Boolean(read.data));
+  const loading = asked && (read.isFetching || (!read.data && !failed));
+  const tap = () => {
+    if (!failed) return setAsked(true);
+    setUnplayed(false);
+    read.refetch();
+  };
   return (
     <figure className="vid">
-      {read.data
+      {read.data && !failed && !read.isFetching
         // oxlint-disable-next-line jsx-a11y/media-has-caption -- an agent's screen recording has no speech to caption, and its caption says what it shows
-        ? <video className="vidbox" src={read.data} controls autoPlay playsInline aria-label={alt} />
+        ? <video className="vidbox" src={read.data} controls autoPlay playsInline aria-label={alt} onError={() => setUnplayed(true)} />
         : (
-          <button type="button" className="vidbox" aria-busy={loading ? "true" : undefined} onClick={() => (read.error ? read.refetch() : setAsked(true))}>
+          <button type="button" className="vidbox" aria-busy={loading ? "true" : undefined} onClick={tap}>
             <span className="playbtn"><Icon name="play" size="s20" />{loading ? "Loading the video" : "Play video"}<span className="visually-hidden">{` ${alt}`}</span></span>
             {meta ? <span className="vmeta">{meta}</span> : null}
-            <span className={read.error ? "vnote t-warn" : "vnote"}>{read.error ? `Could not load it: ${read.error.message}. Tap to try again.` : "Loads when you play it"}</span>
+            <span className={failed && !loading ? "vnote t-warn" : "vnote"}>{failed && !loading ? `${failed} Tap to try again.` : "Loads when you play it"}</span>
           </button>
         )}
       <Caption item={item} strict={strict} />

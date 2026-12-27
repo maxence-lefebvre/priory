@@ -815,7 +815,7 @@ PRAGMA user_version = 245;
 
 // The pictures and videos an ask shows: each one its question, text or plan names beneath
 // `.priory/`, with what Priory measured of it or why it shows none, and the bytes stored once
-// per content.
+// per content. A row whose bytes the sweep dropped keeps its hash, with the reason "no longer kept".
 pub(super) const SCHEMA_246: &str = concat!(
     "CREATE TABLE IF NOT EXISTS ask_pictures (
   ask         INTEGER NOT NULL,
@@ -832,7 +832,7 @@ pub(super) const SCHEMA_246: &str = concat!(
   duration_ms INTEGER,
   reason      TEXT,
   PRIMARY KEY (ask, n),
-  CHECK ((sha256 IS NULL) = (reason IS NOT NULL))
+  CHECK (sha256 IS NOT NULL OR reason IS NOT NULL)
 );
 CREATE TABLE IF NOT EXISTS picture_bytes (
   sha256 TEXT PRIMARY KEY,

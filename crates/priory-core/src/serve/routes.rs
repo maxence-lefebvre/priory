@@ -278,7 +278,7 @@ pub(super) fn route(
         .strip_prefix("/api/asks/")
         .and_then(|rest| rest.split_once("/pictures/"))
     {
-        return ask_picture(db, ask, n);
+        return ask_picture(db, ask, n, query);
     }
     if matches!(Write::of(path), Some(Write::AbbotOrder)) {
         return abbots_order(db, served);
