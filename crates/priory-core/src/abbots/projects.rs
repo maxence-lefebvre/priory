@@ -156,11 +156,11 @@ pub(crate) fn adds_refused(
 }
 
 /// Each project of the abbot `id`, as `GET /api/abbots/{id}` serves it: its goal, workers, next
-/// daily wake, and its plan document's progress and next items.
+/// daily wake, its plan document's progress and next items, and with `issues` every issue's state.
 pub(crate) fn shown(
     db: &Connection,
     ledger: &Ledger,
-    id: &str,
+    (id, issues): (&str, bool),
     projects: &BTreeMap<String, Project>,
     now: Timestamp,
 ) -> rusqlite::Result<Value> {
@@ -206,10 +206,17 @@ pub(crate) fn shown(
             "next_wake": next_wake,
             "journal": journal,
         });
-        let (progress, next, text) = plan_of(plan.as_deref());
+        let plan = plan.map(|body| serde_json::from_str(&body).unwrap_or(Value::String(body)));
+        let (progress, next, text) = plan_of(plan.as_ref());
         item["progress"] = progress;
         item["next"] = next;
         item["plan_text"] = text;
+        if issues {
+            let plan = plan.unwrap_or_default();
+            let (issues, left_out) = super::plan::shown(db, (id, key), &plan)?;
+            item["issues"] = issues;
+            item["issues_left_out"] = left_out;
+        }
         shown.push(item);
     }
     Ok(Value::Array(shown))
@@ -217,14 +224,13 @@ pub(crate) fn shown(
 
 /// A plan document's progress `{done, planned}`, its first issues not done, and, for a body that is
 /// no issue list, its text.
-fn plan_of(body: Option<&str>) -> (Value, Value, Value) {
-    let Some(body) = body else {
+fn plan_of(parsed: Option<&Value>) -> (Value, Value, Value) {
+    let Some(parsed) = parsed else {
         return (Value::Null, json!([]), Value::Null);
     };
-    let parsed = serde_json::from_str::<Value>(body).unwrap_or(Value::String(body.to_owned()));
     let Some(issues) = parsed["issues"].as_array() else {
         let text = match parsed {
-            Value::String(text) => text,
+            Value::String(text) => text.clone(),
             other => other.to_string(),
         };
         return (Value::Null, json!([]), json!(text));
@@ -303,7 +309,7 @@ mod tests {
         ]})
         .to_string();
 
-        let (progress, next, text) = plan_of(Some(&body));
+        let (progress, next, text) = plan_of(Some(&serde_json::from_str(&body).unwrap()));
 
         assert_eq!(progress, json!({ "done": 1, "planned": 5 }));
         let ids: Vec<&str> = next
@@ -315,7 +321,7 @@ mod tests {
         assert_eq!(ids, ["ENG-2", "ENG-3", "ENG-4"]);
         assert_eq!(next[0]["waits"], "ENG-1 merges");
         assert_eq!(text, Value::Null);
-        let (progress, _, text) = plan_of(Some("\"First the shell, then the tables.\""));
+        let (progress, _, text) = plan_of(Some(&json!("First the shell, then the tables.")));
         assert_eq!(
             (progress, text),
             (Value::Null, json!("First the shell, then the tables."))

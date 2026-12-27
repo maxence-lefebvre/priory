@@ -184,7 +184,11 @@ fn a_day_counts_the_lines_of_its_merged_tasks_and_its_ended_and_requested_tasks(
             "day": "2026-11-16", "cost_usd": 2.0,
             "tokens": { "input": 2_000_000, "output": 0, "cache_read": 0, "cache_write": 0 },
             "unpriced": [], "unknown": 0, "merges": 2, "added": 200, "deleted": 40,
-            "lines_unknown": 0, "done": 2, "dropped": 1, "requested": 3,
+            "lines_unknown": 0, "done": 2, "dropped": 1, "requested": 3, "missing": [],
+            "landed": [
+                { "pull_request": "o/r#1", "title": null }, { "pull_request": "o/r#2", "title": null },
+            ],
+            "landed_more": 0,
             "cost_per_1k_added_usd": 10.0,
         })
     );
