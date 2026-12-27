@@ -314,7 +314,7 @@ fonts.
 
 ## Later slices
 
-None is built yet. Each slice is one pull request that leaves every page whole, and each updates
+Slices 1 and 2 are built. Each slice is one pull request that leaves every page whole, and each updates
 DESIGN.md for what it changes. Each web slice runs its stories at 1440, 1280, 768 and 390 px, light
 and dark.
 
@@ -323,7 +323,7 @@ and dark.
    and the Desk offers Cobalt once to a person with a theme. A person sees the new look on every
    page, and their own theme if they picked one. Proof: Shell stories in every theme, a story of
    the offer answered both ways, and `web:check` finds the license files.
-2. **Desk.** 56 px rows, the four filters and Later, the reader with its 680 px measure and side
+2. **Desk.** Built. 56 px rows, the four filters and Later, the reader with its 680 px measure and side
    facts, the dock with the star and the options sheet. Proof: Desk stories, including a row too
    narrow for its options, and the `Undo.test.jsx` walk.
 3. **Quick run.** A page from the Desk that lists asks whose every option `holdable` allows, on
