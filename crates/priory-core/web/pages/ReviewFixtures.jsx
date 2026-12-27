@@ -74,7 +74,8 @@ export const Following = ({ href, id }) => {
 };
 
 export const sectionOf = (canvas, path) => [...canvas.querySelectorAll(".dfile")].find((one) => one.getAttribute("aria-label") === path);
-export const codeOf = (section) => section?.querySelector("diffs-container")?.shadowRoot?.querySelector("code[data-code]");
+// The lines that take the focus: a side, or both sides of a wrapped split.
+export const codeOf = (section) => section?.querySelector("diffs-container")?.shadowRoot?.querySelector('[role="textbox"]');
 export const writes = (server, path, method = "POST") => server.sent.filter((request) => request.method === method && request.path.split("?")[0] === path);
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Picks line 10 of retry.rs, then line 11 with Shift and the arrow, by keyboard alone.
