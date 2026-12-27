@@ -5,6 +5,7 @@
 mod activity;
 pub(crate) mod caps;
 pub mod order;
+mod plan;
 pub(crate) mod projects;
 pub use caps::UNPRICED;
 pub(crate) mod states;
@@ -110,7 +111,8 @@ impl Abbots {
         Ok(json!(counts))
     }
 
-    /// Each abbot as `show` gives it, by id, read against one desk and one ledger.
+    /// Each abbot as `show` gives it but without its plans' issues, by id, read against one desk
+    /// and one ledger.
     pub fn panels(
         &self,
         db: &Connection,
@@ -122,14 +124,14 @@ impl Abbots {
         let mut listed = Vec::new();
         for id in self.0.keys() {
             listed.push(
-                self.read(db, &desk, &ledger, id, now)?
+                self.read(db, &desk, &ledger, (id, false), now)?
                     .expect("the id is listed"),
             );
         }
         Ok(listed)
     }
 
-    /// The abbot `id` with its lists, or none without such an abbot.
+    /// The abbot `id` with its lists and its plans' issues, or none without such an abbot.
     pub fn show(
         &self,
         db: &Connection,
@@ -142,7 +144,7 @@ impl Abbots {
         }
         let desk = crate::listing::desk(db, home, false, now)?;
         let ledger = caps::Ledger::read(db, &self.2, now)?;
-        self.read(db, &desk, &ledger, id, now)
+        self.read(db, &desk, &ledger, (id, true), now)
     }
 
     /// Each abbot's id and name.
@@ -169,7 +171,7 @@ impl Abbots {
         db: &Connection,
         desk: &Value,
         ledger: &caps::Ledger,
-        id: &str,
+        (id, issues): (&str, bool),
         now: Timestamp,
     ) -> rusqlite::Result<Option<Value>> {
         let Some(abbot) = self.0.get(id) else {
@@ -226,7 +228,7 @@ impl Abbots {
             }));
         }
         let viewing = crate::runners::local_consumer(db)?.1;
-        let mut projects = projects::shown(db, ledger, id, &abbot.projects, now)?;
+        let mut projects = projects::shown(db, ledger, (id, issues), &abbot.projects, now)?;
         // A project's running workers count from this machine's tasks, which a view-only one lacks.
         if viewing {
             for project in projects.as_array_mut().into_iter().flatten() {
