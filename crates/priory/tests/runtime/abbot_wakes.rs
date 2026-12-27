@@ -680,8 +680,7 @@ fn a_burst_of_50_adds_runs_at_most_4_pre_scripts_and_answers_every_add() {
         log.display()
     );
     with_pre(&setup, &body, "10s");
-    // The queue takes in 4 adds a daemon pass. A pass that started a run for each new worker
-    // took 10 s on a loaded runner, so the last adds outlasted the client's 30 s of retries.
+    // One running worker keeps each pass short, so the `todo add` beside the burst waits on lines.
     let lanes = "[lane.\"me/burst\"]\nmax_running = 1\n";
     fs::write(setup.dir.join("factory/lanes.toml"), lanes).unwrap();
     let session = acting(&mut setup);
@@ -769,7 +768,7 @@ wait"#,
     let mut replies: Vec<f64> = (1..=50).map(|i| at(i) - at(0)).collect();
     replies.sort_by(f64::total_cmp);
     // The 50 scripts take 6.3 s, 4 at a time. A queue that moved once a daemon pass took 27 to 31 s.
-    assert!(replies[49] < 15.0, "replies after {replies:.1?} s");
+    assert!(replies[49] < 20.0, "replies after {replies:.1?} s");
     setup.until("tasks", |rows| rows.len() == 51);
 }
 

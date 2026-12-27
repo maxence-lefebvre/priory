@@ -693,7 +693,7 @@ mod tests {
         };
         let unread = || Log::read(&bus, &consumer, OUTPUT, 1000).unwrap().len();
 
-        take_in(&bus, &consumer, &mut db, &trace, None).unwrap();
+        take_in(&bus, &consumer, &mut db, &trace, None, &mut |_| Ok(())).unwrap();
 
         let queued: i64 = db
             .query_row("SELECT count(*) FROM sends", [], |row| row.get(0))
@@ -703,7 +703,7 @@ mod tests {
 
         // A slow disk may need more passes. The log's own claim then waits to be read.
         for _ in 0..200 {
-            take_in(&bus, &consumer, &mut db, &trace, None).unwrap();
+            take_in(&bus, &consumer, &mut db, &trace, None, &mut |_| Ok(())).unwrap();
             if unread() == 0 {
                 break;
             }
@@ -749,6 +749,7 @@ mod tests {
             None,
             key,
             Instant::now() + Duration::from_secs(5),
+            &mut |_| Ok(()),
         )
         .unwrap();
 

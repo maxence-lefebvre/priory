@@ -506,6 +506,10 @@ pub(super) fn send(home: &Path, line: &str) -> Result<String, Reply> {
             503,
             &format!("{error}. Start `priory daemon` to write; reads still work"),
         )),
+        Err(error) if runtime::may_have_applied(&error) => Err(Reply::error(
+            504,
+            &format!("{error}: read the state before you retry"),
+        )),
         Err(error) => Err(Reply::error(
             504,
             &format!("{error}. The daemon may have applied it: read the state before you retry"),
