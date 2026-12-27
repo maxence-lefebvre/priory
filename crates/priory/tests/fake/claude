@@ -514,15 +514,21 @@ while :; do
   printf 'fake turn %s ended\n' "$turn"
   hook Stop
   echo "$turn" >> "$FAKE_DIR/stops.log"
-  # FAKE_DIR/panel-<n> holds a panel shown after turn n, which takes every key until an Esc closes it.
+  # FAKE_DIR/panel-<n> holds a panel shown after turn n, which takes every key until an Esc, or a
+  # key that FAKE_DIR/panel-<n>.keys lists one per line, closes it.
   if [ -e "$FAKE_DIR/panel-$turn" ]; then
     cat "$FAKE_DIR/panel-$turn"
     stty -icanon -echo
+    closed=escape
     while IFS= read -r -N 1 key || exit 0; do
       [ "$key" = $'\e' ] && break
+      if [ -e "$FAKE_DIR/panel-$turn.keys" ] && grep -qxF -- "$key" "$FAKE_DIR/panel-$turn.keys"; then
+        closed="key $key"
+        break
+      fi
     done
     stty icanon echo
-    echo escape >> "$FAKE_DIR/keys.log"
+    echo "$closed" >> "$FAKE_DIR/keys.log"
     printf '\e[H\e[2Jpanel closed\n'
   fi
 done

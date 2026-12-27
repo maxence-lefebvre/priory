@@ -17,6 +17,11 @@ lists every code a write can get.
 | `POST /api/asks/{id}/handover` | `priory handover --revision N ID [--person NAME]` | as above |
 | `POST /api/asks/{id}/comments` | | as above. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
 | `POST /api/asks/{id}/comments/{comment}/delete` | | as above |
+| `POST /api/tasks/{id}/review/drafts` | | `{"ok": "draft N kept on owner/repo#7"}`. See [Reviews](serve.md#reviews) |
+| `POST /api/tasks/{id}/review/drafts/{draft}/delete` | | `{"ok": "..."}`. See [Reviews](serve.md#reviews) |
+| `POST /api/tasks/{id}/review` | | `{"ok": "..."}`: the review is sent, or held until its undo ends. See [Reviews](serve.md#reviews) |
+| `DELETE /api/tasks/{id}/review/{call}` | | `{"ok": "..."}`: the review is undone. See [Reviews](serve.md#reviews) |
+| `POST /api/tasks/{id}/review/{call}/retry` | | `{"ok": "..."}`: a copy that did not reach GitHub tries again. See [Reviews](serve.md#reviews) |
 | `POST /api/snooze` | `priory snooze KIND ID (--for D \| --until T \| --clear)` | as above |
 | `POST /api/ack` | `priory ack KIND ID [--person NAME]` | as above |
 | `POST /api/request` | `priory add TEXT` | `{"key": "<task key>", "id": <task id>, "outcome": "<what it did>"}`. See [Writes](#writes) |
@@ -206,7 +211,7 @@ does. [waits.md](../daemon/waits.md#held-answers) explains what holds it and wha
 Each runbook write checks its body against this machine's state with the code that `priory runbook`
 runs, then publishes the write on the factory's log itself, so it needs no daemon. Every runner
 applies it as it reads the log. `{key}` is a batch id, a standalone runbook's slug, or its whole key,
-and `by` is `me`. See [standalone-runbooks.md](../design/standalone-runbooks.md#the-endpoints).
+and `by` is `me`. See [runbooks.md](../daemon/runbooks.md#the-endpoints).
 
 | Reply | When |
 | ----- | ---- |

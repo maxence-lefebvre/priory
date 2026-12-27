@@ -128,6 +128,7 @@ pub enum SocketLine {
     Comment,
     PlanComment,
     PlanUncomment,
+    Review,
     Push,
     Subscribe,
     Unsubscribe,
@@ -135,6 +136,8 @@ pub enum SocketLine {
     Label,
     BatchEdit,
     Move,
+    /// A person's start, stop or quiz answer of a review guide, from the web view.
+    Guide,
     Handover,
     Deliver,
     Keyboard,
@@ -144,7 +147,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 48] = [
+    pub const ALL: [SocketLine; 50] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -180,6 +183,7 @@ impl SocketLine {
         SocketLine::Comment,
         SocketLine::PlanComment,
         SocketLine::PlanUncomment,
+        SocketLine::Review,
         SocketLine::Push,
         SocketLine::Subscribe,
         SocketLine::Unsubscribe,
@@ -187,6 +191,7 @@ impl SocketLine {
         SocketLine::Label,
         SocketLine::BatchEdit,
         SocketLine::Move,
+        SocketLine::Guide,
         SocketLine::Handover,
         SocketLine::Deliver,
         SocketLine::Keyboard,
@@ -233,6 +238,7 @@ impl SocketLine {
             SocketLine::Comment => "comment",
             SocketLine::PlanComment => "plan_comment",
             SocketLine::PlanUncomment => "plan_uncomment",
+            SocketLine::Review => "review",
             SocketLine::Push => "push",
             SocketLine::Subscribe => "subscribe",
             SocketLine::Unsubscribe => "unsubscribe",
@@ -240,6 +246,7 @@ impl SocketLine {
             SocketLine::Label => "label",
             SocketLine::BatchEdit => "batch_edit",
             SocketLine::Move => "move",
+            SocketLine::Guide => "guide",
             SocketLine::Handover => "handover",
             SocketLine::Deliver => "deliver",
             SocketLine::Keyboard => "keyboard",
@@ -291,6 +298,7 @@ impl SocketLine {
             | SocketLine::Comment
             | SocketLine::PlanComment
             | SocketLine::PlanUncomment
+            | SocketLine::Review
             | SocketLine::Push
             | SocketLine::Subscribe
             | SocketLine::Unsubscribe
@@ -298,6 +306,7 @@ impl SocketLine {
             | SocketLine::Label
             | SocketLine::BatchEdit
             | SocketLine::Move
+            | SocketLine::Guide
             | SocketLine::Handover
             | SocketLine::Deliver
             | SocketLine::Keyboard
@@ -320,6 +329,7 @@ impl SocketLine {
                 &["revive"],
                 &["release"],
                 &["say"],
+                &["unsay"],
                 &["hold"],
             ],
             SocketLine::Overturn => &[&["overturn"]],

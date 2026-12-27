@@ -25,6 +25,8 @@ pub struct TaskAct<'a> {
     pub generation: i64,
     pub text: Option<&'a str>,
     pub step: Option<&'a str>,
+    /// The say `unsay` takes back, as `<runner>:<prompt>`.
+    pub say: Option<&'a str>,
     /// `cli` or `serve`.
     pub by: &'a str,
 }
@@ -40,6 +42,9 @@ pub fn act(log: &EventLog, act: &TaskAct) -> Result<String, Unsent> {
     }
     if let Some(step) = act.step {
         data["step"] = json!(step);
+    }
+    if let Some(say) = act.say {
+        data["say"] = json!(say);
     }
     send_to(
         log,
