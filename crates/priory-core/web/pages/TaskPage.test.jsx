@@ -109,18 +109,22 @@ test("an answered ask says who answered, and an auto answer says why and how to 
   assert.match(html, /<li id="ask-6" class="e auto">.*aria-label="Autopilot answered for you".*<b>high<\/b> confidence, the agent&#x27;s own\..*<dt>Why<\/dt><dd>the brief says so<\/dd><dt>Autopilot<\/dt><dd>it matched<\/dd>.*Until the agent gets it, priory answer replaces it\./);
 });
 
-test("a run's context lines say each gauge warning and compaction in plain text", (t) => {
+test("a run's context lines say each gauge warning, compaction and resume in plain text", (t) => {
   const html = draw(t, {
     runs: [{ id: 3, step: "implement", started: at(0), ended: at(5), end: "moved" }],
     context: [
+      { run: "3", kind: "resumed", line: "Resumed from a summary of the session", time: at(0) },
       { run: "3", kind: "warned", percent: 86, time: at(1) },
+      { run: "3", kind: "resumed", line: "Resumed the full session", time: at(1) },
       { run: "3", kind: "compacted", before: 871204, after: 61530, time: at(2) },
       { run: "3", kind: "compacted", before: 905000, timed_out: 1, time: at(4) },
       { run: "9", kind: "warned", percent: 99, time: at(4) },
     ],
   });
   assert.deepEqual([...html.matchAll(/<li><span(?: class="t-warn")?>([^<]+)<\/span>/g)].map(([, line]) => line), [
+    "Resumed from a summary of the session",
     "Context at 86%: told the agent to finish its step",
+    "Resumed the full session",
     "Compacted from 871k to 62k tokens",
     "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway",
   ]);
@@ -231,6 +235,13 @@ test("the dock answers the open ask: one tap for an answer it can undo, two for 
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, review: true }] })), /<span>prod<small>Tap twice<\/small>/);
   const command = { ...OPEN, command: { argv: ["make", "deploy"], runs: ["prod"] } };
   assert.match(dock(draw(t, {}, { asks: [command] })), /<a class="btn primary" href="\/asks\/4">Answer: Which cluster\?<\/a>/);
+});
+
+test("the thread's open ask shows the plan its asker attached after what the agent asks, with its comment hint", (t) => {
+  const plan_file = { ask: 4, revision: 1, step: null, run: null, files: [{ path: "/w/7/docs/plan.md", text: "# Plan\n\n- Retry twice.", truncated: false }], comments: [] };
+  const html = draw(t, {}, { asks: [{ ...OPEN, approves_plan: true, plan_file }] });
+  assert.match(html, /id="ask-4".*What the agent asks.*<\/li><li id="plan" class="e sect">.*plan\.md.*Retry twice\./);
+  assert.match(html, /Tap a block to comment/, "the plan of this revision takes comments");
 });
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));

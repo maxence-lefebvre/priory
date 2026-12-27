@@ -680,6 +680,10 @@ fn a_burst_of_50_adds_runs_at_most_4_pre_scripts_and_answers_every_add() {
         log.display()
     );
     with_pre(&setup, &body, "10s");
+    // The queue takes in 4 adds a daemon pass. A pass that started a run for each new worker
+    // took 10 s on a loaded runner, so the last adds outlasted the client's 30 s of retries.
+    let lanes = "[lane.\"me/burst\"]\nmax_running = 1\n";
+    fs::write(setup.dir.join("factory/lanes.toml"), lanes).unwrap();
     let session = acting(&mut setup);
     let out = setup.dir.join("burst");
     fs::create_dir_all(&out).unwrap();
@@ -688,7 +692,7 @@ fn a_burst_of_50_adds_runs_at_most_4_pre_scripts_and_answers_every_add() {
         .arg("-c")
         .arg(
             r#"for i in $(seq 50); do
-  ( "$0" add --workflow implement --repo owner/repo "$1" "Burst add $i." >"$2/out.$i" 2>&1
+  ( "$0" add --workflow implement --repo owner/repo --lane me/burst "$1" "Burst add $i." >"$2/out.$i" 2>&1
     echo $? >"$2/code.$i" ) &
 done
 wait"#,

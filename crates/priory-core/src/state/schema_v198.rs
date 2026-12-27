@@ -801,11 +801,43 @@ CREATE TABLE IF NOT EXISTS guide_answers (
 PRAGMA user_version = 244;
 ";
 
+// What the dialog that holds a run's prompts back shows: its question, its lines, when they last
+// changed, and the answer Priory gave the offer to resume from a summary. Its row goes with the
+// run's `run_dialogs` row.
+pub(super) const SCHEMA_245: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS run_dialog_screens (
+  run      INTEGER PRIMARY KEY,
+  question TEXT NOT NULL,
+  shown    TEXT NOT NULL,
+  moved    TEXT NOT NULL,
+  answered TEXT CHECK (answered IN ('summary', 'full'))
+);
+CREATE TRIGGER IF NOT EXISTS a_gone_dialog_takes_its_screen AFTER DELETE ON run_dialogs BEGIN
+  DELETE FROM run_dialog_screens WHERE run = OLD.run;
+END;
+",
+    bumps!("run_dialog_screens"),
+    "PRAGMA user_version = 245;
+"
+);
+
+// The plan documents an asker attached to an ask of the `ask` tool or `priory ask`: the folder
+// each lies beneath, each path, what the ask shows of it and each one's hash.
+pub(super) const SCHEMA_246: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
+  ask      INTEGER PRIMARY KEY,
+  folder   TEXT NOT NULL,
+  paths    TEXT NOT NULL,
+  files    TEXT NOT NULL,
+  contents TEXT NOT NULL
+);
+PRAGMA user_version = 246;
+";
+
 // A person's review comments on a pull request, inside Priory: each draft on a range of lines of a
 // file at a head, or on a point of a screenshot, and each review that sends some of them. They are
 // keyed by repository, pull request and head, with the task an optional link, so a teammate's pull
 // request can take them later. A review with an answer holds it in `pending_answers` under its call.
-pub(super) const SCHEMA_245: &str = concat!(
+pub(super) const SCHEMA_247: &str = concat!(
     "CREATE TABLE IF NOT EXISTS review_drafts (
   id       INTEGER PRIMARY KEY,
   call     TEXT,
@@ -865,6 +897,6 @@ CREATE INDEX IF NOT EXISTS reviews_posts ON reviews (next_try)
 CREATE INDEX IF NOT EXISTS reviews_of_pull ON reviews (repo, pull, by, created);
 ",
     bumps!("review_drafts", "reviews"),
-    "PRAGMA user_version = 245;
+    "PRAGMA user_version = 247;
 "
 );

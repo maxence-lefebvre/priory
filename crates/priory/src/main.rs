@@ -35,7 +35,7 @@ use crate::run::{relate, subscription};
 use crate::runs::gate::{memory, project_gate};
 use crate::runs::hook::{hook, outside_hook, outside_mcp};
 use crate::runs::journal::journal;
-use crate::runs::{ask, linked, progress, tldr};
+use crate::runs::{ask, linked, planned, progress, tldr};
 use crate::set_up::check::{check, draw};
 use crate::set_up::{abbots, cloud, flows, links, log, schedules, views};
 use crate::watch::attach::{attach, screen};
@@ -316,8 +316,10 @@ fn main() -> ExitCode {
         Some("consult") => consult(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("ask") => {
             let args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
-            match linked(&args) {
-                Some((rest, links)) if rest.len() == 2 => ask(&rest[0], &rest[1], &links),
+            match planned(&args).and_then(|(args, plans)| Some((linked(&args)?, plans))) {
+                Some(((rest, links), plans)) if rest.len() == 2 => {
+                    ask(&rest[0], &rest[1], &links, &plans)
+                }
                 _ => usage(),
             }
         }

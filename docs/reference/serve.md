@@ -539,6 +539,7 @@ And these objects:
 | `diff` | object or null | The totals of the task's [diff](#diff), without its files. Null for a task removed while it was read |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at`. `conflict` is null, or, while the pull request is open and the intake's newest merge news says its head conflicts with its base ([`github.pull_request.conflicted`](events.md#githubpull_requestconflicted) with no later `conflict_ended`): `base`, `base_sha`, `head_sha`, `since`, the news's time, and `woken`, whether the daemon already woke the task's agent to resolve it at that head |
 | `pull_requests` | array | Every pull request of the task's stack that has stored GitHub events, newest first, else the one `pull_request` names, each shaped as `pull_request`. Empty when it has none |
+| `own_pull_request` | object or null | The newest of `pull_requests` whose branch is the task's own, shaped as `pull_request`. The task's diff, its description and the review page read it. Without one, the diff is the branch's, and there is no description and no review page |
 
 ## Diff
 
@@ -673,6 +674,31 @@ line's bytes that are not UTF-8 read as `�`. A side of no lines names the line
 Both reads answer `400` for an unknown parameter, a sha that is not 40 or 64 hex digits, or one
 commit without the other, and `404` for a commit never fetched from GitHub or a task that does not
 exist.
+
+### `GET /api/tasks/{id}/description`
+
+The description of the task's pull request, the one `own_pull_request` names, for the [review page](../design/review-page.md). It
+takes no parameter: any answers `400`. A task that does not exist answers `404`, and so does another
+runner's task, with a sentence that names the runner. A task with no pull request of its own branch answers
+`{"state": "none", "reason": "the task has no pull request"}`.
+
+It reads the body from one of two places. A closed pull request's body comes from the newest
+`github.pull_request.closed` event the intake stored with one. An open one's comes from GitHub,
+through the intake's `gh` login, in the server's lane for diffs. That read gets 10 s, with no retry,
+and a second request for the same head waits for the read in flight. A GitHub read is kept per head
+for 60 s, a failed one for 30 s, and at most 16 of them are kept. A failed read answers `state` `failed`,
+`reason` `GitHub did not answer with the description`, and the pull request's fields below. The
+server's log names the cause.
+
+| Field | Meaning |
+| ----- | ------- |
+| `repo`, `number`, `title`, `url` | The pull request |
+| `state` | `ready`, `failed` or `none` |
+| `source` | `stored` or `github` |
+| `body` | Its Markdown, which its author wrote: untrusted text |
+| `cut` | True when the body was longer than 64 KB and cut there, on a character's boundary |
+| `head` | The head GitHub named with it, or for a stored body the pull request's last head the intake read |
+| `at` | When GitHub last changed the pull request, or when the stored event came, in RFC 3339 |
 
 On a debug build on a busy desktop, with 5 changed files, the detail took 57 to 62 ms on its first
 read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the first read and
@@ -937,7 +963,7 @@ read from its entries and their pull requests on each request, and are never sto
 steps, gates, notes and order come from the [`priory.runbook.*` messages](events.md#runbooks) that
 `priory runbook` publishes. See
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page) and
-[docs/design/standalone-runbooks.md](../design/standalone-runbooks.md).
+[docs/daemon/runbooks.md](../daemon/runbooks.md).
 
 | Field | Meaning |
 | ----- | ------- |
@@ -1405,7 +1431,7 @@ as the web view:
   and `cancel`; see [Queue](#queue) and [runs.md](../daemon/runs.md#queue).
 - Reports, picks and comments on rows: [reports.md](../daemon/reports.md).
 - Ask fields: `what_waits`, `next_action`, `title` and a Markdown `text`, in
-  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links).
+  [tools.md](tools.md#askquestion-options-recommendation-tradeoff-confidence-rationale-review-title-text-whatwaits-nextaction-command-links-plans).
 - Ask history: each ask's `revisions` and `refused` answers, in `priory asks --json`.
 - Task detail: `priory task ID --json` prints a task's `brief`, `plan`, `pull_request` and runs.
 

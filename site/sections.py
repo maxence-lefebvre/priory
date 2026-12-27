@@ -11,6 +11,7 @@ SECTIONS = [
         ("First steps", [
             ("docs/installing-a-release.md", "install"),
             ("GETTING_STARTED.md", "first-task"),
+            ("docs/letting-github-start-tasks.md", "github-tasks"),
             ("docs/starting-from-a-starter.md", "starters"),
         ]),
     ]),
@@ -121,6 +122,7 @@ SECTIONS = [
             ("docs/daemon/sessions.md", "sessions"),
             ("docs/daemon/tools.md", "tools"),
             ("docs/daemon/batches.md", "batches"),
+            ("docs/daemon/runbooks.md", "runbooks"),
             ("docs/daemon/relations.md", "relations"),
             ("docs/daemon/signals.md", "signals"),
             ("docs/daemon/outbox.md", "outbox"),
@@ -198,9 +200,12 @@ FOLDERS = {
 TABS = ["Start", "Guides", "Reference", "Concepts"]
 UNSEARCHED = ["Project"]
 
-# Addresses of pages that were merged into others before the sections: (old address, page, anchor).
+# Addresses of pages that were merged into others, and of built design notes that became pages:
+# (old address, page, anchor).
 MERGED = [
     ("docs/daemon/memory-gate.html", "docs/daemon/room.md", "memory-gate"),
     ("docs/daemon/agents-slice.html", "docs/daemon/room.md", "agents-slice"),
     ("docs/daemon/kept-runs.html", "docs/daemon/sessions.md", "kept-runs"),
+    ("docs/design/standalone-runbooks.html", "docs/daemon/runbooks.md", "standalone-runbooks"),
+    ("project/design/standalone-runbooks.html", "docs/daemon/runbooks.md", "standalone-runbooks"),
 ]

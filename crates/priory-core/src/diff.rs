@@ -170,8 +170,9 @@ fn located(
             "{repo} is not a GitHub repository"
         )))));
     }
-    // The pull request of the task's own branch: a task of a stack owns several. Its base is the
-    // newest the intake read, as the detail's `pull_request.base` shows it.
+    // The pull request the review reads, which its description and the page read too: a task of a
+    // stack owns several. Its base is the newest the intake read, as the detail shows it. A review's
+    // own pull request `subject` stays its pull request once the task moves on.
     type Pull = (
         String,
         Option<String>,
@@ -179,19 +180,23 @@ fn located(
         Option<String>,
         String,
     );
-    let pull: Option<Pull> = db
-        .query_row(
-            "SELECT pr.subject, pr.base,
-               (SELECT json_extract(data, '$.base_branch') FROM inbox WHERE subject = pr.subject
+    let own = match subject {
+        Some(subject) => Some(subject.to_owned()),
+        None => crate::listing::own_pull_request(db, task)?,
+    };
+    let pull: Option<Pull> = match own {
+        Some(subject) => Some(db.query_row(
+            "SELECT ?2, pr.base,
+               (SELECT json_extract(data, '$.base_branch') FROM inbox WHERE subject = ?2
                   AND type LIKE 'github.pull_request%'
                   AND json_extract(data, '$.base_branch') IS NOT NULL ORDER BY seq DESC LIMIT 1),
-               (SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = pr.subject
+               (SELECT json_extract(data, '$.head_sha') FROM inbox WHERE subject = ?2
                   AND type LIKE 'github.pull_request%'
                   AND json_extract(data, '$.head_sha') IS NOT NULL ORDER BY seq DESC LIMIT 1),
                pr.state
-             FROM (SELECT base, state, substr(resource, 8) AS subject FROM pull_requests
-                   WHERE task = ?1 AND branch = ?2 ORDER BY rowid DESC LIMIT 1) AS pr",
-            rusqlite::params![task, branch],
+             FROM (SELECT base, state FROM pull_requests WHERE task = ?1 AND resource = 'github:' || ?2
+                   ORDER BY rowid DESC LIMIT 1) AS pr",
+            rusqlite::params![task, subject],
             |row| {
                 Ok((
                     row.get(0)?,
@@ -201,8 +206,9 @@ fn located(
                     row.get(4)?,
                 ))
             },
-        )
-        .optional()?;
+        )?),
+        None => None,
+    };
     let (names, hint) = match pull {
         Some((subject, stored, moved, head, state)) => {
             let (of, number) = subject.rsplit_once('#').unwrap_or((&subject, ""));

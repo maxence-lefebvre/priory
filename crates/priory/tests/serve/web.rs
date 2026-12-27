@@ -119,6 +119,32 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
     for path in ["/chart.js", "/chart.000000000000.js"] {
         assert_eq!(fetch(&address, path).0, 404, "{path}");
     }
+    // The diff's files likewise, under /diff.<hash>/, which only the review page imports.
+    let diff = fs::read_to_string(dist.join("diff.hash")).unwrap();
+    for entry in fs::read_dir(dist.join("diff")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let path = format!("/diff.{diff}/{name}");
+        let (status, head, body) = fetch(&address, &path);
+        assert_eq!(status, 200, "{path}");
+        assert_eq!(
+            header(&head, "content-type"),
+            Some("text/javascript; charset=utf-8")
+        );
+        assert_eq!(
+            body,
+            fs::read(dist.join("diff").join(&name)).unwrap(),
+            "{path}"
+        );
+    }
+    assert!(
+        app.contains(&format!("/diff.{diff}/"))
+            && app.contains("\"page.js\"")
+            && app.contains("\"view.js\""),
+        "app.js imports the page and the diff from this build's folder"
+    );
+    for path in ["/diff.000000000000/view.js", "/diff.js"] {
+        assert_eq!(fetch(&address, path).0, 404, "{path}");
+    }
     let licenses = fs::read(root.join("crates/priory-core/web/dist/LICENSES.txt")).unwrap();
     assert_eq!(fetch(&address, "/licenses.txt").2, licenses);
     let licenses = String::from_utf8(licenses).unwrap();
