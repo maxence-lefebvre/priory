@@ -16,7 +16,8 @@ import { Mark } from "./Mark.jsx";
 import { Markdown } from "./Md.jsx";
 import { InThread, TaskSections } from "./TaskSections.jsx";
 import { Linked, Time } from "./Text.jsx";
-import { AskNotice, Why } from "../pages/Asks.jsx";
+import { AskNotice } from "../pages/Asks.jsx";
+import { Why } from "./AskSections.jsx";
 
 /** One entry of the thread: who or what, its time, then what it says. */
 export const Entry = memo(function Entry({ id, kind, mark, who, time, children }) {
@@ -54,10 +55,11 @@ const Withdrawn = memo(function Withdrawn({ id, ask }) {
   );
 });
 
-// A context record of a run as one line: a gauge warning or a compaction (docs/daemon/sessions.md).
+// A context record of a run as one line: a gauge warning, a compaction, or the line the server wrote, as for a resume (docs/daemon/sessions.md).
 function contextWords(row) {
   const tokens = (/** @type {number} */ count) => tokenText({ input: count });
   if (row.kind === "warned") return `Context at ${row.percent}%: told the agent to finish its step`;
+  if (row.line) return row.line;
   if (row.timed_out) return `Compaction${row.before == null ? "" : ` of ${tokens(row.before)} tokens`} timed out after 5 min: held prompts sent anyway`;
   return `Compacted from ${tokens(row.before)} to ${tokens(row.after)} tokens`;
 }
@@ -114,7 +116,7 @@ const Event = memo(function Event({ id, event, task, nameOf }) {
  */
 const OpenAsk = memo(function OpenAsk({ ask }) {
   const routed = routedNote(ask);
-  return (
+  const why = (
     <Why ask={ask} id={`ask-${ask.id}`} head={<><p className="ctx"><span>asked <Time iso={ask.since} /></span>{routed ? <span className="tag routed">{routedMark(ask)}</span> : null}</p><p className="aq"><Linked text={askHeading(ask)} repo={ask.repo} /></p></>}>
       {ask.risk_estimate ? <p className="note"><Icon name="lock" size="s15" /><span>{ask.risk_estimate.line}</span></p> : null}
       {routed ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routed}</p> : null}
@@ -123,6 +125,8 @@ const OpenAsk = memo(function OpenAsk({ ask }) {
       <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Open ask ${ask.id}: its history, a note, snooze or dismiss`}</a>
     </Why>
   );
+  // The plan its asker attached follows what the agent asks, with its comments.
+  return ask.plan_file ? <>{why}<TaskSections task={{ plan_file: ask.plan_file, repo: ask.repo }} only={["plan"]} ask={ask} /></> : why;
 });
 
 const Row = memo(function Row({ row, task, nameOf }) {

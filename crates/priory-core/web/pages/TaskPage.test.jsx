@@ -22,10 +22,11 @@ const { Rebase } = await import("../components/Rebase.jsx");
 const TASK = { id: 7, revision: 281, key: "ENG-7", workflow: "build", step: "implement", state: "blocked", lane: "web", band: "now", tldr: "Fix <b>it</b>", reason: "waits on #3", repo: "acme/shop", asks: [], runs: [], inbox: [] };
 const at = (minute) => new Date(Date.UTC(2026, 10, 25, 10, minute)).toISOString();
 
-function render(t, node, flows) {
+function render(t, node, flows, task = null) {
   const cache = client({ api: async () => ({}) });
   cache.setQueryData(["links"], [{ pattern: "#(\\d+)", url: "https://github.com/{repo}/issues/$1" }]);
   if (flows) cache.setQueryData(["flows"], flows);
+  if (task) cache.setQueryData(["task", task.id], task);
   t.after(() => cache.clear());
   return renderToStaticMarkup(<QueryClientProvider client={cache}>{node}</QueryClientProvider>);
 }
@@ -34,7 +35,7 @@ function render(t, node, flows) {
 function draw(t, task, { asks = [], target = null } = {}) {
   const full = { ...TASK, ...task };
   const open = openOf(asks, full);
-  return render(t, <><Thread task={full} tasks={[]} rows={threadOf(full)} open={open} target={target} terminal={<Terminal task={full} />} /><Dock task={full} open={open} target={target} /></>);
+  return render(t, <><Thread task={full} tasks={[]} rows={threadOf(full)} open={open} target={target} terminal={<Terminal task={full} />} /><Dock task={full} open={open} target={target} /></>, null, full);
 }
 
 const head = (t, task, flows) => render(t, <TaskHead task={{ ...TASK, ...task }} />, flows);
@@ -109,18 +110,22 @@ test("an answered ask says who answered, and an auto answer says why and how to 
   assert.match(html, /<li id="ask-6" class="e auto">.*aria-label="Autopilot answered for you".*<b>high<\/b> confidence, the agent&#x27;s own\..*<dt>Why<\/dt><dd>the brief says so<\/dd><dt>Autopilot<\/dt><dd>it matched<\/dd>.*Until the agent gets it, priory answer replaces it\./);
 });
 
-test("a run's context lines say each gauge warning and compaction in plain text", (t) => {
+test("a run's context lines say each gauge warning, compaction and resume in plain text", (t) => {
   const html = draw(t, {
     runs: [{ id: 3, step: "implement", started: at(0), ended: at(5), end: "moved" }],
     context: [
+      { run: "3", kind: "resumed", line: "Resumed from a summary of the session", time: at(0) },
       { run: "3", kind: "warned", percent: 86, time: at(1) },
+      { run: "3", kind: "resumed", line: "Resumed the full session", time: at(1) },
       { run: "3", kind: "compacted", before: 871204, after: 61530, time: at(2) },
       { run: "3", kind: "compacted", before: 905000, timed_out: 1, time: at(4) },
       { run: "9", kind: "warned", percent: 99, time: at(4) },
     ],
   });
   assert.deepEqual([...html.matchAll(/<li><span(?: class="t-warn")?>([^<]+)<\/span>/g)].map(([, line]) => line), [
+    "Resumed from a summary of the session",
     "Context at 86%: told the agent to finish its step",
+    "Resumed the full session",
     "Compacted from 871k to 62k tokens",
     "Compaction of 905k tokens timed out after 5 min: held prompts sent anyway",
   ]);
@@ -224,13 +229,40 @@ test("an armed Cancel asks for a second tap, and an action in flight disables th
 
 const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: at(0), question: "Which cluster?", options: ["staging", "prod"], recommendation: "staging", risk: [] };
 
-test("the dock answers the open ask: one tap for an answer it can undo, two for an irreversible one, and Answer… when the options do not fit", (t) => {
+test("the dock answers the open ask: one tap for an answer it can undo, two for an irreversible one", (t) => {
   const html = dock(draw(t, {}, { asks: [OPEN] }));
-  assert.match(html, /<div class="opts card-opts" role="group" aria-label="Options for Which cluster\?" data-ask="4"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div>/);
+  assert.match(html, /<div class="opts card-opts pair" role="group" aria-label="Options for Which cluster\?" data-ask="4"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, risk: ["irreversible"] }] })), /<span>staging<small>Recommended\. Tap twice<\/small><\/span>.*<span>prod<small>Tap twice<\/small><\/span>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, review: true }] })), /<span>prod<small>Tap twice<\/small>/);
-  const command = { ...OPEN, command: { argv: ["make", "deploy"], runs: ["prod"] } };
-  assert.match(dock(draw(t, {}, { asks: [command] })), /<a class="btn primary" href="\/asks\/4">Answer: Which cluster\?<\/a>/);
+});
+
+test("the dock answers every ask with options, as the Desk's card does, and Answer… is left for an ask with none", (t) => {
+  const options = (count) => Array.from({ length: count }, (_, at) => `option ${at + 1}`);
+  const plan = { ask: 4, revision: 1, files: [{ from: "plan.md", path: ".priory/plan.md", text: "# Plan\n\nShip it." }] };
+  const kinds = {
+    command: [{ ...OPEN, command: { argv: ["make", "deploy"], runs: ["prod"] } }, {}],
+    plan: [{ ...OPEN, approves_plan: true }, { plan_file: plan }],
+    "batch go": [{ ...OPEN, key: "batch:2026-12-26-1" }, {}],
+    "5 options": [{ ...OPEN, options: options(5), recommendation: "option 1" }, {}],
+  };
+  for (const [kind, [ask, task]] of Object.entries(kinds)) {
+    const html = dock(draw(t, task, { asks: [ask] }));
+    assert.match(html, /<div class="opts card-opts[^"]*" role="group" aria-label="Options for Which cluster\?" data-ask="4">/, kind);
+    assert.doesNotMatch(html, /Answer: /, kind);
+  }
+  assert.equal(dock(draw(t, {}, { asks: [{ ...OPEN, options: options(5) }] })).match(/class="opt /g).length, 5, "all 5 options show");
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, approves_plan: true }] })), /<p class="note"><svg[^>]*>.*?<\/svg><span>Reading the plan of revision 1 before you answer\.<\/span><\/p>/, "a plan not yet read locks the options");
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, key: "batch:2026-12-26-1" }] })), /Reading the plan of revision 1/, "so does a batch's plan");
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, options: [] }] })), /<a class="btn primary" href="\/asks\/4">Answer: Which cluster\?<\/a>/);
+});
+
+test("the thread's open ask shows the plan its asker attached after what the agent asks, with its comment hint", (t) => {
+  const plan_file = { ask: 4, revision: 1, step: null, run: null, files: [{ path: "/w/7/docs/plan.md", text: "# Plan\n\n- Retry twice.", truncated: false }], comments: [] };
+  const html = draw(t, {}, { asks: [{ ...OPEN, approves_plan: true, plan_file }] });
+  assert.match(html, /id="ask-4".*What the agent asks.*<\/li><li id="plan" class="e sect">.*plan\.md.*Retry twice\./);
+  assert.match(html, /Tap a block to comment/, "the plan of this revision takes comments");
+  const wrapped = { ...plan_file, files: [{ ...plan_file.files[0], text: "Retry twice, then\nstop and ask." }] };
+  assert.match(draw(t, {}, { asks: [{ ...OPEN, approves_plan: true, plan_file: wrapped }] }), /<p>Retry twice, then stop and ask\.<\/p>/, "its paragraph's lines flow");
 });
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -289,7 +321,7 @@ test("a held answer shows on every tab from the ask's pending, counts down, and 
   assert.equal(answers.get().notices.get(4), "Too late to undo: prod was sent.", "an Undo too late has its own words");
   t.mock.timers.tick(3200);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, pending }] })), /<span aria-hidden="true">Sending…<\/span><\/span><button type="button" class="btn">.*Undo<\/button><\/div>/, "past its deadline Undo stays until the server says the answer applied");
-  assert.match(dock(draw(t, {}, { asks: [OPEN] })), /<p class="sr" role="status"><\/p><div class="opts card-opts"/, "the live region stays mounted once the answer goes");
+  assert.match(dock(draw(t, {}, { asks: [OPEN] })), /<p class="sr" role="status"><\/p><div class="opts card-opts pair"/, "the live region stays mounted once the answer goes");
 });
 
 test("a device clock running fast counts the time the server says is left from when the read arrived, and keeps Undo", (t) => {

@@ -36,8 +36,11 @@ export default {
       toolbar: { title: "Mode", items: ["system", "light", "dark"], dynamicTitle: true },
     },
   },
-  initialGlobals: { theme: "graphite", mode: "system" },
-  parameters: { viewport: { options: SIZES } },
+  // `web:stories` runs each story in light and in dark (vitest.config.js).
+  initialGlobals: { theme: "graphite", mode: import.meta.env.STORY_MODE ?? "system" },
+  // An a11y violation fails the story under `web:stories`. A story with a known larger fault sets
+  // `a11y: { test: "todo" }` and names the fault beside it.
+  parameters: { viewport: { options: SIZES }, a11y: { test: "error" } },
   // A narrow story runs on a touch screen under `web:stories` (hands.js), as a phone does.
   async beforeEach(context) {
     const seat = globalThis.priorySeat;

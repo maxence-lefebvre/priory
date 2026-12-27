@@ -427,6 +427,8 @@ When its text links an issue that an active task of another workflow holds, on a
 
 Inside a run, the daemon adds it, reads the run from the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled `abbot=<id>`.
 
+When no reply comes, it sends the add again with the same call id for up to 30 s, so the daemon adds it once. If it then gives up, it says how long it waited in all, that the add may already be stored, and to run `priory tasks` before you add it again.
+
 | Flag | Meaning |
 | ---- | ------- |
 | `--workflow <name>` | The workflow, instead of the CLI trigger's |
@@ -545,7 +547,7 @@ Shows or changes a runbook: the steps of a batch's rollout, or of a runbook that
 | `--undo` | Unmarks a step marked done by mistake, so it is to do again |
 | `--by NAME` | Who writes it, $USER by default |
 
-See [Runbooks that belong to no batch: The command](../design/standalone-runbooks.md#the-command), [`serve` endpoints: Runbooks](serve.md#runbooks) and [Events: Runbooks](events.md#runbooks).
+See [Standalone runbooks: The command](../daemon/runbooks.md#the-command), [`serve` endpoints: Runbooks](serve.md#runbooks) and [Events: Runbooks](events.md#runbooks).
 
 ### `priory adopt`
 
@@ -765,7 +767,9 @@ See [Desk: Revive](../daemon/desk.md#revive) and [Several runners: Acting on ano
 
 Sends a task's agent a message, and wakes it if it sleeps.
 
-It reopens a done task whose pull request is open, and refuses any other ended task. A `TEXT` it accepts reaches the current run, or the first prompt of the task's next generation. A task that has not started keeps it for its first run.
+It reopens a done task whose pull request is open, and refuses any other ended task. A task done in the last 10 minutes whose pull request no event named yet keeps `TEXT` until one does.
+
+A `TEXT` it accepts reaches the current run, or the first prompt of the task's next generation. A task that has not started keeps it for its first run.
 
 With `KEY`, it reaches the task on whichever runner holds it, and a key wins over `RUNNER:KEY`. With `RUNNER:KEY`, it sends the say to another runner's task, as `priory resume` describes.
 
@@ -778,10 +782,15 @@ See [Desk: Say](../daemon/desk.md#say) and [Several runners: Saying to a task by
 ### `priory unsay`
 
 - `priory unsay TASK PROMPT`
+- `priory unsay [DIR] (KEY | RUNNER:KEY) SAY`
 
-Takes back the say `PROMPT` that the task keeps for its next run, as `priory say` and `priory task TASK --json` number it, before that run reads it.
+Takes back a say that the task keeps for its next run, before that run reads it.
 
-See [Desk: Say](../daemon/desk.md#say).
+`PROMPT` is the say's number, as `priory say` and `priory task TASK --json` number it.
+
+With `KEY`, `SAY` names it as `RUNNER:PROMPT`, after the runner that first kept it, or `RUNNER:late/N` for a say kept for a done task, as `priory.task.held` lists it. It reaches the task on whichever runner holds `KEY` now.
+
+See [Desk: Say](../daemon/desk.md#say) and [Several runners: A say moves with its task](../daemon/runners.md#a-say-moves-with-its-task).
 
 ### `priory claim`
 
@@ -1552,17 +1561,18 @@ See [MCP tools: progress(goal?, acceptanceCriteria?, latestChange?, nextAction?)
 
 ### `priory ask`
 
-- `priory ask ID JSON [--link TITLE=URL]...`
+- `priory ask ID JSON [--link TITLE=URL]... [--plan FILE]...`
 
 Stores an ask from a session Priory did not start.
 
-It checks the links only against the secrets of the factory its own `PRIORY_FACTORY` names, and warns on stderr when that names no factory that loads.
+It checks the links only against the secrets of the factory its own `PRIORY_FACTORY` names, and warns on stderr when that names no factory that loads. When the ask names a local Markdown file and attaches none, stderr says so and names `--plan`.
 
 | Flag | Meaning |
 | ---- | ------- |
 | `--link TITLE=URL` | Adds a link after the ones links in JSON lists, split at the first =, its kind inferred |
+| `--plan FILE` | Attaches a Markdown file beneath the command's folder, after the ones plans lists, at most 2, shown in the ask's Plan section |
 
-See [MCP tools: Asks from outside Priory](tools.md#asks-from-outside-priory) and [MCP tools: Links](tools.md#links).
+See [MCP tools: Asks from outside Priory](tools.md#asks-from-outside-priory), [MCP tools: Links](tools.md#links) and [Delivering outside answers: Plans an asker attaches](../daemon/asks.md#plans-an-asker-attaches).
 
 ### `priory journal`
 

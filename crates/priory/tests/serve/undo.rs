@@ -100,6 +100,14 @@ fn a_held_answer_shows_on_every_client_and_applies_once_with_no_page_left_to_sen
     assert!(ask["pending"].is_null(), "{ask}");
     assert_eq!(prompts(&setup, "Answer to ask 1 (revision 2): left"), 1);
     assert_eq!(outcome(&setup, CALL).as_deref(), Some("applied"));
+    // An undo that comes too late says the answer applied, never that it was refused.
+    let undo = delete(&address, &format!("/api/asks/1/answer/{CALL}"), "");
+    assert_eq!(undo.0, 409, "{}", undo.1);
+    assert!(
+        undo.1.contains(r#"ask 1: the answer \"left\" applied at "#),
+        "{}",
+        undo.1
+    );
     // Once `calls` forgot the call, a resend is refused and the daemon keeps serving.
     setup
         .db()
@@ -176,6 +184,14 @@ fn a_withdraw_sends_nothing_and_one_that_meets_the_deadline_never_applies_with_i
     assert_eq!(sent.0, 200, "{}", sent.1);
     assert_eq!(undone.0, 200, "{}", undone.1);
     let said = |reply: &str| serde_json::from_str::<Value>(reply).unwrap()["ok"].clone();
+    assert_eq!(
+        said(&undone.1),
+        r#"ask 1: the answer "first try" is withdrawn, and nothing was sent"#
+    );
+    assert_eq!(
+        said(&before_its_answer.1),
+        "ask 1: the answer is withdrawn before it arrived, and nothing will be sent"
+    );
     assert_eq!((again.0, said(&again.1)), (200, said(&undone.1)));
     assert_eq!(before_its_answer.0, 200, "{}", before_its_answer.1);
     assert_eq!(delayed.0, 422, "{}", delayed.1);
@@ -263,6 +279,32 @@ fn a_held_answer_to_an_ask_that_closed_or_moved_meanwhile_is_refused_and_says_wh
     }
     assert_eq!(listed(&address, 3)["answer"], "b");
     assert_eq!(prompts(&setup, "left"), 0);
+}
+
+#[test]
+fn a_held_answer_refused_at_once_stays_on_the_ask_as_a_refused_answer_does() {
+    let mut setup = Setup::new("undo-refused-at-once", SERVE);
+    setup.asleep_on_ask();
+    let address = setup.start(&["daemon", &setup.factory()]);
+
+    // Ask 1 is at revision 2, so an answer to revision 1 is refused before it is held.
+    let refused = post(
+        &address,
+        "/api/asks/1/answer",
+        "",
+        &held("left", 1, 5000, CALL),
+    );
+
+    assert!(refused.0 >= 400, "{}", refused.1);
+    assert_eq!(outcome(&setup, CALL), None);
+    let ask = listed(&address, 1);
+    assert!(ask["pending"].is_null(), "{ask}");
+    let kept = &ask["refused"][0];
+    assert_eq!(
+        (&kept["answer"], &kept["by"]),
+        (&json!("left"), &json!("serve")),
+        "{ask}"
+    );
 }
 
 #[test]

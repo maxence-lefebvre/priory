@@ -32,7 +32,7 @@ echo "PRIORY_TOKEN=$(openssl rand -hex 32)" >> ~/.config/priory/env
 ## Writes
 
 Each write endpoint is the twin of a CLI verb, such as `priory answer`, `priory cancel` or
-`priory say` ([serve.md](../reference/serve.md#writes) lists them). The server builds the line the
+`priory say` ([serve-writes.md](../reference/serve-writes.md#writes) lists them). The server builds the line the
 verb builds and sends it to the daemon on its socket, so the daemon applies it in one transaction,
 with the same checks and refusals. The server thread never opens the state for writing, even for
 `move` and `seen`, whose verbs write the state file themselves. `priory serve` without a daemon has
@@ -176,7 +176,7 @@ With [`[serve] terminal = "type"`](../reference/factory.md#serve), a person can 
 run's pane from the web view: answer a menu or a harness dialog, or press Escape or `C-c` to
 interrupt a turn. `say` stays the way to send words, since it waits for the run to be idle, while
 keys go in at once. Under `"watch"`, the default, and `"off"`, every
-[keyboard endpoint](../reference/serve.md#keyboard) gets `404`, and `priory attach` stays the way
+[keyboard endpoint](../reference/serve-writes.md#keyboard) gets `404`, and `priory attach` stays the way
 to type.
 
 - **A grant.** Taking the keyboard stores a grant for 15 minutes, with a label and the start of the
@@ -217,7 +217,7 @@ source explain them.
 ## The web view
 
 With `web = true`, every `GET` outside `/api` and `/hooks` serves the web view, built into the
-binary ([serve.md](../reference/serve.md#web-view-files)). Its files carry no state, so they need no
+binary ([serve-web.md](../reference/serve-web.md#web-view-files)). Its files carry no state, so they need no
 token. The page asks for the token once, keeps it in the browser's local storage, and sends it on
 every `/api` request; a `401` brings the sign-in back. A strict Content-Security-Policy lets the
 page load only its own files, and the page shows agent text as text. The view's layout comes from
@@ -269,7 +269,7 @@ subscribes:
 - for a `day` or `week` [spend cap](spend.md#new-runs-wait) once its window reaches it, and again
   only after the cap stopped being reached.
 
-Each browser chooses its kinds ([serve.md](../reference/serve.md#notifications) lists them and
+Each browser chooses its kinds ([serve-web.md](../reference/serve-web.md#notifications) lists them and
 their defaults). The daemon stores only what a person turned on or off, so a kind added later takes
 its default.
 
@@ -303,7 +303,7 @@ or comes back within those 3 minutes can reach a browser twice, or not at all.
 ### Each notification
 
 A notification carries only an id, a title and the path that opens it
-([serve.md](../reference/serve.md#notifications)), never the question, which can quote a result's
+([serve-web.md](../reference/serve-web.md#notifications)), never the question, which can quote a result's
 summary: the phone's lock screen shows only the title. The payload is encrypted for the browser.
 An ask of a task here opens its card on the Desk, `/?card=ask%3A<id>`, which says what became of
 it when it was answered meanwhile. Another runner's ask and an ask outside a task open their own

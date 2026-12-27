@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreBinaries": ["oxlint", "priory", "sqlite3", "storybook", "vitest"],
+  "ignoreUnresolved": ["/app.js"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.mjs", "adapters/claude-plugin/statusline.mjs", "adapters/claude-plugin/test/*.test.js"],
+      "project": ["scripts/**/*.mjs", "adapters/claude-plugin/**/*.{js,mjs}"]
+    },
+    "crates/priory-core/web": {
+      "entry": ["main.jsx", "boot.js", "sw.js", "chart.js", "md-worker.js", "diff/view.js", "diff/worker.js", "diff/none.js", "diff/shiki-classes.js", "*.test.js", "{components,hooks,pages}/*.test.{js,jsx}"],
+      "project": ["**/*.{js,jsx,mjs}"],
+      "ignore": ["dist/**"],
+      "ignoreDependencies": ["@shikijs/core"]
+    },
+    "adapters/github": {
+      "entry": ["frame.jsx", "content.js", "lib/pr.js", "lib/page.js", "test/*.test.js"],
+      "project": ["**/*.{js,jsx,mjs}"]
+    }
+  }
+}

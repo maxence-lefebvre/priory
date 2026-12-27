@@ -7,6 +7,7 @@
     "check": "node build.mjs --check && oxlint --deny-warnings . && node test.mjs"
   },
   "devDependencies": {
+    "@storybook/addon-a11y": "11.1.0",
     "@storybook/addon-vitest": "11.1.0",
     "@storybook/react-vite": "11.1.0",
     "@vitest/browser": "5.1.2",
@@ -19,6 +20,7 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
+    "@base-ui/react": "1.10.0",
     "@dnd-kit/abstract": "0.5.4",
     "@dnd-kit/dom": "0.5.4",
     "@dnd-kit/react": "0.5.4",
@@ -27,6 +29,7 @@
     "@mermaid-js/diagram-sequence": "13.0.0",
     "@mermaid-js/mermaid-base": "13.0.0",
     "@mermaid-js/shared": "13.0.0",
+    "@pierre/diffs": "1.7.3",
     "@tanstack/react-query": "5.107.1",
     "@tanstack/react-router": "1.170.46",
     "mdast-util-directive": "3.2.1",

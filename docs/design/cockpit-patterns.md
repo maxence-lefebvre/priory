@@ -46,7 +46,9 @@ that ranks by what waits on a person.
 
 Reopened: a person decided to comment on the lines of a diff and pin notes on screenshots inside
 Priory, with the comments on code copied to GitHub. Line review is no longer left to GitHub alone.
-See open question 3 of [whose-turn.md](whose-turn.md#open-questions).
+See open question 3 of [whose-turn.md](whose-turn.md#open-questions). The server keeps the drafts,
+sends them with an answer under one undo, and posts the copy as a plain review: see
+[reviews.md](../daemon/reviews.md).
 
 Changes 1, 2, 4 and 7 are drawn at 390 px, and changes 1, 5, 6 and 7 wide, in light and dark, in the
 [cockpit patterns boards artifact](https://claude.ai/artifact/CNtJps7zKipzrqEBkuJbbh). The
@@ -76,8 +78,8 @@ and a `waiting` edge makes a stack across two tasks
 So each batch has one runbook, keyed by the batch's key, such as `batch:2026-11-21-1`.
 
 A list that no batch planned, such as 19 pull requests to review in order, gets a runbook of its
-own: [standalone-runbooks.md](standalone-runbooks.md) designs it, with pull request steps and
-editing in the view.
+own: a [standalone runbook](../daemon/runbooks.md), with pull request steps and editing in the
+view.
 
 ### Steps
 
@@ -294,7 +296,8 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
 - **An answer from the Desk goes out on one tap, with 5 s to undo.** Since whose-turn slice 8, a
   Desk card answers as a task's thread does, held on the server
   ([whose-turn.md](whose-turn.md#undo)). An irreversible, command, review, drop, cancel, give or
-  remote answer still arms first. A command ask keeps Answer… only, since its command needs reading.
+  remote answer still arms first. A command ask's card shows its command above the options, so it
+  needs no other page.
 - **The recap reuses the agent's own words.** What a task did is its latest Progress change, and
   what it waits for is its open ask or wait. No summary is generated for the Desk.
 - **Phones keep the tab bar.** The palette, the Needs you column, the usage bars and the next-ask
@@ -337,15 +340,16 @@ reviews the boards. Smallest first within each change; change 1 first.
    The page shows an operational step's number, status and title only. A factory of several runners
    still refuses batches, so a runbook shows on the page only on the batch's own runner.
 3. Not built. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
-   gate, Done, Delete, and the step detail with Copy. Slices 4 and 5 of
-   [standalone-runbooks.md](standalone-runbooks.md#later-slices) build it for both kinds of runbook.
+   gate, Done, Delete, and the step detail with Copy. The
+   [standalone runbooks' editor](../daemon/runbooks.md#what-a-write-does) builds it for both kinds
+   of runbook.
 4. Not built. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.
 5. Not built. Runbooks, change 1: the planning agent's `runbook` field in `result(batch)`, its checks, and its
    proposal published as messages.
 6. Not built. Runbooks, change 1: Run…, which requests a task for the step and marks it done with that task.
 7. Not built. Runbooks, change 1: merge gates hold a workflow's merge step, once open question 3 is settled.
 8. Built in part. Runbooks, change 1: the keys and the key hint bar, the `g b` chord, and the Runbook group in the
-   `?` sheet, built by slice 6 of [standalone-runbooks.md](standalone-runbooks.md#later-slices)
+   `?` sheet, built with the [standalone runbooks](../daemon/runbooks.md)
    ([DESIGN.md](../../DESIGN.md#runbooks-page)). `r` and `t` wait on Run… (slice 6), `R` on
    Refresh (slice 9), `Ctrl+P` on the palette (slice 16), and `v` on a picked step apart from
    the cursor, which `Enter` opens for now.

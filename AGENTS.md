@@ -29,12 +29,13 @@ Read it before you change behaviour or name a concept, and use its Concepts tabl
 - `docs/daemon/`: how the daemon runs tasks, one file per topic. Its `README.md` says which file to read.
 - `docs/intake/`: the intake's message contract, one file per source. Its `README.md` says which file to read.
 - `docs/reference/`: lookup pages: every command in `cli.md`, every key of the factory's files, every endpoint and event.
-- `docs/*.md`: how-to guides, one task per file. Three files there are other types: `concepts.md` explains the terms, `prd.md` holds the requirements, and `trace-schema.md` is reference.
+- `docs/*.md`: how-to guides, one task per file. Four files there are other types: `concepts.md` explains the terms, `prd.md` holds the requirements, `trace-schema.md` is reference, and `letting-github-start-tasks.md` is the tutorial's second page.
 - `docs/design/`: one design note per feature. Check its "Later slices" list to see which slices are on `main`.
 - `site/`: the docs website's builder. Add a new file directly under `docs/` to `SECTIONS` in `site/sections.py`.
 - `docs/adr/`: one file per hard-to-reverse decision, `NNNN-<decision-as-a-sentence>.md`.
 - `docs/images/`: the web view's screenshots, each PNG under 400 KB.
-- `GETTING_STARTED.md`: the tutorial, from a build to a first answered ask.
+- `GETTING_STARTED.md`: the tutorial, from an install to a first answered ask. Its second page is
+  `docs/letting-github-start-tasks.md`.
 - `CONTRIBUTING.md`: the development, test and pull request rules.
 
 ## Verify
@@ -46,12 +47,13 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 corepack pnpm install --frozen-lockfile && corepack pnpm web:check && corepack pnpm github:check
-node --test adapters/github/test/*.test.js adapters/claude-plugin/test/*.test.js crates/priory-core/web/*.test.js
+node --test adapters/github/test/*.test.js adapters/claude-plugin/test/*.test.js crates/priory-core/web/*.test.js scripts/mutants/*.test.mjs
 ```
 
 CI runs the same five commands on every push to `main` and every pull request.
 After a web view change, also run `corepack pnpm web:stories`. It needs Chromium, as
 CONTRIBUTING.md's UI section says, and CI runs it when the web view changes.
+`web:check` includes knip. CI also runs cargo-deny, as `CONTRIBUTING.md` says: run it after you change a dependency.
 
 ## Rules
 

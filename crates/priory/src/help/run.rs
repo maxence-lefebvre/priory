@@ -123,7 +123,11 @@ checks the text as given, before the `pre` script; the daemon checks what the sc
 Inside a run, the daemon adds it, reads the run from the process tree, and runs the script on a
 thread of its own. Off Linux, where the daemon cannot read the process, it refuses an add from
 inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled
-`abbot=<id>`."#,
+`abbot=<id>`.
+
+When no reply comes, it sends the add again with the same call id for up to 30 s, so the daemon
+adds it once. If it then gives up, it says how long it waited in all, that the add may already be
+stored, and to run `priory tasks` before you add it again."#,
         see: &["reference/abbots.md#wakes", "intake/cli.md"],
         flags: &[
             (
@@ -297,7 +301,7 @@ marked done, since its pull requests say when it is done.
 this machine's state, then published on the log as a `priory.runbook.*` message. Every runner
 applies it as it reads the log."#,
         see: &[
-            "design/standalone-runbooks.md#the-command",
+            "daemon/runbooks.md#the-command",
             "reference/serve.md#runbooks",
             "reference/events.md#runbooks",
         ],
@@ -681,9 +685,11 @@ describes."#,
         ],
         about: r#"Sends a task's agent a message, and wakes it if it sleeps.
 
-It reopens a done task whose pull request is open, and refuses any other ended task. A `TEXT` it
-accepts reaches the current run, or the first prompt of the task's next generation. A task that has
-not started keeps it for its first run.
+It reopens a done task whose pull request is open, and refuses any other ended task. A task done in
+the last 10 minutes whose pull request no event named yet keeps `TEXT` until one does.
+
+A `TEXT` it accepts reaches the current run, or the first prompt of the task's next generation. A
+task that has not started keeps it for its first run.
 
 With `KEY`, it reaches the task on whichever runner holds it, and a key wins over `RUNNER:KEY`.
 With `RUNNER:KEY`, it sends the say to another runner's task, as `priory resume` describes."#,
@@ -699,10 +705,21 @@ With `RUNNER:KEY`, it sends the say to another runner's task, as `priory resume`
     Command {
         verb: "unsay",
         summary: "Takes back a say a task keeps for its next run",
-        usage: &["priory unsay TASK PROMPT"],
-        about: r#"Takes back the say `PROMPT` that the task keeps for its next run, as `priory say` and `priory task
-TASK --json` number it, before that run reads it."#,
-        see: &["daemon/desk.md#say"],
+        usage: &[
+            "priory unsay TASK PROMPT",
+            "priory unsay [DIR] (KEY | RUNNER:KEY) SAY",
+        ],
+        about: r#"Takes back a say that the task keeps for its next run, before that run reads it.
+
+`PROMPT` is the say's number, as `priory say` and `priory task TASK --json` number it.
+
+With `KEY`, `SAY` names it as `RUNNER:PROMPT`, after the runner that first kept it, or
+`RUNNER:late/N` for a say kept for a done task, as `priory.task.held` lists it. It reaches the task
+on whichever runner holds `KEY` now."#,
+        see: &[
+            "daemon/desk.md#say",
+            "daemon/runners.md#a-say-moves-with-its-task",
+        ],
         flags: &[],
     },
     Command {

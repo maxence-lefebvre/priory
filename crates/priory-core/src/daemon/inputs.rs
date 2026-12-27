@@ -73,6 +73,7 @@ pub(super) enum Person {
     Comment(sections::Comment),
     PlanComment(Called<crate::plan::CommentLine>),
     PlanUncomment(Called<crate::plan::UncommentLine>),
+    Review(Called<crate::reviews::Line>),
     Push(push::Line),
     Subscribe(subscribe::Line),
     Unsubscribe(subscribe::EndLine),
@@ -80,6 +81,7 @@ pub(super) enum Person {
     Label(crate::label::Line),
     BatchEdit(crate::batch::EditLine),
     Move(state::MoveLine),
+    Guide(crate::guide::Line),
 }
 
 impl Person {
@@ -103,6 +105,7 @@ impl Person {
             Input::Comment(comment) => Some(Person::Comment(comment)),
             Input::PlanComment(line) => Some(Person::PlanComment(line)),
             Input::PlanUncomment(line) => Some(Person::PlanUncomment(line)),
+            Input::Review(line) => Some(Person::Review(line)),
             Input::Push(line) => Some(Person::Push(line)),
             Input::Subscribe(line) => Some(Person::Subscribe(line)),
             Input::Unsubscribe(line) => Some(Person::Unsubscribe(line)),
@@ -110,6 +113,7 @@ impl Person {
             Input::Label(line) => Some(Person::Label(line)),
             Input::BatchEdit(line) => Some(Person::BatchEdit(line)),
             Input::Move(line) => Some(Person::Move(line)),
+            Input::Guide(line) => Some(Person::Guide(line)),
             _ => None,
         }
     }
@@ -152,6 +156,7 @@ impl Person {
             }
             Person::PlanComment(line) => (crate::plan::comment(db, &line)?, None),
             Person::PlanUncomment(line) => (crate::plan::uncomment(db, &line)?, None),
+            Person::Review(line) => (crate::reviews::apply(db, &line, trace, &head)?, None),
             Person::Push(line) => (push::change(db, &line)?, None),
             Person::Subscribe(line) => (subscribe::apply(db, &line.subscribe)?, None),
             Person::Unsubscribe(line) => {
@@ -167,6 +172,7 @@ impl Person {
             }
             Person::BatchEdit(line) => (crate::batch::apply(db, &line.batch_edit), None),
             Person::Move(line) => (state::move_line(db, line.r#move), None),
+            Person::Guide(line) => (crate::guide::apply(db, &line)?, None),
         })
     }
 }
@@ -323,6 +329,7 @@ impl Input {
             Input::Comment(_) => SocketLine::Comment,
             Input::PlanComment(_) => SocketLine::PlanComment,
             Input::PlanUncomment(_) => SocketLine::PlanUncomment,
+            Input::Review(_) => SocketLine::Review,
             Input::Progress(_) => SocketLine::Progress,
             Input::Gate(_) => SocketLine::Gate,
             Input::Proof(_) => SocketLine::Proof,
@@ -333,6 +340,7 @@ impl Input {
             Input::Read(_) => SocketLine::Read,
             Input::BatchEdit(_) => SocketLine::BatchEdit,
             Input::Move(_) => SocketLine::Move,
+            Input::Guide(_) => SocketLine::Guide,
             Input::LaneAct(_) => SocketLine::LaneAct,
             Input::Keyboard(_) => SocketLine::Keyboard,
             Input::KeyboardReturn(_) => SocketLine::KeyboardReturn,
@@ -350,6 +358,7 @@ impl Input {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 pub(super) enum Input {
+    Review(Called<crate::reviews::Line>),
     Overturn(crate::overturn::Line),
     Version(VersionLine),
     Guard(crate::guard::Line),
@@ -393,6 +402,7 @@ pub(super) enum Input {
     Read(crate::post::ReadLine),
     BatchEdit(crate::batch::EditLine),
     Move(state::MoveLine),
+    Guide(crate::guide::Line),
     LaneAct(crate::bulk::LaneLine),
     Keyboard(crate::keyboard::TakeLine),
     KeyboardReturn(crate::keyboard::ReturnLine),
@@ -688,7 +698,7 @@ mod tests {
         };
         let unread = || Log::read(&bus, &consumer, OUTPUT, 1000).unwrap().len();
 
-        take_in(&bus, &consumer, &mut db, &trace, None).unwrap();
+        take_in(&bus, &consumer, &mut db, &trace, None, &mut |_| Ok(())).unwrap();
 
         let queued: i64 = db
             .query_row("SELECT count(*) FROM sends", [], |row| row.get(0))
@@ -698,7 +708,7 @@ mod tests {
 
         // A slow disk may need more passes. The log's own claim then waits to be read.
         for _ in 0..200 {
-            take_in(&bus, &consumer, &mut db, &trace, None).unwrap();
+            take_in(&bus, &consumer, &mut db, &trace, None, &mut |_| Ok(())).unwrap();
             if unread() == 0 {
                 break;
             }
@@ -744,6 +754,7 @@ mod tests {
             None,
             key,
             Instant::now() + Duration::from_secs(5),
+            &mut |_| Ok(()),
         )
         .unwrap();
 

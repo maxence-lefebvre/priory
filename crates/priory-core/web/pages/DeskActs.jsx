@@ -19,7 +19,7 @@ import { useStore } from "../hooks/useData.js";
 // What the page holds beyond the reads: the item whose act is in flight, each one's last refusal,
 // and the items leaving, as `report-9` or `todo-5`. A row folds away as the person presses, since
 // the live read can drop it before the answer lands, and comes back with its refusal (DESIGN.md, Motion).
-export const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map(), leaving: new Set() });
+const acts = store({ rowBusy: null, rowNotices: new Map(), todoBusy: null, todoNotices: new Map(), leaving: new Set() });
 const set = (part) => acts.set({ ...acts.get(), ...part });
 const leaves = (key, on) => {
   const leaving = new Set(acts.get().leaving);
@@ -73,7 +73,7 @@ export async function rowAct(item, revision) {
 }
 
 /** Read or Release, with its refusal under it. `onDone` hears that it applied. */
-export const RowActs = memo(function RowActs({ item, revision, prefix = "", onDone }) {
+const RowActs = memo(function RowActs({ item, revision, prefix = "", onDone }) {
   const { rowBusy, rowNotices, leaving } = useStore(acts);
   const { failed } = useStore(session);
   const action = rowAction(item, revision);
@@ -120,7 +120,7 @@ export async function markDone(id) {
   return status === 200;
 }
 
-export const TodoDone = memo(function TodoDone({ id, prefix = "", onDone }) {
+const TodoDone = memo(function TodoDone({ id, prefix = "", onDone }) {
   const { todoBusy, todoNotices, leaving } = useStore(acts);
   const { failed } = useStore(session);
   const left = leaving.has(`todo-${id}`);
@@ -149,7 +149,7 @@ export const stoppedKind = (item) => ["blocked", "failed"].includes(item.kind);
 const taskOf = (tasks, id) => (id == null ? null : (tasks || []).find((task) => task.id === id) ?? null);
 const ownTitle = (task) => task?.title || task?.tldr || null;
 /** An ask item's question, which its `what` holds with the options after it. */
-export const questionOf = (item) => item.question ?? item.what;
+const questionOf = (item) => item.question ?? item.what;
 /** The ask a desk item stands for when the asks listing lacks it: its question, without options. */
 export const askOfItem = (item, state = "open") => ({ ...item, question: questionOf(item), options: [], state });
 

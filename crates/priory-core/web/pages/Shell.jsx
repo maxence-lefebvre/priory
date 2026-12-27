@@ -29,7 +29,7 @@ const submitToken = (event) => {
   if (token) signIn(token);
 };
 
-export const SignIn = memo(function SignIn({ error }) {
+const SignIn = memo(function SignIn({ error }) {
   const field = useRef(null);
   useEffect(() => field.current?.focus(), []);
   return (

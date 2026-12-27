@@ -200,7 +200,7 @@ or `<name> dropped: ...` for `drop`. `drop` of an
 `accepted` candidate retires it: it publishes `priory.memory.dropped` with `retire: true` and prints
 `<name> retired: every runner applies it as it reads the log`.
 `POST /api/memories/{id}/accept` and `POST /api/memories/{id}/drop` are their twins (see
-[serve.md](serve.md#writes)). They check this
+[serve-writes.md](serve-writes.md#writes)). They check this
 runner's state file first and refuse:
 
 | Message | Cause |

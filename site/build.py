@@ -39,9 +39,16 @@ ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 
 Page = namedtuple("Page", "path staged section group")
 # The label beside the crumbs: a page's own, else its section's.
-KINDS = {"GETTING_STARTED.md": "Tutorial", "Start": "How-to", "Guides": "How-to", "Reference": "Reference",
+KINDS = {"GETTING_STARTED.md": "Tutorial", "docs/letting-github-start-tasks.md": "Tutorial", "Start": "How-to", "Guides": "How-to", "Reference": "Reference",
          "Concepts": "Explanation", "Project": "Project"}
 ICON_EDIT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"></path></svg>'
+# The phone's bottom bar draws each section with the drawing's icon.
+TAB_ICONS = {
+    "Start": '<path d="M5 3v18M5 4h12l-2 4 2 4H5"></path>',
+    "Guides": '<path d="M4 6h16M4 12h16M4 18h10"></path>',
+    "Reference": '<rect x="4" y="4" width="16" height="16" rx="2"></rect><path d="M4 10h16M10 10v10"></path>',
+    "Concepts": '<circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="12" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><path d="M8.5 6.5 15.5 11M8.5 17.5l7-4.5"></path>',
+}
 ICON_LIST = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h.01M3 18h.01M3 6h.01M8 12h13M8 18h13M8 6h13"></path></svg>'
 
 WEB_DIST = ROOT / "crates" / "priory-core" / "web" / "dist"
@@ -124,11 +131,13 @@ def redirects(site_pages):
 
 
 def book_toml(site_pages):
-    """Return site/book.toml with the redirects and the folders left out of search added."""
+    """Return site/book.toml with the redirects, and the landing and folders left out of search."""
     lines = [(SITE / "book.toml").read_text(encoding="utf-8").rstrip(), "", "[output.html.redirect]"]
     lines += [f"{json.dumps(old)} = {json.dumps(new)}" for old, new in redirects(site_pages).items()]
     lines += ["", "[output.html.search.chapter]"]
     lines += [f"{json.dumps(folder)} = {{ enable = false }}" for name, folder, _, _ in SECTIONS if name in UNSEARCHED]
+    # The landing only repeats other pages: its "Install" heading would outrank the install guide.
+    lines += ['"index.md" = { enable = false }']
     return "\n".join(lines) + "\n"
 
 
@@ -212,7 +221,7 @@ def when(paths, body):
 
 
 def theme_page(site_pages, tocs):
-    """Return site/theme/index.hbs with its markers replaced by the tabs, sidebar, crumbs and lists."""
+    """Return site/theme/index.hbs with its markers replaced by the tabs, bottom bar, sidebar, crumbs and lists."""
     where = addresses(site_pages)
     landing = lambda section: next(where[first] for name, _, first, _ in SECTIONS if name == section)
     link = lambda staged: f"{{{{ path_to_root }}}}{html_of(staged)}"
@@ -220,8 +229,19 @@ def theme_page(site_pages, tocs):
     tabs = "".join(
         f'<a href="{link(landing(name))}"{when(in_section(name), " aria-current=\"true\"")}>{name}</a>' for name in TABS
     )
-    places = "".join(f'<li><a href="{link(landing(name))}">{name}</a></li>' for name in TABS)
-    sidebar = [f'<ul class="places">{places}</ul>']
+    # The phone's bottom bar. Each link names its folder, so site.js can sort search results by section.
+    folder_of = {name: folder for name, folder, _, _ in SECTIONS}
+    tabbar = "".join(
+        f'<a href="{link(landing(name))}" data-folder="{folder_of[name]}"{when(in_section(name), " aria-current=\"true\"")}>'
+        f'<svg class="i" viewBox="0 0 24 24" aria-hidden="true">{TAB_ICONS[name]}</svg>{name}</a>'
+        for name in TABS
+    )
+    left_out = [
+        f'<a href="{link(next(p.staged for p in site_pages if p.group == group))}">{group.lower()}</a>'
+        for name, _, _, entries in SECTIONS if name in UNSEARCHED for group, _ in entries
+    ]
+    unsearched = ", ".join(left_out[:-1]) + " and " + left_out[-1] if len(left_out) > 1 else left_out[0]
+    sidebar = []
     for name, _, _, entries in SECTIONS:
         groups = []
         for group, _ in entries:
@@ -261,6 +281,8 @@ def theme_page(site_pages, tocs):
         "toc": "".join(asides),
         "toc-inline": "".join(folded),
         "project": f'<nav class="project" aria-label="The project">{project}</nav>',
+        "tabbar": f'<nav class="tabbar" aria-label="Sections">{tabbar}</nav>',
+        "unsearched": f'<p class="results-foot">Search leaves out the {unsearched}. The footer links them too.</p>',
     }
     for marker, body in parts.items():
         if f"<!-- {marker} -->" not in page:
@@ -397,6 +419,38 @@ def rewrite_links(text, source, where):
     return "\n".join(out)
 
 
+# A tutorial paragraph that opens with one of these bold labels starts a turn, drawn with the web
+# view's mark for whose turn it is. The label stays in the text, so the page reads with no style.
+TURN_MARKS = {
+    "you": '<svg class="mk you" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/></svg>',
+    "world": '<svg class="mk world" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/></svg>',
+    "agent": '<svg class="mk agent" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"/></svg>',
+    "done": '<svg class="mk done" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+}
+TURN = re.compile(r"\*\*(?:(Your turn(?:, once)?)|(Priory answers)|(The agent's turn)|(Done))\.\*\*")
+
+
+def turns(text):
+    """Wrap each turn in `<div class="turn ...">` with its mark: a paragraph that opens with a label,
+    and what follows it up to the next label, heading or `---`. Code is never read as a label."""
+    lines = text.split("\n")
+    out, open_turn, before = [], False, ""
+    for line, code in zip(lines, code_lines(lines)):
+        label = None if code or before.strip() else TURN.match(line)
+        if open_turn and not code and (label or BLOCK_BREAK.match(line)):
+            out += ["", "</div>", ""]
+            open_turn = False
+        if label:
+            kind = ("you", "world", "agent", "done")[label.lastindex - 1]
+            out += [f'<div class="turn {kind}">{TURN_MARKS[kind]}', ""]
+            open_turn = True
+        out.append(line)
+        before = line if not code else "code"
+    if open_turn:
+        out += ["", "</div>"]
+    return "\n".join(out)
+
+
 def section(path, heading):
     """Return the body under `## heading` in a repository file, or the intro before the first ##."""
     lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
@@ -463,14 +517,14 @@ def main():
         tocs[page.path] = on_this_page(text)
         target = out / page.staged
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rewrite_links(text, page.path, where), encoding="utf-8")
+        target.write_text(turns(rewrite_links(text, page.path, where)), encoding="utf-8")
     (out / "SUMMARY.md").write_text(summary(site_pages), encoding="utf-8")
     (out / "index.md").write_text(home(where), encoding="utf-8")
     (out / "404.md").write_text((SITE / "404.md").read_text(encoding="utf-8"), encoding="utf-8")
     stage_markdown(out, site_pages)
     theme.mkdir(parents=True, exist_ok=True)
     (theme / "index.hbs").write_text(theme_page(site_pages, tocs), encoding="utf-8")
-    for name in ("site.css", "site.js"):
+    for name in ("site.css", "search.js", "site.js"):
         shutil.copy(SITE / "theme" / name, theme / name)
     (book / "book.toml").write_text(book_toml(site_pages), encoding="utf-8")
     assets = out / "assets"

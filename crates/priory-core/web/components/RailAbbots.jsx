@@ -157,7 +157,7 @@ export function useTurns(wanted = true) {
 }
 
 /** What the rail says after an abbot's name: how many of its items wait on the person, if any. */
-export const yoursWord = (count) => (count ? `, ${count} yours` : "");
+const yoursWord = (count) => (count ? `, ${count} yours` : "");
 
 /**
  * The rail's group: its head opens the Abbots page, and each abbot shows how many of its items wait

@@ -8,8 +8,9 @@ import { flows } from "./flows.js";
 import { history } from "./history.js";
 import { journals } from "./journals.js";
 import { menu } from "./menu.js";
+import { review } from "./review.js";
 import { runs } from "./runs.js";
 import { tasks } from "./tasks.js";
 import { work } from "./work.js";
 
-register([work, history, flows, menu, tasks, runs, batches, desk, asks, journals, abbots]);
+register([work, history, flows, menu, tasks, runs, batches, desk, asks, journals, abbots, review]);

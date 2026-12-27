@@ -739,3 +739,189 @@ CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_clock AFTER UPDATE OF fired
 END;
 PRAGMA user_version = 241;
 ";
+
+/// A person's say to a done task whose pull request no event named yet, kept until `until`.
+pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
+  id       INTEGER PRIMARY KEY,
+  task     INTEGER NOT NULL,
+  text     TEXT NOT NULL,
+  until    TEXT NOT NULL,
+  ended    TEXT,
+  ended_as TEXT CHECK (ended_as IN ('sent', 'refused')),
+  reply    TEXT,
+  CHECK ((ended IS NULL) = (ended_as IS NULL))
+);
+CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
+PRAGMA user_version = 242;
+";
+
+// The systemd scope of each run that may still hold processes: written at the run's first sample,
+// and deleted once the run ended and its scope is gone, so an ended task's leftovers can be ended.
+// `owner` names the boot and the daemon's home, and `inode` the scope's cgroup folder, so a daemon
+// on a copied state file, or after a reboot, never signals a scope it did not record.
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
+  run   INTEGER PRIMARY KEY,
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  inode INTEGER NOT NULL
+);
+PRAGMA user_version = 243;
+";
+
+// The review guides, one per pull request head, and a person's quiz picks, which stay on this
+// machine. A guide's run reads `input` and clears it when it ends.
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS guides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo        TEXT NOT NULL,
+  pr          INTEGER NOT NULL,
+  head        TEXT NOT NULL,
+  task        INTEGER,
+  source      TEXT NOT NULL CHECK (source IN ('run', 'description')),
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'stopped')),
+  reason      TEXT,
+  input       TEXT,
+  guide       TEXT,
+  model       TEXT,
+  pid         INTEGER,
+  pid_started INTEGER,
+  asked       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started     TEXT,
+  ended       TEXT,
+  UNIQUE (repo, pr, head)
+);
+CREATE INDEX IF NOT EXISTS guides_waiting ON guides (id) WHERE state IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS guide_answers (
+  guide    INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  option   INTEGER NOT NULL,
+  right    INTEGER NOT NULL,
+  answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (guide, question)
+);
+PRAGMA user_version = 244;
+";
+
+// What the dialog that holds a run's prompts back shows: its question, its lines, when they last
+// changed, and the answer Priory gave the offer to resume from a summary. Its row goes with the
+// run's `run_dialogs` row.
+pub(super) const SCHEMA_245: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS run_dialog_screens (
+  run      INTEGER PRIMARY KEY,
+  question TEXT NOT NULL,
+  shown    TEXT NOT NULL,
+  moved    TEXT NOT NULL,
+  answered TEXT CHECK (answered IN ('summary', 'full'))
+);
+CREATE TRIGGER IF NOT EXISTS a_gone_dialog_takes_its_screen AFTER DELETE ON run_dialogs BEGIN
+  DELETE FROM run_dialog_screens WHERE run = OLD.run;
+END;
+",
+    bumps!("run_dialog_screens"),
+    "PRAGMA user_version = 245;
+"
+);
+
+// The plan documents an asker attached to an ask of the `ask` tool or `priory ask`: the folder
+// each lies beneath, each path, what the ask shows of it and each one's hash.
+pub(super) const SCHEMA_246: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
+  ask      INTEGER PRIMARY KEY,
+  folder   TEXT NOT NULL,
+  paths    TEXT NOT NULL,
+  files    TEXT NOT NULL,
+  contents TEXT NOT NULL
+);
+PRAGMA user_version = 246;
+";
+
+// A person's review comments on a pull request, inside Priory: each draft on a range of lines of a
+// file at a head, or on a point of a screenshot, and each review that sends some of them. They are
+// keyed by repository, pull request and head, with the task an optional link, so a teammate's pull
+// request can take them later. A review with an answer holds it in `pending_answers` under its call.
+pub(super) const SCHEMA_247: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS review_drafts (
+  id       INTEGER PRIMARY KEY,
+  call     TEXT,
+  repo     TEXT NOT NULL,
+  pull     INTEGER NOT NULL,
+  head     TEXT NOT NULL,
+  task     INTEGER,
+  by       TEXT NOT NULL,
+  kind     TEXT NOT NULL CHECK (kind IN ('line', 'shot')),
+  path     TEXT,
+  side     TEXT CHECK (side IN ('LEFT', 'RIGHT')),
+  first    INTEGER,
+  last     INTEGER,
+  quote    TEXT,
+  evidence INTEGER,
+  x        REAL CHECK (x BETWEEN 0 AND 1),
+  y        REAL CHECK (y BETWEEN 0 AND 1),
+  body     TEXT NOT NULL,
+  review   TEXT,
+  at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  CHECK ((kind = 'line') = (path IS NOT NULL AND side IS NOT NULL AND first IS NOT NULL
+    AND last IS NOT NULL AND quote IS NOT NULL)),
+  CHECK ((kind = 'shot') = (evidence IS NOT NULL AND x IS NOT NULL AND y IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS review_drafts_of_pull ON review_drafts (repo, pull, by);
+CREATE INDEX IF NOT EXISTS review_drafts_of_review ON review_drafts (review) WHERE review IS NOT NULL;
+CREATE TABLE IF NOT EXISTS reviews (
+  call       TEXT PRIMARY KEY,
+  repo       TEXT NOT NULL,
+  pull       INTEGER NOT NULL,
+  head       TEXT NOT NULL,
+  task       INTEGER,
+  by         TEXT NOT NULL,
+  summary    TEXT NOT NULL DEFAULT '',
+  ask        INTEGER,
+  due        TEXT NOT NULL,
+  created    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  outcome    TEXT CHECK (outcome IN ('applied', 'withdrawn', 'refused')),
+  ended      TEXT,
+  why        TEXT,
+  prompt     INTEGER,
+  unheard    TEXT,
+  github     TEXT NOT NULL DEFAULT 'none'
+    CHECK (github IN ('none', 'due', 'posting', 'unsure', 'posted', 'failed')),
+  login      TEXT,
+  flat       INTEGER NOT NULL DEFAULT 0,
+  tries      INTEGER NOT NULL DEFAULT 0,
+  first_try  TEXT,
+  next_try   TEXT,
+  url        TEXT,
+  github_why TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS reviews_held ON reviews (repo, pull, by) WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS reviews_due ON reviews (due) WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS reviews_posts ON reviews (next_try)
+  WHERE github IN ('due', 'posting', 'unsure');
+CREATE INDEX IF NOT EXISTS reviews_of_pull ON reviews (repo, pull, by, created);
+",
+    bumps!("review_drafts", "reviews"),
+    "PRAGMA user_version = 247;
+"
+);
+
+// The says each runner last published for a key's task, at the generation its held named, read
+// from the log, and the ones this runner sent for its own, so the runner that takes the task over
+// keeps them. `say_origins` names a say that came from another runner as `<runner>:<prompt>` where
+// it was first kept. `say_speakers` says who spoke a kept prompt: a person when `task` is null,
+// else the task whose agent sent it, or 0 for a task of another runner. Tables of their own for the
+// same reason as `cloud_heads`. The index lets each tick read a task's held prompts without a scan.
+pub(super) const SCHEMA_248: &str = "CREATE TABLE IF NOT EXISTS claim_says (
+  key        TEXT PRIMARY KEY,
+  runner     TEXT,
+  says       TEXT,
+  generation INTEGER,
+  published  TEXT
+);
+CREATE TABLE IF NOT EXISTS say_origins (
+  outbox INTEGER PRIMARY KEY,
+  origin TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS say_speakers (
+  outbox INTEGER PRIMARY KEY,
+  task   INTEGER
+);
+CREATE INDEX IF NOT EXISTS outbox_held ON outbox (task) WHERE state = 'held';
+PRAGMA user_version = 248;
+";

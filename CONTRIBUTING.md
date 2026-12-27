@@ -1,8 +1,8 @@
 # Contributing
 
 This file holds the rules for changing Priory: the checks to run, how to write code, UI and
-docs, and how pull requests work. [GETTING_STARTED.md](GETTING_STARTED.md) covers building and
-running Priory. [docs/prd.md](docs/prd.md) holds the product requirements: read it before you
+docs, and how pull requests work. [How to install Priory](docs/installing-a-release.md#from-a-clone)
+covers building Priory, and [GETTING_STARTED.md](GETTING_STARTED.md) covers running it. [docs/prd.md](docs/prd.md) holds the product requirements: read it before you
 change behaviour or name a concept, and use the terms of its Concepts table.
 
 ## Verify
@@ -17,8 +17,30 @@ the tests that wait on the daemon's 60 s timers first. To run the tests as CI do
 names it in the log. Keep each test well under it, and keep a test that loads the CPU passing
 beside 15 others, or give it `threads-required` in that file.
 
+The Mutants workflow runs [cargo-mutants](https://mutants.rs/) on the code that decides once a
+week. It blocks nothing, and its run summary lists the mutants that no test caught, new ones first.
+`scripts/mutants/groups.json` names each group's files and the test modules that cover them. To test
+one file with the tests of its group, here `answers`:
+
+```sh
+cargo mutants -p priory-core -f crates/priory-core/src/tools/undo.rs --test-package priory \
+  --test-tool nextest -- --test runtime -E 'test(/^(answers|stalls|auto_answer)::/)'
+```
+
 A pull request that changes only files under `docs/`, outside `docs/schemas/`, runs only the tests
 that read `docs/`. The required `check` job still reports on it.
+
+CI's `lint` job also runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 0.22.3 as
+`cargo deny check bans licenses sources`. It fails on a license outside the list in `deny.toml`, on a
+registry or git source that file does not name, and on a second version of a crate that its `skip`
+list does not hold. The Advisories workflow, `.github/workflows/deny.yml`, runs
+`cargo deny check advisories` every day and on each change of `Cargo.lock` or `deny.toml`, so a new
+advisory fails that workflow rather than every open pull request. Each exception in `deny.toml` gives
+its reason and the date to review it. Run the same commands locally after you change a dependency.
+
+`corepack pnpm web:check` starts with [knip](https://knip.dev/), which fails on a file, an export or a
+package of the pnpm workspace that nothing uses. `knip.json` names each workspace's entry files: add
+a file there when a build, an HTML page, a manifest or the server loads it by name.
 
 With Nix, `nix develop` opens a shell with the tools the checks need. With
 [direnv](https://direnv.net/), run `direnv allow` once and the repository's `.envrc` opens that
@@ -48,6 +70,10 @@ the one CI uses.
 - Cover each parser of outside text (JSON, request heads, shell commands) with a `proptest` test
   that feeds it random and mutated input and asserts it returns or refuses without panicking.
   `proptest` is a dev-dependency only. Keep each test to a few seconds in a debug build.
+- When you change how runners claim, keep or move a task, in `crates/priory-core/src/runners/` or the
+  start's claims test in `state/admission.rs`, name the TLA+ model in the pull request: say whether
+  [`docs/daemon/claims.tla`](docs/daemon/claims-model.md) still stands for the code, or change it
+  and run TLC again.
 - Write a comment only for a reason the code cannot show, in one line.
 - Keep each source and test file under about 1,000 lines. Split `xyz.rs` into a folder `xyz/`
   with one file per topic, such as `xyz/asks.rs` and `xyz/holds.rs`, as
@@ -82,8 +108,10 @@ the one CI uses.
 - Give a new or changed control a story whose `play` function presses it, with a late and a
   failed reply from `.storybook/server.js`. A fault that a browser review finds gets a failing
   story first. Tap with `tap` from `.storybook/hands.js`, which misses a control that moves, as a
-  phone does. `corepack pnpm web:stories` runs every story in headless Chromium and fails on a
-  console error. Run `node_modules/.bin/playwright install chromium` once in
+  phone does. `corepack pnpm web:stories` runs every story in headless Chromium, once in light
+  and once in dark, and fails on a console error or on an accessibility violation that
+  `@storybook/addon-a11y` finds. Fix a violation in the story's component. Only a fault too large
+  for the pull request may set `a11y: { test: "todo" }` on its story, with a comment that names it. Run `node_modules/.bin/playwright install chromium` once in
   `crates/priory-core/web`, or set `PRIORY_CHROMIUM` to a Chromium you have.
 - Before its pull request is ready, verify a web view change with agent-browser against its stories
   in `corepack pnpm web:storybook` and against the demo that `scripts/demo/serve.sh` serves, with
@@ -103,7 +131,9 @@ the one CI uses.
   stalled queue's banner, a chain of planned holds, a skipped check, a task with a brief and a plan, and that task's
   answered asks, one answered by auto, and the abbot Lookout with an avatar, an ask and two notes in
   its journal. It also holds two reports: the newest has an open, an agreed
-  and an applied pick, and a thread.
+  and an applied pick, and a thread. The demo has a GitHub of its own: git reads a bare
+  repository in `DIR/github` for every github.com address, and a `gh` stub answers ENG-212's
+  pull request. So the review page reads ENG-212's diff and description, and nothing reaches GitHub.
 - Retake every picture the docs show with `scripts/demo/shots.sh [PRIORY_BIN]`, after
   `corepack pnpm install`. It serves the demo on `PORT`, 7391 by default, gives the running task a
   terminal in a tmux server of its own, and writes each PNG that `scripts/demo/shoot.mjs` lists into
@@ -116,8 +146,8 @@ the one CI uses.
 - Write docs, commits and pull request bodies in plain English: short sentences, active voice, no
   em dashes.
 - Follow the Diátaxis types for docs: a tutorial, a how-to guide, a reference or an explanation,
-  one type per page. The tutorial is `GETTING_STARTED.md`. A how-to guide is a file directly in
-  `docs/`. Lookup tables go in `docs/reference/`, and every command goes in its `cli.md`.
+  one type per page. The tutorial is `GETTING_STARTED.md` and its second page,
+  `docs/letting-github-start-tasks.md`. Any other file directly in `docs/` is a how-to guide. Lookup tables go in `docs/reference/`, and every command goes in its `cli.md`.
   `docs/daemon/` and `docs/intake/` explain how each part works.
 - Keep each fact in one place and link to it. Add a new page directly in `docs/` to `SECTIONS`
   in `site/sections.py`, which gives each page its group and its address on the site. A page in

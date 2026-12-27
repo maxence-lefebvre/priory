@@ -397,7 +397,8 @@
           "about": [
             "Asks for a task from one line of text and prints its key. It runs the `pre` script of `triggers/cli.toml` first, if it has one.",
             "When its text links an issue that an active task of another workflow holds, on any runner, it adds nothing and exits non-zero with a line that names that task, its workflow, step and runner. It checks the text as given, before the `pre` script; the daemon checks what the script leaves.",
-            "Inside a run, the daemon adds it, reads the run from the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled `abbot=<id>`."
+            "Inside a run, the daemon adds it, reads the run from the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled `abbot=<id>`.",
+            "When no reply comes, it sends the add again with the same call id for up to 30 s, so the daemon adds it once. If it then gives up, it says how long it waited in all, that the add may already be stored, and to run `priory tasks` before you add it again."
           ],
           "flags": [
             [
@@ -672,7 +673,7 @@
             ]
           ],
           "see": [
-            "design/standalone-runbooks.md#the-command",
+            "daemon/runbooks.md#the-command",
             "reference/serve.md#runbooks",
             "reference/events.md#runbooks"
           ],
@@ -1072,7 +1073,8 @@
         {
           "about": [
             "Sends a task's agent a message, and wakes it if it sleeps.",
-            "It reopens a done task whose pull request is open, and refuses any other ended task. A `TEXT` it accepts reaches the current run, or the first prompt of the task's next generation. A task that has not started keeps it for its first run.",
+            "It reopens a done task whose pull request is open, and refuses any other ended task. A task done in the last 10 minutes whose pull request no event named yet keeps `TEXT` until one does.",
+            "A `TEXT` it accepts reaches the current run, or the first prompt of the task's next generation. A task that has not started keeps it for its first run.",
             "With `KEY`, it reaches the task on whichever runner holds it, and a key wins over `RUNNER:KEY`. With `RUNNER:KEY`, it sends the say to another runner's task, as `priory resume` describes."
           ],
           "flags": [
@@ -1094,15 +1096,19 @@
         },
         {
           "about": [
-            "Takes back the say `PROMPT` that the task keeps for its next run, as `priory say` and `priory task TASK --json` number it, before that run reads it."
+            "Takes back a say that the task keeps for its next run, before that run reads it.",
+            "`PROMPT` is the say's number, as `priory say` and `priory task TASK --json` number it.",
+            "With `KEY`, `SAY` names it as `RUNNER:PROMPT`, after the runner that first kept it, or `RUNNER:late/N` for a say kept for a done task, as `priory.task.held` lists it. It reaches the task on whichever runner holds `KEY` now."
           ],
           "flags": [],
           "see": [
-            "daemon/desk.md#say"
+            "daemon/desk.md#say",
+            "daemon/runners.md#a-say-moves-with-its-task"
           ],
           "summary": "Takes back a say a task keeps for its next run",
           "usage": [
-            "priory unsay TASK PROMPT"
+            "priory unsay TASK PROMPT",
+            "priory unsay [DIR] (KEY | RUNNER:KEY) SAY"
           ],
           "verb": "unsay"
         },
@@ -2436,21 +2442,26 @@
         {
           "about": [
             "Stores an ask from a session Priory did not start.",
-            "It checks the links only against the secrets of the factory its own `PRIORY_FACTORY` names, and warns on stderr when that names no factory that loads."
+            "It checks the links only against the secrets of the factory its own `PRIORY_FACTORY` names, and warns on stderr when that names no factory that loads. When the ask names a local Markdown file and attaches none, stderr says so and names `--plan`."
           ],
           "flags": [
             [
               "--link TITLE=URL",
               "adds a link after the ones links in JSON lists, split at the first =, its kind inferred"
+            ],
+            [
+              "--plan FILE",
+              "attaches a Markdown file beneath the command's folder, after the ones plans lists, at most 2, shown in the ask's Plan section"
             ]
           ],
           "see": [
             "reference/tools.md#asks-from-outside-priory",
-            "reference/tools.md#links"
+            "reference/tools.md#links",
+            "daemon/asks.md#plans-an-asker-attaches"
           ],
           "summary": "Stores an ask from a session Priory did not start",
           "usage": [
-            "priory ask ID JSON [--link TITLE=URL]..."
+            "priory ask ID JSON [--link TITLE=URL]... [--plan FILE]..."
           ],
           "verb": "ask"
         },

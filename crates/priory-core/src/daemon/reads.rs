@@ -376,6 +376,7 @@ fn take_line(
         Ok(Input::Label(line)) => person(db, Person::Label(line)),
         Ok(Input::BatchEdit(line)) => person(db, Person::BatchEdit(line)),
         Ok(Input::Move(line)) => person(db, Person::Move(line)),
+        Ok(Input::Guide(line)) => person(db, Person::Guide(line)),
         Ok(Input::Keyboard(line)) => Ok((
             replied(crate::keyboard::take(db, &line.keyboard, trace)?),
             None,
@@ -571,6 +572,7 @@ fn take_line(
         Ok(Input::Comment(comment)) => person(db, Person::Comment(comment)),
         Ok(Input::PlanComment(line)) => person(db, Person::PlanComment(line)),
         Ok(Input::PlanUncomment(line)) => person(db, Person::PlanUncomment(line)),
+        Ok(Input::Review(line)) => person(db, Person::Review(line)),
         Ok(Input::Progress(put)) => Ok((replied(progress::put(db, &put, trace)?), None)),
         Ok(Input::Push(line)) => person(db, Person::Push(line)),
         Ok(Input::Read(line)) => person(db, Person::Read(line)),

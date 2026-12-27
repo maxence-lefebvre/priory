@@ -98,7 +98,7 @@ says to check once when the person comes back, never in a loop.
 
 ## Tasks a session added
 
-The `add` tool asks for a task as [`POST /api/request`](../reference/serve.md#writes) does. The
+The `add` tool asks for a task as [`POST /api/request`](../reference/serve-writes.md#writes) does. The
 task records the session that added it as `added_by`: the hc terminal and Claude session ids, or
 `outside`, which `priory tasks --json` lists, so the person sees work a session added without
 them.

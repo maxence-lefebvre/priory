@@ -43,19 +43,27 @@ failure in a row with the same exit code and line asks a person."#,
     Command {
         verb: "ask",
         summary: "Stores an ask from a session Priory did not start",
-        usage: &["priory ask ID JSON [--link TITLE=URL]..."],
+        usage: &["priory ask ID JSON [--link TITLE=URL]... [--plan FILE]..."],
         about: r#"Stores an ask from a session Priory did not start.
 
 It checks the links only against the secrets of the factory its own `PRIORY_FACTORY` names, and
-warns on stderr when that names no factory that loads."#,
+warns on stderr when that names no factory that loads. When the ask names a local Markdown file and
+attaches none, stderr says so and names `--plan`."#,
         see: &[
             "reference/tools.md#asks-from-outside-priory",
             "reference/tools.md#links",
+            "daemon/asks.md#plans-an-asker-attaches",
         ],
-        flags: &[(
-            "--link TITLE=URL",
-            "adds a link after the ones links in JSON lists, split at the first =, its kind inferred",
-        )],
+        flags: &[
+            (
+                "--link TITLE=URL",
+                "adds a link after the ones links in JSON lists, split at the first =, its kind inferred",
+            ),
+            (
+                "--plan FILE",
+                "attaches a Markdown file beneath the command's folder, after the ones plans lists, at most 2, shown in the ask's Plan section",
+            ),
+        ],
     },
     Command {
         verb: "journal",

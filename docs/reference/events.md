@@ -63,6 +63,7 @@ Feedback, on an issue too, carries these:
 | `write_access` | boolean, optional | Whether the author has write access to the repository: the association is `OWNER`, `MEMBER` or `COLLABORATOR`, or GitHub gives the login `admin` or `write` permission. Absent when `association` is, and from an older intake's events, whose `association` decides. `false` reaches no task (see [routing.md](../daemon/routing.md#outcomes)) |
 | `own` | boolean, optional | Whether the login `gh api user` names wrote it; absent while `gh` cannot say. `false` wakes a task even when written during its agent's turn (see [Subscriptions](../daemon/tools.md#subscriptions)) |
 | `agent` | boolean, optional | Whether an agent wrote it: `own`, and its body holds `<!-- agent-comment -->`; for a review, also when its body is empty and every thread comment it wraps holds that. Absent while `gh` cannot say. `true` starts no task, and `false` wakes a task even when written during its agent's turn (see [routing.md](../daemon/routing.md#an-agents-own-comments)) |
+| `copy` | boolean, optional | `true` when it is a person's review that Priory copied to GitHub: `own`, and its body, or every thread comment it wraps, holds `<!-- priory-review:`. It is `agent` too, so it starts and wakes nothing. Absent otherwise (see [reviews.md](../daemon/reviews.md#no-echo)) |
 
 The two review request types carry these:
 
@@ -175,7 +176,7 @@ One message per issue closed, read from the issue events. A closed pull request 
 
 One message per comment on an issue, from a person; bots' comments are skipped. A comment on a pull
 request is [`github.pull_request.comment`](#githubpull_requestcomment). It carries `association`,
-`write_access`, `own` and `agent`.
+`write_access`, `own`, `agent` and `copy`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
@@ -1491,6 +1492,9 @@ key.
 | `changed` | string, optional | When the task's state last changed, RFC 3339. An ended task counts as ended at this time |
 | `outcome` | string, optional | How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person` (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds only |
 | `by` | string, optional | Who decided the end: `person`, `settled` for a [settled repeat](../intake/task-requests.md#subjects), else the task's workflow and step as `<workflow>/<step>`. Ended holds only |
+| `says` | array, optional | The person's says the task keeps for its next run, at most the newest 20, oldest first. Only a person's own say, never another task's message. A `done`, `failed` or `dropped` task lists only its late says. The owner publishes it again when it changes. A runner that takes the task over keeps them for its first run, as [runners.md](../daemon/runners.md#a-say-moves-with-its-task) says. A build before it sends none, and a held without it clears the says before it |
+| `says[].id` | string | The say's name on every runner: `<runner>:<prompt>`, after the runner that first kept it. A say kept for a done task is `<runner>:late/<n>` |
+| `says[].said` | string | The person's words, without the `A person says: ` the prompt adds |
 
 ```json
 {
@@ -1555,8 +1559,8 @@ the runner's name for that one-time list.
 
 ### `priory.step.cost`
 
-A runner says what one priced record of its trace spent: a model step's end, a debate turn, a
-handler call or a summarizer call. Only a factory with runner files sends it. Every machine keeps
+A runner says what one priced record of its trace spent: a model step's end, a debate turn, or a
+handler, summarizer or guide call. Only a factory with runner files sends it. Every machine keeps
 it, and `priory costs` prices it with that machine's `prices.toml`
 ([trace.md](../daemon/trace.md#costs)). Its id is the record's own id, so a repeat adds nothing.
 After the upgrade that brought this message, a runner also sends its earlier records, 200 a tick.
@@ -1565,11 +1569,11 @@ Subject: the task's key.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that wrote the record |
-| `type` | string | The record's type: `factory.step.ended`, `factory.debate.turn_ended`, `factory.handler.called` or `factory.summarizer.called` |
+| `type` | string | The record's type: `factory.step.ended`, `factory.debate.turn_ended`, `factory.handler.called`, `factory.summarizer.called` or `factory.guide.called` |
 | `time` | string | The record's `time`, RFC 3339 |
 | `key` | string or null | The task's key |
 | `workflow`, `step` | string or null | As the record names them |
-| `agent` | string or null | The run's agent, or `handler` or `summarizer` for those calls |
+| `agent` | string or null | The run's agent, or `handler`, `summarizer` or `guide` for those calls |
 | `model` | string or null | The record's model |
 | `machine` | string or null | The record's machine |
 | `repo`, `lane` | string or null | The task's repository and lane when the record committed |
@@ -1709,7 +1713,7 @@ message's `time`. Subject: the runner.
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
 | `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
-| `features` | array of strings, optional | What its build knows beyond older builds. No feature is named yet. A message without it names none. `priory runners` shows the newest list |
+| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. A message without it names none. `priory runners` shows the newest list |
 
 ```json
 { "runner": "desktop", "jam": false }
@@ -2096,8 +2100,8 @@ Subject: `<runner>:<ask>`.
 
 ### `priory.task.acted`
 
-One message per resume, revive, cancel, release or say of another runner's task, from `priory ACT
-[DIR] RUNNER:KEY` or `POST /api/tasks/RUNNER:KEY/ACT`. Only that runner applies it, with the checks
+One message per resume, revive, cancel, release, say or unsay of another runner's task, from
+`priory ACT [DIR] RUNNER:KEY` or `POST /api/tasks/RUNNER:KEY/ACT`. Only that runner applies it, with the checks
 of the same local action, and only while it holds the key and the task is at `generation`. It says
 what became of it in `priory.task.applied`. Subject: `<runner>:<key>`.
 
@@ -2106,8 +2110,9 @@ what became of it in `priory.task.applied`. Subject: `<runner>:<key>`.
 | `runner` | string | The runner it is sent to |
 | `key` | string | The task's key |
 | `generation` | integer | The task's generation the person saw |
-| `act` | `resume`, `revive`, `cancel`, `release` or `say` | The action |
+| `act` | `resume`, `revive`, `cancel`, `release`, `say` or `unsay` | The action. A build before `unsay` refuses it as malformed |
 | `text` | string, optional | What `say` tells the task's agent |
+| `say` | string, optional | The say `unsay` takes back, by its `id` in [`priory.task.held`](#priorytaskheld). A runner that takes the task over leaves the say out only when `generation` is that held's |
 | `step` | string, optional | The step `revive` restarts at |
 | `by` | string | `cli` or `serve` |
 | `submission` | UUID string | The message's own `id`, which `priory.task.applied` names |

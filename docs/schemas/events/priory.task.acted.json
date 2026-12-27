@@ -26,7 +26,7 @@
       "description": "A person on one runner resumes, revives, cancels, releases or says to a task of another, with\n`priory resume RUNNER:KEY` and its siblings or their endpoints. Only that runner applies it, with\nthe checks of a local action, and only while it holds the key at that generation.",
       "properties": {
         "act": {
-          "description": "`resume`, `revive`, `cancel`, `release` or `say`.",
+          "description": "`resume`, `revive`, `cancel`, `release`, `say` or `unsay`.",
           "type": "string"
         },
         "by": {
@@ -45,6 +45,13 @@
         "runner": {
           "description": "The runner the person sent it to.",
           "type": "string"
+        },
+        "say": {
+          "description": "The say `unsay` takes back, by its id in `priory.task.held`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "step": {
           "description": "The step `revive` restarts at, instead of the one the task ended on.",

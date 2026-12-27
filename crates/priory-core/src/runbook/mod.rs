@@ -1,7 +1,7 @@
 //! Runbooks: what is left to ship each going batch, and the runbooks that belong to no batch. Stack
 //! steps are read on each request from its entries and their pull requests; operational steps,
 //! gates and notes come from the log (docs/design/cockpit-patterns.md,
-//! docs/design/standalone-runbooks.md).
+//! docs/daemon/runbooks.md).
 
 pub mod fold;
 pub mod held;

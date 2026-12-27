@@ -422,8 +422,41 @@ fn a_daemon_that_never_replies_is_named_by_the_wait() {
 
     assert_eq!(
         reply,
-        Err("the daemon did not reply within 200ms".to_owned())
+        Err("the daemon did not reply within 200ms, and it may still apply this call".to_owned())
     );
+    assert!(may_have_applied(&reply.unwrap_err()));
+    drop(daemon.join().unwrap());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_call_whose_retries_get_no_reply_names_its_whole_wait() {
+    let dir = std::env::temp_dir().join(format!("priory-silent-retries-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("silent.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    // Holds every connection open, so each try waits out its 200 ms.
+    let daemon = std::thread::spawn(move || listener.incoming().take(2).collect::<Vec<_>>());
+
+    let reply = call_at(
+        &path,
+        "hello",
+        Duration::from_millis(200),
+        Duration::from_millis(300),
+        false,
+    );
+
+    // The second try starts after 400 ms, past the 300 ms of retries, so it is the last.
+    let error = reply.unwrap_err();
+    assert!(
+        error.starts_with("the daemon did not reply within 200ms (the last of 2 tries, "),
+        "{error}"
+    );
+    assert!(
+        error.ends_with("s in all), and it may still apply this call"),
+        "{error}"
+    );
+    assert!(may_have_applied(&error), "{error}");
     drop(daemon.join().unwrap());
     fs::remove_dir_all(&dir).unwrap();
 }

@@ -2,7 +2,7 @@
 // nothing here builds HTML, and the panel renders each string as a text child.
 
 /** The share of the 8 MB limit over which the bar turns ochre. */
-export const NEAR = 0.8;
+const NEAR = 0.8;
 
 /** An entry body's one-line summary: its "summary" string when present, else its first line. */
 export function summary(body) {

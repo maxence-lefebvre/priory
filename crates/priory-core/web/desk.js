@@ -188,7 +188,7 @@ export function autopilotView(autopilot, off, offline, times) {
  * in its oldest member's place, holding the chain's `held` items (docs/daemon/desk.md, Planned holds).
  * @param {any[]} rest the items Also waiting holds @param {any[]} chains the desk's `planned`
  */
-export function alsoWaiting(rest, chains) {
+function alsoWaiting(rest, chains) {
   const shown = new Set();
   return rest.flatMap((item) => {
     if (item.planned == null) return [item];
