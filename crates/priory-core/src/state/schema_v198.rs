@@ -755,14 +755,60 @@ CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
 PRAGMA user_version = 242;
 ";
 
+// The systemd scope of each run that may still hold processes: written at the run's first sample,
+// and deleted once the run ended and its scope is gone, so an ended task's leftovers can be ended.
+// `owner` names the boot and the daemon's home, and `inode` the scope's cgroup folder, so a daemon
+// on a copied state file, or after a reboot, never signals a scope it did not record.
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
+  run   INTEGER PRIMARY KEY,
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  inode INTEGER NOT NULL
+);
+PRAGMA user_version = 243;
+";
+
+// The review guides, one per pull request head, and a person's quiz picks, which stay on this
+// machine. A guide's run reads `input` and clears it when it ends.
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS guides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo        TEXT NOT NULL,
+  pr          INTEGER NOT NULL,
+  head        TEXT NOT NULL,
+  task        INTEGER,
+  source      TEXT NOT NULL CHECK (source IN ('run', 'description')),
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'stopped')),
+  reason      TEXT,
+  input       TEXT,
+  guide       TEXT,
+  model       TEXT,
+  pid         INTEGER,
+  pid_started INTEGER,
+  asked       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started     TEXT,
+  ended       TEXT,
+  UNIQUE (repo, pr, head)
+);
+CREATE INDEX IF NOT EXISTS guides_waiting ON guides (id) WHERE state IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS guide_answers (
+  guide    INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  option   INTEGER NOT NULL,
+  right    INTEGER NOT NULL,
+  answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (guide, question)
+);
+PRAGMA user_version = 244;
+";
+
 // The plan documents an asker attached to an ask of the `ask` tool or `priory ask`: the folder
 // each lies beneath, each path, what the ask shows of it and each one's hash.
-pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
+pub(super) const SCHEMA_245: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
   ask      INTEGER PRIMARY KEY,
   folder   TEXT NOT NULL,
   paths    TEXT NOT NULL,
   files    TEXT NOT NULL,
   contents TEXT NOT NULL
 );
-PRAGMA user_version = 243;
+PRAGMA user_version = 245;
 ";

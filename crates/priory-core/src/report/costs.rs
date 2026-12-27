@@ -35,7 +35,7 @@ fn own(db: &Connection) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT time FROM trace
          WHERE type IN ('factory.handler.called', 'factory.summarizer.called',
-             'factory.debate.turn_ended')
+             'factory.guide.called', 'factory.debate.turn_ended')
            OR (type = 'factory.step.ended'
            AND json_extract(event, '$.data.decider') = 'model'
            AND json_extract(event, '$.data.debate') IS NULL)

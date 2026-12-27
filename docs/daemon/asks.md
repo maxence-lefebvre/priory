@@ -164,7 +164,7 @@ Known limits:
 
 - The daemon reads an outside server's file again as its own user. A file only the session's user
   may read refuses each answer.
-- A release before schema 243 shows no attached plan and checks no answer against one.
+- A release before schema 245 shows no attached plan and checks no answer against one.
 
 ### A result that says a plan waits
 
