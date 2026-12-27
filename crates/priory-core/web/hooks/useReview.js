@@ -71,7 +71,8 @@ export const useComments = (task, wanted) => useQuery({
   refetchInterval: (query) => (isPull(task) && posting(query.state.data) ? 2000 : false),
 });
 
-const posting = (read) => Boolean(read?.held) || ["due", "posting"].includes(read?.sent?.[0]?.github?.state);
+// While GitHub may have it, the post reads GitHub for it, so the page reads on until it knows.
+const posting = (read) => Boolean(read?.held) || ["due", "posting", "unsure"].includes(read?.sent?.[0]?.github?.state);
 
 /** A screenshot as an object URL. */
 export const useShot = (id) => useQuery({ ...shot(id), enabled: id != null });

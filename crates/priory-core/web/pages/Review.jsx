@@ -207,7 +207,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const boxPath = writing?.kind === "line" ? writing.path : null;
   const seen = useMemo(() => (only ? entries.filter((file) => only.has(file) || file.path === boxPath) : entries), [only, entries, boxPath]);
   // The summary and the written answer outlive the end, until the review that carried them applies.
-  const { ending, setEnding, setCarried, readEnding, keys: endKeys } = useReviewEnding(id, pull, openAsk(task), review?.sent);
+  const { ending, setEnding, setCarried, readEnding, keys: endKeys } = useReviewEnding(id, pull, openAsk(task), review?.sent, { toGitHub: teammate });
   // Another tab's words replace this tab's, so the next keystroke builds on them, never over them.
   useOtherTab([boxKey, ...endKeys], (key) => {
     if (key !== boxKey) return readEnding();

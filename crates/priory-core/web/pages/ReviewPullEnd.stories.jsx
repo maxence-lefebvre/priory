@@ -196,12 +196,17 @@ export const PushAtThePress = {
   },
 };
 
-const givenBack = (why, shown) => async ({ canvasElement, step }) => {
+const givenBack = (why, shown, summary = null) => async ({ canvasElement, step }) => {
   const canvas = within(canvasElement);
   await step("the approval is held", async () => {
     await wait(700);
+    if (summary) {
+      await userEvent.click(await canvas.findByRole("button", { name: "Add a summary" }, { timeout: 8000 }));
+      await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), summary);
+    }
     await tap(await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 }));
     await canvas.findByText(/^Approving with 3 comments/);
+    await expect(story.sent.body.login).toBe("octocat");
   });
   await step("at the end of the hold, the review stops, says why, and its drafts are back", async () => {
     await canvas.findByText(`Not sent: ${why}. Your drafts and your words stay here.`, {}, { timeout: 9000 });
@@ -209,6 +214,7 @@ const givenBack = (why, shown) => async ({ canvasElement, step }) => {
     await expect(canvas.getByText(`${shown} Its comments are drafts again, below, as they were.`)).toBeVisible();
     await expect(canvas.getByText(/To GitHub: one review with 3 comments/)).toBeVisible();
     await expect(canvas.getByRole("button", { name: /^Approve as octocat/ })).toBeVisible();
+    if (summary) await expect(canvas.getByRole("textbox", { name: /Summary/ })).toHaveValue(summary);
   });
 };
 const PUSHED = "A push came: head c0ffee4. Show it before you approve";
@@ -220,10 +226,10 @@ export const ApprovalStoppedByAPush = { parameters: { server: holding(refused(PU
 // Applied at the end of its hold, then posting, then refused by GitHub, read by read.
 const posted = (body) => (++story.reads < 2 ? { ...refused("")(body), drafts: [], sent: [{ ...refused("")(body).sent[0], outcome: "applied", why: null, github: { state: "posting", url: null, why: null, tries: 1, next_try: null, login: "octocat" } }] } : refused(REFUSED)(body));
 
-/** GitHub refuses the review after the hold: its comments turn back into drafts, and the end says why. */
+/** GitHub refuses the review after the hold: its comments turn back into drafts, its summary stays, and the end says why. */
 export const RefusedByGitHub = {
   parameters: { server: holding(posted, undoable) },
-  play: givenBack(REFUSED, `${REFUSED}.`),
+  play: givenBack(REFUSED, `${REFUSED}.`, "Ship it once CI passes."),
 };
 
 /** The same refusal on a phone. */
@@ -302,6 +308,20 @@ export const NothingWritten = {
 };
 
 /** The review reached GitHub: the end says so and links to it. */
+// A post that timed out: GitHub may have it, and the post reads GitHub for it, read by read.
+const UNSURE = { call: "c-1", outcome: "applied", why: null, ended: ago(1), summary: "", ask: null, event: "APPROVE", agent: null, comments: DRAFTS, github: { state: "unsure", url: null, why: "gh timed out", tries: 1, next_try: ago(-1), login: "octocat" } };
+
+/** GitHub may have the review: no retry, which it would refuse, and the page reads on until the copy is found. */
+export const GitHubMayHaveIt = {
+  parameters: { server: routes({ [`GET ${BASE}`]: () => (++story.reads < 3 ? { ...REVIEW, drafts: [], sent: [UNSURE] } : { ...REVIEW, drafts: [], sent: [{ ...UNSURE, github: { ...UNSURE.github, state: "posted", url: `${PULL.url}#pullrequestreview-1` } }] }) }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("GitHub may have the review", {}, { timeout: 8000 });
+    await expect(canvas.queryByRole("button", { name: /Post the review again/ })).toBeNull();
+    await canvas.findByText("Posted on GitHub", {}, { timeout: 9000 });
+  },
+};
+
 export const Posted = {
   parameters: { server: routes({ [`GET ${BASE}`]: { ...REVIEW, drafts: [], sent: [{ call: "c-1", outcome: "applied", why: null, ended: ago(1), summary: "", ask: null, event: "APPROVE", agent: null, comments: DRAFTS, github: { state: "posted", url: `${PULL.url}#pullrequestreview-1`, why: null, tries: 1, next_try: null, login: "octocat" } }] } }) },
   play: async ({ canvasElement }) => {

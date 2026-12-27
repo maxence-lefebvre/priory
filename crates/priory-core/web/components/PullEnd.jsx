@@ -36,7 +36,8 @@ const LastSent = memo(function LastSent({ latest, onRetry, retry }) {
   if (latest.outcome !== "applied") return null;
   const count = latest.comments.filter((one) => one.kind === "line").length;
   const github = githubWords(latest.github, count);
-  const stuck = latest.github.state === "failed" || latest.github.state === "unsure";
+  // While GitHub may have it, the post reads GitHub for it by itself, and a retry would only be refused.
+  const stuck = latest.github.state === "failed";
   return (
     <Box tone={github.tone} icon={github.tone === "ok" ? "check" : github.tone === "danger" ? "circle-x" : "triangle-alert"} title={github.title} text={github.text}>
       {latest.github.url ? <p className="outacts"><a className="note" href={latest.github.url} rel="noopener noreferrer" target="_blank">Open the review on GitHub<Icon name="external-link" size="s13" /></a></p> : null}
@@ -83,7 +84,7 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
     setArmed(null);
     clearTimeout(timer.current);
     onCarried({ call, summary, answer: null, ask: null });
-    sender.send({ fields: { head, drafts, summary, answer: null, event, merges }, hold: HOLD_MS, call });
+    sender.send({ fields: { head, drafts, summary, answer: null, event, merges, login }, hold: HOLD_MS, call });
   };
   // Approve reads GitHub at the press: one that may merge at once arms, and the second tap sends it.
   const approve = async () => {
