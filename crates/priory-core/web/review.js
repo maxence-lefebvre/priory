@@ -39,7 +39,7 @@ export const loadDiffs = () => load("view.js");
 /** The page's own code, page.js, which build.mjs builds beside the library. */
 export const loadPage = () => load("page.js");
 
-const KEYS = new Set(["[", "]", "v", "V", "d", "D", "t", "T", "a", "A", "/", "Escape"]);
+const KEYS = new Set(["[", "]", "v", "V", "d", "D", "t", "T", "a", "A", "c", "C", "s", "S", "f", "F", "z", "Z", "/", "Escape"]);
 
 /** The mounted page's key handler, which the page sets: the entry asks it first, so no other shortcut takes its keys. */
 export const reviewKeys = { press: null };

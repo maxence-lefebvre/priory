@@ -1268,7 +1268,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
   the file's path, then each file as a card. A key hint bar spans the foot.
 - **Phone**: the frame's tab bar hides. A header holds "‹" and three places as a segmented
-  control: Diff, Files and Description. Each place keeps its own scroll. The diff is unified, with
+  control: Diff, Files and Description, and Shots when the task has screenshots. Each place keeps its own scroll. The diff is unified, with
   wrapped lines. The first place is the description, unless the address names a file. The foot
   holds "Read the diff, N files" or "Next file: name", and Answer. The header's "‹" is the only way
   back: the head drops "‹ Task".
@@ -1281,7 +1281,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   lines".
 - **Lines**: an added line on `--ok-soft`, a removed one on `--danger-soft`, its number on the same
   tint, with a 4 px bar in `--ok-text` or `--danger-text`. A changed word sits on `--diff-add-word`
-  or `--diff-del-word`. The picked line sits on `--you-soft`. Code is mono, 12.5 px on 20 px.
+  or `--diff-del-word`. Picked lines and their numbers sit on `--you-soft`, unmixed with the line's
+  tint. Code is mono, 12.5 px on 20 px.
 - **Syntax**: `--syn-keyword`, `--syn-function`, `--syn-constant`, `--syn-string` and
   `--syn-comment` (italic), each at 4.5:1 or more on every line background, as `contrast.js`
   asserts. No gold: gold stays the person's. Colours come after the text with no change of layout.
@@ -1323,8 +1324,11 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   GitHub's failure first, then the clone's sentence. While the first fetch runs, the
   page says "The diff is being fetched from GitHub" and reads the task again every 2 s.
 - **Keys**: a touch screen shows no key hints: no hint bar, and no `kbd` on a button or the filter.
-  `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
-  viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
+  `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `Shift` with them
+  more or fewer lines, `C` comment on the picked lines, `V` mark viewed, `D` the description, `T`
+  the tree, `/` the filter, `S` the screenshots, `A` the end of the review, `Esc` the Desk. In the
+  screenshots, `]` and `[` move between them, `F` shows the diff and `Esc` goes back. In a comment,
+  `Ctrl` `Enter` saves and `Esc` cancels.
   `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
   file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
   the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
@@ -1341,6 +1345,46 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Screen reader**: the tree is a `tree` of `treeitem`s with one tab stop. Each line reads its
   change and its number, such as "added line 12:", and the gutter is hidden. A move between lines
   is announced in a live region. Focus never jumps: only the diff's own column scrolls.
+- **Comment**: a click or a drag on line numbers, a tap, or `Shift` with the arrows picks lines.
+  A named "+" ("Comment on these lines", 24 px, 30 px on a coarse pointer, `--text` on `--surface`
+  with a `--control-line` edge) sits left of the last picked line's number, in room the gutter keeps
+  for it, so it hides no number. It opens the box under the lines: "Comment on lines 21 to 23", a
+  hint, a 16 px field, "Kept as a draft until you send. It goes with your answer, and GitHub gets
+  it as login.", Cancel and a primary "Save draft". The box scrolls itself into the room between the
+  bar and the keyboard, with its last line above it. A save that fails keeps the words, says why in
+  `--danger-text` and turns the button to "Save again". No "+" shows where no comment can go.
+- **Drafts**: a draft is a card on `--you-soft` between its lines: "Your draft" and its lines in
+  mono, its words, ghost Edit and Delete. Delete reads "Deleting" until the reply. A draft a push
+  moved says "A push moved it here from lines 11 to 12."; one on lines a push removed sits above
+  its file's lines, "On an older commit: abc1234 lines 40.", with the line it quoted. The tree shows
+  a gold count per file and per folder, named "2 drafts". "Your drafts N" lists them under the
+  description, each a button that opens it.
+- **Screenshots**: a desktop shows before and after side by side under a bar: previous and next,
+  "1 of 2: order page, 390 light", "Click the picture to pin a note.", and "Show the diff `F`". A
+  phone shows "Screenshots", Before and After as a segmented control, the picture within 52% of the
+  screen, then the bar. Each picture is a button named for its screenshot: arrows move a cross,
+  `Enter` pins. A pin is a 26 px gold disc with its number. The foot says "A note on a screenshot
+  goes to the agent only. GitHub does not get it."
+- **End**: `A` or Answer opens "What your answer sends", or "What your review sends" with no ask.
+  A box "To GitHub: one review with N comments" says "On repo#212, posted as login, the login this
+  Priory uses." and lists them, each a button to its lines. A box "To the agent" lists the notes on
+  screenshots. Then "Summary, optional", and "Not sent: which files you viewed. That stays on this
+  device." The foot holds each option of the ask, "Send back with 3 comments and 1 note", with "5 s
+  to undo." or "It cannot be undone. Tap twice.", then ghost "Write an answer", "Send 3 comments,
+  answer later" and "Open the ask". Without an ask it says the agent reads them at its next turn.
+- **Undo**: one tap sends the comments and the answer together, held 5 s. A strip at the foot of
+  the page shows the countdown, "Sending your answer and your 3 comments. Nothing goes to the agent
+  or GitHub for 5 s." and "Undo `Z`". An undo brings the drafts back as they were, "Undone: ...,
+  back as they were." An answer that cannot be undone, such as Merge, arms on the first tap, "Tap
+  again: Merge with 3 comments", and goes on the second, with no hold. A reload keeps the hold.
+- **Not on GitHub**: "The agent has your answer. GitHub does not have the review." and the time,
+  a box "Delivered to the agent", a `--danger-soft` box "Not posted on GitHub" with GitHub's reason
+  and the comments, what to do ("sign in again with gh auth login on the runner, then post again"),
+  then a primary "Post the review again" and "Copy the 3" in the foot.
+- **Cannot comment**: a task on another runner says "This task runs on runner name: its drafts and
+  its diff stay there. Comment in that runner's web view." A merged or closed pull request says
+  comments still reach the agent. Offline, a warning line says "You are offline. What you write
+  stays in its box: save it once you are back." No button stays that does nothing.
 
 ### Pull request summary
 

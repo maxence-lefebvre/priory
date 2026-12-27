@@ -23,7 +23,7 @@ function sides(root, label) {
     code.setAttribute("role", "textbox");
     code.setAttribute("aria-readonly", "true");
     code.setAttribute("aria-multiline", "true");
-    code.setAttribute("aria-label", `Lines of ${SIDES[side]}${label}. Up and Down move, one line at a time.`);
+    code.setAttribute("aria-label", `Lines of ${SIDES[side]}${label}. Up and Down move, one line at a time. Shift with them picks lines, and C comments on them.`);
   }
 }
 
@@ -94,12 +94,33 @@ function restart(key) {
 let virtualizer;
 let scroller;
 
+// The "+" that opens a comment: larger than the library's own and named, on the picked lines or the
+// line under the pointer. Its press is its own, so it never starts a new pick of lines.
+function plusButton(onPress) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "dfplus";
+  button.setAttribute("aria-label", "Comment on these lines");
+  button.title = "Comment on these lines (C)";
+  button.textContent = "+";
+  // It sits in the gutter, which a screen reader skips: the keyboard comments with C.
+  button.tabIndex = -1;
+  button.addEventListener("pointerdown", (event) => event.stopPropagation());
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onPress();
+  });
+  return button;
+}
+
 /**
  * Draws `served`, one file of `GET /api/tasks/{id}/diff`, into `host`, inside the scrolling `root`.
  * `cacheKey` names this version of it, and `label` the file for a screen reader. It returns the view,
- * with `hidden` and `cut` counts, and calls `onPlain` once the file draws without colours.
+ * with `hidden` and `cut` counts, and calls `onPlain` once the file draws without colours. A pick of
+ * lines calls `onPick`, the "+", drawn only with an `onPlus`, calls it with the lines, and `hostOf(note)` gives the element a
+ * note between the lines draws into.
  */
-export function drawFile(host, root, served, cacheKey, { style, wrap, label, onLine, onPlain }) {
+export function drawFile(host, root, served, cacheKey, { style, wrap, label, onLine, onPlain, onPick, onPlus, hostOf }) {
   if (scroller !== root) {
     virtualizer?.cleanUp();
     (virtualizer = new Virtualizer()).setup(root);
@@ -115,11 +136,31 @@ export function drawFile(host, root, served, cacheKey, { style, wrap, label, onL
     hunkSeparators: "line-info",
     disableFileHeader: true,
     onLineClick: ({ lineNumber, annotationSide }) => onLine?.(lineNumber, annotationSide === "deletions" ? "old" : "new"),
-    onLineNumberClick: ({ lineNumber, annotationSide }) => onLine?.(lineNumber, annotationSide === "deletions" ? "old" : "new"),
     onPostRender: (element, _instance, phase) => phase === "unmount" || repaired(element, label),
+    enableLineSelection: true,
+    // No "+" where no comment can go, such as a task on another runner.
+    enableGutterUtility: Boolean(onPlus),
+    onLineSelected: (range) => (picked = range),
+    onLineSelectionEnd: (range) => {
+      picked = range;
+      if (range) onPick?.(range);
+    },
+    renderGutterUtility: onPlus && ((hovered) => {
+      lastHovered = hovered;
+      return (plus ??= plusButton(() => {
+        const line = lastHovered?.();
+        const range = picked ?? (line ? { start: line.lineNumber, end: line.lineNumber, side: line.side ?? "additions" } : null);
+        if (range) onPlus(range);
+      }));
+    }),
+    renderAnnotation: (note) => hostOf?.(note.metadata.key),
   };
   let view = null;
   let container = null;
+  let picked = null;
+  let plus = null;
+  let lastHovered = null;
+  let notes = [];
   // The view draws into a container already in the page: one measured while detached draws blank.
   const entry = {
     draw: () => {
@@ -130,7 +171,7 @@ export function drawFile(host, root, served, cacheKey, { style, wrap, label, onL
       container = document.createElement("diffs-container");
       host.append(container);
       view = new VirtualizedFileDiff(options, virtualizer, undefined, workers());
-      view.render({ fileDiff: file, fileContainer: container });
+      view.render({ fileDiff: file, fileContainer: container, lineAnnotations: notes });
     },
     drop: () => {
       view?.cleanUp();
@@ -147,9 +188,16 @@ export function drawFile(host, root, served, cacheKey, { style, wrap, label, onL
     restyle: (next) => {
       options = { ...options, diffStyle: next.style, overflow: next.wrap ? "wrap" : "scroll" };
       view?.setOptions(options);
-      view?.render({ fileDiff: file, fileContainer: container, forceRender: true });
+      view?.render({ fileDiff: file, fileContainer: container, lineAnnotations: notes, forceRender: true });
     },
-    mark: (line, side) => view?.setSelectedLines(line ? { start: line, end: line, side: side === "old" ? "deletions" : "additions" } : null),
+    select: (range) => {
+      picked = range;
+      view?.setSelectedLines(range, { notify: false });
+    },
+    annotate: (next) => {
+      notes = next;
+      view?.render({ fileDiff: file, fileContainer: container, lineAnnotations: notes });
+    },
     scrollTo: (line) => new Promise((done) => (view ? view.scrollToLine(line, "center", done) : done())),
     destroy: () => {
       entry.drop();

@@ -1,5 +1,7 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { description, files, hunks } from "../reads/review.js";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { comments, description, files, hunks, shot } from "../reads/review.js";
+import { post } from "../session.js";
 import { usePageReads } from "./useData.js";
 
 /** The diff's files at `at`, the commits on screen, or none before they are known. */
@@ -9,3 +11,54 @@ export const useReviewFiles = (task, at) => useQuery({ ...files(task, at?.base, 
 export const useHunks = (task, file, at, wanted) => useInfiniteQuery({ ...hunks(task, file, at?.base, at?.head), enabled: usePageReads() && Boolean(at) && wanted });
 
 export const useDescription = (task, wanted) => useQuery({ ...description(task), enabled: usePageReads() && wanted });
+
+/** The person's drafts, held review and sent reviews on the task's pull request. */
+export const useComments = (task, wanted) => useQuery({ ...comments(task), enabled: usePageReads() && wanted, retry: false });
+
+/** A screenshot as an object URL. */
+export const useShot = (id) => useQuery({ ...shot(id), enabled: id != null });
+
+/** Why a review write did not apply, in a person's words. */
+function refusal(status, body) {
+  if (status === 0 || status === 504) return "The connection dropped before Priory confirmed this. It may be stored: try again, and it is stored once.";
+  if (status === 503) return "No priory daemon runs beside this server. Start priory daemon, then try again.";
+  const why = body?.error || `the server answered ${status}`;
+  return `${why[0].toUpperCase()}${why.slice(1)}${why.endsWith(".") ? "" : "."}`;
+}
+
+// Each write keeps its call id until it applies, so trying the same write again stores it once.
+const calls = new Map();
+const callOf = (key) => {
+  if (!calls.has(key)) calls.set(key, crypto.randomUUID());
+  return calls.get(key);
+};
+
+/**
+ * The review's writes on task `task`. Each resolves to null once applied, else to why not, and reads
+ * the comments again either way, since a write that timed out may have applied.
+ */
+export function useReviewWrites(task) {
+  const cache = useQueryClient();
+  return useMemo(() => {
+    const base = `/api/tasks/${task}/review`;
+    const run = async (key, path, body, method) => {
+      const sent = await post(path, body, method).catch(() => ({ status: 0, body: {} }));
+      if (sent.status === 200 && key) calls.delete(key);
+      await cache.invalidateQueries({ queryKey: comments(task).queryKey });
+      return sent.status === 200 ? null : { status: sent.status, words: refusal(sent.status, sent.body) };
+    };
+    return {
+      saveDraft: (draft) => {
+        const key = JSON.stringify(["draft", task, draft]);
+        return run(key, `${base}/drafts`, { ...draft, call: callOf(key) });
+      },
+      deleteDraft: (id) => {
+        const key = JSON.stringify(["undraft", task, id]);
+        return run(key, `${base}/drafts/${id}/delete`, { call: callOf(key) });
+      },
+      send: (body) => run(null, base, body),
+      undo: (call) => run(null, `${base}/${call}`, undefined, "DELETE"),
+      retry: (call) => run(null, `${base}/${call}/retry`, {}),
+    };
+  }, [cache, task]);
+}
