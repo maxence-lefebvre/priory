@@ -1,14 +1,16 @@
-import { CELLS, LONG_KEY, LONG_STEP, READ, opensOnClick } from "../cells.mjs";
-
-// What the page reads once the revision moves, sorted. An ask's address opens its task's thread.
+// What the page reads once the revision moves, sorted. The Desk took the Asks list, so /asks reads
+// the Desk's, and an ask's address opens its task's thread.
 export const reads = [
-  ["/asks", "/api/abbots/order /api/asks /api/desk"],
+  ["/asks", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks"],
   ["/asks/1", "/api/abbots/order /api/asks /api/desk /api/tasks /api/tasks/1"],
 ];
 
 const refused = { error: "refused by the check" };
 const OPTION = (n) => `document.querySelectorAll(".drawer .opts .opt")[${n}]`;
 const ARMED = '[...document.querySelectorAll(".drawer .opts .opt")].map((option) => option.classList.contains("armed"))';
+// Loaded at its address, an ask opens its task's thread; its own page opens from a link in the app.
+// So a check of it opens the Desk and follows a link to `href`, then waits for `ready`.
+const VIA = (href, ready) => `(location.pathname === ${JSON.stringify(href)} || (document.querySelector("#app nav") && void (() => { const link = Object.assign(document.createElement("a"), { href: ${JSON.stringify(href)} }); document.body.append(link); link.click(); link.remove(); })())) && ${ready}`;
 // The button of the drawer whose text is `text`.
 const BUTTON = (text) => `[...document.querySelectorAll(".drawer button")].find((each) => each.textContent === ${JSON.stringify(text)})`;
 
@@ -21,7 +23,7 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
   };
   await screen(1440, 900);
   // Decide-first: the first press arms, a second within ARM_MS answers, a late press re-arms, a press on another option moves the arm.
-  await hooked("an option arms on the first press, answers once on the second, re-arms after 4 s and moves to another option, and its element outlives a refresh", "/asks/1", OPTION(0), { reply: refused }, async () => {
+  await hooked("an option arms on the first press, answers once on the second, re-arms after 4 s and moves to another option, and its element outlives a refresh", "/", VIA("/asks/1", OPTION(0)), { reply: refused }, async () => {
     await sleep(1500);
     await evaluate(`globalThis.first = ${OPTION(0)}; first.click()`);
     const armed = await evaluate(ARMED);
@@ -45,7 +47,7 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
     return ok || { armed, kept, sent, lapsed, moved, note };
   });
   // Ask 3 takes a written answer, and ask 1 only a choice.
-  await hooked("a written draft keeps its field through a refresh, a rotation and a Next ask and back", "/asks/3", BUTTON("Write an answer"), {}, async () => {
+  await hooked("a written draft keeps its field through a refresh, a rotation and a Next ask and back", "/", VIA("/asks/3", BUTTON("Write an answer")), {}, async () => {
     await sleep(1500);
     await evaluate(`${BUTTON("Write an answer")}.click()`);
     await until('document.activeElement?.id === "draft"', "the draft's focus");
@@ -72,13 +74,13 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
     await evaluate('document.querySelector("#app .list [data-older]").scrollIntoView()');
     await until('reads.includes("/api/asks?all=1")', "the older asks");
     await sleep(1000);
-    await evaluate('document.querySelector(\'#app .views a[href^="/asks?view=open"]\').click()');
+    await evaluate('document.querySelector(\'#app a[href="/?list=yours"]\').click()');
     await sleep(1000);
     await refresh();
     const read = await evaluate("reads.filter((path) => path.startsWith(\"/api/asks\"))");
     return read.length && read.every((path) => path === "/api/asks") ? true : read;
   });
-  await hooked("Snooze and Dismiss each send once for two quick taps", "/asks/3", BUTTON("Dismiss"), { reply: refused }, async () => {
+  await hooked("Snooze and Dismiss each send once for two quick taps", "/", VIA("/asks/3", BUTTON("Dismiss")), { reply: refused }, async () => {
     await sleep(1500);
     await evaluate(`(() => { const button = ${BUTTON("Snooze 1 h")}; button.click(); button.click(); })()`);
     await sleep(800);
@@ -87,7 +89,7 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
     const sent = await evaluate("posts.map(([path]) => path)");
     return JSON.stringify(sent) === JSON.stringify(["/api/snooze", "/api/asks/3/dismiss"]) ? true : sent;
   });
-  await hooked("offline, an ask says Reconnect to answer, sends nothing, and reads no task", "/asks/1", OPTION(0), {}, async () => {
+  await hooked("offline, an ask says Reconnect to answer, sends nothing, and reads no task", "/", VIA("/asks/1", OPTION(0)), {}, async () => {
     await sleep(1500);
     await evaluate('hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/tasks", "/api/tasks/1"]; reads.length = 0');
     change();
@@ -100,8 +102,9 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
     await until('!document.querySelector(".conn")', "the session to reconnect");
     return found.note === "Reconnect to answer." && found.off === "true" && found.posts === 0 && found.task <= 1 && found.unread === null ? true : found;
   });
-  await screen(390, 844);
-  await hooked("the answer bar keeps its element and stays shown through a refresh, and its options open the sheet", "/asks/1", 'document.querySelector("#app .opts")', {}, async () => {
+  // A short phone screen, so a scroll takes the options of the demo's short asks out of view.
+  await screen(390, 560);
+  await hooked("the answer bar keeps its element and stays shown through a refresh, and its options open the sheet", "/", VIA("/asks/1", 'document.querySelector("#app .opts")'), {}, async () => {
     await sleep(1500);
     await evaluate('document.querySelector("#app .scroll").scrollTop = 600');
     await until('document.querySelector("#app .abar")?.hidden === false', "the answer bar");
@@ -114,7 +117,7 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
     await evaluate('document.querySelector("#answer [aria-label=Close]").click()');
     return kept && sheet === 2 ? true : { kept, sheet };
   });
-  await hooked("on a phone, a refused answer keeps the sheet open with its note, and the bar shows the note too", "/asks/1", 'document.querySelector("#app .opts")', { reply: refused }, async () => {
+  await hooked("on a phone, a refused answer keeps the sheet open with its note, and the bar shows the note too", "/", VIA("/asks/1", 'document.querySelector("#app .opts")'), { reply: refused }, async () => {
     await sleep(1500);
     await evaluate('document.querySelector("#app .scroll").scrollTop = 600');
     await until('document.querySelector("#app .abar")?.hidden === false', "the answer bar");
@@ -135,6 +138,9 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
   });
   await hooked("an open answer sheet stays closed after Back, and the next ask opens without it", "/asks", 'document.querySelector("#app nav")', {}, async () => {
     const go = (href) => evaluate(`{ const link = Object.assign(document.createElement("a"), { href: "${href}" }); document.body.append(link); link.click(); link.remove(); }`);
+    // /asks opens the Desk's list of them, at its own address.
+    await until('location.search.includes("list=")', "the Desk's list");
+    const list = await evaluate("location.pathname + location.search");
     await go("/asks/1");
     await until('location.pathname === "/asks/1" && document.querySelector("#app .opts")', "ask 1");
     await sleep(1000);
@@ -143,21 +149,12 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
     await evaluate('document.querySelector("#app .abar .btn.secondary").click()');
     await until('document.getElementById("answer").open', "the answer sheet");
     await evaluate("history.back()");
-    await until('location.pathname === "/asks"', "Back");
+    await until(`location.pathname + location.search === ${JSON.stringify(list)}`, "Back");
     await go("/asks/2");
     await until('location.pathname === "/asks/2"', "ask 2");
     await sleep(1500);
     const open = await evaluate('Boolean(document.getElementById("answer")?.open)');
     return !open || { open };
-  });
-  await open("/asks", 'document.querySelector("#app nav")');
-  const asks = await evaluate(READ("/api/asks"));
-  Object.assign(asks.asks.find((ask) => ask.state === "open"), { key: LONG_KEY, step: LONG_STEP });
-  await screen(1280, 800);
-  await hooked("a click on a row of the Asks table opens its ask", "/asks?view=all", 'document.querySelector("#app .list .tbl tbody tr")', {}, () => opensOnClick(evaluate, until, "#app .list .tbl"));
-  await hooked("at 1280 px, no key or step of the Asks table is cut, passes its cell or overlaps another part", "/asks", 'document.querySelector("#app .list .tbl tbody tr")', { answers: { "/api/asks": asks } }, async () => {
-    await sleep(1000);
-    return evaluate(CELLS("#app .list .tbl"));
   });
   await screen(1440, 900);
 }
