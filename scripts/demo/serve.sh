@@ -50,6 +50,9 @@ export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token
 [ ! -e "$PRIORY_DB" ] || { echo "serve.sh: $PRIORY_DB exists; give a new folder" >&2; exit 1; }
 "$bin" tasks --json > /dev/null # any verb creates and migrates the state
 sqlite3 "$PRIORY_DB" < "${SEED:-$here/seed.sql}"
+# ENG-212's clone, which the review page reads, and its pull request's head on GitHub
+head=$(node "$here/review.mjs" "$PRIORY_HOME/repos/acme/shop")
+sqlite3 "$PRIORY_DB" "UPDATE inbox SET data = json_set(data, '\$.head_sha', '$head') WHERE subject = 'acme/shop#212' AND json_extract(data, '\$.head_sha') IS NOT NULL"
 # The server publishes the page's writes, and only a daemon folds them. A `daemon --once` folds them
 # and starts no run, but it also moves the revision on each pass, so it runs only after a new write.
 # Its own pass publishes one priory.watch.posted, which is no write.
