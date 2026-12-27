@@ -120,7 +120,7 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
     title = state === "writing" ? "A review guide is being written" : "A review guide waits to be written";
     body = (
       <>
-        <p>{state === "waiting" && read.reason ? `${sentence(read.reason)}. ` : ""}{"Asked for commit "}<Sha sha={read.head} />{read.stale ? ", before the last push" : ""}{". The diff is whole without it."}</p>
+        <p>{state === "waiting" && read.reason ? `${sentence(read.reason)}. ` : ""}{"For commit "}<Sha sha={read.head} />{read.stale ? ", before the last push" : ""}{"."}</p>
         <Others walk={walk} />
       </>
     );
@@ -128,7 +128,7 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
   } else if (state === "failed" || state === "stopped") {
     icon = <Icon name="triangle-alert" size="s15" />;
     title = state === "failed" ? "The guide could not be written" : "The guide was stopped";
-    body = <p>{`${sentence(read.reason ?? "no reason given")}. The diff is whole without a guide, and your answer does not need one.`}</p>;
+    body = <p>{`${sentence(read.reason ?? "no reason given")}. The diff is whole without a guide.`}</p>;
     acts = <Write walk={walk}>{state === "failed" ? "Try again" : "Write it again"}</Write>;
   } else if (ready) {
     const start = startOf(walk, current);
