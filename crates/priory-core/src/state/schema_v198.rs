@@ -837,7 +837,7 @@ PRAGMA user_version = 246;
 // from the log, and the ones this runner sent for its own, so the runner that takes the task over
 // keeps them. `say_origins` names a say that came from another runner as `<runner>:<prompt>` where
 // it was first kept. `say_speakers` says who spoke a kept prompt: a person when `task` is null,
-// else the task whose agent sent it. Tables of their own for the same reason as `cloud_heads`. The
+// else the task whose agent sent it, or 0 for a task of another runner. Tables of their own for the same reason as `cloud_heads`. The
 // index lets each tick read a task's held prompts without a scan.
 pub(super) const SCHEMA_247: &str = "CREATE TABLE IF NOT EXISTS claim_says (
   key        TEXT PRIMARY KEY,

@@ -266,3 +266,61 @@ fn each_say_past_the_newest_twenty_gets_a_note_when_its_task_moves() {
         vec![(1, "Your say to task 1 was not sent".to_owned()); 5]
     );
 }
+
+#[test]
+fn the_kept_held_a_runner_sends_before_its_first_run_keeps_the_says_on_the_log() {
+    let factory = factory("cleared");
+    let mut db = owned();
+    {
+        let tx = db.transaction().unwrap();
+        let said = format!("{SAYS}Read the design note first.");
+        crate::tools::say_or_hold(&tx, 1, &said, "queued", &factory.workflows, Speaker::Person)
+            .unwrap()
+            .unwrap();
+        read_back(&tx);
+        tx.commit().unwrap();
+    }
+
+    assert_eq!(
+        super::super::outbox::cleared(&mut db, "a", 1).unwrap(),
+        Some(false)
+    );
+
+    let tx = db.transaction().unwrap();
+    let sent: String = tx
+        .query_row(
+            "SELECT message FROM sends ORDER BY rowid DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let sent: herdr_bus::Message = serde_json::from_str(&sent).unwrap();
+    assert_eq!(sent.data["hold"], "kept", "{sent:?}");
+    heard(&tx, &sent.data).unwrap();
+    assert_eq!(carry(&tx, "cli:a", "a", i64::MAX).unwrap().len(), 1);
+}
+
+#[test]
+fn a_persons_say_a_revive_queued_gets_a_note_when_its_task_moves() {
+    let factory = factory("revived");
+    let mut db = owned();
+    let tx = db.transaction().unwrap();
+    let said = format!("{SAYS}Read the design note first.");
+    crate::tools::say_or_hold(&tx, 1, &said, "queued", &factory.workflows, Speaker::Person)
+        .unwrap()
+        .unwrap();
+    // As tools::tells::revive leaves a kept say: queued for the revived task's next run.
+    tx.execute(
+        "UPDATE outbox SET state = 'queued' WHERE task = 1 AND state = 'held'",
+        [],
+    )
+    .unwrap();
+
+    read_back(&tx);
+    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX).unwrap();
+
+    assert_eq!(
+        notes(&tx),
+        [(1, "Your say to task 1 was not sent".to_owned())]
+    );
+}

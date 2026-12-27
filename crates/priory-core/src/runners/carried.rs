@@ -42,8 +42,8 @@ struct Say {
     kept: Kept,
 }
 
-/// Every say `task` keeps for its next run, oldest first: its held prompts unless it ended, and
-/// its open late says.
+/// Every say `task` keeps for its next run, oldest first: its held prompts unless it ended, the
+/// queued ones a revive left, and its open late says.
 fn says(tx: &Connection, me: &str, task: i64) -> rusqlite::Result<Vec<Say>> {
     tx.prepare(&format!(
         "SELECT coalesce(say_origins.origin, ?1 || ':' || outbox.id), says.said, 0, outbox.id,
@@ -51,7 +51,7 @@ fn says(tx: &Connection, me: &str, task: i64) -> rusqlite::Result<Vec<Say>> {
          FROM outbox JOIN says ON says.outbox = outbox.id
            LEFT JOIN say_origins ON say_origins.outbox = outbox.id
            LEFT JOIN say_speakers ON say_speakers.outbox = outbox.id
-         WHERE outbox.task = ?2 AND outbox.state = 'held'
+         WHERE outbox.task = ?2 AND outbox.state IN ('held', 'queued')
            AND (SELECT state FROM tasks WHERE id = ?2) NOT IN {ENDED}
          UNION ALL
          SELECT ?1 || ':late/' || id, text, 1, id, 1, NULL FROM late_says
@@ -124,8 +124,12 @@ pub(super) fn published(tx: &Connection, me: &str) -> rusqlite::Result<HashMap<i
 
 /// Keeps the `says` of a held message, only from the runner that owns its key here, at the
 /// generation it names. A held without `says`, from a release before them, clears the ones before
-/// it: that release may have run them since.
+/// it: that release may have run them since. The `kept` that `outbox::cleared` sends before a first
+/// run has neither `says` nor `spec`, as every tick's held has `spec`, so it changes nothing.
 pub(super) fn heard(tx: &Transaction, data: &Value) -> rusqlite::Result<()> {
+    if data.get("says").is_none() && data.get("spec").is_none() && data["hold"] == "kept" {
+        return Ok(());
+    }
     let says = data
         .get("says")
         .filter(|says| says.is_array())
@@ -255,19 +259,34 @@ pub(super) fn left(
             }
             (Kept::Prompt(id), spoken) => {
                 tx.execute(
-                    "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND state = 'held'",
+                    "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND state IN ('held', 'queued')",
                     [id],
                 )?;
                 match spoken {
                     Spoken::Agent(sender) => {
-                        let title = format!("Task {sender}'s message to task {task} was not sent");
+                        let here: bool = tx.query_row(
+                            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1)",
+                            [sender],
+                            |row| row.get(0),
+                        )?;
+                        // A sender of another runner gets the note on the task it wrote to.
+                        let (on, title) = match here {
+                            true => (
+                                sender,
+                                format!("Task {sender}'s message to task {task} was not sent"),
+                            ),
+                            false => (
+                                task,
+                                format!("A task's message to task {task} was not sent"),
+                            ),
+                        };
                         let body = format!(
                             "runner {taker} took task {task} over before its first run, and a \
                              task's message stays on its runner. It said: {}",
                             say.said
                         );
                         let runner = trace.runner.as_deref();
-                        crate::notes::post(tx, sender, &title, Some(&body), runner, &now)?;
+                        crate::notes::post(tx, on, &title, Some(&body), runner, &now)?;
                     }
                     _ if moved => {}
                     _ => crate::late_says::unsent(tx, trace, task, &why, &text, &now)?,

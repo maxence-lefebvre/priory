@@ -257,19 +257,22 @@ A claim of a key whose task ended carries the says kept for that done task the s
 Four rules keep a say the person's own and read once:
 
 - Only a person's own say moves. The state records who spoke each kept prompt, and a message
-  another task's agent sent with the `message` or `hand_over` tool stays on its runner.
+  another task's agent sent with the `message` or `hand_over` tool, or with `priory add` to the
+  task's key, stays on its runner. A run's add reaches the task as `Task <id> says:`, quoted as
+  data.
 - A runner keeps `says` only from the runner that owns the key in its claims. Another machine's
   held message cannot add one. A held message without `says`, from a release before them, clears
-  the ones before it.
+  the ones before it. The `kept` a runner sends before a first run, which has no `spec` either,
+  clears nothing.
 - A message carries only the person's words. The new runner adds `A person says: ` itself and
   marks the prompt as a person's say, so the words never stand as a bare prompt.
 - The old owner drops its copy of the task when it reads the claim, and takes back each say it
   kept, so no run there reads one.
 
 The old owner also compares all its kept says with that same held message. A say the log did not
-carry, such as one kept just before the runner stopped or one past the newest 20, gets a note to the
-person: `Your say to task <id> was not sent: runner <name> took the task over before this runner put
-the say on the log. You said: TEXT`. An agent's message gets a note on its sender's task instead:
+carry gets a note to the person, such as one kept just before the runner stopped, one past the
+newest 20 or one a revive queued: `Your say to task <id> was not sent: runner <name> took the task
+over before this runner put the say on the log. You said: TEXT`. An agent's message gets a note on its sender's task instead:
 `Task <id>'s message to task <id> was not sent`. The notes wait until the old owner runs again.
 
 A runner names `carried-says` in its alive messages' `features`. An older runner ignores `says`
