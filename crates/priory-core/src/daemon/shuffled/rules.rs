@@ -444,6 +444,28 @@ fn stuck(db: &Connection) -> Option<String> {
     .expect("tasks read")
 }
 
+/// On a log that gives back each message at once, no task still waits for its claim after a pass
+/// (runners.md, When ownership applies).
+fn unclaimed(shuffle: &Shuffle) -> Option<String> {
+    shuffle.runner?;
+    shuffle
+        .db
+        .query_row(
+            "SELECT id, generation FROM tasks WHERE state IN ('queued', 'ready')
+               AND reason = ?1 ORDER BY id LIMIT 1",
+            [crate::runners::CLAIMING],
+            |row| {
+                Ok(format!(
+                    "task {} at generation {} still waits for its claim on a log that answers",
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?
+                ))
+            },
+        )
+        .optional()
+        .expect("tasks read")
+}
+
 /// A task asleep on its gates wakes on a red check at the head of an open pull request pinned to
 /// one of its results, or a person is asked (waits.md, Done and checks).
 fn red_sleeps(shuffle: &Shuffle) -> Option<String> {
@@ -721,6 +743,7 @@ pub(super) fn broken(
         .or_else(|| held_answers(&shuffle.db))
         .or_else(|| held_applied(&shuffle.db))
         .or_else(|| stuck(&shuffle.db))
+        .or_else(|| unclaimed(shuffle))
         .or_else(|| red_sleeps(shuffle))
         .or_else(|| green_finishes(shuffle, before))
         .or_else(|| twice(&shuffle.db))

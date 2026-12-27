@@ -1,7 +1,7 @@
 //! A runner posts the story of each of its tasks on the log, and every other machine keeps the
 //! newest post, so a task's page opens on any machine (docs/daemon/runners.md).
 
-use super::{send, stamped};
+use super::{HOLDER, send, stamped};
 use crate::trace::Trace;
 use herdr_bus::Message;
 use jiff::Timestamp;
@@ -108,8 +108,7 @@ fn changed() -> String {
     format!(
         "SELECT id, said FROM (
            SELECT tasks.id, tasks.state, {SAID} AS said, task_posts.said AS posted
-           FROM claims JOIN tasks ON tasks.id =
-             (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
+           FROM claims JOIN tasks ON tasks.id = {HOLDER}
            LEFT JOIN task_posts ON task_posts.task = tasks.id
            WHERE claims.runner = ?1)
          WHERE said IS NOT posted
