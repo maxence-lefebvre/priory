@@ -73,6 +73,40 @@ fn a_runner_away_for_an_hour_keeps_its_asked_task_and_its_answer_and_loses_only_
     assert_eq!(runs.len(), 2, "{runs:?}");
 }
 
+/// The trace TLC finds for `NoLostSay` in `docs/daemon/claims.tla`. The say stays on the runner
+/// that took it, so the run that the takeover starts never reads it.
+#[test]
+fn a_say_kept_for_a_first_run_stays_behind_when_another_runner_takes_the_task_over() {
+    let mut a = runner("say-takeover", "a", None);
+    let mut b = runner("say-takeover", "b", Some(&a));
+    a.publish(&requested(1));
+    a.memory(0);
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    a.start_with(exe, &[("PRIORY_NOW", T0)]);
+    logged(
+        &a,
+        "priory.task.held",
+        json!({ "key": "github:owner/repo#1", "runner": "a", "hold": "waiting" }),
+    );
+    let said = a.priory(&["say", "1", "Read the design note first."]);
+    let out = String::from_utf8_lossy(&said.stdout);
+    assert!(
+        out.starts_with("task 1 has not started: its first run reads it"),
+        "{said:?}"
+    );
+    a.crash();
+
+    b.start_with(exe, &[("PRIORY_NOW", AN_HOUR_LATER)]);
+    b.until_own_tasks(|rows| rows.iter().any(|row| row[4] == "running"));
+    b.until("outbox", |_| !b.typed().is_empty());
+
+    let first = b.typed().remove(0);
+    assert!(
+        !first.contains("Read the design note first."),
+        "a takeover does not carry the say yet: {first}"
+    );
+}
+
 #[test]
 fn a_takeover_waits_the_whole_lease_after_an_alive_message_sent_partway_through_a_second() {
     let mut a = runner("lease-second", "a", None);

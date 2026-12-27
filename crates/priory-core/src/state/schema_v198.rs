@@ -754,3 +754,69 @@ pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
 CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
 PRAGMA user_version = 242;
 ";
+
+// The systemd scope of each run that may still hold processes: written at the run's first sample,
+// and deleted once the run ended and its scope is gone, so an ended task's leftovers can be ended.
+// `owner` names the boot and the daemon's home, and `inode` the scope's cgroup folder, so a daemon
+// on a copied state file, or after a reboot, never signals a scope it did not record.
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
+  run   INTEGER PRIMARY KEY,
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  inode INTEGER NOT NULL
+);
+PRAGMA user_version = 243;
+";
+
+// The review guides, one per pull request head, and a person's quiz picks, which stay on this
+// machine. A guide's run reads `input` and clears it when it ends.
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS guides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo        TEXT NOT NULL,
+  pr          INTEGER NOT NULL,
+  head        TEXT NOT NULL,
+  task        INTEGER,
+  source      TEXT NOT NULL CHECK (source IN ('run', 'description')),
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'stopped')),
+  reason      TEXT,
+  input       TEXT,
+  guide       TEXT,
+  model       TEXT,
+  pid         INTEGER,
+  pid_started INTEGER,
+  asked       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started     TEXT,
+  ended       TEXT,
+  UNIQUE (repo, pr, head)
+);
+CREATE INDEX IF NOT EXISTS guides_waiting ON guides (id) WHERE state IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS guide_answers (
+  guide    INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  option   INTEGER NOT NULL,
+  right    INTEGER NOT NULL,
+  answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (guide, question)
+);
+PRAGMA user_version = 244;
+";
+
+// What the dialog that holds a run's prompts back shows: its question, its lines, when they last
+// changed, and the answer Priory gave the offer to resume from a summary. Its row goes with the
+// run's `run_dialogs` row.
+pub(super) const SCHEMA_245: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS run_dialog_screens (
+  run      INTEGER PRIMARY KEY,
+  question TEXT NOT NULL,
+  shown    TEXT NOT NULL,
+  moved    TEXT NOT NULL,
+  answered TEXT CHECK (answered IN ('summary', 'full'))
+);
+CREATE TRIGGER IF NOT EXISTS a_gone_dialog_takes_its_screen AFTER DELETE ON run_dialogs BEGIN
+  DELETE FROM run_dialog_screens WHERE run = OLD.run;
+END;
+",
+    bumps!("run_dialog_screens"),
+    "PRAGMA user_version = 245;
+"
+);

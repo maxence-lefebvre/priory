@@ -1,6 +1,6 @@
 // A person's writes to a runbook from the Runbooks page: the New runbook form with its preview, each
-// row's menu, the step form, Done, notes and Close (docs/design/standalone-runbooks.md, Editing in
-// the view). Every write goes through `write` here.
+// row's menu, the step form, Done, notes and Close (docs/daemon/runbooks.md#what-a-write-does, and
+// DESIGN.md#runbooks-page). Every write goes through `write` here.
 import { ARM_MS } from "./asks.js";
 import { refresh } from "./data.js";
 import { plural } from "./desk.js";

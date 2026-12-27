@@ -1,6 +1,6 @@
 use priory_factory::factory::{Factory, GH_TOKEN_VARIABLES};
 use priory_factory::review_tokens::token_owner;
-use priory_runtime::runtime::{command_timeout, output_within};
+use priory_runtime::runtime::{command_timeout, fed_within};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -282,6 +282,11 @@ pub(super) fn gh_within<T: DeserializeOwned>(
     retried(None, path, fields, waits)
 }
 
+/// What `gh` answers to one call, with no retry, killed past `timeout`: a page waits on it.
+pub(super) fn gh_once<T: DeserializeOwned>(path: &str, timeout: Duration) -> Result<T, Failed> {
+    call(None, path, &[], timeout)
+}
+
 fn retried<T: DeserializeOwned>(
     fallback: Option<&str>,
     path: &str,
@@ -290,7 +295,7 @@ fn retried<T: DeserializeOwned>(
 ) -> Result<T, Failed> {
     let mut waits = waits.iter();
     loop {
-        match call(fallback, path, fields) {
+        match call(fallback, path, fields, command_timeout()) {
             Err(Failed::Transient(error)) => match waits.next() {
                 Some(wait) => std::thread::sleep(*wait),
                 None => return Err(Failed::Transient(error)),
@@ -320,8 +325,9 @@ fn call<T: DeserializeOwned>(
     fallback: Option<&str>,
     path: &str,
     fields: &[&str],
+    timeout: Duration,
 ) -> Result<T, Failed> {
-    let output = run(fallback, path, fields)?;
+    let output = run(fallback, path, fields, timeout)?;
     if !output.status.success() {
         return Err(failed(path, &output.stderr));
     }
@@ -333,16 +339,17 @@ fn run(
     fallback: Option<&str>,
     path: &str,
     fields: &[&str],
+    timeout: Duration,
 ) -> Result<std::process::Output, Failed> {
     let mut command = Command::new("gh");
     command.args(["api", path]).args(fields);
     let token = token(path, fields, fallback)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?;
     scope(&mut command, token);
-    output_within(&mut command)
+    fed_within(&mut command, None, timeout)
         .map_err(|error| Failed::Other(format!("gh api {path}: {error}")))?
         .ok_or_else(|| {
-            let timeout = command_timeout().as_secs();
+            let timeout = timeout.as_secs();
             Failed::Other(format!("gh api {path} timed out after {timeout}s"))
         })
 }
@@ -389,7 +396,7 @@ pub(super) fn conditional<T: DeserializeOwned>(
     }
     let mut waits = BACKOFF.iter();
     loop {
-        let answer = run(None, path, &all).and_then(|output| {
+        let answer = run(None, path, &all, command_timeout()).and_then(|output| {
             if output.status.success() {
                 let (etag, rest) = headed(&output.stdout);
                 return body(path, rest).map(|body| Conditional::Fresh { etag, body });
