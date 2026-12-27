@@ -32,6 +32,10 @@ pub struct Call {
     /// names it, from its environment, only when the client declared the tasks extension.
     #[serde(default)]
     pub task: Option<String>,
+    /// The server's working folder, which an ask's plans must lie beneath. The server names it
+    /// from its process, never from the tool's arguments.
+    #[serde(default)]
+    pub folder: Option<String>,
 }
 
 /// What a task added by a session with no hc terminal names as the session that added it.
@@ -160,13 +164,18 @@ fn ask(
     if let Some(session) = &call.session {
         fields.insert("session".to_owned(), json!(session));
     }
-    let ignored = match tools::ask_outside(
+    let folder = call.folder.as_deref().map(std::path::Path::new);
+    let tools::Stored {
+        ignored,
+        unattached,
+    } = match tools::ask_outside(
         db,
         &id,
         &Value::Object(fields),
+        folder,
         &crate::evidence::secrets(factory),
     )? {
-        Ok(ignored) => ignored,
+        Ok(stored) => stored,
         Err(refused) => return Ok(Err(refused)),
     };
     if let Some(owner) = &call.task {
@@ -188,7 +197,10 @@ fn ask(
         .iter()
         .map(|field| format!("; ignored unknown field {field}"))
         .collect::<String>();
-    Ok(Ok(format!("stored as ask {id}; {reach}{ignored}")))
+    let hint = unattached
+        .map(|path| tools::plan_hint(&path, "the plans field"))
+        .unwrap_or_default();
+    Ok(Ok(format!("stored as ask {id}; {reach}{ignored}{hint}")))
 }
 
 /// Answers a call of `answer` or `dismiss`: the session decides an ask a lead could answer, at the

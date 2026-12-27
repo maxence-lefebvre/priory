@@ -820,3 +820,15 @@ END;
     "PRAGMA user_version = 245;
 "
 );
+
+// The plan documents an asker attached to an ask of the `ask` tool or `priory ask`: the folder
+// each lies beneath, each path, what the ask shows of it and each one's hash.
+pub(super) const SCHEMA_246: &str = "CREATE TABLE IF NOT EXISTS ask_attachments (
+  ask      INTEGER PRIMARY KEY,
+  folder   TEXT NOT NULL,
+  paths    TEXT NOT NULL,
+  files    TEXT NOT NULL,
+  contents TEXT NOT NULL
+);
+PRAGMA user_version = 246;
+";
