@@ -122,6 +122,13 @@ pub(crate) fn call(
     if let Some(refused) = refused {
         return Ok((Err(refused), None));
     }
+    // A result is final, so words that wait for the run must reach the agent before it.
+    if call.tool == "result"
+        && !cloud
+        && let Some(refused) = result_refusal(&tx, run.task)?
+    {
+        return Ok((Err(refused), None));
+    }
     // A result moves the task, maybe to another agent's conversation, before the compact is typed.
     if !cloud
         && matches!(call.tool.as_str(), "result" | "hand_over")
