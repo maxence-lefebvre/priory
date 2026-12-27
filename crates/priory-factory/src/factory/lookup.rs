@@ -4,7 +4,7 @@ use super::{
     Agent, AutoAnswer, BANDS, Backend, BatchDefaults, BlockerCloses, CloudwatchWebhook, Consult,
     DESK_REPEAT, Decision, EventLog, Factory, Fair, FigmaWebhook, GithubWebhook, HoneycombWebhook,
     IntercomWebhook, JAM_AFTER, LINKS, LinearWebhook, Link, Moment, PATTERN_LEAST,
-    REVIEW_LIMIT_NOTICE, Recipe, RequestDefaults, Sandbox, Search, SentryWebhook, Serve,
+    REVIEW_LIMIT_NOTICE, Recipe, RequestDefaults, Review, Sandbox, Search, SentryWebhook, Serve,
     SlackShortcut, Sweep, Telemetry, Upgrade, VIEWS, View, app_token_env, cloudwatch_secret_env,
     figma_secret_env, honeycomb_secret_env, intercom_secret_env, linear_secret_env, secret_env,
     sentry_secret_env, token_env,
@@ -70,6 +70,14 @@ impl Factory {
         self.settings
             .as_ref()
             .map_or(&BUILT_IN, |settings| &settings.value.search)
+    }
+
+    /// The factory's `[review]` table, or the built-in guide writer.
+    pub fn review(&self) -> &Review {
+        static BUILT_IN: Review = Review { guide: None };
+        self.settings
+            .as_ref()
+            .map_or(&BUILT_IN, |settings| &settings.value.review)
     }
 
     /// The sandbox the workflow `name` turns on, with its name, if any.

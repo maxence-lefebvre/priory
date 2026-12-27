@@ -250,6 +250,7 @@ pub(super) fn write_line(
         Write::AbbotSay(_) => unreachable!("write publishes an abbot's message on the log itself"),
         Write::AbbotOrder => unreachable!("write checks the abbots' order against the factory"),
         Write::Runbook(_) => unreachable!("write publishes a runbook's write on the log itself"),
+        Write::Guide(..) => unreachable!("write reads the diff of a guide's start itself"),
         Write::Move(task) => {
             let body: MoveBody = serde_json::from_slice(body).map_err(bad)?;
             let place = match (body.top, body.before, body.after) {

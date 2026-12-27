@@ -32,7 +32,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
-    SCHEMA_242, SCHEMA_243, SCHEMA_244,
+    SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245,
 ];
 
 /// What a migration does to the releases before it.
@@ -333,7 +333,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 243 only adds `run_scopes`: a release before it ends no run's leftovers, as before, and
     // leaves the rows, which a release after it reads again.
     Kind::Additive,
-    // 244 only adds two null columns to `jams`: a release before it names another runner's jam
+    // 244 only adds `guides` and `guide_answers`: a release before it serves no guide and leaves
+    // the rows, and a guide it left running reads as stopped by the next release.
+    Kind::Additive,
+    // 245 only adds two null columns to `jams`: a release before it names another runner's jam
     // by its task number, as before.
     Kind::Additive,
 ];
