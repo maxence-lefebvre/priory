@@ -11,9 +11,11 @@ that the person reviewed.
 Decided by the person, after the design review:
 
 - The guide starts on a press, never on open.
-- Approve and Request changes ship with Comment, in slice 2. Where an approval can merge, Approve
+- Approve and Request changes ship with Comment, in slice 3. Where an approval can merge, Approve
   takes a second tap.
 - The diff beside the end is always readable: no line of code is cut without a way to read it.
+  Split stays the desktop default at 1440 px, with wrapped lines.
+- The diff's width rule ships first, by itself, for a task's page.
 
 ## What the page has today
 
@@ -50,7 +52,8 @@ base and head, kept 60 s per head.
 
 Decided:
 
-- Ctrl K and the extension are the first slice. Both cost nothing until a person opens a page.
+- Ctrl K and the extension are in slice 2, Read. Both cost nothing until a person opens a
+  page.
 - The list is not in the first slices. The intake's [review request
   stream](../intake/review-requests.md) already runs the search for a person who has a trigger,
   so the list could show those rows for free. Without a trigger, it adds a polled search, against
@@ -134,14 +137,19 @@ same widths hold while the person reads, with no end open.
 
 The rule, for both pages:
 
-- The diff draws split only when each side's code column is at least 480 px, 64 characters. Below
-  that it draws unified. At 1280 and 1440 px that is unified, and at 1920 px split.
-- A line longer than its column wraps, in both layouts. No line of code is cut without a way to
-  read it. The 4 KB cut of a very long line stays, with its mark.
-- The person's own Split choice stays kept. It comes back when the column is wide enough again,
-  such as when the end closes on a wider window.
+- Lines wrap in both layouts, always. No line of code is cut without a way to read it. The 4 KB
+  cut of a very long line stays, with its mark.
+- Split stays the desktop default while each side's code column is at least 320 px, 42
+  characters. That holds at 1440 px, at 346 px, and at 1920 px. Below it the default is unified,
+  as at 1280 px, at 266 px.
+- A person who presses Split gets split at any wide width, wrapped. The device keeps that choice,
+  as it does today.
 
-This is part of slice 1, for the page of a task and the page of a teammate's pull request.
+Rejected: unified below 480 px, 64 characters. It took the side by side diff away at 1440 px,
+which the person asked for on a desktop.
+
+The rule ships first, by itself, for a task's page. The page of a teammate's pull request uses it
+from its Read slice.
 
 ## The guide
 
@@ -194,13 +202,15 @@ untrusted text between the lines.
 
 ## Slices
 
-1. Not built. Read: the address, the `/api/pulls/` reads of files, diff and description, the
+1. Not built. The diff's width rule, for a task's page, by itself: lines always wrap, and split
+   is the default while each side's code column is at least 320 px.
+2. Not built. Read: the address, the `/api/pulls/` reads of files, diff and description, the
    mirror's pull request pins, Ctrl K's row, the extension's link, and the closed and unknown
-   repository states. The diff's width rule, for a task's page too. No comments, no guide.
-2. Not built. Comment, Approve and Request changes: drafts and the three acts through the
+   repository states. No comments, no guide.
+3. Not built. Comment, Approve and Request changes: drafts and the three acts through the
    `/api/pulls/` review endpoints, the 5 s hold, the placement after a push, the head check for
    Approve at the press and at the hold's end, and the second tap where an approval can merge.
-3. Not built. The guide on a press, and a description's block on open.
+4. Not built. The guide on a press, and a description's block on open.
 
 Later, not planned here: the list of review requests on the Desk, and teammates' comments on
 their lines.
