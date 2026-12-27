@@ -20,9 +20,10 @@ import { filesOf, keysOf, orderOf, treeOf } from "../filetree.js";
 import { searchOf } from "../frame.js";
 import { useTask } from "../hooks/useData.js";
 import { useOtherTab } from "../hooks/useOtherTab.js";
+import { useWidth } from "../hooks/useScreen.js";
 import { useComments, useDescription, useReviewFiles, useReviewWrites } from "../hooks/useReview.js";
 import { useWalk } from "../hooks/useWalk.js";
-import { keepStyle, pushed, reviewOf, styleOf } from "../reading.js";
+import { SPLIT_WIDTH, keepStyle, layoutOf, pushed, reviewOf, styleOf } from "../reading.js";
 import { keysOn } from "../components/KeysSheet.jsx";
 import { ownPull, reviewHeld, reviewHref, reviewKeys } from "../review.js";
 import { EMPTY, folded, isViewed, load, save, viewed } from "../reviewed.js";
@@ -40,6 +41,9 @@ const NO_DRAFTS = [];
 // The most pixels of picked lines the writing box keeps in sight above itself.
 const MOST_ABOVE = 200;
 const STYLES = [["split", "Split"], ["unified", "Unified"]];
+// What sits beside the diff on a wide screen: the rail, the first column and the tree. Until the diff is
+// measured, the window's width less these guesses its room, so a file seldom draws twice.
+const BESIDE = 64 + 376 + 264;
 // How far, in pixels, the scroll may move and still keep the chosen file.
 const KEPT = 4;
 // The keys the page takes from the tree, which handles the others.
@@ -188,8 +192,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const viewedOf = useCallback((file) => isViewed(marks, file), [marks]);
   const onViewed = useCallback((file, on) => change(viewed(marks, file, on)), [change, marks]);
   const onFold = useCallback((paths, on) => change(folded(marks, paths, on)), [change, marks]);
-  const [style, setStyle] = useState(() => styleOf(localStorage));
-  const pickStyle = (next) => (setStyle(next), keepStyle(localStorage, next));
+  // A layout the person picked holds; until then, split draws while each side has room.
+  const [keptStyle, setKeptStyle] = useState(() => styleOf(localStorage));
+  const pickStyle = (next) => (setKeptStyle(next), keepStyle(localStorage, next));
+  const [measured, roomy] = useWidth(SPLIT_WIDTH, innerWidth - BESIDE >= SPLIT_WIDTH);
+  const style = layoutOf(keptStyle, roomy);
   const [full, setFull] = useState(false);
   const description = useDescription(id, Boolean(task));
 
@@ -856,7 +863,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         const shown = marked(file.path).text;
         // Two files whose names read the same get names a screen reader tells apart.
         const label = twins.has(shown) ? `${shown}, file ${index + 1} of ${seen.length}` : shown;
-        return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
+        return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
           seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek}
           pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} />;
@@ -931,7 +938,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
           <p className="rvtreehead"><b>Files</b><span>{only ? `${outsideViewed} of ${outsideCount} viewed` : `${viewedCount} of ${files.length} viewed`}</span></p>
           {treeBox}
         </nav>
-        <section className="rvdiff" aria-label={place === "shots" ? "The screenshots" : "The diff"}>
+        <section className="rvdiff" ref={measured} aria-label={place === "shots" ? "The screenshots" : "The diff"}>
           <div className="rvbar" hidden={place === "shots"}>
             <Segmented options={STYLES} value={style} onPick={pickStyle} label="Layout of the diff" />
             {current ? <span className="rvwhere mono">{walked && current === walked.file && walked.range ? `${marked(current.path).text}, step ${walked.n} is ${walked.range.start === walked.range.end ? `line ${walked.range.start}` : `lines ${walked.range.start} to ${walked.range.end}`}` : `${marked(current.path).text}, file ${currentAt + 1} of ${seen.length}`}</span> : null}
@@ -953,7 +960,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }
   // A phone's step shows its lines in the Guide place, in a scroll of their own.
   const inline = (one) => (one.file && guideRoot ? (
-    <DiffFile key={`${at.head}:guide:${keyOf.get(one.file)}`} task={id} file={one.file} fileKey={`guide-${keyOf.get(one.file)}`} label={marked(one.file.path).text} at={at} root={guideRoot} style="unified" wrap
+    <DiffFile key={`${at.head}:guide:${keyOf.get(one.file)}`} task={id} file={one.file} fileKey={`guide-${keyOf.get(one.file)}`} label={marked(one.file.path).text} at={at} root={guideRoot} style="unified"
       viewed={viewedOf(one.file)} onViewed={onViewed} mark={null} onLine={() => {}} step={one.range ? one : null} guided={guidedOf(one.file)} />
   ) : null);
   let acts;
