@@ -81,7 +81,9 @@ An item is checked before it is stored, or it is not stored. The checks, in orde
 1. **Size.** A file over 10 MB is refused.
 2. **Type.** The file's first bytes must match an accepted type, whatever its name. An SVG or an
    HTML file is refused, since it can carry script.
-3. **The door.** An image or a video comes only from a `record` command.
+3. **The door.** An image or a video comes only from a `record` command. A picture an agent names
+   in an ask is not evidence: it shows on that ask alone, with the size and type checks above
+   ([asks.md](asks.md#pictures-in-an-ask)).
 4. **The caption.** It is one line of at most 200 characters, and holds no secret.
 5. **The cast's text.** Its output events are joined into one stream, and its input events into
    another, so a value split across two events is found. The streams, the header's strings and the

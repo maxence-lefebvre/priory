@@ -164,7 +164,8 @@ fn the_web_view_serves_every_file_with_its_type_and_a_strict_policy_without_the_
         header(&head, "content-security-policy"),
         Some(
             "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
-             img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; \
+             img-src 'self' blob:; media-src blob:; connect-src 'self'; manifest-src 'self'; \
+             worker-src 'self'; \
              base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         )
     );

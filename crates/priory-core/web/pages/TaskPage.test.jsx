@@ -265,6 +265,13 @@ test("the thread's open ask shows the plan its asker attached after what the age
   assert.match(draw(t, {}, { asks: [{ ...OPEN, approves_plan: true, plan_file: wrapped }] }), /<p>Retry twice, then stop and ask\.<\/p>/, "its paragraph's lines flow");
 });
 
+test("the thread's open ask shows the plan its asker attached after what the agent asks, with its comment hint", (t) => {
+  const plan_file = { ask: 4, revision: 1, step: null, run: null, files: [{ path: "/w/7/docs/plan.md", text: "# Plan\n\n- Retry twice.", truncated: false }], comments: [] };
+  const html = draw(t, {}, { asks: [{ ...OPEN, approves_plan: true, plan_file }] });
+  assert.match(html, /id="ask-4".*What the agent asks.*<\/li><li id="plan" class="e sect">.*plan\.md.*Retry twice\./);
+  assert.match(html, /Tap a block to comment/, "the plan of this revision takes comments");
+});
+
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 function stub(t, replies) {
