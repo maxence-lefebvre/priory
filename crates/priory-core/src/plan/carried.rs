@@ -42,6 +42,10 @@ pub(crate) struct Approval {
     pub(crate) documents: Vec<Approved>,
     /// The request key this revision's approval carries over to, once its runner bound it.
     pub(crate) bound: Option<String>,
+    /// The message id of the request `bound` names. A later request with the same key, as
+    /// `--again` sends, has another.
+    #[serde(default)]
+    pub(crate) request: Option<String>,
 }
 
 /// An approval that passes a task's approval step, and the step its option leads to.
@@ -111,20 +115,70 @@ pub fn resolve(db: &Connection, named: &str) -> Result<ApprovedBy, String> {
     .ok_or_else(missing)
 }
 
-/// Keeps the ask that the request of new task `task` named.
+/// Keeps the ask that the request of new task `task` named, and the request's message id.
 pub(crate) fn requested(
     tx: &Transaction,
     task: i64,
     approved: Option<&ApprovedBy>,
+    request: &str,
 ) -> rusqlite::Result<()> {
     let Some(approved) = approved else {
         return Ok(());
     };
     tx.execute(
-        "INSERT OR REPLACE INTO task_approvals (task, runner, ask) VALUES (?1, ?2, ?3)",
-        params![task, approved.runner, approved.ask],
+        "INSERT OR REPLACE INTO task_approvals (task, runner, ask, request) VALUES (?1, ?2, ?3, ?4)",
+        params![task, approved.runner, approved.ask, request],
     )
     .map(drop)
+}
+
+/// Whether `approved` names an ask of task `task` itself, the only ask a run of that task names.
+pub(crate) fn own(db: &Connection, task: i64, approved: &ApprovedBy) -> rusqlite::Result<bool> {
+    let me = crate::runners::me(db)?;
+    if approved.runner.is_some() && approved.runner != me {
+        return Ok(false);
+    }
+    let asked: Option<Option<i64>> = db
+        .query_row(
+            "SELECT task FROM asks WHERE id = ?1",
+            [approved.ask],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(asked.flatten() == Some(task))
+}
+
+/// Why a request that a run with session `session` publishes itself may not name `approved`: a
+/// run names only an ask of its own task, as the daemon checks for the requests it publishes.
+pub fn foreign_to_run(
+    db: &Connection,
+    session: Option<&str>,
+    approved: &ApprovedBy,
+) -> Result<(), String> {
+    let named = approved.named();
+    let refused = |why: &str| {
+        Err(format!(
+            "--approved-by {named}: a run names only an ask of its own task, and {why}"
+        ))
+    };
+    let Some(session) = session else {
+        return refused("this run sets no PRIORY_SESSION to find its task by");
+    };
+    let task: Option<i64> = db
+        .query_row(
+            "SELECT task FROM runs WHERE session = ?1 ORDER BY id DESC LIMIT 1",
+            [session],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    let Some(task) = task else {
+        return refused(&format!("this machine holds no run of session {session}"));
+    };
+    match own(db, task, approved).map_err(|error| error.to_string())? {
+        true => Ok(()),
+        false => refused(&format!("ask {named} is not task {task}'s")),
+    }
 }
 
 /// Binds the approval of the ask a task request names to the request's key, when this runner,
@@ -171,6 +225,8 @@ pub(crate) fn approval(db: &Connection, ask: i64) -> rusqlite::Result<Option<App
            coalesce((SELECT repo FROM ask_plan_options WHERE ask_plan_options.ask = asks.id),
              (SELECT repo FROM tasks WHERE tasks.id = asks.task)),
            (SELECT key FROM plan_bindings WHERE plan_bindings.ask = asks.id
+             AND plan_bindings.revision = asks.revision),
+           (SELECT request FROM plan_bindings WHERE plan_bindings.ask = asks.id
              AND plan_bindings.revision = asks.revision)
          FROM asks WHERE asks.id = ?1",
         [ask],
@@ -188,6 +244,7 @@ pub(crate) fn approval(db: &Connection, ask: i64) -> rusqlite::Result<Option<App
                 repo: row.get(7)?,
                 documents,
                 bound: row.get(8)?,
+                request: row.get(9)?,
             })
         },
     )
@@ -268,28 +325,70 @@ fn shown(db: &Connection, ask: i64) -> rusqlite::Result<Option<Vec<Approved>>> {
     Ok(Some(documents))
 }
 
-/// What another runner posted of its ask `ask`'s approval, if its post carried one.
-fn mirrored(db: &Connection, runner: &str, ask: i64) -> rusqlite::Result<Option<Option<Approval>>> {
-    let data: Option<String> = db
+/// What another runner posted of its ask `ask`: none before it posted the ask here, else its
+/// approval, or why it carries none. A release before this one posts no `approval`, and a later
+/// one posts null for an ask that shows no plan.
+fn mirrored(
+    db: &Connection,
+    runner: &str,
+    ask: i64,
+) -> rusqlite::Result<Option<Result<Approval, String>>> {
+    let posted: Option<(Option<String>, Option<String>)> = db
         .query_row(
-            "SELECT json_extract(data, '$.approval') FROM remote_asks WHERE runner = ?1 AND ask = ?2",
+            "SELECT json_type(data, '$.approval'), json_extract(data, '$.approval')
+             FROM remote_asks WHERE runner = ?1 AND ask = ?2",
             params![runner, ask],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    Ok(data.map(|data| serde_json::from_str(&data).ok()))
+    Ok(posted.map(|(kind, data)| match (kind.as_deref(), data) {
+        (None, _) => Err(format!(
+            "Runner {runner} runs a release that posts no approval, so the approval in ask {ask} does not carry over."
+        )),
+        (Some("null"), _) => Err(no_plan(ask)),
+        (Some(_), data) => data
+            .and_then(|data| serde_json::from_str(&data).ok())
+            .ok_or_else(|| {
+                format!(
+                    "Runner {runner} posted an approval of ask {ask} that this release cannot read, so it does not carry over."
+                )
+            }),
+    }))
+}
+
+fn no_plan(ask: i64) -> String {
+    format!("Ask {ask} showed no plan, so it approved none to carry over.")
+}
+
+/// The approval `approved` names as its runner holds it now, or why there is none to carry over.
+fn held(db: &Connection, approved: &ApprovedBy) -> rusqlite::Result<Result<Approval, String>> {
+    let ask = approved.ask;
+    let me = crate::runners::me(db)?;
+    match approved
+        .runner
+        .as_deref()
+        .filter(|runner| Some(*runner) != me.as_deref())
+    {
+        None => Ok(approval(db, ask)?.ok_or_else(|| no_plan(ask))),
+        Some(runner) => Ok(mirrored(db, runner, ask)?.unwrap_or_else(|| {
+            Err(format!(
+                "Runner {runner} has not posted ask {ask} here yet, so its approval does not carry over."
+            ))
+        })),
+    }
 }
 
 /// Whether the approval step `step` of `task` passes with the approval its request named, when it
 /// named one. `plan` is the author of the plan the step's ask would approve, the outer none when it
-/// approves no plan. The error is the sentence the ask then leads with.
+/// approves no plan. The error is the sentence the ask then leads with. A fault in the check makes
+/// the step ask, with a line in the daemon's log, and never fails the daemon's pass.
 pub(crate) fn check(
     tx: &Transaction,
     task: i64,
     step: &Step,
     plan: Option<Option<&str>>,
-) -> rusqlite::Result<Option<Result<Carry, String>>> {
-    let named: Option<ApprovedBy> = tx
+) -> Option<Result<Carry, String>> {
+    let named = tx
         .query_row(
             "SELECT runner, ask FROM task_approvals WHERE task = ?1",
             [task],
@@ -300,11 +399,30 @@ pub(crate) fn check(
                 })
             },
         )
-        .optional()?;
-    let Some(approved) = named else {
-        return Ok(None);
+        .optional();
+    let approved = match named {
+        Ok(named) => named?,
+        Err(error) => {
+            eprintln!(
+                "priory daemon: task {task}: the ask its request named does not read: {error}"
+            );
+            return None;
+        }
     };
-    judge(tx, task, step, plan, approved).map(Some)
+    let ask = approved.named();
+    match judge(tx, task, step, plan, approved) {
+        Ok(judged) => Some(judged),
+        Err(error) => {
+            eprintln!(
+                "priory daemon: task {task}: the approval in ask {ask} does not read: {error}"
+            );
+            Some(Err(unchecked(&ask)))
+        }
+    }
+}
+
+fn unchecked(ask: &str) -> String {
+    format!("Priory could not check the approval in ask {ask}, so it does not carry over.")
 }
 
 fn judge(
@@ -333,26 +451,9 @@ fn judge(
             "This step shows no plan file, so the approval in ask {ask} has nothing to carry over to."
         ));
     };
-    let me = crate::runners::me(tx)?;
-    let approval = match approved
-        .runner
-        .as_deref()
-        .filter(|runner| Some(*runner) != me.as_deref())
-    {
-        None => approval(tx, ask)?,
-        Some(runner) => match mirrored(tx, runner, ask)? {
-            Some(approval) => approval,
-            None => {
-                return refused(format!(
-                    "Runner {runner} has not posted ask {ask} here yet, so its approval does not carry over."
-                ));
-            }
-        },
-    };
-    let Some(approval) = approval else {
-        return refused(format!(
-            "Ask {ask} showed no plan, so it approved none to carry over."
-        ));
+    let approval = match held(tx, &approved)? {
+        Ok(approval) => approval,
+        Err(why) => return refused(why),
     };
     if let Some(why) = refusal(tx, task, ask, &approval)? {
         return refused(why);
@@ -389,6 +490,41 @@ fn judge(
     }))
 }
 
+/// Why the answer of ask `ask` that `approval` holds approves no plan.
+fn unapproving(ask: i64, approval: &Approval) -> Option<String> {
+    if approval.withdrawn {
+        return Some(format!(
+            "Ask {ask} was withdrawn, so its approval does not carry over."
+        ));
+    }
+    let Some(answer) = approval
+        .answer
+        .as_ref()
+        .filter(|_| approval.answered_at.is_some())
+    else {
+        return Some(format!(
+            "Ask {ask} has no answer, so no approval carries over."
+        ));
+    };
+    if !approval.by_person {
+        let by = approval.answered_by.as_deref().unwrap_or("someone");
+        return Some(format!(
+            "Ask {ask} was answered by {by}, not by a person, so its approval does not carry over."
+        ));
+    }
+    if approval.written {
+        return Some(format!(
+            "The answer to ask {ask} came with written comments or a redirect, so it does not carry over."
+        ));
+    }
+    if !approval.approving {
+        return Some(format!(
+            "The answer to ask {ask}, \"{answer}\", is no option its asker marked as approving the plan as it stands, so it does not carry over."
+        ));
+    }
+    None
+}
+
 /// Why `approval`, from ask `ask`, does not carry over to `task`, apart from its documents.
 fn refusal(
     tx: &Transaction,
@@ -396,36 +532,16 @@ fn refusal(
     ask: i64,
     approval: &Approval,
 ) -> rusqlite::Result<Option<String>> {
-    if approval.withdrawn {
-        return Ok(Some(format!(
-            "Ask {ask} was withdrawn, so its approval does not carry over."
-        )));
+    if let Some(why) = unapproving(ask, approval) {
+        return Ok(Some(why));
     }
-    let (Some(answer), Some(answered_at)) = (&approval.answer, &approval.answered_at) else {
-        return Ok(Some(format!(
-            "Ask {ask} has no answer, so no approval carries over."
-        )));
-    };
-    if !approval.by_person {
-        let by = approval.answered_by.as_deref().unwrap_or("someone");
-        return Ok(Some(format!(
-            "Ask {ask} was answered by {by}, not by a person, so its approval does not carry over."
-        )));
-    }
-    if approval.written {
-        return Ok(Some(format!(
-            "The answer to ask {ask} came with written comments or a redirect, so it does not carry over."
-        )));
-    }
-    if !approval.approving {
-        return Ok(Some(format!(
-            "The answer to ask {ask}, \"{answer}\", is no option its asker marked as approving the plan as it stands, so it does not carry over."
-        )));
-    }
-    let (key, repo): (String, Option<String>) =
-        tx.query_row("SELECT key, repo FROM tasks WHERE id = ?1", [task], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
+    let answered_at = approval.answered_at.as_deref().unwrap_or_default();
+    let (key, repo, request): (String, Option<String>, Option<String>) = tx.query_row(
+        "SELECT key, repo, (SELECT request FROM task_approvals WHERE task = tasks.id)
+         FROM tasks WHERE id = ?1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
     if approval.repo.is_none() || approval.repo != repo {
         let approved = approval.repo.as_deref().unwrap_or("no named repository");
         let here = repo.as_deref().unwrap_or("no named repository");
@@ -444,8 +560,13 @@ fn refusal(
             day(answered_at)
         )));
     }
+    // The binding names the request by its message id: a later request with the same key, as
+    // `--again` sends to another runner, is not the one the approval carries over to.
     match &approval.bound {
-        Some(bound) if *bound == key => Ok(None),
+        Some(_) if approval.request.is_some() && approval.request == request => Ok(None),
+        Some(bound) if *bound == key => Ok(Some(format!(
+            "The approval in ask {ask} carries over to the first request for {key}, and this task came from a later one, so it does not carry over."
+        ))),
         Some(bound) => Ok(Some(format!(
             "The approval in ask {ask} carries over to {bound}, the first request that named it, not to this task."
         ))),
@@ -601,8 +722,9 @@ pub(crate) enum Again {
     Asks(Option<String>),
 }
 
-/// Checks the documents again before the first run of a carried step starts. When they changed,
-/// the task goes back to its approval step, which asks, and no run starts.
+/// Checks the answer and the documents again before a run of a carried step starts. When either
+/// changed, the task goes back to its approval step, which asks, and no run starts. The carry
+/// stays pending until `started` notes that the run started, so a failed start checks again.
 pub(crate) fn recheck(
     db: &mut Connection,
     task: i64,
@@ -613,19 +735,63 @@ pub(crate) fn recheck(
         db,
         "plan_carries.task = ?1 AND plan_carries.target = ?2",
         params![task, step],
+        None,
         factory,
     )
 }
 
-/// Checks the documents again before the prompt `outbox` of a carried step is pasted into the run
-/// that carried into it. When they changed, the prompt goes, the run ends as a human step's entry
-/// ends it, and the approval step asks.
+/// Checks the answer and the documents again before the prompt `outbox` is pasted into the run
+/// that carried into the step. It finds the carry by the run's task and step, since a prompt that
+/// merged with the carried one has another id. When either changed, the prompt goes, the run
+/// ends as a human step's entry ends it, and the approval step asks.
 pub(crate) fn retyped(
     db: &mut Connection,
     outbox: i64,
     factory: &priory_factory::factory::Factory,
 ) -> rusqlite::Result<Again> {
-    again(db, "plan_carries.prompt = ?1", params![outbox], factory)
+    again(
+        db,
+        "plan_carries.task = (SELECT task FROM outbox WHERE id = ?1)
+         AND plan_carries.target = (SELECT step FROM runs WHERE runs.task = plan_carries.task
+           AND runs.ended IS NULL ORDER BY runs.id DESC LIMIT 1)",
+        params![outbox],
+        Some(outbox),
+        factory,
+    )
+}
+
+/// Notes that the step a pending carry of `task` passed to started with the approval holding: a
+/// run of that step is live, from a launch or a pasted prompt. Later starts check no more.
+pub(crate) fn started(db: &Connection, task: i64) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE plan_carries SET launched = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE task = ?1 AND launched IS NULL AND broken IS NULL AND closed IS NULL
+           AND target = (SELECT step FROM runs WHERE task = ?1 AND ended IS NULL
+             ORDER BY id DESC LIMIT 1)",
+        [task],
+    )
+    .map(drop)
+}
+
+/// Notes, as `started` does, that a prompt went into run `run`.
+pub(crate) fn pasted(db: &Connection, run: i64) -> rusqlite::Result<()> {
+    let task: Option<i64> = db
+        .query_row("SELECT task FROM runs WHERE id = ?1", [run], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    task.map_or(Ok(()), |task| started(db, task))
+}
+
+/// Closes the pending carries of `task` when one of its steps asks a person: the answer to that
+/// ask decides, so an older carry's check no longer sends the task back.
+pub(crate) fn closed(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE plan_carries SET closed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE task = ?1 AND launched IS NULL AND broken IS NULL AND closed IS NULL",
+        [task],
+    )
+    .map(drop)
 }
 
 /// A carry whose next step has not started yet.
@@ -637,13 +803,18 @@ struct Pending {
     files: String,
     workflow: String,
     prompt: Option<i64>,
+    approved: ApprovedBy,
+    revision: i64,
+    answered: String,
 }
 
-/// Checks the documents of the newest pending carry that `pending` selects, with `params`.
+/// Checks the answer and the documents of the newest pending carry that `pending` selects, with
+/// `params`. `pasting` is the prompt about to be pasted, which goes when the check fails.
 fn again(
     db: &mut Connection,
     pending: &str,
     params: &[&dyn rusqlite::ToSql],
+    pasting: Option<i64>,
     factory: &priory_factory::factory::Factory,
 ) -> rusqlite::Result<Again> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -651,9 +822,11 @@ fn again(
         .query_row(
             &format!(
                 "SELECT plan_carries.id, plan_carries.task, plan_carries.step, plan_carries.author,
-                   plan_carries.files, tasks.workflow, plan_carries.prompt
+                   plan_carries.files, tasks.workflow, plan_carries.prompt, plan_carries.runner,
+                   plan_carries.ask, plan_carries.revision, plan_carries.answered
                  FROM plan_carries JOIN tasks ON tasks.id = plan_carries.task
                  WHERE {pending} AND plan_carries.launched IS NULL AND plan_carries.broken IS NULL
+                   AND plan_carries.closed IS NULL
                  ORDER BY plan_carries.id DESC LIMIT 1"
             ),
             params,
@@ -666,50 +839,36 @@ fn again(
                     files: row.get(4)?,
                     workflow: row.get(5)?,
                     prompt: row.get(6)?,
+                    approved: ApprovedBy {
+                        runner: row.get(7)?,
+                        ask: row.get(8)?,
+                    },
+                    revision: row.get(9)?,
+                    answered: row.get(10)?,
                 })
             },
         )
         .optional()?;
-    let Some(Pending {
-        id,
-        task,
-        approval_step,
-        author,
-        files,
-        workflow,
-        prompt,
-    }) = found
-    else {
+    let Some(carry) = found else {
         return Ok(Again::Holds);
     };
-    let approved: Vec<Approved> =
-        serde_json::from_str(&files).expect("documents are stored as JSON");
-    let change = match current(&tx, task, &author)? {
-        Ok(now) => changed(&approved, &now),
-        Err(why) => Some(why),
+    let why = match since(&tx, &carry) {
+        Ok(None) => return Ok(Again::Holds),
+        Ok(Some(why)) => why,
+        Err(error) => {
+            let ask = carry.approved.named();
+            eprintln!(
+                "priory daemon: task {}: the approval in ask {ask} does not read again: {error}",
+                carry.task
+            );
+            unchecked(&ask)
+        }
     };
-    let Some(change) = change else {
-        tx.execute(
-            "UPDATE plan_carries SET launched = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
-            [id],
-        )?;
-        tx.commit()?;
-        return Ok(Again::Holds);
-    };
-    let (ask, answered): (i64, String) = tx.query_row(
-        "SELECT ask, answered FROM plan_carries WHERE id = ?1",
-        [id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    let why = format!(
-        "You approved a plan for this in ask {ask} on {}, and {change}.",
-        day(&answered)
-    );
     tx.execute(
         "UPDATE plan_carries SET broken = ?2 WHERE id = ?1",
-        params![id, why],
+        params![carry.id, why],
     )?;
-    if let Some(prompt) = prompt {
+    for prompt in [carry.prompt, pasting].into_iter().flatten() {
         tx.execute(
             "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND state IN ('queued', 'held')",
             [prompt],
@@ -718,7 +877,7 @@ fn again(
     let session: Option<String> = tx
         .query_row(
             "SELECT session FROM runs WHERE task = ?1 AND ended IS NULL ORDER BY id DESC LIMIT 1",
-            [task],
+            [carry.task],
             |row| row.get(0),
         )
         .optional()?;
@@ -728,9 +887,9 @@ fn again(
     };
     let kill = crate::tools::enter(
         &tx,
-        task,
-        &workflow,
-        &approval_step,
+        carry.task,
+        &carry.workflow,
+        &carry.approval_step,
         live.as_ref(),
         "",
         factory,
@@ -738,6 +897,67 @@ fn again(
     tx.commit()?;
     Ok(Again::Asks(kill))
 }
+
+/// Why `carry` no longer holds: its ask's answer was withdrawn, revised or undone, or the plan
+/// changed since the person approved it. None while both read as they did.
+fn since(tx: &Transaction, carry: &Pending) -> rusqlite::Result<Option<String>> {
+    let ask = carry.approved.ask;
+    let approval = match held(tx, &carry.approved)? {
+        Ok(approval) => approval,
+        Err(why) => return Ok(Some(why)),
+    };
+    if approval.revision != carry.revision
+        || approval.answered_at.as_deref() != Some(carry.answered.as_str())
+    {
+        return Ok(Some(format!(
+            "The answer to ask {ask} changed after its approval carried over, so this step asks again."
+        )));
+    }
+    if let Some(why) = unapproving(ask, &approval) {
+        return Ok(Some(why));
+    }
+    let Ok(approved) = serde_json::from_str::<Vec<Approved>>(&carry.files) else {
+        return Ok(Some(format!(
+            "The documents ask {ask} approved do not read here, so this step asks again."
+        )));
+    };
+    let change = match current(tx, carry.task, &carry.author)? {
+        Ok(now) => changed(&approved, &now),
+        Err(why) => Some(why),
+    };
+    Ok(change.map(|change| {
+        format!(
+            "You approved a plan for this in ask {ask} on {}, and {change}.",
+            day(&carry.answered)
+        )
+    }))
+}
+
+/// What the answer `text` to ask `ask` confirms of the plan it approves: a clause for an option
+/// its asker marked, else nothing. A fault reading the mark leaves the clause out.
+pub(crate) fn confirms(db: &Connection, ask: i64, text: &str) -> String {
+    let marked = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM ask_plan_options, json_each(ask_plan_options.options)
+           WHERE ask_plan_options.ask = ?1 AND value = ?2)",
+        params![ask, text],
+        |row| row.get(0),
+    );
+    match marked {
+        Ok(true) => format!(": {APPROVES}"),
+        Ok(false) => String::new(),
+        Err(error) => {
+            eprintln!("priory daemon: ask {ask}: its approving options do not read: {error}");
+            String::new()
+        }
+    }
+}
+
+/// What an answer with an option marked in `approves` confirms.
+pub const APPROVES: &str =
+    "it approves the plan as shown, so a task whose request names this ask will not ask again";
+
+/// The note `priory asks` prints beside an option marked in `approves`, as the web view does.
+pub const MARKED: &str = " (approves the plan as shown)";
 
 /// The line a task's thread and `priory task` show for each step a person's earlier approval passed:
 /// `Plan approved in ask 893 on 26 Dec, unchanged`, with the ask, its runner and when it carried.

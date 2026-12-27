@@ -587,20 +587,8 @@ fn foreign_approval(
     approved: &request::ApprovedBy,
     verb: &str,
 ) -> Result<Option<String>, Error> {
-    let me = crate::runners::me(db)?;
-    let own = approved.runner.is_none() || approved.runner == me;
-    let asked: Option<i64> = match own {
-        true => db
-            .query_row(
-                "SELECT task FROM asks WHERE id = ?1",
-                [approved.ask],
-                |row| row.get(0),
-            )
-            .optional()?
-            .flatten(),
-        false => None,
-    };
-    Ok((asked != Some(task)).then(|| {
+    let own = crate::plan::carried::own(db, task, approved)?;
+    Ok((!own).then(|| {
         format!(
             "{verb} refused: a run names only an ask of its own task in approvedBy, and ask {} is not task {task}'s",
             approved.named()

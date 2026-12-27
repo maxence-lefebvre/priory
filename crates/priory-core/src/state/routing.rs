@@ -92,7 +92,13 @@ pub(crate) fn handle_in(
         return Ok(Vec::new());
     }
     // Every runner reads every request: the one that holds the ask binds its approval.
-    crate::plan::carried::bind(tx, message, trace.runner.as_deref())?;
+    // A fault there leaves the approval unbound, so the task's step asks: the message still routes.
+    if let Err(error) = crate::plan::carried::bind(tx, message, trace.runner.as_deref()) {
+        eprintln!(
+            "priory daemon: message {}: its approval does not bind: {error}",
+            message.id
+        );
+    }
     // A copy that the intake could not tell, as after `gh`'s login changed, is a copy all the same.
     if message.data["copy"] != true && crate::reviews::copied(tx, &message.kind, &message.data)? {
         let mut copy = message.clone();
@@ -479,7 +485,12 @@ pub(crate) fn route_in(
                 crate::hold::asked(tx, id, &pre.script, question)?;
             }
             crate::relate::created(tx, id, &new.key, &new.relates)?;
-            crate::plan::carried::requested(tx, id, new.approved_by.as_ref())?;
+            crate::plan::carried::requested(
+                tx,
+                id,
+                new.approved_by.as_ref(),
+                &message.id.to_string(),
+            )?;
             if let Some(batch) = &new.batch {
                 crate::batch::created(tx, id, &new.key, batch)?;
             }

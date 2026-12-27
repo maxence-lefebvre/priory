@@ -122,9 +122,11 @@ pub(super) enum Step {
         approval: u8,
     },
     /// The newest planned task's plan run writes `.priory/plan.md` and sends its result. With
-    /// `edit`, the plan is edited again before the daemon's next pass.
+    /// `say`, a person's words then join the next step's queued prompt, and with `edit`, the plan
+    /// is edited again, both before the daemon's next pass.
     PlanResult {
         edit: bool,
+        say: bool,
     },
     /// Someone edits the newest planned task's `.priory/plan.md`.
     PlanEdit,
@@ -185,7 +187,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         1 => task().prop_map(|task| Step::Hold { task }),
         1 => task().prop_map(|task| Step::Release { task }),
         1 => (0..4u8).prop_map(|approval| Step::Planned { approval }),
-        1 => any::<bool>().prop_map(|edit| Step::PlanResult { edit }),
+        1 => (any::<bool>(), any::<bool>()).prop_map(|(edit, say)| Step::PlanResult { edit, say }),
         1 => Just(Step::PlanEdit),
         1 => Just(Step::Restart),
         1 => Just(Step::Upgrade),
@@ -212,11 +214,12 @@ fn planned() -> impl Strategy<Value = Vec<Step>> {
     (
         0..4u8,
         prop::bool::weighted(0.3),
+        prop::bool::weighted(0.3),
         prop::bool::weighted(0.2),
         0..3u8,
     )
-        .prop_map(|(approval, edit, later, ask)| {
-            let mut steps = vec![Step::Planned { approval }, Step::PlanResult { edit }];
+        .prop_map(|(approval, edit, say, later, ask)| {
+            let mut steps = vec![Step::Planned { approval }, Step::PlanResult { edit, say }];
             if later {
                 steps.push(Step::PlanEdit);
             }

@@ -392,7 +392,7 @@ impl Shuffle {
                 ..self.act(task, json!({ "act": "release" }))
             },
             Step::Planned { approval } => self.planned(approval),
-            Step::PlanResult { edit } => self.plan_result(edit),
+            Step::PlanResult { edit, say } => self.plan_result(edit, say),
             Step::PlanEdit => self.plan_edit(),
             Step::Restart => self.restart(),
             Step::Upgrade => {
@@ -529,8 +529,9 @@ impl Shuffle {
         self.deliver(herdr_bus::Message::new("factory.task.requested", data).subject(key))
     }
 
-    /// The newest planned task's plan run writes the plan and sends its result.
-    fn plan_result(&mut self, edit: bool) -> Done {
+    /// The newest planned task's plan run writes the plan and sends its result. With `say`, a
+    /// person's words join the next step's queued prompt before the daemon's next pass.
+    fn plan_result(&mut self, edit: bool, say: bool) -> Done {
         let Some(task) = self.newest_planned() else {
             return skipped();
         };
@@ -560,6 +561,12 @@ impl Shuffle {
         std::fs::create_dir_all(&folder).expect("a folder");
         std::fs::write(folder.join("plan.md"), PLAN).expect("a plan");
         let done = self.result_of(task, false, 1);
+        if say {
+            let act = json!({ "act": "say", "task": task, "text": "Keep the old name." });
+            let act: Act = serde_json::from_value(act).expect("an act line");
+            let trace = trace(&self.factory);
+            let _ = tools::act(&mut self.db, &act, &trace).expect("the act applies");
+        }
         if edit {
             self.plan_edit();
         }
@@ -941,6 +948,7 @@ impl Shuffle {
             else {
                 break;
             };
+            crate::plan::carried::pasted(&self.db, typed.run).expect("the carry notes");
             let build: Option<i64> = self
                 .db
                 .query_row(
@@ -1095,6 +1103,7 @@ impl Shuffle {
                 },
             )
             .expect("the run starts");
+            crate::plan::carried::started(&self.db, admission.task).expect("the carry notes");
             if step.id == "build" {
                 self.built(admission.task);
             }

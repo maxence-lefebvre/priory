@@ -79,6 +79,9 @@ pub mod person_claims;
 mod pictures;
 mod plan;
 pub use plan::carried::resolve as approval_named;
+pub use plan::carried::{
+    APPROVES as APPROVES_CONFIRMS, MARKED as APPROVES_MARK, foreign_to_run as approval_of_run,
+};
 pub mod plan_usage;
 mod planned;
 mod pool_weights;

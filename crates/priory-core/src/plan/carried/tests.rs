@@ -58,11 +58,27 @@ impl Setup {
             runner: runner.map(str::to_owned),
             ask: 1,
         };
+        self.requested_as(&request(key, &approved), &approved);
+    }
+
+    /// The request `message`, which names `approved`, read on this machine and kept for task 1.
+    fn requested_as(&mut self, message: &herdr_bus::Message, approved: &ApprovedBy) {
         let me = crate::runners::me(&self.db).unwrap();
         let tx = self.db.transaction().unwrap();
-        bind(&tx, &request(key, &approved), me.as_deref()).unwrap();
-        requested(&tx, 1, Some(&approved)).unwrap();
+        bind(&tx, message, me.as_deref()).unwrap();
+        requested(&tx, 1, Some(approved), &message.id.to_string()).unwrap();
         tx.commit().unwrap();
+    }
+
+    /// A live run of task 1's `implement` step, as a start that succeeded leaves.
+    fn building(&self) {
+        self.db
+            .execute(
+                "INSERT INTO runs (task, step, agent, tmux, session)
+                 VALUES (1, 'implement', 'implementer', 'priory-1', 'build-1')",
+                [],
+            )
+            .unwrap();
     }
 
     /// The text of the approval step's ask, or None when the step passed with no ask.
@@ -257,6 +273,17 @@ fn an_approval_carries_over_once_to_the_first_request_that_named_it() {
     second.asks_because(
         "The approval in ask 1 carries over to cli:6, the first request that named it, not to this task.",
     );
+
+    // `--again` sends a later request with the same key, which another runner may hold.
+    let mut again = Setup::carrying("carry-again", PLAN);
+    again.asked(&[("plan.md", PLAN)], json!({}));
+    again.answer_with(1, APPROVE).unwrap();
+    again.requested_by("cli:7", None);
+    again.requested_by("cli:7", None);
+
+    again.asks_because(
+        "The approval in ask 1 carries over to the first request for cli:7, and this task came from a later one",
+    );
 }
 
 #[test]
@@ -304,6 +331,8 @@ fn an_unchanged_plan_at_the_builds_start_lets_it_start_once() {
         recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
         Again::Holds
     );
+    setup.building();
+    started(&setup.db, 1).unwrap();
     setup.write("plan.md", "# Plan\n- edited once it started\n", 0);
     assert_eq!(
         recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
@@ -344,9 +373,11 @@ fn another_runners_approval_carries_over_once_its_post_and_binding_arrived() {
             runner: Some("desk".to_owned()),
             ask: 1,
         };
+        // Every runner reads the same request message.
+        let message = request("cli:7", &approved);
         if bound {
             let tx = desk.transaction().unwrap();
-            bind(&tx, &request("cli:7", &approved), Some("desk")).unwrap();
+            bind(&tx, &message, Some("desk")).unwrap();
             tx.commit().unwrap();
         }
         let listed = crate::listing::ask(&desk, 1).unwrap().unwrap();
@@ -357,7 +388,7 @@ fn another_runners_approval_carries_over_once_its_post_and_binding_arrived() {
                 [listed.to_string()],
             )
             .unwrap();
-        setup.requested_by("cli:7", Some("desk"));
+        setup.requested_as(&message, &approved);
         setup
     };
 
@@ -504,4 +535,166 @@ fn an_approval_named_by_number_resolves_on_this_runner_or_in_its_mirror() {
     );
     assert!(resolve(&setup.db, "desk:6").is_err());
     assert!(resolve(&setup.db, "server:7").is_err());
+}
+
+#[test]
+fn a_start_that_failed_checks_again_at_the_next_attempt() {
+    let mut setup = approved("carry-failed-start");
+    assert_eq!(setup.judged(), None);
+    assert_eq!(
+        recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
+        Again::Holds
+    );
+    // The start failed, so no run is live and `started` notes nothing.
+    started(&setup.db, 1).unwrap();
+    setup.write("plan.md", "# Plan\n- edited after the failed start\n", 0);
+
+    assert_eq!(
+        recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
+        Again::Asks(None)
+    );
+    assert_eq!(setup.step(), "approve-plan");
+}
+
+#[test]
+fn a_withdrawn_or_changed_answer_before_the_build_starts_brings_the_ask_back() {
+    let cases = [
+        (
+            "withdrawn",
+            "UPDATE asks SET withdrawn = 1 WHERE id = 1",
+            "Ask 1 was withdrawn",
+        ),
+        (
+            "changed",
+            "UPDATE asks SET answered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1 minute')",
+            "The answer to ask 1 changed after its approval carried over",
+        ),
+    ];
+    for (name, change, why) in cases {
+        let mut setup = approved(&format!("carry-answer-{name}"));
+        assert_eq!(setup.judged(), None);
+        setup.db.execute(change, []).unwrap();
+
+        assert_eq!(
+            recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
+            Again::Asks(None)
+        );
+        let text = setup.step_ask().unwrap();
+        assert!(text.starts_with(why), "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_person_asked_again_closes_the_older_carry() {
+    let mut setup = approved("carry-closed");
+    assert_eq!(setup.judged(), None);
+    // The step asks again for another reason, and the person approves the edited plan there.
+    setup.write("plan.md", "# Plan\n- the edit the person approved\n", 0);
+    let tx = setup.db.transaction().unwrap();
+    closed(&tx, 1).unwrap();
+    tx.commit().unwrap();
+
+    assert_eq!(
+        recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
+        Again::Holds
+    );
+    assert_eq!(setup.step(), "implement");
+}
+
+#[test]
+fn the_step_asks_when_another_runners_post_has_no_approval_or_a_null_one() {
+    let cases = [
+        (
+            "carry-old-runner",
+            json!({ "id": "desk:1" }),
+            "Runner desk runs a release that posts no approval, so the approval in ask 1 does not carry over.",
+        ),
+        (
+            "carry-null-approval",
+            json!({ "id": "desk:1", "approval": null }),
+            "Ask 1 showed no plan, so it approved none to carry over.",
+        ),
+        (
+            "carry-odd-approval",
+            json!({ "id": "desk:1", "approval": { "revision": "one" } }),
+            "Runner desk posted an approval of ask 1 that this release cannot read",
+        ),
+    ];
+    for (name, data, why) in cases {
+        let mut setup = Setup::carrying(name, PLAN);
+        setup
+            .db
+            .execute("INSERT INTO runner (id, name) VALUES (1, 'server')", [])
+            .unwrap();
+        setup
+            .db
+            .execute(
+                "INSERT INTO remote_asks (runner, ask, version, data) VALUES ('desk', 1, 1, ?1)",
+                [data.to_string()],
+            )
+            .unwrap();
+        setup.requested_by("cli:7", Some("desk"));
+
+        setup.asks_because(why);
+    }
+}
+
+#[test]
+fn a_fault_in_the_check_makes_the_step_ask() {
+    let mut setup = approved("carry-fault");
+    setup.db.execute_batch("DROP TABLE plan_bindings").unwrap();
+
+    setup.asks_because("Priory could not check the approval in ask 1, so it does not carry over.");
+}
+
+#[test]
+fn a_run_names_only_an_ask_of_its_own_task() {
+    let mut setup = Setup::carrying("carry-run-own", PLAN);
+    setup.asked(&[("plan.md", PLAN)], json!({}));
+    setup.building();
+    let approved = ApprovedBy {
+        runner: None,
+        ask: 1,
+    };
+
+    let refused = foreign_to_run(&setup.db, Some("build-1"), &approved).unwrap_err();
+    assert_eq!(
+        refused,
+        "--approved-by 1: a run names only an ask of its own task, and ask 1 is not task 1's"
+    );
+    assert!(
+        foreign_to_run(&setup.db, None, &approved)
+            .unwrap_err()
+            .contains("sets no PRIORY_SESSION")
+    );
+    assert!(
+        foreign_to_run(&setup.db, Some("build-9"), &approved)
+            .unwrap_err()
+            .contains("holds no run of session build-9")
+    );
+    setup
+        .db
+        .execute("UPDATE asks SET task = 1, kind = 'step' WHERE id = 1", [])
+        .unwrap();
+    assert_eq!(
+        foreign_to_run(&setup.db, Some("build-1"), &approved),
+        Ok(())
+    );
+}
+
+#[test]
+fn an_answer_with_a_marked_option_says_it_approves_the_plan() {
+    let mut setup = Setup::carrying("carry-confirms", PLAN);
+    setup.asked(&[("plan.md", PLAN)], json!({}));
+
+    assert_eq!(
+        setup.answer_with(1, "Do not build it"),
+        Ok("ask plan.ok answered".to_owned())
+    );
+    let mut marked = Setup::carrying("carry-confirms-marked", PLAN);
+    marked.asked(&[("plan.md", PLAN)], json!({}));
+    assert_eq!(
+        marked.answer_with(1, APPROVE),
+        Ok(format!("ask plan.ok answered: {APPROVES}"))
+    );
 }

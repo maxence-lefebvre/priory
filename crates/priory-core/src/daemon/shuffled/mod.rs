@@ -912,7 +912,10 @@ fn a_task_held_while_it_sleeps_hears_what_arrived_by_its_release() {
 fn a_plan_approved_before_its_task_builds_with_no_ask_and_an_edit_brings_the_ask_back() {
     let approved = vec![
         Step::Planned { approval: 1 },
-        Step::PlanResult { edit: false },
+        Step::PlanResult {
+            edit: false,
+            say: false,
+        },
     ];
     let mut shuffle = Shuffle::new(2);
     for step in &approved {
@@ -932,20 +935,23 @@ fn a_plan_approved_before_its_task_builds_with_no_ask_and_an_edit_brings_the_ask
     assert_eq!(shuffle.builds.len(), 1, "the build started");
     assert_eq!(play(&approved), Ok(()));
 
-    let edited = vec![
-        Step::Planned { approval: 1 },
-        Step::PlanResult { edit: true },
-    ];
-    let mut shuffle = Shuffle::new(3);
-    for step in &edited {
-        shuffle.apply(step);
-        shuffle.pass();
+    // A say merges with the build's queued prompt under a new id, and the paste still checks.
+    for say in [false, true] {
+        let edited = vec![
+            Step::Planned { approval: 1 },
+            Step::PlanResult { edit: true, say },
+        ];
+        let mut shuffle = Shuffle::new(3);
+        for step in &edited {
+            shuffle.apply(step);
+            shuffle.pass();
+        }
+        let step: String = shuffle
+            .db
+            .query_row("SELECT step FROM tasks", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(step, "approve-plan", "say: {say}");
+        assert!(shuffle.builds.is_empty(), "say: {say}");
+        assert_eq!(play(&edited), Ok(()));
     }
-    let step: String = shuffle
-        .db
-        .query_row("SELECT step FROM tasks", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(step, "approve-plan");
-    assert!(shuffle.builds.is_empty());
-    assert_eq!(play(&edited), Ok(()));
 }

@@ -459,7 +459,8 @@ pub(crate) fn answer_in(
                 "ask {label} answered; its command does not run: Priory runs only the commands of its own runs' asks"
             )));
         }
-        return Ok(Ok(format!("ask {label} answered")));
+        let confirms = crate::plan::carried::confirms(tx, answer.ask, &answer.text);
+        return Ok(Ok(format!("ask {label} answered{confirms}")));
     };
     if let Some(runs) = runs {
         if kind == "step" {
@@ -567,5 +568,6 @@ pub(crate) fn answer_in(
             raise(tx, task)?;
         }
     }
-    Ok(Ok(format!("ask {label} answered")))
+    let confirms = crate::plan::carried::confirms(tx, answer.ask, &answer.text);
+    Ok(Ok(format!("ask {label} answered{confirms}")))
 }

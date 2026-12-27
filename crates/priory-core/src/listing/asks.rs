@@ -258,10 +258,15 @@ pub fn ask(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     let Some(mut ask) = asks.as_array().and_then(|asks| asks.first()).cloned() else {
         return Ok(None);
     };
-    // Another runner checks a task's carried approval against this, from the ask's post.
-    if let Some(approval) = crate::plan::carried::approval(db, id)? {
-        ask["approval"] = serde_json::to_value(approval).expect("an approval serializes");
-    }
+    // Another runner checks a task's carried approval against this, from the ask's post. Null
+    // says the ask shows no plan, where a release before this one posts no `approval` at all.
+    ask["approval"] = match crate::plan::carried::approval(db, id) {
+        Ok(approval) => serde_json::to_value(approval).expect("an approval serializes"),
+        Err(error) => {
+            eprintln!("priory: ask {id}: its approval does not read: {error}");
+            Value::Null
+        }
+    };
     Ok(Some(ask))
 }
 

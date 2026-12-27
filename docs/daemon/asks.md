@@ -186,7 +186,11 @@ earlier approval and asks nothing, while the plan is the one the person read.
 The asker marks the options that approve the attached plan as it stands, in the ask tool's
 `approves`. The workflow's human step names, in `approves_plan`, the option the approval takes.
 `priory request --approved-by ASK` and the outside `add` tool's `approvedBy` name the ask, by its
-number, `RUNNER:NUMBER` or its name. A run's `add` tool names only an ask of its own task.
+number, `RUNNER:NUMBER` or its name. A run names only an ask of its own task, through its `add`
+tool or through `priory request` on a local log.
+
+`priory asks` prints "(approves the plan as shown)" beside each marked option, as the web view
+marks it. An answer with a marked option confirms that it approves the plan as shown.
 
 When the step is raised, Priory compares the documents it would show with the ones the ask
 showed, by their hashes and whatever their names. It passes the step to the option's next step
@@ -196,13 +200,20 @@ only when all of these hold:
 - The answer is an option the asker marked in `approves`, with no comment or redirect.
 - The ask is not withdrawn, and was answered within 72 hours.
 - The ask named the task's repository, in `repo` or by its folder's `origin`.
-- The task is the first request that named the ask: the runner that holds the ask binds it once,
-  in log order.
+- The task came from the first request that named the ask: the runner that holds the ask binds it
+  once, in log order, to that request's message. A later request with the same key, such as
+  `--again` sends, gets no carry.
 - No document changed, appeared or went, and the ask cut none at 64 KB.
 
 Otherwise the step asks as before, and its text opens with one sentence, such as "You approved a
 plan for this in ask 893 on 26 Dec, and .priory/plan.md changed since." Before the next step's
-run starts, Priory compares the documents again. When they changed, it brings the ask back.
+run starts, and before a prompt goes into a run that carried into it, Priory reads the answer and
+the documents again. When the answer was withdrawn, undone or changed, or a document changed, it
+brings the ask back. A failed start checks again at the next attempt. Once one of the task's steps
+asks a person, that answer decides, and an older carry checks nothing more.
+
+A fault in these checks never stops the daemon: the step asks, and the daemon's log names the
+fault. When another runner's release posts no `approval`, the step asks and says so.
 
 The task's thread shows "Plan approved in ask 893 on 26 Dec, unchanged", with a link to the ask.
 `priory task ID` prints the same line, and `--json` serves it in `plan_carried`. An ask's post to

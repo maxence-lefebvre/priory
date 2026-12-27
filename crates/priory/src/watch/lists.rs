@@ -371,6 +371,19 @@ pub(crate) fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                         if let Some(estimate) = ask.get_mut("risk_estimate") {
                             *estimate = estimate["line"].clone();
                         }
+                        // An option that approves the plan says so before a person picks it.
+                        let marked = ask["plan_options"].as_array().cloned().unwrap_or_default();
+                        if let Some(options) = ask["options"].as_array_mut() {
+                            for option in options.iter_mut().filter(|option| marked.contains(option))
+                            {
+                                *option = format!(
+                                    "{}{}",
+                                    option.as_str().unwrap_or_default(),
+                                    priory_core::APPROVES_MARK
+                                )
+                                .into();
+                            }
+                        }
                         ask
                     })
                     .collect();

@@ -550,7 +550,7 @@ pub(super) fn step_in(
             };
             let plan = approves.as_ref().map(Option::as_deref);
             let carried = match plan.is_some() && go.is_none() {
-                true => crate::plan::carried::check(tx, task, step, plan)?,
+                true => crate::plan::carried::check(tx, task, step, plan),
                 false => None,
             };
             match carried {
@@ -601,6 +601,8 @@ pub(super) fn step_in(
                 ],
             )?;
             let ask = tx.last_insert_rowid();
+            // The person's answer to this ask decides now, not an older carry's check.
+            crate::plan::carried::closed(tx, task)?;
             if let Some(author) = approves {
                 crate::plan::present(tx, ask, task, author.as_deref())?;
                 if let Some(option) = &step.approves_plan {

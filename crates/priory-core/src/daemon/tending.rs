@@ -349,7 +349,18 @@ pub(super) fn tend(
         if crate::keep_busy::recheck(db, factory, admission.task)? {
             continue;
         }
-        let again = crate::plan::carried::recheck(db, admission.task, &admission.step, factory)?;
+        // A fault in the check starts no run and fails no pass: the next pass checks again.
+        let again =
+            match crate::plan::carried::recheck(db, admission.task, &admission.step, factory) {
+                Ok(again) => again,
+                Err(error) => {
+                    eprintln!(
+                        "priory daemon: task {}: its carried approval does not check: {error}",
+                        admission.task
+                    );
+                    continue;
+                }
+            };
         if let crate::plan::carried::Again::Asks(kill) = again {
             if let Some(tmux) = kill {
                 runtime::kill(&tmux);
@@ -395,6 +406,11 @@ pub(super) fn tend(
             attaching,
         )? {
             state::block(db, trace, admission.task, "failed", &reason)?;
+        } else if let Err(error) = crate::plan::carried::started(db, admission.task) {
+            eprintln!(
+                "priory daemon: task {}: its carried approval does not note the start: {error}",
+                admission.task
+            );
         }
     };
     for tmux in crate::kept::due(db, trace)? {
@@ -514,9 +530,18 @@ pub(super) fn tend(
             state::dialog_gone(db, found.run)?;
         }
         // A carried plan approval holds only while the plan reads as the person approved it.
-        if let crate::plan::carried::Again::Asks(kill) =
-            crate::plan::carried::retyped(db, found.outbox, factory)?
-        {
+        let again = match crate::plan::carried::retyped(db, found.outbox, factory) {
+            Ok(again) => again,
+            Err(error) => {
+                eprintln!(
+                    "priory daemon: run {}: its carried approval does not check: {error}",
+                    found.run
+                );
+                waiting.push(found.run);
+                continue;
+            }
+        };
+        if let crate::plan::carried::Again::Asks(kill) = again {
             if let Some(tmux) = kill {
                 runtime::kill(&tmux);
             }
@@ -531,7 +556,15 @@ pub(super) fn tend(
             None => Err(runtime::Unpressed::Refused("its pane is gone".to_owned())),
         };
         match pasted {
-            Ok(pane) => entering.pasted(attempt.outbox, pane, attempt.text, attempt.compact),
+            Ok(pane) => {
+                if let Err(error) = crate::plan::carried::pasted(db, attempt.run) {
+                    eprintln!(
+                        "priory daemon: run {}: its carried approval does not note the paste: {error}",
+                        attempt.run
+                    );
+                }
+                entering.pasted(attempt.outbox, pane, attempt.text, attempt.compact)
+            }
             Err(failure) => {
                 unpasted(db, &attempt, failure)?;
                 waiting.push(attempt.run);

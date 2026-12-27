@@ -33,10 +33,28 @@ pub(crate) fn request(args: Vec<String>) -> ExitCode {
         }
     }
     // A run starts without the log's connection string, so its daemon publishes for it.
+    let marker = priory_runtime::peer::run_marker();
     if factory.log().url_unset()
-        && let Some(marker) = priory_runtime::peer::run_marker()
+        && let Some(marker) = &marker
     {
-        return request_from_run(&factory, &request, &marker);
+        return request_from_run(&factory, &request, marker);
+    }
+    // A run that publishes itself names only an ask of its own task, as the daemon checks.
+    if marker.is_some()
+        && let Some(approved) = request.approved_by()
+    {
+        let session = std::env::var("PRIORY_SESSION").ok();
+        let checked = match state::current() {
+            Some(db) => priory_core::approval_of_run(&db, session.as_deref(), approved),
+            None => Err(format!(
+                "--approved-by {}: this machine has no current state file to check the ask in",
+                approved.named()
+            )),
+        };
+        if let Err(error) = checked {
+            eprintln!("priory request: {error}");
+            return ExitCode::FAILURE;
+        }
     }
     if let Err(error) = related(request.relates()) {
         eprintln!("priory request: {error}");

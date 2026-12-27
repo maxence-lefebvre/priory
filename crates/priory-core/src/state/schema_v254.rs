@@ -2,7 +2,8 @@
 // approved before its task). `ask_plan_options` holds the options an asker marked as approving the
 // plan as it stands, and an outside ask's repository. On the ask's runner, `plan_bindings` holds
 // the one request key each approval carries over to. On the task's runner, `task_approvals` holds
-// the ask a request named, and `plan_carries` each approval step that passed with no ask.
+// the ask a request named and the request's message id, and `plan_carries` each approval step
+// that passed with no ask.
 pub(super) const SCHEMA_254: &str = concat!(
     "CREATE TABLE IF NOT EXISTS ask_plan_options (
   ask     INTEGER PRIMARY KEY,
@@ -23,8 +24,9 @@ CREATE TRIGGER IF NOT EXISTS ask_version_bound AFTER INSERT ON plan_bindings BEG
 END;
 CREATE TABLE IF NOT EXISTS task_approvals (
   task   INTEGER PRIMARY KEY,
-  runner TEXT,
-  ask    INTEGER NOT NULL
+  runner  TEXT,
+  ask     INTEGER NOT NULL,
+  request TEXT
 );
 CREATE TABLE IF NOT EXISTS plan_carries (
   id       INTEGER PRIMARY KEY,
@@ -41,7 +43,8 @@ CREATE TABLE IF NOT EXISTS plan_carries (
   files    TEXT NOT NULL,
   carried  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   launched TEXT,
-  broken   TEXT
+  broken   TEXT,
+  closed   TEXT
 );
 CREATE INDEX IF NOT EXISTS plan_carries_of_task ON plan_carries (task);
 ",

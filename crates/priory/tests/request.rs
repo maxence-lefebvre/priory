@@ -1025,3 +1025,74 @@ fn approved_by_names_an_ask_of_this_machines_state_in_the_task_request() {
         json!({ "ask": 1 })
     );
 }
+
+#[test]
+fn a_run_that_publishes_its_own_request_names_only_an_ask_of_its_own_task() {
+    let setup = Setup::new("approved-by-run");
+    succeeded(&setup.priory(&[
+        "ask",
+        "plan.ok",
+        r#"{"question": "Build this plan?", "options": ["yes", "no"]}"#,
+    ]));
+    let factory = setup.dir.join("factory");
+
+    let output = harness::priory()
+        .args([
+            "request",
+            factory.to_str().unwrap(),
+            "--repo",
+            "owner/repo",
+            "--workflow",
+            "implement",
+            "--key",
+            "plan-1",
+            "--approved-by",
+            "plan.ok",
+            "Build the plan",
+        ])
+        .env("HERDR_BUS_DB", setup.dir.join("bus.db"))
+        .env("PRIORY_DB", setup.dir.join("priory.db"))
+        .env("PRIORY_SESSION", "build-1")
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "priory request: --approved-by 1: a run names only an ask of its own task, and this machine holds no run of session build-1\n"
+    );
+    assert_eq!(setup.published().len(), 0);
+}
+
+#[test]
+fn asks_marks_the_option_that_approves_the_plan() {
+    let setup = Setup::new("asks-marked");
+    let plan = setup.dir.join("plan.md");
+    fs::write(&plan, "# Plan\n").unwrap();
+    let arguments = json!({
+        "question": "Build this plan?",
+        "options": ["Build it", "Do not build it"],
+        "approves": ["Build it"],
+        "plans": ["plan.md"],
+    });
+    // An ask attaches only a file beneath the asker's folder.
+    succeeded(
+        &harness::priory()
+            .args(["ask", "plan.ok", &arguments.to_string()])
+            .current_dir(&setup.dir)
+            .env("HERDR_BUS_DB", setup.dir.join("bus.db"))
+            .env("PRIORY_DB", setup.dir.join("priory.db"))
+            .output()
+            .unwrap(),
+    );
+
+    let listed = setup.priory(&["asks"]);
+
+    succeeded(&listed);
+    let text = String::from_utf8_lossy(&listed.stdout);
+    assert!(
+        text.contains("Build it (approves the plan as shown)"),
+        "{text}"
+    );
+    assert!(!text.contains("Do not build it (approves"), "{text}");
+}
