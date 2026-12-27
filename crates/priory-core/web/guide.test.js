@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { authorOf, namesOf, outsideOf, scoreOf, startsOnOpen, stateOf, stationsOf, stepsOf } from "./guide.js";
+import { aheadOf, authorOf, namesOf, outsideOf, scoreOf, startsOnOpen, stateOf, stationsOf, stepsOf, unshownOf } from "./guide.js";
 
 const NONE = { state: "none", head: "a".repeat(40), reason: "no guide was asked for at this head" };
 const opening = (more) => ({ read: NONE, lines: 612, auto: true, merged: false, ...more });
@@ -74,4 +74,37 @@ test("the page always says who wrote the guide", () => {
   assert.equal(authorOf({ source: "description" }), "From the pull request's description");
   assert.equal(authorOf({ source: "run", model: "haiku" }), "Written by a run of haiku");
   assert.equal(authorOf({ source: "run", model: null }), "Written by a model's run");
+});
+
+const step = (file, range) => ({ name: file.path, file, range, more: [] });
+const page = (path, count) => ({ path, hunks: [{ old_start: 0, new_start: 1, lines: Array.from({ length: count }, (_, at) => ({ kind: "add", old: null, new: at + 1 })) }] });
+
+test("a cut file a step shows counts its lines past the first page once, and not at all when it is already outside", () => {
+  const big = { path: "big.rs", status: "modified", added: 2138, deleted: 0 };
+  const steps = [step(big, { start: 1, end: 5 })];
+  assert.deepEqual(unshownOf(steps, [page("big.rs", 51)], []), [{ file: big, count: 2133, first: 6, side: "new" }]);
+  // The guide also lists the file outside: its 2,138 lines count there, so none counts here.
+  assert.deepEqual(unshownOf(steps, [page("big.rs", 51)], [big]), []);
+});
+
+const HEADS = { a: "a".repeat(40), b: "b".repeat(40), c: "c".repeat(40) };
+const guideAt = (head, current) => ({ head, current_head: current, stale: head !== current });
+
+test("a guide is ahead of the screen when it is for a later push, and stays so after another push", () => {
+  const { a, b, c } = HEADS;
+  // The screen shows a; the guide is written for b, the pull request's head.
+  const first = aheadOf(guideAt(b, b), a, null);
+  assert.equal(first, true);
+  // Push c makes the guide for b stale; the screen still shows a, so the guide is still ahead.
+  assert.equal(aheadOf(guideAt(b, c), a, first), true);
+  // Show c: the guide for b is behind it.
+  assert.equal(aheadOf(guideAt(b, c), c, null), false);
+});
+
+test("a guide for an older push is behind the screen, also before the page saw which came first", () => {
+  const { a, b, c } = HEADS;
+  assert.equal(aheadOf(guideAt(a, b), b, null), false);
+  assert.equal(aheadOf(guideAt(a, c), b, false), false);
+  assert.equal(aheadOf(guideAt(a, c), b, null), false);
+  assert.equal(aheadOf(guideAt(a, a), a, null), false);
 });

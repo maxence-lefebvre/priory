@@ -1,7 +1,7 @@
 // The review guide's model (DESIGN.md, Review): what its panel says, when it starts by itself, its
 // steps and the files of the diff they name, what it leaves out, its stations and the quiz's score.
 // Only page.js holds it.
-import { rangeOf } from "./steps.js";
+import { leftOut, rangeOf } from "./steps.js";
 
 /** A change smaller than this many lines gets a guide on a tap only. */
 export const SMALL = 50;
@@ -77,6 +77,33 @@ export function outsideOf(read, files, named, steps) {
     else names.push(name);
   }
   return { files: files.filter((file) => listed.has(file) || !shown.has(file)), names };
+}
+
+/**
+ * The changed lines of the steps' own files that no step shows, each file's `{ file, count, first, side }`,
+ * from `pages`, each file's first page of hunks. A file in `outside` counts there, so not here.
+ */
+export function unshownOf(steps, pages, outside) {
+  const out = new Set(outside);
+  const own = [...new Set(steps.flatMap((step) => [step.file, ...step.more.map((one) => one.file)]).filter((file) => file && !out.has(file)))];
+  return own.map((file) => {
+    const ranges = steps.flatMap((step) => [...(step.file === file ? [step.range] : []), ...step.more.filter((one) => one.file === file).map((one) => one.range)]);
+    const side = file.status === "deleted" ? "old" : "new";
+    const left = leftOut(pages.find((one) => one.path === file.path)?.hunks ?? [], ranges, side);
+    // Lines past the first page are in no step unless a step holds the whole file.
+    const past = ranges.some((range) => !range) ? 0 : Math.max((file.added ?? 0) + (file.deleted ?? 0) - left.read, 0);
+    return { file, count: left.count + past, first: left.first, side };
+  }).filter((one) => one.count > 0);
+}
+
+/**
+ * Whether guide `read` is for a later push than `shown`, the commit on screen. When both differ from
+ * the pull request's head, only `earlier`, what the page decided before for this guide and screen, can tell.
+ */
+export function aheadOf(read, shown, earlier) {
+  if (!read?.head || !shown || read.head === shown || read.current_head === shown) return false;
+  if (!read.stale) return true;
+  return earlier ?? false;
 }
 
 /** The stations of a walk, in order: each step's number as text, then `outside` and `quiz` when the guide has them. */

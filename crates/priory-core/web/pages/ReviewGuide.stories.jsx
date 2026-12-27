@@ -694,6 +694,28 @@ export const GuideNewerDesktop = { ...behindState, args: { href: "/review/1?file
 /** The guide ahead of the diff, at 390 by 844. */
 export const GuideNewerPhone = { ...behindState, globals: { viewport: { value: "phone" } } };
 
+// A third push after the guide for the second: the guide is stale, and still ahead of the screen's first commit.
+const THIRD = "d00d1e55".padEnd(40, "0");
+const THIRD_TASK = { ...TASK, diff: { ...DIFF, head: THIRD, github: { ...DIFF.github, head: THIRD } } };
+/** Screen at the first commit, guide for the second, then a third push: the guide still says it is ahead, and marks no line new. */
+export const GuideAheadThenAnotherPush = {
+  args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" },
+  parameters: { server: { ...behind([NEWER, { ...NEWER, current_head: THIRD, stale: true }]), "GET /api/tasks/1": [TASK, THIRD_TASK] } },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(BEHIND);
+    server.refresh();
+    await canvas.findByText(/A new push came/);
+    document.activeElement?.blur?.();
+    await userEvent.keyboard("j");
+    await canvas.findByRole("heading", { name: "Backoff: 1, 5 and 25 minutes" });
+    await canvas.findByText(/These lines differ in the diff on screen/);
+    await expect(canvas.queryByText(/A push since changed these lines/)).toBeNull();
+    await wait(400);
+    await expect(shadowLines(sectionOf(canvasElement, "crates/mailer/src/retry.rs")).filter((line) => line.hasAttribute("data-fresh"))).toHaveLength(0);
+  },
+};
+
 const outsideLines = {
   parameters: { server: routes({ "GET /api/tasks/1/guide": READ }) },
   play: async ({ canvasElement }) => {
@@ -729,13 +751,54 @@ export const EveryFileInAStep = {
   },
 };
 
-/** A start that another start is reading the diff for answers 202: the page reads again until the guide shows. */
+// The step's file is cut, 2,138 lines past a first page of 40, and the guide also lists it outside.
+const CUT = { ...FILES, files: [file("crates/mailer/src/retry.rs", { status: "added", added: 2138 }), ...FILES.files.slice(1)] };
+/** A cut file that a step shows and the guide lists outside counts its lines once, there. */
+export const CutFileOutside = {
+  parameters: { server: routes({
+    "GET /api/tasks/1/files": (request) => (param(request, "base") === HEAD ? files(request) : CUT),
+    "GET /api/tasks/1/diff": (request) => ({ ...hunks(request), next: param(request, "path") === "crates/mailer/src/retry.rs" ? 40 : null }),
+    "GET /api/tasks/1/guide": { ...READ, outside: ["crates/mailer/src/retry.rs", "docs/mailer.md"] },
+  }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await userEvent.click(within(canvasElement.querySelector(".gdstrip")).getByRole("button", { name: "Outside the guide" }));
+    await canvas.findByText("8 of 2176 changed lines are in a step. 2168 are not.");
+    await canvas.findByText("25 changed lines of the steps' own files are in no step.");
+  },
+};
+
+// Whether the test file's first page answers busy, as a diff GitHub still sends does.
+const counting = { busy: true };
+/** Every file is in a step and one file's lines do not read: the Outside station stays, says the count failed, and Retry counts. */
+export const CountFails = {
+  parameters: { server: routes({
+    "GET /api/tasks/1/guide": EVERY,
+    "GET /api/tasks/1/diff": (request) => (counting.busy && param(request, "path") === "crates/mailer/tests/retry.rs" ? { state: "busy", reason: "GitHub still sends this diff" } : hunks(request)),
+  }) },
+  beforeEach: () => {
+    counting.busy = true;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await userEvent.click(await within(canvasElement.querySelector(".gdstrip")).findByRole("button", { name: "Outside the guide" }));
+    await canvas.findByText("Could not count the lines no step shows.");
+    counting.busy = false;
+    await userEvent.click(within(canvasElement.querySelector(".gdout")).getByRole("button", { name: "Retry" }));
+    await canvas.findByText("60 changed lines of the steps' own files are in no step.");
+    await expect(canvas.queryByText("Could not count the lines no step shows.")).toBeNull();
+  },
+};
+
+/** A start that another start is reading the diff for answers 202: the page reads again, through unchanged replies, until the guide shows. */
 export const StartWhileAnotherStarts = {
-  parameters: { server: routes({ "GET /api/tasks/1/guide": [NONE, NONE, RUNNING], "POST /api/tasks/1/guide": fail(202, { state: "starting", reason: "another start of this task's guide reads its diff" }) }) },
+  parameters: { server: routes({ "GET /api/tasks/1/guide": [NONE, NONE, NONE, NONE, NONE, RUNNING], "POST /api/tasks/1/guide": fail(202, { state: "starting", reason: "another start of this task's guide reads its diff" }) }) },
   play: async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
     await waitFor(() => expect(starts(server)).toHaveLength(1));
-    await canvas.findByText("A review guide is being written", {}, { timeout: 8000 });
+    await canvas.findByText("A review guide is being written", {}, { timeout: 15000 });
     await expect(starts(server)).toHaveLength(1);
   },
 };

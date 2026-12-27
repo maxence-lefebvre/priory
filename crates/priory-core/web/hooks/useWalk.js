@@ -2,11 +2,11 @@
 // on the diff on screen, what the guide leaves out, and the walk this device keeps.
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { keepProgress, namesOf, outsideOf, progressOf, scoreOf, startsOnOpen, stateOf, stationsOf, stepsOf } from "../guide.js";
+import { aheadOf, keepProgress, namesOf, outsideOf, progressOf, scoreOf, startsOnOpen, stateOf, stationsOf, stepsOf, unshownOf } from "../guide.js";
 import { guide as guideRead } from "../reads/guide.js";
 import { guideOnOpen } from "../review.js";
 import { failureWords, post, writeRefusal } from "../session.js";
-import { leftOut, rangeOf } from "../steps.js";
+import { rangeOf } from "../steps.js";
 import { useGuide, useMoves, useStepHunks } from "./useReview.js";
 
 const EMPTY = [];
@@ -76,6 +76,8 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
   // After a 202, the read comes again every 2 s while the guide reads "No guide yet", for 30 s at most.
   const starting = sending?.starting && (state === "idle" || state === "loading") ? sending.starting : null;
   const refetch = query.refetch;
+  // An unchanged reply keeps the same `read`: each reply's time sets the next timer.
+  const answered = Math.max(query.dataUpdatedAt, query.errorUpdatedAt);
   useEffect(() => {
     if (!starting) return undefined;
     const timer = setTimeout(() => {
@@ -83,7 +85,7 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
       else refetch();
     }, 2000);
     return () => clearTimeout(timer);
-  }, [starting, read, refetch]);
+  }, [starting, answered, refetch]);
   // A start that waited on another ends once the read shows its guide.
   const shownSending = sending?.starting && !starting ? null : sending;
 
@@ -109,8 +111,11 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
   const shown = at?.head ?? null;
   const translate = Boolean(from && shown && from !== shown);
   // A guide written for a push the screen does not show yet: its lines move back to the diff on
-  // screen, and no line there is new since the guide.
-  const behind = translate && !ready?.stale;
+  // screen, and no line there is new since the guide. A later push keeps that direction.
+  const [direction, setDirection] = useState({ pair: null, ahead: null });
+  const pair = `${ready?.id}:${shown}`;
+  const behind = translate && aheadOf(ready, shown, direction.pair === pair ? direction.ahead : null);
+  if (translate && (direction.pair !== pair || direction.ahead !== behind)) setDirection({ pair, ahead: behind });
   const to = translate ? shown : ready?.stale ? ready.current_head : from;
   const cites = useMemo(() => questions.map((question) => /^(.*):([\d-]+)$/.exec(String(question.cite ?? ""))).map((found) => (found ? { name: found[1], range: rangeOf(found[2]) } : null)), [questions]);
   const names = useMemo(() => [...new Set([...written.flatMap((step) => [step.name, ...step.more.map((one) => one.name)]), ...cites.filter(Boolean).map((cite) => cite.name)])], [written, cites]);
@@ -134,26 +139,20 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
     return { ...step, ...at, file: at.file ?? step.file, marks, more: step.more.map((one) => ({ ...one, ...place(one.name, one.range, side) })) };
   }), [written, place]);
   const cited = useMemo(() => cites.map((cite) => (cite ? { ...cite, ...place(cite.name, cite.range, "new") } : null)), [cites, place]);
-  // The changed lines of the steps' own files that no step shows, each file's `{ file, count, first }`,
-  // or null while they are read: a step can show 5 lines of a file that changes 900.
-  const stepFiles = useMemo(() => [...new Set(steps.flatMap((step) => [step.file, ...step.more.map((one) => one.file)]).filter(Boolean))], [steps]);
-  const stepPaths = useMemo(() => stepFiles.map((file) => file.path), [stepFiles]);
+  // The changed lines of the steps' own files that no step shows, or null while they are read: a step
+  // can show 5 lines of a file that changes 900.
+  const stepPaths = useMemo(() => [...new Set(steps.flatMap((step) => [step.file, ...step.more.map((one) => one.file)]).filter(Boolean).map((file) => file.path))], [steps]);
   const hunksRead = useStepHunks(task, at, stepPaths, Boolean(ready));
+  const listedOutside = useMemo(() => (ready ? outsideOf(ready, files ?? EMPTY, named, steps) : { files: EMPTY, names: EMPTY }), [ready, files, named, steps]);
+  const failed = Boolean(ready) && hunksRead.isError;
   const left = useMemo(() => {
     if (!ready) return EMPTY;
     if (!hunksRead.data || steps.some((step) => step.reading)) return null;
-    return stepFiles.map((file) => {
-      const ranges = steps.flatMap((step) => [...(step.file === file ? [step.range] : []), ...step.more.filter((one) => one.file === file).map((one) => one.range)]);
-      const side = file.status === "deleted" ? "old" : "new";
-      const read = hunksRead.data.files.find((one) => one.path === file.path);
-      const out = leftOut(read?.hunks ?? EMPTY, ranges, side);
-      // Lines past the first page are in no step unless a step holds the whole file.
-      const past = ranges.some((range) => !range) ? 0 : Math.max((file.added ?? 0) + (file.deleted ?? 0) - out.read, 0);
-      return { file, count: out.count + past, first: out.first, side };
-    }).filter((one) => one.count > 0);
-  }, [ready, hunksRead.data, steps, stepFiles]);
-  const outside = useMemo(() => (ready ? { ...outsideOf(ready, files ?? EMPTY, named, steps), lines: left } : { files: EMPTY, names: EMPTY, lines: EMPTY }), [ready, files, named, steps, left]);
-  const stations = useMemo(() => stationsOf(steps, outside.files.length + outside.names.length + (outside.lines?.length ?? 0), questions.length), [steps, outside, questions.length]);
+    return unshownOf(steps, hunksRead.data.files, listedOutside.files);
+  }, [ready, hunksRead.data, steps, listedOutside]);
+  const recount = hunksRead.refetch;
+  const outside = useMemo(() => ({ ...listedOutside, lines: failed ? null : left, failed, recount }), [listedOutside, left, failed, recount]);
+  const stations = useMemo(() => stationsOf(steps, outside.files.length + outside.names.length + (outside.lines?.length ?? 0) + (failed ? 1 : 0), questions.length), [steps, outside, failed, questions.length]);
   // Each file's steps: a file a step names only in its `more` carries that step's number too.
   const byFile = useMemo(() => {
     const found = new Map();
