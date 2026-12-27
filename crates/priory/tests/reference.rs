@@ -342,17 +342,18 @@ struct EventEntry {
     example: String,
 }
 
-/// The field names in a table row's first cell: each backticked word of lowercase letters and `_`.
+/// The field names in a table row's first cell: each backticked word of lowercase letters, digits
+/// and `_` that starts with a letter, such as `sha256`.
 fn row_fields(row: &str) -> impl Iterator<Item = String> + '_ {
     let cell = row.split('|').nth(1).unwrap_or_default();
     cell.split('`')
         .skip(1)
         .step_by(2)
         .filter(|name| {
-            !name.is_empty()
+            name.starts_with(|char: char| char.is_ascii_lowercase())
                 && name
                     .chars()
-                    .all(|char| char.is_ascii_lowercase() || char == '_')
+                    .all(|char| char.is_ascii_lowercase() || char.is_ascii_digit() || char == '_')
         })
         .map(str::to_owned)
 }

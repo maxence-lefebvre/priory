@@ -61,7 +61,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
 | `/api/tasks/{id}/review` | | the person's drafts on the task's pull request, the held review and the reviews sent. See [Reviews](#reviews) |
-| `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them. See [An ask's pictures](#an-asks-pictures) |
+| `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them, or of another runner's ask `<runner>:<ask>` once this machine fetched them. See [An ask's pictures](#an-asks-pictures) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](serve-web.md#notifications) |
@@ -308,7 +308,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `redirected` | boolean | Whether a written answer sent the task back: a `plan` task's approval to its grading step (see [tools.md](../daemon/tools.md#plan)), or a score gate's ask each task it held to its gated step (see [score.md](../daemon/score.md#a-scorer-that-gave-no-score)) |
 | `audit` | boolean | Whether the ask was an audit sample of `auto_answer`. False while it is open, so an open sample lists as any other ask; its `confidence` and `rationale` read as null until it is answered. See [The audit sample](../daemon/waits.md#the-audit-sample) |
 | `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
-| `pictures` | array, absent | The pictures and videos the ask shows, as [An ask's pictures](#an-asks-pictures) lists them, or empty. Absent on another runner's ask |
+| `pictures` | array, absent | The pictures and videos the ask shows, as [An ask's pictures](#an-asks-pictures) lists them, or empty. Absent on another runner's ask when its runner is older |
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `links` | array, absent | The ask's [links](tools.md#links), each `title`, `url` and `kind`, or empty. Absent on another runner's ask when its runner is older |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
@@ -879,6 +879,18 @@ that the ask's text or plan names, in order ([asks.md](../daemon/asks.md#picture
 raised, with its `media` type, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff` and
 `Content-Security-Policy: sandbox`. It answers `404` for a picture Priory refused or does not keep,
 and when `v` is missing or is not the stored hash, such as an earlier revision's.
+
+On another runner's ask, the `url` is `/api/asks/{runner}:{ask}/pictures/{n}?v=SHA256`, with the
+hash that runner posted. This machine serves its own copy, fetched over the log the first time a
+page reads it ([asks.md](../daemon/asks.md#another-runners-pictures)):
+
+| Status | When |
+|---|---|
+| `200` | This machine holds a copy whose bytes match the hash, served as a local picture is, with the type its first bytes show |
+| `202` | It holds no copy yet: it asked that runner for the bytes, and the body is `{"fetching": "<runner>", "held": 3, "parts": 9}`, the parts it holds of the parts the bytes take, 0 of 0 before the first. Read the address again |
+| `404` | The ask's post names no picture `n` with that hash |
+| `422` | The bytes that runner sent show no picture here. The `error` says why, such as `what server sent is not the picture this ask named` |
+| `503` | That runner was last seen more than 3 minutes ago, so nobody can send the bytes now. The body is `{"error": "the picture is on <runner>, last seen <time>: it cannot be read now", "runner": "<runner>", "last_seen": "<time>"}`, and `last_seen` is `null` when that runner was never seen. Or this machine cannot reach the log, with only `error` |
 
 ## Queue
 

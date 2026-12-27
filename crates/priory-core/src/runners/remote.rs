@@ -16,6 +16,16 @@ pub(super) fn remote_row(
     ask: i64,
     mut listed: Value,
 ) -> rusqlite::Result<Value> {
+    let posted = listed
+        .as_object_mut()
+        .and_then(|fields| fields.remove(super::pictures::POSTED));
+    if let Some(posted) = posted {
+        let shown = super::pictures::shown(runner, ask, &posted);
+        if listed["plan_file"].is_object() {
+            listed["plan_file"]["pictures"] = shown.clone();
+        }
+        listed["pictures"] = shown;
+    }
     listed["id"] = json!(format!("{runner}:{ask}"));
     listed["runner"] = json!(runner);
     listed["last_seen"] = json!(last_seen(db, runner)?);
@@ -240,6 +250,12 @@ pub fn remote_task(db: &Connection, runner: &str, key: &str) -> rusqlite::Result
     crate::turn::attach(db, std::slice::from_mut(&mut task), "id", None)?;
     if let Some(asks) = task["asks"].as_array_mut() {
         for ask in asks {
+            if let Some(id) = ask["id"].as_i64() {
+                let pictures = super::pictures::mirrored(db, runner, id)?;
+                if !pictures.is_null() {
+                    ask["pictures"] = pictures;
+                }
+            }
             ask["id"] = json!(format!("{runner}:{}", ask["id"]));
             // Its task's number is the owner's: on this page the task has none.
             ask["task"] = Value::Null;
