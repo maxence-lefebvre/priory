@@ -148,6 +148,11 @@ pub(super) fn check_workflow(
             (!step.options.is_empty(), Decider::Human, "`options`"),
             (step.question.is_some(), Decider::Human, "a `question`"),
             (!step.approves.is_empty(), Decider::Human, "`approves`"),
+            (
+                step.approves_plan.is_some(),
+                Decider::Human,
+                "`approves_plan`",
+            ),
             (step.command.is_some(), Decider::Human, "a `command`"),
             (step.budget.is_some(), Decider::Model, "a `budget`"),
             (step.record.is_some(), Decider::Model, "a `record` command"),
@@ -402,6 +407,12 @@ pub(super) fn check_workflow(
                 ));
             }
         }
+        if let Some(option) = &step.approves_plan
+            && step.decides == Decider::Human
+            && let Some(why) = plan_carry_refused(step, option, &steps)
+        {
+            report(format!("`approves_plan` is `{option}`, but {why}"));
+        }
         let autonomous = step
             .autonomous
             .as_deref()
@@ -612,4 +623,51 @@ pub(super) fn has_go(workflow: &Workflow) -> bool {
                 .step(next)
                 .is_some_and(|step| step.decides == Decider::Human)
         })
+}
+
+/// Why the human step `step` may not carry an earlier approval over through its option `option`,
+/// if it may not: only a plan's approval carries over, and never into a command, an approval of an
+/// irreversible step, or a step that runs one.
+fn plan_carry_refused(step: &Step, option: &str, steps: &BTreeMap<&str, &Step>) -> Option<String> {
+    if !step.options.iter().any(|named| named == option) {
+        return Some("it is not one of the step's `options`".to_owned());
+    }
+    if step.command.is_some() {
+        return Some("the step's answer runs a `command`".to_owned());
+    }
+    if !step.approves.is_empty() {
+        return Some("the step approves an irreversible step".to_owned());
+    }
+    let plans = steps.values().any(|before| {
+        before.decides == Decider::Model
+            && before.next.iter().any(|(outcome, next)| {
+                next == &step.id
+                    && (["red", "yellow", "green"].contains(&outcome.as_str())
+                        || (before.debate.is_none() && writes_plan(&before.id)))
+            })
+    });
+    if !plans {
+        return Some(
+            "no groom, plan or grading step leads to the step, so it approves no plan".to_owned(),
+        );
+    }
+    let target = step.next.get(option)?;
+    let next = steps.get(target.as_str())?;
+    if next.run.is_some() {
+        return Some(format!("it leads to `{target}`, which runs a command"));
+    }
+    // A carried approval never stands in for a person's approval of an irreversible step, so only
+    // one that may run without it, with its own `autonomous`, can follow.
+    if next.effect == Effect::Irreversible && next.autonomous.is_none() {
+        return Some(format!(
+            "it leads to `{target}`, which is irreversible and not `autonomous`"
+        ));
+    }
+    None
+}
+
+/// Whether a step of this id writes the task's plan, as a step named `groom`, `plan` or
+/// `plan-<something>` does.
+fn writes_plan(id: &str) -> bool {
+    id == "groom" || id == "plan" || id.starts_with("plan-")
 }

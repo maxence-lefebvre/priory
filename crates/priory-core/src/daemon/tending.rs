@@ -289,6 +289,9 @@ pub(super) fn tend(
     // Kept tasks whose pane check got no answer: held for the rest of the tick, whatever tmux said,
     // so the pass never admits one again.
     let unknown = std::cell::RefCell::new(std::collections::HashSet::new());
+    // Tasks whose carried approval's check failed: held for the rest of the tick, so the others
+    // still start.
+    let faulted = std::cell::RefCell::new(std::collections::HashSet::new());
     let (promised, waiting) = loop {
         // Each pass reads the queue again, so an answer between two starts is one it sees.
         if !people(lines, db, trace)? {
@@ -305,6 +308,9 @@ pub(super) fn tend(
             }
             if unknown.borrow().contains(&admission.task) {
                 return Some(KEPT_UNANSWERED.to_owned());
+            }
+            if faulted.borrow().contains(&admission.task) {
+                return Some(crate::plan::carried::FAULTED.to_owned());
             }
             // A check of its agent's claude.ai connectors runs in the background.
             if probes.checking(admission.task) {
@@ -349,6 +355,26 @@ pub(super) fn tend(
         if crate::keep_busy::recheck(db, factory, admission.task)? {
             continue;
         }
+        // A fault in the check starts no run and fails no pass: the task waits for the next tick,
+        // and the tasks behind it still start.
+        let again =
+            match crate::plan::carried::recheck(db, admission.task, &admission.step, factory) {
+                Ok(again) => again,
+                Err(error) => {
+                    eprintln!(
+                        "priory daemon: task {}: its carried approval does not check: {error}",
+                        admission.task
+                    );
+                    faulted.borrow_mut().insert(admission.task);
+                    continue;
+                }
+            };
+        if let crate::plan::carried::Again::Asks(kill) = again {
+            if let Some(tmux) = kill {
+                runtime::kill(&tmux);
+            }
+            continue;
+        }
         if admission.kept {
             let kept = crate::kept::of(db, admission.task)?;
             match kept.map(|kept| runtime::pane(&kept.tmux, &kept.session)) {
@@ -388,6 +414,11 @@ pub(super) fn tend(
             attaching,
         )? {
             state::block(db, trace, admission.task, "failed", &reason)?;
+        } else if let Err(error) = crate::plan::carried::started(db, admission.task) {
+            eprintln!(
+                "priory daemon: task {}: its carried approval does not note the start: {error}",
+                admission.task
+            );
         }
     };
     for tmux in crate::kept::due(db, trace)? {
@@ -506,6 +537,24 @@ pub(super) fn tend(
         } else {
             state::dialog_gone(db, found.run)?;
         }
+        // A carried plan approval holds only while the plan reads as the person approved it.
+        let again = match crate::plan::carried::retyped(db, found.outbox, factory) {
+            Ok(again) => again,
+            Err(error) => {
+                eprintln!(
+                    "priory daemon: run {}: its carried approval does not check: {error}",
+                    found.run
+                );
+                waiting.push(found.run);
+                continue;
+            }
+        };
+        if let crate::plan::carried::Again::Asks(kill) = again {
+            if let Some(tmux) = kill {
+                runtime::kill(&tmux);
+            }
+            continue;
+        }
         // The prompt as it reads now, unless a person took the keyboard or it changed state since.
         let Some(attempt) = state::attempt(db, &found)? else {
             continue;
@@ -515,7 +564,15 @@ pub(super) fn tend(
             None => Err(runtime::Unpressed::Refused("its pane is gone".to_owned())),
         };
         match pasted {
-            Ok(pane) => entering.pasted(attempt.outbox, pane, attempt.text, attempt.compact),
+            Ok(pane) => {
+                if let Err(error) = crate::plan::carried::pasted(db, attempt.run, attempt.compact) {
+                    eprintln!(
+                        "priory daemon: run {}: its carried approval does not note the paste: {error}",
+                        attempt.run
+                    );
+                }
+                entering.pasted(attempt.outbox, pane, attempt.text, attempt.compact)
+            }
             Err(failure) => {
                 unpasted(db, &attempt, failure)?;
                 waiting.push(attempt.run);

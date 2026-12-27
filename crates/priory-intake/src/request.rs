@@ -44,6 +44,40 @@ impl std::str::FromStr for Relation {
     }
 }
 
+/// The ask in which a person approved the plan that a new task may carry over to its approval
+/// step: `--approved-by`, resolved against the state file of the machine that requests.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovedBy {
+    /// The runner that holds the ask, in a factory of several runners.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
+    /// The ask's number on that runner.
+    pub ask: i64,
+}
+
+impl ApprovedBy {
+    /// `RUNNER:ID` or `ID`, as a person writes it. None for an outside ask's name, which only a
+    /// state file resolves.
+    pub fn parse(named: &str) -> Option<Self> {
+        let (runner, ask) = match named.rsplit_once(':') {
+            Some((runner, ask)) if !runner.is_empty() => (Some(runner.to_owned()), ask),
+            Some(_) => return None,
+            None => (None, named),
+        };
+        let ask = ask.parse().ok().filter(|ask: &i64| *ask > 0)?;
+        Some(ApprovedBy { runner, ask })
+    }
+
+    /// `RUNNER:ID`, or `ID` alone on a machine with no runners.
+    pub fn named(&self) -> String {
+        match &self.runner {
+            Some(runner) => format!("{runner}:{}", self.ask),
+            None => self.ask.to_string(),
+        }
+    }
+}
+
 /// A task request: `priory request`'s flags, or a report pick option's request.
 #[derive(Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +131,12 @@ pub struct Request {
     /// The tracker items its key or `issue` names, once resolved against the factory.
     #[serde(skip)]
     subjects: Vec<String>,
+    /// The ask whose approved plan the task may carry over to its approval step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approved_by: Option<ApprovedBy>,
+    /// What `--approved-by` named, until the CLI resolves it.
+    #[serde(skip)]
+    approved_named: Option<String>,
 }
 
 pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
@@ -108,6 +148,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
     let (mut labels, mut after_merge) = (vec![], vec![]);
     let (mut blockers, mut again, mut alongside) = (false, false, false);
     let mut stack_on: Option<After> = None;
+    let mut approved_named = None;
     let mut positional = vec![];
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -126,6 +167,7 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
             "--intervention" => &mut intervention,
             "--auto-answer" => &mut auto_answer,
             "--hold" => &mut reason,
+            "--approved-by" if approved_named.is_none() => &mut approved_named,
             "--until" if until.is_none() => &mut until,
             "--after" => {
                 after.push(args.next()?.parse().ok()?);
@@ -237,6 +279,8 @@ pub fn parse(args: Vec<String>) -> Option<(PathBuf, Request)> {
         again,
         alongside,
         subjects: Vec::new(),
+        approved_by: None,
+        approved_named,
     };
     Some((dir, request))
 }
@@ -294,6 +338,12 @@ pub struct Add {
     /// Starts the task even while an active task of another workflow holds its subject.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alongside: bool,
+    /// The ask whose approved plan the task may carry over to its approval step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_by: Option<ApprovedBy>,
+    /// What the outside `add` tool's `approvedBy` named, until the daemon resolves it.
+    #[serde(skip)]
+    pub approved_named: Option<String>,
 }
 
 pub fn parse_add(args: Vec<String>) -> Option<(PathBuf, Add)> {
@@ -345,6 +395,8 @@ pub fn parse_add(args: Vec<String>) -> Option<(PathBuf, Add)> {
         auto_answer: auto_answer_of(auto_answer)?,
         labels,
         alongside,
+        approved_by: None,
+        approved_named: None,
     };
     Some((dir, add))
 }
@@ -780,6 +832,8 @@ pub fn add_batch(factory: &Factory, batch: &Batch) -> Result<String, Refused> {
         auto_answer: None,
         labels: Vec::new(),
         alongside: false,
+        approved_by: None,
+        approved_named: None,
     };
     let mut request = quick(factory, &add, repo)?;
     request.batch = Some(crate::events::BatchRequest {
@@ -943,6 +997,8 @@ fn quick(factory: &Factory, add: &Add, repo: Option<String>) -> Result<Request, 
         again: false,
         alongside: add.alongside,
         subjects: Vec::new(),
+        approved_by: add.approved_by.clone(),
+        approved_named: None,
     };
     check(factory, &request)?;
     Ok(request)
@@ -1114,6 +1170,22 @@ impl Request {
     /// How the new task relates to existing ones.
     pub fn relates(&self) -> &[Relation] {
         &self.relates
+    }
+
+    /// What `--approved-by` named, before the CLI resolves it.
+    pub fn approved_named(&self) -> Option<&str> {
+        self.approved_named.as_deref()
+    }
+
+    /// The ask whose approved plan the task may carry over.
+    pub fn approved_by(&self) -> Option<&ApprovedBy> {
+        self.approved_by.as_ref()
+    }
+
+    /// Names the ask `approved` resolved to, in place of what `--approved-by` named.
+    pub fn approve_by(&mut self, approved: ApprovedBy) {
+        self.approved_by = Some(approved);
+        self.approved_named = None;
     }
 
     /// The task's labels, each `key=value`.
@@ -1318,6 +1390,8 @@ pub fn adopt(
         again: false,
         alongside: false,
         subjects: Vec::new(),
+        approved_by: None,
+        approved_named: None,
     };
     run(factory, &request, None)?;
     Ok(request.key)
@@ -1457,6 +1531,9 @@ fn task(request: &Request, key: &str, source: &Message) -> Message {
     }
     if request.alongside {
         data["alongside"] = json!(true);
+    }
+    if let Some(approved_by) = &request.approved_by {
+        data["approved_by"] = json!(approved_by);
     }
     Message::new(TASK_REQUESTED, data)
         .id(task_id(source))

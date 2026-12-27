@@ -53,6 +53,16 @@
       "timeout": 600
     },
     {
+      "name": "carried",
+      "files": ["plan/carried.rs"],
+      "tests": {
+        "request": []
+      },
+      "lib": ["plan::carried", "daemon::shuffled"],
+      "per_shard": 12,
+      "timeout": 900
+    },
+    {
       "name": "routing",
       "files": ["route.rs", "state/routing.rs"],
       "tests": {

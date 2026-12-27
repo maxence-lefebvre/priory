@@ -176,6 +176,7 @@ pub(super) fn ask(
         };
         let folder = worktree.as_deref().map(Path::new);
         let attached = crate::plan::Attachment::read(&arguments["plans"], folder)?;
+        let approves = crate::plan::carried::approves(arguments, &options, attached.is_some())?;
         Ok::<_, String>((
             text(arguments, "question")?,
             serde_json::to_string(&options).expect("options serialize"),
@@ -184,7 +185,7 @@ pub(super) fn ask(
             with_why(described(arguments)?, why),
             command,
             stated,
-            (links, attached),
+            (links, attached, approves),
             review,
         ))
     })();
@@ -193,7 +194,7 @@ pub(super) fn ask(
             Ok(fields) => fields,
             Err(error) => return Ok(Err(error)),
         };
-    let (links, attached) = links;
+    let (links, attached, approves) = links;
     let unattached = match attached {
         Some(_) => None,
         None => unattached(&question, &described),
@@ -263,6 +264,7 @@ pub(super) fn ask(
     if let Some(attached) = &attached {
         attached.store(tx, id)?;
     }
+    crate::plan::carried::mark(tx, id, &approves, None)?;
     let unshown = crate::pictures::take(tx, id, worktree.as_deref().map(Path::new))?;
     if review {
         tx.execute("INSERT INTO ask_reviews (ask) VALUES (?1)", [id])?;
@@ -420,17 +422,25 @@ pub fn ask_outside(
         let question = optional(arguments, "question")?
             .or(optional(arguments, "title")?)
             .ok_or("question or title must be a string")?;
+        let attached = crate::plan::Attachment::read(&arguments["plans"], folder)?;
+        let approves = crate::plan::carried::approves(arguments, &options, attached.is_some())?;
+        let repo = match optional(arguments, "repo")? {
+            Some(repo) => Some(repo),
+            None if approves.is_empty() => None,
+            None => folder.and_then(crate::private::origin),
+        };
         Ok::<_, String>((
             question,
             serde_json::to_string(&options).expect("options serialize"),
             texts,
             (
                 crate::links::check(&arguments["links"], secrets)?,
-                crate::plan::Attachment::read(&arguments["plans"], folder)?,
+                attached,
+                (approves, repo),
             ),
         ))
     })();
-    let (question, options, texts, (links, attached)) = match parsed {
+    let (question, options, texts, (links, attached, (approves, repo))) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => return Ok(Err(error)),
     };
@@ -461,7 +471,9 @@ pub fn ask_outside(
            OR (SELECT links FROM ask_links WHERE ask = asks.id) IS NOT ?15
            OR (SELECT contents FROM ask_attachments WHERE ask = asks.id) IS NOT ?16
            OR (SELECT group_concat(path || ' ' || coalesce(sha256, reason), char(10) ORDER BY n)
-               FROM ask_pictures WHERE ask = asks.id) IS NOT ?17",
+               FROM ask_pictures WHERE ask = asks.id) IS NOT ?17
+           OR (SELECT options || char(10) || coalesce(repo, '') FROM ask_plan_options
+               WHERE ask = asks.id) IS NOT ?18",
         rusqlite::params_from_iter(
             [Some(name.to_owned()), Some(question.clone()), Some(options)]
                 .into_iter()
@@ -470,6 +482,13 @@ pub fn ask_outside(
                     crate::links::stored(&links),
                     attached.as_ref().map(crate::plan::Attachment::hashes),
                     pictures.digest(),
+                    (!approves.is_empty()).then(|| {
+                        format!(
+                            "{}\n{}",
+                            serde_json::to_string(&approves).expect("options serialize"),
+                            repo.as_deref().unwrap_or_default()
+                        )
+                    }),
                 ]),
         ),
     )?;
@@ -478,6 +497,7 @@ pub fn ask_outside(
     })?;
     store_links(&tx, id, &links)?;
     pictures.store(&tx, id)?;
+    crate::plan::carried::mark(&tx, id, &approves, repo.as_deref())?;
     match &attached {
         Some(attached) => attached.store(&tx, id)?,
         None => {
@@ -499,7 +519,10 @@ pub fn ask_outside(
         .flatten();
     let ignored = fields
         .keys()
-        .filter(|field| !OUTSIDE_FIELDS.contains(&field.as_str()) && *field != "plans")
+        .filter(|field| {
+            !OUTSIDE_FIELDS.contains(&field.as_str())
+                && !["plans", "approves", "repo"].contains(&field.as_str())
+        })
         .cloned()
         .collect();
     Ok(Ok(Stored {

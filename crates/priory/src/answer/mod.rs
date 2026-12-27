@@ -129,8 +129,19 @@ pub(crate) fn answer(mut args: Vec<String>) -> ExitCode {
                 )),
             );
         }
+        let approves = mirrored.as_ref().is_some_and(|ask| {
+            ask["plan_options"]
+                .as_array()
+                .is_some_and(|marked| marked.iter().any(|option| *option == answer.text))
+        });
         let sent = runners::answer(&factory, runner, &answer).map(|submission| {
-            let on = if runs { format!(" Runs on {runner}.") } else { String::new() };
+            let mut on = if runs { format!(" Runs on {runner}.") } else { String::new() };
+            if approves {
+                on.push_str(&format!(
+                    " Once it applies, {}.",
+                    priory_core::APPROVES_CONFIRMS
+                ));
+            }
             format!(
                 "answer to ask {label} sent to {runner} as submission {submission}: it applies when {runner} reads the log.{on}"
             )
