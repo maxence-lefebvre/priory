@@ -1149,6 +1149,20 @@
       ],
       "type": "string"
     },
+    "Review": {
+      "additionalProperties": false,
+      "description": "What a review in the web view uses.",
+      "properties": {
+        "guide": {
+          "description": "The agent whose model and effort write a pull request's review guide, `haiku` when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Runs": {
       "additionalProperties": false,
       "description": "What happens when a run starts.",
@@ -2066,6 +2080,9 @@
           "type": "null"
         }
       ]
+    },
+    "review": {
+      "$ref": "#/definitions/Review"
     },
     "runs": {
       "$ref": "#/definitions/Runs"

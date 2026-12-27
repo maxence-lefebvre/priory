@@ -64,10 +64,10 @@
     },
     "StepCost": {
       "additionalProperties": false,
-      "description": "A runner says what one priced record of its trace spent: a model step's end, a debate turn, a\nhandler call or a summarizer call. Every machine keeps it, and prices it with its own\n`prices.toml`, so `priory costs` counts every runner.",
+      "description": "A runner says what one priced record of its trace spent: a model step's end, a debate turn, or\na handler, summarizer or guide call. Every machine keeps it, and prices it with its own\n`prices.toml`, so `priory costs` counts every runner.",
       "properties": {
         "agent": {
-          "description": "The run's agent, or `handler` or `summarizer` for those calls.",
+          "description": "The run's agent, or `handler`, `summarizer` or `guide` for those calls.",
           "type": [
             "string",
             "null"
@@ -164,7 +164,7 @@
       "type": "object"
     }
   },
-  "description": "A runner says what one priced record of its trace spent: a model step's end, a debate turn, a\nhandler call or a summarizer call. Every machine keeps it, and prices it with its own\n`prices.toml`, so `priory costs` counts every runner.",
+  "description": "A runner says what one priced record of its trace spent: a model step's end, a debate turn, or\na handler, summarizer or guide call. Every machine keeps it, and prices it with its own\n`prices.toml`, so `priory costs` counts every runner.",
   "properties": {
     "data": {
       "$ref": "#/definitions/StepCost"
