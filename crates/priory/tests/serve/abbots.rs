@@ -561,3 +561,76 @@ fn an_abbots_read_lists_each_project_with_its_plans_progress_and_next_issues() {
     assert_eq!(admin["journal"], "abbot-bonjour.admin");
     assert!(admin["next_wake"].is_string(), "{admin}");
 }
+
+#[test]
+fn an_abbots_page_serves_each_plan_issue_with_its_state_and_its_tasks() {
+    let mut setup = with_abbot("abbots-plan-issues");
+    let projects = "\n[projects.admin]\nname = \"Admin\"\nsource = { label = \"team=admin\" }\ngoal = \"Ship it.\"\n\n[projects.ops]\nname = \"Ops\"\nsource = { label = \"team=ops\" }\ngoal = \"Keep it up.\"\n";
+    fs::write(
+        setup.dir.join("factory/abbots/bonjour.toml"),
+        format!("{BONJOUR}{projects}"),
+    )
+    .unwrap();
+    setup.seed();
+    let plan = json!({ "issues": [
+        { "id": "ENG-1", "title": "Shell", "done": true },
+        { "id": "docs-1", "title": "Docs", "waits": "ENG-1" },
+        { "id": "docs-2", "title": "Readme" },
+        { "id": "ENG-4", "title": "Users table", "waits": "docs-2 merges" },
+        { "id": "ENG-5", "title": "Settings", "waits": "ENG-1 merges" },
+    ]})
+    .to_string();
+    let db = setup.db();
+    for (journal, body) in [
+        ("abbot-bonjour.admin", plan.as_str()),
+        ("abbot-bonjour.ops", "# Ops\n\n- Rotate the keys"),
+    ] {
+        db.execute(
+            "INSERT INTO journal_documents (trigger, name, id, body, task, runner, written, seq)
+             VALUES (?1, 'plan', ?1, ?2, 's', 'a', '2026-11-17T08:00:00Z', 1)",
+            [journal, body],
+        )
+        .unwrap();
+    }
+    db.execute_batch(
+        "UPDATE tasks SET labels = '{\"abbot\":\"bonjour\",\"project\":\"admin\"}', trigger = 'cli';
+         UPDATE tasks SET state = 'blocked', reason = 'tests fail' WHERE id = 2;",
+    )
+    .unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let panel = api(&address, "/api/abbots/bonjour");
+    let listed = api(&address, "/api/abbots");
+
+    let admin = &panel["projects"][0];
+    let states: Vec<(&str, &str)> = admin["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| {
+            (
+                issue["id"].as_str().unwrap(),
+                issue["state"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("ENG-1", "done"),
+            ("docs-1", "your_turn"),
+            ("docs-2", "stopped"),
+            ("ENG-4", "waiting"),
+            ("ENG-5", "next"),
+        ],
+        "{admin}"
+    );
+    assert_eq!(admin["issues"][3]["on"], json!(["docs-2"]));
+    assert_eq!(admin["issues"][1]["tasks"][0]["id"], 1);
+    assert_eq!(admin["issues"][1]["tasks"][0]["key"], "cli:docs-1");
+    assert_eq!(admin["issues_left_out"], 0);
+    let ops = &panel["projects"][1];
+    assert_eq!(ops["issues"], json!([]), "{ops}");
+    assert_eq!(ops["plan_text"], "# Ops\n\n- Rotate the keys");
+    assert_eq!(listed["abbots"][0]["projects"][0].get("issues"), None);
+}

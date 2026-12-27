@@ -115,6 +115,10 @@ impl Postgres {
 }
 
 /// How long a quiet connection waits before TCP checks the server is there, and between checks.
+/// The most bytes of messages one read carries past the first: a 4 Mbit/s link carries them in
+/// about 2 seconds, well within the default timeout of 10.
+const READ_BYTES: i64 = 1024 * 1024;
+
 const KEEPALIVE: Duration = Duration::from_secs(10);
 
 /// Runs `operation` on `client`, or on a new connection when there is none or the server dropped
@@ -246,6 +250,36 @@ impl Log for Postgres {
         })
     }
 
+    fn publish_all(&self, output: &str, messages: &[Message]) -> Result<()> {
+        let output = output.to_owned();
+        let ids: Vec<String> = messages
+            .iter()
+            .map(|message| message.id.to_string())
+            .collect();
+        let bodies = messages
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        // One statement, so the batch costs the round trips of one publish.
+        self.run(move |client| {
+            let mut tx = client.transaction()?;
+            tx.execute(
+                "SELECT pg_advisory_xact_lock(hashtext('priory_log_publish'))",
+                &[],
+            )?;
+            tx.execute(
+                "INSERT INTO priory_log_messages (output, id, published, message)
+                 SELECT $1, batch.id, now(), batch.message
+                 FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS batch (id, message, at)
+                 ORDER BY batch.at
+                 ON CONFLICT (output, id) DO NOTHING",
+                &[&output, &ids, &bodies],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
     fn message(&self, seq: Seq) -> Result<Stored> {
         let row = self.run(move |client| {
             Ok(client.query_opt(
@@ -270,19 +304,25 @@ impl Log for Postgres {
         Ok(rows.iter().filter_map(|row| stored(row).ok()).collect())
     }
 
-    /// Skips a row that does not parse as a message, such as one a restricted role wrote with a
-    /// duplicate `type`: it reports the row once and moves `consumer`'s cursor past it, so one bad
-    /// row never stops a reader.
+    /// Reads at most `limit` messages and `READ_BYTES` of them, and always the first, so a reader
+    /// that is behind moves on a slow link too. Skips a row that does not parse as a message, such
+    /// as one a restricted role wrote with a duplicate `type`: it reports the row once and moves
+    /// `consumer`'s cursor past it, so one bad row never stops a reader.
     fn read(&self, consumer: &str, output: &str, limit: usize) -> Result<Vec<Delivery>> {
         loop {
             let (owned_consumer, owned_output) = (consumer.to_owned(), output.to_owned());
             let query_limit = i64::try_from(limit)?;
             let rows = self.run(move |client| {
                 Ok(client.query(
-                    "SELECT * FROM priory_log_messages WHERE output = $1 AND seq > COALESCE(
-                        (SELECT seq FROM priory_log_cursors WHERE consumer = $2 AND output = $1), 0)
-                     ORDER BY seq LIMIT $3",
-                    &[&owned_output, &owned_consumer, &query_limit],
+                    "SELECT * FROM (
+                       SELECT head.*, sum(octet_length(head.message)) OVER (ORDER BY head.seq)
+                         AS through, row_number() OVER (ORDER BY head.seq) AS place
+                       FROM (SELECT * FROM priory_log_messages WHERE output = $1 AND seq > COALESCE(
+                           (SELECT seq FROM priory_log_cursors WHERE consumer = $2 AND output = $1),
+                           0)
+                         ORDER BY seq LIMIT $3) AS head) AS sized
+                     WHERE place = 1 OR through <= $4 ORDER BY seq",
+                    &[&owned_output, &owned_consumer, &query_limit, &READ_BYTES],
                 )?)
             })?;
             let mut deliveries = Vec::new();
@@ -309,7 +349,9 @@ impl Log for Postgres {
                 return Ok(deliveries);
             };
             self.advance(consumer, output, seq)?;
-            if !deliveries.is_empty() || rows.len() < limit {
+            // A read cut short by its bytes may leave messages past a skipped row: read again
+            // until it finds a message or no row at all.
+            if !deliveries.is_empty() {
                 return Ok(deliveries);
             }
         }

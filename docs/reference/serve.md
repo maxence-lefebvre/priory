@@ -61,7 +61,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
 | `/api/tasks/{id}/review` | | the person's drafts on the task's pull request, the held review and the reviews sent. See [Reviews](#reviews) |
-| `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them. See [An ask's pictures](#an-asks-pictures) |
+| `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them, or of another runner's ask `<runner>:<ask>` once this machine fetched them. See [An ask's pictures](#an-asks-pictures) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](serve-web.md#notifications) |
@@ -308,7 +308,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `redirected` | boolean | Whether a written answer sent the task back: a `plan` task's approval to its grading step (see [tools.md](../daemon/tools.md#plan)), or a score gate's ask each task it held to its gated step (see [score.md](../daemon/score.md#a-scorer-that-gave-no-score)) |
 | `audit` | boolean | Whether the ask was an audit sample of `auto_answer`. False while it is open, so an open sample lists as any other ask; its `confidence` and `rationale` read as null until it is answered. See [The audit sample](../daemon/waits.md#the-audit-sample) |
 | `plan_file` | object or null, absent | Another runner's ask only: the plan its runner posted with it, shaped as [the task's](#task-in-detail) `plan_file`. Null once the ask closes or when it approves no plan. Absent when its runner is older and posts no plan: the plan is then on that runner's view |
-| `pictures` | array, absent | The pictures and videos the ask shows, as [An ask's pictures](#an-asks-pictures) lists them, or empty. Absent on another runner's ask |
+| `pictures` | array, absent | The pictures and videos the ask shows, as [An ask's pictures](#an-asks-pictures) lists them, or empty. Absent on another runner's ask when its runner is older |
 | `recommendation`, `tradeoff` | string or null | What the agent recommends, and the trade-off |
 | `links` | array, absent | The ask's [links](tools.md#links), each `title`, `url` and `kind`, or empty. Absent on another runner's ask when its runner is older |
 | `title`, `text` | string or null | The ask's title and its Markdown body. A human step's ask has the task's [merge risk](tools.md#merge-risk) as its body, when it has one |
@@ -877,6 +877,18 @@ raised, with its `media` type, `Content-Disposition: inline`, `X-Content-Type-Op
 `Content-Security-Policy: sandbox`. It answers `404` for a picture Priory refused or does not keep,
 and when `v` is missing or is not the stored hash, such as an earlier revision's.
 
+On another runner's ask, the `url` is `/api/asks/{runner}:{ask}/pictures/{n}?v=SHA256`, with the
+hash that runner posted. This machine serves its own copy, fetched over the log the first time a
+page reads it ([asks.md](../daemon/asks.md#another-runners-pictures)):
+
+| Status | When |
+|---|---|
+| `200` | This machine holds a copy whose bytes match the hash, served as a local picture is, with the type its first bytes show |
+| `202` | It holds no copy yet: it asked that runner for the bytes, and the body is `{"fetching": "<runner>", "held": 3, "parts": 9}`, the parts it holds of the parts the bytes take, 0 of 0 before the first. Read the address again |
+| `404` | The ask's post names no picture `n` with that hash |
+| `422` | The bytes that runner sent show no picture here. The `error` says why, such as `what server sent is not the picture this ask named` |
+| `503` | That runner was last seen more than 3 minutes ago, so nobody can send the bytes now. The body is `{"error": "the picture is on <runner>, last seen <time>: it cannot be read now", "runner": "<runner>", "last_seen": "<time>"}`, and `last_seen` is `null` when that runner was never seen. Or this machine cannot reach the log, with only `error` |
+
 ## Queue
 
 | Field | Each entry |
@@ -1285,7 +1297,7 @@ a `/` in a trigger or document name.
 
 The web view's abbot page reads `/api/abbots/{id}`, where `id` is the abbot's file name
 ([abbots.md](abbots.md)). It returns `404` for an id the factory has no abbot for. The Abbots page
-and the rail read `/api/abbots`, which returns `abbots`, each abbot's panel by id, read against one
+and the rail read `/api/abbots`, which returns `abbots`, each abbot's panel by id without its plan issues, read against one
 desk and one caps ledger, and `revision`. Its fields:
 
 | Field | Meaning |
@@ -1305,7 +1317,7 @@ desk and one caps ledger, and `revision`. Its fields:
 | `wakes` | Its other tasks, newest first by their first run's start, at most 10. Each is `{id, key, at, state, trigger, source, what, verdict, cost}`: `source` is its trigger's source, `message` for a person's message, or `null` for a trigger it does not own; `what` is its title; `verdict` is the outcome its triage entry left in the journal, else `null` |
 | `journal` | Its journal's name, `abbot-<id>`, which every wake writes |
 | `from` | `null` when `state`, `state_since`, `state_until`, `breaker`, `spend`, `workers` and `wakes` are this machine's own. Else `{runner, at}`: they come from the newest [status post](events.md#prioryabbotstatus) of the runner whose wakes are newest, read there at `at`. A worker's or wake's `id` is then `<runner>:<key>`, and the breaker's `ask` is `<runner>:<ask>`. A view-only machine that holds no post yet serves all seven as `null`, and so does `from` |
-| `projects` | Each of its projects, by key: `{key, name, goal, source, workers, next_wake, journal, progress, next, plan_text}`. `source` is `{linear}` or `{label}`; `workers` is `{running, max}`, its workers that run or sleep and its cap, with `running` `null` on a view-only machine; `next_wake` is when its daily wake fires next; `journal` is `abbot-<id>.<key>`. From its `plan` document, `progress` is `{done, planned}` and `next` its first 3 issues not done, each `{id, title, waits}`; a plan that is no issue list gives `progress` `null`, `next` `[]` and its text in `plan_text`. See [abbots.md](abbots.md#projects) |
+| `projects` | Each of its projects, by key: `{key, name, goal, source, workers, next_wake, journal, progress, next, plan_text}`. `source` is `{linear}` or `{label}`; `workers` is `{running, max}`, its workers that run or sleep and its cap, with `running` `null` on a view-only machine; `next_wake` is when its daily wake fires next; `journal` is `abbot-<id>.<key>`. From its `plan` document, `progress` is `{done, planned}` and `next` its first 3 issues not done, each `{id, title, waits}`; a plan that is no issue list gives `progress` `null`, `next` `[]` and its text in `plan_text`. Only `/api/abbots/{id}` adds `issues` and `issues_left_out`, as [Plan issues](#plan-issues) says. See [abbots.md](abbots.md#projects) |
 
 Each `cost` is in dollars, priced as the `task` spend cap prices a task: its recorded model steps and calls, and the step an active task is at. `spend` and `state` come from the same caps ledger the daemon holds new wakes and workers with.
 
@@ -1321,6 +1333,28 @@ An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
 | `journal` | Whether the trigger's journal holds an entry or a document |
 
 `priory abbots --json` prints `abbots`, a list of these objects, with `needs` as a count.
+
+### Plan issues
+
+On `/api/abbots/{id}`, each project's `issues` lists the first 300 issues of its plan, in plan
+order. `issues_left_out` counts the issues past them and the entries that are no object. A plan
+that is no issue list gives `[]` and `0`. Each issue has:
+
+| Field | Meaning |
+| ----- | ------- |
+| `id` | The issue's id as the plan writes it, a number as text, or `null` |
+| `title`, `waits` | The plan's text, cut to its first line and 200 characters. A `waits` list is joined with commas |
+| `done` | Whether the plan marks it done |
+| `state` | The first that holds: `done` when the plan marks it done; `stopped` when one of its tasks not ended is blocked, or when its newest task failed and none is active; `your_turn` when an active task has an open ask; `running` when a task has not ended; `waiting` when `waits` names an issue of the plan not done, or names no issue of the plan; else `next` |
+| `on` | When `waiting`, the issues of the plan not done that `waits` names |
+| `tasks` | The tasks given out for it, the newest first, at most 5. Each is `{id, key, title, workflow, state, since, runner}`. `runner` is `null` for this machine's task, and another runner's task has the id `<runner>:<key>` |
+| `tasks_left_out` | How many of its tasks are past the 5 |
+
+A task of this machine is the issue's when it has the labels `abbot=<id>` and `project=<key>`,
+and its key or one of its subjects is the issue id, `cli:<id>` or `linear:<id>`. Another
+runner's posted task is the issue's when its key or a subject of its claim is: its post carries no
+labels. A dropped or done task gives the issue no state. `waits` is read one level deep, so a
+cycle leaves each issue of it `waiting`.
 
 `/api/abbots/{id}/avatar` returns the avatar's bytes with `Content-Type: image/png` or
 `image/svg+xml`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src

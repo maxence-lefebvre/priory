@@ -1,0 +1,15 @@
+{
+  "id": "5b2e7c1a-8d4f-5e60-9a1b-2c3d4e5f6a7b",
+  "type": "priory.ask.picture.wanted",
+  "subject": "desktop:7",
+  "time": "2026-11-21T10:05:00Z",
+  "data": {
+    "runner": "desktop",
+    "ask": 7,
+    "n": 0,
+    "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "from": "priory.server",
+    "submission": "5b2e7c1a-8d4f-5e60-9a1b-2c3d4e5f6a7b"
+  },
+  "links": []
+}
