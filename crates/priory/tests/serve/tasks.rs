@@ -632,9 +632,17 @@ fn progress_stores_the_four_fields_that_the_task_endpoint_and_the_tasks_listing_
         "nextAction": "Open the PR"
     });
 
+    assert!(
+        api(&address, "/api/tasks/1").get("doing").is_none(),
+        "no source, no doing"
+    );
+
     succeeded(&setup.priory(&["progress", "1", &progress.to_string()]));
 
-    assert_eq!(api(&address, "/api/tasks/1")["progress"], progress);
+    let task = api(&address, "/api/tasks/1");
+    assert_eq!(task["progress"], progress);
+    assert_eq!(task["doing"]["text"], "Rewrote the intro");
+    assert_eq!(task["doing"]["source"], "progress");
     assert_eq!(
         api(&address, "/api/tasks")["tasks"][0]["progress"],
         progress

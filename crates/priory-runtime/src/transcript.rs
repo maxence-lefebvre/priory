@@ -4,6 +4,9 @@ use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 
+mod latest;
+pub use latest::{Act, Cursor, LATEST_TAIL, Latest, latest};
+
 /// The tokens of the assistant messages in part of a Claude Code session transcript.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Usage {

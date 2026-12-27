@@ -33,6 +33,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [writing.md](writing.md): the factory's writing guide in every agent's system prompt.
 - [markdown.md](markdown.md): how agent text renders, its limits, its charts and what agents are told.
 - [guard.md](guard.md): the tool guard, which denies irreversible calls no person approved.
+- [doing.md](doing.md): each agent's sentence of what it is doing, its sources and its redaction.
 
 ## Turns, asks and checks
 

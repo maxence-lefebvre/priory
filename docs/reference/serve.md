@@ -535,6 +535,7 @@ And these objects:
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `brief` | object | `title` and `request`, the request's title and text, each null when it has none, `description`, the description of the issue the task came from, in Markdown and cut at 20,000 characters, or null, `url`, that issue's page, null without a description, `result`, the latest result of a step named `groom`, or null, `intent`, its trigger's [`intent`](triggers.md#intent-and-noop) or null, and `noop`, its trigger's no-op cases, `[]` with none, and `issue_state`, the state the newest event of a `linear:` task's issue names, as `name` and `at`, or null |
+| `doing` | object, absent | What the task's agent is doing: `text`, one sentence of at most 140 characters, `source`, `tool`, `message` or `progress`, and `time`, when that source said it. Absent until the task has a source. See [doing.md](../daemon/doing.md) |
 | `plan` | object or null | The latest result of a step named `plan`, or else of a step whose name starts with `plan-`, such as `plan-implementation`. A result has `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha` and `created`. When it is null, `progress` holds the plan the agent published |
 | `plan_file` | object or null | The plan the task's latest approval ask shows, as Priory stored it when that ask's revision was raised. It has `ask`, `revision`, `step`, `run` and `files`, one entry per document shown, each with `path`, `text` and `truncated`. `path` is the file it was read from, or null when `text` is the summary of `run`'s result. `text` holds at most the first 64 KB, and `truncated` is true when the file is longer. `comments` lists every [comment](../daemon/asks.md#comments-on-a-plan) on the ask, oldest revision first: `id`, `revision`, `file`, `first`, `last`, `quote`, `body`, `at` and `reply`, the agent's reply or null. `earlier_comments` lists the comments on the task's earlier asks the same way, each with its `ask`. Null when no ask approved a plan, when a later `plan` result replaced an answered ask's plan, and when another runner holds the task. That runner's open ask then carries its plan in [`asks`](#asks) |
 | `check_of` | string or null | The key of the task that left this one as a later check, else null |
@@ -774,7 +775,7 @@ guide that is not the task's or not `ready`, or a question or option it does not
 `/api/tasks/a:github%3Aowner%2Frepo%2342` for `github:owner/repo#42` on runner `a`. It reads the
 newest [`priory.task.posted`](events.md#priorytaskposted) of that key: its `key`, `workflow`,
 `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
-`plan`, `results`, `asks`, `steps` and `pull_request`, as in [Task in detail](#task-in-detail),
+`plan`, `results`, `asks`, `steps`, `pull_request` and `doing`, as in [Task in detail](#task-in-detail),
 and `posted`, when that runner posted it, and `dropped` when the post lost its oldest items.
 `dropped.links` counts the links of the results it dropped. A result from an older runner has no
 `links`. The

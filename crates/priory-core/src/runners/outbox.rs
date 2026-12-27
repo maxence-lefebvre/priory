@@ -184,6 +184,7 @@ pub(crate) fn tick(
     }
     // A post follows the holds, so a runner that reads a post already holds the hold it reflects.
     stories::tasks(&tx, me, now)?;
+    stories::doings(&tx, me, now)?;
     reports::post(&tx, me, factory)?;
     abbots::post(&tx, me, factory, now, said.is_none())?;
     post(&tx, me, now)?;
