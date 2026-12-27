@@ -2059,7 +2059,7 @@ minutes. Subject: `<runner>`.
 | `missing` | string or null | How much of it the head lacks |
 | `line` | string | The runner's desk line for the jam |
 | `since` | RFC 3339 | When the head started to wait |
-| `title` | string or null, optional | The head's title. An older runner sends none |
+| `title` | string, optional | The head's title. An older runner sends none, and neither does a head without a title |
 | `holders` | array, optional | What holds the room, oldest first: each with `holds` (`run` or `grant`), `task`, `key`, `title`, `bytes`, `memory`, `since`, `is` (`sweeper`, `jam agent` or null) and `marked`. An older runner sends none, and the diocese shows the jam's first sentence alone |
 
 ```json

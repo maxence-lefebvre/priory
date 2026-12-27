@@ -80,7 +80,7 @@
       "description": "A runner posts its queue's jam when the jam turns an alarm, and again when it ends. Only a\nview-only machine keeps it, on its desk, and notifies for a fresh one.",
       "properties": {
         "holders": {
-          "description": "What holds the room, oldest first. Absent means unknown: an older runner sends none, and\nits jam then shows its title alone.",
+          "description": "What holds the room, oldest first. An older runner sends none, and its jam then shows its\ntitle alone.",
           "items": {
             "$ref": "#/definitions/JamHolder"
           },
@@ -125,8 +125,7 @@
           "description": "`opened` when the jam turned an alarm, `ended` when no head waits for room any more."
         },
         "title": {
-          "default": null,
-          "description": "The head's title, or null. Absent means unknown: an older runner sends none.",
+          "description": "The head's title. An older runner sends none, and neither does a head without a title.",
           "type": [
             "string",
             "null"
@@ -140,9 +139,7 @@
         "resource",
         "missing",
         "line",
-        "since",
-        "title",
-        "holders"
+        "since"
       ],
       "type": "object"
     },

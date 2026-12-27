@@ -1956,12 +1956,12 @@ pub struct JamPosted {
     pub line: String,
     /// When the head started to wait.
     pub since: String,
-    /// The head's title, or null. Absent means unknown: an older runner sends none.
-    #[serde(default)]
+    /// The head's title. An older runner sends none, and neither does a head without a title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// What holds the room, oldest first. Absent means unknown: an older runner sends none, and
-    /// its jam then shows its title alone.
-    #[serde(default)]
+    /// What holds the room, oldest first. An older runner sends none, and its jam then shows its
+    /// title alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holders: Option<Vec<JamHolder>>,
 }
 
