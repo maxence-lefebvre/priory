@@ -287,7 +287,7 @@ fn pass_costs() {
     let mut phases = Vec::new();
 
     phases.push(timed(&mut db, "runners::prune", |db| {
-        runners::prune(db).unwrap();
+        runners::prune(db, PRUNED_A_PASS).unwrap();
     }));
     let mut tend_once = |db: &mut Connection| {
         tend(

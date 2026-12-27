@@ -150,3 +150,100 @@ pub(super) fn abbots_order(db: &Connection, served: &Served) -> Reply {
         Err(error) => Reply::error(500, &error.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::shared_key;
+    use crate::abbots::Abbots;
+    use crate::shared::Shared;
+    use jiff::{SignedDuration, Timestamp};
+    use priory_factory::factory::{Factory, Loaded, Price};
+    use priory_runtime::http::Request;
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    fn loaded<T>(file: &str, value: T) -> Loaded<T> {
+        Loaded {
+            file: file.into(),
+            value,
+            lines: Default::default(),
+        }
+    }
+
+    /// The abbot Lookout with a day cap and a 07:00 UTC schedule, at $1 per million tokens.
+    fn factory() -> Factory {
+        let abbot = json!({ "name": "Lookout", "agent": "a", "lane": "me/lookout",
+            "triggers": ["standup"], "caps": { "day": 5.0 } });
+        let standup = json!({ "source": "schedule", "repo": "o/r", "at": "07:00",
+            "timezone": "UTC", "workflow": "wake" });
+        let mut factory = Factory::default();
+        let abbot = serde_json::from_value(abbot).unwrap();
+        factory
+            .abbots
+            .insert("lookout".into(), loaded("abbots/lookout.toml", abbot));
+        let standup = serde_json::from_value(standup).unwrap();
+        factory
+            .triggers
+            .insert("standup".into(), loaded("triggers/standup.toml", standup));
+        let price = Price {
+            input: 1.0,
+            output: 1.0,
+            cache_read: 0.0,
+            cache_write: 0.0,
+        };
+        factory.prices.insert("m1".into(), price);
+        factory
+    }
+
+    #[test]
+    fn an_abbots_page_is_read_again_once_its_day_ends_or_its_schedule_fires() {
+        let db = crate::state::memory();
+        let factory = Arc::new(factory());
+        let abbots = Abbots::of(&factory);
+        let zone = jiff::tz::TimeZone::system();
+        let midnight = jiff::civil::date(2026, 12, 20)
+            .to_zoned(zone)
+            .unwrap()
+            .timestamp();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, labels)
+             VALUES (1, 'k1', 'w', 's', 'done', 'now', 'me/lookout', 0, 'standup', 's', 'now', '{\"abbot\":\"lookout\"}')",
+        )
+        .unwrap();
+        let data = json!({ "task": "1", "decider": "model", "model": "m1",
+            "tokens": { "input": 500_000 } });
+        db.execute(
+            "INSERT INTO trace (id, type, time, event)
+             VALUES ('t1', 'factory.step.ended', ?1, json_object('data', json(?2)))",
+            rusqlite::params![
+                (midnight - SignedDuration::from_mins(5)).to_string(),
+                data.to_string()
+            ],
+        )
+        .unwrap();
+        let shared = Shared::default();
+        let read = |now: Timestamp| -> Value {
+            let request = Request::get("/api/abbots/lookout", Instant::now());
+            let key = shared_key(&request, now).unwrap();
+            let reply = shared.read(&db, &factory, &key, &request, || {
+                let body = abbots.show(&db, std::path::Path::new("/nonexistent"), "lookout", now);
+                crate::shared::tagged(body.unwrap().unwrap())
+            });
+            serde_json::from_slice(&reply.body).unwrap()
+        };
+        let revision = crate::state::revision(&db).unwrap();
+
+        let late = read(midnight - SignedDuration::from_secs(30));
+        let early = read(midnight + SignedDuration::from_secs(30));
+        let firing: Timestamp = "2026-12-21T07:00:00Z".parse().unwrap();
+        let before = read(firing - SignedDuration::from_secs(30));
+        let after = read(firing + SignedDuration::from_secs(30));
+
+        assert_eq!(crate::state::revision(&db).unwrap(), revision);
+        assert_eq!(late["spend"]["today"], 0.5, "{late}");
+        assert_eq!(early["spend"]["today"], 0.0, "{early}");
+        assert_eq!(before["automations"][0]["next"], "2026-12-21T07:00:00Z");
+        assert_eq!(after["automations"][0]["next"], "2026-12-22T07:00:00Z");
+    }
+}

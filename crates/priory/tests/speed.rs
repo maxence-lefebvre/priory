@@ -46,6 +46,7 @@ const READS: &[(&str, &str)] = &[
     ("History", "/api/history"),
     ("History", "/api/attention"),
     ("Abbots", "/api/abbots"),
+    ("Abbots", "/api/abbots/a0"),
     ("Abbots", "/api/abbots/order"),
     ("Task", "/api/tasks/1"),
     ("Review", "/api/tasks/1/review"),
@@ -224,32 +225,52 @@ fn requests(load: &Load, address: &str) -> [Measure; 3] {
 }
 
 /// Times the daemon's catch-up on the seed, whose tasks have no TL;DR: a factory with no
-/// summarizer marks each one skipped, all in one pass, and no request is read meanwhile.
-fn caught_up(load: &Load) -> Measure {
+/// summarizer marks them skipped, a batch a pass. Times a request made as it starts, until its
+/// task is stored, too.
+fn caught_up(load: &Load) -> [Measure; 2] {
     let db = load.db();
     let started = Instant::now();
-    let due = || -> i64 {
-        db.query_row(
-            "SELECT count(*) FROM task_text JOIN tasks ON tasks.id = task_text.task
-             WHERE tasks.tldr IS NULL AND tasks.id NOT IN (SELECT task FROM summaries)",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap()
-    };
-    while due() > 0 {
+    let key = "cli:speed-during";
+    succeeded(&load.priory(&[
+        "request",
+        &load.factory(),
+        "--workflow",
+        "ask",
+        "--key",
+        key,
+        "--repo",
+        "owner/repo",
+        "Measure a request.",
+    ]));
+    let count = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
+    let due = "SELECT count(*) FROM task_text JOIN tasks ON tasks.id = task_text.task
+             WHERE tasks.tldr IS NULL AND tasks.id NOT IN (SELECT task FROM summaries)";
+    let stored = format!("SELECT count(*) FROM tasks WHERE key = '{key}'");
+    let mut request = None;
+    while request.is_none() || count(due) > 0 {
+        if request.is_none() && count(&stored) > 0 {
+            request = Some(started.elapsed());
+        }
         assert!(
             started.elapsed() < Duration::from_secs(300),
             "the daemon never caught up"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    Measure {
-        group: "daemon",
-        name: "catch-up: the seed's TL;DRs, one pass".into(),
-        took: vec![started.elapsed()],
-        bytes: None,
-    }
+    [
+        Measure {
+            group: "daemon",
+            name: "catch-up: the seed's TL;DRs".into(),
+            took: vec![started.elapsed()],
+            bytes: None,
+        },
+        Measure {
+            group: "waits",
+            name: "priory request during the catch-up, until stored".into(),
+            took: request.into_iter().collect(),
+            bytes: None,
+        },
+    ]
 }
 
 #[test]
@@ -315,7 +336,7 @@ fn speed() {
             .spawn()
             .unwrap(),
     );
-    measures.push(caught_up(&load));
+    measures.extend(caught_up(&load));
     measures.extend(requests(&load, &address));
     let outside = json!({ "session_id": "s1", "tool_name": "Bash",
         "tool_input": { "command": "ls" }, "cwd": load.dir })

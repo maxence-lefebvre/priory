@@ -8,6 +8,9 @@ use rusqlite::{Connection, TransactionBehavior, params};
 /// The most summarizer calls in flight at once.
 pub(crate) const CALLS: usize = 2;
 
+/// The most tasks a pass marks skipped without a summarizer, so a backlog spreads over passes.
+pub(crate) const SKIPPED_A_PASS: usize = 500;
+
 /// The model the summarizer calls: the `[search] tldr` agent's, else `haiku`. A factory with no
 /// summarizer calls none.
 pub(crate) fn model(factory: &Factory) -> Option<&str> {
