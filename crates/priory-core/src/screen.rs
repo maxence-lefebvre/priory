@@ -59,6 +59,14 @@ pub(crate) fn holds_any_secret(text: &str, exact: &[String]) -> bool {
         .any(|text| exact.iter().any(|secret| text.contains(secret.as_str())) || holds_secret(text))
 }
 
+/// `text` on one line: its escape sequences gone, each line break or tab a space, and every other
+/// control or format character gone, right-to-left overrides with them.
+pub(crate) fn plain_line(text: &str) -> String {
+    let unescaped = ESCAPE.replace_all(text, "");
+    let spaced = unescaped.replace(['\n', '\r', '\t'], " ");
+    CONTROL.replace_all(&spaced, "").into_owned()
+}
+
 /// `text` with its escape sequences and control characters gone, then with only the latter gone.
 fn readings(text: &str) -> [String; 2] {
     let unescaped = ESCAPE.replace_all(text, "");

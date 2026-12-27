@@ -273,6 +273,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut deciding = crate::decision::intake::Deciding::default();
     let mut weighing = crate::decision::asks::Weighing::default();
     let mut peeked = tools::Peeked::default();
+    let mut reading = crate::doing::Reading::default();
     let mut grading = crate::gates::Grading::default();
     let every = factory.sweep().every.unwrap_or(SWEEP);
     let mut swept: Option<Instant> = None;
@@ -588,6 +589,16 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         for tmux in pass!(locked, tools::heard_all(&mut db, &trace)) {
             runtime::kill(&tmux);
         }
+        pass!(
+            locked,
+            crate::doing::read(
+                &db,
+                &trace,
+                &mut reading,
+                jiff::Timestamp::now(),
+                Instant::now()
+            )
+        );
         if runtime::stopping() {
             continue;
         }

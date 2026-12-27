@@ -255,6 +255,9 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
         "issue_state": issue_state(db, task["key"].as_str().unwrap_or_default())?,
     });
     task["plan"] = plan;
+    if let Some(doing) = crate::doing::json(db, id)? {
+        task["doing"] = doing;
+    }
     let pulls = pull_requests(db, id)?;
     task["pull_request"] = pulls.first().cloned().unwrap_or(Value::Null);
     // The one of the task's own branch, which the diff, the description and the review page read.

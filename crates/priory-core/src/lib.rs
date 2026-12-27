@@ -24,6 +24,7 @@ pub mod deliver;
 mod deployed;
 pub mod diff;
 pub mod diocese;
+mod doing;
 pub mod embed;
 mod enter;
 pub mod evidence;
