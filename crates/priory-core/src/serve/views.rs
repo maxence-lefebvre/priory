@@ -1,6 +1,8 @@
 //! The reads `route` answers itself: evidence, a run's screen, batches, reports and journals.
 
 use super::{SNAPSHOTS, Served};
+use crate::runners::Unsent;
+use crate::runners::pictures::Want;
 use crate::{grades, report, screen, state};
 use priory_factory::factory::Terminal;
 use priory_intake::intake::{self};
@@ -11,6 +13,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -114,13 +117,15 @@ pub(super) fn remote_picture(
             let wanting = Wanting {
                 log: served.remote.log.clone(),
                 from,
-                runner: runner.to_owned(),
-                ask,
-                n,
-                sha256: sha256.to_owned(),
+                want: Want {
+                    runner: runner.to_owned(),
+                    ask,
+                    n,
+                    sha256: sha256.to_owned(),
+                },
                 now,
             };
-            match wanting.start(&WANTS) {
+            match wanting.start(&WANTS, &WANTER) {
                 Ok(()) => Reply::json(
                     202,
                     json!({ "fetching": runner, "held": held, "parts": parts }).to_string(),
@@ -132,7 +137,7 @@ pub(super) fn remote_picture(
 }
 
 /// When this server last asked for each picture, by runner and hash, and why the last ask failed.
-type Wants = Mutex<HashMap<(String, String), (Instant, Option<crate::runners::Unsent>)>>;
+type Wants = Mutex<HashMap<(String, String), (Instant, Option<Unsent>)>>;
 
 static WANTS: std::sync::LazyLock<Wants> = std::sync::LazyLock::new(Default::default);
 
@@ -140,31 +145,65 @@ static WANTS: std::sync::LazyLock<Wants> = std::sync::LazyLock::new(Default::def
 struct Wanting {
     log: priory_factory::factory::EventLog,
     from: String,
-    runner: String,
-    ask: i64,
-    n: i64,
-    sha256: String,
+    want: Want,
     now: jiff::Timestamp,
 }
 
-/// The one thread that publishes the wants a page's reads start, so the wants of 50 pictures hold
-/// one log connection and no request.
-static WANTER: std::sync::LazyLock<Mutex<std::sync::mpsc::Sender<Wanting>>> =
-    std::sync::LazyLock::new(|| {
-        let (sender, wanted) = std::sync::mpsc::channel::<Wanting>();
-        std::thread::spawn(move || {
-            for wanting in wanted {
-                wanting.publish(&WANTS);
+type Wanter = Mutex<Sender<Wanting>>;
+
+/// The one thread that publishes the wants a page's reads start, so no request waits on the log.
+static WANTER: std::sync::LazyLock<Wanter> = std::sync::LazyLock::new(|| {
+    let (sender, wanted) = std::sync::mpsc::channel::<Wanting>();
+    std::thread::spawn(move || drain(&wanted, &WANTS, publish));
+    Mutex::new(sender)
+});
+
+const STOPPED: &str = "the server's wants stopped";
+
+/// Publishes the wants that waited together, in one publish, until the queue closes. When it
+/// ends, a panic included, every want still waiting fails with why.
+fn drain(
+    wanted: &Receiver<Wanting>,
+    wants: &Wants,
+    publish: impl Fn(&[Wanting]) -> Result<(), Unsent>,
+) {
+    struct Stopped<'a>(&'a Wants);
+    impl Drop for Stopped<'_> {
+        fn drop(&mut self) {
+            let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            for (_, why) in asked.values_mut().filter(|(_, why)| why.is_none()) {
+                *why = Some(Unsent::Nothing(STOPPED.into()));
             }
-        });
-        Mutex::new(sender)
-    });
+        }
+    }
+    let _stopped = Stopped(wants);
+    while let Ok(first) = wanted.recv() {
+        let batch: Vec<Wanting> = std::iter::once(first).chain(wanted.try_iter()).collect();
+        let Err(why) = publish(&batch) else {
+            continue;
+        };
+        let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
+        for wanting in batch {
+            let key = (wanting.want.runner, wanting.want.sha256);
+            if let Some(entry) = asked.get_mut(&key) {
+                entry.1 = Some(why.clone());
+            }
+        }
+    }
+}
+
+/// Publishes `batch`, the wants of one server, which share its log and consumer.
+fn publish(batch: &[Wanting]) -> Result<(), Unsent> {
+    let wants: Vec<Want> = batch.iter().map(|wanting| wanting.want.clone()).collect();
+    let first = &batch[0];
+    crate::runners::pictures::want(&first.log, &first.from, &wants, first.now)
+}
 
 impl Wanting {
     /// Queues the want for the publishing thread, at most once a minute per picture. A want that
     /// failed fails the next read, which asks again.
-    fn start(self, wants: &'static Wants) -> Result<(), crate::runners::Unsent> {
-        let key = (self.runner.clone(), self.sha256.clone());
+    fn start(self, wants: &Wants, wanter: &Wanter) -> Result<(), Unsent> {
+        let key = (self.want.runner.clone(), self.want.sha256.clone());
         let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
         let again = Duration::from_secs(crate::runners::pictures::AGAIN as u64);
         asked.retain(|_, (at, _)| at.elapsed() < again);
@@ -176,32 +215,19 @@ impl Wanting {
             }
             None => {}
         }
-        asked.insert(key, (Instant::now(), None));
+        asked.insert(key.clone(), (Instant::now(), None));
         drop(asked);
-        let queued = WANTER
+        let queued = wanter
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .send(self);
-        queued.map_err(|_| crate::runners::Unsent::Nothing("the server's wants stopped".into()))
-    }
-
-    /// Publishes the want, and notes why when it failed.
-    fn publish(self, wants: &Wants) {
-        let sent = crate::runners::pictures::want(
-            &self.log,
-            &self.from,
-            &self.runner,
-            self.ask,
-            self.n,
-            &self.sha256,
-            self.now,
-        );
-        if let Err(why) = sent {
-            let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(entry) = asked.get_mut(&(self.runner, self.sha256)) {
-                entry.1 = Some(why);
-            }
+        if queued.is_ok() {
+            return Ok(());
         }
+        let why = Unsent::Nothing(STOPPED.into());
+        let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.insert(key, (Instant::now(), Some(why.clone())));
+        Err(why)
     }
 }
 
@@ -685,6 +711,72 @@ mod tests {
             "linear:E-7",
         ] {
             assert_eq!(pull_request(bad), None, "{bad}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod wanted {
+    use super::*;
+
+    fn wanting(n: i64) -> Wanting {
+        let want = Want {
+            runner: "a".into(),
+            ask: 4,
+            n,
+            sha256: format!("{n:064x}"),
+        };
+        let (log, from, now) = (
+            Default::default(),
+            "priory.b".into(),
+            jiff::Timestamp::now(),
+        );
+        Wanting {
+            log,
+            from,
+            want,
+            now,
+        }
+    }
+
+    #[test]
+    fn the_wants_of_40_reads_that_waited_go_in_one_publish() {
+        let wants = Wants::default();
+        let (sender, wanted) = std::sync::mpsc::channel();
+        let wanter = Mutex::new(sender);
+        for n in 0..40 {
+            wanting(n).start(&wants, &wanter).unwrap();
+        }
+        wanting(7).start(&wants, &wanter).unwrap();
+        drop(wanter);
+        let batches = Mutex::new(Vec::new());
+        drain(&wanted, &wants, |batch| {
+            batches.lock().unwrap().push(batch.len());
+            Ok(())
+        });
+        assert_eq!(*batches.lock().unwrap(), [40], "a second read asks once");
+    }
+
+    #[test]
+    fn once_the_publishing_thread_dies_every_read_fails_at_once_with_why() {
+        let wants = Wants::default();
+        let (sender, wanted) = std::sync::mpsc::channel();
+        let wanter = Mutex::new(sender);
+        wanting(0).start(&wants, &wanter).unwrap();
+        wanting(1).start(&wants, &wanter).unwrap();
+        let died = std::thread::scope(|scope| {
+            let wants = &wants;
+            let publishing = scope.spawn(move || drain(&wanted, wants, |_| panic!("lost")));
+            publishing.join()
+        });
+        assert!(died.is_err());
+
+        for n in [0, 1, 2, 0, 2] {
+            let read = wanting(n).start(&wants, &wanter);
+            assert!(
+                matches!(&read, Err(Unsent::Nothing(why)) if why == STOPPED),
+                "read {n}: {read:?}"
+            );
         }
     }
 }
