@@ -246,6 +246,36 @@ fn the_owner_queues_8_parts_a_second_and_the_wanting_machine_joins_them_in_any_o
 }
 
 #[test]
+fn parts_read_again_after_a_crash_before_their_acknowledgement_keep_one_copy() {
+    let bytes = png(100 * 1024, 2);
+    let sha256 = hex(&bytes);
+    let sent = parts(&bytes, &sha256, 0);
+    let mut db = crate::state::memory();
+    let tx = db.transaction().unwrap();
+    mirror(&tx, "open", json!({}), std::slice::from_ref(&sha256));
+    want(&tx, &sha256);
+
+    receive(&tx, &sent[..3]);
+    // The crash: the cursor stayed before the parts, so they all come again.
+    receive(&tx, &sent);
+    let kept = read(&tx, &sha256, 0);
+    receive(&tx, &sent);
+
+    assert_eq!(kept, Some(Copy::Kept("image/png".into(), bytes.clone())));
+    assert_eq!(
+        read(&tx, &sha256, 0),
+        kept,
+        "a third reading changes nothing"
+    );
+    let left: i64 = tx
+        .query_row("SELECT count(*) FROM remote_picture_parts", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(left, 0, "no part waits once the copy is kept");
+}
+
+#[test]
 fn a_second_desk_gets_its_own_send_and_a_consumer_of_no_runner_none() {
     let bytes = png(100, 1);
     let sha256 = hex(&bytes);

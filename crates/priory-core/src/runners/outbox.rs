@@ -338,14 +338,23 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
         params![fresh_want, WANTED],
     )?;
     let kept = [newest(ALIVE), fresh_want];
-    let mut queued = queued;
-    queued.sort_by_key(|(_, message)| message.kind == intake::PICTURE_SENT);
+    let (parts, queued): (Vec<_>, Vec<_>) = queued
+        .into_iter()
+        .partition(|(_, message)| message.kind == intake::PICTURE_SENT);
     for (id, message) in queued {
         if [ALIVE, WANTED].contains(&message.kind.as_str()) && !kept.contains(&Some(id)) {
             continue;
         }
         log.publish(OUTPUT, &message)?;
         db.execute("DELETE FROM sends WHERE id = ?1", [id])?;
+    }
+    // A tick's few parts go together, in one round trip on a distant log.
+    let (ids, parts): (Vec<i64>, Vec<Message>) = parts.into_iter().unzip();
+    if !parts.is_empty() {
+        log.publish_all(OUTPUT, &parts)?;
+        for id in ids {
+            db.execute("DELETE FROM sends WHERE id = ?1", [id])?;
+        }
     }
     Ok(())
 }

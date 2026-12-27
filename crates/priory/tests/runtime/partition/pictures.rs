@@ -1,14 +1,14 @@
-//! A video under way to another runner on a slow, distant link: an ask posted meanwhile reaches it
-//! about as soon as with nothing under way, since the owner sends a few parts a second, after every
-//! other message (docs/daemon/asks.md#another-runners-pictures).
+//! A video under way to another runner on a slow, distant link: asks posted meanwhile reach it as
+//! soon as with nothing under way, and none later than the one before, since the owner sends a few
+//! parts a second, after every other message, and a reader acknowledges parts together
+//! (docs/daemon/asks.md#another-runners-pictures).
 
 use super::super::ask_media::{SERVE, ask_in, get, mp4, work};
 use super::*;
 
-/// 4 Mbit/s each way, 20 ms away.
-const SLOW: u64 = 4_000_000 / 8;
-const DISTANT: Duration = Duration::from_millis(20);
-
+/// 20 Mbit/s each way, 120 ms away: a runner across an ocean from its log.
+const SLOW: u64 = 20_000_000 / 8;
+const DISTANT: Duration = Duration::from_millis(120);
 /// How many of runner `a`'s asks runner `b` lists.
 fn mirrored(b: &Setup) -> usize {
     let output = b.priory(&["asks", "--json"]);
@@ -41,7 +41,7 @@ fn an_ask_reaches_a_slow_runner_as_soon_while_a_5_mb_video_is_under_way_to_it() 
     let Some(database) = Database::new("pictures") else {
         return;
     };
-    let (mut a, _a_link) = runner_on(&database, "pictures", "a");
+    let (mut a, a_link) = runner_on(&database, "pictures", "a");
     let (mut b, b_link) = runner_on(&database, "pictures", "b");
     let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
     a.start_as(exe);
@@ -69,12 +69,13 @@ fn an_ask_reaches_a_slow_runner_as_soon_while_a_5_mb_video_is_under_way_to_it() 
         assert!(Instant::now() < deadline, "the ask never reached b");
         std::thread::sleep(Duration::from_millis(100));
     }
+    a_link.slow(SLOW, DISTANT);
     b_link.slow(SLOW, DISTANT);
-    let quiet = reached(&a, &b, &folder, "page.quiet");
+    let quiet = asks(&a, &b, &folder, "quiet", 3);
 
     let output = b.priory(&["asks", "--json"]);
-    let asks: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let url = asks["asks"]
+    let listed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let url = listed["asks"]
         .as_array()
         .unwrap()
         .iter()
@@ -83,14 +84,30 @@ fn an_ask_reaches_a_slow_runner_as_soon_while_a_5_mb_video_is_under_way_to_it() 
         .to_owned();
     let (mut server, address) = serving(&b, SERVE, &[("TEST_TOKEN", SERVE_TOKEN)]);
     assert_eq!(get(&address, &url, true).0, 202);
-    std::thread::sleep(Duration::from_secs(5));
-    let busy = reached(&a, &b, &folder, "page.busy");
+    let busy = asks(&a, &b, &folder, "busy", 5);
     server.kill().unwrap();
     server.wait().unwrap();
 
-    eprintln!("an ask reached b in {quiet:?} with nothing under way, {busy:?} with a video");
+    eprintln!("asks reached b in {quiet:?} with nothing under way, {busy:?} with a video");
+    // A pass that posts the minute's alive message and reports costs a few round trips more, so
+    // one ask in a few takes about 3 seconds longer, with a video or without.
+    let (slowest, quiet_slowest) = (busy.iter().max().unwrap(), quiet.iter().max().unwrap());
     assert!(
-        busy < quiet + Duration::from_secs(5),
+        *slowest < *quiet_slowest + Duration::from_secs(3),
         "{busy:?} with a video under way, against {quiet:?}"
     );
+    assert!(
+        busy[4] < busy[0] + Duration::from_secs(5),
+        "the asks fall behind as the video goes: {busy:?}"
+    );
+}
+
+/// How long each of `count` asks of `a`, one every 3 seconds, takes to reach `b`.
+fn asks(a: &Setup, b: &Setup, folder: &Path, name: &str, count: usize) -> Vec<Duration> {
+    (0..count)
+        .map(|at| {
+            std::thread::sleep(Duration::from_secs(3));
+            reached(a, b, folder, &format!("page.{name}{at}"))
+        })
+        .collect()
 }

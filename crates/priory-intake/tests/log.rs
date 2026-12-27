@@ -599,6 +599,41 @@ fn postgres_reads_at_most_a_megabyte_at_once_and_always_one_message() {
 }
 
 #[cfg(feature = "postgres")]
+#[test]
+fn postgres_a_read_whose_bytes_end_after_a_skipped_row_reads_on() {
+    let Some(store) = Postgres::new("skipped_bytes") else {
+        return;
+    };
+    let log = declared(&store);
+    log.publish(OUTPUT, &event(1)).unwrap();
+    let mut client =
+        ::postgres::Client::connect(&store.url(&store.url), ::postgres::NoTls).unwrap();
+    client
+        .execute(
+            "INSERT INTO priory_log_messages (output, id, published, message)
+             VALUES ($1, 'unparsed', now(), 'not a message')",
+            &[&OUTPUT],
+        )
+        .unwrap();
+    let big = Message::new(
+        "test.happened",
+        serde_json::json!({ "n": 2, "pad": "x".repeat(2 << 20) }),
+    );
+    log.publish(OUTPUT, &big).unwrap();
+    let first = log.read("daemon", OUTPUT, 100).unwrap();
+    log.ack("daemon", first.last().unwrap()).unwrap();
+
+    let read = log.read("daemon", OUTPUT, 100).unwrap();
+
+    assert_eq!(numbers_of(&first), [1]);
+    assert_eq!(
+        numbers_of(&read),
+        [2],
+        "an empty read would say the log is read to its end"
+    );
+}
+
+#[cfg(feature = "postgres")]
 fn numbers_of(read: &[priory_intake::log::Delivery]) -> Vec<u64> {
     read.iter()
         .map(|delivery| delivery.message.data["n"].as_u64().unwrap())

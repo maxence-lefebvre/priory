@@ -239,8 +239,8 @@ opens fetches nothing, and a video still loads nothing before Play video:
 
 1. The page reads `/api/asks/<runner>:<ask>/pictures/<n>?v=SHA256`. With no copy, the server
    publishes [`priory.ask.picture.wanted`](../reference/events.md#prioryaskpicturewanted) and
-   answers `202`, at most once a minute per picture, from a thread of its own so a hung log holds
-   no request. The page reads again after 1, 2, 4, 8, 15 and 30 seconds, counted again from each
+   answers `202`, at most once a minute per picture. One thread publishes the wants in turn, so a
+   hung log holds no request and 50 pictures hold one log connection. The page reads again after 1, 2, 4, 8, 15 and 30 seconds, counted again from each
    read that finds more parts, and keeps the box's height meanwhile. After 1 second the box says
    `Fetching it from <runner>`.
 2. The owner reads the want. It answers another runner's daemon or a view-only machine, and no
@@ -258,11 +258,17 @@ While a picture is on its way, the ask's answer waits for it as for a picture th
 `A picture of this ask is still on the way. Wait, or answer without it.` and Answer without it.
 
 The pace keeps every reader moving. A 5 MB video takes about 50 seconds, and a 200 KB picture
-about 2. The owner sends at most 128 KB a second, so a reader away for a night meets at most
-about 460 MB of parts for each hour that pictures were sent. A reader reads at most 1 MB of
-messages at once on a Postgres log, and always one, so a slow link moves too. A release before
-this one reads 100 messages at once, at most 1.7 MB of parts, which a 4 Mbit/s link carries
-within the log's 10 second timeout.
+about 2. When several sends are under way, the one with the fewest parts left goes first, so a
+small picture does not wait behind a large ask's. The owner publishes a second's parts in one
+transaction. Every machine reads every part, and acknowledges parts together with the next other
+message or at the end of what it read, so a video costs a distant reader few round trips.
+
+A reader reads at most 1 MB of messages at once on a Postgres log, and always one, so a slow link
+moves too. A release before this one reads 100 messages at once, at most 1.7 MB of parts, which a
+4 Mbit/s link carries within the log's 10 second timeout. The owner sends at most 128 KB a second,
+so a reader away for a night meets at most about 460 MB of parts for each hour that pictures were
+sent. Five 5 MB videos are about 34 MB of parts: a reader back after a night read them in 22
+seconds at 50 Mbit/s and 40 ms from the log, and in 50 seconds at 20 Mbit/s and 120 ms.
 
 The receiving machine trusts nothing the owner says. It checks that the bytes hash to the hash the
 post named, takes the type from their first bytes and refuses one that is not the posted type, and

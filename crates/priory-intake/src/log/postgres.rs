@@ -116,7 +116,7 @@ impl Postgres {
 
 /// How long a quiet connection waits before TCP checks the server is there, and between checks.
 /// The most bytes of messages one read carries past the first: a 4 Mbit/s link carries them in
-/// about 2 seconds, well within the timeout.
+/// about 2 seconds, well within the default timeout of 10.
 const READ_BYTES: i64 = 1024 * 1024;
 
 const KEEPALIVE: Duration = Duration::from_secs(10);
@@ -250,6 +250,36 @@ impl Log for Postgres {
         })
     }
 
+    fn publish_all(&self, output: &str, messages: &[Message]) -> Result<()> {
+        let output = output.to_owned();
+        let ids: Vec<String> = messages
+            .iter()
+            .map(|message| message.id.to_string())
+            .collect();
+        let bodies = messages
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        // One statement, so the batch costs the round trips of one publish.
+        self.run(move |client| {
+            let mut tx = client.transaction()?;
+            tx.execute(
+                "SELECT pg_advisory_xact_lock(hashtext('priory_log_publish'))",
+                &[],
+            )?;
+            tx.execute(
+                "INSERT INTO priory_log_messages (output, id, published, message)
+                 SELECT $1, batch.id, now(), batch.message
+                 FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS batch (id, message, at)
+                 ORDER BY batch.at
+                 ON CONFLICT (output, id) DO NOTHING",
+                &[&output, &ids, &bodies],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
     fn message(&self, seq: Seq) -> Result<Stored> {
         let row = self.run(move |client| {
             Ok(client.query_opt(
@@ -319,7 +349,9 @@ impl Log for Postgres {
                 return Ok(deliveries);
             };
             self.advance(consumer, output, seq)?;
-            if !deliveries.is_empty() || rows.len() < limit {
+            // A read cut short by its bytes may leave messages past a skipped row: read again
+            // until it finds a message or no row at all.
+            if !deliveries.is_empty() {
                 return Ok(deliveries);
             }
         }

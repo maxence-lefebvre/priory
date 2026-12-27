@@ -323,7 +323,8 @@ fn kept(tx: &Connection, ask: i64, n: i64, sha256: &str) -> rusqlite::Result<Opt
     .optional()
 }
 
-/// Queues the next parts of runner `me`'s sends, oldest send first: at most `BATCH` in a second,
+/// Queues the next parts of runner `me`'s sends, the one with the fewest parts left first, so a
+/// small picture does not wait behind a large ask's: at most `BATCH` in a second,
 /// and none while parts it queued before still wait for the log, so every other message it queues
 /// goes first and a lost log does not pile parts up.
 pub(crate) fn pace(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
@@ -342,7 +343,7 @@ pub(crate) fn pace(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
     let sends = tx
         .prepare(
             "SELECT sha256, desk, ask, n, parts, next, started FROM picture_sends
-             WHERE done IS NULL ORDER BY started, desk",
+             WHERE done IS NULL ORDER BY parts - next, started, desk",
         )?
         .query_map([], |row| {
             Ok((
@@ -368,20 +369,31 @@ pub(crate) fn pace(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
             )?;
             continue;
         }
-        while next < parts && left > 0 {
-            let piece: Vec<u8> = tx.query_row(
-                "SELECT substr(bytes, ?2, ?3) FROM picture_bytes WHERE sha256 = ?1",
-                params![sha256, next * RAW as i64 + 1, RAW as i64],
-                |row| row.get(0),
-            )?;
+        // One read of this tick's parts: each read of a blob loads it whole.
+        let count = left.min(parts - next);
+        let pieces: Vec<u8> = tx.query_row(
+            "SELECT substr(bytes, ?2, ?3) FROM picture_bytes WHERE sha256 = ?1",
+            params![sha256, next * RAW as i64 + 1, count * RAW as i64],
+            |row| row.get(0),
+        )?;
+        // An empty file still takes its one, empty part.
+        let chunks: Vec<&[u8]> = match pieces.is_empty() {
+            true => vec![&[]],
+            false => pieces.chunks(RAW).collect(),
+        };
+        for piece in chunks {
             let data = json!({
                 "runner": me, "ask": ask, "n": n, "sha256": sha256, "part": next,
-                "parts": parts, "body": Base64::encode_string(&piece),
+                "parts": parts, "body": Base64::encode_string(piece),
             });
             let id = format!("picture/{me}/{sha256}/{desk}/{started}/{next}");
             send(tx, &stamped(SENT, data, &id).subject(format!("{me}:{ask}")))?;
             next += 1;
             left -= 1;
+        }
+        // Bytes shorter than the post said end the send at what they hold.
+        if pieces.len() < (count as usize) * RAW {
+            next = parts;
         }
         tx.execute(
             "UPDATE picture_sends SET next = ?3, last = ?4,

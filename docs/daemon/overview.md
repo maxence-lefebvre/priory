@@ -19,7 +19,8 @@ in the inbox and routes it to a task ([routing.md](routing.md)). Without `--once
 events every second and starts runs ([runs.md](runs.md)).
 
 One pass reads at most 100 events, and on a Postgres log at most 1 MB of them past the first, so
-a slow link still moves. It stops after the event that brings it past 1 second. While
+a slow link still moves. It stops after the event that brings it past 1 second, or at the end
+of what it read when that event is a picture's part, which costs little to handle. While
 events are left, the next pass follows at once, so a burst does not hold the hooks and calls that
 wait on the loop. Two cases hold work until the log is read to its end:
 
