@@ -68,6 +68,14 @@ pub trait Log {
     /// Appends `message` to `output` and returns its seq, or the seq it already has when the
     /// output holds its id: the log keeps the first message of each id.
     fn publish(&self, output: &str, message: &Message) -> Result<Seq>;
+    /// Appends `messages` to `output` in order, as `publish` does each. A log across a network
+    /// sends them in one transaction.
+    fn publish_all(&self, output: &str, messages: &[Message]) -> Result<()> {
+        for message in messages {
+            self.publish(output, message)?;
+        }
+        Ok(())
+    }
     /// The message at `seq`.
     fn message(&self, seq: Seq) -> Result<Stored>;
     /// At most `limit` messages of `output` before `before`, or the newest, newest first.

@@ -34,8 +34,9 @@ pub(super) fn post(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Resu
         let Some(mut listed) = crate::listing::ask(tx, ask)? else {
             continue;
         };
-        // The post carries the plan once, beside the listing.
-        // Its pictures stay on this runner: their addresses name this server's ask.
+        // The post carries the plan once, beside the listing, and each picture's hash, not its
+        // address on this server or its bytes.
+        let pictures = super::pictures::posted(&listed);
         if let Some(listed) = listed.as_object_mut() {
             listed.remove("plan_file");
             listed.remove("pictures");
@@ -49,10 +50,13 @@ pub(super) fn post(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Resu
         if let Some(plan_file) = plan_file.as_object_mut() {
             plan_file.remove("pictures");
         }
-        let data = json!({
+        let mut data = json!({
             "runner": me, "ask": ask, "version": version, "kind": kind, "listed": listed,
             "plan_file": plan_file,
         });
+        if let Some(pictures) = pictures {
+            data["pictures"] = pictures;
+        }
         let id = format!("post/{me}/{ask}/{version}");
         let posted = stamped(POSTED, data, &id)
             .subject(format!("{me}:{ask}"))
