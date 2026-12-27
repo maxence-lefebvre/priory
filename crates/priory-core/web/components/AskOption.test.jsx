@@ -13,6 +13,11 @@ test("an idle option names itself and says why it stands out", () => {
   assert.doesNotMatch(html, /aria-busy|busy/);
 });
 
+test("an option that approves the attached plan says so, and what it does, before any tap", () => {
+  assert.match(draw({ recommended: true, approves: true, runs: true }), /<small>Recommended\. Approves the plan as shown\. The task will not ask again\. Runs a command<\/small>/);
+  assert.match(draw({ approves: true }), /<span>Merge<small>Approves the plan as shown\. The task will not ask again<\/small><\/span>/);
+});
+
 test("the pressed option shows its answer sending on itself, its label kept", () => {
   const html = draw({ recommended: true, sending: true, off: true });
   assert.match(html, /class="opt rec-opt chosen "/);

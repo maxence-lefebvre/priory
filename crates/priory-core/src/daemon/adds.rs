@@ -465,6 +465,22 @@ fn prepared(
     if let Some(missing) = crate::relate::missing(db, &add.relates)? {
         return Ok(Err(missing));
     }
+    let resolved = match &add.approved_named {
+        Some(named) => match crate::plan::carried::resolve(db, named) {
+            Ok(approved) => Some(request::Add {
+                approved_by: Some(approved),
+                ..add.clone()
+            }),
+            Err(refused) => return Ok(Err(format!("add refused: {refused}"))),
+        },
+        None => None,
+    };
+    let add = resolved.as_ref().unwrap_or(add);
+    if let (Adder::Run { task, .. }, Some(approved)) = (&adder, &add.approved_by)
+        && let Some(refused) = foreign_approval(db, *task, approved, "add")?
+    {
+        return Ok(Err(refused));
+    }
     let prepared = match adder {
         Adder::Person => request::prepare(factory, add, false, None, By::Person(None)),
         Adder::Unread => request::prepare(factory, add, true, None, By::Person(None)),
@@ -546,6 +562,11 @@ fn run_request(
     if let Some(held) = crate::subjects::held_elsewhere(db, &request.about(factory))? {
         return refused(held);
     }
+    if let Some(approved) = request.approved_by()
+        && let Some(foreign) = foreign_approval(db, task, approved, "request")?
+    {
+        return Ok(Err(foreign));
+    }
     let worker = match worker_of(db, factory, task, abbot, project, "request")? {
         Ok(worker) => worker,
         Err(refused) => return Ok(Err(refused)),
@@ -556,6 +577,23 @@ fn run_request(
         Ok(prepared) => Ok(Ok(prepared)),
         Err(why) => refused(why.to_string()),
     }
+}
+
+/// Why a run of task `task` may not name `approved`: a run names only an ask of its own task, so it
+/// never carries a person's approval of other work into the task it requests.
+fn foreign_approval(
+    db: &Connection,
+    task: i64,
+    approved: &request::ApprovedBy,
+    verb: &str,
+) -> Result<Option<String>, Error> {
+    let own = crate::plan::carried::own(db, task, approved)?;
+    Ok((!own).then(|| {
+        format!(
+            "{verb} refused: a run names only an ask of its own task in approvedBy, and ask {} is not task {task}'s",
+            approved.named()
+        )
+    }))
 }
 
 /// The reply `add` gives once `published` says what publishing did, taking in passes of the log

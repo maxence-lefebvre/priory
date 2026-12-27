@@ -129,7 +129,18 @@ const OpenAsk = memo(function OpenAsk({ ask }) {
   return ask.plan_file ? <>{why}<TaskSections task={{ plan_file: ask.plan_file, repo: ask.repo }} only={["plan"]} ask={ask} /></> : why;
 });
 
+// A step that Priory passed itself, as a person approved the plan in an earlier ask: Priory's mark, and the line that links that ask.
+const Carried = memo(function Carried({ id, carried }) {
+  const who = `Priory passed ${carried.step}`;
+  return (
+    <Entry id={id} kind="auto" mark={<Mark kind="auto" label={who} />} who={who} time={carried.at}>
+      <p className="said"><a href={`/asks/${encodeURIComponent(carried.ask_id)}`}>{carried.line}</a></p>
+    </Entry>
+  );
+});
+
 const Row = memo(function Row({ row, task, nameOf }) {
+  if (row.kind === "carried") return <Carried id={row.id} carried={row.item} />;
   if (row.kind === "ask") return <Answered id={row.id} ask={row.item} live={!ENDED.includes(task.state)} level={task.auto_answer} />;
   if (row.kind === "withdrawn") return <Withdrawn id={row.id} ask={row.item} />;
   if (row.kind === "event") return <Event id={row.id} event={row.item} task={task.id} nameOf={nameOf} />;

@@ -9,6 +9,7 @@ use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 mod attached;
+pub(crate) mod carried;
 mod comments;
 mod hints;
 
@@ -606,6 +607,16 @@ mod tests {
                     [step, outcome, summary],
                 )
                 .unwrap();
+        }
+
+        /// The folder the test's files live in, beside the task's worktree.
+        pub(super) fn home(&self) -> &Path {
+            &self.home
+        }
+
+        /// The task's worktree.
+        pub(super) fn worktree(&self) -> &Path {
+            &self.worktree
         }
 
         pub(super) fn write(&self, file: &str, text: &str, seconds_ago: u64) {

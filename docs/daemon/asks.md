@@ -177,6 +177,65 @@ approval". The match is narrow on purpose: on one history of 765 ended tasks it 
 whose plan waited, and none of the 63 others whose summary
 holds "approv".
 
+## A plan approved before its task
+
+A person often approves a plan in an outside ask, then requests the task that builds it. The
+task's own approval step would show the same plan again. With `--approved-by`, the step takes the
+earlier approval and asks nothing, while the plan is the one the person read.
+
+The asker marks the options that approve the attached plan as it stands, in the ask tool's
+`approves`. The workflow's human step names, in `approves_plan`, the option the approval takes.
+`priory request --approved-by ASK` and the outside `add` tool's `approvedBy` name the ask, by its
+number, `RUNNER:NUMBER` or its name. A run names only an ask of its own task, through its `add`
+tool or through `priory request` on a local log. On a local log, `priory request` finds the run's
+task by its `PRIORY_SESSION`, which the run itself can set: the check catches a mistake, and does
+not stop a run that sets another session.
+
+`priory asks` prints "(approves the plan as shown)" after each marked option's quotes, as the web
+view marks it. An answer with a marked option confirms that it approves the plan as shown.
+
+When the step is raised, Priory compares the documents it would show with the ones the ask
+showed, by their hashes and whatever their names. It passes the step to the option's next step
+only when all of these hold:
+
+- A person answered the ask, not autopilot, an auto answer, a lead or a session.
+- The answer is an option the asker marked in `approves`, with no comment or redirect.
+- The ask is not withdrawn, and was answered within 72 hours.
+- The ask named the task's repository, in `repo` or by its folder's `origin`.
+- The task came from the first request that named the ask: the runner that holds the ask binds it
+  once, in log order, to that request's message. A later request with the same key, such as
+  `--again` sends, gets no carry.
+- No document changed, appeared or went, and the ask cut none at 64 KB.
+
+Otherwise the step asks as before, and its text opens with one sentence, such as "You approved a
+plan for this in ask 893 on 26 Dec, and .priory/plan.md changed since." Before the next step's
+run starts, and before a prompt goes into a run that carried into it, Priory reads the answer and
+the documents again. When the answer was withdrawn, undone or changed, or a document changed, it
+brings the ask back. Words a person said that merged into the withdrawn prompt wait, once, for the
+task's next run.
+
+The checks end once the next step started: its run's session started, or its run confirmed the
+step's prompt. A `/compact` pasted first is not the step's prompt, and a failed start checks again
+at the next attempt. Once one of the task's steps asks a person, that answer decides, an older
+carry checks nothing more, and its thread line reads "then asked again" in place of "unchanged".
+
+A fault in these checks never stops the daemon. At the step, the step asks. Before a start, the
+task waits for the next tick and the tasks behind it still start. The daemon's log names the
+fault. When another runner's release posts no `approval`, the step asks and says so.
+
+The task's thread shows "Plan approved in ask 893 on 26 Dec, unchanged", with a link to the ask.
+`priory task ID` prints the same line, and `--json` serves it in `plan_carried`. An ask's post to
+other runners carries its `approval`, so a task on another runner checks it there.
+
+Known limits:
+
+- An approval carries over to plan approval steps only. `priory check` refuses an `approves_plan`
+  whose step runs a command or approves an irreversible step, and one whose option leads to a
+  step that runs a command, or to an irreversible step with no `autonomous`.
+- A carried approval never counts as the approval that an irreversible step or its guard needs.
+- An edit after the next step's run started is not checked.
+- A release before schema 257 carries no approval over, so the step asks as before.
+
 ## Pictures in an ask
 
 An ask shows a picture or a video that its text names as a Markdown image beneath `.priory/`, such

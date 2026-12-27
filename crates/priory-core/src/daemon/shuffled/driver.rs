@@ -39,6 +39,42 @@ effect = "irreversible"
 next = { opened = "done", failed = "stop" }
 "#;
 
+/// A plan step a person approves before the build, which may take an approval from before the
+/// task.
+const PLANNED: &str = r#"
+start = "plan"
+
+[[steps]]
+id = "plan"
+decides = "model"
+agent = "implementer"
+prompt = "Plan the issue."
+effect = "reversible"
+next = { passed = "approve-plan", failed = "stop" }
+
+[[steps]]
+id = "approve-plan"
+decides = "human"
+effect = "none"
+options = ["approved", "rejected"]
+approves_plan = "approved"
+next = { approved = "build", rejected = "stop" }
+
+[[steps]]
+id = "build"
+decides = "model"
+agent = "implementer"
+prompt = "Build the plan."
+effect = "reversible"
+next = { passed = "done", failed = "stop" }
+"#;
+
+/// The plan a planned task's run writes, and the one an outside ask attaches.
+const PLAN: &str = "# Plan\n- add the widget\n";
+
+/// The options of the outside ask that approves a plan before its task: the first approves it.
+const APPROVING: [&str; 2] = ["Build it", "Build it with changes"];
+
 const AGENT: &str = "+++\ndescription = \"Implements one task.\"\nharness = \"claude-code\"\n+++\nYou implement one issue.\n";
 
 const TRIGGER: &str = r#"
@@ -107,6 +143,13 @@ pub(super) struct Shuffle {
     worktree: BTreeMap<String, String>,
     /// The branches the daemon cannot read at the next result.
     unread: BTreeSet<String>,
+    /// Each start of a planned task's build, as a new run or the first prompt typed into a run
+    /// that carried into it: the task and the hash of its `.priory/plan.md` then.
+    pub(super) builds: Vec<(i64, Option<String>)>,
+    /// Each task with the approvals it had at its last build start in `builds`.
+    built: BTreeSet<(i64, i64)>,
+    /// How many plans were requested or edited, which makes each edit's text new.
+    plans: u32,
     ids: u128,
     /// The runner this daemon is, in a factory with runners.
     pub(super) runner: Option<&'static str>,
@@ -154,6 +197,7 @@ impl Shuffle {
             ("factory.toml", "name = \"demo\"\n"),
             ("agents/implementer/agent.md", AGENT),
             ("workflows/implement.toml", WORKFLOW),
+            ("workflows/planned.toml", PLANNED),
             ("triggers/agent-label.toml", TRIGGER),
         ]
         .into_iter()
@@ -184,6 +228,9 @@ impl Shuffle {
             results: Vec::new(),
             worktree: BTreeMap::new(),
             unread: BTreeSet::new(),
+            builds: Vec::new(),
+            built: BTreeSet::new(),
+            plans: 0,
             ids: 0,
             runner,
             said: None,
@@ -363,6 +410,9 @@ impl Shuffle {
                 released: self.task(task),
                 ..self.act(task, json!({ "act": "release" }))
             },
+            Step::Planned { approval } => self.planned(approval),
+            Step::PlanResult { edit, say } => self.plan_result(edit, say),
+            Step::PlanEdit => self.plan_edit(),
             Step::Reopen { task } => {
                 let Some(id) = self.task(task) else {
                     return skipped();
@@ -409,6 +459,172 @@ impl Shuffle {
         self.deliver(requested)
     }
 
+    /// The worktree of task `task` of the planned workflow, the only one Priory reads files in.
+    fn worktree_of(&self, task: i64) -> PathBuf {
+        self.dir.join("worktrees").join(task.to_string())
+    }
+
+    /// The newest task of the planned workflow.
+    fn newest_planned(&self) -> Option<i64> {
+        self.db
+            .query_row(
+                "SELECT max(id) FROM tasks WHERE workflow = 'planned'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("tasks read")
+    }
+
+    /// The hash of `.priory/plan.md` in the worktree of `task`, as an ask's plan stores it.
+    pub(super) fn plan_hash(&self, task: i64) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        let bytes = std::fs::read(self.worktree_of(task).join(".priory/plan.md")).ok()?;
+        Some(
+            Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        )
+    }
+
+    /// Notes the start of `task`'s build, unless it is a run of the build that the same approvals
+    /// started, as after an agent's ask.
+    fn built(&mut self, task: i64) {
+        let approvals: i64 = self
+            .db
+            .query_row(
+                "SELECT (SELECT count(*) FROM asks WHERE task = ?1 AND kind = 'step'
+                   AND answer IS NOT NULL) + (SELECT count(*) FROM plan_carries WHERE task = ?1)",
+                [task],
+                |row| row.get(0),
+            )
+            .expect("approvals read");
+        if self.built.insert((task, approvals)) {
+            self.builds.push((task, self.plan_hash(task)));
+        }
+    }
+
+    fn planned(&mut self, approval: u8) -> Done {
+        self.plans += 1;
+        let number = self.plans;
+        let mut data = json!({ "workflow": "planned", "key": format!("cli:plan-{number}"),
+            "band": "today", "lane": null, "trigger": "cli", "repo": REPO });
+        if approval > 0 {
+            let folder = self.dir.join("session");
+            std::fs::create_dir_all(&folder).expect("a folder");
+            let file = format!("plan-{number}.md");
+            std::fs::write(folder.join(&file), PLAN).expect("a plan");
+            let arguments = json!({ "question": "Build this plan?", "options": APPROVING,
+                "recommendation": "Build it", "tradeoff": "None.", "approves": [APPROVING[0]],
+                "repo": REPO, "plans": [file] });
+            let name = format!("plan-{number}");
+            let stored = tools::ask_outside(&mut self.db, &name, &arguments, Some(&folder), &[])
+                .expect("the ask stores");
+            let Ok(_) = stored else {
+                return skipped();
+            };
+            let ask: i64 = self
+                .db
+                .query_row("SELECT id FROM asks WHERE name = ?1", [&name], |row| {
+                    row.get(0)
+                })
+                .expect("the ask reads");
+            let (by, option) = match approval {
+                1 => ("serve", APPROVING[0]),
+                2 => ("autopilot", APPROVING[0]),
+                _ => ("serve", APPROVING[1]),
+            };
+            let answer = Called {
+                write: Answer {
+                    ask,
+                    text: option.to_owned(),
+                    revision: 1,
+                    run: false,
+                    by: by.into(),
+                    comments: Vec::new(),
+                },
+                call: None,
+            };
+            let trace = trace(&self.factory, self.runner);
+            let _ = tools::answer(&mut self.db, &answer, &trace, &|_, _| None)
+                .expect("the answer applies");
+            data["approved_by"] = json!({ "ask": ask });
+        }
+        let source = herdr_bus::Message::new(
+            "priory.task.requested.cli",
+            json!({ "text": "Build the widget", "person": "sam", "repo": REPO,
+                "time": self.now.to_string() }),
+        );
+        self.deliver(source);
+        data["source"] = json!(
+            self.delivered
+                .last()
+                .expect("just delivered")
+                .id
+                .to_string()
+        );
+        let key = data["key"].as_str().expect("a key").to_owned();
+        self.deliver(herdr_bus::Message::new("factory.task.requested", data).subject(key))
+    }
+
+    /// The newest planned task's plan run writes the plan and sends its result. With `say`, a
+    /// person's words join the next step's queued prompt before the daemon's next pass.
+    fn plan_result(&mut self, edit: bool, say: bool) -> Done {
+        let Some(task) = self.newest_planned() else {
+            return skipped();
+        };
+        if self.live_session(task).is_none() {
+            return skipped();
+        }
+        let at_plan = self
+            .db
+            .query_row(
+                "SELECT step = 'plan' FROM tasks WHERE id = ?1",
+                [task],
+                |row| row.get::<_, bool>(0),
+            )
+            .expect("tasks read");
+        if !at_plan {
+            return skipped();
+        }
+        // The file is fresh only after its run's start, which the clock may have moved past.
+        self.db
+            .execute(
+                "UPDATE runs SET started = strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch')
+                 WHERE task = ?1 AND step = 'plan' AND ended IS NULL",
+                rusqlite::params![task, jiff::Timestamp::now().as_second() - 60],
+            )
+            .expect("the run's start moves");
+        let folder = self.worktree_of(task).join(".priory");
+        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::write(folder.join("plan.md"), PLAN).expect("a plan");
+        let done = self.result_of(task, false, 1);
+        if say {
+            let act = json!({ "act": "say", "task": task, "text": "Keep the old name." });
+            let act: Act = serde_json::from_value(act).expect("an act line");
+            let trace = trace(&self.factory, self.runner);
+            let _ = tools::act(&mut self.db, &act, &trace).expect("the act applies");
+        }
+        if edit {
+            self.plan_edit();
+        }
+        done
+    }
+
+    fn plan_edit(&mut self) -> Done {
+        let Some(task) = self.newest_planned() else {
+            return skipped();
+        };
+        let plan = self.worktree_of(task).join(".priory/plan.md");
+        if !plan.exists() {
+            return skipped();
+        }
+        self.plans += 1;
+        let text = format!("{PLAN}- edit {}\n", self.plans);
+        std::fs::write(plan, text).expect("an edit");
+        Done::default()
+    }
+
     /// The branches of task `task`'s stack of `size`, bottom first, ending with its own.
     fn stack(task: i64, size: u8) -> Vec<String> {
         let own = format!("priory/{task}");
@@ -423,6 +639,10 @@ impl Shuffle {
         let Some(task) = self.task(task) else {
             return skipped();
         };
+        self.result_of(task, failed, stack)
+    }
+
+    fn result_of(&mut self, task: i64, failed: bool, stack: u8) -> Done {
         let Some(session) = self.live_session(task) else {
             return skipped();
         };
@@ -774,14 +994,33 @@ impl Shuffle {
     /// agent's `UserPromptSubmit` hook confirms it.
     fn type_prompts(&mut self) {
         let trace = trace(&self.factory, self.runner);
+        let mut building = Vec::new();
         for _ in 0..8 {
             let Some(found) = state::next_attempt(&self.db, &[]).expect("prompts read") else {
-                return;
+                break;
             };
+            let again = crate::plan::carried::retyped(&mut self.db, found.outbox, &self.factory)
+                .expect("the carry reads");
+            if again != crate::plan::carried::Again::Holds {
+                continue;
+            }
             let Some(typed) = state::attempt(&mut self.db, &found).expect("the prompt marks")
             else {
-                return;
+                break;
             };
+            crate::plan::carried::pasted(&self.db, typed.run, typed.compact)
+                .expect("the carry notes");
+            let build: Option<i64> = self
+                .db
+                .query_row(
+                    "SELECT runs.task FROM runs JOIN tasks ON tasks.id = runs.task
+                     WHERE runs.id = ?1 AND runs.step = 'build' AND tasks.workflow = 'planned'
+",
+                    [typed.run],
+                    |row| row.get(0),
+                )
+                .optional()
+                .expect("runs read");
             let submitted = Signal {
                 event: "UserPromptSubmit".into(),
                 session: typed.session.clone(),
@@ -790,6 +1029,10 @@ impl Shuffle {
             };
             state::signal(&mut self.db, &submitted, None, &trace, &|_| false)
                 .expect("the hook line applies");
+            building.extend(build);
+        }
+        for task in building {
+            self.built(task);
         }
     }
 
@@ -849,7 +1092,15 @@ impl Shuffle {
             load: 0.0,
             cpus: 64,
         });
+        // As the daemon's tick does, a task whose carry check failed waits for the next pass.
+        let faulted = std::cell::RefCell::new(std::collections::BTreeSet::new());
         for _ in 0..8 {
+            let checking = |admission: &state::Admission| {
+                faulted
+                    .borrow()
+                    .contains(&admission.task)
+                    .then(|| crate::plan::carried::FAULTED.to_owned())
+            };
             let pass = state::admissible(
                 &self.db,
                 &self.factory,
@@ -857,7 +1108,7 @@ impl Shuffle {
                 &share,
                 || &room,
                 &|_| true,
-                &|_| None,
+                &checking,
                 &|| None,
             )
             .expect("the queue reads");
@@ -882,6 +1133,24 @@ impl Shuffle {
                 .value
                 .step(&admission.step)
                 .expect("a known step");
+            // As the daemon's launch does, so an edit since a carried approval asks again.
+            let again = crate::plan::carried::recheck(
+                &mut self.db,
+                admission.task,
+                &step.id,
+                &self.factory,
+            );
+            let Ok(again) = again else {
+                faulted.borrow_mut().insert(admission.task);
+                continue;
+            };
+            if again != crate::plan::carried::Again::Holds {
+                continue;
+            }
+            let worktree = match admission.workflow.as_str() {
+                "planned" => self.worktree_of(admission.task).display().to_string(),
+                _ => format!("/nowhere/{}", admission.task),
+            };
             let branch = format!("priory/{}", admission.task);
             let prompt = tools::step_prompt(step);
             state::start(
@@ -894,7 +1163,7 @@ impl Shuffle {
                     session: &session,
                     repo: Some(REPO),
                     branch: Some(&branch),
-                    worktree: &format!("/nowhere/{}", admission.task),
+                    worktree: &worktree,
                     prompt: admission.fresh.then_some(prompt.as_str()),
                     ending: &tools::ending(step),
                     shared: false,
@@ -914,6 +1183,10 @@ impl Shuffle {
                 },
             )
             .expect("the run starts");
+            crate::plan::carried::started(&self.db, admission.task).expect("the carry notes");
+            if step.id == "build" {
+                self.built(admission.task);
+            }
             let trace = trace(&self.factory, self.runner);
             state::signal(
                 &mut self.db,

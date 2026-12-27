@@ -115,6 +115,21 @@ pub(super) enum Step {
     Release {
         task: u8,
     },
+    /// A task of the planned workflow is requested. With `approval` 1 to 3 its request names an
+    /// outside ask that attached the plan: answered by a person with the option marked as approving
+    /// it, by autopilot with that option, or by a person with an unmarked option.
+    Planned {
+        approval: u8,
+    },
+    /// The newest planned task's plan run writes `.priory/plan.md` and sends its result. With
+    /// `say`, a person's words then join the next step's queued prompt, and with `edit`, the plan
+    /// is edited again, both before the daemon's next pass.
+    PlanResult {
+        edit: bool,
+        say: bool,
+    },
+    /// Someone edits the newest planned task's `.priory/plan.md`.
+    PlanEdit,
     /// A person revives task `task` at `implement` once it failed or was dropped, though a newer
     /// task of its key may have ended.
     Reopen {
@@ -176,6 +191,9 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         4 => task().prop_map(|task| Step::Say { task }),
         1 => task().prop_map(|task| Step::Hold { task }),
         1 => task().prop_map(|task| Step::Release { task }),
+        1 => (0..4u8).prop_map(|approval| Step::Planned { approval }),
+        1 => (any::<bool>(), any::<bool>()).prop_map(|(edit, say)| Step::PlanResult { edit, say }),
+        1 => Just(Step::PlanEdit),
         1 => task().prop_map(|task| Step::Reopen { task }),
         1 => Just(Step::Restart),
         1 => Just(Step::Upgrade),
@@ -193,8 +211,32 @@ pub(super) fn chunk() -> impl Strategy<Value = Vec<Step>> {
             Step::AllGreen { task, pull },
         ]),
         1 => held_asleep(),
+        1 => planned(),
         1 => older_back(),
     ]
+}
+
+/// A planned task's request, its plan's result, and now and then an edit or a person's answer.
+fn planned() -> impl Strategy<Value = Vec<Step>> {
+    (
+        0..4u8,
+        prop::bool::weighted(0.3),
+        prop::bool::weighted(0.3),
+        prop::bool::weighted(0.2),
+        0..3u8,
+    )
+        .prop_map(|(approval, edit, say, later, ask)| {
+            let mut steps = vec![Step::Planned { approval }, Step::PlanResult { edit, say }];
+            if later {
+                steps.push(Step::PlanEdit);
+            }
+            steps.push(Step::Answer {
+                ask,
+                option: 0,
+                stale: false,
+            });
+            steps
+        })
 }
 
 /// The oldest task fails, a new request of its issue makes a newer task of its key that ends, and

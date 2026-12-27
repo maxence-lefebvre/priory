@@ -98,3 +98,17 @@ export const PlanWide1440 = { args: { width: 1440, task: PLAN_TASK, asks: [PLAN_
 export const ManyOptions = { args: { width: 390, asks: [{ ...ASK, options: ["1 minute", "5 minutes", "25 minutes", "1 hour", "never"], recommendation: "5 minutes" }] } };
 
 export const Command = { args: { width: 390, asks: [{ ...ASK, command: { argv: ["gh", "pr", "create", "--fill"], runs: ["open"], target: "worktree", dir: "~/work/shop" } }] } };
+
+/** A plan a person approved in an earlier ask: Priory passed the approval step itself, and one line links that ask. */
+export const CarriedApproval = {
+  args: {
+    width: 390,
+    asks: [],
+    task: {
+      ...TASK, step: "implement", state: "running", turn: { party: "agent", why: "implements the plan" }, pull_request: null, inbox: [], asks: [],
+      runs: [{ id: 101, step: "plan", agent: "implementer", started: ago(30), ended: ago(12), end: "moved", outcome: "passed" }, { id: 102, step: "implement", agent: "implementer", started: ago(11) }],
+      results: [{ run: 101, step: "plan", outcome: "passed", summary: "Plan the retry queue: a table and one column.", created: ago(12), links: [] }],
+      plan_carried: [{ step: "approve-plan", target: "implement", ask_id: "893", ask: 893, at: ago(12), line: "Plan approved in ask 893 on 26 Dec, unchanged", broken: false }],
+    },
+  },
+};
