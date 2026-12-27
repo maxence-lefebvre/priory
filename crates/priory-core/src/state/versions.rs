@@ -336,8 +336,8 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 244 only adds `guides` and `guide_answers`: a release before it serves no guide and leaves
     // the rows, and a guide it left running reads as stopped by the next release.
     Kind::Additive,
-    // 245 only adds two null columns to `jams`: a release before it names another runner's jam
-    // by its task number, as before.
+    // 245 only adds `jam_heads`: a release before it names another runner's jam by its task
+    // number, as before, and leaves the rows.
     Kind::Additive,
 ];
 

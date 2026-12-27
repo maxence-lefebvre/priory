@@ -801,8 +801,12 @@ CREATE TABLE IF NOT EXISTS guide_answers (
 PRAGMA user_version = 244;
 ";
 
-/// The head's key and title of another runner's jam, which this machine's tasks table lacks.
-pub(super) const SCHEMA_245: &str = "ALTER TABLE jams ADD COLUMN key TEXT;
-ALTER TABLE jams ADD COLUMN title TEXT;
+// The head's key and title of another runner's jam, which this machine's tasks table lacks. A side
+// table, unlike ADD COLUMN, runs again on a file the upgrade tests set back.
+pub(super) const SCHEMA_245: &str = "CREATE TABLE IF NOT EXISTS jam_heads (
+  jam   INTEGER PRIMARY KEY,
+  key   TEXT,
+  title TEXT
+);
 PRAGMA user_version = 245;
 ";

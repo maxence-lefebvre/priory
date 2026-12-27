@@ -29,10 +29,11 @@ pub(crate) fn attach(db: &Connection, items: &mut [Value], now: Timestamp) -> ru
     }
     let me = crate::runners::me(db)?;
     let mut read = db.prepare_cached(&format!(
-        "SELECT jams.runner, coalesce(jams.key, tasks.key), jams.task, jams.resource, jams.missing,
+        "SELECT jams.runner, coalesce(jam_heads.key, tasks.key), jams.task, jams.resource, jams.missing,
            jams.holders, jams.since, EXISTS (SELECT 1 FROM tasks AS agent WHERE agent.id = jams.agent
-             AND agent.state NOT IN ('done', 'failed', 'dropped')), jams.title, {}
-         FROM jams LEFT JOIN tasks ON tasks.id = jams.task WHERE jams.id = ?1",
+             AND agent.state NOT IN ('done', 'failed', 'dropped')), jam_heads.title, {}
+         FROM jams LEFT JOIN jam_heads ON jam_heads.jam = jams.id
+           LEFT JOIN tasks ON tasks.id = jams.task WHERE jams.id = ?1",
         crate::listing::TITLE
     ))?;
     for item in items.iter_mut().filter(|item| item["kind"] == "jam") {

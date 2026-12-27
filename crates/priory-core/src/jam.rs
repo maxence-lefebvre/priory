@@ -252,13 +252,11 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rus
         .as_array()
         .map_or_else(|| json!([]), |holders| json!(holders));
     tx.execute(
-        "INSERT INTO jams (runner, task, key, title, resource, missing, holders, line, since, alarmed)
-         VALUES (?1, coalesce((SELECT id FROM tasks WHERE key = ?2), 0), nullif(?2, ''), ?3, ?4,
-           ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO jams (runner, task, resource, missing, holders, line, since, alarmed)
+         VALUES (?1, coalesce((SELECT id FROM tasks WHERE key = ?2), 0), ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             runner,
             key,
-            data["title"].as_str(),
             resource,
             data["missing"].as_str(),
             holders.to_string(),
@@ -268,6 +266,10 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, now: Timestamp) -> rus
         ],
     )?;
     let jam = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO jam_heads (jam, key, title) VALUES (?1, nullif(?2, ''), ?3)",
+        params![jam, key, data["title"].as_str()],
+    )?;
     if now.duration_since(message.time) > crate::runners::GAP {
         return Ok(());
     }
