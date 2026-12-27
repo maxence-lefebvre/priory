@@ -203,6 +203,7 @@ pub fn cost(
             "SELECT json_extract(event, '$.data.task') AS task,
                CASE type WHEN 'factory.handler.called' THEN 'handler'
                  WHEN 'factory.summarizer.called' THEN 'summarizer'
+                 WHEN 'factory.guide.called' THEN 'guide'
                  ELSE json_extract(event, '$.data.step') END AS step,
                coalesce(json_extract(event, '$.data.model'), '-') AS model,
                sum(json_extract(event, '$.data.tokens.input')),
@@ -212,7 +213,7 @@ pub fn cost(
                count(json_extract(event, '$.data.tokens')) = count(*)
              FROM trace WHERE json_extract(event, '$.data.workflow') = ?1 AND time >= ?2
              AND (type IN ('factory.handler.called', 'factory.summarizer.called',
-                 'factory.debate.turn_ended')
+                 'factory.guide.called', 'factory.debate.turn_ended')
                OR (type = 'factory.step.ended'
                AND json_extract(event, '$.data.decider') = 'model'
                AND json_extract(event, '$.data.debate') IS NULL))
@@ -534,6 +535,7 @@ pub fn costs(
         "agent" => {
             "CASE trace.type WHEN 'factory.handler.called' THEN 'handler'
                WHEN 'factory.summarizer.called' THEN 'summarizer'
+               WHEN 'factory.guide.called' THEN 'guide'
                ELSE coalesce(runs.agent, '-') END"
         }
         "model" => "coalesce(json_extract(trace.event, '$.data.model'), '-')",
@@ -592,7 +594,7 @@ pub fn costs(
              LEFT JOIN runs ON runs.id = CAST(json_extract(trace.event, '$.data.run') AS INTEGER)
              WHERE trace.time >= ?1 AND trace.time < ?3
              AND (trace.type IN ('factory.handler.called', 'factory.summarizer.called',
-                 'factory.debate.turn_ended')
+                 'factory.guide.called', 'factory.debate.turn_ended')
                OR (trace.type = 'factory.step.ended'
                AND json_extract(trace.event, '$.data.decider') = 'model'
                AND json_extract(trace.event, '$.data.debate') IS NULL))

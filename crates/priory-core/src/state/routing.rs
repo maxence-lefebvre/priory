@@ -639,8 +639,11 @@ pub(crate) fn route_in(
                 })?;
             let text = message.data["text"].as_str().unwrap_or_default();
             let text = format!("{}{text}", crate::tools::SAYS);
-            // An agent that cannot hear it yet reads the request with its next prompt instead.
-            if crate::tools::say_or_hold(tx, task, &text, &state, &factory.workflows)?.is_err() {
+            // An agent that cannot hear it yet reads the request with its next prompt instead, and
+            // the inbox lists a task that has not started as unheard.
+            if crate::tools::unstarted(tx, task)?
+                || crate::tools::say_or_hold(tx, task, &text, &state, &factory.workflows)?.is_err()
+            {
                 tx.execute("UPDATE inbox SET outcome = 'kept' WHERE seq = ?1", [seq])?;
                 kill.extend(crate::tools::event(tx, task, seq, factory)?.1);
             } else {
@@ -682,6 +685,7 @@ pub(crate) fn route_in(
         .map(|(repo, number)| route::pull_request(repo, number))
     {
         kill.extend(crate::tools::timeouts_ended(tx, factory, &pull, None)?);
+        kill.extend(crate::tools::reruns::passed(tx, factory, &pull)?);
     }
     // After the delivery above, so the close reaches its subscribers.
     if [CLOSED, ISSUE_CLOSED].contains(&message.kind.as_str()) {

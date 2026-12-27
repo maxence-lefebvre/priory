@@ -508,7 +508,7 @@ priory unsubscribe 7 linear:ENG-7
 ```
 
 `POST /api/subscribe` and `POST /api/unsubscribe` are their twins on `priory serve`
-([serve.md](serve.md#writes)).
+([serve-writes.md](serve-writes.md#writes)).
 
 `priory task ID --json` and `/api/tasks/ID` list the live subscriptions as `subscriptions`.
 
@@ -535,7 +535,8 @@ issue the caller's issue duplicates, or the reverse. It does not end the turn. T
   carries it after the turn;
 - as a prompt that wakes it, when it sleeps at a model step;
 - on its open step ask, when a person decides;
-- with the first prompt of the step after a debate, during one.
+- with the first prompt of the step after a debate, during one;
+- with its first prompt, when it has not started yet.
 
 It answers with `message` too. A pair of tasks may send each other six messages an hour. See
 [Two tasks on the same work](../daemon/routing.md#two-tasks-on-the-same-work).
@@ -555,7 +556,6 @@ It answers with `message` too. A pair of tasks may send each other six messages 
 | `a debate turn ends with position` | the caller is in a debate turn |
 | `task <a> and task <b> sent each other 6 messages in the last hour: ...` | the pair already sent six messages, in either direction, in the last hour |
 | `task <id> is at step <step>, which no agent runs` | the task waits at a human step with no open ask |
-| `task <id> has no run yet: say it once its agent started` | the task's agent has not started |
 
 ## `hand_over(task, summary)`
 
@@ -1007,7 +1007,7 @@ on a person's Runbooks page, or closes one that its own task opened. It does not
 task run and a jam agent's run get it; an investigator's run, `priory mcp --outside` and the gateway
 do not.
 
-To open, it takes the body of [`POST /api/runbooks`](serve.md#writes), with the same limits:
+To open, it takes the body of [`POST /api/runbooks`](serve-writes.md#writes), with the same limits:
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |

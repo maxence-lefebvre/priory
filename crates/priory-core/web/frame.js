@@ -8,7 +8,7 @@ export const searchOf = (href) => /\?[^#]*/.exec(href)?.[0] ?? "";
 export const parts = (href) => pathOf(href).split("/").filter(Boolean);
 
 /** Another runner's task in an address, `<runner>:<key>` with the key percent-encoded. */
-export const remoteTask = (id) => (/^[^:/]+:[^/]+$/.test(id || "") ? id : null);
+const remoteTask = (id) => (/^[^:/]+:[^/]+$/.test(id || "") ? id : null);
 
 /**
  * Where `href` leads: the page, and the ask, task or batch it opens. A task here is its number,
@@ -23,6 +23,7 @@ export function where(href) {
     ask: here === "asks" && id ? decoded(id) : null,
     task: here === "tasks" ? (number ? Number(number) : remoteTask(id)) : null,
     batch: here === "batches" && number ? number : null,
+    review: here === "review" && number ? Number(number) : null,
     menu: here === "menu" ? decoded(id ?? "") : null,
   };
 }
@@ -69,13 +70,13 @@ export const navPanels = (layout) => [...new Set(leaves(layout))];
 export const shownTab = (children, list) => children.find((child) => leaves(child).includes(list)) || children[0];
 
 // The panels the view file's tree draws: each tabs node shows one child.
-export function shownPanels(node, list) {
+function shownPanels(node, list) {
   if (node.panel) return [node.panel];
   const [kind, children] = Object.entries(node)[0];
   return kind === "tabs" ? shownPanels(shownTab(children, list), list) : children.flatMap((child) => shownPanels(child, list));
 }
 
-export const plain = (layout) => Boolean(layout.tabs?.every((child) => child.panel));
+const plain = (layout) => Boolean(layout.tabs?.every((child) => child.panel));
 
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
 const OWN_PAGE = ["work"];
@@ -87,7 +88,9 @@ const UTILITY = ["history", "menu", "journals", "abbots"];
  * list panels it draws.
  */
 export function shellOf(at, { size, list, layout }) {
-  const { here, ask, task, batch, menu } = at;
+  const { here, ask, task, batch, menu, review } = at;
+  // A review takes the screen: the rail folds to icons, and a smaller screen's tab bar goes.
+  if (review) return size === "wide" ? { grid: "wide no-drawer reviewing", nav: "work", panels: [] } : { grid: `${size} no-drawer`, nav: null, panels: [] };
   const detail = Boolean(task || batch);
   // The menu's Flows stays the Flows tab's, where a view file has one.
   const entry = detail ? "work" : menu === "workflows" && leaves(layout).includes("workflow") ? "workflow" : here;
@@ -104,7 +107,8 @@ export function shellOf(at, { size, list, layout }) {
  * What fills the shell: `main` is one part or the view file's tree, and `drawer` whether a drawer
  * stands beside it. A part is { kind, name, id }: a `list` beside others, a `page` alone, a `detail`.
  */
-export function partsOf({ here, ask, task, batch }, { grid, panels }, { size, layout }) {
+export function partsOf({ here, ask, task, batch, review }, { grid, panels }, { size, layout }) {
+  if (review) return { main: { kind: "detail", name: "review", id: review }, drawer: false };
   if (task) return { main: { kind: "detail", name: "tasks", id: task }, drawer: false };
   if (batch) return { main: { kind: "detail", name: "batches", id: batch }, drawer: false };
   if (size === "compact") return { main: ask ? { kind: "detail", name: "asks", id: ask } : { kind: "page", name: here }, drawer: false };
@@ -141,12 +145,13 @@ export function step(trail, href, entry) {
 
 /**
  * The card the Desk lands on as the person arrives at `href` with no card or list named, else
- * null. It lands once: a redraw, a new read or a new turn never moves the card (whose-turn.md, slice 8).
+ * null, in the list's order when `asks` holds the asks listing. It lands once: a redraw, a new
+ * read or a new turn never moves the card (whose-turn.md, slice 8).
  */
-export function arrive(desk, href) {
+export function arrive(desk, href, asks = []) {
   if (where(href).here !== "desk") return null;
   const query = new URLSearchParams(searchOf(href));
-  return query.has("card") || query.has("list") ? null : landing(desk);
+  return query.has("card") || query.has("list") ? null : landing(desk, asks);
 }
 
 /** What a new history entry for `href` holds. */

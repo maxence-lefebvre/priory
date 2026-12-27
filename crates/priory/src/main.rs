@@ -26,7 +26,7 @@ use crate::inspect::bench::bench;
 use crate::inspect::reports::report;
 use crate::inspect::score::{calibrate, score};
 use crate::inspect::{costs, evidence, grades, list, prompt_eval, recap, runs_json, trace};
-use crate::run::control::{act, autopilot, hold, move_task, pause};
+use crate::run::control::{act, autopilot, hold, move_task, pause, unsay};
 use crate::run::daemon::{
     gateway, intake_pre, intake_run, serve, serve_http, upgrade_probe, upgrade_startable,
 };
@@ -205,6 +205,7 @@ fn main() -> ExitCode {
             None,
             false,
         ),
+        Some("unsay") => unsay(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("quiet") => quiet(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("budget") => {
             budget::budget(args.map(|arg| arg.to_string_lossy().into_owned()).collect())

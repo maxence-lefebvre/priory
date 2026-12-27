@@ -12,7 +12,7 @@ const to = (path, set, query, drop, hash) => {
 };
 
 /** The Desk's lists, by the Asks list's view each took: the person's turns, then the asks by state. */
-export const DECK_LISTS = { open: "yours", snoozed: "snoozed", answered: "answered", all: "asks" };
+const DECK_LISTS = { open: "yours", snoozed: "snoozed", answered: "answered", all: "asks" };
 
 // The factory menu took these pages: More, Flows, Memories and Settings.
 const MENU = { more: "/menu", workflow: "/menu/workflows", memories: "/menu/memories" };

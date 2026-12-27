@@ -300,6 +300,9 @@ fn a_new_task_gets_its_tldr_from_the_summarizer_agent_and_its_cost_is_reported()
     );
     let args = fs::read_to_string(setup.dir.join("fake/handler-args.log")).unwrap();
     assert!(args.contains("haiku"), "{args}");
+    assert!(args.contains("--tools\n\n"), "{args}");
+    let attachments = fs::read_to_string(setup.dir.join("fake/handler-attachments.log")).unwrap();
+    assert_eq!(attachments, "1\n");
     until("the summarizer's record", || {
         !setup.records("factory.summarizer.called").is_empty()
     });

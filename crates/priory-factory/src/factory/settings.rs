@@ -1,5 +1,5 @@
 //! The top-level keys of `factory.toml` and its `[patterns]`, `[upgrade]`, `[telemetry]`,
-//! `[notify]`, `[desk]`, `[search]` and `[log]` tables.
+//! `[notify]`, `[desk]`, `[sessions]`, `[search]` and `[log]` tables.
 
 use super::{
     Asks, AutoAnswer, Autopilot, BatchDefaults, Caps, Cloud, Consult, Decisions, IntakeSettings,
@@ -62,11 +62,15 @@ pub struct Settings {
     #[serde(default)]
     pub search: Search,
     #[serde(default)]
+    pub review: Review,
+    #[serde(default)]
     pub log: EventLog,
     pub telemetry: Option<Telemetry>,
     pub notify: Option<Notify>,
     #[serde(default)]
     pub desk: Desk,
+    #[serde(default)]
+    pub sessions: Sessions,
     pub serve: Option<Serve>,
     pub webhooks: Option<Webhooks>,
     pub slack: Option<Slack>,
@@ -306,6 +310,33 @@ pub struct Desk {
     pub repeat: Option<Duration>,
 }
 
+/// How the daemon answers a dialog that holds a run's prompts back.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Sessions {
+    /// How Claude Code resumes a session it offers to resume from a summary; `summary` when unset.
+    pub resume: Option<Resume>,
+    /// How long a dialog may hold a run's prompts back before the daemon ends the run and blocks
+    /// its task; 1 hour when unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub dialog_timeout: Option<Duration>,
+}
+
+/// How a resumed Claude Code session that is old and large starts again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Resume {
+    /// From a summary of the session, which costs far fewer tokens.
+    #[default]
+    Summary,
+    /// The full session as it was, which keeps every file and output the agent read.
+    Full,
+}
+
+/// How long a dialog may hold a run's prompts back when `[sessions] dialog_timeout` is unset.
+pub const DIALOG_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
 /// How long a review limit holds before the desk shows it, when `[queue] review_limit_notice` is
 /// unset.
 pub const REVIEW_LIMIT_NOTICE: Duration = Duration::from_secs(24 * 60 * 60);
@@ -326,6 +357,14 @@ pub struct Search {
     pub model: Option<String>,
     /// A command that reads text on stdin and prints a JSON array of floats, instead of `model`.
     pub command: Option<String>,
+}
+
+/// What a review in the web view uses.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Review {
+    /// The agent whose model and effort write a pull request's review guide, `haiku` when unset.
+    pub guide: Option<String>,
 }
 
 /// Where the event log lives: herdr-bus's file on this machine, or a Postgres database that

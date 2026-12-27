@@ -31,7 +31,8 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_210, SCHEMA_211, SCHEMA_212, SCHEMA_213, SCHEMA_214, SCHEMA_215, SCHEMA_216, SCHEMA_217,
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
-    SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240,
+    SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
+    SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245,
 ];
 
 /// What a migration does to the releases before it.
@@ -322,6 +323,21 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 240 only adds `evidence_shots`: a release before it shows no viewport, scheme or before, and
     // its sweep leaves the rows of the items it removes, which name no item again.
+    Kind::Additive,
+    // 241 only adds `gate_clocks` and the triggers that clear them: a release before it times each
+    // gate from when it was stored, as before, and leaves the rows.
+    Kind::Additive,
+    // 242 only adds `late_says`: a release before it never delivers or refuses a say kept there,
+    // so the person hears nothing more of it, and leaves the rows.
+    Kind::Additive,
+    // 243 only adds `run_scopes`: a release before it ends no run's leftovers, as before, and
+    // leaves the rows, which a release after it reads again.
+    Kind::Additive,
+    // 244 only adds `guides` and `guide_answers`: a release before it serves no guide and leaves
+    // the rows, and a guide it left running reads as stopped by the next release.
+    Kind::Additive,
+    // 245 only adds `run_dialog_screens` and the trigger that clears it: a release before it
+    // answers no dialog, ends no run a dialog holds, and leaves the rows.
     Kind::Additive,
 ];
 

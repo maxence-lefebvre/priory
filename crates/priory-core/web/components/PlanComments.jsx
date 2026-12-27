@@ -191,8 +191,7 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
   const shared = { part, under, low, high, remarks, composer, list };
   return (
     <>
-      <p className="note pnote"><span>{`Tap a ${lines ? "line number" : "block"} to comment on it, and another to take in a range. Comments go with your answer to revision ${ask.revision}.`}</span>
-        {parsed ? <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => keepDraft(key, { raw: !raw })}><Icon name="file-text" size="s15" />Source lines</button> : null}</p>
+      <p className="note pnote">{`Tap a ${lines ? "line number" : "block"} to comment, another for a range.`}</p>
       {lines
         // A selection made while the plan parses keeps the source lines, so the tree landing never takes the comment box away.
         ? <RawLines {...shared} onPick={held((line) => { const next = pickSource({ selected, raw }, line, !parsed); pick(next.selected, next.raw); })} />
@@ -204,6 +203,15 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
       {part.truncated ? <p className="note"><Icon name="file-text" size="s15" /><span>{`Showing the first 64 KB. Read the rest at ${part.path || part.from}.`}</span></p> : null}
     </>
   );
+});
+
+/** "Source lines" of a part that parses, on its heading row: the numbered lines in place of its blocks, the same way. */
+export const SourceToggle = memo(function SourceToggle({ part, ask }) {
+  const key = draftKey(ask, part);
+  const { raw } = useStore(planDrafts).get(key) ?? NO_DRAFT;
+  const parsed = useParsed(part.text);
+  if (!parsed) return null;
+  return <button type="button" className="ghost" aria-pressed={raw ? "true" : "false"} onClick={() => keepDraft(key, { raw: !raw })}><Icon name="file-text" size="s15" />Source lines</button>;
 });
 
 /**

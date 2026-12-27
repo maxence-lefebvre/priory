@@ -214,7 +214,8 @@ else on this page holds as written.
   a reply makes the same call, so it applies once.
 - **A wake.** Once an ask is answered, a wait fires or anything else is queued for the task after
   `ask` or `wait`, the daemon sends it on the stdin of `claude -p --cloud SESSION`, which starts the
-  session's next turn. Its outbox rows end `confirmed`, or `uncertain` when the send failed, ran
+  session's next turn. It runs with [file mentions](guard.md#file-mentions) off, so the local CLI
+  sends no file of this machine that the text names. Its outbox rows end `confirmed`, or `uncertain` when the send failed, ran
   past `command_timeout` or a daemon stopped meanwhile, so the desk shows them.
 - **The end.** `result` is an end signal too. The daemon keeps it and looks for the push within 15
   seconds. A look that began after the result takes the pushed commit of the run's branch, with or

@@ -23,7 +23,7 @@ const Seeded = ({ seed, server, children }) => {
 
 // Sizes a story can run at, as `globals: { viewport: { value: "keyboard" } }`.
 const size = (name, width, height) => ({ name, styles: { width: `${width}px`, height: `${height}px` }, type: width < 600 ? "mobile" : "desktop" });
-const SIZES = { phone: size("Phone", 390, 844), keyboard: size("Phone, keyboard open", 390, 510), wide: size("Wide", 1280, 800) };
+const SIZES = { phone: size("Phone", 390, 844), keyboard: size("Phone, keyboard open", 390, 510), wide: size("Wide", 1280, 800), desktop: size("Desktop", 1440, 900) };
 
 export default {
   globalTypes: {
@@ -36,8 +36,11 @@ export default {
       toolbar: { title: "Mode", items: ["system", "light", "dark"], dynamicTitle: true },
     },
   },
-  initialGlobals: { theme: "graphite", mode: "system" },
-  parameters: { viewport: { options: SIZES } },
+  // `web:stories` runs each story in light and in dark (vitest.config.js).
+  initialGlobals: { theme: "graphite", mode: import.meta.env.STORY_MODE ?? "system" },
+  // An a11y violation fails the story under `web:stories`. A story with a known larger fault sets
+  // `a11y: { test: "todo" }` and names the fault beside it.
+  parameters: { viewport: { options: SIZES }, a11y: { test: "error" } },
   // A narrow story runs on a touch screen under `web:stories` (hands.js), as a phone does.
   async beforeEach(context) {
     const seat = globalThis.priorySeat;

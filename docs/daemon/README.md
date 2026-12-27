@@ -21,6 +21,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [runs.md](runs.md): starting a harness, recipes, the queue, lanes, the review limit, keep busy, holds.
 - [room.md](room.md): admitting a run, urgent wakes, jams, the memory gate and the agents slice.
 - [runners.md](runners.md): task owners in a factory of several runners, leases and `priory give`.
+- [claims-model.md](claims-model.md): the TLA+ model of claims and leases, what TLC proves and how to run it.
 - [sandboxes.md](sandboxes.md): the bubblewrap jail of a workflow's `sandbox`.
 - [secrets.md](secrets.md): the variables a run keeps and the secrets it names.
 - [sessions.md](sessions.md): shared sessions, the context gauge, compaction, attaching, kept runs, trust.
@@ -40,6 +41,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [decisions.md](decisions.md): decision models, triage of feedback and `priory calibrate`.
 - [debates.md](debates.md): debate steps, their end, their cost and their report.
 - [evidence.md](evidence.md): evidence items, the `record` command and the Evidence section.
+- [guides.md](guides.md): a pull request's review guide, its run, its checks and its quiz.
 - [reports.md](reports.md): a workflow's section reports, and a person's picks on them.
 - [health.md](health.md): run verdicts, failed or blocked tasks, budgets, repair and stalls.
 - [desk.md](desk.md): the desk and what a person does from it.

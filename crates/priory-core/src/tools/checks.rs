@@ -311,7 +311,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             return Ok((asked, None));
         }
         // Not green at a head that may still conflict: a newer event or `ci_timeout` decides.
-        return Ok((stack_green(tx, wait, task, false, &stack)?, None));
+        return Ok((stack_green(tx, wait, task, (false, &commit), &stack)?, None));
     }
     let mut checks = seen
         .iter()
@@ -324,7 +324,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
     let Some(check) = checks.next().or_else(snapshot) else {
         // A stack's gate at a new head with no check yet is not green any more.
         if stacked {
-            return Ok((stack_green(tx, wait, task, false, &stack)?, None));
+            return Ok((stack_green(tx, wait, task, (false, &commit), &stack)?, None));
         }
         return Ok((false, None));
     };
@@ -350,6 +350,19 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
                 return Ok((true, None));
             }
             crate::red_base::Base::Unshared => {}
+        }
+        let after_result = mark.unwrap_or_default();
+        if let Some(decided) = super::reruns::same_head(
+            tx,
+            factory,
+            wait,
+            task,
+            &resource,
+            &seen,
+            &commit,
+            after_result,
+        )? {
+            return Ok(decided);
         }
         if let Some(stopped) = repeated(tx, factory, wait, task, &resource, &seen, &commit)? {
             return Ok((stopped, None));
@@ -383,10 +396,7 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         // The other cancelled checks of the same poll follow this one.
         if after && lone.len() as u64 >= cancelled {
             // A head held by cancels is not green, while it waits for its read too.
-            let held = || {
-                tx.execute("UPDATE waits SET green = 0 WHERE id = ?1", [wait])
-                    .map(|_| (false, None))
-            };
+            let held = || super::clocks::set_green(tx, wait, false, &commit).map(|_| (false, None));
             let Some(read) = crate::head_reads::read(tx, &resource, (&commit, check.seq, 0), true)?
             else {
                 return held();
@@ -415,19 +425,16 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
     };
     // A stack is done once every pull request merged, so green checks leave it waiting.
     if stacked {
-        return Ok((stack_green(tx, wait, task, green, &stack)?, None));
+        return Ok((stack_green(tx, wait, task, (green, &commit), &stack)?, None));
     }
     // A gate before a step that waits for the merge stays open on green checks.
     if !green || after {
-        tx.execute(
-            "UPDATE waits SET green = ?2 WHERE id = ?1",
-            params![wait, green],
-        )?;
+        super::clocks::set_green(tx, wait, green, &commit)?;
         return Ok((false, None));
     }
     // `heard_all` judges the gate again once the run a person's `say` started is out of its turn.
     if hearing(tx, task)? {
-        tx.execute("UPDATE waits SET green = 1 WHERE id = ?1", [wait])?;
+        super::clocks::set_green(tx, wait, true, &commit)?;
         return Ok((false, None));
     }
     done(tx, wait, task, check.seq, factory)
@@ -490,9 +497,11 @@ fn hearing(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     )
 }
 
-/// The checks gates `hearing` held back on green: daemon waits, still open, judged green.
+/// The checks gates `hearing` held back on green: daemon waits, still open, judged green, and
+/// older than no result, since a newer result's commit has no checks yet.
 const HELD_GREEN: &str = "daemon AND kind = 'checks' AND green = 1 AND after IS NULL
-  AND fired IS NULL AND withdrawn IS NULL";
+  AND fired IS NULL AND withdrawn IS NULL
+  AND NOT EXISTS (SELECT 1 FROM results WHERE results.task = waits.task AND results.run > waits.run)";
 
 /// Judges again each checks gate of the run's task that went green during a turn a person's `say`
 /// started, once that turn ended with no result and no `say` left to type. Returns the tmux session
@@ -673,7 +682,8 @@ fn repeated(
     else {
         return Ok(None);
     };
-    if !fired.red() {
+    // A second failure at one commit is no fix: `reruns::same_head` counts those.
+    if !fired.red() || fired.head == commit {
         return Ok(None);
     }
     let now = signature(seen, commit, i64::MAX);

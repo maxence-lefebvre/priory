@@ -105,7 +105,7 @@ fn with_no_max_prs_a_stack_of_four_opens_four_pull_requests() {
 }
 
 /// Task 1, which opened the stack `STACK` and sleeps on its checks.
-fn opened_stack(name: &str) -> Setup {
+pub(crate) fn opened_stack(name: &str) -> Setup {
     let setup = asked_to_open_stack(name, OPEN_PR, &STACK);
     let answered = setup.priory(&["answer", "1", "open", "--revision", "1"]);
     assert!(answered.status.success(), "{answered:?}");
@@ -756,7 +756,7 @@ fn stack_timed_out_at_the_top(name: &str) -> Setup {
 }
 
 /// A check `ci` of pull request `number` of the stack, at its head, GitHub's check run `id`.
-fn stack_check(number: u64, id: u64, conclusion: &str, pending: u64) -> Message {
+pub(crate) fn stack_check(number: u64, id: u64, conclusion: &str, pending: u64) -> Message {
     let failing = u64::from(conclusion == "failure");
     on_stack(
         number,
@@ -767,7 +767,7 @@ fn stack_check(number: u64, id: u64, conclusion: &str, pending: u64) -> Message 
 
 /// A green check `ci` of the top of the stack, at the commit the result pinned, with `pending`
 /// checks still running there.
-fn top_check(setup: &Setup, id: u64, pending: u64) -> Message {
+pub(crate) fn top_check(setup: &Setup, id: u64, pending: u64) -> Message {
     let worktree = setup.dir.join("home/worktrees/owner/repo/1");
     let top = git(&worktree)
         .args(["rev-parse", "priory/1"])

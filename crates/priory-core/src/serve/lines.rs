@@ -206,6 +206,14 @@ pub(super) fn write_line(
         Write::Act(task, act) => {
             let body: ActBody = serde_json::from_slice(body).map_err(bad)?;
             let takes = match *act {
+                "unsay" => {
+                    body.prompt.is_some()
+                        && body.text.is_none()
+                        && body.step.is_none()
+                        && body.revision.is_none()
+                        && body.pull_request.is_none()
+                }
+                _ if body.prompt.is_some() => false,
                 "say" => body.text.is_some() && body.step.is_none() && body.revision.is_none(),
                 _ if body.pull_request.is_some() => false,
                 "revive" => body.text.is_none() && body.revision.is_none(),
@@ -215,6 +223,7 @@ pub(super) fn write_line(
             if !takes {
                 let fields = match *act {
                     "say" => "text and an optional pull_request",
+                    "unsay" => "a prompt",
                     "revive" => "an optional step",
                     "cancel" | "release" => "an optional revision",
                     _ => "no field",
@@ -233,6 +242,7 @@ pub(super) fn write_line(
                 pull_request: body.pull_request,
                 expected: body.revision,
                 now: false,
+                prompt: body.prompt,
             };
             Ok((line(&act), Sent::Task(act.task, act.expected)))
         }
@@ -240,6 +250,7 @@ pub(super) fn write_line(
         Write::AbbotSay(_) => unreachable!("write publishes an abbot's message on the log itself"),
         Write::AbbotOrder => unreachable!("write checks the abbots' order against the factory"),
         Write::Runbook(_) => unreachable!("write publishes a runbook's write on the log itself"),
+        Write::Guide(..) => unreachable!("write reads the diff of a guide's start itself"),
         Write::Move(task) => {
             let body: MoveBody = serde_json::from_slice(body).map_err(bad)?;
             let place = match (body.top, body.before, body.after) {

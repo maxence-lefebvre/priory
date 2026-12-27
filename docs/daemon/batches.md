@@ -80,7 +80,7 @@ request on the issue joins that part instead of starting a second task.
 
 While the go ask is open, `priory batch edit` changes the plan, on the plan revision the person saw
 (see [cli.md](../reference/cli.md)). `POST /api/batches/{id}/edit` is its twin (see
-[serve.md](../reference/serve.md#writes)). One edit does one of:
+[serve-writes.md](../reference/serve-writes.md#writes)). One edit does one of:
 
 - `--drop` an entry. An issue that no entry, close or `held` names any more leaves the batch. A drop of an
   entry that others start after is refused unless `--with-successors` drops them too.
@@ -164,7 +164,8 @@ meets `waiting` too. A `waiting` edge makes a stack across two tasks:
   retarget asks no person (see [waits.md](waits.md#a-stack-of-pull-requests)).
 
 Once the parent's pull request merged, a stacked entry that has not started yet starts from the
-default branch. A person can move, hold, release or cancel an entry like any task: the batch reads
+default branch. `priory request --stack-on` makes the same stack for tasks requested one by one
+(see [runs.md](runs.md#stacking-on-another-task)). A person can move, hold, release or cancel an entry like any task: the batch reads
 its tasks' states and keeps no copy.
 
 ## `priory batch show`

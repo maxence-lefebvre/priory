@@ -25,6 +25,7 @@ import { post } from "../session.js";
 import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
+import { reviewHref, reviewable } from "../review.js";
 import { remoteId, taskLabel, workStep } from "../tasks.js";
 import { CardOptions } from "./Asks.jsx";
 import { listClass, usePlace } from "./place.js";
@@ -124,6 +125,7 @@ export const TaskHead = memo(function TaskHead({ task }) {
         {task.reason && task.reason !== turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
         {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
         <PullPin pr={task.pull_request} />
+        {reviewable(task) ? <a className="btn secondary review-link" href={reviewHref(task.id)}><Icon name="file-text" size="s15" />{`Review the diff, ${task.diff.files} ${task.diff.files === 1 ? "file" : "files"}`}</a> : null}
         <Conflicts task={task} />
         <Stages task={task} />
       </div>

@@ -22,7 +22,7 @@ export function keyOf(name, { all, reportShown } = params()) {
 }
 
 /** Reads the query `key` from the server. A file under reads/ brings its own read. */
-export function read(api, key, signal) {
+function read(api, key, signal) {
   const [name, part] = key;
   if (name === "links") return api("/api/links", signal).then((body) => body.links);
   if (name === "reports") return api("/api/reports", signal).then((body) => body.reports);

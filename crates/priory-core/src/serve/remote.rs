@@ -19,6 +19,11 @@ pub(super) fn remote_write(
         return Some(remote_give(db, remote, task, body));
     }
     if let Write::Act(task, act) = write {
+        if *act == "unsay" && task.parse::<i64>().is_err() {
+            let refused =
+                "unsay takes a task of this runner: take the prompt back on its own runner";
+            return Some(Reply::error(400, refused));
+        }
         return remote_act(db, remote, task, act, body);
     }
     let (Write::Answer(ask) | Write::Dismiss(ask)) = write else {

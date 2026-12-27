@@ -104,6 +104,8 @@ fn eval_runs_each_case_under_each_variant_and_rewrites_the_table_in_the_doc() {
     let args = fs::read_to_string(dir.join("fake/handler-args.log")).unwrap();
     assert!(args.contains("--resume\nfake-session\n"), "{args}");
     assert!(args.contains("--model\nhaiku\n"), "{args}");
+    let attachments = fs::read_to_string(dir.join("fake/handler-attachments.log")).unwrap();
+    assert!(attachments.lines().all(|line| line == "1"), "{attachments}");
 }
 
 #[test]

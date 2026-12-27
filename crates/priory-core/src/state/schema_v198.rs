@@ -718,3 +718,105 @@ CREATE TRIGGER IF NOT EXISTS evidence_shots_are_never_changed BEFORE UPDATE ON e
   BEGIN SELECT RAISE(ABORT, 'evidence is never changed'); END;
 PRAGMA user_version = 240;
 ";
+
+// How long each checks gate's checks have been undecided: at which head, since when, or since the
+// gate was stored when null, whether green stopped the clock, and the undecided time spent before.
+pub(super) const SCHEMA_241: &str = "CREATE TABLE IF NOT EXISTS gate_clocks (
+  wait    INTEGER PRIMARY KEY,
+  head    TEXT,
+  since   TEXT,
+  decided INTEGER NOT NULL DEFAULT 0,
+  spent_s INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS an_ended_task_clears_its_clocks AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM gate_clocks WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS a_spent_gate_clears_its_clock AFTER UPDATE OF fired, withdrawn
+  ON waits WHEN NEW.fired IS NOT NULL
+  OR (NEW.withdrawn IS NOT NULL AND NEW.withdrawn_reason IS NOT 'asked') BEGIN
+  DELETE FROM gate_clocks WHERE wait = NEW.id;
+END;
+PRAGMA user_version = 241;
+";
+
+/// A person's say to a done task whose pull request no event named yet, kept until `until`.
+pub(super) const SCHEMA_242: &str = "CREATE TABLE IF NOT EXISTS late_says (
+  id       INTEGER PRIMARY KEY,
+  task     INTEGER NOT NULL,
+  text     TEXT NOT NULL,
+  until    TEXT NOT NULL,
+  ended    TEXT,
+  ended_as TEXT CHECK (ended_as IN ('sent', 'refused')),
+  reply    TEXT,
+  CHECK ((ended IS NULL) = (ended_as IS NULL))
+);
+CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
+PRAGMA user_version = 242;
+";
+
+// The systemd scope of each run that may still hold processes: written at the run's first sample,
+// and deleted once the run ended and its scope is gone, so an ended task's leftovers can be ended.
+// `owner` names the boot and the daemon's home, and `inode` the scope's cgroup folder, so a daemon
+// on a copied state file, or after a reboot, never signals a scope it did not record.
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
+  run   INTEGER PRIMARY KEY,
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  inode INTEGER NOT NULL
+);
+PRAGMA user_version = 243;
+";
+
+// The review guides, one per pull request head, and a person's quiz picks, which stay on this
+// machine. A guide's run reads `input` and clears it when it ends.
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS guides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo        TEXT NOT NULL,
+  pr          INTEGER NOT NULL,
+  head        TEXT NOT NULL,
+  task        INTEGER,
+  source      TEXT NOT NULL CHECK (source IN ('run', 'description')),
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'stopped')),
+  reason      TEXT,
+  input       TEXT,
+  guide       TEXT,
+  model       TEXT,
+  pid         INTEGER,
+  pid_started INTEGER,
+  asked       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started     TEXT,
+  ended       TEXT,
+  UNIQUE (repo, pr, head)
+);
+CREATE INDEX IF NOT EXISTS guides_waiting ON guides (id) WHERE state IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS guide_answers (
+  guide    INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  option   INTEGER NOT NULL,
+  right    INTEGER NOT NULL,
+  answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (guide, question)
+);
+PRAGMA user_version = 244;
+";
+
+// What the dialog that holds a run's prompts back shows: its question, its lines, when they last
+// changed, and the answer Priory gave the offer to resume from a summary. Its row goes with the
+// run's `run_dialogs` row.
+pub(super) const SCHEMA_245: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS run_dialog_screens (
+  run      INTEGER PRIMARY KEY,
+  question TEXT NOT NULL,
+  shown    TEXT NOT NULL,
+  moved    TEXT NOT NULL,
+  answered TEXT CHECK (answered IN ('summary', 'full'))
+);
+CREATE TRIGGER IF NOT EXISTS a_gone_dialog_takes_its_screen AFTER DELETE ON run_dialogs BEGIN
+  DELETE FROM run_dialog_screens WHERE run = OLD.run;
+END;
+",
+    bumps!("run_dialog_screens"),
+    "PRAGMA user_version = 245;
+"
+);

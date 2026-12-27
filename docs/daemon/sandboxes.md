@@ -46,6 +46,7 @@ trusted and a path the sweep reads in `/proc` mean the same file on both sides.
 | `spools/<session>/` in Priory home, the run's own spool | read-write |
 | `news/<session>/` in Priory home, where the daemon marks news for the run's hook | read-only |
 | the sandbox's `read` and `write` paths | as declared, skipped when missing |
+| `upgrade/` and `diffs/` in Priory home: an upgrade's next binary, and the mirror the diffs a person reviews come from | a new empty folder in memory, even where a sandbox path names the home |
 
 A write anywhere else lands in the jail's own folders in memory, and is gone when the run ends.
 
@@ -105,6 +106,8 @@ task, give it to another runner with `priory give`, or remove `sandbox` from the
 - **The harness's home.** The run can read its login and every session's transcript. A Codex run can
   write `config.toml`, which names the commands Codex runs.
 - **The worktree.** Code steps, and a person who opens the worktree, run what the run wrote there.
+- **The headless calls.** The stall handler, the summarizer and a judge run outside any jail. They
+  get no tool and no [file mentions](guard.md#file-mentions), so they read only their prompt.
 
 Known limits:
 

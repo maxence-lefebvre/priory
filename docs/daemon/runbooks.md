@@ -10,7 +10,7 @@ does. A [batch](batches.md)'s own runbook keeps its stack steps and gates, and m
 For lookup: the messages are in [events.md](../reference/events.md#runbooks), the commands in
 [cli.md](../reference/cli.md#asking-for-work), the agent's tool in
 [tools.md](../reference/tools.md#runbooktitle-key-issue-repo-lines-close-reason), the replies in
-[serve.md](../reference/serve.md#runbook-writes), and the page in
+[serve-writes.md](../reference/serve-writes.md#runbook-writes), and the page in
 [DESIGN.md](../../DESIGN.md#runbooks-page).
 
 ## Its key
@@ -218,7 +218,7 @@ machine folded each one, `noted` or `refused`, and then draws the list read agai
 id for an add or a note. A malformed body gets `400`, an unknown runbook, step, gate or note `404`,
 a write the fold would refuse, such as a gate that closes a loop, `422`, a log that cannot be
 reached `503`, and a log that may hold the write `504`, with `message`. The CLI's refusals say which
-of these they match. [serve.md](../reference/serve.md#runbook-writes) lists each reply.
+of these they match. [serve-writes.md](../reference/serve-writes.md#runbook-writes) lists each reply.
 
 | Endpoint | CLI | Body |
 | -------- | --- | ---- |

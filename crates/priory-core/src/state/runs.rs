@@ -368,6 +368,13 @@ pub(crate) fn first_prompt(
                 "UPDATE inbox SET outbox = ?1 WHERE outbox = ?2",
                 params![prompt, id],
             )?;
+            // A person's own words stay theirs, so a lost run's prompt goes back with them.
+            tx.execute(
+                "INSERT INTO says (outbox, said) SELECT ?1, said FROM says WHERE outbox = ?2
+                 ON CONFLICT (outbox) DO UPDATE SET said = said || char(10) || excluded.said",
+                params![prompt, id],
+            )?;
+            tx.execute("DELETE FROM says WHERE outbox = ?1", [id])?;
             tx.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
         }
     }

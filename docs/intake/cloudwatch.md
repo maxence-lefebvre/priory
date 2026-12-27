@@ -4,7 +4,7 @@ CloudWatch can start a task when an alarm changes state. This page explains how 
 change reaches Priory through EventBridge, what Priory checks first, and how to set up the AWS side.
 The key is under [`[webhooks.cloudwatch]`](../reference/factory.md#webhookscloudwatch), the trigger
 under [`cloudwatch`](../reference/triggers.md#cloudwatch), the endpoint in
-[serve.md](../reference/serve.md#post-hookscloudwatch) and the message in
+[serve-writes.md](../reference/serve-writes.md#post-hookscloudwatch) and the message in
 [events.md](../reference/events.md#cloudwatchalarmstate_changed).
 
 ## Through EventBridge only

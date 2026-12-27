@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 /// An evaluation file: the variants of one prompt, and the cases each variant runs.
@@ -415,7 +414,7 @@ impl Agent for Claude<'_> {
         }
         let config =
             serde_json::json!({ "mcpServers": { "priory": { "command": exe, "args": server } } });
-        let mut command = Command::new("claude");
+        let mut command = crate::runtime::headless_claude(&crate::script::Env::persons());
         command
             .args(["-p", "--output-format", "json", "--model", self.model])
             .args([
@@ -444,9 +443,6 @@ impl Agent for Claude<'_> {
                     .flat_map(|system| ["--append-system-prompt", system]),
             )
             .current_dir(turn.dir);
-        for name in crate::runtime::NESTED {
-            command.env_remove(name);
-        }
         let output =
             crate::runtime::fed_within(&mut command, Some(turn.prompt.into()), TURN_TIMEOUT)
                 .map_err(|error| format!("cannot run claude: {error}"))?
@@ -497,7 +493,7 @@ pub fn judge(
     dir: &Path,
     env: &crate::script::Env,
 ) -> Result<Judged, String> {
-    let mut command = env.command("claude");
+    let mut command = crate::runtime::headless_claude(env);
     command
         .args(["-p", "--output-format", "json", "--model", model])
         .args([
@@ -512,9 +508,6 @@ pub fn judge(
         .arg(format!("{budget:.4}"))
         .args(["--append-system-prompt", system])
         .current_dir(dir);
-    for name in crate::runtime::NESTED {
-        command.env_remove(name);
-    }
     let output = crate::runtime::fed_within(&mut command, Some(prompt.into()), TURN_TIMEOUT)
         .map_err(|error| format!("cannot run claude: {error}"))?
         .ok_or("claude ran past its timeout")?;

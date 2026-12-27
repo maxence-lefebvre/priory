@@ -181,6 +181,20 @@ daemon queued comes with the first turn after it, which reads the context after.
 { "before": 871204, "after": 61530 }
 ```
 
+## `factory.context.resumed`
+
+The daemon answered Claude Code's offer to resume an old, large session from a summary. See
+[outbox.md](daemon/outbox.md#dialogs-the-daemon-answers). Carries the task fields, with the run's
+`step`, and `run`.
+
+| Field    | Required | Meaning |
+| -------- | -------- | ------- |
+| `choice` | yes      | `summary` when the session resumed from a summary, `full` when it resumed in full, as `[sessions] resume` names |
+
+```json
+{ "choice": "summary" }
+```
+
 ## `factory.task.repaired`
 
 A factory's attempt to repair a task whose agent failed. Carries the task fields, and `run`, the run
@@ -512,6 +526,21 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 { "status": "written", "cost_usd": 0.0008 }
 ```
 
+## `factory.guide.called`
+
+A run that wrote, or failed to write, the review guide of a task's pull request. Carries the task
+fields, `harness`, `model` and `tokens`. It is priced as a summarizer call is, so costs, spend caps
+and usage count it. Priory writes these as [guides](daemon/guides.md) describes.
+
+| Field      | Required | Meaning |
+| ---------- | -------- | ------- |
+| `status`   | yes      | `written`; `refused` when the guide failed its checks; `failed` when the run failed or was stopped. Why stays on the guide, since it quotes the run's text |
+| `cost_usd` | no       | The cost the harness reported for the run |
+
+```json
+{ "status": "written", "cost_usd": 0.0041 }
+```
+
 ## `factory.gate.ran`
 
 `priory gate` ran the factory's gate in a task's worktree (see Proofs in
@@ -538,10 +567,10 @@ holds the ask.
 
 | Field       | Required | Meaning |
 | ----------- | -------- | ------- |
-| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)). `ci-conflict`: a pull request still conflicted with its base at the head the worker was woken to update ([waits.md](daemon/waits.md#a-pull-request-that-conflicts-with-its-base)). `red-base-timeout`: a gate waited too long for its red base branch ([waits.md](daemon/waits.md#a-red-base-branch)) |
+| `reason`    | yes      | `stuck`: a failing `priory gate` repeated itself ([tools.md](daemon/tools.md#a-gate-that-fails-the-same-way)). `ci-fix-exhausted`: a fix failed the same checks as the commit before it ([waits.md](daemon/waits.md#a-fix-that-fails-the-same-way)). `ci-rerun-exhausted`: the same checks failed a third time at one commit ([waits.md](daemon/waits.md#a-rerun-at-the-same-commit)). `ci-timeout`: a gate's checks stayed pending ([waits.md](daemon/waits.md#checks-that-stay-pending)). `ci-conflict`: a pull request still conflicted with its base at the head the worker was woken to update ([waits.md](daemon/waits.md#a-pull-request-that-conflicts-with-its-base)). `red-base-timeout`: a gate waited too long for its red base branch ([waits.md](daemon/waits.md#a-red-base-branch)) |
 | `ask`       | yes      | The name of the ask the daemon put on the desk |
-| `signature` | for `stuck`, `ci-fix-exhausted` and `ci-conflict` | The signature both attempts failed with: `exit <code>: <error line>` for `stuck`, each red check as `name (conclusion)`, with `: <error line>` when the intake read one, for `ci-fix-exhausted`, and `conflicts with <base>` for `ci-conflict` |
-| `attempts`  | for `stuck`, `ci-fix-exhausted` and `ci-conflict` | The commits of the two attempts, older first; for `ci-conflict`, the base tips of the woken conflict and of this one |
+| `signature` | for `stuck`, `ci-fix-exhausted`, `ci-rerun-exhausted` and `ci-conflict` | The signature both attempts failed with: `exit <code>: <error line>` for `stuck`, each red check as `name (conclusion)`, with `: <error line>` when the intake read one, for `ci-fix-exhausted` and `ci-rerun-exhausted`, and `conflicts with <base>` for `ci-conflict` |
+| `attempts`  | for `stuck`, `ci-fix-exhausted`, `ci-rerun-exhausted` and `ci-conflict` | The commits of the two attempts, older first, the same commit twice for `ci-rerun-exhausted`; for `ci-conflict`, the base tips of the woken conflict and of this one |
 | `waited_s`  | for `ci-timeout` and `red-base-timeout` | The factory's `ci_timeout` or `red_base_timeout`, in seconds |
 
 A loop stops only when both attempts match, so the record keeps one signature and the two commits.

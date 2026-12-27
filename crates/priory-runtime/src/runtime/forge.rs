@@ -552,13 +552,13 @@ pub fn pull_request_state(repo: &str, number: u64) -> Result<String, String> {
     .map(|state| state.trim().to_owned())
 }
 
-/// The head of pull request `number` on `repo`, and how many of its check runs have not
-/// completed, giving up after `timeout`. One `gh` call.
+/// The head of pull request `number` on `repo`, how many of its check runs have not completed,
+/// and their names, giving up after `timeout`. One `gh` call.
 pub fn pull_request_head(
     repo: &str,
     number: u64,
     timeout: Duration,
-) -> Result<(String, u64), String> {
+) -> Result<(String, u64, Vec<String>), String> {
     let number = number.to_string();
     let mut command = Command::new("gh");
     command.args([
@@ -570,24 +570,34 @@ pub fn pull_request_head(
         "--json",
         "headRefOid,statusCheckRollup",
         "--jq",
-        r#".headRefOid + " " + ([.statusCheckRollup[]? | select((.status // "COMPLETED") != "COMPLETED")] | length | tostring)"#,
+        r#". as $pr | [($pr.statusCheckRollup // [])[] | select((.status // "COMPLETED") != "COMPLETED") | (.name // .context // "")] as $running | [$pr.headRefOid + " " + ($running | length | tostring)] + $running | join("\n")"#,
     ]);
     let out = fed_raw_within(&mut command, None, timeout)?;
-    let out = String::from_utf8_lossy(&out);
-    let mut words = out.split_whitespace();
+    head_and_running(&String::from_utf8_lossy(&out))
+        .map_err(|error| format!("gh pr view {number} -R {repo} {error}"))
+}
+
+/// The head, the count of running checks and their names, from what `pull_request_head`'s query
+/// prints: `<sha> <count>` on the first line, then one name per line.
+fn head_and_running(out: &str) -> Result<(String, u64, Vec<String>), String> {
+    let mut lines = out.lines();
+    let mut words = lines.next().unwrap_or_default().split_whitespace();
     let head = words.next().unwrap_or_default().to_owned();
     if head.len() != 40 || !head.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(format!(
-            "gh pr view {number} -R {repo} printed no head: {head:?}"
-        ));
+        return Err(format!("printed no head: {head:?}"));
     }
     let running = match words.next() {
         None => 0,
-        Some(count) => count.parse().map_err(|_| {
-            format!("gh pr view {number} -R {repo} printed no count of running checks: {count:?}")
-        })?,
+        Some(count) => count
+            .parse()
+            .map_err(|_| format!("printed no count of running checks: {count:?}"))?,
     };
-    Ok((head, running))
+    let names = lines
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Ok((head, running, names))
 }
 
 /// The base branch of pull request `number` on `repo`, giving up after `timeout`.
@@ -688,4 +698,24 @@ pub fn open_issue(repo: &str, title: &str, body: &str, mark: &str) -> Result<u64
         .next()
         .and_then(|number| number.parse().ok())
         .ok_or_else(|| format!("gh issue create printed {url:?}, not an issue URL"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::head_and_running;
+
+    #[test]
+    fn a_head_read_names_the_checks_that_still_run() {
+        let sha = "abc0000000000000000000000000000000000000";
+        assert_eq!(
+            head_and_running(&format!("{sha} 2\ntest (ubuntu)\nlint\n")),
+            Ok((
+                sha.to_owned(),
+                2,
+                vec!["test (ubuntu)".to_owned(), "lint".to_owned()]
+            ))
+        );
+        assert_eq!(head_and_running(sha), Ok((sha.to_owned(), 0, Vec::new())));
+        assert!(head_and_running("gh: HTTP 502").is_err());
+    }
 }

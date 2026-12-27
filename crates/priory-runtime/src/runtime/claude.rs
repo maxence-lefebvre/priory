@@ -83,7 +83,8 @@ pub(super) const DENY: &str = r#"{"hookSpecificOutput":{"hookEventName":"Permiss
 
 /// Claude Code settings whose hooks call `priory hook <event>`, that allow Priory's tools, deny the
 /// built-in question tool in favour of `ask` (R6.4), deny every permission request (R7.2), report
-/// a permission prompt that shows anyway, and turn off the auto mode setup offer.
+/// a permission prompt that shows anyway, turn off the auto mode setup offer, and turn off `@path`
+/// mentions, which read a file past the tool guard.
 pub(super) fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
     let quoted = quote(exe);
     let hooks: serde_json::Map<_, _> = ["SessionStart", "UserPromptSubmit", "Stop"]
@@ -127,6 +128,7 @@ pub(super) fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
         .insert(0, "mcp__priory".into());
     // Claude Code's auto mode setup offer is a panel that holds the session until a key closes it.
     json!({
+        "env": { NO_ATTACHMENTS.0: NO_ATTACHMENTS.1 },
         "hooks": hooks,
         "permissions": permissions,
         "skillOverrides": { "auto-mode-setup": "off" },
@@ -135,9 +137,31 @@ pub(super) fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
     .to_string()
 }
 
-/// Starts a headless `claude -p` call of `model` on `prompt`, in `dir`, with no settings or MCP
-/// servers of the user's, so it cannot be granted a tool that needs permission. It starts with
-/// `env`. Its JSON answer goes to `<id>.json` in `dir`, which [`answer`] reads.
+/// Turns off Claude Code's `@path` mentions, which put the named file in the request before the
+/// model or any tool guard sees the prompt.
+pub const NO_ATTACHMENTS: (&str, &str) = ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
+
+/// A headless `claude` that starts with `env`, without the variables of a Claude Code session
+/// around the daemon and with [`NO_ATTACHMENTS`], since its prompt can hold text others wrote.
+pub fn headless_claude(env: &crate::script::Env) -> crate::script::Prepared {
+    let mut command = env.command("claude");
+    for name in NESTED {
+        command.env_remove(name);
+    }
+    command.env(NO_ATTACHMENTS.0, NO_ATTACHMENTS.1);
+    command
+}
+
+/// The start of a shell line that runs [`headless_claude`]: `exec env`, its variables, `claude`.
+pub(crate) fn headless_line() -> String {
+    let unset: String = NESTED.iter().map(|name| format!("-u {name} ")).collect();
+    let (name, value) = NO_ATTACHMENTS;
+    format!("exec env {unset}{name}={value} claude")
+}
+
+/// Starts a headless `claude -p` call of `model` on `prompt`, in `dir`, with no tool and no
+/// settings or MCP servers of the user's. It starts with `env`. Its JSON answer goes to
+/// `<id>.json` in `dir`, which [`answer`] reads.
 pub fn ask_claude(
     dir: &Path,
     id: i64,
@@ -150,15 +174,58 @@ pub fn ask_claude(
     fs::create_dir_all(dir)
         .and_then(|()| fs::write(file("prompt"), prompt))
         .map_err(|error| format!("{}: {error}", dir.display()))?;
-    let unset: String = NESTED.iter().map(|name| format!("-u {name} ")).collect();
     let run = format!(
-        "exec env {unset}claude -p --output-format json --model {} --no-session-persistence \
+        "{} -p --output-format json --model {} --no-session-persistence --tools '' \
          --strict-mcp-config --setting-sources project < {} > {}",
+        headless_line(),
         quote(Path::new(model)),
         quote(&file("prompt")),
         quote(&file("json"))
     );
     crate::script::spawn(&run, env, dir, &file("log"), timeout)
+}
+
+/// What a guide's `claude -p` call is given: its model, effort and system text, beside its prompt.
+pub struct Guided<'a> {
+    pub model: &'a str,
+    pub effort: Option<&'a str>,
+    pub system: &'a str,
+    pub prompt: &'a str,
+}
+
+/// Starts a headless `claude -p` that writes a review guide: no tool, no MCP server, no settings
+/// of the user's, no session kept and no attachment ([`headless_line`]), in an empty folder of its
+/// own under `dir`. Its files are named by `id` in `dir`, as [`ask_claude`]'s, and [`answer`] reads
+/// its JSON.
+pub fn guide_claude(
+    dir: &Path,
+    id: i64,
+    guided: &Guided,
+    env: &crate::script::Env,
+    timeout: Duration,
+) -> Result<crate::script::Script, String> {
+    let file = |extension: &str| dir.join(format!("{id}.{extension}"));
+    let empty = dir.join(id.to_string());
+    let _ = fs::remove_dir_all(&empty);
+    fs::create_dir_all(&empty)
+        .and_then(|()| fs::write(file("prompt"), guided.prompt))
+        .and_then(|()| fs::write(file("system"), guided.system))
+        .map_err(|error| format!("{}: {error}", dir.display()))?;
+    let effort = guided
+        .effort
+        .map(|effort| format!("--effort {} ", quote(Path::new(effort))))
+        .unwrap_or_default();
+    let run = format!(
+        "{} -p --output-format json --model {} {effort}--tools '' \
+         --no-session-persistence --strict-mcp-config --setting-sources project \
+         --append-system-prompt \"$(cat {})\" < {} > {}",
+        headless_line(),
+        quote(Path::new(guided.model)),
+        quote(&file("system")),
+        quote(&file("prompt")),
+        quote(&file("json"))
+    );
+    crate::script::spawn(&run, env, &empty, &file("log"), timeout)
 }
 
 /// Starts a one-word `claude -p` call on the cheapest model, in `dir`, whose stream-json output
@@ -171,11 +238,11 @@ pub fn probe_claude(
     timeout: Duration,
 ) -> Result<crate::script::Script, String> {
     fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    let unset: String = NESTED.iter().map(|name| format!("-u {name} ")).collect();
     let run = format!(
-        "exec env {unset}claude -p --output-format stream-json --verbose --model haiku \
+        "{} -p --output-format stream-json --verbose --model haiku \
          --no-session-persistence --strict-mcp-config --setting-sources project hi \
          < /dev/null > {}",
+        headless_line(),
         quote(stream)
     );
     crate::script::spawn(&run, env, dir, &dir.join("probe.log"), timeout)
@@ -226,11 +293,7 @@ pub fn claude_finds(
     env: &crate::script::Env,
     timeout: Duration,
 ) -> Result<Lookup, LookupFailure> {
-    let mut command = env.command("claude");
-    for name in NESTED {
-        command.env_remove(name);
-    }
-    let child = command
+    let child = headless_claude(env)
         .current_dir(dir)
         .args(["mcp", "get", server])
         .stdin(Stdio::null())
@@ -291,9 +354,10 @@ pub fn answer(dir: &Path, id: i64) -> Option<String> {
 
 /// Removes the files of handler call `id` in `dir`, once its answer is recorded.
 pub fn forget(dir: &Path, id: i64) {
-    for extension in ["prompt", "json", "log"] {
+    for extension in ["prompt", "system", "json", "log"] {
         let _ = fs::remove_file(dir.join(format!("{id}.{extension}")));
     }
+    let _ = fs::remove_dir_all(dir.join(id.to_string()));
 }
 
 #[cfg(test)]

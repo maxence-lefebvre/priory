@@ -294,7 +294,8 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
 - **An answer from the Desk goes out on one tap, with 5 s to undo.** Since whose-turn slice 8, a
   Desk card answers as a task's thread does, held on the server
   ([whose-turn.md](whose-turn.md#undo)). An irreversible, command, review, drop, cancel, give or
-  remote answer still arms first. A command ask keeps Answer… only, since its command needs reading.
+  remote answer still arms first. A command ask's card shows its command above the options, so it
+  needs no other page.
 - **The recap reuses the agent's own words.** What a task did is its latest Progress change, and
   what it waits for is its open ask or wait. No summary is generated for the Desk.
 - **Phones keep the tab bar.** The palette, the Needs you column, the usage bars and the next-ask

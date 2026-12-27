@@ -99,6 +99,12 @@ jobs:
         run: cargo clippy -p priory --features model -- -D warnings
       - name: Lint the Postgres event log adapter
         run: cargo clippy -p priory-intake -p priory --all-targets --features priory-intake/postgres,priory/postgres -- -D warnings
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-deny@0.22.3
+      # Advisories run in deny.yml, so a new one does not fail every open pull request at once.
+      - name: Check dependency licenses, sources and duplicate versions
+        run: cargo deny check bans licenses sources
 
   # Builds every test binary once, for the test shards and the docs job.
   build:

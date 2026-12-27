@@ -10,7 +10,7 @@ const blank = () => ({ address: "", token: "", error: null, busy: false });
  * Checks the token against `origin`, then stores it and tells every other frame on `channel`.
  * Returns the config, or null with `c.error` set.
  */
-export async function connect(c, origin, granted, { fetcher = fetch, channel, render }) {
+async function connect(c, origin, granted, { fetcher = fetch, channel, render }) {
   if (!granted) {
     c.error = `The browser did not let the extension reach ${origin}.`;
     render();

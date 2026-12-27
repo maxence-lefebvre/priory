@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 pub(crate) mod redirect;
+pub(crate) mod reruns;
 pub(crate) mod undo;
 
 mod acts;
@@ -25,6 +26,7 @@ mod attach;
 mod budgets;
 mod calls;
 mod checks;
+mod clocks;
 mod compaction;
 mod conflicts;
 mod endings;

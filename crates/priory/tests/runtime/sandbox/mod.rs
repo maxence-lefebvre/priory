@@ -73,6 +73,11 @@ fn a_jailed_run_starts_its_agent_in_bubblewrap_with_only_the_variables_it_names(
             "--tmpfs {}",
             fs::canonicalize(setup.dir.join("home")).unwrap().join("upgrade").display()
         ),
+        // The mirror the diffs a person reviews come from.
+        format!(
+            "--tmpfs {}",
+            fs::canonicalize(setup.dir.join("home")).unwrap().join("diffs").display()
+        ),
     ] {
         assert!(run.contains(&part), "{part}\n{run}");
     }
@@ -293,11 +298,11 @@ fn a_real_jail_hides_the_home_keeps_the_worktree_and_reaches_the_daemon() {
         .iter()
         .find(|found| found.path.ends_with("repo/1"))
         .unwrap();
-    assert_eq!(
-        priory_runtime::worktrees::removable(&setup.dir.join("home"), found, false)
-            .err()
-            .as_deref(),
-        Some("a process runs in it")
+    let kept = priory_runtime::worktrees::removable(&setup.dir.join("home"), found, false);
+    assert!(
+        kept.as_ref()
+            .is_err_and(|reason| reason.starts_with("a process runs in it: ")),
+        "{kept:?}"
     );
 
     // With the daemon stopped, the jailed run's Stop hook spools, and the next daemon applies it.

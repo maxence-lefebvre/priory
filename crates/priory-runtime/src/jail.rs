@@ -253,6 +253,10 @@ impl Jail {
         // A file in it becomes the daemon's binary.
         crate::upgrade::private(&home)?;
         binds.add(&crate::upgrade::dir(&home), Mode::Empty, true);
+        // The diffs a person reviews come from it, so no sandbox path may make it writable.
+        let diffs = home.join("diffs");
+        std::fs::create_dir_all(&diffs).map_err(|error| format!("{}: {error}", diffs.display()))?;
+        binds.add(&diffs, Mode::Empty, true);
         let spool = spool_dir(&home, launch.session);
         std::fs::create_dir_all(&spool).map_err(|error| format!("{}: {error}", spool.display()))?;
         binds.add(&spool, Mode::Write, true);

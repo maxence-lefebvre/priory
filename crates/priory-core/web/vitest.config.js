@@ -9,24 +9,24 @@ import { commands } from "./.storybook/commands.js";
 
 const executablePath = process.env.PRIORY_CHROMIUM || undefined;
 
+// Each story runs once in light and once in dark, since the a11y checks' colors differ.
 export default defineConfig({
   test: {
-    projects: [
-      {
-        plugins: [storybookTest({ configDir: fileURLToPath(new URL(".storybook", import.meta.url)) })],
-        test: {
-          name: "storybook",
-          setupFiles: [".storybook/vitest.setup.js"],
-          browser: {
-            enabled: true,
-            headless: true,
-            screenshotFailures: false,
-            commands,
-            provider: playwright({ launchOptions: { executablePath } }),
-            instances: [{ browser: "chromium" }],
-          },
+    projects: ["light", "dark"].map((mode) => ({
+      plugins: [storybookTest({ configDir: fileURLToPath(new URL(".storybook", import.meta.url)) })],
+      define: { "import.meta.env.STORY_MODE": JSON.stringify(mode) },
+      test: {
+        name: `storybook-${mode}`,
+        setupFiles: [".storybook/vitest.setup.js"],
+        browser: {
+          enabled: true,
+          headless: true,
+          screenshotFailures: false,
+          commands,
+          provider: playwright({ launchOptions: { executablePath } }),
+          instances: [{ browser: "chromium" }],
         },
       },
-    ],
+    })),
   },
 });

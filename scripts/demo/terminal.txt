@@ -1,0 +1,27 @@
+> Export invoices as PDF (ENG-240). Read .priory/brief.md first.
+
+● Read(.priory/brief.md)
+  └  Read 24 lines
+
+● Search(pattern: "render_invoice", path: "src")
+  └  Found 3 files
+
+● Read(src/invoices/render.rs)
+  └  Read 182 lines
+
+● The invoice page already renders to HTML. I'll add the PDF export
+  beside it and reuse the same template, so both stay in step.
+
+● Update(src/invoices/export.rs)
+  └  Added 41 lines, removed 2 lines
+
+● Bash(cargo test -p invoices export)
+  └  running 6 tests
+     test export::pdf_has_one_page_per_invoice ... ok
+     test export::pdf_shows_the_vat_number ... ok
+     test export::empty_month_gives_an_empty_archive ... ok
+     test result: ok. 6 passed; 0 failed
+
+● Now the endpoint: GET /invoices/export?month=2026-12 returns a zip.
+
+* Writing the export endpoint… (2m 14s)

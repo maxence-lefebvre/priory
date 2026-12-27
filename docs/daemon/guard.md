@@ -255,6 +255,25 @@ of the person's (see [agents.md](../reference/agents.md#connectors)). Its pane g
 daemon, and before the sign-in guard, so a connector the agent does not name never adds a sign-in
 to-do.
 
+## File mentions
+
+Claude Code reads a file that a prompt names with `@`, such as `@~/.ssh/config` or
+`@/etc/hostname`, and puts its content in the request before the model sees the prompt. No tool
+call happens, so no `PreToolUse` hook and no permission rule sees the read. A prompt can hold text
+that others wrote: a comment, an issue, a pull request, a say or a pane's screen. So Priory sets
+`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`, which turns these mentions off:
+
+- in the `env` of every run's Claude Code settings, so a run gets the mention as plain text, and
+  its agent can read the file with the `Read` tool, which the guard sees;
+- on every headless `claude` the daemon starts: the stall handler, the summarizer, a judge, a
+  `priory eval` turn, a cloud wake, the rate limit probe and `claude mcp get`.
+
+Up to release 1.3.137, a mention in a handler's or summarizer's prompt sent the file to the model's
+provider, and the model could repeat it in its answer. A mention typed into a run outside a jail
+did the same, past the guard. Tests showed both with Claude Code 2.1.358. A
+[jailed run](sandboxes.md#what-a-jailed-run-sees) can only name files inside its jail. Codex 0.172.0
+sends a mention as plain text, in `codex exec` and in its terminal app, so Codex runs need nothing.
+
 ## How a command is read
 
 The guard parses the command rather than matching its text. It splits it into simple commands at

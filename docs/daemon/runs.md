@@ -629,8 +629,9 @@ met. The flags are in [cli.md](../reference/cli.md):
 | --------- | -------- |
 | none | a person runs `priory release` |
 | `--until <time>` | the time passes: an RFC 3339 instant, or a duration from the hold |
-| `--after <task>` | the other task is done, failed or dropped |
+| `--after <task>` | the other task is done, failed or dropped. `<task>` is an id or a key such as `cli:login` |
 | `--after <issue>` | the Linear issue, such as `ENG-7`, is Done or Canceled |
+| `--stack-on <task>`, on `priory request` | the other task waits on its open pull request (see [Stacking on another task](#stacking-on-another-task)) |
 | `--after-merge <task>` | every pull request of the other task merged, or the task ended with none |
 | `--merge <pr>` | the pull request merges: `owner/name#42`, or `42` in the task's repository |
 | `--blockers` | the task's Linear issue has no open blocker left |
@@ -806,6 +807,54 @@ the tick after the drop, on whichever runner holds it. A revive of the parent br
 
 Events for a held task are kept for its first run, as for a queued one, and a schedule's tick for it
 is coalesced. `priory cancel` drops a held task and ends its hold.
+
+### Stacking on another task
+
+`priory request --stack-on <task>` builds the new task on another task's open pull request, as a
+batch's `waiting` edge does (see [batches.md](batches.md#the-waiting-condition-and-stacked-entries)).
+`<task>` is an id, or a key such as `cli:login`, so a chain of requests can name each task before it
+has an id:
+
+```sh
+priory request --workflow implement --key login "Add the login form"
+priory request --workflow implement --key login-api --stack-on cli:login "Call the login API"
+priory request --workflow implement --key login-docs --stack-on cli:login-api "Document the login"
+```
+
+A key names the newest task of that key on this runner, an active one first. The daemon reads it
+when it creates the new task, so request the tasks in the order they stack. Without `--hold`, the
+hold's reason is `stacks on <task>`.
+
+The new task is held until the other task owns an open pull request and its run ended: it is `done`,
+or it sleeps on the gates that `done` or a step with `after = "merged"` stores. It does not wait for
+the merge. Then:
+
+- Its worktree starts from the other task's branch, and its pull request goes into that branch.
+  Its first prompt starts with `You start from task <n>'s branch <branch>, whose pull request <pr>
+  is open. Your pull request goes into <branch>, so it shows only your own commits.`
+- The [overlap check](#overlapping-files) never holds it on a task below it in the stack.
+- When the other task pushes its branch again, the stacked task hears `task <n> pushed <branch> to
+  <sha>; rebase onto it`.
+- When the other task's pull request merges, the stacked task hears the line a task's own stack
+  gets, such as `#7 merged; rebase #8 onto main`. The daemon retargets the stacked pull request
+  to the base branch through that path. It never force-pushes the branch itself.
+
+The other edge cases:
+
+| The other task | What happens |
+| -------------- | ------------ |
+| merged before the new task is created | No hold: the new task starts from the default branch |
+| merges while the new task waits | The condition is met, and the new task starts from the default branch |
+| is dropped or fails, or its pull request closes without a merge | An ask: `Task <n> (<key>) dropped, and task <m> waits on it. Release the task, or drop it?`. A release starts it from the default branch |
+| moved its branch after the condition was met, before the start | An ask, as for a batch entry: release starts from the branch as it is now |
+| is the new task, or stacks on it | Refused: a stack cannot loop |
+| works in another repository | Refused |
+| is on another runner, or no task has the key | Refused: a key names a task of this runner |
+| has already run | Refused, for `priory hold`: only a task that has not started can stack |
+
+A refused `--stack-on` holds the new task for a person, with the reason that says why, as any
+request hold whose condition fails. `--after` alone keeps the overlap hold: it orders the starts,
+but the later task still starts from the default branch.
 
 ### Overlapping files
 

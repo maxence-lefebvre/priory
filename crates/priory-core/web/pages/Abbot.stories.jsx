@@ -1,6 +1,6 @@
 import { expect, waitFor, within } from "storybook/test";
 import { Framed, seedAvatar } from "../.storybook/framed.jsx";
-import { holdKey, later, middle, releaseKey, tap } from "../.storybook/hands.js";
+import { holdKey, later, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
@@ -133,7 +133,7 @@ export const HeldEnterLeavesUndoAlone = {
     const page = within(canvasElement);
     await step("Enter goes down on post", async () => {
       const post = await page.findByRole("button", { name: /^post/ });
-      later(600);
+      await later(600);
       post.focus();
       await holdKey("Enter");
       await expect(server.sent.filter((request) => request.method === "POST")).toHaveLength(1);
@@ -152,33 +152,55 @@ export const HeldEnterLeavesUndoAlone = {
   },
 };
 
-// Above a phone's keyboard the dock folds its options to one line. A tap on it brings them back
-// under the finger, so a second tap there at once must not answer.
-export const FoldedOptionsHoldOffTheTapThatOpenedThem = {
+const FOLDED = {
   args: { href: "/abbots/bonjour#talk" },
   globals: { viewport: { value: "keyboard" } },
   parameters: { seed: seeded(FULL, SAID, { heard: HEARD }), server: { "POST /api/asks/4/answer": HELD } },
+};
+
+const foldOptions = (page, step) => step("a tap in the message box folds the options", async () => {
+  await expect(matchMedia("(pointer: coarse)").matches).toBe(true);
+  await tap(await page.findByRole("textbox", { name: "Message Bonjour" }));
+  await page.findByRole("button", { name: /^Answer Post the summary/ });
+  await expect(page.queryByRole("button", { name: /^post/ })).toBeNull();
+});
+
+// Above a phone's keyboard the dock folds its options to one line. A tap on it brings them back,
+// so a second tap on them at once must not answer. The stopped clock makes it at once on any machine.
+export const FoldedOptionsHoldOffTheTapThatOpenedThem = {
+  ...FOLDED,
   play: async ({ canvasElement, server, step }) => {
     const page = within(canvasElement);
-    await step("a tap in the message box folds the options", async () => {
-      await expect(matchMedia("(pointer: coarse)").matches).toBe(true);
-      await tap(await page.findByRole("textbox", { name: "Message Bonjour" }));
-      await page.findByRole("button", { name: /^Answer Post the summary/ });
-      await expect(page.queryByRole("button", { name: /^post/ })).toBeNull();
-    });
-    await step("a tap on the fold, then a second at once, answers nothing", async () => {
-      const at = middle(page.getByRole("button", { name: /^Answer Post the summary/ }));
-      await tap(at);
+    await foldOptions(page, step);
+    await step("a tap on the fold, then a second at once on an option, answers nothing", async () => {
+      stopClock();
+      await tap(page.getByRole("button", { name: /^Answer Post the summary/ }));
       await waitFor(() => expect(page.getByRole("button", { name: /^post/ })).toHaveFocus());
-      await tap(at);
       await tap(page.getByRole("button", { name: /^post/ }));
       await expect(server.sent.filter((request) => request.method === "POST")).toEqual([]);
     });
     await step("once the options have shown for a moment, a tap answers", async () => {
-      later(600);
+      await later(600);
       await tap(page.getByRole("button", { name: /^post/ }));
       await page.findByRole("button", { name: /Undo/ });
       await expect(server.sent.filter((request) => request.method === "POST")).toHaveLength(1);
+    });
+  },
+};
+
+// A slow phone handles a tap long after the finger lands. A double tap's second tap must not
+// answer, however late the phone gets to it: the guard counts from the finger, not the handler.
+export const FoldedOptionsHoldOffASecondTapABusyPhoneHandlesLate = {
+  ...FOLDED,
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await foldOptions(page, step);
+    await step("a tap on the fold, and a second on an option 100 ms on that the phone handles 800 ms late, answer nothing", async () => {
+      await tap(page.getByRole("button", { name: /^Answer Post the summary/ }));
+      const post = page.getByRole("button", { name: /^post/ });
+      await tapWhileBusy(post, { after: 100, busy: 800 });
+      await expect(post).not.toHaveAttribute("aria-busy");
+      await expect(server.sent.filter((request) => request.method === "POST")).toEqual([]);
     });
   },
 };
@@ -191,8 +213,9 @@ export const AnswerThatFailsKeepsTheOptions = {
   play: async ({ canvasElement, server, step }) => {
     const page = within(canvasElement);
     await step("a tap on post sends it, and the reply is late", async () => {
-      later(600);
-      await tap(await page.findByRole("button", { name: /^post/ }));
+      const post = await page.findByRole("button", { name: /^post/ });
+      await later(600);
+      await tap(post);
       await waitFor(() => expect(page.getByRole("button", { name: /^post/ })).toHaveAttribute("aria-busy", "true"));
     });
     await step("the reply fails, and the options come back with the reason", async () => {

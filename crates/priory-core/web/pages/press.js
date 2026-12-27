@@ -127,10 +127,11 @@ function matches(node, selector) {
   });
 }
 
-// A button press, as a person's tap or a key on a focused button makes it.
-export function event(type, extra = {}) {
+// A button press, as a person's tap or a key on a focused button makes it. A browser stamps it on
+// the page's own clock, `performance.now()`.
+function event(type, extra = {}) {
   return {
-    type, bubbles: true, cancelable: true, defaultPrevented: false, timeStamp: Date.now(), isTrusted: true,
+    type, bubbles: true, cancelable: true, defaultPrevented: false, timeStamp: performance.now(), isTrusted: true,
     preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; this.immediateStopped = true; },
     ...extra,
   };
@@ -155,7 +156,10 @@ export function makeDocument() {
   document.documentElement.dataset = {};
   document.body = document.documentElement.appendChild(new Element(document, "body"));
   document.activeElement = document.body;
-  document.defaultView = { document, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {}, event: undefined };
+  // Base UI's Menu tells elements apart with instanceof against the window's classes.
+  const classes = { Node, Element, HTMLElement: Element, HTMLIFrameElement: class {}, ShadowRoot: class {} };
+  document.defaultView = { document, ...classes, addEventListener() {}, removeEventListener() {}, event: undefined };
+  for (const [name, type] of Object.entries(classes)) globalThis[name] ??= type;
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
   return document;
 }

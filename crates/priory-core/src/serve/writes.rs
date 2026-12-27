@@ -50,6 +50,8 @@ pub(super) enum Write<'a> {
     AbbotOrder,
     /// A person's write to a runbook.
     Runbook(runbooks::Act<'a>),
+    /// A start, stop or quiz answer of a task's review guide.
+    Guide(&'a str, super::guides::Act),
 }
 
 impl<'a> Write<'a> {
@@ -122,12 +124,22 @@ impl<'a> Write<'a> {
         {
             return Some(Write::Label(task));
         }
+        if let Some((task, act)) = path
+            .strip_prefix("/api/tasks/")
+            .and_then(|rest| rest.split_once('/'))
+            .and_then(|(task, rest)| Some((task, super::guides::Act::of(rest)?)))
+        {
+            return Some(Write::Guide(task, act));
+        }
         // The last part names the action, so another runner's key may hold an encoded `/`.
         if let Some((task, act)) = path
             .strip_prefix("/api/tasks/")
             .and_then(|rest| rest.rsplit_once('/'))
             .filter(|(_, act)| {
-                ["resume", "revive", "cancel", "release", "say", "give"].contains(act)
+                [
+                    "resume", "revive", "cancel", "release", "say", "unsay", "give",
+                ]
+                .contains(act)
             })
         {
             return Some(Write::Act(task, act));
@@ -190,8 +202,9 @@ pub(super) struct HandoverBody {
     pub(super) person: Option<String>,
 }
 
-/// What a desk action takes: `say` its text, `revive` an optional step and `cancel` the optional
-/// revision it was made on, as the CLI's `--step` and `--expected`.
+/// What a desk action takes: `say` its text, `unsay` the prompt it takes back, `revive` an
+/// optional step and `cancel` the optional revision it was made on, as the CLI's `--step` and
+/// `--expected`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ActBody {
@@ -199,6 +212,7 @@ pub(super) struct ActBody {
     pub(super) pull_request: Option<String>,
     pub(super) step: Option<String>,
     pub(super) revision: Option<i64>,
+    pub(super) prompt: Option<i64>,
 }
 
 /// What a move takes: the revision the page drew, a band, and at most one place.
@@ -405,6 +419,9 @@ pub(super) fn write(
     let Some(write) = write else {
         return Reply::error(405, "only GET is served");
     };
+    if let Write::Guide(task, act) = write {
+        return super::guides::write(db, home, task, act, request.body);
+    }
     if let Some(reply) = remote_hold(db, &write, request.body) {
         return reply;
     }

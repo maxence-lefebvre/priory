@@ -76,8 +76,8 @@ another with the revision they read, until the agent writes the report again.
 A plain option tells the report's agent with one line, as `priory say` does: the line is its next
 prompt, and it wakes an asleep task. The daemon types none of the task's prompts until 5 seconds
 after its last pick, so picks made in a row reach the agent as one prompt. The pick is refused, and
-nothing is recorded, when `say` would refuse the line: the task is done, failed or dropped, its
-step is one no agent runs, or it has no run yet.
+nothing is recorded, when `say` would refuse the line: the task is done, failed or dropped, or its
+step is one no agent runs. A task with no run yet keeps the line for its first run.
 
 ```text
 The person picked Take on 2026-11-20_errors_err-101 in your report: apply it, then write the report again with the pick's applied filled.

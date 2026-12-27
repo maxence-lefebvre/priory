@@ -16,19 +16,24 @@ fn say_while_tmux_hangs(name: &str, timeout: &str, hang: &str) -> Setup {
     setup
 }
 
-/// Waits until the desk lists the say as held back because tmux cannot read the agent's pane.
-fn unread_on_the_desk(setup: &Setup) {
+/// Waits until the desk lists the say as held back because tmux cannot read the agent's pane, and
+/// returns when the desk says that wait began.
+fn unread_on_the_desk(setup: &Setup) -> String {
     let deadline = Instant::now() + Duration::from_secs(90);
-    while !desk(setup, &[]).iter().any(|row| {
-        row[1] == "prompt"
-            && row.iter().any(|cell| {
-                cell.contains("tmux cannot read the agent's pane") && cell.contains("README")
-            })
-    }) {
+    loop {
+        let rows = desk(setup, &[]);
+        let unread = rows.iter().find(|row| {
+            row[1] == "prompt"
+                && row.iter().any(|cell| {
+                    cell.contains("tmux cannot read the agent's pane") && cell.contains("README")
+                })
+        });
+        if let Some(row) = unread {
+            return row[0].clone();
+        }
         assert!(
             Instant::now() < deadline,
-            "the desk never named the wait: {:?}",
-            desk(setup, &[])
+            "the desk never named the wait: {rows:?}"
         );
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -77,6 +82,36 @@ fn a_listing_that_hangs_holds_the_tick_for_the_loop_timeout_not_the_command_time
 
     // The loop timeout is 30 s; the command timeout of 20 minutes would outlast the wait.
     unread_on_the_desk(&setup);
+}
+
+#[test]
+fn a_turn_that_ends_while_tmux_hangs_dates_the_wait_from_the_say_not_from_a_later_tick() {
+    let mut setup = Setup::new("hung-listing-late-stop");
+    setup.cloned();
+    let settings = "name = \"demo\"\ncommand_timeout = \"20m\"\n";
+    fs::write(setup.dir.join("factory/factory.toml"), settings).unwrap();
+    setup.publish(&requested(42));
+    setup.start();
+    // The second turn stays open, so the run is not idle when tmux starts to hang.
+    let stops = || fs::read_to_string(setup.dir.join("fake/stops.log")).unwrap_or_default();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while stops().lines().count() < 1 {
+        assert!(Instant::now() < deadline, "the first turn never stopped");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    setup.hold("hold-stop");
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 2);
+    setup.hold("tmux-hang-panes");
+    let said = setup.priory(&["say", "1", "Also fix the typo in the README."]);
+    assert!(said.status.success(), "{said:?}");
+    let said = jiff::Timestamp::now();
+    setup.logged("a tick runs for over 10s: runs, tmux list-panes");
+    setup.release("hold-stop");
+
+    let since: jiff::Timestamp = unread_on_the_desk(&setup).parse().unwrap();
+
+    let late = since.duration_since(said).as_secs_f64();
+    assert!(late <= 2.0, "the wait began {late}s after the say");
 }
 
 /// How many `paste-buffer` calls the fake tmux logged.

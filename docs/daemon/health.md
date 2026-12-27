@@ -9,6 +9,7 @@ Each second, the daemon gives every live run one of these verdicts, in this orde
 | Trust dialog | the screen of a run with no `SessionStart` shows the harness's trust dialog | `exited` | `blocked` | `claude asked whether to trust <worktree>; Priory never answers it. ...` |
 | Unresumed | a run that resumed a session shows its input box but sent no `SessionStart` in time, in a slice that was not throttled ([sessions.md](sessions.md#when-a-resume-never-starts)) | `unresumed` | `ready`, repaired with a new session | `claude showed no SessionStart within 60s when Priory resumed session <id>` |
 | No `SessionStart` | no `SessionStart` within 60 seconds, 180 with recorded trust or 600 while direnv loads ([sessions.md](sessions.md#trusting-the-worktrees-and-the-clone)) | `exited` | `blocked` | `claude showed no SessionStart within 60s; ...`, then the cause it can see, then `Resume the task to try again` |
+| Unanswered dialog | a dialog held the run's queued prompt back, unchanged and with no client that can type attached, for `[sessions] dialog_timeout` ([outbox.md](outbox.md#a-dialog-nobody-answers)) | `blocked` | `blocked`, its prompt still queued | `run <id> ended, as a dialog asked "<question>" and nobody answered it within 1h. Its prompt stays queued: resume the task, then answer the dialog` |
 | Permission prompt | a `PermissionPrompt` signal | `permission` | `blocked` | `run <id> stopped on a permission prompt: <message>` |
 | Timeout | a turn older than its step's `timeout`, `3h` by default | `timeout` | `blocked` | `run <id> timed out: its turn ran past <n>s` |
 
@@ -189,7 +190,8 @@ marked read when the stall ends. The desk ranks it as an alarm ([desk.md](desk.m
 
 The handler is opt-in: `handler` in `factory.toml` names a Claude Code agent whose model it uses,
 `haiku` when the agent sets none. On a stall, the daemon makes one headless `claude -p` call in
-`PRIORY_HOME/handlers`, with none of the user's settings or MCP servers and no session kept. The
+`PRIORY_HOME/handlers`, with none of the user's settings or MCP servers, no tool, no session kept
+and no [file mentions](guard.md#file-mentions), since the screen can hold anyone's text. The
 handler reads the step's prompt, the task's last three prompts that were not withdrawn, its last
 three trace records and the last 30 screen lines. It answers one of:
 

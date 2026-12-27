@@ -5,7 +5,7 @@ use super::*;
 use std::os::unix::fs::PermissionsExt;
 
 /// Git as the tests set repositories up, with a fixed author.
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let output = harness::command("git")
         .arg("-C")
         .arg(dir)
@@ -28,21 +28,38 @@ fn numbered(lines: std::ops::RangeInclusive<u32>) -> String {
 }
 
 /// Task 1's repository: a clone whose `main` is also `origin/main`, and the task's worktree on
-/// `priory/1`, whose pull request goes into `main`. Each commit's files come from `files`.
-struct Repo {
-    clone: PathBuf,
-    worktree: PathBuf,
+/// `priory/1`, whose pull request #7 goes into `main`. `github` is a bare repository that git's
+/// `insteadOf` serves for GitHub's. Each commit's files come from `files`.
+pub(super) struct Repo {
+    pub(super) clone: PathBuf,
+    pub(super) worktree: PathBuf,
+    pub(super) github: PathBuf,
+    /// The mirror the server fetches into.
+    pub(super) mirror: PathBuf,
 }
 
 impl Repo {
-    fn new(setup: &Setup) -> Repo {
+    pub(super) fn new(setup: &Setup) -> Repo {
         let clone = setup.dir.join("home/repos/owner/repo");
         let worktree = setup.dir.join("home/worktrees/owner/repo/1");
-        let _ = fs::remove_dir_all(&clone);
-        let _ = fs::remove_dir_all(&worktree);
+        let github = setup.dir.join("github/owner/repo.git");
+        let mirror = setup.dir.join("home/diffs/owner/repo.git");
+        for dir in [&clone, &worktree, &github, &mirror] {
+            let _ = fs::remove_dir_all(dir);
+        }
         fs::create_dir_all(&clone).unwrap();
+        fs::create_dir_all(&github).unwrap();
         git(&clone, &["init", "--quiet", "--initial-branch=main"]);
-        let repo = Repo { clone, worktree };
+        git(
+            &github,
+            &["init", "--quiet", "--bare", "--initial-branch=main"],
+        );
+        let repo = Repo {
+            clone,
+            worktree,
+            github,
+            mirror,
+        };
         repo.commit(
             &repo.clone,
             &[
@@ -82,7 +99,7 @@ impl Repo {
     }
 
     /// Writes `files` in `dir` and commits every change there.
-    fn commit(&self, dir: &Path, files: &[(&str, &[u8])], message: &str) -> String {
+    pub(super) fn commit(&self, dir: &Path, files: &[(&str, &[u8])], message: &str) -> String {
         for (path, bytes) in files {
             fs::write(dir.join(path), bytes).unwrap();
         }
@@ -91,8 +108,10 @@ impl Repo {
         git(dir, &["rev-parse", "HEAD"])
     }
 
-    /// Sets `origin/main` and `origin/HEAD` to the clone's `main`, as a fetch would.
-    fn publish(&self) {
+    /// Pushes the clone's `main` to GitHub, and sets `origin/main` and `origin/HEAD` to it, as a
+    /// fetch would.
+    pub(super) fn publish(&self) {
+        self.push_as(&["main:refs/heads/main"]);
         git(
             &self.clone,
             &["update-ref", "refs/remotes/origin/main", "main"],
@@ -107,8 +126,21 @@ impl Repo {
         );
     }
 
-    /// The branch's change: an edit, an added, a renamed, a binary and a deleted file.
-    fn change(&self) -> String {
+    /// Force-pushes the clone's `refspecs` to GitHub.
+    pub(super) fn push_as(&self, refspecs: &[&str]) {
+        let github = self.github.to_str().unwrap();
+        let mut args = vec!["push", "--quiet", "--force", github];
+        args.extend(refspecs);
+        git(&self.clone, &args);
+    }
+
+    /// Pushes the task's branch to GitHub, and to its pull request's head.
+    pub(super) fn push(&self) {
+        self.push_as(&["priory/1:refs/heads/priory/1", "priory/1:refs/pull/7/head"]);
+    }
+
+    /// The branch's change, pushed: an edit, an added, a renamed, a binary and a deleted file.
+    pub(super) fn change(&self) -> String {
         let edited = numbered(1..=52).replace("\n10\n", "\nten\n");
         git(&self.worktree, &["mv", "old.txt", "new.txt"]);
         git(&self.worktree, &["rm", "--quiet", "gone.txt"]);
@@ -120,8 +152,32 @@ impl Repo {
                 ("bin.dat", b"x\0z"),
             ],
             "change",
-        )
+        );
+        self.push();
+        git(&self.worktree, &["rev-parse", "HEAD"])
     }
+}
+
+/// `priory serve` with GitHub's address served by the test's bare repositories.
+pub(super) fn serving(setup: &Setup) -> Command {
+    let mut command = setup.command();
+    command
+        .env("GIT_CONFIG_COUNT", "1")
+        .env(
+            "GIT_CONFIG_KEY_0",
+            format!(
+                "url.file://{}/.insteadOf",
+                setup.dir.join("github").display()
+            ),
+        )
+        .env("GIT_CONFIG_VALUE_0", "https://github.com/")
+        .args(["serve", &setup.factory()]);
+    command
+}
+
+pub(super) fn serve(setup: &mut Setup) -> String {
+    let command = serving(setup);
+    setup.listen(command)
 }
 
 fn status_of(files: &Value) -> Vec<(String, Value, Value, Value, Value)> {
@@ -153,11 +209,16 @@ fn the_diff_starts_at_the_merge_base_with_the_branch_its_pull_request_goes_into(
     // main moves on: its new file is not part of the pull request's diff.
     repo.commit(&repo.clone, &[("main_only.txt", b"later\n")], "later");
     repo.publish();
-    let address = setup.start(&["serve", &setup.factory()]);
+    let address = serve(&mut setup);
 
-    let task = api(&address, "/api/tasks/1");
+    let mut task = api(&address, "/api/tasks/1");
     let files = api(&address, "/api/tasks/1/files");
     let at = format!("base={base}&head={head}");
+    let fetched = task["diff"]
+        .as_object_mut()
+        .unwrap()
+        .remove("fetched")
+        .unwrap();
     let edited = api(&address, &format!("/api/tasks/1/diff?path=a.txt&{at}"));
     let renamed = api(&address, &format!("/api/tasks/1/diff?path=new.txt&{at}"));
     let binary = api(&address, &format!("/api/tasks/1/diff?path=bin.dat&{at}"));
@@ -165,11 +226,12 @@ fn the_diff_starts_at_the_merge_base_with_the_branch_its_pull_request_goes_into(
     assert_eq!(
         task["diff"],
         json!({
-            "state": "ready", "onto": "main", "base": base, "head": head,
-            "github": { "head": null, "compared": false, "differs": [] },
+            "state": "ready", "source": "pull_request", "onto": "main", "base": base, "head": head,
+            "github": { "head": head, "compared": true, "differs": [] },
             "files": 5, "added": 4, "deleted": 2, "binary": 1,
         })
     );
+    assert_eq!(fetched["error"], json!(null), "{fetched}");
     assert_eq!((&files["total"], &files["cut"]), (&json!(5), &json!(false)));
     assert_eq!(
         status_of(&files["files"]),
@@ -257,7 +319,7 @@ fn a_read_of_hunks_names_a_file_of_the_diff_and_both_commits() {
     let repo = Repo::new(&setup);
     let base = git(&repo.clone, &["rev-parse", "main"]);
     let head = repo.change();
-    let address = setup.start(&["serve", &setup.factory()]);
+    let address = serve(&mut setup);
     let at = format!("base={base}&head={head}");
 
     let refused = [
@@ -316,7 +378,8 @@ fn a_long_file_is_cut_at_its_line_and_byte_caps_and_read_again_from_next() {
         ],
         "long",
     );
-    let address = setup.start(&["serve", &setup.factory()]);
+    repo.push();
+    let address = serve(&mut setup);
     let read = |path: &str, from: usize| {
         api(
             &address,
@@ -453,7 +516,8 @@ fn each_files_hunks_rebuild_the_patch_git_prints() {
         ],
         "shapes",
     );
-    let address = setup.start(&["serve", &setup.factory()]);
+    repo.push();
+    let address = serve(&mut setup);
     let files = api(
         &address,
         &format!("/api/tasks/1/files?base={base}&head={head}"),
@@ -508,7 +572,7 @@ fn each_files_hunks_rebuild_the_patch_git_prints() {
 }
 
 /// A script that notes each run in `ran` under `dir`, and that file.
-fn marker(dir: &Path) -> (String, PathBuf) {
+pub(super) fn marker(dir: &Path) -> (String, PathBuf) {
     let marker = dir.join("ran");
     let script = dir.join("hostile.sh");
     fs::write(
@@ -568,11 +632,10 @@ fn the_repository_and_the_environment_cannot_make_a_diff_run_a_program_or_show_a
     }
     let global = setup.dir.join("global.gitconfig");
     fs::write(&global, format!("[diff]\n\texternal = {script}\n")).unwrap();
-    let mut command = setup.command();
+    let mut command = serving(&setup);
     command
         .env("GIT_EXTERNAL_DIFF", &script)
-        .env("GIT_CONFIG_GLOBAL", &global)
-        .args(["serve", &setup.factory()]);
+        .env("GIT_CONFIG_GLOBAL", &global);
     let address = setup.listen(command);
 
     let started = std::time::Instant::now();
@@ -609,8 +672,23 @@ fn a_missing_object_is_never_fetched() {
     setup.seed();
     let repo = Repo::new(&setup);
     let head = repo.commit(&repo.worktree, &[("far.txt", b"from far away\n")], "far");
+    repo.push();
+    // The mirror holds both commits, as a fetch leaves them, but one blob is gone.
+    fs::create_dir_all(&repo.mirror).unwrap();
+    git(&repo.mirror, &["init", "--quiet", "--bare"]);
+    let mirror = repo.mirror.to_str().unwrap();
+    git(
+        &repo.clone,
+        &[
+            "push",
+            "--quiet",
+            mirror,
+            "main:refs/x/base",
+            "priory/1:refs/x/head",
+        ],
+    );
     let blob = git(&repo.clone, &["rev-parse", &format!("{head}:far.txt")]);
-    let objects = repo.clone.join(".git/objects");
+    let objects = repo.mirror.join("objects");
     fs::remove_file(objects.join(&blob[..2]).join(&blob[2..])).unwrap();
     // A partial clone fetches a missing object from its promisor remote, over ssh here.
     let (script, marker) = marker(&setup.dir);
@@ -621,9 +699,9 @@ fn a_missing_object_is_never_fetched() {
         ("remote.origin.promisor", "true"),
         ("core.sshCommand", &script),
     ] {
-        git(&repo.clone, &["config", key, value]);
+        git(&repo.mirror, &["config", key, value]);
     }
-    let address = setup.start(&["serve", &setup.factory()]);
+    let address = serve(&mut setup);
 
     let task = api(&address, "/api/tasks/1");
 
@@ -639,13 +717,12 @@ fn a_missing_object_is_never_fetched() {
 }
 
 #[test]
-fn the_diff_comes_from_the_clone_whatever_is_left_of_the_worktree_and_none_once_the_branch_is_gone()
-{
+fn the_diff_is_githubs_whatever_is_left_of_the_worktree_and_of_the_clones_branch() {
     let mut setup = Setup::new("diff-gone", SERVE);
     setup.seed();
     let repo = Repo::new(&setup);
     let head = repo.change();
-    let address = setup.start(&["serve", &setup.factory()]);
+    let address = serve(&mut setup);
 
     // A failed removal leaves the worktree's folder without its git folder.
     fs::remove_dir_all(repo.clone.join(".git/worktrees/1")).unwrap();
@@ -661,12 +738,15 @@ fn the_diff_comes_from_the_clone_whatever_is_left_of_the_worktree_and_none_once_
         "{}",
         orphaned["diff"]
     );
-    let none = json!({ "state": "none", "reason": "branch priory/1 is gone from the clone" });
-    assert_eq!(files, none);
-    // The detail is shared for up to 2 s while the state does not change.
-    eventually("the detail to see the branch gone", || {
-        api(&address, "/api/tasks/1")["diff"] == none
-    });
+    assert_eq!(
+        (
+            &files["head"],
+            &files["total"],
+            &files["github"]["compared"]
+        ),
+        (&json!(head), &json!(5), &json!(false)),
+        "{files}"
+    );
 }
 
 #[test]
@@ -675,10 +755,7 @@ fn the_base_comes_from_the_branchs_own_pull_request_and_the_read_says_where_gith
     setup.seed();
     let repo = Repo::new(&setup);
     let head = repo.change();
-    git(
-        &repo.clone,
-        &["update-ref", "refs/remotes/origin/release", "main"],
-    );
+    repo.push_as(&["main:refs/heads/release"]);
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     // The task's stack has a later pull request, of another branch, into another base.
     db.execute(
@@ -687,7 +764,7 @@ fn the_base_comes_from_the_branchs_own_pull_request_and_the_read_says_where_gith
         [],
     )
     .unwrap();
-    // GitHub moved #7 onto release, and last showed other commits than the clone has.
+    // GitHub moved #7 onto release. The intake last read another head, so the read fetches.
     let data = json!({
         "repo": "owner/repo", "pull_request": 7, "base_branch": "release",
         "head_sha": "f".repeat(40), "base_sha": "e".repeat(40),
@@ -700,7 +777,7 @@ fn the_base_comes_from_the_branchs_own_pull_request_and_the_read_says_where_gith
     )
     .unwrap();
     drop(db);
-    let address = setup.start(&["serve", &setup.factory()]);
+    let address = serve(&mut setup);
 
     let diff = api(&address, "/api/tasks/1")["diff"].clone();
     let files = api(&address, "/api/tasks/1/files");
@@ -710,14 +787,9 @@ fn the_base_comes_from_the_branchs_own_pull_request_and_the_read_says_where_gith
         (&json!("release"), &json!(head)),
         "{diff}"
     );
-    // A base tip comes only with a conflict and goes stale as main moves: it is not compared.
-    let differs = json!([format!(
-        "the branch's head is {} here, and GitHub last showed ffffffffffff",
-        &head[..12]
-    )]);
     assert_eq!(
         diff["github"],
-        json!({ "head": "f".repeat(40), "compared": true, "differs": differs })
+        json!({ "head": head, "compared": true, "differs": [] })
     );
     assert_eq!(files["github"], diff["github"]);
 }
@@ -753,8 +825,9 @@ fn a_submodule_bump_shows_whatever_gitmodules_says_to_ignore() {
     git(&repo.worktree, &["merge", "--quiet", "main"]);
     gitlink(&repo.worktree, "sub", &"1".repeat(40));
     git(&repo.worktree, &["commit", "--quiet", "--message", "bump"]);
+    repo.push();
     let head = git(&repo.worktree, &["rev-parse", "HEAD"]);
-    let address = setup.start(&["serve", &setup.factory()]);
+    let address = serve(&mut setup);
 
     let files = api(
         &address,
@@ -819,7 +892,7 @@ fn a_forged_commit_graph_moves_no_merge_base() {
     );
     let forged = git(&repo.clone, &["merge-base", "main", "priory/1"]);
     assert_eq!(forged, moved, "the forged graph moves git's own merge base");
-    let address = setup.start(&["serve", &setup.factory()]);
+    let address = serve(&mut setup);
 
     let diff = api(&address, "/api/tasks/1")["diff"].clone();
 
@@ -837,13 +910,29 @@ fn one_files_failed_read_leaves_the_other_files_readable() {
     let repo = Repo::new(&setup);
     let base = git(&repo.clone, &["rev-parse", "main"]);
     let head = repo.change();
-    let address = setup.start(&["serve", &setup.factory()]);
+    let address = serve(&mut setup);
     let at = format!("base={base}&head={head}");
     let files = api(&address, &format!("/api/tasks/1/files?{at}"));
     assert_eq!(files["total"], 5);
     // The list is kept; then one file's blob goes missing.
     let blob = git(&repo.clone, &["rev-parse", &format!("{head}:added.txt")]);
-    let objects = repo.clone.join(".git/objects");
+    let objects = repo.mirror.join("objects");
+    // The fetch kept a pack: its objects go loose, so one of them can go missing.
+    let packs = setup.dir.join("packs");
+    fs::rename(objects.join("pack"), &packs).unwrap();
+    fs::create_dir(objects.join("pack")).unwrap();
+    for pack in fs::read_dir(&packs).unwrap().flatten() {
+        if pack.path().extension().is_some_and(|ext| ext == "pack") {
+            let unpacked = harness::command("git")
+                .arg("-C")
+                .arg(&repo.mirror)
+                .arg("unpack-objects")
+                .stdin(fs::File::open(pack.path()).unwrap())
+                .status()
+                .unwrap();
+            assert!(unpacked.success());
+        }
+    }
     fs::remove_file(objects.join(&blob[..2]).join(&blob[2..])).unwrap();
     let read = |path: &str| {
         get(

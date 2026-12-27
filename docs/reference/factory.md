@@ -16,7 +16,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `bands` | array of strings | no | `["blocker", "now", "today", "later"]` | The bands, highest first. See [runs.md](../daemon/runs.md) | `["urgent", "normal"]` |
 | `handler` | string | no | none: no handler runs | The agent whose model reads a stalled run's screen. It needs `harness = "claude-code"`. See [health.md](../daemon/health.md) | `"reviewer"` |
 | `stalled` | duration | no | `"10m"` | How long a run goes without a hook event or a pane change before it counts as stalled. A stalled run gets a `stall` report on the desk, with or without `handler`. See [health.md](../daemon/health.md#stalls-and-the-handler) | `"15m"` |
-| `ci_timeout` | duration | no | `"1h"` | How long a done gate's checks may stay pending before the daemon ends the gate and asks a person. At least `"10m"`. See [waits.md](../daemon/waits.md#checks-that-stay-pending) | `"2h"` |
+| `ci_timeout` | duration | no | `"1h"` | How long a done gate's checks may stay pending at one head before the daemon ends the gate and asks a person. Three times its value bounds their pending time across all heads. At least `"10m"`. See [waits.md](../daemon/waits.md#checks-that-stay-pending) | `"2h"` |
 | `red_base_timeout` | duration | no | `"4h"` | How long a done gate may wait for its red base branch to turn green before the daemon ends the gate and asks a person. See [waits.md](../daemon/waits.md#a-red-base-branch) | `"8h"` |
 | `command_timeout` | duration | no | `"5m"` | How long one `git`, `gh` or `tmux` command may run before Priory kills it. See [home.md](../daemon/home.md) | `"20m"` |
 | `gate` | string | no | none: no step can name the `gate-passed` proof | The project's check, such as its tests. `priory gate` runs it with `sh -c` in a task's worktree. See Proofs in [tools.md](../daemon/tools.md#proofs) | `"cargo test"` |
@@ -27,6 +27,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `intake` | table | no | a failing poll reports after 15 minutes | How the intake treats a failing poll. See [`[intake]`](#intake) | |
 | `memory` | table | no | no limit | How long a gated command waits. See [`[memory]`](#memory) | |
 | `search` | table | no | keyword search, no summarizer | How tasks are found. See [`[search]`](#search) | |
+| `review` | table | no | guides written by `haiku` | What a review in the web view uses. See [`[review]`](#review) | |
 | `log` | table | no | herdr-bus's file on this machine | Where the event log lives. See [`[log]`](#log) | |
 | `telemetry` | table | no | no export | Where trace records go. See [`[telemetry]`](#telemetry) | |
 | `notify` | table | no | no desktop notification | Notifications besides Web Push. See [`[notify]`](#notify) | |
@@ -234,6 +235,14 @@ See [search.md](../daemon/search.md).
 | `model` | string | no | `"sentence-transformers/all-MiniLM-L6-v2"` | The embedding model Priory runs in process, a Hugging Face repository | |
 | `command` | string | no | | A command that reads text on stdin and prints a JSON array of floats, instead of `model` | `"./embed.sh"` |
 
+## `[review]`
+
+See [guides.md](../daemon/guides.md).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `guide` | string | no | `haiku` with the harness's default effort | The agent whose `model` and `effort` write a pull request's review guide. It needs `harness = "claude-code"`. Its other keys are unused: the run has no tools, no MCP server and no secret | `"reviewer"` |
+
 ## `[log]`
 
 Where the intake publishes its events and the daemon reads them. See
@@ -332,6 +341,15 @@ See [serve.md](../daemon/serve.md#repeats).
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `repeat` | duration | no | `"30m"` | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat. At least `"1m"` | `"1h"` |
 
+## `[sessions]`
+
+See [outbox.md](../daemon/outbox.md#dialogs-the-daemon-answers).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `resume` | `"summary"` or `"full"` | no | `"summary"` | How Claude Code resumes a session it offers to resume from a summary: from the summary, or the full session as it was | `"full"` |
+| `dialog_timeout` | duration | no | `"1h"` | How long a dialog may hold a run's prompts back before the daemon ends the run and blocks its task | `"30m"` |
+
 ## `[attention]`
 
 See [trace.md](../daemon/trace.md#attention-notices).
@@ -353,7 +371,7 @@ endpoints. With no `[serve]` table, nothing listens.
 | `web` | boolean | no | `true` | Serve the web view's files as well as `/api`. `false` serves only `/api` | `false` |
 | `public` | boolean | no | `false` | Allow a `listen` address beyond this machine | `true` |
 | `extension_origins` | array of strings | no | `[]` | The browser extensions whose pages may write, each an exact origin: `chrome-extension://` and the extension's 32-letter id, such as the [GitHub extension](../adapters/github.md)'s. They still send the token. `priory check` refuses any other value | `["chrome-extension://ekngedcpijdeijlmffkeehilmafoikkm"]` |
-| `terminal` | string | no | `"watch"` | What a token holder may do with a run's terminal. `"watch"` serves its screen at [`/api/runs/{id}/screen`](serve.md#run-screen); `"type"` also lets a token holder take its [keyboard](serve.md#keyboard) and type into it, past the tool guard; `"off"` serves none | `"off"` |
+| `terminal` | string | no | `"watch"` | What a token holder may do with a run's terminal. `"watch"` serves its screen at [`/api/runs/{id}/screen`](serve.md#run-screen); `"type"` also lets a token holder take its [keyboard](serve-writes.md#keyboard) and type into it, past the tool guard; `"off"` serves none | `"off"` |
 | `redact_env` | array of strings | no | `[]` | More environment variables whose values the screen hides, besides the token and the factory's other secrets. Evidence is also searched for their values ([evidence.md](../daemon/evidence.md#never-secrets)) | `["OPENAI_API_KEY"]` |
 | `url` | string | no | none | The address a person opens the server at, `http://` or `https://` and a host. The Evidence section of a pull request body links each item to the task page under it. Without it, the section holds captions alone. `priory check` refuses another shape with `` `[serve] url` "<url>" is not an address: write it as https://host:port `` | `"https://runner.example.ts.net:7340"` |
 
@@ -365,7 +383,7 @@ may do that is the factory owner's choice, per machine. The server speaks plain 
 
 ## `[webhooks.github]`
 
-See [webhooks.md](../intake/webhooks.md) for what a delivery publishes, and [serve.md](serve.md#post-hooksgithub)
+See [webhooks.md](../intake/webhooks.md) for what a delivery publishes, and [serve-writes.md](serve-writes.md#post-hooksgithub)
 for the endpoint. With this table, the server takes GitHub deliveries at `POST /hooks/github`.
 
 | Key | Type | Required | Default | Meaning | Example |
@@ -377,7 +395,7 @@ for the endpoint. With this table, the server takes GitHub deliveries at `POST /
 ## `[webhooks.linear]`
 
 See [webhooks.md](../intake/webhooks.md#linear) for what a delivery publishes, and
-[serve.md](serve.md#post-hookslinear) for the endpoint. With this table, the server takes Linear
+[serve-writes.md](serve-writes.md#post-hookslinear) for the endpoint. With this table, the server takes Linear
 deliveries at `POST /hooks/linear`.
 
 | Key | Type | Required | Default | Meaning | Example |
@@ -389,7 +407,7 @@ deliveries at `POST /hooks/linear`.
 ## `[webhooks.sentry]`
 
 See [sentry.md](../intake/sentry.md) for what a delivery publishes, and
-[serve.md](serve.md#post-hookssentry) for the endpoint. With this table, the server takes Sentry
+[serve-writes.md](serve-writes.md#post-hookssentry) for the endpoint. With this table, the server takes Sentry
 deliveries at `POST /hooks/sentry`. A [`sentry` trigger](triggers.md#sentry) needs it.
 
 | Key | Type | Required | Default | Meaning | Example |
@@ -401,7 +419,7 @@ deliveries at `POST /hooks/sentry`. A [`sentry` trigger](triggers.md#sentry) nee
 ## `[webhooks.cloudwatch]`
 
 See [cloudwatch.md](../intake/cloudwatch.md) for what a delivery publishes and how to set up
-EventBridge, and [serve.md](serve.md#post-hookscloudwatch) for the endpoint. With this table, the
+EventBridge, and [serve-writes.md](serve-writes.md#post-hookscloudwatch) for the endpoint. With this table, the
 server takes CloudWatch alarm state changes from an EventBridge API destination at
 `POST /hooks/cloudwatch`. A [`cloudwatch` trigger](triggers.md#cloudwatch) needs it.
 
@@ -414,7 +432,7 @@ server takes CloudWatch alarm state changes from an EventBridge API destination 
 ## `[webhooks.honeycomb]`
 
 See [honeycomb.md](../intake/honeycomb.md) for the payload template and what a delivery publishes,
-and [serve.md](serve.md#post-hookshoneycomb) for the endpoint. With this table, the server takes
+and [serve-writes.md](serve-writes.md#post-hookshoneycomb) for the endpoint. With this table, the server takes
 Honeycomb deliveries at `POST /hooks/honeycomb`. A [`honeycomb` trigger](triggers.md#honeycomb)
 needs it.
 
@@ -427,7 +445,7 @@ needs it.
 ## `[webhooks.figma]`
 
 See [figma.md](../intake/figma.md) for what the passcode proves, how to create the webhook and what
-a delivery publishes, and [serve.md](serve.md#post-hooksfigma) for the endpoint. With this table,
+a delivery publishes, and [serve-writes.md](serve-writes.md#post-hooksfigma) for the endpoint. With this table,
 the server takes Figma deliveries at `POST /hooks/figma`. A [`figma` trigger](triggers.md#figma)
 needs it.
 
@@ -440,7 +458,7 @@ needs it.
 ## `[webhooks.intercom]`
 
 See [intercom.md](../intake/intercom.md) for what a notification publishes, and
-[serve.md](serve.md#post-hooksintercom) for the endpoint. With this table, the server takes Intercom
+[serve-writes.md](serve-writes.md#post-hooksintercom) for the endpoint. With this table, the server takes Intercom
 notifications at `POST /hooks/intercom` and answers `HEAD` there. An
 [`intercom` trigger](triggers.md#intercom) needs it.
 
@@ -1053,6 +1071,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` the handler agent `<name>` needs harness = "claude-code" `` | `handler` names a Codex agent |
 | `` the summarizer agent `<name>` does not exist `` | `[search] tldr` names no agent |
 | `` the summarizer agent `<name>` needs harness = "claude-code" `` | `[search] tldr` names a Codex agent |
+| `` the guide agent `<name>` does not exist `` | `[review] guide` names no agent |
+| `` the guide agent `<name>` needs harness = "claude-code" `` | `[review] guide` names a Codex agent |
 | `[search] names both a model and a command: keep one` | `[search]` sets `model` and `command` |
 | `` `[repos]` key `<key>` needs to be `owner/name` `` | A `[repos]` key that is not a GitHub `owner/name` |
 | `` `[repos."<repo>"] <recipe>` needs one of `argv` or `shell` `` | A recipe with neither key, or with both (`, not both`) |

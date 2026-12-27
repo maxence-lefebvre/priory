@@ -11,9 +11,12 @@
         },
         {
           "type": "string"
+        },
+        {
+          "type": "string"
         }
       ],
-      "description": "What a hold's `after` waits for: another task to end, or a Linear issue to close."
+      "description": "What a hold's `after` waits for: another task to end, or a Linear issue to close. A task named\nby its key, such as `cli:login`, deserializes as `Issue` and parses again as `Key`."
     },
     "AskAct": {
       "description": "What a pick's option does to an open ask, named by the id `priory asks` lists.",
@@ -192,6 +195,17 @@
         "reason": {
           "description": "Why the task waits, shown to a person.",
           "type": "string"
+        },
+        "stack_on": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/After"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Another task's id or key, such as `12` or `cli:login`: until that task waits on its open\npull request. The task then starts from that task's branch, and its pull request goes into\nit."
         },
         "until": {
           "description": "An RFC 3339 instant, or a duration such as `2 hours` after the hold.",

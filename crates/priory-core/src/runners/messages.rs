@@ -331,6 +331,7 @@ fn apply_act(
             pull_request: None,
             expected: None,
             now: false,
+            prompt: None,
         };
         // A refused action leaves nothing behind, while the message itself is still recorded.
         tx.execute_batch("SAVEPOINT acted")?;

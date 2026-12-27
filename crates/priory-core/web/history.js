@@ -3,8 +3,8 @@ import { taskHref } from "./tasks.js";
 import { clock, date } from "./times.js";
 import { plural } from "./desk.js";
 
-export const KINDS = ["report", "answered", "snoozed", "asks", "ended", "unrouted"];
-export const LENSES = ["costs", "attention"];
+const KINDS = ["report", "answered", "snoozed", "asks", "ended", "unrouted"];
+const LENSES = ["costs", "attention"];
 export const RANGES = ["looked", "today", "week"];
 
 /** What `/history?...` shows: a filter, a lens, a report, and the range the feed counts from. */
@@ -31,7 +31,7 @@ const GROUPS = [["failed", "Went wrong"], ["answers", "Answered for you"], ["mer
 const groupOf = (item) => (ANSWERS.includes(item.kind) ? "answers" : ["failed", "merge"].includes(item.kind) ? item.kind : "notes");
 
 /** Who answered for the person, as the double chevron names it. */
-export const answerer = (item) => ({ autopilot: "autopilot", auto: "its auto level" }[item.kind] ?? "a lead");
+const answerer = (item) => ({ autopilot: "autopilot", auto: "its auto level" }[item.kind] ?? "a lead");
 
 /** One feed item of each report `/api/reports` lists, written at or after `since`. */
 export const reportItems = (reports, since) => (reports ?? [])

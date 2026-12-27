@@ -13,7 +13,6 @@ Object.assign(globalThis, {
 });
 const { Abbot, AbbotDock } = await import("./Abbot.jsx");
 const { docked } = await import("./TaskPage.jsx");
-const { shownKey } = await import("./Asks.jsx");
 const { keyOnce } = await import("../components/AskOption.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
@@ -383,11 +382,6 @@ test("a dock names the ask it answers once its options took the place of another
   assert.deepEqual(docked([first, second], "ask-5", 4), { ask: second, named: true });
   assert.deepEqual(docked([first], null, 4), { ask: first, named: false });
   assert.deepEqual(docked([second], null, 4), { ask: second, named: true }, "the first was answered on another device");
-});
-
-test("options that change under the finger hold off a tap: another revision of the same ask shows anew", () => {
-  assert.notEqual(shownKey({ id: 4, revision: 1 }, false), shownKey({ id: 4, revision: 2 }, false));
-  assert.notEqual(shownKey({ id: 4, revision: 1 }, false), shownKey({ id: 4, revision: 1 }, true));
 });
 
 test("a held key presses an option once, so Enter held does not go on to press Undo", () => {

@@ -167,7 +167,7 @@ fn a_cancel_sent_to_another_runners_task_is_applied_by_its_runner_and_a_revive_b
 }
 
 #[test]
-fn a_say_that_another_runner_refuses_comes_back_with_its_reason_on_the_still_listed_task() {
+fn a_say_to_another_runners_task_that_has_not_started_is_kept_there_for_its_first_run() {
     let mut a = runner("remote-say", "a", None);
     let mut b = runner("remote-say", "b", Some(&a));
     with_serve(&b);
@@ -195,23 +195,24 @@ fn a_say_that_another_runner_refuses_comes_back_with_its_reason_on_the_still_lis
         ],
     );
 
-    assert!(!sent.status.success(), "{sent:?}");
+    assert!(sent.status.success(), "{sent:?}");
     assert_eq!(
-        String::from_utf8_lossy(&sent.stderr),
-        "priory say: runner a refused it: task 1 has no run yet: say it once its agent started\n"
+        String::from_utf8_lossy(&sent.stdout),
+        format!("say of task a:{ASKED_KEY} applied by a\n")
     );
-    let refused = until_task(&address, ASKED_KEY, "a", |task| {
-        task.is_some_and(|task| task["submissions"][0]["outcome"] == "refused")
-    })
-    .unwrap();
-    let submission = &refused["submissions"][0];
-    assert_eq!(submission["act"], "say", "{refused}");
-    assert_eq!(submission["text"], "look at the tests", "{refused}");
-    assert_eq!(
-        submission["why"], "task 1 has no run yet: say it once its agent started",
-        "{refused}"
-    );
+    let kept: Vec<(String, String)> = rusqlite::Connection::open(a.dir.join("priory.db"))
+        .unwrap()
+        .prepare("SELECT outbox.state, said FROM outbox JOIN says ON says.outbox = outbox.id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].0, "held");
+    assert!(kept[0].1.ends_with("look at the tests"), "{kept:?}");
     assert_eq!(a.rows("tasks")[0][4], "queued");
+    assert!(a.rows("runs").is_empty());
 }
 
 #[test]

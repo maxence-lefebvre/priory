@@ -223,7 +223,16 @@ pub(super) fn wake_noting(
             },
         )?;
         let line = crate::state::line(&kind, subject.as_deref(), &data);
-        let own = queued.is_some_and(|queued| crate::state::unmarked(&queued).starts_with(&line));
+        // A prompt that carries other events too stays whole: the wake comes ahead of it.
+        let alone = || -> rusqlite::Result<bool> {
+            tx.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM inbox WHERE outbox = ?1 AND seq != ?2)",
+                params![prompt, seq],
+                |row| row.get(0),
+            )
+        };
+        let own = queued.is_some_and(|queued| crate::state::unmarked(&queued).starts_with(&line))
+            && alone()?;
         outside |= crate::state::outside(&kind, &data);
         match (prompt, own) {
             // A running task's event has a queued prompt of its own: take it out so it comes first.

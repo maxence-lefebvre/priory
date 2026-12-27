@@ -7,11 +7,12 @@ use herdr_bus::Message;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 
-/// A pull request's head as GitHub read it, and how many of its checks still run.
+/// A pull request's head as GitHub read it, and how many of its checks still run, by name.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Head {
     pub(crate) sha: String,
     pub(crate) running: u64,
+    pub(crate) names: Vec<String>,
 }
 
 /// The inbox type of a read of a pull request's head, which names the head it read.
@@ -95,9 +96,14 @@ pub(crate) fn found(
     }
     let mut data = json!({ "repo": repo, "pull_request": number, "red_head": head, "red": seq });
     match found {
-        Ok(Head { sha, running }) => {
+        Ok(Head {
+            sha,
+            running,
+            names,
+        }) => {
             data["head_sha"] = json!(sha);
             data["running"] = json!(running);
+            data["running_names"] = json!(names);
         }
         Err(error) => data["error"] = json!(crate::judge::cut(&error, 500)),
     }
