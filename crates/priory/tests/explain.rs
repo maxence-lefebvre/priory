@@ -143,7 +143,14 @@ fn the_example_workflow_gates_open_pr_on_approve_pr() {
          \n\
          agent\tguard\tworkflow\twhy\n\
          \n\
-         workflow\tstep\toutcome\tproof\n"
+         workflow\tstep\toutcome\tproof\n\
+         \n\
+         workflow\tstep\tstage\tfrom\n\
+         implement\tplan\tbuild\trule\n\
+         implement\tapprove-plan\treview\trule\n\
+         implement\timplement\tbuild\trule\n\
+         implement\tapprove-pr\treview\trule\n\
+         implement\topen-pr\tland\trule\n"
     );
 }
 
@@ -163,7 +170,12 @@ fn an_autonomous_step_lists_its_reason_and_the_path_with_no_human_decision() {
          \n\
          agent\tguard\tworkflow\twhy\n\
          \n\
-         workflow\tstep\toutcome\tproof\n"
+         workflow\tstep\toutcome\tproof\n\
+         \n\
+         workflow\tstep\tstage\tfrom\n\
+         draft\tplan\tbuild\trule\n\
+         draft\tapprove-plan\treview\trule\n\
+         draft\topen-pr\tland\trule\n"
     );
 }
 
@@ -234,6 +246,18 @@ fn json_holds_the_same_rows_as_the_table() {
         );
     }
     rebuilt += "\nagent\tguard\tworkflow\twhy\n\nworkflow\tstep\toutcome\tproof\n";
+    rebuilt += "\nworkflow\tstep\tstage\tfrom\n";
+    for stage in json["stages"].as_array().unwrap() {
+        let field = |name: &str| stage[name].as_str().unwrap().to_owned();
+        rebuilt += &[
+            field("workflow"),
+            field("step"),
+            field("stage"),
+            field("from"),
+        ]
+        .join("\t");
+        rebuilt += "\n";
+    }
     assert_eq!(json["tools"], serde_json::json!([]));
     assert_eq!(json["proofs"], serde_json::json!([]));
     assert_eq!(rebuilt, table);
@@ -258,7 +282,12 @@ fn an_explicit_by_overrides_the_steps_decider() {
          \n\
          agent\tguard\tworkflow\twhy\n\
          \n\
-         workflow\tstep\toutcome\tproof\n"
+         workflow\tstep\toutcome\tproof\n\
+         \n\
+         workflow\tstep\tstage\tfrom\n\
+         draft\tplan\tbuild\trule\n\
+         draft\tapprove-plan\treview\trule\n\
+         draft\topen-pr\tland\trule\n"
     );
 }
 
@@ -598,8 +627,8 @@ fn a_codex_agent_with_mcp_servers_lists_mcp_calls_the_guard_may_not_see() {
 
     assert_eq!(outcome.stderr, "");
     assert!(
-        outcome.stdout.ends_with(
-            "agent\tguard\tworkflow\twhy\nimplementer\tmcp-write\t-\tcodex: an MCP call may skip the guard's hook\n\nworkflow\tstep\toutcome\tproof\n"
+        outcome.stdout.contains(
+            "agent\tguard\tworkflow\twhy\nimplementer\tmcp-write\t-\tcodex: an MCP call may skip the guard's hook\n\nworkflow\tstep\toutcome\tproof\n\n"
         ),
         "{}",
         outcome.stdout
@@ -639,7 +668,14 @@ fn an_outcome_with_a_proof_is_listed_as_verified() {
          agent\tguard\tworkflow\twhy\n\
          \n\
          workflow\tstep\toutcome\tproof\n\
-         implement\timplement\tpassed\tgate-passed\n"
+         implement\timplement\tpassed\tgate-passed\n\
+         \n\
+         workflow\tstep\tstage\tfrom\n\
+         implement\tplan\tbuild\trule\n\
+         implement\tapprove-plan\treview\trule\n\
+         implement\timplement\tbuild\trule\n\
+         implement\tapprove-pr\treview\trule\n\
+         implement\topen-pr\tland\trule\n"
     );
     let json: Value =
         serde_json::from_str(&priory(&["check", "--explain", "--json"], &dir).stdout).unwrap();
@@ -695,4 +731,50 @@ fn a_blank_gate_is_refused_since_it_would_pass_every_proof() {
 
     assert_eq!(outcome.code, 1);
     assert_eq!(outcome.stderr, "factory.toml:2: `gate` is empty\n");
+}
+
+fn staged(stage: &str) -> String {
+    IMPLEMENT.replacen(
+        "effect = \"reversible\"",
+        &format!("effect = \"reversible\"\nstage = \"{stage}\""),
+        1,
+    )
+}
+
+#[test]
+fn a_stage_key_wins_over_the_rule_and_no_key_draws_no_warning() {
+    let plain = priory(
+        &["check"],
+        &factory("stage-none", &[("implement", IMPLEMENT)]),
+    );
+    let outcome = explain(&factory("stage-key", &[("implement", &staged("plan"))]));
+
+    assert_eq!((plain.code, plain.stderr.as_str()), (0, ""));
+    assert_eq!((outcome.code, outcome.stderr.as_str()), (0, ""));
+    assert!(
+        outcome.stdout.contains(
+            "workflow\tstep\tstage\tfrom\n\
+             implement\tplan\tplan\tkey\n\
+             implement\tapprove-plan\treview\trule\n"
+        ),
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[test]
+fn check_refuses_an_unknown_stage_at_its_line() {
+    let outcome = priory(
+        &["check"],
+        &factory("stage-unknown", &[("implement", &staged("ship"))]),
+    );
+
+    assert_ne!(outcome.code, 0);
+    assert!(
+        outcome
+            .stderr
+            .contains("workflows/implement.toml:9:9: unknown variant `ship`, expected one of"),
+        "{}",
+        outcome.stderr
+    );
 }

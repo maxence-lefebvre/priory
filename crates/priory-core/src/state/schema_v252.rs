@@ -56,3 +56,41 @@ CREATE INDEX IF NOT EXISTS inbox_closes_by_day
   ON inbox (julianday(time)) WHERE type = 'github.pull_request.closed';
 PRAGMA user_version = 253;
 ";
+
+/// The stage of each workflow step, from the factory the daemon last loaded, so a listing names a
+/// task's stage without the factory.
+pub(super) const SCHEMA_254: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS step_stages (
+  workflow TEXT NOT NULL,
+  step     TEXT NOT NULL,
+  stage    TEXT NOT NULL CHECK (stage IN ('plan', 'build', 'review', 'land')),
+  PRIMARY KEY (workflow, step)
+);
+",
+    bumps!("step_stages"),
+    "PRAGMA user_version = 254;
+"
+);
+
+// When each task began to wait for its claim to reach the log, while it waits: the desk raises an
+// alarm for one that waited too long. The triggers keep it, so a release before it leaves no row.
+pub(super) const SCHEMA_255: &str = "CREATE TABLE IF NOT EXISTS claim_waits (
+  task  INTEGER PRIMARY KEY,
+  since TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS a_claim_wait_starts AFTER UPDATE OF reason ON tasks
+  WHEN NEW.reason LIKE 'waits for its claim to reach the log%'
+    AND OLD.reason IS NOT NEW.reason BEGIN
+  INSERT OR REPLACE INTO claim_waits (task, since)
+    VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+END;
+CREATE TRIGGER IF NOT EXISTS a_claim_wait_ends AFTER UPDATE OF reason, state ON tasks
+  WHEN coalesce(NEW.reason, '') NOT LIKE 'waits for its claim to reach the log%'
+    OR NEW.state NOT IN ('queued', 'ready') BEGIN
+  DELETE FROM claim_waits WHERE task = NEW.id;
+END;
+INSERT INTO claim_waits (task, since)
+  SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM tasks
+  WHERE state IN ('queued', 'ready') AND reason LIKE 'waits for its claim to reach the log%';
+PRAGMA user_version = 255;
+";

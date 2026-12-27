@@ -90,6 +90,12 @@ pub struct Step {
     pub decides: Decider,
     /// What the step may change.
     pub effect: Effect,
+    /// `plan`, `build`, `review` or `land`: the step's stage, which `priory check --explain`,
+    /// `priory draw` and a task's detail show. Unset, the first rule that matches: an irreversible step is `land`; a step that no
+    /// other reversible or irreversible step can come before is `plan` when it is a human step or
+    /// its effect is `read` or `none`; a reversible model or code step is `build`; every other
+    /// step is `review`.
+    pub stage: Option<crate::stage::Stage>,
     /// The agent that runs a model step, by folder name under `agents/`. A model step without
     /// `debate` needs it.
     pub agent: Option<String>,

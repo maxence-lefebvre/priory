@@ -39,6 +39,10 @@ pub(crate) fn task_page(task: i64) -> String {
 }
 
 /// Each queued or ready task's place in the start order, overall and in its band, from 1.
+/// The stage of the step a task is at, as the daemon last loaded the factory, or null at `done`,
+/// `stop` or a step it no longer has: one lookup of the primary key inside the row's query.
+const STAGE: &str = "(SELECT stage FROM step_stages
+  WHERE step_stages.workflow = tasks.workflow AND step_stages.step = tasks.step) AS stage";
 /// The conditions of a task's open hold as a JSON array, null when it has none.
 const CONDITIONS: &str = "(SELECT json_group_array(json_object('kind', kind, 'until', until,
      'task', target, 'resource', resource, 'met', met, 'met_as', met_as))
@@ -162,7 +166,7 @@ fn ask_order() -> String {
 /// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
 /// alone, except a stall or a jam that `stall::escalate` turns into an alarm. The desk ranks by it (see `rank`).
 const PRIORITY: &str = "CASE
-       WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base')
+       WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base', 'claim')
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
            OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')
          THEN 'alarm'
@@ -207,6 +211,9 @@ const DESK_TITLE: &str = concat!(
            FROM tasks JOIN runs ON runs.task = tasks.id AND runs.ended IS NULL
            LEFT JOIN run_dialog_screens AS screens ON screens.run = runs.id
            WHERE tasks.id = desk.task)
+         WHEN desk.kind = 'claim' THEN (SELECT ",
+    task_name!(),
+    " FROM tasks WHERE tasks.id = desk.task) || ' waits for its claim'
          WHEN desk.task IS NOT NULL THEN (SELECT ",
     task_name!(),
     " FROM tasks WHERE tasks.id = desk.task) || ' ' || desk.kind
@@ -406,6 +413,15 @@ const DESK: &str = concat!(
                  'its worktree was removed to free disk; it resurrects from ' || branch
                    || ' when its wait fires'
                FROM tasks WHERE state = 'asleep' AND retired IS NOT NULL
+               UNION ALL
+               -- An unreachable log has its own banner, so no claim wait is an alarm then.
+               SELECT 0, claim_waits.since, 'claim', tasks.id, tasks.id, tasks.lane,
+                 'its claim of ' || tasks.key || ' has not come back from the log since '
+                   || claim_waits.since || ': check its runners with priory runners, then drop it '
+                   || 'with priory cancel ' || tasks.id || ' or request it again'
+               FROM claim_waits JOIN tasks ON tasks.id = claim_waits.task
+               WHERE julianday(claim_waits.since) <= julianday('now', '-15 minutes')
+                 AND NOT EXISTS (SELECT 1 FROM log_link)
                UNION ALL
                -- A note stored before notes kept their whole text holds it whole in text only.
                SELECT 0, time, 'report', seq, json_extract(data, '$.task'), NULL,

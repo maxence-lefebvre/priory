@@ -1,7 +1,7 @@
 //! A runner posts the story of each of its tasks on the log, and every other machine keeps the
 //! newest post, so a task's page opens on any machine (docs/daemon/runners.md).
 
-use super::{send, stamped};
+use super::{HOLDER, send, stamped};
 use crate::trace::Trace;
 use herdr_bus::Message;
 use jiff::Timestamp;
@@ -28,10 +28,11 @@ const SHORT: usize = 512;
 /// What a cut text ends with.
 const CUT: &str = "\n\n[cut: the rest is on its runner]";
 /// The task detail's parts a post carries. Runs cross as `priory.run.posted`.
-const PARTS: [&str; 17] = [
+const PARTS: [&str; 18] = [
     "key",
     "workflow",
     "step",
+    "stage",
     "state",
     "band",
     "lane",
@@ -50,7 +51,8 @@ const PARTS: [&str; 17] = [
 
 /// What a task's page shows changed when this changes: its state, step, band, lane, progress,
 /// reason and TL;DR, its results, its asks' versions, its issue's newest event and its pull
-/// requests' newest event.
+/// requests' newest event, and an active task's stage. An ended task's said leaves the stage out,
+/// so an upgrade or a changed `stage` key posts each active task again once and no ended one.
 /// The `+` drops the key's text affinity, which would keep `inbox_by_issue` from serving the issue.
 const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.changed, '') || '|'
   || coalesce(tasks.band, '') || '|' || coalesce(tasks.lane, '') || '|'
@@ -66,7 +68,10 @@ const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.ch
        SELECT substr(resource, 8) FROM pull_requests WHERE task = tasks.id
        UNION SELECT substr(resource, 8) FROM owns
          WHERE task = tasks.id AND resource LIKE 'github:%#%')
-       AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%')), 0)";
+       AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%')), 0)
+  || coalesce(CASE WHEN tasks.state NOT IN ('done', 'failed', 'dropped') THEN '|' ||
+     (SELECT stage FROM step_stages
+      WHERE step_stages.workflow = tasks.workflow AND step_stages.step = tasks.step) END, '')";
 
 /// Posts each task runner `me` holds whose page changed since it last said it: an active task, or
 /// one it posted before, so a task that ends posts its end. A task that ended before this runner
@@ -108,8 +113,7 @@ fn changed() -> String {
     format!(
         "SELECT id, said FROM (
            SELECT tasks.id, tasks.state, {SAID} AS said, task_posts.said AS posted
-           FROM claims JOIN tasks ON tasks.id =
-             (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
+           FROM claims JOIN tasks ON tasks.id = {HOLDER}
            LEFT JOIN task_posts ON task_posts.task = tasks.id
            WHERE claims.runner = ?1)
          WHERE said IS NOT posted
