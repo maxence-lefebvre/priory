@@ -72,17 +72,15 @@ fn logged(name: &str) -> (Cut, Connection) {
     (log, open(Path::new(":memory:")).unwrap())
 }
 
-fn grants(db: &Connection) -> Vec<(String, Option<String>, Option<i64>, bool, i64)> {
+/// Each grant as a line: id, session, run, revoked and deadline.
+fn grants(db: &Connection) -> Vec<String> {
     db.prepare("SELECT id, session, run, revoked, deadline FROM grants ORDER BY id")
         .unwrap()
         .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
+            let (id, session, run): (String, Option<String>, Option<i64>) =
+                (row.get(0)?, row.get(1)?, row.get(2)?);
+            let (revoked, deadline): (bool, i64) = (row.get(3)?, row.get(4)?);
+            Ok(format!("{id} {session:?} {run:?} {revoked} {deadline}"))
         })
         .unwrap()
         .collect::<rusqlite::Result<_>>()
@@ -99,7 +97,7 @@ fn a_read_is_acknowledged_once_and_a_read_handed_again_after_a_crash_ends_alike(
         1,
         "one acknowledgement for 4 messages"
     );
-    assert_eq!(clean[0].0, "g2", "{clean:?}");
+    assert!(clean[0].starts_with("g2 "), "{clean:?}");
 
     let (log, db) = logged("gateway-crash");
     log.cut.set(true);
