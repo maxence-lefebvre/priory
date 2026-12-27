@@ -15,7 +15,7 @@ const HEAD = "a1f3c9e5";
 const PR = { repo: "acme/shop", number: 212, url: "https://github.com/acme/shop/pull/212", title: "Retry failed invoice emails with backoff", state: "open", checks: [{ name: "test", conclusion: "success" }] };
 const DIFF = { state: "ready", source: "pull_request", fetched: { at: ago(2), age_s: 120, error: null }, onto: "main", base: "b1b1b1b1", head: HEAD, github: { head: HEAD, compared: true, differs: [] }, files: 2, added: 26, deleted: 1, binary: 0 };
 const shotItem = (id, caption, more) => ({ id, run: 7, kind: "image", caption, commit_sha: HEAD, bytes: 1000, sha256: "0", created: ago(30), approved: false, viewport: { width: 390, height: 600 }, scheme: "light", before: null, ...more });
-const ASK = { id: 9, task: 1, state: "open", revision: 2, question: "Merge pull request #212?", options: ["Send back", "Merge"], recommended: "Merge", command: { argv: ["gh", "pr", "merge", "212"], runs: ["Merge"] } };
+const ASK = { id: 9, task: 1, state: "open", revision: 2, question: "Merge pull request #212?", options: ["Send back", "Merge"], recommendation: "Merge", command: { argv: ["gh", "pr", "merge", "212"], runs: ["Merge"] } };
 const TASK = {
   id: 1, key: "ENG-212", step: "approve-pr", state: "asleep", repo: "acme/shop", workflow: "implement", pull_request: PR, pull_requests: [PR], own_pull_request: PR, diff: DIFF, asks: [ASK],
   results: [{ run: 7, step: "implement", outcome: "done", attachments: [shotItem(31, "order page, main", { commit_sha: "9d02b1c0" }), shotItem(32, "order page", { before: 31 }), shotItem(33, "settings page")] }],
@@ -202,9 +202,10 @@ export const SendAndUndo = {
       await waitFor(() => expect(canvas.getByText("What your answer sends")).toBeVisible());
       await expect(canvas.getByText(/To GitHub: one review with 3 comments/)).toBeVisible();
       await expect(canvas.getByText(/posted as sam-acme/)).toBeVisible();
-      await expect(canvas.getByText(/which go to the agent only/)).toBeVisible();
+      await expect(canvas.getByText(/this note, for the agent only/)).toBeVisible();
     });
     await step("one tap on Send back sends the drafts, the summary and the answer, held for undo", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: "Add a summary" }));
       await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), "Two small things.");
       await userEvent.click(canvas.getByRole("button", { name: /^Send back with 3 comments and 1 note/ }));
       await waitFor(() => expect(writes(server, "/api/tasks/1/review")).toHaveLength(1));
@@ -390,12 +391,67 @@ export const HeldAfterReload = {
   },
 };
 
-/** The end of the review before a send: what goes to GitHub, what goes to the agent, and the answer. */
+// Each comment of the end's list lies inside its scrolling box, or the box says how many lie below.
+const listShown = (canvasElement) => {
+  const box = canvasElement.querySelector(".rvend").getBoundingClientRect();
+  return [...canvasElement.querySelectorAll(".rvend .outrow")].filter((row) => row.getBoundingClientRect().bottom <= box.bottom).length;
+};
+
+/**
+ * The end before a send, at 1440x900: the Files column gives its width, the three comments and the
+ * note all show above the options, and the recommended option is drawn as the Desk draws it.
+ */
 export const End = {
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await step("the whole list fits, with no Files column", async () => {
+      await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+      await expect(canvas.getByText(/posted as sam-acme/)).toBeVisible();
+      await expect(canvasElement.querySelector(".rvtree")).not.toBeVisible();
+      await waitFor(() => expect(listShown(canvasElement)).toBe(4));
+      await expect(canvas.queryByRole("button", { name: /more below/ })).toBeNull();
+    });
+    await step("the recommended option is marked, as on the Desk", async () => {
+      const merge = canvas.getByRole("button", { name: /^Merge with 3 comments and 1 note/ });
+      await expect(merge).toHaveClass("rec-opt");
+      await expect(merge).toHaveTextContent("Recommended.");
+    });
+    await step("the summary says where it goes", async () => {
+      await expect(canvas.getByText(/GitHub shows it as the review's text, and the agent reads it first/)).toBeVisible();
+    });
+  },
+};
+
+/** "Rebase and resolve conflicts" writes the answer the person still sends, and sends nothing. */
+export const EndRebase = {
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, step, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    await step("Rebase writes the answer and sends nothing", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: "Rebase and resolve conflicts" }));
+      const field = canvas.getByRole("textbox", { name: /Your answer/ });
+      await waitFor(() => expect(field).toHaveFocus());
+      await expect(field.value).toMatch(/^Update #212 to the latest base branch and resolve the conflicts/);
+      await expect(canvas.getByText(/It goes to the agent only, with the 3 comments and 1 note/)).toBeVisible();
+      await expect(writes(server, "/api/tasks/1/review")).toHaveLength(0);
+    });
+  },
+};
+
+/** At 390x510 the list is longer than its box: it says how many lie below, and the options stay in reach. */
+export const EndOnSmallPhone = {
+  globals: { viewport: { value: "keyboard" } },
   args: { href: "/review/1?place=send" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByText(/To GitHub: one review with 3 comments/);
-    await expect(canvas.getByText(/posted as sam-acme/)).toBeVisible();
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    const more = await canvas.findByRole("button", { name: /more below/ });
+    await expect(more).toHaveTextContent(String(4 - listShown(canvasElement)));
+    const send = canvas.getByRole("button", { name: /^Send back with 3 comments and 1 note/ });
+    await expect(send.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight);
+    await userEvent.click(more);
+    await waitFor(() => expect(listShown(canvasElement)).toBeGreaterThan(1));
   },
 };

@@ -1366,18 +1366,27 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   `Enter` pins. A pin is a 26 px gold disc with its number. The foot says "A note on a screenshot
   goes to the agent only. GitHub does not get it."
 - **End**: `A` or Answer opens "What your answer sends", or "What your review sends" with no ask.
-  A box "To GitHub: one review with N comments" says "On repo#212, posted as login, the login this
-  Priory uses." and lists them, each a button to its lines. A box "To the agent" lists the notes on
-  screenshots. Then "Summary, optional", and "Not sent: which files you viewed. That stays on this
-  device." The foot holds each option of the ask, "Send back with 3 comments and 1 note", with "5 s
-  to undo." or "It cannot be undone. Tap twice.", then ghost "Write an answer", "Send 3 comments,
-  answer later" and "Open the ask". Without an ask it says the agent reads them at its next turn.
+  On a wide screen the end takes the Files column's width, 640 px, and the head drops the pull
+  request pin and "N of M files viewed", which the end names itself. A box "To GitHub: one review
+  with N comments" says "On repo#212, posted as login, the login this Priory uses." and lists them,
+  each a button to its lines. A box "To the agent" lists the notes on screenshots. Three comments
+  and a note fit above the options at 1440x900. A longer list ends in a strip, "2 more below", that
+  scrolls to them, and the options stay in the foot. A ghost "Add a summary" says "GitHub shows it
+  as the review's text, and the agent reads it first." "Not sent: which files you viewed. That stays
+  on this device." The foot holds each option of the ask, "Send
+  back with 3 comments and 1 note", with "5 s to undo." or "It cannot be undone. Tap twice.", the
+  recommended one drawn as the Desk draws it and marked "Recommended.". Then a secondary "Rebase and
+  resolve conflicts", which writes its line into the answer and sends nothing, and ghost "Write an
+  answer", "Send 3 comments, answer later" and "Open the ask". The written answer says "It goes to
+  the agent only, with the 3 comments. GitHub gets the comments and the summary, not this answer."
+  Without an ask it says the agent reads them at its next turn.
 - **Undo**: one tap sends the comments and the answer together, held 5 s. A strip at the foot of
   the page shows the countdown, "Sending your answer and your 3 comments. Nothing goes to the agent
   or GitHub for 5 s." and "Undo `Z`". An undo brings the drafts back as they were, "Undone: ...,
   back as they were." An answer that cannot be undone, such as Merge, arms on the first tap, "Tap
   again: Merge with 3 comments", and goes on the second, with no hold. A reload keeps the hold.
-- **Not on GitHub**: "The agent has your answer. GitHub does not have the review." and the time,
+- **Not on GitHub**: on the end's 640 px, "The agent has your answer. GitHub does not have the
+  review." and the time in 24 hours,
   a box "Delivered to the agent", a `--danger-soft` box "Not posted on GitHub" with GitHub's reason
   and the comments, what to do ("sign in again with gh auth login on the runner, then post again"),
   then a primary "Post the review again" and "Copy the 3" in the foot.

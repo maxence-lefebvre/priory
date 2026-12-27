@@ -620,7 +620,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
 
   if (wide) {
     return (
-      <div className="review wide3">
+      // The end takes the Files column's width, so the whole list fits beside the diff.
+      <div className={`review wide3${place === "send" ? " ending" : ""}`}>
         <aside className="rvside" aria-label={place === "send" ? "What your review sends" : "The task and its description"}>
           {place === "send" ? end : (
             <>

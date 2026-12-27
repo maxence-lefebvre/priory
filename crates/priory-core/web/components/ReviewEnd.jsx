@@ -5,9 +5,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HOLD_MS, holdable, press, runsCommand } from "../asks.js";
 import { agentWords, countWords, githubWords, linesWords, outgoing, secondsLeft, sendBody } from "../reviewdrafts.js";
 import { marked } from "../diffs.js";
+import { appendLine } from "../rebase.js";
+import { clock as hourOf } from "../times.js";
 import { AskOption } from "./AskOption.jsx";
 import { Countdown } from "./Countdown.jsx";
 import { Icon } from "./Icon.jsx";
+import { Rebase } from "./Rebase.jsx";
 
 const clock = () => Date.now();
 
@@ -107,6 +110,34 @@ const Out = memo(function Out({ draft, number, screen, onOpen }) {
   );
 });
 
+/**
+ * "2 more below" at the foot of the end's list, while comments sit under the bottom of `scroller`:
+ * a press scrolls to them. The options below the list stay where they are.
+ */
+const MoreBelow = memo(function MoreBelow({ scroller }) {
+  const [below, setBelow] = useState(0);
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return undefined;
+    const count = () => {
+      const bottom = element.getBoundingClientRect().bottom - 4;
+      setBelow([...element.querySelectorAll(".outrow")].filter((row) => row.getBoundingClientRect().bottom > bottom).length);
+    };
+    count();
+    element.addEventListener("scroll", count, { passive: true });
+    const sizes = new ResizeObserver(count);
+    sizes.observe(element);
+    for (const child of element.children) sizes.observe(child);
+    return () => {
+      element.removeEventListener("scroll", count);
+      sizes.disconnect();
+    };
+  }, [scroller]);
+  if (!below) return null;
+  const down = () => scroller.current?.scrollBy({ top: scroller.current.clientHeight * 0.8 });
+  return <button type="button" className="rvmore" onClick={down}><Icon name="chevron-down" size="s15" />{`${below} more below`}</button>;
+});
+
 const Box = memo(function Box({ tone, icon, title, text, children }) {
   return (
     <section className={`outbox ${tone ?? ""}`}>
@@ -138,7 +169,7 @@ const SentReview = memo(function SentReview({ review, pull, onRetry, retrying, r
   return (
     <div className="rvsent">
       <h2>{stuck ? `The agent has your ${review.ask != null ? "answer" : "comments"}. GitHub does not have the review.` : "Sent."}</h2>
-      {review.ended ? <p className="note">{`You sent it at ${new Date(review.ended).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Nothing is lost.`}</p> : null}
+      {review.ended ? <p className="note">{`You sent it at ${hourOf(review.ended)}. Nothing is lost.`}</p> : null}
       <Box tone={agent.tone} icon={agent.tone === "ok" ? "check" : "triangle-alert"} title={agent.title} text={agent.text} />
       <Box tone={github.tone} icon={github.tone === "ok" ? "check" : github.tone === "danger" ? "circle-x" : "triangle-alert"} title={github.title} text={github.text}>
         {stuck && count ? <ul className="outlist">{review.comments.filter((one) => one.kind === "line").map((one) => <Out key={one.id} draft={one} />)}</ul> : null}
@@ -165,6 +196,10 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   const [summary, setSummary] = useState("");
   const [armed, setArmed] = useState(null);
   const [text, setText] = useState(null);
+  const [summing, setSumming] = useState(false);
+  const list = useRef(null);
+  const answerField = useRef(null);
+  const summaryField = useRef(null);
   const [retry, setRetry] = useState({ busy: false, note: null });
   const out = outgoing(drafts);
   const words = countWords(out);
@@ -181,6 +216,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
     sender.send({ fields: { head, drafts, summary, answer }, hold }).then((sent) => {
       if (sent) {
         setSummary("");
+        setSumming(false);
         setText(null);
       }
     });
@@ -208,13 +244,22 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
     setRetry({ busy: false, note: failed ? `Could not post again: ${failed.words}` : null });
   };
 
+  // "Rebase and resolve conflicts" writes its line into the answer, which the person still sends.
+  const prefill = (line) => {
+    setText((now) => appendLine(now ?? "", line));
+    requestAnimationFrame(() => {
+      const field = answerField.current;
+      field?.focus();
+      field?.setSelectionRange(field.value.length, field.value.length);
+    });
+  };
   const goesWith = words === "no comment" ? "" : ` with ${words}`;
   const nothing = !drafts.length && !waits;
   return (
     <>
-      <div className="rvsidescroll rvend">
+      <div className="rvsidescroll rvend" ref={list}>
         {top}
-        <p className="ctx">{onBack ? <button type="button" className="ghost back" onClick={onBack}><Icon name="chevron-left" size="s15" />The description</button> : null}</p>
+        {onBack ? <button type="button" className="ghost back rvendback" aria-keyshortcuts="D" onClick={onBack}><Icon name="chevron-left" size="s15" />The description</button> : null}
         {stuck && !drafts.length ? <SentReview review={latest} pull={pull} onRetry={retryPost} retrying={retry.busy} retryNote={retry.note} foot /> : (
           <>
             <h2>{waits ? "What your answer sends" : "What your review sends"}</h2>
@@ -228,19 +273,25 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
               </Box>
             ) : null}
             {drafts.length ? (
-              <Box icon="bot" title="To the agent" text={out.code.length ? `The ${out.code.length === 1 ? "comment" : `${out.code.length} comments`} above, quoted with their lines${out.shots.length ? ", and these notes, which go to the agent only:" : "."}` : "These notes on screenshots, which go to the agent only:"}>
+              <Box icon="bot" title="To the agent" text={out.code.length ? `The ${out.code.length === 1 ? "comment" : `${out.code.length} comments`} above, with their lines${out.shots.length ? `, and ${out.shots.length === 1 ? "this note" : "these notes"}, for the agent only:` : "."}` : `${out.shots.length === 1 ? "This note" : "These notes"} on screenshots, for the agent only:`}>
                 {out.shots.length ? <ul className="outlist">{out.shots.map((draft, at) => <Out key={draft.id} draft={draft} number={at + 1} screen={screenOf(draft.evidence)} />)}</ul> : null}
               </Box>
             ) : null}
             {writing ? <p className="note warn">A comment you are writing is not a draft yet: save it to send it.</p> : null}
-            {drafts.length || waits ? (
-              <label className="outsummary"><span>Summary, optional</span><textarea className="field" rows={2} value={summary} onChange={(event) => setSummary(event.target.value)} placeholder="The review's text on GitHub, and the first words the agent reads" /></label>
-            ) : null}
+            {drafts.length || waits ? (summing || summary ? (
+              <label className="outsummary"><span>Summary, optional<small>GitHub shows it as the review's text, and the agent reads it first.</small></span><textarea className="field" rows={2} value={summary} ref={summaryField} onChange={(event) => setSummary(event.target.value)} /></label>
+            ) : (
+              <p className="outsummary"><button type="button" className="ghost" onClick={() => {
+                setSumming(true);
+                requestAnimationFrame(() => summaryField.current?.focus());
+              }}><Icon name="plus" size="s15" />Add a summary</button><small>GitHub shows it as the review's text, and the agent reads it first.</small></p>
+            )) : null}
             {waits && drafts.length ? <p className="note">Sent without an answer, the comments wait on the ask, and the agent reads them with your answer.</p> : null}
             <p className="note">Not sent: which files you viewed. That stays on this device.</p>
             {stuck ? <SentReview review={latest} pull={pull} onRetry={retryPost} retrying={retry.busy} retryNote={retry.note} /> : null}
           </>
         )}
+        <MoreBelow scroller={list} />
       </div>
       <div className="rvacts rvendacts">
         {waits ? (
@@ -248,13 +299,18 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
             {(waits.options ?? []).map((option, index) => {
               const once = holdable(waits, option);
               const isArmed = armed?.text === option;
-              return <AskOption key={option} option={option} index={index} off={off} armed={isArmed} runs={runsCommand(waits, option)}
-                label={<span>{isArmed ? `Tap again: ${option}${goesWith}` : `${option}${goesWith}`}<small>{once ? "5 s to undo." : `It cannot be undone. ${isArmed ? "Tap again to send." : "Tap twice."}${words === "no comment" ? "" : ` The ${words} still go.`}`}</small></span>}
+              const recommended = option === waits.recommendation;
+              return <AskOption key={option} option={option} index={index} off={off} armed={isArmed} recommended={recommended} runs={runsCommand(waits, option)}
+                label={<span>{isArmed ? `Tap again: ${option}${goesWith}` : `${option}${goesWith}`}<small>{`${recommended ? "Recommended. " : ""}${once ? "5 s to undo." : `It cannot be undone. ${isArmed ? "Tap again to send." : "Tap twice."}${words === "no comment" ? "" : ` The ${words} still go.`}`}`}</small></span>}
                 onPress={() => choose(option)} />;
             })}
+            {waits.takes_text !== false && pr?.state === "open" ? (
+              <Rebase pull={pr} repo={pr.repo} onPrefill={prefill} />
+            ) : null}
             {text != null ? (
               <div className="outwrite">
-                <textarea className="field" rows={2} aria-label="Your answer" value={text} onChange={(event) => setText(event.target.value)} />
+                <label htmlFor="rvanswer">Your answer<small>{`It goes to the agent only, with ${words === "no comment" ? "your review" : `the ${words}`}. GitHub gets the comments and the summary, not this answer.`}</small></label>
+                <textarea id="rvanswer" className="field" rows={2} ref={answerField} value={text} onChange={(event) => setText(event.target.value)} />
                 <button type="button" className="btn primary" disabled={off || !text.trim()} onClick={() => choose(text.trim(), true)}>{`Send the answer${goesWith}`}</button>
               </div>
             ) : null}

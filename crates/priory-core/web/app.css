@@ -2018,18 +2018,34 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .outbox.ok .outhead > .ico { color: var(--ok-text); }
 .outbox.warn .outhead > .ico { color: var(--warn-text); }
 .outlist { list-style: none; margin: 0; padding: 0; }
-.outrow { display: grid; gap: 2px; padding: 8px 14px; border-top: 1px solid var(--line); font: 400 var(--type-small) var(--font-ui); }
+.outrow { display: grid; gap: 2px; padding: 6px 14px; border-top: 1px solid var(--line); font: 400 var(--type-small) var(--font-ui); }
 .outwhere { justify-self: start; padding: 0; border: 0; background: none; font: 400 12.5px/18px var(--font-mono); color: var(--text-2); text-align: left; overflow-wrap: anywhere; }
 button.outwhere { cursor: pointer; text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
 .outbody { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review.wide3.ending { grid-template-columns: 640px minmax(0, 1fr); }
+.review.wide3.ending .rvtree { display: none; }
+/* The end names the pull request and the files viewed itself: the head keeps the question and the chips. */
+.review.wide3.ending .rvhead :is(.prpin, .rvcount) { display: none; }
+.review.wide3.ending .rvend { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.review.wide3.ending .rvend > * { grid-column: 1 / -1; }
+.review.wide3.ending .rvend > .rvendback + h2 { grid-column: 1; }
+.review.wide3.ending .rvend > .rvendback:has(+ h2) { grid-column: 2; grid-row: 2; align-self: center; }
+.rvendback { justify-self: start; display: inline-flex; align-items: center; gap: 2px; padding-left: 0; }
 .outsummary { display: grid; gap: 4px; font: 500 var(--type-small) var(--font-ui); }
+.outsummary small, .outwrite small { display: block; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+p.outsummary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; padding-left: 0; }
+/* A strip at the foot of the list, over what lies below it: it never hides a comment that shows. */
+.rvmore { position: sticky; bottom: -20px; margin: 0 calc(-1 * var(--gutter)) -20px; display: flex; justify-content: center; align-items: center; gap: 4px; min-height: 36px; padding: 4px var(--gutter) 24px; background: linear-gradient(transparent, var(--bg) 40%); font: 600 var(--type-small) var(--font-ui); color: var(--text); }
 .outsummary textarea { width: 100%; resize: vertical; font: 400 16px/22px var(--font-ui); padding: 8px 12px; }
 .rvendacts { flex-direction: column; align-items: stretch; gap: 6px; max-height: 60%; overflow-y: auto; }
 .rvendacts .opt { padding-block: 8px; }
 .outmore { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .outmore .ghost { min-height: var(--control-fine); height: auto; }
 .outmore .ghost { padding-left: 0; }
-.outwrite { display: grid; gap: 8px; }
+.outwrite { display: grid; gap: 6px; }
+.outwrite label { font: 500 var(--type-small) var(--font-ui); }
+.rvendacts .rebase { width: 100%; justify-content: center; }
 .outwrite textarea { width: 100%; font: 400 16px/22px var(--font-ui); padding: 8px 12px; }
 .outacts { display: grid; gap: 8px; margin: 0; }
 .outacts .btn, .rvacts .outacts .btn.primary { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
