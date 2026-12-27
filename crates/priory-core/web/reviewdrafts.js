@@ -87,6 +87,17 @@ export function screensOf(task) {
     .map((item) => ({ after: item, before: item.before == null ? null : items.get(item.before) ?? { id: item.before, kind: "image", caption: null } }));
 }
 
+/** The pins on each screenshot, by its evidence id, numbered in the order they were written. */
+export function pinsOf(drafts) {
+  const pins = new Map();
+  for (const draft of drafts) {
+    if (draft.kind !== "shot") continue;
+    if (!pins.has(draft.evidence)) pins.set(draft.evidence, []);
+    pins.get(draft.evidence).push({ key: draft.id, number: pins.get(draft.evidence).length + 1, x: draft.x, y: draft.y, draft });
+  }
+  return pins;
+}
+
 /** A screenshot's name, from its caption and the screen it was made on. */
 export function screenName(item, at = null) {
   const screen = [item.viewport?.width, item.scheme].filter(Boolean).join(" ");

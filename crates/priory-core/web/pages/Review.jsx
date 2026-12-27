@@ -19,13 +19,14 @@ import { marked } from "../diffs.js";
 import { filesOf, keysOf, orderOf, treeOf } from "../filetree.js";
 import { searchOf } from "../frame.js";
 import { useTask } from "../hooks/useData.js";
+import { useOtherTab } from "../hooks/useOtherTab.js";
 import { useComments, useDescription, useReviewFiles, useReviewWrites } from "../hooks/useReview.js";
 import { useWalk } from "../hooks/useWalk.js";
 import { keepStyle, pushed, reviewOf, styleOf } from "../reading.js";
 import { keysOn } from "../components/KeysSheet.jsx";
 import { ownPull, reviewHeld, reviewHref, reviewKeys } from "../review.js";
 import { EMPTY, folded, isViewed, load, save, viewed } from "../reviewed.js";
-import { asideWords, countsOf, linesWords, rangeOf, screenName, screensOf, selectionOf, shownAt } from "../reviewdrafts.js";
+import { asideWords, countsOf, linesWords, pinsOf, rangeOf, screenName, screensOf, selectionOf, shownAt } from "../reviewdrafts.js";
 import { go, replace } from "../router.js";
 import { checkSum } from "../stack.js";
 import { taskLabel } from "../tasks.js";
@@ -211,6 +212,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const [saving, setSaving] = useState({ busy: false, error: null });
   const [busyDraft, setBusyDraft] = useState({ id: null, error: null });
   const [hint, setHint] = useState(null);
+  // A box closed with words in it, which "Bring it back" opens again.
+  const [closed, setClosed] = useState(null);
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   useEffect(() => {
     const on = (event) => setOnline(event.type === "online");
@@ -271,11 +274,19 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const keyOfCarried = task && pull ? carriedKey(id, pull) : null;
   const [ending, setEndingNow] = useState(NO_END);
   const [carried, setCarriedNow] = useState(null);
-  useEffect(() => {
+  const readEnding = useCallback(() => {
     const answer = keyOfAnswer ? readKept(keyOfAnswer) : null;
     setEndingNow({ summary: keyOfSummary ? readKept(keyOfSummary) : null, answer: answer?.text ?? null, revision: answer?.revision ?? null });
     setCarriedNow(keyOfCarried ? readKept(keyOfCarried) : null);
   }, [keyOfSummary, keyOfAnswer, keyOfCarried]);
+  useEffect(readEnding, [readEnding]);
+  // Another tab's words replace this tab's, so the next keystroke builds on them, never over them.
+  useOtherTab([pull ? writingKey(pull) : null, keyOfSummary, keyOfAnswer, keyOfCarried], (key) => {
+    if (key !== writingKey(pull)) return readEnding();
+    const value = readKept(key);
+    if (value && !state.current?.writing && !state.current?.drafts) setServed(new Map(hunksOf.current));
+    setWritingNow(value);
+  });
   const setCarried = useCallback((value) => {
     if (keyOfCarried) keep(keyOfCarried, value);
     setCarriedNow(value);
@@ -521,6 +532,13 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       : { kind: "shot", evidence: draft.evidence, x: draft.x, y: draft.y, head: draft.head, text: draft.body, from: draft.body, edit: draft.id });
     return undefined;
   };
+  const bringBack = () => {
+    if (unsaved(writing)) return setHint(BUSY);
+    openedBox.current = performance.now();
+    setWriting(closed);
+    setClosed(null);
+    return undefined;
+  };
   const deleteDraft = async (draft) => {
     setBusyDraft({ id: draft.id, error: null });
     const failed = await writes.deleteDraft(draft.id);
@@ -731,7 +749,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const guidedOf = (file) => {
     if (!walk.ready) return null;
     const numbers = walk.byFile.get(file);
-    if (numbers) return { text: `${numbers.length === 1 ? "step" : "steps"} ${numbers.join(", ")}${walk.steps.some((one) => one.file === file && one.changed) ? ", changed" : ""}` };
+    if (numbers) return { text: `${numbers.length === 1 ? "step" : "steps"} ${numbers.join(", ")}${walk.steps.some((one) => one.file === file && one.changed) ? (walk.behind ? ", differs" : ", changed") : ""}` };
     return outsideSet.has(file) ? { text: "not in the guide", outside: true } : null;
   };
   // The lines of a file a step shows, a wrong answer cites, or that a push made new.
@@ -756,7 +774,10 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const composer = (title, quote, above) => (
     <Composer title={title} hint={editing(writing) ? null : writing.kind === "shot" ? null : coarse() ? "Drag on the line numbers to change the lines." : "Shift and the arrows change the lines."}
       foot={foot} text={writing.text} onText={(text) => setWriting((now) => (now ? { ...now, text } : now), { typing: true })} claim={claimFocus} onSave={saveWriting}
-      onCancel={() => setWriting(null)} saving={saving.busy} error={saving.error} quote={quote} above={above}
+      onCancel={() => {
+        if (unsaved(writing)) setClosed(writing);
+        setWriting(null);
+      }} saving={saving.busy} error={saving.error} quote={quote} above={above}
       blocked={!editing(writing) && review && drafts.length >= review.caps.drafts ? `A pull request keeps at most ${review.caps.drafts} drafts: send or delete some first.` : null} />
   );
   const card = (draft, where, said, extra = null) => (
@@ -863,13 +884,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const backButton = (text) => <button type="button" className="btn primary" aria-keyshortcuts="0" onClick={back}><span>{text}</span><kbd>0</kbd></button>;
   const mode = walk.station === "quiz" ? "quiz" : walk.station ? "walk" : walk.ready ? "guide" : "files";
 
-  // The pins on each screenshot, numbered in the order they were written.
-  const pins = new Map();
-  for (const draft of drafts) {
-    if (draft.kind !== "shot") continue;
-    if (!pins.has(draft.evidence)) pins.set(draft.evidence, []);
-    pins.get(draft.evidence).push({ key: draft.id, number: pins.get(draft.evidence).length + 1, x: draft.x, y: draft.y, draft });
-  }
+  const pins = pinsOf(drafts);
   const screen = screens[shotAt] ?? screens[0] ?? null;
   const onScreen = screen ? [screen.before?.id, screen.after.id].filter((one) => one != null) : [];
   const shotNotes = (
@@ -888,12 +903,13 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     <>
       {!online ? <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>You are offline. What you write stays in its box: save it once you are back.</span></p> : null}
       {hint ? <p className="rvhint" role="status"><span>{hint}</span><button type="button" className="ghost" onClick={() => setHint(null)}>Dismiss</button></p> : null}
+      {closed ? <p className="rvhint" role="status"><span>Comment closed.</span><button type="button" className="ghost" onClick={bringBack}>Bring it back</button><button type="button" className="ghost" onClick={() => setClosed(null)}>Dismiss</button></p> : null}
     </>
   );
   const readNote = commentsRead.isError ? `Could not read your drafts: ${commentsRead.error.message}. They are kept: read them again.` : cannot;
   const end = (
     <ReviewEnd review={review} ask={ask} drafts={drafts} ending={ending} onEnding={setEnding} onCarried={setCarried} head={at?.head} writing={Boolean(writing)} screenOf={screenOf} pr={own} sender={sender} writes={writes}
-      onOpen={openDraft} onBack={() => toPlace(wide ? null : "diff")} readNote={readNote} top={wide ? head : null} />
+      onOpen={openDraft} onBack={() => toPlace(wide ? null : "diff")} readNote={readNote} top={wide ? head : null} strip={wide ? null : <UndoBar sender={sender} />} />
   );
   const whereOf = (draft) => (draft.kind === "line" ? `${marked(draft.path.split("/").pop()).text} ${linesWords(draft)}` : `${screenOf(draft.evidence)}, a pin`);
   const draftList = <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;
@@ -967,8 +983,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       </div>
       <div className="rvplace" hidden={place !== "description"}>{headOf(strip)}<Description read={description} order={order} onOpen={openPath} repo={task.repo} />{draftList}</div>
       {place === "shots" ? <div className="rvplace">{shots}</div> : null}
-      {place === "send" ? <div className="rvplace rvendplace">{end}</div> : null}
-      <UndoBar sender={sender} />
+      {place === "send" ? <div className="rvplace rvendplace">{end}</div> : <UndoBar sender={sender} />}
       {place === "send" ? null : (
         <div className="rvacts">
           <div className="rvactsrow">

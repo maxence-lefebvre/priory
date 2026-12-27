@@ -149,6 +149,7 @@ the one CI uses.
   and an applied pick, and a thread. The demo has a GitHub of its own: git reads a bare
   repository in `DIR/github` for every github.com address, and a `gh` stub answers ENG-212's
   pull request. So the review page reads ENG-212's diff and description, and nothing reaches GitHub.
+  ENG-212's review holds two comments on code and a pin on a screenshot, so its end shows with no run.
 - Retake every picture the docs show with `scripts/demo/shots.sh [PRIORY_BIN]`, after
   `corepack pnpm install`. It serves the demo on `PORT`, 7391 by default, gives the running task a
   terminal in a tmux server of its own, and writes each PNG that `scripts/demo/shoot.mjs` lists into

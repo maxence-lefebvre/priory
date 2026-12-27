@@ -3,7 +3,7 @@
 // one act with 5 s to undo. After the send it says what reached the agent and GitHub.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HOLD_MS, holdable, press, runsCommand } from "../asks.js";
-import { agentWords, countWords, githubWords, linesWords, outgoing, secondsLeft, sendBody } from "../reviewdrafts.js";
+import { agentWords, countWords, githubWords, linesWords, outgoing, pinsOf, secondsLeft, sendBody } from "../reviewdrafts.js";
 import { marked } from "../diffs.js";
 import { appendLine } from "../rebase.js";
 import { clock as hourOf } from "../times.js";
@@ -21,6 +21,8 @@ const dropped = (status) => status === 0 || status === 504;
 
 /** "your answer and your 3 comments", "your 3 comments", or "your answer". */
 const sentWords = (count, answered) => [answered ? "your answer" : null, count === "no comment" ? null : `your ${count}`].filter(Boolean).join(" and ") || "your review";
+
+const undone = (count, answered) => ({ tone: "ok", text: `Undone: ${sentWords(count, answered)}, back as ${answered && count === "no comment" ? "it was" : "they were"}.` });
 
 /**
  * The send and its undo for task `task`: `pending` is the review in its hold, from this device's tap
@@ -59,7 +61,8 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
   const lostHeld = lost != null && held?.call === lost.call;
   const lostDone = lost ? sent?.find((one) => one.call === lost.call) : null;
   let lostNote = null;
-  if (lostDone?.outcome === "applied") lostNote = { tone: "ok", text: `Sent: ${sentWords(lost.count, lost.answered)}.` };
+  if (lostDone?.outcome === "applied") lostNote = lost.undo ? { tone: "fail", text: "Too late to undo: the review went out." } : { tone: "ok", text: `Sent: ${sentWords(lost.count, lost.answered)}.` };
+  else if (lostDone?.outcome === "withdrawn" && lost.undo) lostNote = undone(lost.count, lost.answered);
   else if (lostDone) lostNote = { tone: "fail", text: `Not sent: ${lostDone.outcome === "withdrawn" ? "it was undone." : sentence(lostDone.why) || "Priory refused it."} Your drafts stay here.` };
   else if (lost && !lostHeld) lostNote = { tone: "warn", text: "Not confirmed: the connection dropped before Priory answered. This page looks for the review on the server, and says what it finds." };
   // A daemon may apply the send seconds after the reply dropped: the page reads again a while.
@@ -112,7 +115,7 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
     setPending(null);
     setGone(call);
     const failed = await writes.undo(call);
-    if (!failed) setNote({ tone: "ok", text: `Undone: ${sentWords(count, answered)}, back as ${answered && count === "no comment" ? "it was" : "they were"}.` });
+    if (!failed) setNote(undone(count, answered));
     else if (failed.status === 409) setNote({ tone: "fail", text: "Too late to undo: the review went out." });
     else {
       // The review may still be held: the strip and its Undo stay, with the note beside them, as on
@@ -123,10 +126,18 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
     }
     const read = await reread().catch(() => null);
     if (failed && failed.status !== 409 && read && read.held?.call !== call) {
+      // A read that names neither the hold nor the call may come before the send itself lands:
+      // the page goes on looking, and says "Undone" only once the server has withdrawn it.
       const done = read.sent?.find((one) => one.call === call);
       setPending((now) => (now?.call === call ? null : now));
+      if (done?.outcome === "applied") setNote({ tone: "fail", text: "Too late to undo: the review went out." });
+      else if (done?.outcome === "withdrawn") setNote(undone(count, answered));
+      else {
+        setNote(null);
+        setLost({ call, count, answered, undo: true });
+        return;
+      }
       setGone(call);
-      setNote(done?.outcome === "applied" ? { tone: "fail", text: "Too late to undo: the review went out." } : { tone: "ok", text: `Undone: ${sentWords(count, answered)}, back as ${answered && count === "no comment" ? "it was" : "they were"}.` });
     }
   }, [shown, writes, reread]);
   const clearNote = () => {
@@ -161,7 +172,7 @@ export const UndoBar = memo(function UndoBar({ sender }) {
 });
 
 /** One comment as the end lists it: where it is, then its text. A comment on code opens its lines. */
-const Out = memo(function Out({ draft, number, screen, onOpen }) {
+const Out = memo(function Out({ draft, number = null, screen, onOpen }) {
   const where = draft.kind === "line" ? `${marked(draft.path).text} ${linesWords(draft)}` : `${screen ?? `Screenshot ${draft.evidence}`}, pin ${number}`;
   return (
     <li className="outrow" data-sends="">
@@ -224,7 +235,7 @@ const PostAgain = memo(function PostAgain({ review, onRetry, retrying }) {
   return (
     <p className="outacts">
       <button type="button" className="btn primary" disabled={retrying} onClick={onRetry}><Icon name="rotate-ccw" size="s15" />{retrying ? "Posting" : "Post the review again"}</button>
-      <button type="button" className="btn" onClick={copy}><Icon name="copy" size="s15" />{`Copy the ${lines.length === 1 ? "comment" : lines.length}`}</button>
+      {lines.length ? <button type="button" className="btn" onClick={copy}><Icon name="copy" size="s15" />{`Copy the ${lines.length === 1 ? "comment" : lines.length}`}</button> : null}
     </p>
   );
 });
@@ -259,9 +270,9 @@ const SentReview = memo(function SentReview({ review, pull, onRetry, retrying, r
  * The end of the review. `review` is the comments read, `ask` the task's open ask, `drafts` the
  * drafts the page shows, `head` the commit on screen, `writing` whether a comment is being written,
  * `screenOf(id)` a screenshot's name, `pr` the pull request, `sender` from `useReviewSend`, and
- * `top` the task's head, which stays above.
+ * `top` the task's head, which stays above, and `strip` the undo strip, which sits over the foot.
  */
-export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, ending, onEnding, onCarried, top = null }) {
+export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, ending, onEnding, onCarried, top = null, strip = null }) {
   // The summary and the written answer live in the page, so they outlive the end and an Undo.
   const summing = ending.summary != null;
   const summary = ending.summary ?? "";
@@ -275,6 +286,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   const summaryField = useRef(null);
   const [retry, setRetry] = useState({ busy: false, note: null });
   const out = outgoing(drafts);
+  const pinNumbers = new Map([...pinsOf(drafts).values()].flat().map((pin) => [pin.key, pin.number]));
   const words = countWords(out);
   const login = review?.login;
   const pull = review?.repo ? `${review.repo}#${review.pull_request}` : pr ? `${pr.repo}#${pr.number}` : "the pull request";
@@ -344,18 +356,20 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
         {stuck && !drafts.length ? <SentReview review={latest} pull={pull} onRetry={retryPost} retrying={retry.busy} retryNote={retry.note} foot /> : (
           <>
             <h2>{waits ? "What your answer sends" : "What your review sends"}</h2>
+            {/* A wide screen's head above holds the question; a phone's end says it itself. */}
+            {waits && !top ? <p className="rvendq">{waits.question ?? waits.title}</p> : null}
             {readNote ? <p className="note fail" role="status">{readNote}</p> : null}
             {stuck ? <p className="note warn" role="status">{`Your last review did not reach GitHub: ${githubWords(latest.github, 0).text} It stays below, after this one.`}</p> : null}
             {pr?.state === "merged" || pr?.state === "closed" ? <p className="note">{`${pull} is ${pr.state}. Comments still reach the agent, and GitHub shows them on the ${pr.state} pull request.`}</p> : null}
             {nothing ? <p className="note">No drafts yet. Pick lines in the diff, or a point on a screenshot, to write one.</p> : null}
-            {out.code.length ? (
-              <Box icon="workflow" title={`To GitHub: one review with ${out.code.length === 1 ? "1 comment" : `${out.code.length} comments`}`} text={`On ${pull}, posted as ${login ?? "the runner's gh login, which gh did not name"}${login ? ", the login this Priory uses" : ""}.`}>
-                <ul className="outlist">{out.code.map((draft) => <Out key={draft.id} draft={draft} onOpen={onOpen} />)}</ul>
+            {out.code.length || summary.trim() ? (
+              <Box icon="workflow" title={`To GitHub: one review with ${!out.code.length ? "its summary" : out.code.length === 1 ? "1 comment" : `${out.code.length} comments`}`} text={`On ${pull}, posted as ${login ?? "the runner's gh login, which gh did not name"}${login ? ", the login this Priory uses" : ""}.`}>
+                {out.code.length ? <ul className="outlist">{out.code.map((draft) => <Out key={draft.id} draft={draft} onOpen={onOpen} />)}</ul> : null}
               </Box>
             ) : null}
             {drafts.length ? (
               <Box icon="bot" title="To the agent" text={out.code.length ? `The ${out.code.length === 1 ? "comment" : `${out.code.length} comments`} above, with their lines${out.shots.length ? `, and ${out.shots.length === 1 ? "this note" : "these notes"}, for the agent only:` : "."}` : `${out.shots.length === 1 ? "This note" : "These notes"} on screenshots, for the agent only:`}>
-                {out.shots.length ? <ul className="outlist">{out.shots.map((draft, at) => <Out key={draft.id} draft={draft} number={at + 1} screen={screenOf(draft.evidence)} />)}</ul> : null}
+                {out.shots.length ? <ul className="outlist">{out.shots.map((draft) => <Out key={draft.id} draft={draft} number={pinNumbers.get(draft.id)} screen={screenOf(draft.evidence)} />)}</ul> : null}
               </Box>
             ) : null}
             {writing ? <p className="note warn">A comment you are writing is not a draft yet: save it to send it.</p> : null}
@@ -374,6 +388,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
         )}
         <MoreBelow scroller={list} foot={foot} sends={`${Boolean(summary.trim())}${Boolean(text?.trim())}`} />
       </div>
+      {strip}
       <div className="rvacts rvendacts" ref={foot}>
         {waits ? (
           <>

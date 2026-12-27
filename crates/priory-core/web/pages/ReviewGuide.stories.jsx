@@ -664,6 +664,8 @@ export const GuideNewerThanScreen = {
       await canvas.findByRole("heading", { name: "Backoff: 1, 5 and 25 minutes" });
       await waitFor(() => expect(address.location.search).toContain("line=18"));
       await canvas.findByText(/These lines differ in the diff on screen/);
+      await expect(canvasElement.querySelector(".gdstrip").textContent).toMatch(/Step 1 of 3, 1 differs on screen/);
+      await expect(sectionOf(canvasElement, "crates/mailer/src/retry.rs").querySelector(".dfhead").textContent).toMatch(/step 1, differs/);
       await wait(400);
       await expect(shadowLines(sectionOf(canvasElement, "crates/mailer/src/retry.rs")).filter((line) => line.hasAttribute("data-fresh"))).toHaveLength(0);
     });
