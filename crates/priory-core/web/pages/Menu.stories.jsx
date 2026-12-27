@@ -1,5 +1,6 @@
 import { Framed, seedAvatar, seedOrder } from "../.storybook/framed.jsx";
 import { AVATAR_SVG, RAIL } from "./abbot-fixtures.js";
+import { abbotOwners } from "../reads/abbots.js";
 import { Menu } from "./Menu.jsx";
 
 const JOURNALS = [
@@ -7,7 +8,10 @@ const JOURNALS = [
   { trigger: "weekly-retro", summary: "Ranked 5 fixes; CI cache first" },
   { trigger: "nightly-dependency-upgrade-across-every-repository-of-the-factory", summary: "Bumped 12 packages, held vite at 7.2 because its plugin API changed and two stories stopped rendering" },
 ];
-const owns = (cache) => cache.setQueryData(["abbot-owns", ...RAIL.map(({ id }) => id).sort()], RAIL.map(({ id }) => ({ id, journal: `abbot-${id}`, automations: id === "lookout" ? [{ trigger: "daily-report" }] : [], projects: [] })));
+const owns = (cache) => {
+  cache.setQueryData(["views"], { abbots: RAIL });
+  cache.setQueryData(abbotOwners(RAIL.map(({ id }) => id)).queryKey, RAIL.map(({ id }) => ({ id, journal: `abbot-${id}`, automations: id === "lookout" ? [{ trigger: "daily-report" }] : [], projects: [] })));
+};
 
 const seed = (journals = JOURNALS) => (cache) => {
   seedAvatar(cache, RAIL[0].avatar, AVATAR_SVG);
