@@ -1,8 +1,8 @@
 //! Claims read from the log: which runner wins a key, takeovers and released picks.
 
 use super::{
-    Claim, Error, Hold, Owner, diocese, labels, lapsed, lease, owner, refusal, send, served,
-    stamped, wins,
+    Claim, Error, Hold, Owner, carried, diocese, labels, lapsed, lease, owner, refusal, send,
+    served, stamped, wins,
 };
 use crate::trace::Trace;
 use herdr_bus::Message;
@@ -107,7 +107,28 @@ pub(super) fn claimed(
             .map(|spec| serde_json::from_str(&spec).unwrap_or(Value::Null)),
         None => None,
     };
+    // The runner the key leaves: the one the claim takes it from, or the one whose task ended.
+    let left_by = claim.from.map(str::to_owned).or_else(|| {
+        current
+            .as_ref()
+            .filter(|current| current.hold == Hold::Ended)
+            .map(|current| current.runner.clone())
+    });
+    let says = match left_by.as_deref().filter(|from| *from != runner) {
+        Some(from) => carried::carry(tx, key, from, seq)?,
+        None => Vec::new(),
+    };
+    if runner != me && left_by.as_deref() == Some(me) {
+        let newest: Option<i64> =
+            tx.query_row("SELECT max(id) FROM tasks WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })?;
+        if let Some(task) = newest {
+            carried::left(tx, trace, me, key, runner, task, seq)?;
+        }
+    }
     tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
+    tx.execute("DELETE FROM claim_says WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM held_states WHERE key = ?1", [key])?;
     tx.execute(
         "INSERT INTO claims (key, runner, request, won, hold) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -186,6 +207,12 @@ pub(super) fn claimed(
             && let Some(task) = crate::state::keyed(tx, Some(&key.to_owned()))?
         {
             crate::hold::carried(tx, task.id, spec)?;
+        }
+        if id.as_str() == request_id
+            && !says.is_empty()
+            && let Some(task) = crate::state::keyed(tx, Some(&key.to_owned()))?
+        {
+            carried::keep(tx, task.id, &says)?;
         }
     }
     if runner == me {

@@ -12,8 +12,11 @@ to change it.
 Two runners share a log. Each reads it late, at its own pace, and keeps what it read in its state
 file. Each action names the Rust function it stands for:
 
-- A request, a claim, a hold, an alive message and a say, each read by `runners::messages::handle`.
-  `ownership::wins` decides a claim, and `ownership::lapsed` a lease.
+- A request, a claim, a hold, an alive message, a say and an unsay, each read by
+  `runners::messages::handle`. `ownership::wins` decides a claim, and `ownership::lapsed` a lease.
+- The says each held message carries, which `runners::carried::heard` keeps from the key's owner,
+  `carried::carry` hands to the runner that wins the claim, and `carried::left` compares on the
+  runner that loses it, noting each say that stayed behind.
 - `outbox::tick` queues the alive message and each changed hold, and `outbox::flush` publishes
   the queue, only once the runner read the log to its end.
 - `outbox::cleared` publishes `kept` and holds a first run until that hold comes back.
@@ -28,15 +31,17 @@ file. Each action names the Rust function it stands for:
 
 ## What it proves
 
-TLC checks four configs, each on two runners and one key. On a desktop with 4 workers:
+TLC checks five configs, each on two runners and one key. With 6 workers on a shared machine:
 
 - `claims.cfg`: a takeover racing a first run, with skewed clocks and a crash or a cut link.
-  3,952,918 distinct states, depth 30, 2 min 12 s.
+  3,952,918 distinct states, depth 30, 2 min 46 s.
 - `claims-give.cfg`: a person's give, with and without `--force`, and a later request of the key.
-  830,520 distinct states, depth 28, 1 min 16 s.
-- `claims-live.cfg`: liveness. 80,516 distinct states, depth 32, 18 s.
-- `claims-say.cfg`: a say to a task that a takeover moves. It breaks `NoLostSay`, as
-  [What it found](#what-it-found) says, after 743,241 distinct states and 1 min 9 s.
+  830,520 distinct states, depth 28, 1 min 13 s.
+- `claims-live.cfg`: liveness. 80,516 distinct states, depth 32, 20 s.
+- `claims-say.cfg`: a say and an unsay to a task that a takeover moves, with a crash or a cut link.
+  12,295,303 distinct states, depth 31, about 16 min.
+- `claims-carry.cfg`: a say the owner published in a held message before a takeover, with no
+  fault, on a log of 8 messages. 6,103,158 distinct states, depth 35, 5 min 56 s.
 
 In every state they reach, these properties hold:
 
@@ -48,6 +53,11 @@ In every state they reach, these properties hold:
   read the claim. It reads the log before it ticks, starts or publishes.
 - `NoLostRequest`: each later request of a key reaches the task that owns the key, also after a
   takeover or a give.
+- `NoLostSay`: each say a runner applied reaches a run on some runner, is still kept for the next
+  run of an active task, is on its way to the runner whose claim of the key it has yet to read, was
+  taken back, or its runner told the person it stayed behind.
+- `SayOnce`: no say reaches the runs of two runners, unless a person gave the key.
+- `NoUnsaidRun`: a say a runner took back reaches no run.
 - `SayOutcome`: each say its target reads is applied or refused.
 - `AcceptedEventuallyClaimed`: once crashes and cuts stop, every runner learns an owner for each
   requested key.
@@ -65,16 +75,23 @@ starts the same run.
 Removing the give exception from `NoDoubleRun` breaks `claims-give.cfg` too, so that exception is
 reached and not vacuous.
 
+Two changes to the says break `NoLostSay`, so neither part is vacuous:
+
+- The taker starts its task without the carried says: `claims-carry.cfg` breaks it after
+  2,237,839 distinct states, 2 min 53 s, with a trace of 26 states.
+- The runner that loses the key notes nothing: `claims-say.cfg` breaks it after 1,093,888
+  distinct states, 57 s, with a trace of 18 states. That is the trace TLC found before says
+  travelled on the log.
+
 ## What it found
 
-`NoLostSay` fails. A say to a task that has not started is kept for its first run on its own
-runner (`tools::says::queue_say`), and the say's outcome says it was applied. When that runner goes
-silent for a lease, another runner takes the task over and starts it from its request, without the
-say. The test
-`a_say_kept_for_a_first_run_stays_behind_when_another_runner_takes_the_task_over` in
-`crates/priory/tests/runtime/runners.rs` shows it in the real code. A fix has to put kept says on
-the log, as each hold's spec already is, so it is left as a follow-up. Until then, the test asserts
-today's behaviour.
+`NoLostSay` failed in the first version of the model. A say to a task that has not started was kept
+for its first run on its own runner only (`tools::says::queue_say`), and its outcome said it was
+applied. When that runner went silent for a lease, another runner took the task over and started it
+without the say, and nobody was told. Says now travel in `priory.task.held`, as
+[runners.md](runners.md#a-say-moves-with-its-task) says. The test
+`a_say_kept_for_a_first_run_moves_with_the_task_when_another_runner_takes_it_over` in
+`crates/priory/tests/runtime/carried_says.rs` replays the trace in the real code.
 
 ## What it leaves out
 
@@ -83,12 +100,25 @@ The model is simpler than the code in these ways:
 - Two runners and one key: a third runner or a second key multiplies the states past what a
   desktop checks in minutes.
 - One run per task, and no task ends. Feedback that reopens an ended key, subjects, filters,
-  keep-busy pools and the diocese heartbeat are left out.
+  keep-busy pools and the diocese heartbeat are left out. So the model holds no says of an ended
+  task: the code publishes none of its held prompts and carries only a done task's late says,
+  which the carry test in `carried/tests.rs` checks.
 - Times are whole ticks, and a lease is a few ticks long, not 30 minutes.
 - A flush publishes the whole queue in one step. The log keeps each message id once, so a crash
   partway through only publishes a prefix twice.
 - Answers to asks are left out: an ask exists only on a started task, which never moves on its
   own, and a given task starts over by design.
+- An unsay comes only over the log. A local `priory unsay` just before its runner stops can still
+  reach the new runner, as runners.md says. No config holds both an unsay and a published say
+  before the takeover: that needs a log of 9 messages, past what a desktop checks in minutes.
+- A held message carries every kept say, not only the newest 20, and an older build is left out.
+  The code notes each say past the 20 when its task moves, as one the log did not carry.
+- Every say is a person's. The code records who spoke each kept prompt, and an agent's message
+  never moves: its sender's task gets a note instead.
+- An unsay always names the generation its target holds. The code counts one at another
+  generation as its owner does: refused, so the say still moves.
+- Gives and says are never in one config: `claims-give.cfg` has no say, and `claims-say.cfg` and
+  `claims-carry.cfg` have no give. A given task starts over, so `SayOnce` excepts it.
 - An upgrade's swap is the same step as a crash here: the daemon stops between two transactions
   and its runs' panes stay.
 
@@ -100,7 +130,9 @@ With Nix, from `docs/daemon`:
 nix shell nixpkgs#tlaplus -c tlc -workers 4 -config claims.cfg claims.tla
 ```
 
-Name another config to check it. TLC needs about 3 GB of heap for `claims.cfg`. Raise `MaxLog`,
+Name another config to check it. TLC needs about 3 GB of heap for `claims.cfg`. Pass
+`-checkpoint 2` to split a long run such as `claims-say.cfg`, and `-recover <folder>` to go on from
+its last checkpoint. Raise `MaxLog`,
 `MaxTime` or `MaxFaults` for a longer search: each step up multiplies the states. The model is not
 in CI, since its main config runs for more than a minute.
 

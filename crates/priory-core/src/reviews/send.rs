@@ -504,7 +504,15 @@ fn deliver(
             let wanted = crate::route::pull_request(repo, pull);
             tools::say_reopens(tx, trace, task, text, Some(&wanted))
         }
-        Some(state) => tools::say_or_hold(tx, task, text, state, &trace.factory.workflows),
+        // A person's review comments, as a person's say.
+        Some(state) => tools::say_or_hold(
+            tx,
+            task,
+            text,
+            state,
+            &trace.factory.workflows,
+            tools::Speaker::Person,
+        ),
     }
 }
 

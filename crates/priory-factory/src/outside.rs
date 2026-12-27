@@ -329,6 +329,7 @@ impl SocketLine {
                 &["revive"],
                 &["release"],
                 &["say"],
+                &["unsay"],
                 &["hold"],
             ],
             SocketLine::Overturn => &[&["overturn"]],
