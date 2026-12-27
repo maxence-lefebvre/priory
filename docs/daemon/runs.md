@@ -115,6 +115,33 @@ reached `SessionStart`: then it is queued again after the one that says the run 
 A code step's [`run` action](tools.md#the-run-action) is not a run: it starts a command without
 tmux, an agent or a room check, and a restarted daemon kills that command and fails its step.
 
+## A person's words before a result
+
+A task never sleeps, moves to its next step or ends over a person's words that no run read. Those
+words are a person's `say` and a person's answer to an agent's ask. Each waits in a queued prompt
+while the run works, and the run reads it at the end of its turn.
+
+- A `result` that arrives while such words wait is refused. The reply quotes the words and tells
+  the agent to end its turn, read them as its next prompt, then call `result` again. A result is
+  final, so the words must be able to change it. The words stay queued, so a reply that a crash
+  or a harness loses still leaves them to type. The agent may read them twice. A cloud run reads
+  nothing after its start, so its result is not refused.
+- Words that arrive after the `result`, before the turn's `Stop`, keep the run live: they are typed
+  first, and the run's next `Stop` settles the result. When the result leads to a model step, that
+  step's first prompt carries them instead.
+- A checks gate that turns green waits for them ([waits.md](waits.md#done-and-checks)).
+- A task that must end anyway, such as at a merge, a cancel or a close of a parked pull request,
+  keeps the words queued and names the first of them in its reason: `done with a say no run read:
+  TEXT`, `done with an answer no run read: Answer to ask ...`, or its own reason followed by
+  `; a say no run read: TEXT`. A reopen or a revive starts the next generation with them.
+- A say to a task that waits on a step's ask shows on that ask, so the person who answers it reads it.
+- An answer autopilot gives, and an answer to an ask that was withdrawn or replaced, are not a
+  person's words here.
+
+On its start, the daemon marks the queued answers of active tasks that a person gave before an
+upgrade to these rules, and wakes each asleep task at a model step that holds such words, as a say
+would. Tasks that ended stay as they are.
+
 ## Requesting a task from a run
 
 A run starts without the factory's secret variables (see [secrets.md](secrets.md)), so it never

@@ -191,6 +191,12 @@ pub(super) fn set(
     step: Option<&str>,
     reason: Option<&str>,
 ) -> rusqlite::Result<()> {
+    let ended = ["done", "failed", "dropped"].contains(&state);
+    let named = match ended {
+        true => ending_reason(tx, task, state, reason)?,
+        false => None,
+    };
+    let reason = named.as_deref().or(reason);
     tx.execute(
         "UPDATE tasks SET state = ?2, step = coalesce(?3, step), reason = ?4,
          entered = iif(?3 IS NULL, entered, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),

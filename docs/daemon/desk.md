@@ -429,8 +429,8 @@ that task's runner.
 A TEXT the daemon accepted is never dropped, except a done task's kept TEXT that its note
 reports. When a task ends before its run read TEXT, TEXT stays
 queued, and a reopen or a revive starts the next generation with TEXT in its first prompt. A task
-that ends done with TEXT unread shows `done with a say no run read: TEXT` as its reason, the only
-place it shows when its pull request merged.
+that ends with TEXT unread names it in its reason, such as `done with a say no run read: TEXT`, the
+only place it shows when its pull request merged ([runs.md](runs.md#a-persons-words-before-a-result)).
 
 ## Pause
 

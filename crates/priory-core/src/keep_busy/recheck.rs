@@ -122,6 +122,7 @@ fn prestart(db: &mut Connection, factory: &Factory, task: i64) -> rusqlite::Resu
     let reason = format!("settled: its issue {issue} is already {}", state.name);
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     crate::hold::close_asks(&tx, task)?;
+    let reason = crate::tools::ending_reason(&tx, task, "done", Some(&reason))?;
     let settled = tx.execute(
         "UPDATE tasks SET state = 'done', reason = ?2 WHERE id = ?1
            AND state NOT IN ('done', 'failed', 'dropped')",

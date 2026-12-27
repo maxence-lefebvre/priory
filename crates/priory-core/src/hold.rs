@@ -1672,6 +1672,7 @@ fn parked_closed(tx: &Transaction, task: i64, resource: &str) -> rusqlite::Resul
         None => Ok(()),
         Some(Some(true)) => {
             let why = format!("{resource} merged while parked");
+            let why = crate::tools::ending_reason(tx, task, "done", Some(&why))?;
             tx.execute(
                 &format!(
                     "UPDATE holds SET released = {NOW}, released_as = 'merged'
@@ -1832,6 +1833,7 @@ pub(crate) fn drop_task(tx: &Transaction, task: i64, why: &str) -> rusqlite::Res
         ),
         [task],
     )?;
+    let why = crate::tools::ending_reason(tx, task, "dropped", Some(why))?;
     tx.execute(
         "UPDATE tasks SET state = 'dropped', reason = ?2 WHERE id = ?1",
         params![task, why],
