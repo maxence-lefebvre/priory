@@ -322,7 +322,8 @@ test("each abbot's turn says what waits on the person, why it waits, what it doe
   assert.equal(turnOf({ ...ASLEEP, state: "capped", state_until: null }, now).words, "It spent its day.");
   assert.equal(turnOf({ ...ASLEEP, state: "retired" }, now).words, "Retired. A message still wakes it.");
   assert.equal(turnOf({ ...VIEW_ONLY, needs: [] }, now).word, "elsewhere");
-  assert.match(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(42) } }, now).words, /^desktop is silent since \d\d:\d\d\. It may still run there\.$/);
+  // 42 minutes ago is yesterday just after midnight, which shortTime says as a date.
+  assert.match(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(42) } }, now).words, /^desktop is silent since (\d\d:\d\d|[A-Z][a-z]{2} \d{1,2})\. It may still run there\.$/);
   assert.equal(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(2) } }, now).word, "asleep", "a fresh post is no silence");
 });
 
