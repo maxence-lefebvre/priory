@@ -56,3 +56,18 @@ CREATE INDEX IF NOT EXISTS inbox_closes_by_day
   ON inbox (julianday(time)) WHERE type = 'github.pull_request.closed';
 PRAGMA user_version = 253;
 ";
+
+/// The stage of each workflow step, from the factory the daemon last loaded, so a listing names a
+/// task's stage without the factory.
+pub(super) const SCHEMA_254: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS step_stages (
+  workflow TEXT NOT NULL,
+  step     TEXT NOT NULL,
+  stage    TEXT NOT NULL CHECK (stage IN ('plan', 'build', 'review', 'land')),
+  PRIMARY KEY (workflow, step)
+);
+",
+    bumps!("step_stages"),
+    "PRAGMA user_version = 254;
+"
+);

@@ -3,7 +3,7 @@
 use crate::set_up::{history, load_with_kit, take_value};
 use crate::{exit, load, tokens, usage};
 use priory_core::{listing, risk, state};
-use priory_factory::{explain, factory, plural, readiness, rules};
+use priory_factory::{explain, factory, plural, readiness, rules, stage};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -244,6 +244,15 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             if !credentials.is_empty() {
                 flows.insert("credentials".to_owned(), credentials.into());
             }
+            let stages: Vec<_> = stages(factory)
+                .map(|(workflow, step, stage, from)| {
+                    serde_json::json!({
+                        "workflow": workflow, "step": step,
+                        "stage": stage.name(), "from": from.name(),
+                    })
+                })
+                .collect();
+            flows.insert("stages".to_owned(), stages.into());
         }
         state::emit(&flows.to_string());
         return;
@@ -365,6 +374,17 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             ));
         }
     }
+    state::emit("");
+    state::emit("workflow\tstep\tstage\tfrom");
+    for (name, step, stage, from) in stages(factory) {
+        state::emit(&format!(
+            "{}\t{}\t{}\t{}",
+            cell(name),
+            cell(step),
+            stage.name(),
+            from.name()
+        ));
+    }
     let sandboxes = factory
         .settings
         .as_ref()
@@ -446,6 +466,19 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
             state::emit(&format!("{}\t{}\t{}", cell(name), cell(step), cell(line)));
         }
     }
+}
+
+/// Each step of each workflow with its stage and whether its `stage` key or the rule gave it.
+fn stages(
+    factory: &factory::Factory,
+) -> impl Iterator<Item = (&str, &str, stage::Stage, stage::Source)> {
+    factory.workflows.iter().flat_map(|(name, workflow)| {
+        let workflow = &workflow.value;
+        workflow.steps.iter().map(move |step| {
+            let (stage, from) = stage::stage(workflow, step);
+            (name.as_str(), step.id.as_str(), stage, from)
+        })
+    })
 }
 
 pub(crate) fn draw(dir: &Path, workflow: &std::ffi::OsStr) -> ExitCode {

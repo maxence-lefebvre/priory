@@ -20,6 +20,7 @@ pub mod review_tokens;
 pub mod rules;
 pub mod secrets;
 pub mod skills;
+pub mod stage;
 pub mod staged;
 pub mod usage;
 pub mod warning;

@@ -1985,13 +1985,14 @@ pub struct TaskPosted {
     /// Raised by every task post of the runner, so a later post of the key wins.
     pub version: i64,
     /// The task as the runner's own `/api/tasks/{id}` serves it, with only `key`, `workflow`,
-    /// `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
+    /// `step`, `stage`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
     /// `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB and a brief's
     /// request and description at 20 KB, each list keeps its newest 40, and a result's attachments
     /// keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest
     /// results, then asks, then steps go, and `dropped` counts what each list lost. Then the
     /// plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and
-    /// `dropped` names what each lost, such as `{"plan": ["data"]}`.
+    /// `dropped` names what each lost, such as `{"plan": ["data"]}`. An older runner's task has
+    /// no `stage`.
     pub task: serde_json::Value,
 }
 

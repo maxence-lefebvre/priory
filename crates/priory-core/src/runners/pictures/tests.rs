@@ -132,9 +132,9 @@ fn flushed(tx: &Transaction) -> Vec<Value> {
 }
 
 /// Runner `a`'s next second: what it queued last second has gone.
-fn a_second_later(tx: &Transaction) {
-    tx.execute("UPDATE picture_sends SET last = last - 1", [])
-        .unwrap();
+/// The tick's time `seconds` after a fixed instant.
+fn at(seconds: i64) -> Timestamp {
+    Timestamp::from_second(1_800_000_000 + seconds).unwrap()
 }
 
 /// The parts runner `a` sends of `bytes` for picture `n`, as `sent` cuts them.
@@ -189,27 +189,25 @@ fn the_owner_queues_8_parts_a_second_and_the_wanting_machine_joins_them_in_any_o
     wanted_by(&tx, &sha256, CONSUMER);
     wanted_by(&tx, &sha256, CONSUMER);
     assert_eq!(flushed(&tx).len(), 0, "a want queues no part itself");
-    pace(&tx, "a").unwrap();
-    pace(&tx, "a").unwrap();
+    pace(&tx, "a", at(0)).unwrap();
+    pace(&tx, "a", at(0)).unwrap();
     let mut sent = flushed(&tx);
     assert_eq!(
         sent.len(),
         8,
         "8 parts a second, however often the loop passes"
     );
-    pace(&tx, "a").unwrap();
+    pace(&tx, "a", at(0)).unwrap();
     assert_eq!(flushed(&tx).len(), 0, "the same second queues no more");
-    a_second_later(&tx);
-    pace(&tx, "a").unwrap();
+    pace(&tx, "a", at(1)).unwrap();
     sent.extend(flushed(&tx));
     assert_eq!(
         sent.len(),
         13,
         "150 KB is 200 KB of base64, in 13 parts of 16 KB"
     );
-    a_second_later(&tx);
     wanted_by(&tx, &sha256, CONSUMER);
-    pace(&tx, "a").unwrap();
+    pace(&tx, "a", at(2)).unwrap();
     assert_eq!(
         flushed(&tx).len(),
         0,
@@ -291,7 +289,7 @@ fn a_second_desk_gets_its_own_send_and_a_consumer_of_no_runner_none() {
     ] {
         wanted_by(&tx, &sha256, from);
     }
-    pace(&tx, "a").unwrap();
+    pace(&tx, "a", at(0)).unwrap();
 
     let desks: Vec<String> = tx
         .prepare("SELECT desk FROM picture_sends ORDER BY desk")
@@ -524,11 +522,10 @@ fn a_5_mb_video_gets_a_part_every_second_while_small_pictures_keep_coming() {
         let data = json!({ "runner": "a", "ask": 4, "n": n, "sha256": small_sha256,
                            "from": "priory.view.c" });
         wanted(&tx, &data, Some("a"), "priory.a", &factory()).unwrap();
-        pace(&tx, "a").unwrap();
+        pace(&tx, "a", at(n)).unwrap();
         let sent = flushed(&tx);
         let video_parts = sent.iter().filter(|part| part["sha256"] == sha256).count();
         assert_eq!(video_parts, 1, "second {n}: {} parts in all", sent.len());
         assert_eq!(sent.len(), 8, "second {n}: the small ones take the rest");
-        a_second_later(&tx);
     }
 }
