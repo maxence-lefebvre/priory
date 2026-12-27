@@ -966,6 +966,9 @@ fn whoami() -> Value {
 }
 
 #[cfg(test)]
+mod synced;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use herdr_bus::{Output, Seq, Stored};
@@ -1068,7 +1071,7 @@ mod tests {
         }
     }
 
-    fn gate() -> Gate {
+    pub(super) fn gate() -> Gate {
         Gate {
             key: None,
             audit: Mutex::new(std::fs::File::create("/dev/null").unwrap()),
