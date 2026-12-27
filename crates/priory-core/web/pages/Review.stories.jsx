@@ -534,26 +534,37 @@ const drawnAll = async (canvas) => {
   return scrollerOf(canvas);
 };
 // Once the scroll settles, the file the bar names is on screen, and V marks or unmarks that file.
-// A busy machine can stall a smooth scroll, so the scroll must hold still over 450 ms, and the bar
-// is read again after the press: V and the bar read the current file at the same moment.
+// A busy machine can stall a smooth scroll and let it move on later: a press during which the
+// scroll moved is undone and tried again, so the check reads the bar and V at one place.
 const agrees = async (canvas, root) => {
-  const seen = [];
-  await waitFor(() => {
-    seen.push(root.scrollTop);
-    expect(seen.length >= 4 && seen.slice(-4).every((one) => one === seen.at(-1))).toBe(true);
-  }, { interval: 150, timeout: 8000 });
-  await wait(100);
-  const named = barPath(canvas);
-  await expect(onScreen(sectionOf(canvas, named), root)).toBe(true);
-  const before = new Set(viewedKeys());
-  await pressKey("v");
-  const changed = () => {
-    const after = new Set(viewedKeys());
-    return [...before, ...after].filter((key) => before.has(key) !== after.has(key)).map((key) => key.split("\u0000")[0]);
-  };
-  await waitFor(() => expect(changed()).toHaveLength(1));
-  await expect(changed()).toEqual([named]);
-  return named;
+  for (let tries = 0; tries < 3; tries += 1) {
+    const seen = [];
+    await waitFor(() => {
+      seen.push(root.scrollTop);
+      expect(seen.length >= 4 && seen.slice(-4).every((one) => one === seen.at(-1))).toBe(true);
+    }, { interval: 150, timeout: 8000 });
+    await wait(100);
+    const named = barPath(canvas);
+    const at = root.scrollTop;
+    await expect(onScreen(sectionOf(canvas, named), root)).toBe(true);
+    const before = new Set(viewedKeys());
+    await pressKey("v");
+    const changed = () => {
+      const after = new Set(viewedKeys());
+      return [...before, ...after].filter((key) => before.has(key) !== after.has(key)).map((key) => key.split("\u0000")[0]);
+    };
+    await waitFor(() => expect(changed()).toHaveLength(1));
+    if (root.scrollTop === at) {
+      await expect(changed()).toEqual([named]);
+      return named;
+    }
+    // The scroll moved under the press: the marked file's own Viewed box takes the mark back off.
+    const marked = changed()[0];
+    sectionOf(canvas, marked).querySelector(".dfviewed input").click();
+    await waitFor(() => expect(changed()).toHaveLength(0));
+    console.warn(`agrees: the scroll moved during V, which marked ${marked}; trying again`);
+  }
+  throw new Error("the scroll kept moving under V");
 };
 
 // A click on a file's header, after a click on its row chose it, puts the focus in the diff.
