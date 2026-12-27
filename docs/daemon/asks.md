@@ -187,10 +187,12 @@ The asker marks the options that approve the attached plan as it stands, in the 
 `approves`. The workflow's human step names, in `approves_plan`, the option the approval takes.
 `priory request --approved-by ASK` and the outside `add` tool's `approvedBy` name the ask, by its
 number, `RUNNER:NUMBER` or its name. A run names only an ask of its own task, through its `add`
-tool or through `priory request` on a local log.
+tool or through `priory request` on a local log. On a local log, `priory request` finds the run's
+task by its `PRIORY_SESSION`, which the run itself can set: the check catches a mistake, and does
+not stop a run that sets another session.
 
-`priory asks` prints "(approves the plan as shown)" beside each marked option, as the web view
-marks it. An answer with a marked option confirms that it approves the plan as shown.
+`priory asks` prints "(approves the plan as shown)" after each marked option's quotes, as the web
+view marks it. An answer with a marked option confirms that it approves the plan as shown.
 
 When the step is raised, Priory compares the documents it would show with the ones the ask
 showed, by their hashes and whatever their names. It passes the step to the option's next step
@@ -209,10 +211,16 @@ Otherwise the step asks as before, and its text opens with one sentence, such as
 plan for this in ask 893 on 26 Dec, and .priory/plan.md changed since." Before the next step's
 run starts, and before a prompt goes into a run that carried into it, Priory reads the answer and
 the documents again. When the answer was withdrawn, undone or changed, or a document changed, it
-brings the ask back. A failed start checks again at the next attempt. Once one of the task's steps
-asks a person, that answer decides, and an older carry checks nothing more.
+brings the ask back. Words a person said that merged into the withdrawn prompt wait, once, for the
+task's next run.
 
-A fault in these checks never stops the daemon: the step asks, and the daemon's log names the
+The checks end once the next step started: its run's session started, or its run confirmed the
+step's prompt. A `/compact` pasted first is not the step's prompt, and a failed start checks again
+at the next attempt. Once one of the task's steps asks a person, that answer decides, an older
+carry checks nothing more, and its thread line reads "then asked again" in place of "unchanged".
+
+A fault in these checks never stops the daemon. At the step, the step asks. Before a start, the
+task waits for the next tick and the tasks behind it still start. The daemon's log names the
 fault. When another runner's release posts no `approval`, the step asks and says so.
 
 The task's thread shows "Plan approved in ask 893 on 26 Dec, unchanged", with a link to the ask.

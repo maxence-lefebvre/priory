@@ -1008,7 +1008,8 @@ impl Shuffle {
             else {
                 break;
             };
-            crate::plan::carried::pasted(&self.db, typed.run).expect("the carry notes");
+            crate::plan::carried::pasted(&self.db, typed.run, typed.compact)
+                .expect("the carry notes");
             let build: Option<i64> = self
                 .db
                 .query_row(
@@ -1091,7 +1092,15 @@ impl Shuffle {
             load: 0.0,
             cpus: 64,
         });
+        // As the daemon's tick does, a task whose carry check failed waits for the next pass.
+        let faulted = std::cell::RefCell::new(std::collections::BTreeSet::new());
         for _ in 0..8 {
+            let checking = |admission: &state::Admission| {
+                faulted
+                    .borrow()
+                    .contains(&admission.task)
+                    .then(|| crate::plan::carried::FAULTED.to_owned())
+            };
             let pass = state::admissible(
                 &self.db,
                 &self.factory,
@@ -1099,7 +1108,7 @@ impl Shuffle {
                 &share,
                 || &room,
                 &|_| true,
-                &|_| None,
+                &checking,
                 &|| None,
             )
             .expect("the queue reads");
@@ -1130,8 +1139,11 @@ impl Shuffle {
                 admission.task,
                 &step.id,
                 &self.factory,
-            )
-            .expect("the carry reads");
+            );
+            let Ok(again) = again else {
+                faulted.borrow_mut().insert(admission.task);
+                continue;
+            };
             if again != crate::plan::carried::Again::Holds {
                 continue;
             }

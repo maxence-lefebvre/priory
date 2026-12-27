@@ -1090,9 +1090,9 @@ fn asks_marks_the_option_that_approves_the_plan() {
 
     succeeded(&listed);
     let text = String::from_utf8_lossy(&listed.stdout);
+    // The mark stays outside the quotes, so the option a person types back is the option.
     assert!(
-        text.contains("Build it (approves the plan as shown)"),
+        text.contains(r#"["Build it" (approves the plan as shown),"Do not build it"]"#),
         "{text}"
     );
-    assert!(!text.contains("Do not build it (approves"), "{text}");
 }

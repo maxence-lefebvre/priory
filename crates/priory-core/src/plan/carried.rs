@@ -773,8 +773,12 @@ pub(crate) fn started(db: &Connection, task: i64) -> rusqlite::Result<()> {
     .map(drop)
 }
 
-/// Notes, as `started` does, that a prompt went into run `run`.
-pub(crate) fn pasted(db: &Connection, run: i64) -> rusqlite::Result<()> {
+/// Notes, as `started` does, that a prompt went into run `run`. A `/compact`, `compact`, is no
+/// prompt of the step: the checks go on until the step's own prompt goes in.
+pub(crate) fn pasted(db: &Connection, run: i64, compact: bool) -> rusqlite::Result<()> {
+    if compact {
+        return Ok(());
+    }
     let task: Option<i64> = db
         .query_row("SELECT task FROM runs WHERE id = ?1", [run], |row| {
             row.get(0)
@@ -818,6 +822,22 @@ fn again(
     factory: &priory_factory::factory::Factory,
 ) -> rusqlite::Result<Again> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // A step whose prompt its run confirmed, or whose new run's session started, has started,
+    // though the daemon stopped, or the paste ended unsure, before it noted so. Outbox ids only
+    // grow, so the carry's prompt, or a merge of it, is the carry's prompt id or a later one.
+    tx.execute(
+        "UPDATE plan_carries SET launched = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE launched IS NULL AND broken IS NULL AND closed IS NULL
+           AND (EXISTS (SELECT 1 FROM outbox JOIN runs ON runs.id = outbox.run
+               WHERE outbox.task = plan_carries.task AND outbox.compact = 0
+                 AND outbox.state = 'confirmed' AND outbox.id >= plan_carries.prompt
+                 AND runs.step = plan_carries.target)
+             OR (plan_carries.prompt IS NULL AND EXISTS (SELECT 1 FROM runs
+               WHERE runs.task = plan_carries.task AND runs.step = plan_carries.target
+                 AND runs.ready = 1
+                 AND julianday(runs.started) >= julianday(plan_carries.carried))))",
+        [],
+    )?;
     let found = tx
         .query_row(
             &format!(
@@ -850,10 +870,14 @@ fn again(
         )
         .optional()?;
     let Some(carry) = found else {
+        tx.commit()?;
         return Ok(Again::Holds);
     };
     let why = match since(&tx, &carry) {
-        Ok(None) => return Ok(Again::Holds),
+        Ok(None) => {
+            tx.commit()?;
+            return Ok(Again::Holds);
+        }
         Ok(Some(why)) => why,
         Err(error) => {
             let ask = carry.approved.named();
@@ -868,11 +892,15 @@ fn again(
         "UPDATE plan_carries SET broken = ?2 WHERE id = ?1",
         params![carry.id, why],
     )?;
+    let mut kept = Vec::new();
     for prompt in [carry.prompt, pasting].into_iter().flatten() {
-        tx.execute(
+        let withdrawn = tx.execute(
             "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND state IN ('queued', 'held')",
             [prompt],
         )?;
+        if withdrawn > 0 {
+            kept.extend(said(&tx, prompt)?);
+        }
     }
     let session: Option<String> = tx
         .query_row(
@@ -894,8 +922,43 @@ fn again(
         "",
         factory,
     )?;
+    // The words a person said that merged with the step's prompt wait for the task's next run.
+    let state: String = tx.query_row(
+        "SELECT state FROM tasks WHERE id = ?1",
+        [carry.task],
+        |row| row.get(0),
+    )?;
+    for (text, speaker) in kept {
+        let _ =
+            crate::tools::say_or_hold(&tx, carry.task, &text, &state, &factory.workflows, speaker)?;
+    }
     tx.commit()?;
     Ok(Again::Asks(kill))
+}
+
+/// The words a say put in prompt `prompt`, and who said them, taken off it so they go once.
+fn said(
+    tx: &Transaction,
+    prompt: i64,
+) -> rusqlite::Result<Option<(String, crate::tools::Speaker)>> {
+    let said: Option<(String, Option<i64>)> = tx
+        .query_row(
+            "SELECT says.said, say_speakers.task FROM says
+               LEFT JOIN say_speakers ON say_speakers.outbox = says.outbox
+             WHERE says.outbox = ?1",
+            [prompt],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    tx.execute("DELETE FROM says WHERE outbox = ?1", [prompt])?;
+    tx.execute("DELETE FROM say_speakers WHERE outbox = ?1", [prompt])?;
+    Ok(said.map(|(text, agent)| {
+        let speaker = match agent {
+            Some(sender) => crate::tools::Speaker::Agent(sender),
+            None => crate::tools::Speaker::Person,
+        };
+        (text, speaker)
+    }))
 }
 
 /// Why `carry` no longer holds: its ask's answer was withdrawn, revised or undone, or the plan
@@ -956,6 +1019,10 @@ pub(crate) fn confirms(db: &Connection, ask: i64, text: &str) -> String {
 pub const APPROVES: &str =
     "it approves the plan as shown, so a task whose request names this ask will not ask again";
 
+/// Why a task waits for the rest of a pass after a fault in its start's check.
+pub(crate) const FAULTED: &str =
+    "waits for the next pass: Priory could not check its carried plan approval";
+
 /// The note `priory asks` prints beside an option marked in `approves`, as the web view does.
 pub const MARKED: &str = " (approves the plan as shown)";
 
@@ -964,7 +1031,8 @@ pub const MARKED: &str = " (approves the plan as shown)";
 pub(crate) fn carried(db: &Connection, task: i64) -> rusqlite::Result<Vec<serde_json::Value>> {
     let me = crate::runners::me(db)?;
     let mut statement = db.prepare(
-        "SELECT step, target, runner, ask, revision, answered, carried, launched, broken, files
+        "SELECT step, target, runner, ask, revision, answered, carried, launched, broken, files,
+           closed IS NOT NULL
          FROM plan_carries WHERE task = ?1 ORDER BY id",
     )?;
     let rows = statement.query_map([task], |row| {
@@ -972,13 +1040,19 @@ pub(crate) fn carried(db: &Connection, task: i64) -> rusqlite::Result<Vec<serde_
         let answered: String = row.get(5)?;
         let broken: Option<String> = row.get(8)?;
         let files: String = row.get(9)?;
+        let closed: bool = row.get(10)?;
         let runner: Option<String> = row.get(2)?;
-        let line = match &broken {
-            None => format!(
+        // A later ask of the task replaced a closed carry, so its plan is no longer the one shown.
+        let line = match (&broken, closed) {
+            (Some(broken), _) => broken.clone(),
+            (None, true) => format!(
+                "Plan approved in ask {ask} on {}, then asked again",
+                day(&answered)
+            ),
+            (None, false) => format!(
                 "Plan approved in ask {ask} on {}, unchanged",
                 day(&answered)
             ),
-            Some(broken) => broken.clone(),
         };
         // Another runner's ask is listed as `RUNNER:ID`, as its page's address names it.
         let id = match runner
@@ -999,6 +1073,7 @@ pub(crate) fn carried(db: &Connection, task: i64) -> rusqlite::Result<Vec<serde_
             "at": row.get::<_, String>(6)?,
             "launched": row.get::<_, Option<String>>(7)?,
             "broken": broken.is_some(),
+            "closed": closed,
             "documents": serde_json::from_str::<serde_json::Value>(&files).unwrap_or_default(),
             "line": line,
         }))

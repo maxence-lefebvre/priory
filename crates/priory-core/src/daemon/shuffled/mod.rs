@@ -964,6 +964,35 @@ fn a_plan_approved_before_its_task_builds_with_no_ask_and_an_edit_brings_the_ask
 }
 
 #[test]
+fn a_fault_in_one_tasks_carry_check_still_lets_the_next_ready_task_start_in_that_pass() {
+    let mut shuffle = Shuffle::new(4);
+    for issue in [0, 1] {
+        let done = shuffle.apply(&Step::Request { issue });
+        assert!(!done.skipped);
+    }
+    // A pending carry of task 1 whose row no longer reads makes its start's check fail.
+    shuffle
+        .db
+        .execute(
+            "INSERT INTO plan_carries (task, step, author, target, ask, revision, answered,
+               contents, files)
+             SELECT 1, 'approve', 'plan', step, 1, 'one', 'now', '[]', '[]'
+             FROM tasks WHERE id = 1",
+            [],
+        )
+        .unwrap();
+
+    shuffle.pass();
+
+    let runs = driver::rows(
+        &shuffle.db,
+        "SELECT count(runs.id) FROM tasks LEFT JOIN runs ON runs.task = tasks.id
+         GROUP BY tasks.id ORDER BY tasks.id",
+    );
+    assert_eq!(runs, [0, 1], "task 2 started and task 1 waits");
+}
+
+#[test]
 fn an_older_task_revived_after_a_newer_task_of_its_key_ended_runs_again_on_a_runner() {
     let failed = |task| Step::Result {
         task,

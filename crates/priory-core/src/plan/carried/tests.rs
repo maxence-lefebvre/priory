@@ -599,6 +599,129 @@ fn a_person_asked_again_closes_the_older_carry() {
         Again::Holds
     );
     assert_eq!(setup.step(), "implement");
+    // Its thread line no longer says the plan is the one shown.
+    let task = crate::listing::task(&setup.db, 1).unwrap().unwrap();
+    let carried = &task["plan_carried"][0];
+    assert_eq!(carried["closed"], true, "{task}");
+    let line = carried["line"].as_str().unwrap();
+    assert!(line.ends_with(", then asked again"), "{line}");
+}
+
+impl Setup {
+    /// The id of task 1's live run of `implement`, after `building`.
+    fn build_run(&self) -> i64 {
+        self.db
+            .query_row("SELECT id FROM runs WHERE session = 'build-1'", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    }
+
+    /// The id of task 1's queued prompt.
+    fn queued_prompt(&self) -> i64 {
+        self.db
+            .query_row(
+                "SELECT id FROM outbox WHERE state = 'queued' ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+}
+
+#[test]
+fn a_compaction_pasted_before_the_builds_prompt_leaves_the_check_to_that_prompt() {
+    let mut setup = approved("carry-compacted");
+    assert_eq!(setup.judged(), None);
+    setup.building();
+    let prompt = setup.queued_prompt();
+
+    pasted(&setup.db, setup.build_run(), true).unwrap();
+    setup.write("plan.md", "# Plan\n- edited while it compacted\n", 0);
+
+    assert!(matches!(
+        retyped(&mut setup.db, prompt, &setup.factory).unwrap(),
+        Again::Asks(_)
+    ));
+    assert_eq!(setup.step(), "approve-plan");
+}
+
+#[test]
+fn a_persons_words_merged_into_a_withdrawn_prompt_wait_for_the_next_run_once() {
+    let mut setup = approved("carry-said");
+    assert_eq!(setup.judged(), None);
+    setup.building();
+    let prompt = setup.queued_prompt();
+    let said = "Keep the old name.";
+    setup
+        .db
+        .execute(
+            "INSERT INTO says (outbox, said) VALUES (?1, ?2)",
+            rusqlite::params![prompt, said],
+        )
+        .unwrap();
+    setup
+        .db
+        .execute(
+            "INSERT INTO say_speakers (outbox, task) VALUES (?1, NULL)",
+            [prompt],
+        )
+        .unwrap();
+    setup.write("plan.md", "# Plan\n- edited before the paste\n", 0);
+
+    assert!(matches!(
+        retyped(&mut setup.db, prompt, &setup.factory).unwrap(),
+        Again::Asks(_)
+    ));
+
+    let kept: Vec<(String, String)> = {
+        let mut statement = setup
+            .db
+            .prepare(
+                "SELECT outbox.state, says.said FROM says JOIN outbox ON outbox.id = says.outbox",
+            )
+            .unwrap();
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_ne!(kept[0].0, "withdrawn", "{kept:?}");
+    assert_eq!(kept[0].1, said);
+}
+
+#[test]
+fn a_build_whose_prompt_its_run_confirmed_has_started() {
+    let mut setup = approved("carry-confirmed");
+    assert_eq!(setup.judged(), None);
+    setup.building();
+    let run = setup.build_run();
+    // The paste ended unsure, or the daemon stopped before it noted it, and the hook confirmed.
+    setup
+        .db
+        .execute(
+            "UPDATE outbox SET state = 'confirmed', run = ?1,
+               confirmed = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 second')",
+            [run],
+        )
+        .unwrap();
+    setup.write("plan.md", "# Plan\n- edited by the build\n", 0);
+    setup
+        .db
+        .execute(
+            "INSERT INTO outbox (task, text) VALUES (1, 'A later say')",
+            [],
+        )
+        .unwrap();
+    let later = setup.queued_prompt();
+
+    assert_eq!(
+        retyped(&mut setup.db, later, &setup.factory).unwrap(),
+        Again::Holds
+    );
+    assert_eq!(setup.step(), "implement");
 }
 
 #[test]
@@ -707,7 +830,7 @@ fn a_prompt_pasted_with_the_plan_unchanged_lets_the_build_go_on() {
         })
         .unwrap();
 
-    pasted(&setup.db, run).unwrap();
+    pasted(&setup.db, run, false).unwrap();
     setup.write("plan.md", "# Plan\n- edited by the build\n", 0);
 
     assert_eq!(

@@ -289,6 +289,9 @@ pub(super) fn tend(
     // Kept tasks whose pane check got no answer: held for the rest of the tick, whatever tmux said,
     // so the pass never admits one again.
     let unknown = std::cell::RefCell::new(std::collections::HashSet::new());
+    // Tasks whose carried approval's check failed: held for the rest of the tick, so the others
+    // still start.
+    let faulted = std::cell::RefCell::new(std::collections::HashSet::new());
     let (promised, waiting) = loop {
         // Each pass reads the queue again, so an answer between two starts is one it sees.
         if !people(lines, db, trace)? {
@@ -305,6 +308,9 @@ pub(super) fn tend(
             }
             if unknown.borrow().contains(&admission.task) {
                 return Some(KEPT_UNANSWERED.to_owned());
+            }
+            if faulted.borrow().contains(&admission.task) {
+                return Some(crate::plan::carried::FAULTED.to_owned());
             }
             // A check of its agent's claude.ai connectors runs in the background.
             if probes.checking(admission.task) {
@@ -349,7 +355,8 @@ pub(super) fn tend(
         if crate::keep_busy::recheck(db, factory, admission.task)? {
             continue;
         }
-        // A fault in the check starts no run and fails no pass: the next pass checks again.
+        // A fault in the check starts no run and fails no pass: the task waits for the next tick,
+        // and the tasks behind it still start.
         let again =
             match crate::plan::carried::recheck(db, admission.task, &admission.step, factory) {
                 Ok(again) => again,
@@ -358,6 +365,7 @@ pub(super) fn tend(
                         "priory daemon: task {}: its carried approval does not check: {error}",
                         admission.task
                     );
+                    faulted.borrow_mut().insert(admission.task);
                     continue;
                 }
             };
@@ -557,7 +565,7 @@ pub(super) fn tend(
         };
         match pasted {
             Ok(pane) => {
-                if let Err(error) = crate::plan::carried::pasted(db, attempt.run) {
+                if let Err(error) = crate::plan::carried::pasted(db, attempt.run, attempt.compact) {
                     eprintln!(
                         "priory daemon: run {}: its carried approval does not note the paste: {error}",
                         attempt.run
