@@ -444,3 +444,16 @@ fn a_carried_approval_is_never_the_approval_of_the_irreversible_step_it_leads_to
         .unwrap();
     assert_eq!((setup.step().as_str(), approvals), ("implement", 0));
 }
+
+#[test]
+fn a_plan_row_an_older_release_wrote_carries_nothing_and_still_lists() {
+    let mut setup = approved("carry-old-row");
+    setup
+        .db
+        .execute("UPDATE ask_attachments SET contents = '{}'", [])
+        .unwrap();
+
+    assert_eq!(approval(&setup.db, 1).unwrap(), None);
+    assert!(crate::listing::ask(&setup.db, 1).unwrap().is_some());
+    setup.asks_because("Ask 1 showed no plan, so it approved none to carry over.");
+}

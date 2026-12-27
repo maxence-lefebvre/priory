@@ -205,9 +205,13 @@ fn shown(db: &Connection, ask: i64) -> rusqlite::Result<Option<Vec<Approved>>> {
         )
         .optional()?;
     if let Some((files, contents)) = step {
-        let files: Vec<Shown> = serde_json::from_str(&files).expect("plans are stored as JSON");
-        let contents: Contents =
-            serde_json::from_str(&contents).expect("hashes are stored as JSON");
+        // A row an older release wrote may hold no hashes: it approves nothing to carry over.
+        let (Ok(files), Ok(contents)) = (
+            serde_json::from_str::<Vec<Shown>>(&files),
+            serde_json::from_str::<Contents>(&contents),
+        ) else {
+            return Ok(None);
+        };
         let documents = FILES
             .iter()
             .zip(contents)
@@ -237,9 +241,13 @@ fn shown(db: &Connection, ask: i64) -> rusqlite::Result<Option<Vec<Approved>>> {
     let Some((folder, paths, files, contents)) = attached else {
         return Ok(None);
     };
-    let paths: Vec<String> = serde_json::from_str(&paths).expect("paths are stored as JSON");
-    let files: Vec<Shown> = serde_json::from_str(&files).expect("plans are stored as JSON");
-    let contents: Contents = serde_json::from_str(&contents).expect("hashes are stored as JSON");
+    let (Ok(paths), Ok(files), Ok(contents)) = (
+        serde_json::from_str::<Vec<String>>(&paths),
+        serde_json::from_str::<Vec<Shown>>(&files),
+        serde_json::from_str::<Contents>(&contents),
+    ) else {
+        return Ok(None);
+    };
     let documents = paths
         .iter()
         .zip(contents)

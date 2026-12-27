@@ -204,7 +204,7 @@ low` lists the asks of tasks graded low. `priory asks` prints the five lines in 
 `merge_risk`. A human step's ask also takes the verdict and the five lines as its `text`, which the
 web view and a routed ask's lead read.
 
-## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, review?, title?, text?, whatWaits?, nextAction?, command?, links?, plans?)`
+## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, review?, title?, text?, whatWaits?, nextAction?, command?, links?, plans?, approves?)`
 
 `ask` puts a question on the desk and stores it as an ask at revision 1. The agent then ends its
 turn and sleeps with no process. The person's answer arrives as its next prompt (see
