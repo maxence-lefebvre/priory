@@ -1,9 +1,11 @@
 //! `GET /api/tasks/{id}/description`: the description of the task's pull request, from the body
-//! the intake stored when it closed, else from GitHub. The page draws it as untrusted Markdown.
+//! the intake stored when it closed, else from GitHub. `GET /api/pulls/{owner}/{name}/{number}/description`
+//! answers the same for a pull request no task holds, from the read of GitHub its page made. The
+//! page draws it as untrusted Markdown.
 
 use super::decode;
 use crate::{listing, runners};
-use priory_intake::intake::pull_body;
+use priory_intake::intake::pull_body::{self, PullBody};
 use priory_runtime::http::Reply;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -18,7 +20,7 @@ const FAILED: Duration = Duration::from_secs(30);
 /// GitHub reads kept, by pull request and head.
 const KEPT: usize = 16;
 
-type Read = (String, Instant, Result<Value, String>);
+type Read = (String, Instant, Result<PullBody, String>);
 static READS: Mutex<Vec<Read>> = Mutex::new(Vec::new());
 /// The keys GitHub is being read for. A second read of one key makes no call of its own: it waits
 /// for the first, inside the lane, so it holds a worker of the lane for up to the read's 10 s and 2 s
@@ -74,16 +76,48 @@ pub(super) fn read(db: &Connection, task: &str, query: &str) -> Reply {
             json!({"state": "none", "reason": "the task has no pull request"}).to_string(),
         );
     };
-    let shown = json!({"repo": repo, "number": number, "title": pull["title"], "url": pull["url"]});
     let stored = match stored(db, &format!("{repo}#{number}"), &pull) {
         Ok(stored) => stored,
         Err(error) => return Reply::error(500, &error.to_string()),
     };
     let found = match stored {
         Some(found) => Ok(found),
-        None => github(repo, number, pull["head_sha"].as_str().unwrap_or_default()),
+        None => {
+            let head = pull["head_sha"].as_str().unwrap_or_default();
+            body_of(read_github(repo, number, &format!("@{head}")))
+        }
     };
-    let mut shown = shown;
+    answer(repo, number, &pull["title"], &pull["url"], found)
+}
+
+/// The description of a pull request no task holds, from `read`, the page's read of GitHub.
+pub(super) fn of_pull(repo: &str, number: u64, read: Result<PullBody, String>) -> Reply {
+    let title = read
+        .as_ref()
+        .ok()
+        .map(|pull| json!(pull.title))
+        .unwrap_or_default();
+    let url = json!(format!("https://github.com/{repo}/pull/{number}"));
+    answer(repo, number, &title, &url, body_of(read))
+}
+
+/// The body of a read of GitHub, as the page shows it.
+fn body_of(read: Result<PullBody, String>) -> Result<Value, String> {
+    read.map(|pull| {
+        let body = pull.body.as_deref().unwrap_or_default();
+        shown("github", body, json!(pull.head.sha), &pull.updated_at)
+    })
+    .map_err(|_| "GitHub did not answer with the description".to_owned())
+}
+
+fn answer(
+    repo: &str,
+    number: u64,
+    title: &Value,
+    url: &Value,
+    found: Result<Value, String>,
+) -> Reply {
+    let mut shown = json!({"repo": repo, "number": number, "title": title, "url": url});
     match found {
         Ok(found) => {
             for (key, value) in found.as_object().into_iter().flatten() {
@@ -117,9 +151,11 @@ fn stored(db: &Connection, subject: &str, pull: &Value) -> rusqlite::Result<Opti
     Ok(found.map(|(at, body)| shown("stored", &body, pull["head_sha"].clone(), &at)))
 }
 
-/// The body GitHub holds now, read again at most once a minute for one head, one read at a time.
-fn github(repo: &str, number: u64, head: &str) -> Result<Value, String> {
-    let key = format!("{repo}#{number}@{head}");
+/// Pull request `number` of `repo` as GitHub holds it now, read again at most once a minute for
+/// one `key`, one read at a time. A task's reads key it by the head the intake read, `@<sha>`; a
+/// pull request no task holds by nothing more. A failure is `gh`'s own words.
+pub(super) fn read_github(repo: &str, number: u64, key: &str) -> Result<PullBody, String> {
+    let key = format!("{repo}#{number}{key}");
     let kept = || {
         let now = Instant::now();
         READS
@@ -158,19 +194,10 @@ fn github(repo: &str, number: u64, head: &str) -> Result<Value, String> {
 }
 
 /// One read of GitHub for `key`, kept for the reads after it.
-fn fetch(repo: &str, number: u64, key: &str) -> Result<Value, String> {
+fn fetch(repo: &str, number: u64, key: &str) -> Result<PullBody, String> {
     let now = Instant::now();
-    let read = pull_body::read(repo, number).map(|pull| {
-        shown(
-            "github",
-            pull.body.as_deref().unwrap_or_default(),
-            json!(pull.head.sha),
-            &pull.updated_at,
-        )
-    });
-    let read = read.map_err(|error| {
-        eprintln!("priory: read the description of {repo}#{number}: {error}");
-        "GitHub did not answer with the description".to_owned()
+    let read = pull_body::read(repo, number).inspect_err(|error| {
+        eprintln!("priory: read pull request {repo}#{number}: {error}");
     });
     let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
     reads.retain(|(kept, _, _)| kept != key);

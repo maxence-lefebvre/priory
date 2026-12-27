@@ -2,7 +2,7 @@
 //! page shows one wants its bytes over the log, the owner sends them in parts, and that machine
 //! keeps a copy once the bytes match the post (docs/daemon/asks.md#another-runners-pictures).
 
-use super::{GAP, Unsent, send, send_to, stamped};
+use super::{GAP, Unsent, addressed, publish_together, reachable, send, stamped};
 use base64ct::{Base64, Encoding};
 use jiff::Timestamp;
 use priory_factory::factory::{EventLog, Factory};
@@ -195,30 +195,30 @@ pub fn copy(
     }))
 }
 
-/// Publishes that `from`, this machine's log consumer, wants the bytes of picture `n` of runner
-/// `runner`'s ask `ask`. Wants within the same minute share one message id, which the log holds
-/// once.
-pub fn want(
-    log: &EventLog,
-    from: &str,
-    runner: &str,
-    ask: i64,
-    n: i64,
-    sha256: &str,
-    now: Timestamp,
-) -> Result<(), Unsent> {
+/// Picture `n` of runner `runner`'s ask `ask`, whose bytes hash to `sha256`.
+#[derive(Debug, Clone)]
+pub struct Want {
+    pub runner: String,
+    pub ask: i64,
+    pub n: i64,
+    pub sha256: String,
+}
+
+/// Publishes together that `from`, this machine's log consumer, wants the bytes of each of
+/// `wants`. Wants within the same minute share one message id, which the log holds once.
+pub fn want(log: &EventLog, from: &str, wants: &[Want], now: Timestamp) -> Result<(), Unsent> {
+    reachable()?;
     let minute = now.as_second() / AGAIN;
     let call = uuid::Uuid::new_v5(&IDS, format!("{from} {minute}").as_bytes());
-    let data = json!({ "ask": ask, "n": n, "sha256": sha256, "from": from });
-    send_to(
-        log,
-        WANTED,
-        runner,
-        &format!("{runner}:{ask}"),
-        data,
-        Some(call),
-    )
-    .map(drop)
+    let messages: Vec<_> = wants
+        .iter()
+        .map(|want| {
+            let data = json!({ "ask": want.ask, "n": want.n, "sha256": want.sha256, "from": from });
+            let subject = format!("{}:{}", want.runner, want.ask);
+            addressed(WANTED, &want.runner, &subject, data, Some(call))
+        })
+        .collect();
+    publish_together(log, &messages)
 }
 
 /// Reads a want: this machine notes its own, so it keeps the parts that follow, and the owner, when
@@ -324,7 +324,8 @@ fn kept(tx: &Connection, ask: i64, n: i64, sha256: &str) -> rusqlite::Result<Opt
 }
 
 /// Queues the next parts of runner `me`'s sends, the one with the fewest parts left first, so a
-/// small picture does not wait behind a large ask's: at most `BATCH` in a second,
+/// small picture does not wait behind a large ask's, but at least one of the oldest send, so small
+/// ones that keep coming do not hold it past `STALE`: at most `BATCH` in a second,
 /// and none while parts it queued before still wait for the log, so every other message it queues
 /// goes first and a lost log does not pile parts up.
 pub(crate) fn pace(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
@@ -357,10 +358,15 @@ pub(crate) fn pace(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let oldest = (0..sends.len()).min_by_key(|&at| (sends[at].6, &sends[at].1));
     let mut left = BATCH;
-    for (sha256, desk, ask, n, parts, mut next, started) in sends {
+    for (at, (sha256, desk, ask, n, parts, mut next, started)) in sends.into_iter().enumerate() {
+        let held = i64::from(oldest.is_some_and(|oldest| at < oldest));
         if left == 0 {
             break;
+        }
+        if left == held {
+            continue;
         }
         if kept(tx, ask, n, &sha256)?.is_none() {
             tx.execute(
@@ -370,7 +376,7 @@ pub(crate) fn pace(tx: &Transaction, me: &str) -> rusqlite::Result<()> {
             continue;
         }
         // One read of this tick's parts: each read of a blob loads it whole.
-        let count = left.min(parts - next);
+        let count = (left - held).min(parts - next);
         let pieces: Vec<u8> = tx.query_row(
             "SELECT substr(bytes, ?2, ?3) FROM picture_bytes WHERE sha256 = ?1",
             params![sha256, next * RAW as i64 + 1, count * RAW as i64],

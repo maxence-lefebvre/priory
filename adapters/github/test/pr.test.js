@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { headSha, parsePr } from "../lib/pr.js";
+import { headSha, parsePr, reviewHref } from "../lib/pr.js";
 
 test("a pull request page names its repository, number, resource and tab", () => {
   assert.deepEqual(parsePr("https://github.com/mlfbvr/priory/pull/164"), {
@@ -39,4 +39,8 @@ test("the head sha is read from the page's embedded pull request data", () => {
   const sha = "cc36d32a212a2b8b6611fb73549fe6d04fb6ec38";
   assert.equal(headSha(`{"headBranch":"b","headSha":"${sha}","id":1}`), sha);
   assert.equal(headSha("<html>no data</html>"), null);
+});
+
+test("the review link of a pull request is its owner, name and number under the daemon's address", () => {
+  assert.equal(reviewHref("http://127.0.0.1:7340", parsePr("https://github.com/octo/demo.web/pull/12/files")), "http://127.0.0.1:7340/review/octo/demo.web/12");
 });

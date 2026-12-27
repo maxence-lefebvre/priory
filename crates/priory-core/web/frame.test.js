@@ -19,6 +19,8 @@ test("an address leads to its page, and to the ask, task, batch or review it ope
   assert.equal(where("/batches/x").batch, null);
   assert.equal(where("/review/7?file=a.rs").review, 7);
   assert.equal(where("/review/x").review, null);
+  assert.equal(where("/review/acme/shop.web/12?file=a.rs").review, "acme/shop.web/12", "a pull request no task holds");
+  for (const href of ["/review/-acme/shop/12", "/review/acme/../12", "/review/acme/shop/0", "/review/acme/shop/12/x", "/review/7/x"]) assert.equal(where(href).review, null, href);
 });
 
 test("each page fills the shell with its own part, beside a drawer where the screen has one", () => {

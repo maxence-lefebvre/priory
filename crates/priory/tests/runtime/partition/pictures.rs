@@ -3,7 +3,7 @@
 //! parts a second, after every other message, and a reader acknowledges parts together
 //! (docs/daemon/asks.md#another-runners-pictures).
 
-use super::super::ask_media::{SERVE, ask_in, get, mp4, work};
+use super::super::ask_media::{SERVE, ask_in, get, mp4, png, work};
 use super::*;
 
 /// 20 Mbit/s each way, 120 ms away: a runner across an ocean from its log.
@@ -110,4 +110,87 @@ fn asks(a: &Setup, b: &Setup, folder: &Path, name: &str, count: usize) -> Vec<Du
             reached(a, b, folder, &format!("page.{name}{at}"))
         })
         .collect()
+}
+
+#[test]
+fn the_wants_of_40_pictures_a_page_reads_reach_the_log_from_a_distant_runner_in_seconds() {
+    let Some(database) = Database::new("wants") else {
+        return;
+    };
+    let (mut a, a_link) = runner_on(&database, "wants", "a");
+    let (mut b, b_link) = runner_on(&database, "wants", "b");
+    // The default timeout, as a 2 s one gives up on a publish that waits behind another's.
+    for setup in [&a, &b] {
+        let factory = setup.dir.join("factory/factory.toml");
+        let settings = fs::read_to_string(&factory)
+            .unwrap()
+            .replace("\"2s\"", "\"10s\"");
+        fs::write(factory, settings).unwrap();
+    }
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    a.start_as(exe);
+    b.start_as(exe);
+    listening(&a);
+    let folder = work(&a);
+    // A post names at most 20 pictures, so two asks hold the 40.
+    for half in 0..2 {
+        let shown: Vec<String> = (0..20)
+            .map(|n| {
+                let path = format!(".priory/{half}-{n}.png");
+                fs::write(folder.join(&path), png(100 + half * 20 + n, 100)).unwrap();
+                format!("![{n}]({path})")
+            })
+            .collect();
+        let name = format!("page.many{half}");
+        assert!(
+            ask_in(&a, &folder, &name, &shown.join(" "))
+                .status
+                .success()
+        );
+    }
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while mirrored(&b) < 2 {
+        assert!(Instant::now() < deadline, "the asks never reached b");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let output = b.priory(&["asks", "--json"]);
+    let listed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let urls: Vec<String> = listed["asks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|ask| ask["pictures"].as_array().cloned().unwrap_or_default())
+        .filter_map(|picture| picture["url"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(urls.len(), 40, "{listed}");
+    let (mut server, address) = serving(&b, SERVE, &[("TEST_TOKEN", SERVE_TOKEN)]);
+    a_link.slow(SLOW, DISTANT);
+    b_link.slow(SLOW, DISTANT);
+
+    let read = Instant::now();
+    for url in &urls {
+        assert_eq!(get(&address, url, true).0, 202, "{url}");
+    }
+    let log = database.log();
+    let wanted = || {
+        let messages = log.messages(OUTPUT, None, 1000).unwrap();
+        messages
+            .iter()
+            .filter(|stored| stored.message.kind == "priory.ask.picture.wanted")
+            .count()
+    };
+    while wanted() < 40 {
+        assert!(
+            read.elapsed() < Duration::from_secs(120),
+            "{} of 40 wants on the log after 2 minutes",
+            wanted()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let took = read.elapsed();
+    server.kill().unwrap();
+    server.wait().unwrap();
+
+    eprintln!("40 wants reached the log {took:?} after the first read");
+    assert!(took < Duration::from_secs(30), "40 wants took {took:?}");
 }

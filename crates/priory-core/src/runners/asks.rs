@@ -100,13 +100,32 @@ pub(crate) fn send_to(
     kind: &str,
     runner: &str,
     subject: &str,
-    mut data: Value,
+    data: Value,
     call: Option<uuid::Uuid>,
 ) -> Result<String, Unsent> {
+    reachable()?;
+    let message = addressed(kind, runner, subject, data, call);
+    publish(log, &message)?;
+    Ok(message.id.to_string())
+}
+
+/// Refuses a write while this machine's daemon says the log is unreachable.
+pub(crate) fn reachable() -> Result<(), Unsent> {
     // A machine with no state file of its own runs no daemon to say whether it reaches the log.
     if let Ok(db) = crate::state::read_only() {
         crate::link::refuse_while_unreachable(&db).map_err(Unsent::Nothing)?;
     }
+    Ok(())
+}
+
+/// A write for runner `runner` about `subject`, with its own message id as its submission.
+pub(crate) fn addressed(
+    kind: &str,
+    runner: &str,
+    subject: &str,
+    mut data: Value,
+    call: Option<uuid::Uuid>,
+) -> Message {
     let mut message = Message::new(kind, json!({})).subject(subject);
     if let Some(call) = call {
         message.id = called(call, kind, subject, &data);
@@ -114,6 +133,5 @@ pub(crate) fn send_to(
     data["runner"] = json!(runner);
     data["submission"] = json!(message.id.to_string());
     message.data = data;
-    publish(log, &message)?;
-    Ok(message.id.to_string())
+    message
 }

@@ -129,6 +129,14 @@ test("an empty list the daemon confirms says no task holds the pull request, wit
   await boot("strip", ok([]));
   await settle(() => /No Priory task owns this pull request/.test(text()), "no task");
   assert.match(text(), /Add a task/);
+  const review = [...document.querySelectorAll("a")].find((link) => link.textContent === "Review in Priory");
+  assert.equal(review?.getAttribute("href"), "http://127.0.0.1:7340/review/octo/demo/1", "the review page of this pull request, with no GitHub read");
+});
+
+test("a pull request a task holds offers no Review in Priory link", async () => {
+  await boot("strip", ok([HOLDER]));
+  await settle(() => /task 7/.test(text()), "the task");
+  assert.doesNotMatch(text(), /Review in Priory/);
 });
 
 test("with a task and no review guide, the Guide tab offers Generate guide, which says the fixed text to the task", async () => {

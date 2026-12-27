@@ -1,5 +1,6 @@
 //! `GET /api/tasks/{id}/files` and `GET /api/tasks/{id}/diff`: a task's diff, read from its
-//! clone (`crate::diff`). Another runner's diff never crosses the log.
+//! clone (`crate::diff`). Another runner's diff never crosses the log. The same reads under
+//! `/api/pulls/{owner}/{name}/{number}/` answer for a pull request no task holds, through `answer`.
 
 use super::decode;
 use crate::{diff, runners};
@@ -16,11 +17,7 @@ pub(super) fn read(
     read: &str,
     query: &str,
 ) -> Option<Reply> {
-    let takes: &[&str] = match read {
-        "files" => &["base", "head"],
-        "diff" => &["path", "base", "head", "from"],
-        _ => return None,
-    };
+    let takes = takes(read)?;
     // A task by its key, or as `<runner>:<key>`, reads as the task page does.
     let named = decode(task).map(|named| runners::named(db, &named));
     let id = match named {
@@ -37,6 +34,25 @@ pub(super) fn read(
         Ok(None) => return Some(Reply::error(404, "no such task")),
         Err(error) => return Some(Reply::error(500, &error.to_string())),
     };
+    Some(answer(at, read, &asked))
+}
+
+/// The parameters diff read `read` takes, or none when it is not a diff read.
+pub(super) fn takes(read: &str) -> Option<&'static [&'static str]> {
+    match read {
+        "files" => Some(&["base", "head"]),
+        "diff" => Some(&["path", "base", "head", "from"]),
+        _ => None,
+    }
+}
+
+/// The reply to diff read `read`, `files` or `diff`, of the diff at `at`, a task's or a pull
+/// request's.
+pub(super) fn answer(
+    at: Result<diff::Located, diff::Missing>,
+    read: &str,
+    asked: &BTreeMap<String, String>,
+) -> Reply {
     let given = |name: &str| asked.get(name).map(String::as_str);
     let shown = match read {
         "files" => diff::files(at, given("base"), given("head")),
@@ -44,13 +60,10 @@ pub(super) fn read(
             let (Some(path), Some(base), Some(head)) =
                 (given("path"), given("base"), given("head"))
             else {
-                return Some(Reply::error(
-                    400,
-                    "diff takes path, base and head, and from",
-                ));
+                return Reply::error(400, "diff takes path, base and head, and from");
             };
             let Ok(from) = given("from").unwrap_or("0").parse() else {
-                return Some(Reply::error(400, "from is a line number counted from 0"));
+                return Reply::error(400, "from is a line number counted from 0");
             };
             diff::hunks(
                 at,
@@ -63,10 +76,10 @@ pub(super) fn read(
             )
         }
     };
-    Some(match shown {
+    match shown {
         Ok(shown) => Reply::json(200, shown.to_string()),
         Err((status, why)) => Reply::error(status, &why),
-    })
+    }
 }
 
 /// The refusal for a task named `<runner>:<key>`: its diff stays on its runner.
@@ -84,7 +97,7 @@ fn elsewhere(task: &str) -> Reply {
 }
 
 /// The query's values by name, each named once and among `takes`.
-fn asked(query: &str, takes: &[&str]) -> Result<BTreeMap<String, String>, String> {
+pub(super) fn asked(query: &str, takes: &[&str]) -> Result<BTreeMap<String, String>, String> {
     let mut asked = BTreeMap::new();
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (name, value) = pair.split_once('=').unwrap_or((pair, ""));

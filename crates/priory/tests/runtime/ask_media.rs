@@ -8,7 +8,7 @@ use std::os::unix::fs::symlink;
 pub(super) const SERVE: &str = "[serve]\nlisten = \"127.0.0.1:0\"\ntoken_env = \"TEST_TOKEN\"\n";
 
 /// A PNG of `width` by `height`: its signature and header chunk, which is all Priory reads.
-fn png(width: u32, height: u32) -> Vec<u8> {
+pub(super) fn png(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
     bytes.extend(width.to_be_bytes());
     bytes.extend(height.to_be_bytes());

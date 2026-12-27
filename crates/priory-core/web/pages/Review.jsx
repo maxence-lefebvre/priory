@@ -1,5 +1,5 @@
-// The review page (DESIGN.md, Review): a task's pull request read inside Priory. A wide screen shows
-// the task and its description, the files as a tree and the diff side by side; a smaller one shows
+// The review page (DESIGN.md, Review): a task's pull request read inside Priory, or a pull request
+// no task holds, which shows no guide, comment or end. A wide screen shows the task and its description, the files as a tree and the diff side by side; a smaller one shows
 // one place at a time, each keeping its own scroll. Its address names the file and the line. The
 // person comments on lines and screenshots, and sends the comments with the answer in one act.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -14,27 +14,26 @@ import { ReviewEnd, UndoBar, useReviewSend } from "../components/ReviewEnd.jsx";
 import { Composer, DraftCard, DraftList } from "../components/ReviewNotes.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Shots } from "../components/Shots.jsx";
-import { Time } from "../components/Text.jsx";
+import { Bars, Head, Hints, PullNote, openAsk, pullNote, pullTask, retries } from "../components/ReviewHead.jsx";
 import { marked } from "../diffs.js";
 import { filesOf, keysOf, orderOf, treeOf } from "../filetree.js";
 import { searchOf } from "../frame.js";
 import { useTask } from "../hooks/useData.js";
 import { useOtherTab } from "../hooks/useOtherTab.js";
 import { useWidth } from "../hooks/useScreen.js";
-import { useComments, useDescription, useReviewFiles, useReviewWrites } from "../hooks/useReview.js";
+import { useComments, useDescription, usePull, useReviewFiles, useReviewWrites } from "../hooks/useReview.js";
 import { useWalk } from "../hooks/useWalk.js";
 import { SPLIT_WIDTH, keepStyle, layoutOf, pushed, reviewOf, styleOf } from "../reading.js";
 import { keysOn } from "../components/KeysSheet.jsx";
-import { ownPull, reviewHeld, reviewHref, reviewKeys } from "../review.js";
+import { isPull, ownPull, reviewHeld, reviewHref, reviewKeys } from "../review.js";
 import { EMPTY, folded, isViewed, load, save, viewed } from "../reviewed.js";
 import { asideWords, countsOf, linesWords, pinsOf, rangeOf, screenName, screensOf, selectionOf, shownAt } from "../reviewdrafts.js";
 import { go, replace } from "../router.js";
-import { checkSum } from "../stack.js";
-import { taskLabel } from "../tasks.js";
-import { ago } from "../times.js";
 import { usePlace } from "./place.js";
 
 const NO_FILES = [];
+// The keys of what a pull request no task holds does not show: comments, the end, screenshots and the guide.
+const TEAMMATE_OFF = new Set(["c", "a", "s", "z", "j", "k", "0"]);
 const PLACES = [["guide", "Guide"], ["diff", "Diff"], ["files", "Files"], ["description", "Description"]];
 const SHOTS_PLACE = ["shots", "Shots"];
 const NO_DRAFTS = [];
@@ -73,79 +72,25 @@ const shows = (hunks, side, line) => (hunks ? hunks.some((hunk) => hunk.lines.so
 const BUSY = "Save or cancel the comment you are writing first.";
 
 
-const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
-
-/** The task, its pull request and the totals of the diff on screen, `shown`: its files and its head. */
-const Head = memo(function Head({ task, shown, viewedCount, total, back, strip = null, count = true }) {
-  const pr = ownPull(task);
-  const sum = checkSum(pr?.checks);
-  const ask = openAsk(task);
-  return (
-    <div className="rvhead">
-      <p className="ctx">{back ? <a className="back" href={`/tasks/${task.id}`}><Icon name="chevron-left" size="s15" />Task</a> : null}<span className="mono">{taskLabel(task.key)}</span><span>{task.step}</span></p>
-      <h1 className="question">{ask?.question ?? ask?.title ?? pr?.title ?? taskLabel(task.key)}</h1>
-      {pr ? <a className="prpin" href={pr.url} rel="noopener noreferrer" target="_blank"><Icon name="workflow" size="s15" /><span><span className="mono">{`${pr.repo}#${pr.number}`}</span>{` ${pr.title ?? ""}`}</span><Icon name="external-link" size="s15" /></a> : null}
-      <p className="rvchips">
-        {sum ? <span className={`tag ${sum.state === "failed" ? "t-danger" : sum.state === "passed" ? "t-ok" : ""}`}>{sum.head}</span> : null}
-        <span className="tag num"><span className="add">{`+${shown.added}`}</span> <span className="del">{`-${shown.deleted}`}</span></span>
-        {shown.head ? <span className="tag mono">{shown.head.slice(0, 7)}</span> : null}
-      </p>
-      {strip ?? (count ? <p className="rvcount"><b>{`${viewedCount} of ${total}`}</b>{` ${total === 1 ? "file" : "files"} viewed`}</p> : null)}
-    </div>
-  );
-});
-
-/**
- * Where the diff comes from: the commits GitHub names for the pull request, or for the branch when
- * there is none, as the daemon last fetched them, and what failed when GitHub could not be read.
- */
-const Source = memo(function Source({ diff }) {
-  const fetched = diff.fetched;
-  if (!diff.source || !fetched?.at) return null;
-  // The clone's head is not GitHub's, or GitHub could not be read: each sentence shows.
-  const differs = diff.github?.compared ? (diff.github.differs ?? []) : [];
-  const from = diff.source === "branch" ? "the branch on GitHub" : "the pull request on GitHub";
-  if (differs.length || fetched.error) {
-    const said = [
-      ...(fetched.error ? [`GitHub could not be read: ${fetched.error}.`] : []),
-      ...differs.map((one) => `${one[0].toUpperCase()}${one.slice(1)}.`),
-    ].join(" ");
-    const tail = differs.length ? " Fetched " : ` This is ${from} as fetched `;
-    return <p className="rvsource warn" role="status"><Icon name="triangle-alert" size="s13" /><span>{`${said}${tail}`}<Time iso={fetched.at} text={ago(fetched.at)} />.</span></p>;
-  }
-  return <p className="rvsource"><span>{`From ${from}, fetched `}<Time iso={fetched.at} text={ago(fetched.at)} />.</span></p>;
-});
-
-/** What came while the person reads: a push, shown only when they ask, and where the diff comes from. */
-const Bars = memo(function Bars({ push, onShow, diff }) {
-  return (
-    <>
-      {push ? <div className="rvpush" role="status"><Icon name="arrow-up" size="s15" /><span>{"A new push came: head "}<span className="mono">{push.head.slice(0, 7)}</span>{". The diff on screen stays until you show it."}</span><button type="button" className="ghost" onClick={onShow}>Show the new push</button></div> : null}
-      <Source diff={diff} />
-    </>
-  );
-});
-
-const HINTS = {
-  files: [["] [", "next, previous file"], ["↓ ↑", "lines"], ["Shift ↓ ↑", "more, fewer lines"], ["C", "comment"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ["A", "answer"], ["Esc", "your turns"]],
-  guide: [["] [", "next, previous file"], ["J", "walk the guide"], ["C", "comment"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ["A", "answer"], ["Esc", "your turns"]],
-  walk: [["J K", "next, previous station"], ["0", "back to the step"], ["C", "comment"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ["A", "answer"], ["Esc", "your turns"]],
-  quiz: [["1 to 4", "pick, while the quiz has the focus"], ["Enter", "check"], ["S", "skip the quiz"], ["0", "back in the diff"], ["J K", "next, previous station"], ["A", "answer"], ["Esc", "your turns"]],
-};
-const SHOT_HINTS = [["] [", "next, previous screenshot"], ["Enter", "pin a note"], ["F", "show the diff"], ["A", "answer"], ["Esc", "the diff"]];
-
-const Hints = memo(function Hints({ mode, place, shots }) {
-  // S opens the screenshots, except while the quiz holds it.
-  const keys = place === "shots" ? SHOT_HINTS : shots && mode !== "quiz" ? [...HINTS[mode].slice(0, -2), ["S", "screenshots"], ...HINTS[mode].slice(-2)] : HINTS[mode];
-  return <p className="rvhints" aria-hidden="true">{keys.map(([key, words]) => <span key={key}><kbd>{key}</kbd>{words}</span>)}</p>;
-});
-
 export const ReviewPage = memo(function ReviewPage({ id }) {
   const { size, href } = usePlace();
   const wide = size === "wide";
-  // While the first fetch from GitHub runs, the task is read again until its diff is ready.
-  const taskRead = useTask(id, { refetchInterval: (query) => (query.state.data?.diff?.state === "busy" ? 2000 : false) });
-  const task = taskRead.data;
+  // While the first fetch from GitHub runs, the task is read again until its diff is ready. A pull
+  // request no task holds is read as one, and opens the task's page once a task holds it.
+  const teammate = isPull(id);
+  const pullRead = usePull(id, teammate);
+  const taskRead0 = useTask(id, teammate ? { enabled: false } : { refetchInterval: (query) => (query.state.data?.diff?.state === "busy" ? 2000 : false) });
+  const taskRead = teammate ? pullRead : taskRead0;
+  const heldBy = pullRead.data?.task ?? null;
+  // Once a pull request's diff showed, a re-read that fails, is refused or finds no diff keeps it.
+  const keptPull = useRef(null);
+  if (teammate && pullRead.data?.diff?.state === "ready") keptPull.current = { id, data: pullRead.data };
+  const shownPull = keptPull.current?.id === id && !(pullRead.data?.diff?.state === "ready") ? keptPull.current.data : null;
+  const pullData = shownPull ?? pullRead.data;
+  const task = teammate ? (pullData?.diff && heldBy == null ? pullTask(pullData) : null) : taskRead.data;
+  useEffect(() => {
+    if (heldBy != null) replace(`/review/${heldBy}${searchOf(href)}`);
+  }, [heldBy, href]);
   const address = useMemo(() => reviewOf(searchOf(href)), [href]);
   const [at, setAt] = useState(null);
   useEffect(() => {
@@ -168,7 +113,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     added: files.reduce((sum, one) => sum + (one.added ?? 0), 0),
     deleted: files.reduce((sum, one) => sum + (one.deleted ?? 0), 0),
   }), [at, files]);
-  const walk = useWalk(id, { at, files: listed ? files : null, lines: shown.added + shown.deleted, pull: own, wanted: Boolean(own && at) });
+  const walk = useWalk(id, { at, files: listed ? files : null, lines: shown.added + shown.deleted, pull: own, wanted: Boolean(own && at) && !teammate });
   const [kept, setKept] = useState(false);
   const [treeShows, setTreeShows] = useState("all");
   const outsideSet = useMemo(() => new Set(walk.outside.files), [walk.outside.files]);
@@ -202,7 +147,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
 
   // The person's comments: drafts kept by the server, the one being written, and the send.
   const runner = String(id).includes(":") ? String(id).split(":")[0] : null;
-  const commentsRead = useComments(id, Boolean(task) && !runner);
+  const commentsRead = useComments(id, Boolean(task) && !runner && !teammate);
   const review = commentsRead.data?.state === "ready" ? commentsRead.data : null;
   const drafts = review?.drafts ?? NO_DRAFTS;
   const writes = useReviewWrites(id);
@@ -232,27 +177,29 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     };
   }, []);
   // What the person is writing outlives a reload, kept on this device until it is saved or cancelled.
+  // A pull request no task holds has no comment box: words a task's page left stay stored for it.
+  const boxKey = pull && !teammate ? writingKey(pull) : null;
   useEffect(() => {
-    if (!pull) return;
+    if (!boxKey) return;
     try {
-      setWritingNow(JSON.parse(localStorage.getItem(writingKey(pull)) ?? "null"));
+      setWritingNow(JSON.parse(localStorage.getItem(boxKey) ?? "null"));
     } catch {
-      localStorage.removeItem(writingKey(pull));
+      localStorage.removeItem(boxKey);
     }
-  }, [pull]);
+  }, [boxKey]);
   // `typing` keeps a save that runs: words typed while it saves never enable a second save.
   const setWriting = useCallback((next, { typing = false } = {}) => {
     if (!state.current?.writing && !state.current?.drafts) setServed(new Map(hunksOf.current));
     setWritingNow((now) => {
       const value = typeof next === "function" ? next(now) : next;
-      if (pull) {
-        if (value) localStorage.setItem(writingKey(pull), JSON.stringify(value));
-        else localStorage.removeItem(writingKey(pull));
+      if (boxKey) {
+        if (value) localStorage.setItem(boxKey, JSON.stringify(value));
+        else localStorage.removeItem(boxKey);
       }
       return value;
     });
     setSaving((now) => (typing ? { busy: now.busy, error: null } : { busy: false, error: null }));
-  }, [pull]);
+  }, [boxKey]);
   // The box takes the focus once, when the person opened it, never when it is drawn again.
   // The person's open counts for the box drawn within a second of it, and for one box only.
   const openedBox = useRef(0);
@@ -276,9 +223,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // The summary and the written answer outlive the end, a visit to the diff, an Undo, a revised
   // question and an ask that arrives, until the review that carried them applies.
   const ask0 = openAsk(task);
-  const keyOfSummary = task && pull ? summaryKey(id, pull) : null;
+  const keyOfSummary = task && pull && !teammate ? summaryKey(id, pull) : null;
   const keyOfAnswer = task && ask0 ? answerKey(id, ask0.id) : null;
-  const keyOfCarried = task && pull ? carriedKey(id, pull) : null;
+  const keyOfCarried = task && pull && !teammate ? carriedKey(id, pull) : null;
   const [ending, setEndingNow] = useState(NO_END);
   const [carried, setCarriedNow] = useState(null);
   const readEnding = useCallback(() => {
@@ -288,8 +235,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }, [keyOfSummary, keyOfAnswer, keyOfCarried]);
   useEffect(readEnding, [readEnding]);
   // Another tab's words replace this tab's, so the next keystroke builds on them, never over them.
-  useOtherTab([pull ? writingKey(pull) : null, keyOfSummary, keyOfAnswer, keyOfCarried], (key) => {
-    if (key !== writingKey(pull)) return readEnding();
+  useOtherTab([boxKey, keyOfSummary, keyOfAnswer, keyOfCarried], (key) => {
+    if (key !== boxKey) return readEnding();
     const value = readKept(key);
     if (value && !state.current?.writing && !state.current?.drafts) setServed(new Map(hunksOf.current));
     setWritingNow(value);
@@ -350,7 +297,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const [root, setRoot] = useState(null);
   const filter = useRef(null);
   const tree0 = useRef(null);
-  const place = address.place ?? (address.file || wide ? "diff" : "guide");
+  // A pull request no task holds has no guide, screenshots or end to show.
+  const placed = teammate && ["guide", "shots", "send"].includes(address.place) ? null : address.place;
+  const place = placed ?? (address.file || wide ? "diff" : teammate ? "description" : "guide");
   // The file the address names: the one last opened when two read as its path, else the first.
   const [opened, setOpened] = useState(null);
   const named = address.file ? (opened?.path === address.file && entries.includes(opened) ? opened : entries.find((one) => one.path === address.file) ?? null) : null;
@@ -675,6 +624,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
 
   const keys = (event) => {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (teammate && TEAMMATE_OFF.has(key)) return false;
     if (place === "shots" && (key === "]" || key === "[")) setShotAt((now) => Math.min(Math.max(now + (key === "]" ? 1 : -1), 0), screens.length - 1));
     else if (key === "]") step(1);
     else if (key === "[") step(-1);
@@ -737,21 +687,26 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setRoot(element);
   }, []);
 
+  const note = teammate && !shownPull ? pullNote(id, pullRead) : null;
+  if (note) return <PullNote id={id} note={note} wide={wide} onRetry={retries(pullRead.data) ? () => pullRead.refetch() : null} />;
+  const backTo = teammate ? "/" : `/tasks/${task?.id}`;
   if (!task) return <div className="review"><PageState what={`the review of task ${id}`} error={taskRead.error} shape="detail" onRetry={() => taskRead.refetch()} /></div>;
-  if (!at && task.diff?.state === "busy") {
-    return <div className="review"><p className="note pad" role="status">{`The diff is being fetched from GitHub: ${task.diff.reason ?? "read it again in a moment"}. This page reads it again until it ends. `}<a href={`/tasks/${task.id}`}>Back to the task</a></p></div>;
-  }
-  // Once a diff is on screen it stays: a busy or failed read of the task's detail does not take it away.
-  if (!at && task.diff?.state !== "ready") {
-    return <div className="review"><p className="note pad">{`There is no diff to review: ${task.diff?.reason ?? "the task has no branch yet"}. `}<a href={`/tasks/${task.id}`}>Back to the task</a></p></div>;
+  // A first fetch draws the page at once: the head and the description need no git, and the diff's
+  // place says it is on its way. Once a diff is on screen it stays: a busy or failed read of the
+  // task's detail does not take it away.
+  const fetching = !at && task.diff?.state === "busy";
+  if (!at && !fetching && task.diff?.state !== "ready") {
+    return <div className="review"><p className="note pad">{`There is no diff to review: ${task.diff?.reason ?? "the task has no branch yet"}. `}<a href={backTo}>{teammate ? "Back" : "Back to the task"}</a></p></div>;
   }
   const ask = openAsk(task);
-  const filesState = listed ? null : filesRead.isError || filesRead.data ? (
+  const filesState = listed ? null : fetching ? (
+    <div className="pad" role="status" aria-busy="true"><p className="note">Fetching the diff from GitHub. It shows here when it is ready.</p><div className="dfwait" aria-hidden="true"><i /><i /><i /></div></div>
+  ) : filesRead.isError || filesRead.data ? (
     <p className="note pad fail" role="status">{`Could not read the files: ${filesRead.data?.reason ?? filesRead.error?.message ?? "no answer"}. `}<button type="button" className="ghost" onClick={() => filesRead.refetch()}>Retry</button></p>
   ) : <div className="dfwait pad" aria-busy="true"><i /><i /><i /></div>;
   // A phone goes back with its header's arrow alone.
   // A wide screen's head holds the guide's strip; a phone's strip sits under its header, in every place.
-  const headOf = (strip) => <Head task={task} shown={shown} viewedCount={viewedCount} total={files.length} back={wide} strip={wide ? strip : null} count={!strip} />;
+  const headOf = (strip) => <Head task={task} shown={shown} viewedCount={viewedCount} total={fetching ? null : files.length} back={wide} strip={wide ? strip : null} count={!strip} />;
   // What the head of each file says of the guide: its steps, or that no step shows it.
   const guidedOf = (file) => {
     if (!walk.ready) return null;
@@ -765,7 +720,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (cited?.file === file && cited.line) return { range: null, marks: { cite: new Set([`new:${cited.line}`]) } };
     return null;
   };
-  const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={files.length} back={wide} />;
+  const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={fetching ? null : files.length} back={wide} />;
   // A push shown drops the lines picked on the old diff: C reads only the new diff's hunks.
   const onShow = () => {
     hunksOf.current.clear();
@@ -773,7 +728,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setPicked(null);
     setAt(push);
   };
-  const bars = <Bars push={push} onShow={onShow} diff={task.diff} />;
+  const bars = <Bars push={push} onShow={onShow} diff={task.diff} reload={teammate} pullHead={task.pullHead} />;
 
   const waits = review?.waits && ask?.id === review.waits.ask;
   const foot = writing?.kind === "shot" ? "Kept as a draft. A note on a screenshot goes to the agent only."
@@ -866,27 +821,27 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
           seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek}
-          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} />;
+          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner || teammate ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} />;
       })}
     </>
   );
   const outsideCount = walk.outside.files.length;
   const treeChoice = walk.ready ? <Segmented className="seg ftshow" options={[["all", `All ${files.length}`], ["outside", `Outside ${outsideCount}`]]} value={only ? "outside" : "all"} onPick={setTreeShows} label="Files the tree shows" /> : null;
   const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} drafts={drafted}
-    steps={walk.ready ? walk.byFile : null} step={walked?.n ?? null} only={only} above={treeChoice} /> : filesState;
+    steps={walk.ready ? walk.byFile : null} step={walked?.n ?? null} only={only} above={treeChoice} /> : fetching ? <div className="dfwait pad" aria-hidden="true"><i /><i /><i /></div> : filesState;
   const nextFile = seen[currentAt + 1] ?? null;
   const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
-  const answer = <button type="button" className={`btn${ask ? " turn" : ""}`} aria-keyshortcuts="A" onClick={() => toPlace("send")}>{ask ? "Answer" : drafts.length ? "Send" : "Your review"}<kbd>A</kbd></button>;
+  const answer = teammate ? null : <button type="button" className={`btn${ask ? " turn" : ""}`} aria-keyshortcuts="A" onClick={() => toPlace("send")}>{ask ? "Answer" : drafts.length ? "Send" : "Your review"}<kbd>A</kbd></button>;
   const nextStation = walk.station ? walk.stations[walk.stations.indexOf(walk.station) + 1] ?? null : null;
   const nextStep = nextStation ? <button type="button" className="btn primary" aria-keyshortcuts="J" onClick={() => openStation(nextStation)}><span>{`Next: ${stationName(walk, nextStation)}`}</span><kbd>J</kbd></button> : null;
   const outsideViewed = walk.outside.files.filter(viewedOf).length;
-  const strip = own ? <GuideStrip walk={walk} onGo={openStation} viewed={outsideViewed} files={entries} viewedOf={viewedOf} /> : null;
+  const strip = own && !fetching ? <GuideStrip walk={walk} onGo={openStation} viewed={outsideViewed} files={entries} viewedOf={viewedOf} /> : null;
   const quiz = walk.ready && walk.questions.length ? (
     <Quiz key={`${walk.ready.id}:${walk.ready.head}`} questions={walk.questions} answers={walk.ready.answers} first={walk.firstTries} cited={walk.cited} score={walk.score} head={walk.ready.head}
       stepOf={(cite) => walk.byFile.get(cite.file)?.[0]} onAnswer={walk.answer} onCite={showCite} onSkip={() => walk.go(null)} onRetake={walk.retake} wide={wide} foot={walk.station === "quiz" && (wide || place === "guide") ? quizFoot : null} />
   ) : null;
   const guideWalk = (diffOf) => <GuideWalk walk={walk} files={files} viewedOf={viewedOf} onGo={openStation} onOpenFile={openAt} wide={wide} quiz={quiz} diffOf={diffOf} onShow={push ? onShow : null} />;
-  const panel = own ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} onShow={push ? onShow : null} /> : null;
+  const panel = own && !teammate ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} onShow={push ? onShow : null} /> : null;
   const awayFromStep = walked?.file && current !== walked.file;
   const backButton = (text) => <button type="button" className="btn primary" aria-keyshortcuts="0" onClick={back}><span>{text}</span><kbd>0</kbd></button>;
   const mode = walk.station === "quiz" ? "quiz" : walk.station ? "walk" : walk.ready ? "guide" : "files";
@@ -919,14 +874,14 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       onOpen={openDraft} onBack={() => toPlace(wide ? null : "diff")} backTo={wide ? "description" : "diff"} readNote={readNote} top={wide ? head : null} strip={wide ? null : <UndoBar sender={sender} />} />
   );
   const whereOf = (draft) => (draft.kind === "line" ? `${marked(draft.path.split("/").pop()).text} ${linesWords(draft)}` : `${screenOf(draft.evidence)}, a pin`);
-  const draftList = <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;
+  const draftList = teammate ? null : <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;
 
   if (wide) {
     const side = full ? null : walk.station ? guideWalk(null) : <>{panel}</>;
     return (
       // The end takes the Files column's width, so the whole list fits beside the diff.
       <div className={`review wide3${place === "send" ? " ending" : ""}`}>
-        <aside className="rvside" aria-label={place === "send" ? "What your review sends" : "The task, its guide and its description"}>
+        <aside className="rvside" aria-label={place === "send" ? "What your review sends" : teammate ? "The pull request and its description" : "The task, its guide and its description"}>
           {place === "send" ? end : (
             <>
               <div className="rvsidescroll">{headOf(strip)}{side}{!walk.station || full ? <Description read={description} order={order} onOpen={openPath} summary={!full} onAll={() => setFull(true)} onBack={() => setFull(false)} repo={task.repo} /> : null}{walk.station ? null : draftList}</div>
@@ -935,7 +890,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
           )}
         </aside>
         <nav className="rvtree" aria-label="Files" ref={tree0}>
-          <p className="rvtreehead"><b>Files</b><span>{only ? `${outsideViewed} of ${outsideCount} viewed` : `${viewedCount} of ${files.length} viewed`}</span></p>
+          <p className="rvtreehead"><b>Files</b>{fetching ? null : <span>{only ? `${outsideViewed} of ${outsideCount} viewed` : `${viewedCount} of ${files.length} viewed`}</span>}</p>
           {treeBox}
         </nav>
         <section className="rvdiff" ref={measured} aria-label={place === "shots" ? "The screenshots" : "The diff"}>
@@ -953,7 +908,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
             <div className="rvfiles" ref={setScroller}>{list}</div>
           </div>
         </section>
-        <Hints mode={mode} place={place} shots={screens.length > 0} />
+        <Hints mode={mode} place={place} shots={screens.length > 0} teammate={teammate} />
         <UndoBar sender={sender} />
       </div>
     );
@@ -969,23 +924,23 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   else if (place === "guide" && walk.station === "quiz") acts = null;
   else if (place === "guide" && walk.station) {
     acts = <><button type="button" className="btn secondary" aria-label="Previous station" onClick={() => walkBy(-1)}><Icon name="chevron-left" size="s15" /></button>{nextStep}</>;
-  } else acts = <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{`Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>;
-  const places = screens.length ? [...PLACES, SHOTS_PLACE] : PLACES;
+  } else acts = <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{fetching ? "Read the diff" : `Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>;
+  const places = teammate ? PLACES.filter(([name]) => name !== "guide") : screens.length ? [...PLACES, SHOTS_PLACE] : PLACES;
   return (
     <div className="review places">
       <header className="rvtop">
-        <a className="back" href={`/tasks/${task.id}`} aria-label="Back to the task"><Icon name="chevron-left" size="s22" /></a>
+        <a className="back" href={backTo} aria-label={teammate ? "Back" : "Back to the task"}><Icon name="chevron-left" size="s22" /></a>
         <Segmented options={places} value={place} onPick={toPlace} label="Places of the review" />
       </header>
       {status}
       {/* The end is a screen of its own: the guide's strip leaves it the room. */}
       {strip && place !== "send" ? <div className="rvstrip">{strip}</div> : null}
       <div className="rvplace" hidden={place !== "guide"} ref={setGuideRoot}>
-        {walk.station ? guideWalk(inline) : <>{headOf(strip)}{panel}<Description read={description} order={order} onOpen={openPath} summary onAll={() => toPlace("description")} repo={task.repo} /></>}
+        {teammate ? null : walk.station ? guideWalk(inline) : <>{headOf(strip)}{panel}<Description read={description} order={order} onOpen={openPath} summary onAll={() => toPlace("description")} repo={task.repo} /></>}
       </div>
       <div className="rvplace" hidden={place !== "diff"} ref={setScroller}>{bars}{list}</div>
       <div className="rvplace" hidden={place !== "files"}>
-        <p className="rvcount pad"><b>Files</b>{`, ${viewedCount} of ${files.length} viewed`}</p>
+        <p className="rvcount pad"><b>Files</b>{fetching ? null : `, ${viewedCount} of ${files.length} viewed`}</p>
         {treeBox}
       </div>
       <div className="rvplace" hidden={place !== "description"}>{headOf(strip)}<Description read={description} order={order} onOpen={openPath} repo={task.repo} />{draftList}</div>
@@ -997,10 +952,12 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
             <div className="rvquizacts" ref={setQuizFoot} />
             {acts}
           </div>
-          <div className="rvactsrow minor">
-            <button type="button" className="ghost" onClick={() => toPlace("send")}>{`Drafts, ${drafts.length}`}</button>
-            {answer}
-          </div>
+          {teammate ? null : (
+            <div className="rvactsrow minor">
+              <button type="button" className="ghost" onClick={() => toPlace("send")}>{`Drafts, ${drafts.length}`}</button>
+              {answer}
+            </div>
+          )}
         </div>
       )}
     </div>
