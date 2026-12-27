@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 253;
+pub(crate) const VERSION: i64 = 254;
 
 /// Three triggers per table that bump the revision in the same transaction as each row change.
 macro_rules! bumps {
@@ -45,7 +45,7 @@ mod schema_v141;
 mod schema_v197;
 mod schema_v198;
 mod schema_v252;
-mod schema_v253;
+mod schema_v254;
 mod schema_v50;
 mod schema_v99;
 mod unpasted;
@@ -70,7 +70,7 @@ use schema_v141::*;
 use schema_v197::*;
 use schema_v198::*;
 use schema_v252::*;
-use schema_v253::*;
+use schema_v254::*;
 pub(crate) use unpasted::*;
 use versions::*;
 

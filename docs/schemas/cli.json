@@ -2146,6 +2146,10 @@
               "the dimension to split by"
             ],
             [
+              "--machine RUNNER",
+              "counts only that runner's costs and merges"
+            ],
+            [
               "--json",
               "prints JSON"
             ]
@@ -2156,7 +2160,7 @@
           ],
           "summary": "Prints the cost per day and each spend cap",
           "usage": [
-            "priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]"
+            "priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane|task] [--machine RUNNER] [--json]"
           ],
           "verb": "costs"
         },

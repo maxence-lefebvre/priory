@@ -33,7 +33,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
     SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245, SCHEMA_246, SCHEMA_247, SCHEMA_248, SCHEMA_249,
-    SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253,
+    SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254,
 ];
 
 /// What a migration does to the releases before it.
@@ -363,7 +363,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 252 only adds the copies of other runners' pictures and their parts, wants and sends: a
     // release before it shows no other runner's picture and leaves the rows.
     Kind::Additive,
-    // 253 only adds the tables of a plan approved before its task: a release before it carries no
+    // 253 only adds indexes.
+    Kind::Additive,
+    // 254 only adds the tables of a plan approved before its task: a release before it carries no
     // approval over, so the approval step asks as before, and leaves the rows.
     Kind::Additive,
 ];

@@ -3,7 +3,7 @@
 // plan as it stands, and an outside ask's repository. On the ask's runner, `plan_bindings` holds
 // the one request key each approval carries over to. On the task's runner, `task_approvals` holds
 // the ask a request named, and `plan_carries` each approval step that passed with no ask.
-pub(super) const SCHEMA_253: &str = concat!(
+pub(super) const SCHEMA_254: &str = concat!(
     "CREATE TABLE IF NOT EXISTS ask_plan_options (
   ask     INTEGER PRIMARY KEY,
   options TEXT NOT NULL,
@@ -46,6 +46,6 @@ CREATE TABLE IF NOT EXISTS plan_carries (
 CREATE INDEX IF NOT EXISTS plan_carries_of_task ON plan_carries (task);
 ",
     bumps!("ask_plan_options", "plan_carries"),
-    "PRAGMA user_version = 253;
+    "PRAGMA user_version = 254;
 "
 );

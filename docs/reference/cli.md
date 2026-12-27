@@ -1407,7 +1407,7 @@ See [MCP tools: Links](tools.md#links), [Reports and picks](../daemon/reports.md
 
 ### `priory costs`
 
-- `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane] [--json]`
+- `priory costs [DIR] [--since <instant-or-duration>] [--by workflow|agent|model|machine|repo|lane|task] [--machine RUNNER] [--json]`
 
 Prints the cost and the work merged per day, the cost split by one dimension, then each spend cap with what it spent.
 
@@ -1415,6 +1415,7 @@ Prints the cost and the work merged per day, the cost split by one dimension, th
 | ---- | ------- |
 | `--since <instant-or-duration>` | The window |
 | `--by` | The dimension to split by |
+| `--machine RUNNER` | Counts only that runner's costs and merges |
 | `--json` | Prints JSON |
 
 See [Trace: Costs](../daemon/trace.md#costs) and [Spend caps](../daemon/spend.md).
