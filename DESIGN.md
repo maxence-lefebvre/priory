@@ -2300,7 +2300,7 @@ daemon act to wake or pause an abbot.
 The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
 which pull request stack to review or merge next, and what each one waits on. It also shows each
 open runbook that belongs to no batch, which a person starts with `priory runbook new` (see
-[standalone-runbooks.md](docs/design/standalone-runbooks.md)) with its New runbook form. A person
+[runbooks.md](docs/daemon/runbooks.md)) with its New runbook form. A person
 adds, edits, moves, gates, marks done and removes steps, writes notes, and closes a standalone
 runbook from the page. `GET /api/runbooks`
 builds it on each read from the batches' entries and their pull requests and the steps on the log,
@@ -2377,9 +2377,9 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   `--action-soft`. On a phone it is a sheet over `--scrim`. The panel holds "Step 4 of 20" in
   `--text-3`, the title in the display role, the pill and where it runs, the pull request, the
   command in a mono block with Copy and Edit, what it waits on and what waits on it with `lock`,
-  then Kind, Written by and Done by. Done is the primary at its foot and arms first: "Tap again to
-  mark it done". A step marked done offers Undo done instead, which stays off until the Done has
-  folded. A stack step, or one merged or closed, has no Done. A step opened from its row takes
+  then Kind, Written by and when, and Done by. Done is the primary at its foot and arms first: "Tap again to
+  mark it done". A step marked done offers Undo done instead, which needs no arming and stays off
+  until the Done has folded. A stack step, or one merged or closed, has no Done. A step opened from its row takes
   the focus to the panel's heading. Close (`x`) and `Escape` close it and give the focus back to
   the row. On a phone, a tap on the scrim closes it too.
 - **Step form**: Add step, Add after and Edit open it in the panel, or the sheet on a phone. "Add a
@@ -2396,7 +2396,8 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 - **Notes**: under the steps, "Notes", then each note on `--raised` with who wrote it and when, and
   a ghost Remove that arms first. A field "Add a note" and Add note end the list.
 - **Row menu**: the `more` button at the end of each row opens Edit, Add after, Move up, Move down,
-  Move to… (a list of places), Add a gate… (a list of steps, "Wait on step 2, title", or "Stop
+  Move to… (a native list of places, which a phone opens as its own picker), Add a gate… (a
+  native list of steps, "Wait on step 2, title", or "Stop
   waiting on step 2" for one it waits on) and Remove inline under the row. Remove arms first, as
   Cancel task does, and a stack step has no Edit and no Remove. From the keyboard, an arrow or a letter on the closed list only picks a
   place, "Enter moves it there" shows, and Enter sends it. A write's refusal shows under the
@@ -2419,13 +2420,22 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   keeps its form and says why. An added
   step stays on the device until its gate is sent, and one dropped after an hour says its gate
   was not sent. Each runbook's open form and unsent note stay on the device.
+  A refused add or edit that comes back while another form is open waits behind it, oldest
+  first, and its note says "Its words come back in the form once you save or close the one
+  open." It opens with its own note once the person saves or closes the open one. The forms that
+  wait stay on the device, as long and as many as the writes the page waits for, and so does the
+  last note, until the next press. A refused note says "Its words are back in the field.", or,
+  when the field holds other words, "The field holds other words, so its words are here:
+  "WORDS"." An edit sent again with this machine's unfolded edits leaves out the fields its kind
+  does not have.
 - **Keys**: `j` and `k` move a cursor over the steps the filter keeps, drawn as a 2 px
   `--action-text` ring inside the row. The cursor starts at the step open in the panel, or the
   first. `[` and `]` open the runbook before or after. `Enter` opens the step, and on a wide screen
   focuses its Done. `a` adds a step after it, or at the end with no cursor, `e` edits it and `m`
-  opens its menu with the focus on Edit. `Shift+J` and `Shift+K` move it one place. `x` opens its
-  panel and arms Done, and a second `x` sends it. `Shift+D` arms Close runbook, and a second sends
-  it. `/` focuses the filter. No key acts in a field or an open sheet, and the setting "Single-key
+  opens its menu with the focus on Edit. `Shift+J` and `Shift+K` move it one place. `x` arms Done,
+  and on a wide screen first opens its panel, where Done is drawn. A second `x` sends it. `Shift+D` arms Close runbook, and a second sends
+  it. `/` focuses the filter. The key hint bar at a wide screen's foot reads `J` `K` move, `A`
+  add, `E` edit, `X` done, `Shift` `J` `K` reorder, `M` menu, `/` filter and `?` all keys. No key acts in a field or an open sheet, and the setting "Single-key
   shortcuts on this device" turns every one off but `Enter`.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
 
