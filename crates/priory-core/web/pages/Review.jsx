@@ -677,20 +677,22 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   if (note) return <PullNote id={id} note={note} wide={wide} onRetry={pullRead.data?.read === "away" ? () => pullRead.refetch() : null} />;
   const backTo = teammate ? "/" : `/tasks/${task?.id}`;
   if (!task) return <div className="review"><PageState what={`the review of task ${id}`} error={taskRead.error} shape="detail" onRetry={() => taskRead.refetch()} /></div>;
-  if (!at && task.diff?.state === "busy") {
-    return <div className="review"><p className="note pad" role="status">{`The diff is being fetched from GitHub: ${task.diff.reason ?? "read it again in a moment"}. This page reads it again until it ends. `}<a href={backTo}>{teammate ? "Back" : "Back to the task"}</a></p></div>;
-  }
-  // Once a diff is on screen it stays: a busy or failed read of the task's detail does not take it away.
-  if (!at && task.diff?.state !== "ready") {
+  // A first fetch draws the page at once: the head and the description need no git, and the diff's
+  // place says it is on its way. Once a diff is on screen it stays: a busy or failed read of the
+  // task's detail does not take it away.
+  const fetching = !at && task.diff?.state === "busy";
+  if (!at && !fetching && task.diff?.state !== "ready") {
     return <div className="review"><p className="note pad">{`There is no diff to review: ${task.diff?.reason ?? "the task has no branch yet"}. `}<a href={backTo}>{teammate ? "Back" : "Back to the task"}</a></p></div>;
   }
   const ask = openAsk(task);
-  const filesState = listed ? null : filesRead.isError || filesRead.data ? (
+  const filesState = listed ? null : fetching ? (
+    <div className="pad" role="status" aria-busy="true"><p className="note">Fetching the diff from GitHub. It shows here when it is ready.</p><div className="dfwait" aria-hidden="true"><i /><i /><i /></div></div>
+  ) : filesRead.isError || filesRead.data ? (
     <p className="note pad fail" role="status">{`Could not read the files: ${filesRead.data?.reason ?? filesRead.error?.message ?? "no answer"}. `}<button type="button" className="ghost" onClick={() => filesRead.refetch()}>Retry</button></p>
   ) : <div className="dfwait pad" aria-busy="true"><i /><i /><i /></div>;
   // A phone goes back with its header's arrow alone.
   // A wide screen's head holds the guide's strip; a phone's strip sits under its header, in every place.
-  const headOf = (strip) => <Head task={task} shown={shown} viewedCount={viewedCount} total={files.length} back={wide} strip={wide ? strip : null} count={!strip} />;
+  const headOf = (strip) => <Head task={task} shown={shown} viewedCount={viewedCount} total={fetching ? null : files.length} back={wide} strip={wide ? strip : null} count={!strip} />;
   // What the head of each file says of the guide: its steps, or that no step shows it.
   const guidedOf = (file) => {
     if (!walk.ready) return null;
@@ -704,7 +706,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (cited?.file === file && cited.line) return { range: null, marks: { cite: new Set([`new:${cited.line}`]) } };
     return null;
   };
-  const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={files.length} back={wide} />;
+  const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={fetching ? null : files.length} back={wide} />;
   // A push shown drops the lines picked on the old diff: C reads only the new diff's hunks.
   const onShow = () => {
     hunksOf.current.clear();
@@ -812,14 +814,14 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const outsideCount = walk.outside.files.length;
   const treeChoice = walk.ready ? <Segmented className="seg ftshow" options={[["all", `All ${files.length}`], ["outside", `Outside ${outsideCount}`]]} value={only ? "outside" : "all"} onPick={setTreeShows} label="Files the tree shows" /> : null;
   const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} drafts={drafted}
-    steps={walk.ready ? walk.byFile : null} step={walked?.n ?? null} only={only} above={treeChoice} /> : filesState;
+    steps={walk.ready ? walk.byFile : null} step={walked?.n ?? null} only={only} above={treeChoice} /> : fetching ? <div className="dfwait pad" aria-hidden="true"><i /><i /><i /></div> : filesState;
   const nextFile = seen[currentAt + 1] ?? null;
   const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
   const answer = teammate ? null : <button type="button" className={`btn${ask ? " turn" : ""}`} aria-keyshortcuts="A" onClick={() => toPlace("send")}>{ask ? "Answer" : drafts.length ? "Send" : "Your review"}<kbd>A</kbd></button>;
   const nextStation = walk.station ? walk.stations[walk.stations.indexOf(walk.station) + 1] ?? null : null;
   const nextStep = nextStation ? <button type="button" className="btn primary" aria-keyshortcuts="J" onClick={() => openStation(nextStation)}><span>{`Next: ${stationName(walk, nextStation)}`}</span><kbd>J</kbd></button> : null;
   const outsideViewed = walk.outside.files.filter(viewedOf).length;
-  const strip = own ? <GuideStrip walk={walk} onGo={openStation} viewed={outsideViewed} files={entries} viewedOf={viewedOf} /> : null;
+  const strip = own && !fetching ? <GuideStrip walk={walk} onGo={openStation} viewed={outsideViewed} files={entries} viewedOf={viewedOf} /> : null;
   const quiz = walk.ready && walk.questions.length ? (
     <Quiz key={`${walk.ready.id}:${walk.ready.head}`} questions={walk.questions} answers={walk.ready.answers} first={walk.firstTries} cited={walk.cited} score={walk.score} head={walk.ready.head}
       stepOf={(cite) => walk.byFile.get(cite.file)?.[0]} onAnswer={walk.answer} onCite={showCite} onSkip={() => walk.go(null)} onRetake={walk.retake} wide={wide} foot={walk.station === "quiz" && (wide || place === "guide") ? quizFoot : null} />
@@ -874,7 +876,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
           )}
         </aside>
         <nav className="rvtree" aria-label="Files" ref={tree0}>
-          <p className="rvtreehead"><b>Files</b><span>{only ? `${outsideViewed} of ${outsideCount} viewed` : `${viewedCount} of ${files.length} viewed`}</span></p>
+          <p className="rvtreehead"><b>Files</b>{fetching ? null : <span>{only ? `${outsideViewed} of ${outsideCount} viewed` : `${viewedCount} of ${files.length} viewed`}</span>}</p>
           {treeBox}
         </nav>
         <section className="rvdiff" aria-label={place === "shots" ? "The screenshots" : "The diff"}>
@@ -908,7 +910,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   else if (place === "guide" && walk.station === "quiz") acts = null;
   else if (place === "guide" && walk.station) {
     acts = <><button type="button" className="btn secondary" aria-label="Previous station" onClick={() => walkBy(-1)}><Icon name="chevron-left" size="s15" /></button>{nextStep}</>;
-  } else acts = <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{`Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>;
+  } else acts = <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{fetching ? "Read the diff" : `Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>;
   const places = teammate ? PLACES.filter(([name]) => name !== "guide") : screens.length ? [...PLACES, SHOTS_PLACE] : PLACES;
   return (
     <div className="review places">
@@ -924,7 +926,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       </div>
       <div className="rvplace" hidden={place !== "diff"} ref={setScroller}>{bars}{list}</div>
       <div className="rvplace" hidden={place !== "files"}>
-        <p className="rvcount pad"><b>Files</b>{`, ${viewedCount} of ${files.length} viewed`}</p>
+        <p className="rvcount pad"><b>Files</b>{fetching ? null : `, ${viewedCount} of ${files.length} viewed`}</p>
         {treeBox}
       </div>
       <div className="rvplace" hidden={place !== "description"}>{headOf(strip)}<Description read={description} order={order} onOpen={openPath} repo={task.repo} />{draftList}</div>

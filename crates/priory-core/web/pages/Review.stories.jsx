@@ -446,12 +446,14 @@ export const CloneAhead = {
   },
 };
 
-/** The first fetch runs: the page says so, reads the task again, and shows the diff once it is ready. */
+/** The first fetch runs: the page draws its head at once, says so in the diff's place, and shows the diff once it is ready. */
 export const FirstFetch = {
   parameters: { server: routes({ "GET /api/tasks/1": [{ ...TASK, diff: { state: "busy", reason: "the first fetch of this repository from GitHub runs since 10:02" } }, TASK] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByText(/The diff is being fetched from GitHub: the first fetch of this repository from GitHub runs since 10:02/);
+    await canvas.findByText("Fetching the diff from GitHub. It shows here when it is ready.");
+    await expect(canvas.getByRole("link", { name: "Task" })).toHaveAttribute("href", "/tasks/1");
+    await expect(canvas.queryByText(/files viewed/)).toBeNull();
     await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"), { timeout: 6000 });
   },
 };

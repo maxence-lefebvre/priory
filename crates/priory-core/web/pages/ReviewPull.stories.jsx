@@ -173,10 +173,32 @@ export const FirstFetch = {
   parameters: { server: pullRoutes([{ ...PULL, diff: { state: "busy", reason: "fetching the diff from GitHub: read it again in a few seconds" } }, PULL]) },
   play: async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
-    await canvas.findByText(/The diff is being fetched from GitHub/, {}, { timeout: 8000 });
-    await canvas.findByRole("heading", { name: PULL.title }, { timeout: 8000 });
+    await canvas.findByText("Fetching the diff from GitHub. It shows here when it is ready.", {}, { timeout: 8000 });
+    // The frame shows at once: the title, the author and the description need no git.
+    await expect(canvas.getByRole("heading", { name: PULL.title })).toBeVisible();
+    await expect(canvas.getByText(/by sam-teammate/)).toBeVisible();
+    await canvas.findByText(/Failed invoice emails retry/, {}, { timeout: 8000 });
+    await expect(canvas.queryByText(/being fetched/)).toBeNull();
     await wait(2500);
     await expect(reads(server, `/api/pulls/${ID}`)).toHaveLength(2);
+    await canvas.findAllByText("lib.rs", {}, { timeout: 8000 });
+    await expect(canvas.queryByText(/Fetching the diff/)).toBeNull();
+  },
+};
+
+/** The first fetch on a phone: the description shows at once, and stays the place when the diff comes. */
+export const FirstFetchPhone = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: pullRoutes([{ ...PULL, diff: { state: "busy", reason: "fetching the diff from GitHub" } }, PULL]) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/Failed invoice emails retry/, {}, { timeout: 8000 });
+    await expect(canvas.getByRole("heading", { name: PULL.title })).toBeVisible();
+    await expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(reads(server, `/api/pulls/${ID}`)).toHaveLength(2), { timeout: 8000 });
+    await wait(500);
+    await expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true");
+    await expect(canvas.getByText(/Failed invoice emails retry/)).toBeVisible();
   },
 };
 

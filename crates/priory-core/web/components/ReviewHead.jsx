@@ -11,7 +11,7 @@ import { Time } from "./Text.jsx";
 
 export const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
 
-/** The task, its pull request and the totals of the diff on screen, `shown`: its files and its head. */
+/** The task, its pull request and the totals of the diff on screen, `shown`: its files and its head. `total` is null while the first fetch runs, so no count shows. */
 export const Head = memo(function Head({ task, shown, viewedCount, total, back, strip = null, count = true }) {
   const pr = ownPull(task);
   const sum = checkSum(pr?.checks);
@@ -29,10 +29,10 @@ export const Head = memo(function Head({ task, shown, viewedCount, total, back, 
       <p className="rvchips">
         {teammate && pr.state !== "open" ? <span className="tag">{pr.state === "merged" ? "Merged" : "Closed"}</span> : null}
         {sum ? <span className={`tag ${sum.state === "failed" ? "t-danger" : sum.state === "passed" ? "t-ok" : ""}`}>{sum.head}</span> : null}
-        <span className="tag num"><span className="add">{`+${shown.added}`}</span> <span className="del">{`-${shown.deleted}`}</span></span>
+        {total == null ? null : <span className="tag num"><span className="add">{`+${shown.added}`}</span> <span className="del">{`-${shown.deleted}`}</span></span>}
         {shown.head ? <span className="tag mono">{shown.head.slice(0, 7)}</span> : null}
       </p>
-      {strip ?? (count ? <p className="rvcount"><b>{`${viewedCount} of ${total}`}</b>{` ${total === 1 ? "file" : "files"} viewed`}</p> : null)}
+      {strip ?? (count && total != null ? <p className="rvcount"><b>{`${viewedCount} of ${total}`}</b>{` ${total === 1 ? "file" : "files"} viewed`}</p> : null)}
     </div>
   );
 });
