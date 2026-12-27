@@ -23,14 +23,35 @@ fn empty(screen: &[String]) -> Option<bool> {
     Some(row.is_empty() || (row.starts_with("Try \"") && row.ends_with('"')))
 }
 
-/// Whether `pane` shows a dialog where Claude Code's input row should be, as its offer to install
+/// A dialog that shows where Claude Code's input row should be.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dialog {
+    /// What it asks: the lines above its first option, joined, or empty when none shows.
+    pub question: String,
+    /// Its lines from the question down, which change when a person moves its selection.
+    pub shown: String,
+    /// The keys that answer Claude Code's offer to resume a long session from a summary, when this
+    /// is that offer.
+    pub resume: Option<ResumeKeys>,
+}
+
+/// The key of each answer to Claude Code's offer to resume a long session from a summary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResumeKeys {
+    /// The key of `Resume from summary`.
+    pub summary: String,
+    /// The key of `Resume full session as-is`.
+    pub full: String,
+}
+
+/// The dialog `pane` shows where Claude Code's input row should be, as its offer to install
 /// an LSP plugin: one of the last three lines, with no input row below it, starts its footer with
 /// `enter to confirm`. A live read of that offer in Claude Code 2.1.357 showed that footer, in lower
 /// case; 2.1.358 holds no such string whole, as it builds the footer from parts. A narrow pane
 /// wraps the footer, so the match reads on across the next lines. A paste and its Enter there
 /// answer the dialog. An error when tmux could not capture the pane within the loop timeout, or
 /// when a capture of it got no answer a short while ago.
-pub fn shows_dialog(pane: &str) -> Result<bool, String> {
+pub fn shows_dialog(pane: &str) -> Result<Option<Dialog>, String> {
     if unanswered() {
         return Err("an earlier tmux call gave no answer".to_owned());
     }
@@ -51,7 +72,7 @@ pub fn shows_dialog(pane: &str) -> Result<bool, String> {
     }
 }
 
-fn dialog(screen: &[String]) -> bool {
+fn dialog(screen: &[String]) -> Option<Dialog> {
     // A person's draft fills the lines down to the input row's closing rule, so the read starts below it.
     let below = input_row(screen).map_or(0, |at| {
         screen[at + 1..]
@@ -60,7 +81,7 @@ fn dialog(screen: &[String]) -> bool {
             .map_or(at + 1, |closing| at + 2 + closing)
     });
     let tail = screen.len().saturating_sub(3).max(below);
-    (tail..screen.len()).any(|from| {
+    let footer = (tail..screen.len()).find(|&from| {
         let read: String = screen[from..]
             .iter()
             .flat_map(|line| line.chars())
@@ -68,7 +89,99 @@ fn dialog(screen: &[String]) -> bool {
             .flat_map(char::to_lowercase)
             .collect();
         read.starts_with("entertoconfirm")
+    })?;
+    // Only the lines right above the footer hold its options, never the agent's text further up.
+    let lines: Vec<&str> = screen[below.max(footer.saturating_sub(OPTION_LINES))..footer]
+        .iter()
+        .map(|line| unboxed(line))
+        .collect();
+    // The options right above the footer, so a list the agent wrote above the dialog is none.
+    let block = lines.len()
+        - lines
+            .iter()
+            .rev()
+            .take_while(|line| option(line).is_some())
+            .count();
+    let first = (block < lines.len())
+        .then_some(block)
+        .or_else(|| lines.iter().position(|line| option(line).is_some()));
+    let start = first.map_or(0, |first| question_start(&lines, first));
+    let question = lines[start..first.unwrap_or(start)]
+        .iter()
+        .filter(|line| !line.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let shown = lines[start..].join("\n");
+    let keys = |label: &str| -> Vec<String> {
+        lines[block..]
+            .iter()
+            .filter_map(|line| option(line))
+            .filter(|(_, text)| text.starts_with(label))
+            .filter_map(|(key, _)| key)
+            .collect()
+    };
+    let resume = match (
+        keys("Resume from summary").as_slice(),
+        keys("Resume full session as-is").as_slice(),
+    ) {
+        ([summary], [full]) if summary != full => Some(ResumeKeys {
+            summary: summary.clone(),
+            full: full.clone(),
+        }),
+        _ => None,
+    };
+    Some(Dialog {
+        question,
+        shown,
+        resume,
     })
+}
+
+/// How many lines above its first option a dialog's question may take.
+const QUESTION_LINES: usize = 3;
+
+/// How many lines above its footer a dialog's question and options may take.
+const OPTION_LINES: usize = 10;
+
+/// Where the question above the option at `first` starts: the block of at most
+/// [`QUESTION_LINES`] lines right above it, which a blank line, a rule, an option or the agent's
+/// text ends.
+fn question_start(lines: &[&str], first: usize) -> usize {
+    let mut start = first;
+    while start > 0 && lines[start - 1].is_empty() {
+        start -= 1;
+    }
+    let mut taken = 0;
+    while start > 0
+        && taken < QUESTION_LINES
+        && !lines[start - 1].is_empty()
+        && !rule(lines[start - 1])
+        && !lines[start - 1].starts_with(['●', '⎿', '✻'])
+        && option(lines[start - 1]).is_none()
+    {
+        start -= 1;
+        taken += 1;
+    }
+    start
+}
+
+/// A dialog's line without the box Claude Code may draw around it, trimmed.
+fn unboxed(line: &str) -> &str {
+    line.trim()
+        .trim_matches(|c| matches!(c, '│' | '╭' | '╮' | '╰' | '╯'))
+        .trim()
+}
+
+/// An option of a dialog: `❯ 1. Label`, `2. Label` or `❯ Label`, with its digit when it shows one.
+fn option(line: &str) -> Option<(Option<String>, &str)> {
+    let marked = line.strip_prefix('❯').map(str::trim_start);
+    let rest = marked.unwrap_or(line);
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    match rest[digits..].strip_prefix(". ") {
+        Some(text) if digits > 0 => Some((Some(rest[..digits].to_owned()), text.trim())),
+        _ => marked.map(|text| (None, text)),
+    }
 }
 
 /// Where Claude Code draws its input row: `❯ ` right below a rule of `─`, the last such pair.
@@ -171,53 +284,119 @@ mod tests {
         screen.lines().map(str::to_owned).collect()
     }
 
+    fn shows(screen: &[String]) -> bool {
+        dialog(screen).is_some()
+    }
+
+    /// Claude Code 2.1.358's offer to resume a long session from a summary, as a resumed run showed it.
+    const RESUME: &str = "Claude Code v2.1.358\n\n This session is 1h 15m old and 335.2k tokens.\n Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less.\n\n ❯ 1. Resume from summary (instant, recommended)\n   2. Resume full session as-is\n   3. Don't ask again\n\n enter to confirm · esc to cancel";
+
+    #[test]
+    fn the_offer_to_resume_from_a_summary_gives_its_question_and_keys() {
+        let shown = dialog(&lines(RESUME)).unwrap();
+        assert_eq!(
+            shown.question,
+            "This session is 1h 15m old and 335.2k tokens. Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less."
+        );
+        let keys = shown.resume.unwrap();
+        assert_eq!((keys.summary.as_str(), keys.full.as_str()), ("1", "2"));
+        let moved = dialog(&lines(
+            &RESUME
+                .replace("❯ 1.", "  1.")
+                .replace("  2. Resume", "❯ 2. Resume"),
+        ))
+        .unwrap();
+        assert_ne!(
+            moved.shown, shown.shown,
+            "a moved selection changes what shows"
+        );
+        assert_eq!(moved.question, shown.question);
+    }
+
+    #[test]
+    fn any_other_dialog_has_its_question_and_no_keys() {
+        let offer = dialog(&lines(
+            "Claude Code v2.1.357\n\n Install this LSP plugin?\n ❯ 1. Not now\n   2. Install\n enter to confirm · esc to cancel",
+        ))
+        .unwrap();
+        assert_eq!(offer.question, "Install this LSP plugin?");
+        assert_eq!(offer.resume, None);
+        let below_a_reply = dialog(&lines(
+            "● Done.\n Install this LSP plugin?\n ❯ 1. Not now\n enter to confirm · esc to cancel",
+        ))
+        .unwrap();
+        assert_eq!(below_a_reply.question, "Install this LSP plugin?");
+        let quoted = dialog(&lines(
+            "● It offers:\n  1. Resume from summary\n  2. Resume full session as-is\n Install this LSP plugin?\n ❯ 1. Not now\n   2. Install\n enter to confirm · esc to cancel",
+        ))
+        .unwrap();
+        assert_eq!(quoted.resume, None, "the agent's list is no offer");
+        assert_eq!(quoted.question, "Install this LSP plugin?");
+        let unlisted = dialog(&lines(
+            "● Done.\n Pick a file\n enter to confirm · esc to cancel",
+        ))
+        .unwrap();
+        assert_eq!(unlisted.question, "");
+        assert!(
+            unlisted.shown.contains("Pick a file"),
+            "its lines still tell a change"
+        );
+        let one = dialog(&lines(
+            &RESUME.replace("   2. Resume full session as-is\n", ""),
+        ))
+        .unwrap();
+        assert_eq!(one.resume, None, "only both answers make the offer");
+        let boxed = dialog(&lines(
+            "╭──────────╮\n│ Accessing workspace: │\n│ ❯ No, exit │\n│   Yes, I trust this folder │\n╰──────────╯\n Enter to confirm · Esc to cancel",
+        ))
+        .unwrap();
+        assert_eq!(boxed.question, "Accessing workspace:");
+    }
+
     #[test]
     fn a_startup_dialog_in_place_of_the_input_row_is_a_dialog() {
         // Claude Code 2.1.357's LSP plugin offer, as a resumed run showed it.
         let offer = lines(
             "Claude Code v2.1.357\n Install this LSP plugin?\n ❯ 1. Not now\n   2. Install\n enter to confirm · esc to cancel",
         );
-        assert!(dialog(&offer));
+        assert!(shows(&offer));
         let trust = lines(
             "────────────────\n Accessing workspace:\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel",
         );
-        assert!(dialog(&trust));
+        assert!(shows(&trust));
         let wrapped = lines(
             "Install this LSP plugin?\n❯ 1. Not now\n  2. Install\nenter to\nconfirm · esc to cancel",
         );
-        assert!(dialog(&wrapped), "a narrow pane wraps the footer");
+        assert!(shows(&wrapped), "a narrow pane wraps the footer");
     }
 
     #[test]
     fn an_input_row_below_an_old_hint_is_no_dialog() {
-        assert!(!dialog(&screen("❯")));
+        assert!(!shows(&screen("❯")));
         let mut shown = screen("❯");
         shown.insert(0, "  Press enter to confirm the plan".to_owned());
-        assert!(!dialog(&shown));
-        assert!(!dialog(&["$ fake turn 1 ended".to_owned()]));
+        assert!(!shows(&shown));
+        assert!(!shows(&["$ fake turn 1 ended".to_owned()]));
         let quoted = lines("The page says: press Enter to confirm.\n› Ask Codex");
-        assert!(!dialog(&quoted));
+        assert!(!shows(&quoted));
     }
 
     #[test]
     fn a_persons_draft_above_the_closing_rule_is_no_dialog() {
         let mut draft = screen("❯ first line of a draft");
         draft.insert(4, "  Enter to confirm the plan, I wrote".to_owned());
-        assert!(!dialog(&draft), "{draft:?}");
+        assert!(!shows(&draft), "{draft:?}");
         let mut unclosed = screen("❯ first line of a draft");
         unclosed.truncate(4);
         unclosed.push("enter to confirm · esc to cancel".to_owned());
         assert!(
-            dialog(&unclosed),
+            shows(&unclosed),
             "with no closing rule the read starts below the row"
         );
         let mut below = screen("❯");
         below.push("Install this LSP plugin?".to_owned());
         below.push("enter to confirm · esc to cancel".to_owned());
-        assert!(
-            dialog(&below),
-            "a dialog below an old input row still shows"
-        );
+        assert!(shows(&below), "a dialog below an old input row still shows");
     }
 
     proptest! {
