@@ -218,16 +218,36 @@ pub(crate) fn heard_at_start(db: &mut Connection, workflows: &Workflows) -> rusq
     tx.commit()
 }
 
+/// A queued prompt of the task that holds a say.
+const SAID: &str = "SELECT 1 FROM outbox JOIN says ON says.outbox = outbox.id
+  WHERE outbox.task = tasks.id AND outbox.state = 'queued'";
+
+/// Any queued prompt of the task, such as a wake that came while a hold kept it from running.
+const QUEUED: &str =
+    "SELECT 1 FROM outbox WHERE outbox.task = tasks.id AND outbox.state = 'queued'";
+
 /// Whether the asleep `task` must wake over words no run read, as a say to it would wake it: it
 /// is at a model step, a queued prompt holds them, and no open step ask shows them to a person.
 fn wakes_over_words(tx: &Connection, task: i64, workflows: &Workflows) -> rusqlite::Result<bool> {
+    wakes_over(tx, task, workflows, SAID)
+}
+
+/// Whether the asleep `task` at a model step holds a prompt that `queued` finds, and waits on no
+/// open step ask.
+fn wakes_over(
+    tx: &Connection,
+    task: i64,
+    workflows: &Workflows,
+    queued: &str,
+) -> rusqlite::Result<bool> {
     let found: Option<(String, String)> = tx
         .query_row(
-            "SELECT tasks.workflow, tasks.step FROM tasks WHERE id = ?1 AND state = 'asleep'
-               AND EXISTS (SELECT 1 FROM outbox JOIN says ON says.outbox = outbox.id
-                 WHERE outbox.task = tasks.id AND outbox.state = 'queued')
-               AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.task = tasks.id AND kind = 'step'
-                 AND answer IS NULL AND withdrawn IS NULL)",
+            &format!(
+                "SELECT tasks.workflow, tasks.step FROM tasks WHERE id = ?1 AND state = 'asleep'
+                   AND EXISTS ({queued})
+                   AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.task = tasks.id AND kind = 'step'
+                     AND answer IS NULL AND withdrawn IS NULL)"
+            ),
             [task],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -237,8 +257,9 @@ fn wakes_over_words(tx: &Connection, task: i64, workflows: &Workflows) -> rusqli
     }))
 }
 
-/// Puts `task` to sleep at step `at`, or wakes it at once when words wait for its run there, so
-/// a say that showed on an ask the person answered still reaches the agent.
+/// Puts `task` to sleep at step `at`, or wakes it at once when a queued prompt waits for its run
+/// there, so a say that showed on an ask the person answered, or a red check heard while the task
+/// was held, still reaches the agent.
 pub(super) fn sleep_or_hear(
     tx: &Transaction,
     task: i64,
@@ -246,7 +267,7 @@ pub(super) fn sleep_or_hear(
     workflows: &Workflows,
 ) -> rusqlite::Result<()> {
     set(tx, task, "asleep", Some(at), None)?;
-    if wakes_over_words(tx, task, workflows)? {
+    if wakes_over(tx, task, workflows, QUEUED)? {
         set_ready(tx, task)?;
     }
     Ok(())

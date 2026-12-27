@@ -27,6 +27,21 @@ cargo mutants -p priory-core -f crates/priory-core/src/tools/undo.rs --test-pack
   --test-tool nextest -- --test runtime -E 'test(/^(answers|stalls|auto_answer)::/)'
 ```
 
+The shuffled test in `crates/priory-core/src/daemon/shuffled/` plays random orders of events
+through the daemon. CI replays the same 24 orders on every pull request, from a fixed seed, so its
+check turns red only over a fault the pull request made. The Shuffled workflow,
+`.github/workflows/shuffled.yml`, searches 2,000 orders a core with new seeds each night, and puts
+each failing order in one open issue labelled `shuffled`, with its seed. To replay a seed, run the
+command the issue gives:
+
+```sh
+PRIORY_SHUFFLE_SEED=<seed> PRIORY_SHUFFLE_CASES=<cases> \
+  cargo test -p priory-core --release --lib shuffled_events_keep_the_rules -- --nocapture
+```
+
+The failure prints the shortest order as Rust. Paste it into a fixed case of that module's
+`mod.rs`, see it fail, then fix the fault.
+
 A pull request that changes only files under `docs/`, outside `docs/schemas/`, runs only the tests
 that read `docs/`. The required `check` job still reports on it.
 

@@ -1,10 +1,12 @@
 //! Random orders of events played through routing, gates and asks, with the rules of `rules.rs`
 //! checked after each step. A failure prints its shortest sequence as Rust to paste into a test.
 //!
-//! `PRIORY_SHUFFLE_CASES` sets how many sequences run, for a long run in a release build:
+//! `PRIORY_SHUFFLE_CASES` sets how many sequences run, for a long run in a release build, and
+//! `PRIORY_SHUFFLE_SEED` which ones. Without a seed every run tries the same sequences, so a pull
+//! request's check turns red only over a fault it made. A failure names its seed:
 //!
 //! ```sh
-//! PRIORY_SHUFFLE_CASES=100000 cargo test -p priory-core --release --lib shuffled -- --nocapture
+//! PRIORY_SHUFFLE_SEED=7 PRIORY_SHUFFLE_CASES=2000 cargo test -p priory-core --release --lib shuffled -- --nocapture
 //! ```
 
 mod clock;
@@ -86,6 +88,12 @@ fn cases() -> u32 {
     })
 }
 
+fn seed() -> u64 {
+    std::env::var("PRIORY_SHUFFLE_SEED").map_or(1, |seed| {
+        seed.parse().expect("PRIORY_SHUFFLE_SEED is a number")
+    })
+}
+
 /// A sequence that starts with a request, and half the time with the result and the answer that
 /// open its pull requests, so most steps have a task and a pull request to act on.
 fn sequence() -> impl Strategy<Value = Vec<Step>> {
@@ -112,12 +120,16 @@ fn sequence() -> impl Strategy<Value = Vec<Step>> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: cases(), ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig {
+        cases: cases(),
+        rng_seed: prop::test_runner::RngSeed::Fixed(seed()),
+        ..ProptestConfig::default()
+    })]
 
     #[test]
     fn shuffled_events_keep_the_rules(steps in sequence()) {
         if let Err(broken) = play(&steps) {
-            prop_assert!(false, "{}", broken);
+            prop_assert!(false, "PRIORY_SHUFFLE_SEED={} {}", seed(), broken);
         }
     }
 }
@@ -592,6 +604,52 @@ fn a_say_answered_on_an_approval_is_read_before_a_later_result_moves_the_task() 
             failed: false,
             stack: 1,
         },
+    ];
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_red_check_heard_during_a_hold_wakes_the_task_at_its_release() {
+    let steps = vec![
+        Step::Request { issue: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::Hold { task: 0 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 1,
+        },
+        Step::Green {
+            task: 0,
+            pull: 0,
+            check: 1,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::Red {
+            task: 0,
+            pull: 0,
+            check: 0,
+        },
+        Step::HeadRead { fails: false },
+        Step::Release { task: 0 },
     ];
     assert_eq!(play(&steps), Ok(()));
 }
