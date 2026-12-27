@@ -34,6 +34,17 @@ Each time is the median of 7 runs unless a row says otherwise.
 The benchmark's log is a local file. On a Postgres log each call is one or more round trips: a
 statement is a prepare and an execute, and a publish runs four statements in one transaction.
 
+After fixes 4 and 7, on the same machine, `main` first then the fixes, each the median of its runs:
+
+| What | Scale 1, before and after | Scale 10, before and after |
+| ---- | ------------------------- | -------------------------- |
+| `GET /api/abbots` after a write | 122 ms, 45 ms | 1,057 ms, 289 ms |
+| `GET /api/abbots`, unchanged | 118 ms, 0.6 ms | 1,027 ms, 1.4 ms |
+| `GET /api/abbots/a0`, after a write and unchanged | 53 ms, 34 ms and 0.5 ms | 424 ms, 198 ms and 0.7 ms |
+| `runners::prune`, the longest pass | 278 ms, 64 ms | 2,989 ms, 75 ms |
+| A request made during the TL;DR catch-up, until stored | 8.4 s, 1.1 s | 70.5 s, 1.1 s |
+| The TL;DR catch-up, in all | 9.1 s, 1.7 s | 71.3 s, 12.0 s |
+
 ## The ranking
 
 1. **The messages phase on a distant log.** Each pass reads up to 100 messages and acknowledges

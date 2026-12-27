@@ -225,12 +225,21 @@ fn requests(load: &Load, address: &str) -> [Measure; 3] {
 }
 
 /// Times the daemon's catch-up on the seed, whose tasks have no TL;DR: a factory with no
-/// summarizer marks them skipped, a batch a pass. Times a request made as it starts, until its
-/// task is stored, too.
+/// summarizer marks them skipped, a batch a pass. Times a request made once it started, until
+/// its task is stored, too.
 fn caught_up(load: &Load) -> [Measure; 2] {
     let db = load.db();
     let started = Instant::now();
+    let count = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
+    while count("SELECT count(*) FROM summaries") == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(300),
+            "the catch-up never started"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let key = "cli:speed-during";
+    let requested = Instant::now();
     succeeded(&load.priory(&[
         "request",
         &load.factory(),
@@ -242,14 +251,13 @@ fn caught_up(load: &Load) -> [Measure; 2] {
         "owner/repo",
         "Measure a request.",
     ]));
-    let count = |sql: &str| -> i64 { db.query_row(sql, [], |row| row.get(0)).unwrap() };
     let due = "SELECT count(*) FROM task_text JOIN tasks ON tasks.id = task_text.task
              WHERE tasks.tldr IS NULL AND tasks.id NOT IN (SELECT task FROM summaries)";
     let stored = format!("SELECT count(*) FROM tasks WHERE key = '{key}'");
     let mut request = None;
     while request.is_none() || count(due) > 0 {
         if request.is_none() && count(&stored) > 0 {
-            request = Some(started.elapsed());
+            request = Some(requested.elapsed());
         }
         assert!(
             started.elapsed() < Duration::from_secs(300),
