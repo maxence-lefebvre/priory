@@ -10,7 +10,7 @@ use priory_runtime::http::Reply;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long a read of the gates answers again, as the description's read does.
@@ -19,22 +19,54 @@ const KEPT: usize = 16;
 
 type Kept = (String, Instant, Result<Gates, String>);
 static GATES: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
-/// The login `gh` posts as, read at most once a minute, since a person can switch it.
-static LOGIN: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+/// The login `gh` posts as, read at most once a minute, since a person can switch it, and whether a
+/// read asks `gh` now. A missing login is kept a few seconds only.
+struct Login {
+    kept: Option<(Instant, Option<String>)>,
+    asking: bool,
+}
+static LOGIN: Mutex<Login> = Mutex::new(Login {
+    kept: None,
+    asking: false,
+});
+/// Wakes the reads that wait for the one that asks `gh`.
+static ASKED: Condvar = Condvar::new();
+/// How long a `gh` that named no login answers again.
+const MISSING: Duration = Duration::from_secs(5);
 
-/// The login `gh` posts as, asked again when `fresh` or when the kept one is older than a minute.
-/// A `gh` that names none is asked again on the next read, so a page offers its ends once it does.
+/// The login `gh` posts as, asked again when `fresh` or when the kept answer is older than it
+/// lasts. One read asks `gh` at a time, without the lock, and the reads that wait share its answer.
 fn login(fresh: bool) -> Option<String> {
-    let now = Instant::now();
-    let mut kept = LOGIN.lock().unwrap_or_else(PoisonError::into_inner);
-    if !fresh
-        && let Some((at, login)) = kept.as_ref()
-        && now.duration_since(*at) < FRESH
-    {
-        return Some(login.clone());
+    let start = Instant::now();
+    let mut state = LOGIN.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        if let Some((at, login)) = &state.kept {
+            let lasts = if login.is_some() { FRESH } else { MISSING };
+            let asked_since = *at >= start;
+            if (asked_since || !fresh) && start.saturating_duration_since(*at) < lasts {
+                return login.clone();
+            }
+        }
+        if !state.asking {
+            break;
+        }
+        state = ASKED.wait(state).unwrap_or_else(PoisonError::into_inner);
     }
+    state.asking = true;
+    drop(state);
+    // Clears `asking` even if the call panics, so no read waits for an answer that never comes.
+    struct Asking;
+    impl Drop for Asking {
+        fn drop(&mut self) {
+            LOGIN.lock().unwrap_or_else(PoisonError::into_inner).asking = false;
+            ASKED.notify_all();
+        }
+    }
+    let asking = Asking;
     let login = priory_intake::intake::github_login_now();
-    *kept = login.clone().map(|login| (now, login));
+    LOGIN.lock().unwrap_or_else(PoisonError::into_inner).kept =
+        Some((Instant::now(), login.clone()));
+    drop(asking);
     login
 }
 

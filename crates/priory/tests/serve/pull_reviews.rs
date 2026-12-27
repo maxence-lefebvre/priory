@@ -591,6 +591,29 @@ fn reset(address: &str, request: &str) {
     assert!(sent.success());
 }
 
+/// A run's process that runs `script` in Python with `address`'s host and port and `request`.
+fn python_client(address: &str, request: &str, script: &str) {
+    let (host, port) = address.rsplit_once(':').unwrap();
+    let sent = harness::command("python3")
+        .args(["-c", script, host, port, request])
+        .env("PRIORY_SESSION", "run-1")
+        .status()
+        .unwrap();
+    assert!(sent.success());
+}
+
+/// Sends the request, and exits a few milliseconds later without reading the reply.
+const EXITS_SOON: &str = "import socket, sys, time\n\
+    s = socket.create_connection((sys.argv[1], int(sys.argv[2])))\n\
+    s.sendall(sys.argv[3].encode())\ntime.sleep(0.005)";
+
+/// Sends the request, then passes the socket to itself over a unix socket pair and closes its own
+/// copy: while the socket is in flight, no process holds it.
+const IN_FLIGHT: &str = "import socket, sys, time\n\
+    s = socket.create_connection((sys.argv[1], int(sys.argv[2])))\n\
+    s.sendall(sys.argv[3].encode())\n\
+    a, b = socket.socketpair()\nsocket.send_fds(a, [b'x'], [s.fileno()])\ns.close()\ntime.sleep(2)";
+
 /// A run's process that writes `request` to `address` and exits without reading the reply.
 fn hang_up(address: &str, request: &str) {
     let (host, port) = address.rsplit_once(':').unwrap();
@@ -616,7 +639,17 @@ fn a_run_that_hangs_up_after_its_request_sends_nothing() {
 
     let fourth = "0a1b2c3d-0000-4000-8000-0000000000c4";
     let fifth = "0a1b2c3d-0000-4000-8000-0000000000c5";
-    let calls = [CALL, OTHER, THIRD, fourth, fifth];
+    let calls = [
+        CALL,
+        OTHER,
+        THIRD,
+        fourth,
+        fifth,
+        "0a1b2c3d-0000-4000-8000-0000000000c6",
+        "0a1b2c3d-0000-4000-8000-0000000000c7",
+        "0a1b2c3d-0000-4000-8000-0000000000c8",
+        "0a1b2c3d-0000-4000-8000-0000000000c9",
+    ];
     for (at, call) in calls.iter().enumerate() {
         let body = json!({ "drafts": [on_ten], "head": head, "call": call, "event": "APPROVE",
             "login": "sam" })
@@ -626,10 +659,13 @@ fn a_run_that_hangs_up_after_its_request_sends_nothing() {
              Content-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
-        // The first three hang up, and the last two reset the connection.
+        // Three hang up, two reset the connection, two exit a few milliseconds after the request,
+        // and two pass the socket to themselves, so that no process holds it in flight.
         match at {
             0..3 => hang_up(&address, &request),
-            _ => reset(&address, &request),
+            3..5 => reset(&address, &request),
+            5..7 => python_client(&address, &request, EXITS_SOON),
+            _ => python_client(&address, &request, IN_FLIGHT),
         }
     }
     std::thread::sleep(Duration::from_secs(3));
@@ -757,4 +793,40 @@ fn a_second_review_waits_while_the_first_is_on_its_way_to_github() {
     assert!(why(&again).contains("still on its way"), "{again:?}");
     assert_eq!(column(&setup, OTHER, "call"), "");
     assert_eq!(posted(&setup).len(), 1);
+}
+
+#[test]
+fn reads_that_find_no_login_share_one_slow_answer_from_gh() {
+    let (mut setup, _repo, _head) = teammates("pull-review-no-login");
+    fs::remove_file(setup.dir.join("fake/gh-user")).unwrap();
+    fs::write(setup.dir.join("fake/gh-user-slow"), "").unwrap();
+    let address = daemon(&mut setup);
+    let log = setup.dir.join("fake/gh.log");
+    let asked = || {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.starts_with(r#"["api","user"]"#))
+            .count()
+    };
+    let before = asked();
+
+    let started = Instant::now();
+    let reads: Vec<Value> = std::thread::scope(|scope| {
+        let reads: Vec<_> = (0..6)
+            .map(|_| scope.spawn(|| api(&address, &format!("{PULL}/review"))))
+            .collect();
+        reads.into_iter().map(|read| read.join().unwrap()).collect()
+    });
+    let took = started.elapsed();
+
+    for read in &reads {
+        assert_eq!(read["login"], json!(null), "{read}");
+    }
+    assert!(took < Duration::from_secs(6), "six reads took {took:?}");
+    assert!(
+        asked() - before <= 2,
+        "gh was asked {} times",
+        asked() - before
+    );
 }

@@ -160,28 +160,30 @@ named on its ends. `review_events` keeps both beside the review, with the second
 that may merge, and the post sends the event to GitHub. Each event is public and in the person's
 name, so these rules hold:
 
-- **A run's request is refused.** The server refuses a send or a retry from inside a run with
-  `403`. It finds the client's socket in `/proc/net/tcp` and the process that holds it. It refuses
-  that process when it sets `PRIORY_SESSION`, descends from a run's process, or runs in a run's
-  slice, as the daemon's socket refuses a run's `Person` lines. The server reads the connection's
-  addresses when it accepts it, before the request, so a client that resets the connection after
-  its request is still checked. A client at one of this machine's addresses, IPv6 link-local ones
-  included, is refused when no live socket holds its end, as when it wrote its request and hung up.
-  When the daemon's user holds that end in a process the daemon cannot find, the server looks at
-  that user's processes whose open files it cannot read, as an `ssh -L` session's under `sshd`. One
-  that descends from a run or runs in a run's slice refuses the request, and none lets it pass. A
-  request whose connection names no address, or whose sender the server cannot find at all, gets
-  `403` saying that Priory could not tell which program sent it, and to send it again from the
-  page in a browser started outside any run. A browser first started from inside a run descends
-  from it, so its requests are refused too. No agent tool sends, approves or requests changes, and
-  autopilot answers asks only, so no agent and no autopilot ever sends a review.
-- **What the check cannot see.** The server reads only this machine's processes. A request from
-  another machine, such as a phone, passes with the token alone. So does one through a proxy that
-  another user runs, such as root: its socket is not the daemon user's, and its process may not be
-  readable. A tunnel through this machine's `sshd` passes too, since its session process descends
-  from `sshd`, not from the run that opened it. A run that holds the token and reaches the server
-  from another machine, through such a proxy or through such a tunnel, is not told apart from the
-  person. Off Linux, the server reads no peer and refuses only a connection that names no address.
+- **What the run check is.** The web view's token is what keeps other people out. The run check
+  stops a run that sends a review by accident, or through a plain script: a run that holds the
+  token and reaches the server through a proxy of another user, or from another machine, is not
+  seen. No agent tool sends, approves or requests changes, and autopilot answers asks only.
+- **How it tells a run.** The server refuses a send or a retry with `403` when a run sent it. It
+  reads the connection's addresses when it accepts it, before the request, so a client that resets
+  the connection is still checked. It finds the client's socket in `/proc/net/tcp` and the process
+  that holds it, and refuses that process when it sets `PRIORY_SESSION`, descends from a run's
+  process, or runs in a run's slice, as the daemon's socket refuses a run's `Person` lines. A
+  browser first started from inside a run descends from it, so its sends are refused too.
+- **When it cannot tell, it refuses.** A client at one of this machine's addresses, IPv6
+  link-local ones included, is refused when no live socket holds its end, as when it hung up, or
+  when no process of the daemon's user can be found holding it, as when it passed the socket on.
+  A connection that names no address is refused the same way. The `403` says that Priory could
+  not tell which program sent it, and how to send it instead.
+- **A send through `ssh -L` is refused.** `sshd` holds the tunnel's end of the connection, and the
+  daemon's user cannot read which socket it holds, so the server cannot tell the tunnel from a run
+  that hides its socket. Send from the page on the machine itself, or through
+  [`tailscale serve`](../using-the-web-view.md#3-reach-it-from-a-phone), whose proxy runs as another user and
+  passes. A read through `ssh -L` works as before.
+- **What it cannot see.** The server reads only this machine's processes. A request from another
+  machine, such as a phone, passes with the token alone, and so does one through a proxy that
+  another user runs, such as root's. Off Linux, the server reads no peer and refuses only a
+  connection that names no address.
 - **A task's pull request is reviewed on its page.** When a task's own branch opened the pull
   request, its review goes through that task, at `/review/{id}`. The send is refused with `409`,
   naming the task and that address. A task can take the pull request during the hold, so the
@@ -211,12 +213,14 @@ name, so these rules hold:
 - **A refused review gives its drafts back.** When GitHub refuses the post, or the approval stops,
   the review ends `refused` with GitHub's words, and its comments turn back into drafts, as they
   were. A desk report says so. The page keeps the summary until GitHub has the review, so a
-  refusal after the hold keeps it too.
+  refusal after the hold keeps it too. A post that failed for any other reason keeps its comments
+  with the review, as a task's does.
 - **One review on its way at a time.** While the last review of a pull request is `due`,
   `posting` or `unsure` on GitHub, for up to 30 minutes when GitHub is down, a send of that pull
   request gets `409` from any device. The page shuts its ends and says the last review is still on
-  its way, since a second send would post the same review twice. A post that failed for any other reason keeps its comments with the
-  review, as a task's does.
+  its way, since a second send would post the same review twice. A post that stopped with no read
+  able to say whether GitHub took it ends `failed`. The ends open again, and beside them the page
+  says GitHub may have the review, with a link to the pull request to look before a second send.
 
 The send happens once in the same ways as a task's: the call id makes a resend reply the same, the
 mark finds a post that timed out after GitHub took it, a restart during the hold sends it on the

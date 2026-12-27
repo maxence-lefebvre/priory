@@ -226,7 +226,7 @@ fn refusal(peer: Option<(std::net::SocketAddr, std::net::SocketAddr)>) -> Option
     let head = "a review goes to GitHub in the person's name";
     let unknown = |why: &str| {
         format!(
-            "{head}, and Priory could not tell which program sent this request ({why}). Priory changed nothing. Send it again from the page, in a browser started outside any run."
+            "{head}, and Priory could not tell which program sent this request ({why}). Priory changed nothing. An ssh -L tunnel is a likely cause, since sshd holds its end where Priory cannot look. Send it again from the page on this machine, or through tailscale serve, in a browser started outside any run."
         )
     };
     let Some((client, server)) = peer else {

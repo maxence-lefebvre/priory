@@ -153,7 +153,8 @@ fn listed(
         "pull_request": pull,
         "head": head,
         "diff_reason": reason,
-        "login": priory_intake::intake::github_login(),
+        // A pull request's read names the login it reads itself, kept no longer than a minute.
+        "login": if subject.task.is_some() { priory_intake::intake::github_login() } else { None },
         "drafts": drafts,
         "held": held,
         "sent": sent,

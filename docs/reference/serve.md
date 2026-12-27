@@ -909,9 +909,10 @@ A resend with the same `call` gets the same reply.
 
 A send or a retry that comes from inside a run gets `403`, and Priory changes nothing: the server
 finds the client's process from its connection, and refuses one that sets `PRIORY_SESSION` or
-descends from a run's process. A send whose sender the server cannot tell, such as one on a
-connection that names no address, gets `403` too, with what to do. A review goes to GitHub in the
-person's name, so only a person's page sends one. See
+descends from a run's process. A send whose sender the server cannot tell gets `403` too, with
+what to do: one on a connection that names no address, one whose socket no process of the daemon's
+user holds, and one through an `ssh -L` tunnel. The check stops a run that sends by accident or by
+a plain script, and the token keeps others out. See
 [A pull request no task holds](../daemon/reviews.md#a-pull-request-no-task-holds).
 
 ### A pull request's review
