@@ -935,3 +935,14 @@ pub(super) const SCHEMA_249: &str = "CREATE TABLE IF NOT EXISTS jam_heads (
 );
 PRAGMA user_version = 249;
 ";
+
+/// The commit of each branch of a task's stack, read from its worktree when a result arrives, or
+/// null when the read failed.
+pub(super) const SCHEMA_250: &str = "CREATE TABLE IF NOT EXISTS result_heads (
+  run        INTEGER NOT NULL,
+  branch     TEXT NOT NULL,
+  commit_sha TEXT,
+  PRIMARY KEY (run, branch)
+);
+PRAGMA user_version = 250;
+";

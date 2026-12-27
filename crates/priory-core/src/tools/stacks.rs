@@ -316,8 +316,9 @@ fn lone_cancels(
         .collect())
 }
 
-/// Records whether gate `wait` of `task`'s stack is green. When that makes every open gate green,
-/// posts one report naming the pull request to merge first, since only a person merges a stack.
+/// Records whether gate `wait` of `task`'s stack is green. When that makes every open pull request
+/// green at a gate of the task's newest result, posts one report naming the pull request to merge
+/// first, since only a person merges a stack.
 pub(super) fn stack_green(
     tx: &Transaction,
     wait: i64,
@@ -328,7 +329,11 @@ pub(super) fn stack_green(
     let all_green = || -> rusqlite::Result<bool> {
         tx.query_row(
             "SELECT NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND daemon
-               AND fired IS NULL AND withdrawn IS NULL AND green IS NOT 1)",
+               AND fired IS NULL AND withdrawn IS NULL AND green IS NOT 1)
+             AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE task = ?1 AND state = 'open'
+               AND NOT EXISTS (SELECT 1 FROM waits WHERE task = ?1 AND daemon AND kind = 'checks'
+                 AND resource = pull_requests.resource AND fired IS NULL AND withdrawn IS NULL
+                 AND green IS 1 AND run = (SELECT max(run) FROM results WHERE task = ?1)))",
             [task],
             |row| row.get(0),
         )

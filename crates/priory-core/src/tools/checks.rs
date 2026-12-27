@@ -285,9 +285,37 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
     {
         return Ok((ask_stack(tx, task, asked)?, None));
     }
-    // A lower pull request of a stack is judged at its newest head, since a restack moves it.
+    // A lower pull request of a stack is judged at the commit its result read on its branch, or at
+    // a head first seen since the result, as a restack pushes. With no read, at its newest head.
     let lower = pinned.is_none();
-    let commit = pinned.unwrap_or_else(|| newest.head.clone());
+    let since = mark.unwrap_or_default();
+    let read = match lower {
+        true => lower_read(tx, run, task, &resource)?,
+        false => None,
+    };
+    let first_seen = |head: &str| {
+        seen.iter()
+            .rev()
+            .find(|event| event.head == head)
+            .map(|event| event.seq)
+    };
+    let commit = match (pinned, &read) {
+        (Some(pinned), _) => pinned,
+        (None, Some(read)) => seen
+            .iter()
+            .find(|event| {
+                event.seq > since
+                    && !event.head.is_empty()
+                    && event.head != *read
+                    && first_seen(&event.head) > Some(since)
+            })
+            .map_or_else(|| read.clone(), |event| event.head.clone()),
+        (None, None) => newest.head.clone(),
+    };
+    // A lower head the result moved on from, or a late event of one, is not green.
+    if lower && newest.head != commit {
+        return Ok((stack_green(tx, wait, task, (false, &commit), &stack)?, None));
+    }
     if newest.head != commit {
         // A head seen before the result may be one the agent's commit replaced since.
         if newest.seq <= mark.unwrap_or_default() {
@@ -423,6 +451,18 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         CHECK_RUNS => check.data["runs"].as_u64() == Some(0),
         _ => check.data["pending"].as_u64() == Some(0) && failing == Some(0),
     };
+    // A late check at the pinned commit hides no newer head that an event named since the result.
+    let moved = !lower
+        && seen.iter().any(|event| {
+            event.seq > mark.unwrap_or_default()
+                && !event.head.is_empty()
+                && event.head != commit
+                && !earlier.contains(&event.head)
+        });
+    // A lower gate whose result read no commit is green only at a head GitHub read since.
+    let green = green
+        && !moved
+        && (!lower || read.is_some() || confirmed(tx, &resource, &commit, check.seq)?);
     // A stack is done once every pull request merged, so green checks leave it waiting.
     if stacked {
         return Ok((stack_green(tx, wait, task, (green, &commit), &stack)?, None));
@@ -438,6 +478,32 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         return Ok((false, None));
     }
     done(tx, wait, task, check.seq, factory)
+}
+
+/// The commit the result `run` of `task` read on the branch of the pull request `resource`.
+fn lower_read(
+    tx: &Transaction,
+    run: i64,
+    task: i64,
+    resource: &str,
+) -> rusqlite::Result<Option<String>> {
+    Ok(tx
+        .query_row(
+            "SELECT result_heads.commit_sha FROM result_heads JOIN pull_requests
+               ON pull_requests.branch = result_heads.branch
+             WHERE result_heads.run = ?1 AND pull_requests.task = ?2 AND pull_requests.resource = ?3",
+            params![run, task, resource],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// Whether a read of the head of `resource` since its check `seq` at `commit` names `commit`. With
+/// no read yet, records one for the daemon to start.
+fn confirmed(tx: &Transaction, resource: &str, commit: &str, seq: i64) -> rusqlite::Result<bool> {
+    let read = crate::head_reads::read(tx, resource, (commit, seq, 0), false)?;
+    Ok(read.is_some_and(|read| read["head_sha"].as_str() == Some(commit)))
 }
 
 /// Every event the inbox kept, ignored, woke or reopened on about the pull request `resource`
