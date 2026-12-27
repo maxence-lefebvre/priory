@@ -209,16 +209,18 @@ fn holder(
     let subjects = serde_json::to_string(subjects).expect("subjects serialize");
     let claimed = db
         .query_row(
-            "SELECT claim_subjects.subject, claims.key, claim_subjects.workflow, held_states.step,
-               claims.runner,
-               CASE WHEN claims.runner IS ?4 THEN (SELECT max(id) FROM tasks WHERE key = claims.key)
-               END
-             FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
-               LEFT JOIN held_states ON held_states.key = claims.key
-                 AND held_states.runner = claims.runner
-             WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
-               AND claim_subjects.workflow != ?2 AND claims.key != ?3 AND claims.hold != 'ended'
-             ORDER BY claims.won LIMIT 1",
+            &format!(
+                "SELECT claim_subjects.subject, claims.key, claim_subjects.workflow,
+                   held_states.step, claims.runner, CASE WHEN claims.runner IS ?4 THEN {} END
+                 FROM claim_subjects JOIN claims ON claims.key = claim_subjects.key
+                   LEFT JOIN held_states ON held_states.key = claims.key
+                     AND held_states.runner = claims.runner
+                 WHERE claim_subjects.subject IN (SELECT value FROM json_each(?1))
+                   AND claim_subjects.workflow != ?2 AND claims.key != ?3
+                   AND claims.hold != 'ended'
+                 ORDER BY claims.won LIMIT 1",
+                crate::runners::HOLDER
+            ),
             params![subjects, workflow, key, me],
             |row| {
                 Ok(Holder {

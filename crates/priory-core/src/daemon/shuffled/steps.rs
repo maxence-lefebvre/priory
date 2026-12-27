@@ -130,6 +130,11 @@ pub(super) enum Step {
     },
     /// Someone edits the newest planned task's `.priory/plan.md`.
     PlanEdit,
+    /// A person revives task `task` at `implement` once it failed or was dropped, though a newer
+    /// task of its key may have ended.
+    Reopen {
+        task: u8,
+    },
     /// The daemon stops and starts on the same state.
     Restart,
     /// The daemon is replaced while a run's hook waits, which then sends its last line again.
@@ -189,6 +194,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         1 => (0..4u8).prop_map(|approval| Step::Planned { approval }),
         1 => (any::<bool>(), any::<bool>()).prop_map(|(edit, say)| Step::PlanResult { edit, say }),
         1 => Just(Step::PlanEdit),
+        1 => task().prop_map(|task| Step::Reopen { task }),
         1 => Just(Step::Restart),
         1 => Just(Step::Upgrade),
     ]
@@ -206,6 +212,7 @@ pub(super) fn chunk() -> impl Strategy<Value = Vec<Step>> {
         ]),
         1 => held_asleep(),
         1 => planned(),
+        1 => older_back(),
     ]
 }
 
@@ -230,6 +237,32 @@ fn planned() -> impl Strategy<Value = Vec<Step>> {
             });
             steps
         })
+}
+
+/// The oldest task fails, a new request of its issue makes a newer task of its key that ends, and
+/// a person revives the older one.
+fn older_back() -> impl Strategy<Value = Vec<Step>> {
+    any::<bool>().prop_map(|passes| {
+        vec![
+            Step::Result {
+                task: 0,
+                failed: true,
+                stack: 1,
+            },
+            Step::Request { issue: 0 },
+            Step::Result {
+                task: 1,
+                failed: !passes,
+                stack: 1,
+            },
+            Step::Answer {
+                ask: 0,
+                option: 1,
+                stale: false,
+            },
+            Step::Reopen { task: 0 },
+        ]
+    })
 }
 
 /// A hold on a running task, a turn that ends asleep on an ask or on gates, news or a person's

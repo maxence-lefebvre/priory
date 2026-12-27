@@ -1,8 +1,8 @@
 //! What this runner publishes: stamped messages, the minute tick, adoption and the flush.
 
 use super::{
-    Error, Hold, IDS, Said, UNCLAIMED, abbots, carried, costs, hold, post, posts, reports, settled,
-    stories, wants,
+    Error, HOLDER, Hold, IDS, Said, UNCLAIMED, abbots, carried, costs, hold, post, posts, reports,
+    settled, stories, wants,
 };
 use herdr_bus::Message;
 use jiff::{SignedDuration, Timestamp};
@@ -61,7 +61,7 @@ pub(crate) fn tick(
         send(&tx, &alive.subject(me).time(now))?;
     }
     let changed = tx
-        .prepare(
+        .prepare(&format!(
             "SELECT claims.key, tasks.state,
                EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id), claims.published,
                tasks.generation, claims.published_generation, tasks.id, claims.hold,
@@ -69,13 +69,12 @@ pub(crate) fn tick(
                tasks.step, tasks.changed, told.state, told.step,
                tasks.changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days'),
                told_says.published
-             FROM claims JOIN tasks ON tasks.id =
-               (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
+             FROM claims JOIN tasks ON tasks.id = {HOLDER}
                LEFT JOIN claim_holds AS said ON said.key = claims.key
                LEFT JOIN held_states AS told ON told.key = claims.key AND told.runner = ?1
                LEFT JOIN claim_says AS told_says ON told_says.key = claims.key
-             WHERE claims.runner = ?1",
-        )?
+             WHERE claims.runner = ?1"
+        ))?
         .query_map([me], |row| {
             let state = row.get::<_, String>(1)?;
             Ok((
@@ -359,6 +358,9 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod reopened;
 
 #[cfg(test)]
 mod tests {

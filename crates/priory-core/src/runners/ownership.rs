@@ -37,6 +37,12 @@ impl Hold {
     }
 }
 
+/// The task a claim of `claims.key` stands for here: its one active task, else its newest. An older
+/// task that a revive or a comment brings back holds the key again, though a newer one ended.
+pub(crate) const HOLDER: &str = "(SELECT holder.id FROM tasks AS holder
+   WHERE holder.key = claims.key
+   ORDER BY holder.state IN ('done', 'failed', 'dropped'), holder.id DESC LIMIT 1)";
+
 /// The hold of a task in `state`, which `started` a run or not.
 pub(crate) fn hold(state: &str, started: bool) -> Hold {
     match state {

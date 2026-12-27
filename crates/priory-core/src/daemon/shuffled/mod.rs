@@ -12,6 +12,7 @@
 mod clock;
 mod driver;
 mod github;
+mod relayed;
 mod rules;
 mod steps;
 
@@ -22,7 +23,12 @@ use steps::{Step, pasteable};
 
 /// Plays `steps` and returns the first broken rule, with the steps up to it.
 fn play(steps: &[Step]) -> Result<(), String> {
-    let mut shuffle = Shuffle::new(0);
+    play_on(steps, None)
+}
+
+/// Plays `steps` on a daemon that is `runner` of a factory with runners, or has none.
+fn play_on(steps: &[Step], runner: Option<&'static str>) -> Result<(), String> {
+    let mut shuffle = Shuffle::on(0, runner);
     let mut applied = BTreeMap::new();
     let (mut skipped, mut released_asleep) = (0, 0);
     for (at, step) in steps.iter().enumerate() {
@@ -131,9 +137,10 @@ proptest! {
     })]
 
     #[test]
-    fn shuffled_events_keep_the_rules(steps in sequence()) {
-        if let Err(broken) = play(&steps) {
-            prop_assert!(false, "PRIORY_SHUFFLE_SEED={} {}", seed(), broken);
+    fn shuffled_events_keep_the_rules(runner in any::<bool>(), steps in sequence()) {
+        let runner = runner.then_some("a");
+        if let Err(broken) = play_on(&steps, runner) {
+            prop_assert!(false, "PRIORY_SHUFFLE_SEED={} on runner {runner:?}: {}", seed(), broken);
         }
     }
 }
@@ -954,4 +961,31 @@ fn a_plan_approved_before_its_task_builds_with_no_ask_and_an_edit_brings_the_ask
         assert!(shuffle.builds.is_empty(), "say: {say}");
         assert_eq!(play(&edited), Ok(()));
     }
+}
+
+#[test]
+fn an_older_task_revived_after_a_newer_task_of_its_key_ended_runs_again_on_a_runner() {
+    let failed = |task| Step::Result {
+        task,
+        failed: true,
+        stack: 1,
+    };
+    let steps = vec![
+        Step::Request { issue: 0 },
+        failed(0),
+        Step::Request { issue: 0 },
+        failed(1),
+        Step::Reopen { task: 0 },
+    ];
+    assert_eq!(play_on(&steps, Some("a")), Ok(()));
+    let mut shuffle = Shuffle::on(3, Some("a"));
+    for step in &steps {
+        shuffle.apply(step);
+        shuffle.pass();
+    }
+    let runs = driver::rows(
+        &shuffle.db,
+        "SELECT count(*) FROM runs GROUP BY task ORDER BY task",
+    );
+    assert_eq!(runs, [2, 1], "the revived older task ran again");
 }
