@@ -5,7 +5,9 @@ Code session: `io.modelcontextprotocol/tasks` (SEP-2663) and `io.modelcontextpro
 (SEP-3415). It says what each would give, what each costs, and which should come first. It builds
 nothing itself. A person approved building tasks for the outside `ask` on 2026-12-26.
 
-Status: slices 1 and 2 are on `main`.
+Status: partly built. Slices 1 and 2 are built: the `2026-07-28` revision and the outside `ask` as
+an MCP task ([tools.md](../daemon/tools.md#an-ask-as-an-mcp-task)). Slices 3 to 5, the events,
+are not built.
 
 The short answer: build tasks first, for the outside `ask`. A probe showed that Claude Code
 follows an MCP task by itself and wakes an idle session when the task completes, with no beta flag

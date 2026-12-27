@@ -33,6 +33,7 @@ milestones.
 - [Intake sources after V1](intakes-after-v1.md)
 - [Keep busy](keep-busy.md)
 - [Kept runs](kept-sessions.md)
+- [MCP events and MCP tasks for a person's own session](mcp-events-and-tasks.md)
 - [Identity and ownership](ownership.md)
 - [Comments on a plan](plan-comments.md)
 - [Pre-review against past rejections](pre-review.md)
@@ -52,15 +53,13 @@ milestones.
 - [Urgent wakes](urgent-wakes.md)
 - [Usage caps](usage-caps.md)
 - [Views from any machine](views-from-any-machine.md)
+- [The web view arranged by whose turn it is](whose-turn.md)
 - [Zero-downtime restarts](zero-downtime-restarts.md)
 
 ## Designed
 
 - [System containers as runners and as run sandboxes](container-runners.md)
 - [One factory record, pulled by every machine](factory-sync.md)
-- [Markdown for everything an agent writes](agent-markdown.md)
-- [MCP events and MCP tasks for a person's own session](mcp-events-and-tasks.md)
-- [The web view arranged by whose turn it is](whose-turn.md)
 - [Priory v2: what we would build again, and how](v2.md)
 - [Self-improving workflows](self-improving-workflows.md)
 - [Task handoff between runners](task-handoff.md)

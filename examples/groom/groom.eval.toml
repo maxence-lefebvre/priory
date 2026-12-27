@@ -4,7 +4,7 @@
 # starter's writing guide, as the daemon appends it to every run. `new` copies the groom step's
 # prompt in workflows/groom.toml: change both together. It sits here, since `priory check` reads
 # every TOML file in workflows/ as a workflow.
-doc = "../../docs/design/agent-markdown.md"
+doc = "../../docs/daemon/markdown.md"
 fences = true
 
 [[variants]]

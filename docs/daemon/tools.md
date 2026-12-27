@@ -237,7 +237,8 @@ something ([routing.md](routing.md#what-a-kept-message-does)), waits in a queued
 typed, `result`, `ask` and `wait` are refused with `feedback for this run is queued: end your turn
 to read it`, so the agent reads a review comment before the task ends or sleeps. Other kept events,
 such as check runs, do not refuse them. Unread news that may end the task's work refuses them once
-([News during a turn](routing.md#news-during-a-turn)).
+([News during a turn](routing.md#news-during-a-turn)). A person's `say` or answer that waits
+refuses `result` ([A person's words before a result](runs.md#a-persons-words-before-a-result)).
 
 ## Subscriptions
 

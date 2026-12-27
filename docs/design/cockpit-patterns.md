@@ -10,7 +10,9 @@ The look stays Graphite, and [DESIGN.md](../../DESIGN.md) wins where they differ
 
 Status: partly built. Slice 1 is built: the read-only Runbooks page and `GET /api/runbooks`
 ([serve.md](../reference/serve.md#runbooks), [DESIGN.md](../../DESIGN.md#runbooks-page)). Slice
-10 is built: the `g n` chord ([DESIGN.md](../../DESIGN.md#accessibility)). Slices 11 and 12 are
+3 is built: the editor's steps, gates and notes, for both kinds of runbook
+([runbooks.md](../daemon/runbooks.md#what-a-write-does)). Slice 10 is built: the `g n` chord
+([DESIGN.md](../../DESIGN.md#accessibility)). Slices 11 and 12 are
 built: the options of an ask on the Desk's next card and on the task page's open asks
 ([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13, the desk listing's `since_tasks`, was built,
 then removed with the desk's Since you looked section, so change 4 and slice 14 are dropped. Slice
@@ -339,10 +341,11 @@ reviews the boards. Smallest first within each change; change 1 first.
    ([events.md](../reference/events.md#runbooks), [cli.md](../reference/cli.md#priory-runbook)).
    The page shows an operational step's number, status and title only. A factory of several runners
    still refuses batches, so a runbook shows on the page only on the batch's own runner.
-3. Not built. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
-   gate, Done, Delete, and the step detail with Copy. The
-   [standalone runbooks' editor](../daemon/runbooks.md#what-a-write-does) builds it for both kinds
-   of runbook.
+3. Built. Runbooks, change 1: operational steps, gates and notes in the view: Add a step, Edit, Move, Add a
+   gate, Done, Remove, and the step detail with Copy, for a batch's runbook and a standalone one
+   ([runbooks.md](../daemon/runbooks.md#what-a-write-does),
+   [DESIGN.md](../../DESIGN.md#runbooks-page)). A stack step has no Edit or Remove, and its pull
+   requests mark it done.
 4. Not built. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.
 5. Not built. Runbooks, change 1: the planning agent's `runbook` field in `result(batch)`, its checks, and its
    proposal published as messages.

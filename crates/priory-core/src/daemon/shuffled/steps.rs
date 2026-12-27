@@ -22,6 +22,10 @@ pub(super) enum Step {
     Ask {
         task: u8,
     },
+    /// The live run of task `task` asks a person and works on: its turn goes on.
+    AskOn {
+        task: u8,
+    },
     /// A person pushes a new head to pull request `pull` of task `task`. No event says so.
     Push {
         task: u8,
@@ -135,6 +139,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         6 => (task(), prop::bool::weighted(0.08), 1..=3u8)
             .prop_map(|(task, failed, stack)| Step::Result { task, failed, stack }),
         2 => task().prop_map(|task| Step::Ask { task }),
+        2 => task().prop_map(|task| Step::AskOn { task }),
         2 => (task(), pull()).prop_map(|(task, pull)| Step::Push { task, pull }),
         10 => (task(), pull(), check()).prop_map(|(task, pull, check)| Step::Green { task, pull, check }),
         5 => (task(), pull()).prop_map(|(task, pull)| Step::AllGreen { task, pull }),
