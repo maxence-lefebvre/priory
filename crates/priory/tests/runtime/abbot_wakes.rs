@@ -735,6 +735,45 @@ wait"#,
 }
 
 #[test]
+fn a_burst_of_50_adds_that_start_runs_answers_every_add_at_the_speed_of_its_scripts() {
+    let mut setup = lookout("abbot-add-burst-runs");
+    with_pre(&setup, "sleep 0.5\n", "10s");
+    let session = acting(&mut setup);
+    let out = setup.dir.join("burst");
+    fs::create_dir_all(&out).unwrap();
+    let mut burst = setup.command("sh");
+    burst
+        .arg("-c")
+        .arg(
+            r#"date +%s.%N >"$2/at.0"
+for i in $(seq 50); do
+  ( "$0" add --workflow implement --repo owner/repo "$1" "Burst add $i." >"$2/out.$i" 2>&1
+    echo $? >"$2/code.$i"; date +%s.%N >"$2/at.$i" ) &
+done
+wait"#,
+        )
+        .arg(env!("CARGO_BIN_EXE_priory"))
+        .arg(setup.dir.join("factory"))
+        .arg(&out);
+
+    let added = setup.in_pane(&session, &burst).output();
+
+    assert!(added.status.success(), "{added:?}");
+    let read = |name: String| fs::read_to_string(out.join(name)).unwrap();
+    let failed: Vec<String> = (1..=50)
+        .filter(|i| read(format!("code.{i}")).trim() != "0")
+        .map(|i| read(format!("out.{i}")))
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
+    let at = |i: usize| read(format!("at.{i}")).trim().parse::<f64>().unwrap();
+    let mut replies: Vec<f64> = (1..=50).map(|i| at(i) - at(0)).collect();
+    replies.sort_by(f64::total_cmp);
+    // The 50 scripts take 6.3 s, 4 at a time. A queue that moved once a daemon pass took 27 to 31 s.
+    assert!(replies[49] < 15.0, "replies after {replies:.1?} s");
+    setup.until("tasks", |rows| rows.len() == 51);
+}
+
+#[test]
 fn a_stop_during_a_slow_pre_script_ends_within_its_window_and_the_retry_adds_once() {
     let mut setup = lookout("abbot-pre-stop");
     // The first run outlasts the stop; the retry's run on the next daemon passes at once.
