@@ -127,6 +127,7 @@ fn locate(
                 branch: None,
                 head: None,
                 base: None,
+                away: true,
             };
             return diff::locate_pull_request(db, home, &pull).map(Ok);
         }
@@ -143,6 +144,7 @@ fn locate(
         branch: pull.head.branch.as_deref(),
         head: Some(&pull.head.sha),
         base: base.sha.as_deref(),
+        away: false,
     };
     diff::locate_pull_request(db, home, &pull).map(Ok)
 }

@@ -82,6 +82,8 @@ pub struct Pull<'a> {
     pub head: Option<&'a str>,
     /// The base commit GitHub names, pinned once the pull request is merged.
     pub base: Option<&'a str>,
+    /// GitHub did not answer: the pin there is shows, and nothing is fetched.
+    pub away: bool,
 }
 
 /// Where the diff of `pull` is. Its commits are pinned apart from every task's.
@@ -99,11 +101,12 @@ pub fn locate_pull_request(db: &Connection, home: &Path, pull: &Pull) -> rusqlit
         },
         keep,
     };
-    // A merged pull request stops fetching only once its pin holds the head GitHub names: a push
-    // before the merge that no read fetched is fetched once more.
-    let pinned = fetched::read(&wanted).pinned.map(|pinned| pinned.head);
+    // A merged pull request stops fetching only once its pin holds the head and base GitHub names:
+    // a push before the merge that no read fetched is fetched once more. While GitHub is away, a
+    // fetch would pin the base branch's tip, which may hold the head already: none runs.
+    let pinned = fetched::read(&wanted).pinned;
     if let fetched::Names::Pull { merged, .. } = &mut wanted.names {
-        *merged = fetched::settled(pull.merged, pinned.as_deref(), pull.head);
+        *merged = pull.away || fetched::settled(pull.merged, pinned.as_ref(), pull.head, pull.base);
     }
     Ok(Located {
         wanted,
@@ -906,4 +909,64 @@ fn hunk_json(hunk: &parse::Hunk) -> Value {
         "header": hunk.header,
         "lines": lines,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn while_github_is_away_a_pinned_pull_request_fetches_nothing() {
+        let home = std::env::temp_dir().join(format!("priory-away-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE tasks (id INTEGER, repo TEXT, worktree TEXT);
+             CREATE TABLE pull_requests (task INTEGER, state TEXT);",
+        )
+        .unwrap();
+        let away = Pull {
+            repo: "owner/repo",
+            number: 12,
+            onto: "main",
+            merged: false,
+            branch: None,
+            head: None,
+            base: None,
+            away: true,
+        };
+        let pinned = fetched::Pinned {
+            at: 0,
+            onto: "main".to_owned(),
+            tip: "t".to_owned(),
+            head: "h".to_owned(),
+            source: "pull_request".to_owned(),
+            pull: Some(12),
+            known: None,
+        };
+        let record = fetched::Record {
+            pinned: Some(pinned),
+            problem: None,
+        };
+        fetched::write(
+            &locate_pull_request(&db, &home, &away).unwrap().wanted,
+            &record,
+        );
+
+        let frozen = |pull: &Pull| match locate_pull_request(&db, &home, pull).unwrap().wanted.names
+        {
+            fetched::Names::Pull { merged, .. } => merged,
+            fetched::Names::Branch { .. } => unreachable!("a pull request's names"),
+        };
+
+        assert!(frozen(&away), "the pin shows and no fetch is due");
+        assert!(
+            !frozen(&Pull {
+                away: false,
+                ..away
+            }),
+            "GitHub answers: a fetch may run"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

@@ -214,10 +214,19 @@ fn due(
     new_head || new_base
 }
 
-/// Whether a merged pull request's pin is final: it holds `head`, the head GitHub names. A pin of an
-/// older head is fetched once more, whatever the merge.
-pub fn settled(merged: bool, pinned: Option<&str>, head: Option<&str>) -> bool {
-    merged && pinned.is_some() && pinned == head
+/// Whether a merged pull request's pin is final: it holds `head`, the head GitHub names, and `base`,
+/// the base commit GitHub names. A pin of an older head, or of a base branch's tip, as a fetch that
+/// ran after the merge pins, is fetched once more, whatever the merge.
+pub fn settled(
+    merged: bool,
+    pinned: Option<&Pinned>,
+    head: Option<&str>,
+    base: Option<&str>,
+) -> bool {
+    merged
+        && pinned.is_some_and(|pinned| {
+            Some(pinned.head.as_str()) == head && Some(pinned.tip.as_str()) == base
+        })
 }
 
 /// What ran past its limit, and how long that limit was.
@@ -320,7 +329,7 @@ pub(super) fn read(wanted: &Wanted) -> Record {
     }
 }
 
-fn write(wanted: &Wanted, record: &Record) {
+pub(super) fn write(wanted: &Wanted, record: &Record) {
     let path = record_path(wanted);
     let staged = path.with_extension("json.new");
     let written = fs::create_dir_all(wanted.mirror.join("priory"))
@@ -493,14 +502,16 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Un
     let named: Vec<&str> = refs.iter().map(String::as_str).collect();
     let (tips, default) =
         runtime::remote_tips(&wanted.mirror, &wanted.url, &named, deadline).map_err(unreached)?;
-    let (mut tip, head) = (tips[0].clone(), tips[1].clone());
-    if let Names::Pull {
-        base: Some(base), ..
-    } = &wanted.names
-    {
-        tip = Some(base.clone());
-    }
-    let (onto, tip, head) = match (&wanted.names, tip, head) {
+    let branch_tip = tips[0].clone();
+    let based = match &wanted.names {
+        Names::Pull { base, .. } => base.clone(),
+        Names::Branch { .. } => None,
+    };
+    let (tip, head) = (
+        based.clone().or_else(|| branch_tip.clone()),
+        tips[1].clone(),
+    );
+    let (onto, mut tip, head) = match (&wanted.names, tip, head) {
         (Names::Pull { onto, .. }, Some(tip), Some(head)) => (onto.clone(), tip, head),
         (Names::Pull { onto, .. }, None, _) => {
             return Err(failed(format!("GitHub has no branch {onto}")).into());
@@ -525,7 +536,21 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Un
     let refs = wanted.pin.refs();
     let (base_ref, head_ref) = (format!("{refs}base"), format!("{refs}head"));
     let pins = [(tip.as_str(), base_ref.as_str()), (&head, &head_ref)];
-    runtime::pin_commits(&wanted.mirror, &wanted.url, &pins, deadline).map_err(unreached)?;
+    match runtime::pin_commits(&wanted.mirror, &wanted.url, &pins, deadline) {
+        Ok(()) => {}
+        // A base commit GitHub no longer has pins the branch's tip: never a settled pin, as it is
+        // not GitHub's base.
+        Err(detail) if based.is_some() && branch_tip.is_some() && !runtime::timed_out(&detail) => {
+            eprintln!(
+                "priory: a merged pull request's base did not fetch, so its branch's tip pins: {detail}"
+            );
+            tip = branch_tip.unwrap_or_default();
+            let pins = [(tip.as_str(), base_ref.as_str()), (&head, &head_ref)];
+            runtime::pin_commits(&wanted.mirror, &wanted.url, &pins, deadline)
+                .map_err(unreached)?;
+        }
+        Err(detail) => return Err(unreached(detail)),
+    }
     Ok(Pinned {
         at: jiff::Timestamp::now().as_second(),
         onto,
@@ -986,8 +1011,8 @@ mod tests {
     #[test]
     fn a_pull_request_merged_after_a_push_no_read_fetched_fetches_that_head_once() {
         // Opened at head a, pushed b, merged, opened again: b is fetched, and then never again.
-        assert!(!settled(true, Some("a"), Some("b")));
         let at_a = pinned("main", "a");
+        assert!(!settled(true, at_a.pinned.as_ref(), Some("b"), Some("t")));
         assert!(due(
             None,
             &pull("main", false),
@@ -995,8 +1020,8 @@ mod tests {
             &at_a,
             Instant::now()
         ));
-        assert!(settled(true, Some("b"), Some("b")));
         let at_b = pinned("main", "b");
+        assert!(settled(true, at_b.pinned.as_ref(), Some("b"), Some("t")));
         assert!(!due(
             None,
             &pull("main", true),
@@ -1004,7 +1029,58 @@ mod tests {
             &at_b,
             Instant::now()
         ));
-        assert!(!settled(false, Some("b"), Some("b")));
+        assert!(!settled(false, at_b.pinned.as_ref(), Some("b"), Some("t")));
+    }
+
+    #[test]
+    fn a_pin_of_the_base_branchs_tip_after_the_merge_is_never_final() {
+        // The merge landed after the open read and before the fetch, or a read while GitHub was
+        // away fetched: the pin holds GitHub's head but main's tip, which holds that head too.
+        let at_tip = pinned("main", "b");
+        assert!(!settled(
+            true,
+            at_tip.pinned.as_ref(),
+            Some("b"),
+            Some("base")
+        ));
+        assert!(!settled(true, at_tip.pinned.as_ref(), Some("b"), None));
+    }
+
+    #[test]
+    fn a_base_commit_github_no_longer_has_pins_the_branchs_tip_and_never_settles() {
+        let dir = scratch("lost-base");
+        let (github, commit) = mirror_with_a_commit(&dir.join("github"));
+        for name in ["refs/heads/main", "refs/pull/7/head"] {
+            git(&github, &["update-ref", name, &commit]);
+        }
+        let mirror = dir.join("mirror.git");
+        fs::create_dir_all(&mirror).unwrap();
+        git(&mirror, &["init", "--quiet", "--bare"]);
+        let lost = "0123456789012345678901234567890123456789";
+        let wanted = Wanted {
+            mirror,
+            url: github.to_str().unwrap().to_owned(),
+            pin: Pin::Pull(7),
+            names: Names::Pull {
+                number: 7,
+                onto: "main".to_owned(),
+                merged: true,
+                base: Some(lost.to_owned()),
+            },
+            keep: BTreeSet::new(),
+        };
+
+        let limit = Duration::from_secs(30);
+        let Ok(pinned) = pin(&wanted, Instant::now() + limit, limit) else {
+            panic!("the branch's tip pins");
+        };
+
+        assert_eq!(
+            (pinned.tip.as_str(), pinned.head.as_str()),
+            (commit.as_str(), commit.as_str())
+        );
+        assert!(!settled(true, Some(&pinned), Some(&commit), Some(lost)));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     static AFTER_SLOW: AtomicUsize = AtomicUsize::new(0);

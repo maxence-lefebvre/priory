@@ -736,9 +736,11 @@ mirror, under `refs/priory/pulls/{number}/`, with its record in `priory/pull-{nu
 fetch runs per repository at a time, as for a task's diff.
 
 A merged pull request pins the base commit GitHub names in place of the base branch's tip, so one
-merged with a merge commit keeps its diff. Its fetch stops once the pin holds the head GitHub
-names: a push before the merge that no read fetched is fetched once more. When the diff's head is
-not that head, the page says so. A fetch that runs past its limit backs off only that pull
+merged with a merge commit keeps its diff. When GitHub no longer has that commit, the branch's tip
+pins. Its fetch stops once the pin holds the head and the base commit GitHub names: a push before
+the merge that no read fetched is fetched once more, and so is a pin of the branch's tip. While
+GitHub does not answer, the last pin shows and nothing is fetched. When the diff's head is not
+GitHub's head, the page says so. A fetch that runs past its limit backs off only that pull
 request's or task's next fetch, not the repository's.
 
 The mirror keeps a pull request's commits while a read touched its record in the last 24 h, at
@@ -764,8 +766,8 @@ Otherwise it answers:
 | `onto`, `head`, `updated_at` | The base branch, the head commit and when GitHub last changed the pull request |
 | `diff` | The diff's totals, as the [task's detail](#task-in-detail) gives them. While GitHub is away, the last fetch's commits with their age, or `failed` with none. `null` with `read` `missing` or `refused` |
 
-A page reads this and the description once as it opens, and this again only while `diff` is
-`busy`. It reads GitHub again only on a reload, so a push since the last read shows then. Once a
+A page reads this and the description each time it opens, and this again only while `diff` is
+`busy` or when the person reads it again after a refusal, GitHub away or a failed fetch. It reads GitHub again only on a reload, so a push since the last read shows then. Once a
 diff is on screen, a read that fails keeps it.
 
 ## Guide

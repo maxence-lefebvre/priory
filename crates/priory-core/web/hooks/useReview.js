@@ -4,6 +4,7 @@ import { guide } from "../reads/guide.js";
 import { comments, description, files, hunks, moves, pull, shot } from "../reads/review.js";
 import { post } from "../session.js";
 import { moved } from "../steps.js";
+import { isPull } from "../review.js";
 import { usePageReads } from "./useData.js";
 
 /** The diff's files at `at`, the commits on screen, or none before they are known. */
@@ -16,10 +17,12 @@ export const useHunks = (task, file, at, wanted) => useInfiniteQuery({ ...hunks(
 export const usePull = (id, wanted) => useQuery({
   ...pull(id),
   enabled: usePageReads() && wanted,
+  // A page opened again reads it again: a new head, title or access shows.
+  refetchOnMount: "always",
   refetchInterval: (query) => (query.state.data?.diff?.state === "busy" ? 2000 : false),
 });
 
-export const useDescription = (task, wanted) => useQuery({ ...description(task), enabled: usePageReads() && wanted });
+export const useDescription = (task, wanted) => useQuery({ ...description(task), enabled: usePageReads() && wanted, ...(isPull(task) ? { refetchOnMount: "always" } : {}) });
 
 const WORKING = ["queued", "running"];
 

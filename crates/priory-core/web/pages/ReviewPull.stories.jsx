@@ -2,6 +2,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { history as address } from "../router.js";
+import { useState } from "react";
 import { ago, DIFF, FILES, Following, forget, HEAD, hunks, routes as taskRoutes, wait } from "./ReviewFixtures.jsx";
 
 // The review page of a pull request no task holds: a teammate's. It reads the pull request, its
@@ -261,5 +262,52 @@ export const WordsOfATaskPage = {
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(canvas.queryByText(/The agent gets it/)).toBeNull();
     await expect(JSON.parse(localStorage.getItem(WRITING))).toEqual(WORDS);
+  },
+};
+
+/** A refusal offers Read it again; once access is given, the read shows the pull request. */
+export const UnreadableRetry = {
+  parameters: { server: pullRoutes([{ ...PULL, read: "refused", reason: "GitHub refused Priory's login a read of acme/shop#212: give that login read access to acme/shop.", diff: null }, PULL]) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await tap(await canvas.findByRole("button", { name: "Read it again" }, { timeout: 8000 }));
+    await canvas.findByRole("heading", { name: PULL.title }, { timeout: 8000 });
+  },
+};
+
+/** A fetch that failed offers Read it again, which reads the pull request and its diff again. */
+export const FailedFetchRetry = {
+  parameters: { server: pullRoutes([{ ...PULL, diff: { state: "failed", reason: "Priory could not fetch the diff from GitHub" } }, PULL]) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText(/Priory could not fetch the diff from GitHub/, {}, { timeout: 8000 });
+    await tap(canvas.getByRole("button", { name: "Read it again" }));
+    await canvas.findByRole("heading", { name: PULL.title }, { timeout: 8000 });
+  },
+};
+
+// The page, closed and opened again in the same tab: the reads it holds stay in the tab's cache.
+const Reopened = ({ href, id }) => {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen((now) => !now)}>{open ? "Close the page" : "Open the page"}</button>
+      {open ? <Following href={href} id={id} /> : null}
+    </>
+  );
+};
+
+/** Closed and opened again in the same tab, the page reads the pull request and its description again: a new title shows. */
+export const ReopenedReadsAgain = {
+  render: ({ href, id = ID }) => <Reopened href={href} id={id} />,
+  parameters: { server: pullRoutes([PULL, { ...PULL, title: "Retry failed invoice emails, capped" }], { [`GET /api/pulls/${ID}/description`]: [DESCRIPTION, { ...DESCRIPTION, body: "Capped at three tries." }] }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: PULL.title }, { timeout: 8000 });
+    await userEvent.click(canvas.getByRole("button", { name: "Close the page" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Open the page" }));
+    await canvas.findByRole("heading", { name: "Retry failed invoice emails, capped" }, { timeout: 8000 });
+    await expect(reads(server, `/api/pulls/${ID}`)).toHaveLength(2);
+    await waitFor(() => expect(reads(server, `/api/pulls/${ID}/description`)).toHaveLength(2));
   },
 };

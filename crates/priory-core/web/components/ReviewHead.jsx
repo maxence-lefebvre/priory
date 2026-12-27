@@ -103,6 +103,9 @@ export const pullTask = (pull) => ({
   own_pull_request: { repo: pull.repo, number: pull.number, title: pull.title ?? null, url: pull.url, state: pull.state ?? "open", author: pull.author ?? null, checks: null },
 });
 
+/** Whether a read again may change what the page of a pull request that cannot be read says: GitHub away, a refusal or a failed fetch. */
+export const retries = (pull) => pull?.read === "away" || pull?.read === "refused" || (pull?.read === "ready" && pull.diff?.state === "failed");
+
 /** What a pull request that cannot be read says, `[title, why, what to do]`, from the page's read of `id`. */
 export function pullNote(id, read) {
   const [owner, name, number] = id.split("/");

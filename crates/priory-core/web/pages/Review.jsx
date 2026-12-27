@@ -14,7 +14,7 @@ import { ReviewEnd, UndoBar, useReviewSend } from "../components/ReviewEnd.jsx";
 import { Composer, DraftCard, DraftList } from "../components/ReviewNotes.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Shots } from "../components/Shots.jsx";
-import { Bars, Head, Hints, PullNote, openAsk, pullNote, pullTask } from "../components/ReviewHead.jsx";
+import { Bars, Head, Hints, PullNote, openAsk, pullNote, pullTask, retries } from "../components/ReviewHead.jsx";
 import { marked } from "../diffs.js";
 import { filesOf, keysOf, orderOf, treeOf } from "../filetree.js";
 import { searchOf } from "../frame.js";
@@ -688,7 +688,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }, []);
 
   const note = teammate && !shownPull ? pullNote(id, pullRead) : null;
-  if (note) return <PullNote id={id} note={note} wide={wide} onRetry={pullRead.data?.read === "away" ? () => pullRead.refetch() : null} />;
+  if (note) return <PullNote id={id} note={note} wide={wide} onRetry={retries(pullRead.data) ? () => pullRead.refetch() : null} />;
   const backTo = teammate ? "/" : `/tasks/${task?.id}`;
   if (!task) return <div className="review"><PageState what={`the review of task ${id}`} error={taskRead.error} shape="detail" onRetry={() => taskRead.refetch()} /></div>;
   // A first fetch draws the page at once: the head and the description need no git, and the diff's
