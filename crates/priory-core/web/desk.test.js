@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, othersOf, deckGroups, cardIn, cardAfter, landing, quietWords, commentWords, stoppedView } from "./desk.js";
+import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, jamsOf, othersOf, deckGroups, cardIn, cardAfter, landing, quietWords, commentWords, stoppedView } from "./desk.js";
 import { autolink } from "./links.js";
 
 const why = "work stopped and waits on a person";
@@ -157,8 +157,8 @@ test("the pause banner says when in the page's relative words, not a raw time", 
   assert.equal(deskBanners({ paused: "paused since 2026-11-22T14:34:03Z" }, ago)[0].text, "paused 12 min ago");
 });
 
-test("a stalled queue shows once on the Desk, as its alarm card first, with no stall banner", () => {
-  const stall = { kind: "stall", id: 3, priority: "alarm", turn: { party: "room" }, what: "short of memory by 2 GB; task 4 waits for room", since: "2026-11-22T14:34:03Z" };
+test("a stalled queue with no sweeper at work shows once on the Desk, as its alarm card first, with no stall banner", () => {
+  const stall = { kind: "stall", id: 3, priority: "alarm", turn: { party: "you" }, what: "short of memory by 2 GB; task 4 waits for room", since: "2026-11-22T14:34:03Z" };
   const ask = { kind: "ask", id: 1, priority: "warning", turn: { party: "you" } };
   const desk = { items: [stall, ask], ranked: [stall, ask], banner: "stalled since 2026-11-22T14:34:03Z: short of memory by 2 GB; task 4 waits for room" };
   assert.deepEqual(deskBanners(desk, () => "12 min ago"), []);
@@ -254,13 +254,26 @@ test("a chain of planned holds is one Also waiting line in its oldest member's p
 
 const turn = (kind, id, party = "you", priority = "info") => ({ kind, id, priority, turn: { party } });
 
-test("the deck holds every ranked turn of the person once, and an alarm though it waits on the room", () => {
-  const ranked = [turn("stall", 1, "room", "alarm"), turn("ask", 4, "you", "warning"), turn("held", 5, "world"), turn("report", 6, "nobody"), turn("todo", 2), turn("ask", 4, "you", "warning"), turn("unrouted", "events")];
+test("the deck holds every ranked turn of the person once, and an alarm unless the room clears it", () => {
+  const ranked = [turn("stall", 1, "you", "alarm"), turn("ask", 4, "you", "warning"), turn("held", 5, "world"), turn("report", 6, "nobody"), turn("todo", 2), turn("ask", 4, "you", "warning"), turn("unrouted", "events"), turn("base", 8, "world", "alarm")];
   const deck = deckOf({ ranked, items: [] });
-  assert.deepEqual(deck.map(cardKey), ["stall:1", "ask:4", "todo:2", "unrouted:events"]);
+  assert.deepEqual(deck.map(cardKey), ["stall:1", "base:8", "ask:4", "todo:2", "unrouted:events"]);
   assert.deepEqual(deckOf(undefined), []);
   assert.equal(landing({ ranked }), "stall:1");
   assert.equal(landing({ ranked: [turn("held", 5, "world")] }), null, "a Desk with no turn of the person lands on no card");
+});
+
+test("a jam and a stall whose sweeper works are the room's: out of the deck, its count and the badge, and in what waits on others", () => {
+  for (const runner of [undefined, "desktop"]) {
+    const jam = { ...turn("jam", 3, "room", "alarm"), runner, title: "The queue on desktop is full: ENG-12 has waited 51 min for 4.2 GB" };
+    const swept = turn("stall", 1, "room", "alarm");
+    const ask = turn("ask", 4, "you", "warning");
+    const desk = { ranked: [jam, swept, ask], items: [jam, swept, ask] };
+    const deck = deckOf(desk);
+    assert.deepEqual(deck.map(cardKey), ["ask:4"], "Shell's badge and the app icon count the deck");
+    assert.deepEqual(othersOf(desk, deck).map(cardKey), ["jam:3", "stall:1"]);
+    assert.deepEqual(jamsOf(desk), [jam], "Work shows it above the queue");
+  }
 });
 
 test("the deck runs in the list's order, so the card's place and J follow the rows the person sees", () => {

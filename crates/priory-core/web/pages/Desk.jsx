@@ -398,6 +398,8 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
   const draft = useStore(answers).drafts.get(ask?.id)?.trim();
   const repo = ask?.repo || taskRepo(tasks, item.task);
   const title = turnTitle(item, ask, tasks);
+  // A task's own title can run to 120 characters: its card cuts it at three lines, two on a wide screen.
+  const clamped = ["blocked", "failed", "prompt", "command"].includes(item.kind);
   const dock = gone ? <><p className="gone"><span><GoneWords item={item} ask={ask} tasks={tasks} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
     {draft ? <div className="keptdraft"><label htmlFor="deck-kept">Your words were not sent. Copy them from here:</label><textarea id="deck-kept" readOnly rows="3" value={draft} /></div> : null}</>
     : ask ? <><AskDock ask={ask} onSend={(sent) => tried.set(String(sent.id), sent)} onAnswered={answered} />
@@ -407,7 +409,7 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
     <article className="card" aria-labelledby="card-q">
       <div className="scroll" data-sections>
         <Context item={item} ask={ask} />
-        <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
+        <h2 className={`q${clamped ? " clamp" : ""}`} id="card-q" tabIndex={-1} title={clamped ? title : undefined}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
         {ask ? <AskPanel ask={ask} /> : <ItemBody item={item} tasks={tasks} title={title} />}
         {next && !gone ? <p className="then"><span>Then</span><Tile state={itemTile(next)} size="sm" /><span>{turnTitle(next, null, tasks)}</span></p> : null}
       </div>
