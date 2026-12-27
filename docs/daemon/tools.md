@@ -90,7 +90,7 @@ A poll stores no call id: it costs the daemon one read by primary key, and one w
 collects the answer. Asking the same ask again as a task from the same session ends the older task,
 so a revised ask wakes the session once.
 
-An `add` takes the same request as [`POST /api/request`](../reference/serve.md#writes). The task
+An `add` takes the same request as [`POST /api/request`](../reference/serve-writes.md#writes). The task
 records the session as `added_by`, or `outside` without an hc terminal, which `priory tasks
 --json` lists.
 

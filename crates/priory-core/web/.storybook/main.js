@@ -7,6 +7,7 @@ const DIFF_HASH = readFileSync(new URL("../dist/diff.hash", import.meta.url), "u
 
 export default {
   framework: "@storybook/react-vite",
+  addons: ["@storybook/addon-a11y"],
   stories: ["../components/*.stories.jsx", "../pages/*.stories.jsx"],
   staticDirs: [
     { from: "../../../../design/tokens", to: "/tokens" },

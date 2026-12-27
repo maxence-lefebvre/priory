@@ -11,7 +11,7 @@ let from = null;
 export const opener = () => (from?.isConnected ? from : null);
 
 /** Opens the menu as a sheet over the page. Another sheet that is open keeps the screen. */
-export function openMenu() {
+function openMenu() {
   const dialog = document.getElementById("menu");
   if (document.querySelector("dialog[open]")) return;
   from = document.activeElement;

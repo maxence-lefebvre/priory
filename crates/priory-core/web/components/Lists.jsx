@@ -13,18 +13,12 @@ export const Line1 = memo(function Line1({ age = null, as: Tag = "span", childre
   return <Tag className="l1">{age ? <span className="aside" aria-hidden="true">{age}</span> : null}<span className="parts">{children}</span>{age ? <span className="sr">{age}</span> : null}</Tag>;
 });
 
-/** The saved view `href` names, else the list's first. */
-export const listView = (href, views) => {
-  const name = new URLSearchParams(searchOf(href)).get("view");
-  return views.includes(name) ? name : views[0];
-};
-
 /** The facet values `href` picks, by key. */
 export const facetPicks = (href, facets) => {
   const search = new URLSearchParams(searchOf(href));
   return new Map(facets.map(([key]) => [key, search.get(key)]).filter(([, value]) => value));
 };
-export const facetQuery = (picks) => [...picks].map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join("");
+const facetQuery = (picks) => [...picks].map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join("");
 
 // A facet chip of the list at `base` over `items`; a facet with no order offers its values A to Z.
 // `kept` ends each of its links, such as the list's search.
@@ -62,7 +56,7 @@ export function OlderRow({ listing, count, wide, columns = 6 }) {
 /** A row's click opens its address; a link or control inside it, such as its key or Move menu, acts
  * on its own, and a click that ends a text selection opens nothing. One listener on the list, as the
  * rows have no role a handler of their own would need. */
-export function openRow(event) {
+function openRow(event) {
   const row = !selecting() && event.target.closest("[data-href]");
   if (row && !event.target.closest("a, button, details")) go(row.dataset.href);
 }

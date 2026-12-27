@@ -17,7 +17,8 @@ export function reviewHref(task, { file = null, line = null, side = "new", place
   const query = new URLSearchParams();
   if (file) query.set("file", file);
   if (file && line) query.set("line", side === "old" ? `old${line}` : String(line));
-  if (place && place !== "diff") query.set("place", place);
+  // Diff stays in the address: a phone with no place opens the description.
+  if (place) query.set("place", place);
   const text = query.toString();
   return `/review/${task}${text ? `?${text}` : ""}`;
 }

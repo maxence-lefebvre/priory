@@ -1,0 +1,59 @@
+# cargo-deny's checks. CI runs `bans licenses sources` on each pull request and `advisories` in
+# .github/workflows/deny.yml. Each exception names its reason and the date to look at it again.
+
+[graph]
+all-features = true
+
+[advisories]
+ignore = [
+  # Needs rusqlite 0.41, and herdr-bus pins rusqlite 0.39. Priory opens only its own files. Until 2027-03-31.
+  { id = "RUSTSEC-2026-0459", reason = "fix needs rusqlite 0.41, which herdr-bus does not allow yet; review by 2027-03-31" },
+]
+
+[licenses]
+# The licenses the dependency tree uses on 2026-12-26. Add one only after reading it.
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "deny"
+skip = [
+  # Each older version stays until the crates named in its reason move to the newer one. Review by 2027-03-31.
+  { crate = "base64@0.13.1", reason = "held by spm_precompiled, through tokenizers (the model feature)" },
+  { crate = "base64@0.22.1", reason = "held by postgres-protocol (the postgres feature)" },
+  { crate = "const-oid@0.9.6", reason = "held by der 0.7 and x509-cert" },
+  { crate = "der@0.7.10", reason = "held by spki 0.7 and x509-cert" },
+  { crate = "fallible-iterator@0.2.0", reason = "held by the postgres crates (the postgres feature)" },
+  { crate = "fancy-regex@0.17.0", reason = "held by tokenizers (the model feature)" },
+  { crate = "getrandom@0.2.17", reason = "held by ring" },
+  { crate = "getrandom@0.3.4", reason = "held by ahash, rand_core 0.9, tempfile and tokenizers" },
+  { crate = "hashbrown@0.16.1", reason = "held by hashlink, rsqlite-vfs and safetensors" },
+  { crate = "r-efi@5.3.0", reason = "held by getrandom 0.3" },
+  { crate = "rand@0.9.5", reason = "held by candle and tokenizers (the model feature)" },
+  { crate = "rand_core@0.9.5", reason = "held by rand 0.9" },
+  { crate = "spki@0.7.3", reason = "held by x509-cert" },
+  { crate = "syn@2.0.119", reason = "held by the proc macros that have not moved to syn 3" },
+  { crate = "thiserror@1.0.69", reason = "held by sysctl" },
+  { crate = "thiserror-impl@1.0.69", reason = "held by thiserror 1" },
+  { crate = "wasi@0.11.1+wasi-snapshot-preview1", reason = "held by getrandom 0.2 and mio" },
+  { crate = "windows-sys@0.52.0", reason = "held by ring" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = ["https://github.com/maxence-lefebvre/herdr-bus"]

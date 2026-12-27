@@ -32,6 +32,7 @@ const Row = memo(function Row({ row, on, current, folded, viewed, count, onOpen,
 /**
  * `tree` from filetree.js, `current` the file the diff shows, `marks` the folds and views kept for
  * the pull request, `isViewed(file)`, and the acts: `onOpen(file)`, `onFold(paths, on)`, `onViewed(file, on)`.
+ * V is the page's: it marks the file the bar names, wherever the focus is. Enter opens the row.
  * A row is found by its key, of its kind and its file: a folder can have a deleted file's path.
  */
 export const FileTree = memo(function FileTree({ tree, current, folded, isViewed, onOpen, onFold, onViewed, filterRef }) {
@@ -59,14 +60,6 @@ export const FileTree = memo(function FileTree({ tree, current, folded, isViewed
   const onKeyDown = (event) => {
     if (event.target.tagName === "INPUT" && event.target.type === "search") return;
     const done = keyed(rows, stop, event, foldedSet);
-    if (event.key === "v" || event.key === "V") {
-      const row = rows[stop];
-      // A held V marks once.
-      if (row?.kind === "file" && !event.repeat) onViewed(row.node, !isViewed(row.node));
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     if (!done) return;
     event.preventDefault();
     event.stopPropagation();

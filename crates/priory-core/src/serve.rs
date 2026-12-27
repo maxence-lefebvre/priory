@@ -19,6 +19,7 @@ mod abbots;
 mod description;
 mod diffs;
 mod files;
+mod guides;
 mod lines;
 mod relay;
 mod remote;

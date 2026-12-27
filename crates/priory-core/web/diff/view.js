@@ -10,16 +10,31 @@ registerCustomCSSVariableTheme("priory", {});
 
 // The policy refuses each style attribute the library writes as HTML; the CSSOM may set them.
 const sheet = new CSSStyleSheet();
-sheet.replaceSync(TOKEN_CSS);
+// Each side of the lines is a tab stop that scrolls sideways, with the page's focus ring.
+sheet.replaceSync(`${TOKEN_CSS}\n[data-code]:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }`);
 const KIND = { "change-addition": "added", "change-deletion": "removed", context: "unchanged" };
+const SIDES = { additions: "the new side of ", deletions: "the old side of ", unified: "" };
 
-function repaired(host) {
+// Each side of the lines takes the focus, so the keyboard scrolls it sideways, and is read as lines.
+function sides(root, label) {
+  for (const code of root.querySelectorAll("code[data-code]")) {
+    const side = Object.keys(SIDES).find((one) => one in code.dataset) ?? "unified";
+    code.tabIndex = 0;
+    code.setAttribute("role", "textbox");
+    code.setAttribute("aria-readonly", "true");
+    code.setAttribute("aria-multiline", "true");
+    code.setAttribute("aria-label", `Lines of ${SIDES[side]}${label}. Up and Down move, one line at a time.`);
+  }
+}
+
+function repaired(host, label) {
   const root = host.shadowRoot;
   if (!root) return;
   if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
   for (const element of root.querySelectorAll("[style*='grid-row']")) if (!element.style.length) element.style.cssText = element.getAttribute("style");
   // The numbers are read with their line, so a screen reader hears each line once, whole.
   for (const gutter of root.querySelectorAll("[data-gutter]")) gutter.setAttribute("aria-hidden", "true");
+  sides(root, label);
   for (const line of root.querySelectorAll("[data-code] [data-line]:not([data-said])")) {
     const kind = KIND[line.dataset.lineType] ?? "unchanged";
     const said = document.createElement("span");
@@ -81,10 +96,10 @@ let scroller;
 
 /**
  * Draws `served`, one file of `GET /api/tasks/{id}/diff`, into `host`, inside the scrolling `root`.
- * `cacheKey` names this version of it. It returns the view, with `hidden` and `cut` counts, and calls
- * `onPlain` once the file draws without colours.
+ * `cacheKey` names this version of it, and `label` the file for a screen reader. It returns the view,
+ * with `hidden` and `cut` counts, and calls `onPlain` once the file draws without colours.
  */
-export function drawFile(host, root, served, cacheKey, { style, wrap, onLine, onPlain }) {
+export function drawFile(host, root, served, cacheKey, { style, wrap, label, onLine, onPlain }) {
   if (scroller !== root) {
     virtualizer?.cleanUp();
     (virtualizer = new Virtualizer()).setup(root);
@@ -101,7 +116,7 @@ export function drawFile(host, root, served, cacheKey, { style, wrap, onLine, on
     disableFileHeader: true,
     onLineClick: ({ lineNumber, annotationSide }) => onLine?.(lineNumber, annotationSide === "deletions" ? "old" : "new"),
     onLineNumberClick: ({ lineNumber, annotationSide }) => onLine?.(lineNumber, annotationSide === "deletions" ? "old" : "new"),
-    onPostRender: (element, _instance, phase) => phase === "unmount" || repaired(element),
+    onPostRender: (element, _instance, phase) => phase === "unmount" || repaired(element, label),
   };
   let view = null;
   let container = null;

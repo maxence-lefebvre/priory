@@ -10,7 +10,7 @@ import { HIDDEN, codeOf } from "./hidden.js";
 
 // `now`: the worst shape measured at 1 KiB parses in 28 ms on a server, at 2 KiB in 91 ms.
 export const LIMITS = { chars: 64 * 1024, now: 1024, ms: 1000, loads: 3 };
-export const WORKER = "/md-worker.js";
+const WORKER = "/md-worker.js";
 
 const options = { extensions: [gfm(), directive()], mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown()] };
 

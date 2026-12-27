@@ -18,7 +18,7 @@ export function reviewOf(search) {
 
 // Files a tool writes, which a person rarely reads line by line.
 const GENERATED = /(^|\/)(Cargo\.lock|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|poetry\.lock|go\.sum|flake\.lock|Gemfile\.lock|composer\.lock)$|(^|\/)(dist|vendor|node_modules)\/|\.min\.(js|css)$|\.(snap|map)$/;
-export const generated = (path) => GENERATED.test(path);
+const generated = (path) => GENERATED.test(path);
 
 const LINK = "120000";
 const SUBMODULE = "160000";
@@ -26,7 +26,7 @@ const NONE = "000000";
 const modeName = (mode) => ({ [LINK]: "symbolic link", [SUBMODULE]: "submodule", "100755": "executable file", "100644": "file" }[mode] ?? mode);
 
 /** The sentence for a mode change, when both sides of `file` exist and their modes differ, else null. */
-export function modeChange(file) {
+function modeChange(file) {
   const { old_mode: before, new_mode: after } = file;
   if (!before || !after || before === NONE || after === NONE || before === after) return null;
   return `Its mode changed from ${modeName(before)} (${before}) to ${modeName(after)} (${after}).`;

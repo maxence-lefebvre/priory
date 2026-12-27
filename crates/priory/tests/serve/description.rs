@@ -99,6 +99,7 @@ fn an_open_pull_requests_description_comes_from_github_and_is_read_again_after_a
 fn a_failed_github_read_says_so_and_a_long_body_is_cut_on_a_character() {
     let mut setup = Setup::new("description-failed", SERVE);
     let address = opened(&mut setup);
+    fs::write(setup.dir.join("fake/pull-fail"), "").unwrap();
 
     let failed = api(&address, "/api/tasks/1/description");
     assert_eq!(failed["state"], "failed", "{failed}");

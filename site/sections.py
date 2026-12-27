@@ -96,6 +96,8 @@ SECTIONS = [
         ]),
         ("HTTP and measures", [
             ("docs/reference/serve.md", "serve"),
+            ("docs/reference/serve-writes.md", "serve-writes"),
+            ("docs/reference/serve-web.md", "serve-web"),
             ("docs/reference/metrics.md", "metrics"),
             ("docs/trace-schema.md", "trace-schema"),
         ]),
@@ -153,6 +155,7 @@ SECTIONS = [
             ("docs/daemon/bench.md", "bench"),
             ("docs/daemon/health.md", "health"),
             ("docs/daemon/evidence.md", "evidence"),
+            ("docs/daemon/guides.md", "review-guides"),
             ("docs/daemon/load.md", "load"),
         ]),
         ("What agents know", [

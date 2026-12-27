@@ -43,7 +43,7 @@ const Facet = memo(function Facet({ list, picks, spec: [key, label, values, orde
 });
 
 /** One turn of the person, which opens its card: the shared task row's title and age, its key and step, then one sentence. */
-export const TurnRow = memo(function TurnRow({ item, ask, tasks, current }) {
+const TurnRow = memo(function TurnRow({ item, ask, tasks, current }) {
   const key = cardKey(item);
   const left = useLeft(`${item.kind}-${item.id}`);
   const title = turnTitle(item, ask, tasks);

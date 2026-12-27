@@ -36,7 +36,7 @@ const Row = ({ href, icon, name, meta, mono }) => (
 );
 
 /** The abbots, each a link, or with "Edit order" a row with up and down buttons until "Done" saves. */
-export const Abbots = ({ abbots, editing = false }) => (
+const Abbots = ({ abbots, editing = false }) => (
   <OrderList abbots={abbots} editing={editing} title={<h2>Abbots</h2>}>
     <ul className="links">{abbots.map((abbot) => <li key={abbot.id}><a href={`/abbots/${encodeURIComponent(abbot.id)}`}><Face name={abbot.name} path={abbot.avatar} />{abbot.name}<span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li>)}</ul>
   </OrderList>
@@ -45,7 +45,7 @@ export const Abbots = ({ abbots, editing = false }) => (
 const MODE_WORDS = { system: "follows the system", light: "light", dark: "dark" };
 
 /** What the menu lists: the factory's own pages, on a phone the abbots, the journals no abbot owns and the sign-out. */
-export const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = false }) {
+const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = false }) {
   const { size, abbots: ordered, factory } = usePlace();
   const abbots = ordered ?? [];
   const desk = useDesk().data;

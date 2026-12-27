@@ -3,6 +3,9 @@ use super::*;
 /// The first words of a person's `say` text in the agent's prompt.
 pub(crate) const SAYS: &str = "A person says: ";
 
+/// Why a task has no open pull request when it owns none at all.
+pub(crate) const OWNS_NONE: &str = "owns no pull request";
+
 /// As `say`, but a task that waits on a step's ask, where no agent runs while a person decides,
 /// shows `text` on that ask and queues it for its next agent run.
 pub(crate) fn say_or_hold(
@@ -30,7 +33,7 @@ pub(crate) fn say_or_hold(
 
 /// Reopens the done `task` with `text` as its first prompt on `wanted`, else its lowest open pull
 /// request, or says why not.
-pub(super) fn say_reopens(
+pub(crate) fn say_reopens(
     tx: &Transaction,
     trace: &Trace,
     task: i64,
@@ -171,7 +174,7 @@ pub(crate) fn open_pull_request(
             },
         );
     }
-    let mut why = "owns no pull request".to_owned();
+    let mut why = OWNS_NONE.to_owned();
     for (resource, state) in pulls {
         if state == "open" {
             return Ok(Ok(resource));

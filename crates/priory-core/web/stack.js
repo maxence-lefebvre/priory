@@ -1,7 +1,7 @@
 import { plural } from "./desk.js";
 
 /** The word each check state reads as, on a row and after its count ("2 checks cancelled"). */
-export const CHECK_WORDS = { failed: "failed", rerun: "cancelled", running: "running", passed: "passed", skipped: "skipped" };
+const CHECK_WORDS = { failed: "failed", rerun: "cancelled", running: "running", passed: "passed", skipped: "skipped" };
 
 /**
  * A pull request's checks summed up (DESIGN.md, Pull request summary): the worst state, its count

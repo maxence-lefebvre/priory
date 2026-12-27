@@ -5,7 +5,7 @@ A comment on a Figma file can start a task. This page explains how a Figma deliv
 to create the webhook. The key is under
 [`[webhooks.figma]`](../reference/factory.md#webhooksfigma), the trigger under
 [`figma`](../reference/triggers.md#figma), the endpoint in
-[serve.md](../reference/serve.md#post-hooksfigma) and the message in
+[serve-writes.md](../reference/serve-writes.md#post-hooksfigma) and the message in
 [events.md](../reference/events.md#figmafilecomment_created).
 
 ## Webhook only

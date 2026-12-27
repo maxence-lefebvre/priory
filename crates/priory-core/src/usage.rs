@@ -66,6 +66,7 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
         }
     };
     let scope = cgroup::scope_of(pid, &slice::name())?;
+    crate::leftovers::scoped(run, &scope);
     ledger().observe(run, cgroup::sample(&scope));
     cgroup::memory(&scope)
 }
@@ -75,9 +76,11 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
 pub(crate) fn keep(db: &Connection, live: &[(i64, String)]) {
     panes().retain(|key, _| live.contains(key));
     // A busy state file must not fail the room check: the next tick writes again.
-    if let Err(error) = ledger().keep(db, &live.iter().map(|(run, _)| *run).collect()) {
+    let live: BTreeSet<i64> = live.iter().map(|(run, _)| *run).collect();
+    if let Err(error) = ledger().keep(db, &live) {
         eprintln!("priory daemon: cannot store the runs' usage yet: {error}");
     }
+    crate::leftovers::tend(db, &live);
 }
 
 /// How often a live run's sample is written, so a daemon restart loses at most this much.

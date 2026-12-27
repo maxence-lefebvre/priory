@@ -1,0 +1,174 @@
+//! The steps a sequence is made of. Each field is a small number that picks among what exists at
+//! that point, such as the task, the pull request or the ask, modulo how many there are, so any
+//! sequence applies and a shrunk one still reads as the same story.
+
+use proptest::prelude::*;
+
+/// One thing that happens to the factory. Its `Debug` form is the Rust that builds it, so a failing
+/// sequence pastes into a test as `vec![Step::..., ...]`.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Step {
+    /// An issue labeled for an agent, 0 or 1, which requests a task once.
+    Request {
+        issue: u8,
+    },
+    /// The live run of task `task` pushes `stack` branches, bottom first, and sends its result.
+    Result {
+        task: u8,
+        failed: bool,
+        stack: u8,
+    },
+    /// The live run of task `task` asks a person, and its turn ends.
+    Ask {
+        task: u8,
+    },
+    /// A person pushes a new head to pull request `pull` of task `task`. No event says so.
+    Push {
+        task: u8,
+        pull: u8,
+    },
+    /// Check `check` concludes at the head of a pull request of task `task`.
+    Green {
+        task: u8,
+        pull: u8,
+        check: u8,
+    },
+    Red {
+        task: u8,
+        pull: u8,
+        check: u8,
+    },
+    /// Every check at the head of the pull request passes, in one poll.
+    AllGreen {
+        task: u8,
+        pull: u8,
+    },
+    Cancelled {
+        task: u8,
+        pull: u8,
+        check: u8,
+    },
+    /// Check `check` concludes at an older head of the pull request, reported late.
+    Late {
+        task: u8,
+        pull: u8,
+        check: u8,
+        red: bool,
+    },
+    /// The intake delivers the `back`-th newest event again, with its id.
+    Again {
+        back: u8,
+    },
+    Comment {
+        task: u8,
+        pull: u8,
+    },
+    Merge {
+        task: u8,
+        pull: u8,
+    },
+    Close {
+        task: u8,
+        pull: u8,
+    },
+    /// The clock moves on, then a pass runs.
+    Elapse {
+        seconds: u32,
+    },
+    /// The oldest head read the daemon started ends: GitHub answers with the head, or fails.
+    HeadRead {
+        fails: bool,
+    },
+    /// A person answers open ask `ask` with its option `option`, at its revision or one before.
+    Answer {
+        ask: u8,
+        option: u8,
+        stale: bool,
+    },
+    /// A person answers with a hold of `seconds` for undo.
+    HeldAnswer {
+        ask: u8,
+        option: u8,
+        seconds: u8,
+    },
+    /// The person undoes the newest held answer.
+    Undo,
+    Dismiss {
+        ask: u8,
+    },
+    Say {
+        task: u8,
+    },
+    Hold {
+        task: u8,
+    },
+    Release {
+        task: u8,
+    },
+    /// The daemon stops and starts on the same state.
+    Restart,
+    /// The daemon is replaced while a run's hook waits, which then sends its last line again.
+    Upgrade,
+}
+
+fn task() -> impl Strategy<Value = u8> {
+    0..2u8
+}
+
+fn pull() -> impl Strategy<Value = u8> {
+    0..3u8
+}
+
+fn check() -> impl Strategy<Value = u8> {
+    0..2u8
+}
+
+/// An ask's option, mostly its first, which moves a task on: `open`, `try again`.
+fn option() -> impl Strategy<Value = u8> {
+    prop_oneof![6 => Just(0u8), 1 => Just(1u8)]
+}
+
+/// One step, weighted towards what moves a task: results, checks and answers.
+pub(super) fn step() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        3 => (0..2u8).prop_map(|issue| Step::Request { issue }),
+        6 => (task(), prop::bool::weighted(0.08), 1..=3u8)
+            .prop_map(|(task, failed, stack)| Step::Result { task, failed, stack }),
+        2 => task().prop_map(|task| Step::Ask { task }),
+        2 => (task(), pull()).prop_map(|(task, pull)| Step::Push { task, pull }),
+        10 => (task(), pull(), check()).prop_map(|(task, pull, check)| Step::Green { task, pull, check }),
+        5 => (task(), pull()).prop_map(|(task, pull)| Step::AllGreen { task, pull }),
+        3 => (task(), pull(), check()).prop_map(|(task, pull, check)| Step::Red { task, pull, check }),
+        2 => (task(), pull(), check())
+            .prop_map(|(task, pull, check)| Step::Cancelled { task, pull, check }),
+        2 => (task(), pull(), check(), any::<bool>())
+            .prop_map(|(task, pull, check, red)| Step::Late { task, pull, check, red }),
+        2 => (0..4u8).prop_map(|back| Step::Again { back }),
+        1 => (task(), pull()).prop_map(|(task, pull)| Step::Comment { task, pull }),
+        2 => (task(), pull()).prop_map(|(task, pull)| Step::Merge { task, pull }),
+        1 => (task(), pull()).prop_map(|(task, pull)| Step::Close { task, pull }),
+        4 => prop::sample::select(vec![2u32, 6, 11, 95, 400, 3_700, 3_700])
+            .prop_map(|seconds| Step::Elapse { seconds }),
+        2 => any::<bool>().prop_map(|fails| Step::HeadRead { fails }),
+        6 => (0..3u8, option(), prop::bool::weighted(0.15))
+            .prop_map(|(ask, option, stale)| Step::Answer { ask, option, stale }),
+        3 => (0..3u8, option(), 1..=10u8)
+            .prop_map(|(ask, option, seconds)| Step::HeldAnswer { ask, option, seconds }),
+        2 => Just(Step::Undo),
+        1 => (0..3u8).prop_map(|ask| Step::Dismiss { ask }),
+        4 => task().prop_map(|task| Step::Say { task }),
+        1 => task().prop_map(|task| Step::Hold { task }),
+        1 => task().prop_map(|task| Step::Release { task }),
+        1 => Just(Step::Restart),
+        1 => Just(Step::Upgrade),
+    ]
+}
+
+/// A sequence a person can paste into a test.
+pub(super) fn pasteable(steps: &[Step]) -> String {
+    let lines: String = steps
+        .iter()
+        .map(|step| format!("        Step::{step:?},\n"))
+        .collect();
+    format!("    let steps = vec![\n{lines}    ];")
+}

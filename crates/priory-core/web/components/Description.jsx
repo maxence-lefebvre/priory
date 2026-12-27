@@ -14,6 +14,28 @@ const Source = memo(function Source({ found }) {
   return <p className="ctx"><span>{`#${found.number} ${where} `}<Time iso={found.at} text={ago(found.at)} />{found.head ? <>{", head "}<span className="mono">{String(found.head).slice(0, 7)}</span></> : null}</span></p>;
 });
 
+// Each heading's level under the description's h2: one more than its own depth's rank among the
+// text's depths, and never more than one past the heading before it, so no level is skipped.
+function levelsOf(tree) {
+  const under = 2;
+  const headings = [];
+  const walk = (node) => {
+    if (node.type === "heading") headings.push(node);
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(tree);
+  const ranks = [...new Set(headings.map((one) => one.depth))].sort((a, b) => a - b);
+  const levels = new Map();
+  let last = under;
+  for (const one of headings) {
+    last = Math.min(under + 1 + ranks.indexOf(one.depth), last + 1, 6);
+    // A heading set to another level keeps the look of the level its depth gives elsewhere.
+    const look = Math.min(one.depth, 3) + 2;
+    levels.set(one, [`h${last}`, last === look ? undefined : `look${look}`]);
+  }
+  return levels;
+}
+
 /** `read` is the description's query; `order` the diff's paths, which a name in it opens with `onOpen`. */
 export const Description = memo(function Description({ read, order, onOpen, summary = false, onAll, onBack, repo }) {
   const box = useRef(null);
@@ -33,14 +55,14 @@ export const Description = memo(function Description({ read, order, onOpen, summ
     return (
       <div className="rvdesc summary">
         <h2 className="sec">The description <span className="c">its summary</span></h2>
-        {body.trim() ? <OpenCode.Provider value={opens}><div className="md"><Markdown text={summaryOf(body)} repo={repo} blocks={false} /></div></OpenCode.Provider> : <p className="note">The pull request has no description.</p>}
+        {body.trim() ? <OpenCode.Provider value={opens}><div className="md"><Markdown text={summaryOf(body)} repo={repo} blocks={false} headings={levelsOf} /></div></OpenCode.Provider> : <p className="note">The pull request has no description.</p>}
         {body.trim() ? <button type="button" className="ghost" aria-keyshortcuts="D" onClick={onAll}>Read all of it <kbd>D</kbd></button> : null}
       </div>
     );
   }
   const sections = sectionsOf(body);
   const jump = (at) => {
-    const heading = box.current?.querySelectorAll(".md :is(h3, h4, h5)")[at];
+    const heading = box.current?.querySelectorAll(".md :is(h3, h4, h5, h6)")[at];
     // Only the description's own column scrolls: the frame around it never moves.
     const scroller = heading?.closest(".rvsidescroll, .rvplace");
     if (scroller) scroller.scrollTop += heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
@@ -61,7 +83,7 @@ export const Description = memo(function Description({ read, order, onOpen, summ
           {unfolded(body).map((part, at) => (
             <div key={at}>
               {part.fold ? <p className="rvfold">{`GitHub folds what follows under “${part.fold}”. Here it is open.`}</p> : null}
-              <div className="md"><Markdown text={part.text} repo={repo} blocks={false} /></div>
+              <div className="md"><Markdown text={part.text} repo={repo} blocks={false} headings={levelsOf} /></div>
             </div>
           ))}
         </OpenCode.Provider>
