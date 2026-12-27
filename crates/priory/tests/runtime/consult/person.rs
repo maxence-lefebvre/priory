@@ -1,5 +1,5 @@
 //! `priory consult AGENT QUESTION`: a person asks an investigator one question and reads its
-//! report (docs/reference/cli.md#consult).
+//! report (docs/reference/cli.md#priory-consult).
 
 use super::*;
 

@@ -377,6 +377,26 @@ mod tests {
     }
 
     #[test]
+    fn a_stall_waits_on_a_person_unless_its_sweeper_is_still_at_work() {
+        let db = crate::state::memory();
+        stalled(&db);
+        let party = |db: &Connection| row(db, at(ALARM_AFTER)).unwrap()["turn"]["party"].clone();
+        assert_eq!(party(&db), "you", "no sweeper acts on it");
+
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (2, 'priory:sweep', 'sweep', 'sweep', 'running', 'priory/sweep', 's');
+             UPDATE stalls SET sweeper = 2;",
+        )
+        .unwrap();
+        assert_eq!(party(&db), "room");
+
+        db.execute("UPDATE tasks SET state = 'failed' WHERE id = 2", [])
+            .unwrap();
+        assert_eq!(party(&db), "you", "its sweeper gave up");
+    }
+
+    #[test]
     fn a_stall_row_is_a_warning_then_an_alarm_after_5_minutes_and_ends_with_the_stall() {
         let db = crate::state::memory();
         stalled(&db);

@@ -135,6 +135,8 @@ while the run works, and the run reads it at the end of its turn.
   TEXT`, `done with an answer no run read: Answer to ask ...`, or its own reason followed by
   `; a say no run read: TEXT`. A reopen or a revive starts the next generation with them.
 - A say to a task that waits on a step's ask shows on that ask, so the person who answers it reads it.
+  The answer leaves the say queued: when it leads to a model step, the task wakes there at once and
+  its run reads the say.
 - An answer autopilot gives, and an answer to an ask that was withdrawn or replaced, are not a
   person's words here.
 - Another task's words, from its `message` or `hand_over` tool or a run's `priory add`, refuse a
@@ -147,8 +149,8 @@ while the run works, and the run reads it at the end of its turn.
   ([runners.md](runners.md#a-say-moves-with-its-task)).
 
 On its start, the daemon marks the queued answers of active tasks that a person gave before an
-upgrade to these rules, and wakes each asleep task at a model step that holds such words, as a say
-would. Tasks that ended stay as they are.
+upgrade to these rules, and wakes each asleep task at a model step that holds such words and waits on
+no open step ask, as a say would. Tasks that ended stay as they are.
 
 ## Requesting a task from a run
 
@@ -621,7 +623,7 @@ The same problem again posts no second report, and the next good reload marks it
 ### A person's claim
 
 A person who works on an issue in their own session, outside Priory, holds its key with
-[`priory claim KEY`](../reference/cli.md#tasks), or with `/priory:claim` from the [Claude Code
+[`priory claim KEY`](../reference/cli.md#priory-claim), or with `/priory:claim` from the [Claude Code
 plugin](../adapters/claude-plugin.md). The claim goes on the log as
 [`priory.key.claimed`](../reference/events.md#priorykeyclaimed), so every runner reads it. It names
 who holds the key and until when: 4 hours by default, at most 7 days.

@@ -143,6 +143,16 @@ a.facet[aria-current="true"] { background: var(--action-soft); color: var(--acti
 .row.one .tile, .row.one .chev { grid-row: auto; grid-column: auto; margin: 0; }
 button.row { width: 100%; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; }
 .planned-held .row { padding-left: calc(var(--gutter) + 16px); }
+/* A jam's title is one sentence, two lines on a wide screen and three on a phone at most. */
+.row.jam .l2 { -webkit-line-clamp: 3; }
+.row.jam .l3 { white-space: normal; color: var(--text-2); font: 400 var(--type-small) var(--font-ui); }
+.holders { grid-column: 2; list-style: none; margin: 4px 0 0; padding: 0; max-width: 560px; font: 400 var(--type-caption) var(--font-ui); color: var(--text); }
+.holders li { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); }
+.holders .quiet { color: var(--text-3); }
+.holders .num { flex: none; font: 400 12px/18px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.wjam { padding: 10px var(--gutter); border-bottom: 1px solid var(--line); }
+.wjam > p { margin: 0; font: 500 var(--type-body) var(--font-ui); }
+.wjam > p + p { margin-top: 2px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .tbl tr.planned-held > td:first-child { padding-left: 16px; }
 .row.past .l2 { color: var(--text-2); font-weight: 400; }
 /* A task's row (DESIGN.md, Task row): its turn's mark, the title and its age, the meta line, then whose turn it is. */
@@ -1714,6 +1724,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .card > .scroll { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 8px var(--gutter) 16px; }
 .card .q { font: var(--display-weight) var(--type-question) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.017em; text-wrap: balance; overflow-wrap: anywhere; }
+.card .q.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+@media (min-width: 600px) { .card .q.clamp { -webkit-line-clamp: 2; } }
 .card .dline { max-width: var(--measure); color: var(--text-2); }
 .card > .scroll > .then { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); }
 .card > .scroll > .then > span:first-child { font-weight: 600; color: var(--text-2); }

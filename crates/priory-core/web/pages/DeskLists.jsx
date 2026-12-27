@@ -11,7 +11,6 @@ import { Mark } from "../components/Mark.jsx";
 import { SavedViews } from "../components/SavedViews.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader } from "../components/Turn.jsx";
-import { useOlder } from "../hooks/useOlder.js";
 import { AskRow, OlderRow, facetQuery, facetsOf, faceted, picksOf, useListSearch } from "./Asks.jsx";
 import { ItemRow, PlannedRow, TodoText, TurnMeta, turnLine, turnTitle, useLeft } from "./DeskActs.jsx";
 
@@ -19,6 +18,9 @@ import { ItemRow, PlannedRow, TodoText, TurnMeta, turnLine, turnTitle, useLeft }
 const LISTS = [["yours", "Yours"], ["snoozed", "Snoozed"], ["answered", "Answered"], ["asks", "All asks"]];
 // Each list of asks, by the Asks list's view it took.
 const ASK_VIEW = { snoozed: "snoozed", answered: "answered", asks: "all" };
+
+/** Whether the list `list` shows the older asks, which only Answered and All asks do. */
+export const showsOlder = (list) => ["answered", "asks"].includes(list);
 
 /** The list an address names, or null for the deck's card. @param {string} search */
 export const listOf = (search) => {
@@ -91,7 +93,6 @@ const AskLists = memo(function AskLists({ list, listing, selected }) {
   const view = ASK_VIEW[list];
   const picks = picksOf(useListSearch());
   const asks = faceted(listing.asks, picks);
-  useOlder("asks", ["answered", "all"].includes(view));
   const { open, snoozed: asleep, answered, withdrawn } = askGroups(asks, Date.now());
   const pending = listing.older;
   const left = picks.size ? { answered: 0, withdrawn: 0 } : pending;

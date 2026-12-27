@@ -14,7 +14,7 @@ const { Journals } = await import("./Journals.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
 const { journalEntries, journals } = await import("../reads/journals.js");
-const { abbotList } = await import("../reads/abbots.js");
+const { abbotOwners } = await import("../reads/abbots.js");
 
 const LIMIT = 8 * 1048576;
 const HOSTILE = '<img src=x onerror="alert(1)">';
@@ -68,7 +68,8 @@ test("an old journal address draws nothing to open until it moves, and a link to
 test("once the abbots' read failed, an old journal address draws its journal, also while it is read again", (t) => {
   // A new observer reads a failed query again, and the read in flight clears its error: the page
   // waited again, unmounted the journal and read again, in a loop.
-  const owners = cache.getQueryCache().build(cache, abbotList);
+  cache.setQueryData(["views"], { abbots: [{ id: "lookout" }] });
+  const owners = cache.getQueryCache().build(cache, abbotOwners(["lookout"]));
   owners.setState({ status: "pending", fetchStatus: "fetching", error: null, errorUpdatedAt: Date.now(), fetchFailureCount: 1 });
   assert.match(draw(t, "/journals/daily"), /<li class="jentry" data-id="e1"/);
 });

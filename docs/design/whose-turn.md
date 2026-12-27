@@ -183,7 +183,8 @@ whose task is not the point:
 | `pattern` | `you` | its `last` (`listing.rs:419`) | The failure pattern |
 | `base` | `world` | `min(parked_gates.since)` (`listing.rs:444`) | `the base branch of <repo> is red` |
 | `sweep`, `worktree`, `retired` | `you` | `started`, or null for a worktree | What the sweep or worktree needs |
-| `stall`, `jam` | `room` | `stalls.since`, `jams.since` (`listing.rs:347`) | The banner's own text |
+| `stall` | `room` while its sweeper task is active, else `you` | `stalls.since` (`listing.rs:347`) | The banner's own text |
+| `jam` | `room` | `jams.since` (`listing.rs:347`) | Its first sentence and its holders |
 | `queue` (a key no runner accepts) | `room` | The request's time | Its reason |
 | Unrouted, unheard, dropped, outsider events | `you` | The oldest of the 24 hours | One item for `counts.unrouted` and the others when one is not zero: `<n> events no trigger took` |
 

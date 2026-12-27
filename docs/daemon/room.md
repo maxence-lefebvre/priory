@@ -63,7 +63,8 @@ is stored, so its start survives a restart, and `priory desk` lists it as a `sta
 stall lasted 5 minutes ([desk.md](desk.md#the-next-thing)). Another head waiting for the same resource keeps
 the stall; a different resource starts a new one. A task waiting because room cannot be measured
 holds the queue without a stall. The [sweeper](sweep.md#sweep-scripts-and-the-sweeper) acts on
-stalls.
+stalls. While the stall's sweeper task is active, the stall is the room's turn. With no sweeper, or
+once its sweeper ended and the stall stays, it is the person's turn.
 
 ## Urgent wakes
 
@@ -152,19 +153,29 @@ jam. The jam keeps its start while some head waits, even when another task becom
 stored, so it survives a restart.
 
 Once the head waited [`[queue] jam_after`](../reference/factory.md#queue), 30 minutes by default,
-`priory desk` lists a `jam` row as an alarm:
-`task 3 waits for memory, short 6.0 GB; held by task 7's run promises 4.0 GB since 07:50, task 7
-holds a 10.0 GB grant since 08:12`. Each holder is a live run with its agent's declared `memory`, a
-held [memory grant](#memory-gate), or a person's grant, with the time it started. A run marked for
-an urgent wake ends with `, stops at its next turn end`. The sweeper's and the jam agent's own runs
-take room too, so the line names them with `(sweeper)` or `(jam agent)` after their task, and the
-holders add up to what the head lacks. One Web Push goes out, under the browser's `jam` choice, which
-is on by default. `priory ack jam <id>` turns the row into a warning.
+`priory desk` lists a `jam` row as an alarm. Its first sentence names the head by its key, how long
+it waited and what it lacks, and the holders follow:
+`The queue is full: ENG-12 has waited 31 min for 6.0 GB; held by ENG-7 Fix the login: a 10.0 GB
+grant since 08:12, ENG-9: a run that promises 4.0 GB since 07:50`. Each holder is a live run with its
+agent's declared `memory`, a held [memory grant](#memory-gate), or a person's grant, with its task's
+key and title and the time it started, largest first. Two or more plain runs that each promise less
+than 1 GB fold into one holder, `7 runs promise 3.5 GB`. A run marked for an urgent wake ends with
+`, stops at its next turn end`. The sweeper's and the jam agent's own runs take room too, so they
+show `(sweeper)` or `(jam agent)` after their task, never fold, and the holders add up to what the
+head lacks. The push uses the first sentence alone. One Web Push goes out, under the browser's `jam`
+choice, which is on by default. `priory ack jam <id>` turns the row into a warning.
 
-With several runners, each runner keeps its own jam. A runner posts its jam on the log when it turns
-an alarm and when it ends, and a diocese shows it as `the queue on <runner> is jammed` and sends its
-push ([serve.md](serve.md#several-runners)). The diocese also ends its copy when the runner's
-`priory.runner.alive` says `jam: false`, when the runner leaves the factory, and when its lease ends.
+A jam is the room's turn, not the person's: the web view keeps it out of the Desk's turns, its count
+and its badge. The Desk lists it under Waiting on others, and Work shows it above the queue, each with
+what happens next, such as `It starts when a run ends.` or `The jam agent is on it.`, and the holders
+as a list.
+
+With several runners, each runner keeps its own jam. A runner posts its jam on the log, with its
+head's title and its holders, when it turns an alarm and when it ends. A diocese shows it as
+`The queue on <runner> is full` and sends its push ([serve.md](serve.md#several-runners)). A runner
+of an older release posts no holders, so the diocese shows its first sentence alone. The diocese also
+ends its copy when the runner's `priory.runner.alive` says `jam: false`, when the runner leaves the
+factory, and when its lease ends.
 
 While a stall is open, the jam shows no row, sends no push and starts no agent: the stall has its
 own alarm and sweeper. A stall that ends into backpressure shows the jam at once when it is past

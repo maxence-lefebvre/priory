@@ -842,7 +842,7 @@ fn later<'t>(a: Option<&'t str>, b: Option<&'t str>) -> Option<&'t str> {
 
 /// A key as a sentence names it: without a tracker's or the CLI's scheme, and a schedule's firing
 /// by its trigger, so `schedule:bonjour@2026-12-25T06:00:00Z` reads `bonjour`.
-fn label(key: &str) -> &str {
+pub(crate) fn label(key: &str) -> &str {
     if let Some(firing) = key.strip_prefix("schedule:") {
         return firing
             .split_once('@')
@@ -867,7 +867,7 @@ fn first_line(text: &str) -> &str {
 }
 
 /// How long ago `at` was at `now`, in its largest whole unit: `45 s`, `3 min`, `2 h`, `4 d`.
-fn span(at: &str, now: Timestamp) -> String {
+pub(crate) fn span(at: &str, now: Timestamp) -> String {
     let seconds = at
         .parse::<Timestamp>()
         .map_or(0, |at| now.duration_since(at).as_secs().max(0));

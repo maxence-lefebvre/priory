@@ -218,7 +218,14 @@ export const cardKey = (item) => `${item.kind}:${item.id}`;
 export const cardHref = (key) => `/?card=${encodeURIComponent(key)}`;
 
 /**
- * The deck: every ranked item whose turn is the person's, and every alarm, once each, in the order
+ * Whether a ranked item is the person's turn: theirs, or an alarm that waits on no one else. A jam,
+ * or a stall whose sweeper is still at work, is an alarm the room clears.
+ * @param {any} item
+ */
+const yours = (item) => item.turn?.party === "you" || (item.priority === "alarm" && item.turn?.party !== "room");
+
+/**
+ * The deck: every ranked item that is the person's turn (`yours`), once each, in the order
  * the Desk's list shows them: `deckGroups`' groups, each in the server's order (docs/design/whose-turn.md,
  * slice 8). An ask is quick when the asks listing holds it with options the card draws.
  * @param {any} desk the desk listing @param {any[]} [asks] the asks listing's asks
@@ -227,13 +234,16 @@ export function deckOf(desk, asks = []) {
   const seen = new Set();
   const turns = (desk?.ranked ?? []).filter((/** @type {any} */ item) => {
     const key = cardKey(item);
-    if (seen.has(key) || (item.priority !== "alarm" && item.turn?.party !== "you")) return false;
+    if (seen.has(key) || !yours(item)) return false;
     seen.add(key);
     return true;
   });
   const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
   return deckGroups(turns, (item) => cardOptions(byId.get(String(item.id)))).flatMap((group) => group.items);
 }
+
+/** The queue jams of the desk, of this runner and the others, which Work shows above the queue. @param {any} desk */
+export const jamsOf = (desk) => (desk?.items ?? []).filter((/** @type {any} */ item) => item.kind === "jam");
 
 /** What the Desk lists that is not the person's turn: every other item but the queue, planned holds folded. @param {any} desk @param {any[]} deck */
 export function othersOf(desk, deck) {

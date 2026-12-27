@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryObserver } from "@tanstack/react-query";
+import { abbotOwners } from "./reads/abbots.js";
 import { attention } from "./reads/attention.js";
 import { batch } from "./reads/batch.js";
 import { costs } from "./reads/costs.js";
@@ -84,6 +85,20 @@ test("a moved revision reads the mounted inbox again, and never the flows", asyn
   paths.length = 0;
   await moved(cache);
   assert.deepEqual(paths, ["/api/inbox?unrouted=1"]);
+});
+
+test("a moved revision never reads what the abbots own again, and reads every abbot's panel once for it", async () => {
+  const paths = [];
+  const cache = client({ api: async (path) => (paths.push(path), { abbots: [{ id: "lookout" }], revision: 1 }) });
+  const owners = new QueryObserver(cache, abbotOwners(["lookout"]));
+  owners.subscribe(() => {});
+  new QueryObserver(cache, { queryKey: ["desk"] }).subscribe(() => {});
+  await new Promise((done) => setTimeout(done, 10));
+  assert.deepEqual(owners.getCurrentResult().data, [{ id: "lookout" }]);
+  paths.length = 0;
+  await moved(cache);
+  await moved(cache);
+  assert.deepEqual(paths, ["/api/desk", "/api/desk"]);
 });
 
 test("a moved revision reads the costs after the desk, and not while the desk fails", async () => {

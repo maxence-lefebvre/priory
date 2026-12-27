@@ -4,6 +4,9 @@ import { session } from "../session.js";
 /** Every abbot's panel, as `/api/abbots/{id}` gives each one. */
 export const abbotList = { queryKey: ["abbots"], meta: { read: (api, signal) => api("/api/abbots", signal) } };
 
+/** Every abbot's panel, for what the abbots `ids` own. Read once: it changes only with the factory, which a refresh does not move. */
+export const abbotOwners = (ids) => ({ queryKey: ["abbot-owns", ...[...ids].sort()], meta: { once: true, read: (api, signal) => api("/api/abbots", signal).then((body) => body.abbots) } });
+
 export const abbot = (id) => ({ queryKey: ["abbot", id], meta: { read: (api, signal) => api(`/api/abbots/${encodeURIComponent(id)}`, signal) } });
 
 // A refresh never reads it again: each read makes a new object URL, and the face changes only with the factory.
