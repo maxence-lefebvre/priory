@@ -2,16 +2,85 @@
  * Theme tokens for Priory's web view (DESIGN.md, "Themes").
  * A theme sets colors and the three font roles, nothing else. Each color is one
  * light-dark() pair, so the mode follows color-scheme:
- *   <html data-theme="graphite|indigo|ink|parchment|abbey|slate" data-mode="system|light|dark">
+ *   <html data-theme="cobalt|graphite|indigo|ink|parchment|abbey|slate" data-mode="system|light|dark">
  * The same attributes on any element scope a theme to it, as the Appearance previews do.
- * Graphite is the default. Every theme defines every token below.
+ * Cobalt is the default. Every theme defines every token below.
  */
 :root, [data-mode="system"] { color-scheme: light dark; }
 [data-mode="light"] { color-scheme: light; }
 [data-mode="dark"] { color-scheme: dark; }
 
-/* Graphite (default): a neutral grey ramp, ink actions, one amber accent for what waits on a person */
-:root, [data-theme="graphite"] {
+/* Cobalt (default): ink on white, one cobalt blue for actions and your turn, red for what stopped */
+:root, [data-theme="cobalt"] {
+  --font-display: "Geist", "Geist fallback", system-ui, sans-serif;
+  --font-ui: "Geist", "Geist fallback", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Geist Mono fallback", ui-monospace, monospace;
+  --display-stretch: 100%; --count-stretch: 100%; --count-weight: 640; --count-tracking: 0px; --display-weight: 640;
+
+  --bg: light-dark(#F6F8FB, #181F2C);
+  --surface: light-dark(#FFFFFF, #121722);
+  --raised: light-dark(#EDF1F7, #232D40);
+  --line: light-dark(#DDE2EA, #2E394D);
+  --control-line: light-dark(#7A8598, #6B7990);
+  --bar: light-dark(#FFFFFF, #121722);
+  --text: light-dark(#172032, #F2F5FC);
+  --text-2: light-dark(#344056, #D3DCEC);
+  --text-3: light-dark(#505E73, #AAB8CF);
+  --emph: light-dark(#172032, #F2F5FC);
+  --on-emph: light-dark(#FFFFFF, #121722);
+  --on-emph-2: light-dark(#AAB8CF, #505E73);
+  --action: light-dark(#315AE1, #3459D4);
+  --on-action: light-dark(#FFFFFF, #FFFFFF);
+  --action-soft: light-dark(#E6EEFF, #21365F);
+  --action-text: light-dark(#254FC5, #A7C2FF);
+  --wait: light-dark(#315AE1, #3459D4);
+  --on-wait: light-dark(#FFFFFF, #FFFFFF);
+  --count: light-dark(#254FC5, #A7C2FF);
+  --badge: light-dark(#315AE1, #3459D4);
+  --on-badge: light-dark(#FFFFFF, #FFFFFF);
+  --tile-live: light-dark(#315AE1, #6F94F5);
+  --tile-warn: light-dark(#914809, #E0A060);
+  --tile-danger: light-dark(#AE3040, #C23A4B);
+  --tile-ok: light-dark(#09664D, #3FB389);
+  --tile-hold: light-dark(#6644BC, #A68CF0);
+  --tile-muted: light-dark(#7D889B, #5D6B82);
+  --on-tile: light-dark(#FFFFFF, #FFFFFF);
+  --on-tile-live: light-dark(#FFFFFF, #121722);
+  --warn-text: light-dark(#914809, #FFC58C);
+  --danger-text: light-dark(#AE3040, #FFA5A8);
+  --ok-text: light-dark(#09664D, #82E8BE);
+  --term-bg: light-dark(#161C28, #0C1019);
+  --term-fg: light-dark(#E3EAF7, #E3EAF7);
+  --term-dim: light-dark(#8D9AB0, #8D9AB0);
+  --term-black: light-dark(#8D9AB0, #8D9AB0);
+  --term-red: light-dark(#FFA5A8, #FFA5A8);
+  --term-green: light-dark(#82E8BE, #82E8BE);
+  --term-yellow: light-dark(#FFC58C, #FFC58C);
+  --term-blue: light-dark(#A7C2FF, #A7C2FF);
+  --term-magenta: light-dark(#C3AFFF, #C3AFFF);
+  --term-cyan: light-dark(#7FDCEB, #7FDCEB);
+  --term-white: light-dark(#F2F5FC, #F2F5FC);
+  --scrim: light-dark(rgb(23 32 50 / 0.40), rgb(0 0 0 / 0.64));
+  --you: light-dark(#315AE1, #A7C2FF);
+  --you-line: light-dark(#315AE1, #A7C2FF);
+  --on-you: light-dark(#FFFFFF, #121722);
+  --you-soft: light-dark(#E6EEFF, #21365F);
+  --agent: light-dark(#6644BC, #C3AFFF);
+  --agent-soft: light-dark(#F0EBFC, #2B2548);
+  --ok-soft: light-dark(#E6F8EE, #12362F);
+  --danger-soft: light-dark(#FFEBED, #43242E);
+  /* The review page's diff: word changes on a changed line, and code by kind. */
+  --diff-add-word: light-dark(#BFE6CF, #1C4F40);
+  --diff-del-word: light-dark(#FAD2D7, #632A36);
+  --syn-keyword: light-dark(#6644BC, #C3AFFF);
+  --syn-function: light-dark(#254FC5, #A7C2FF);
+  --syn-constant: light-dark(#155E75, #7FDCEB);
+  --syn-string: light-dark(#86198F, #F0ABFC);
+  --syn-comment: light-dark(#505E73, #AAB8CF);
+}
+
+/* Graphite: a neutral grey ramp, ink actions, one amber accent for what waits on a person */
+[data-theme="graphite"] {
   --font-display: "Instrument Sans", system-ui, sans-serif;
   --font-ui: "Instrument Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;

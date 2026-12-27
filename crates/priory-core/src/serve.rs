@@ -273,6 +273,16 @@ const WEB: &[files::File] = &[
         "design/logo/apple-touch-icon.png"
     ),
     asset!(
+        "/fonts/geist-400-700.woff2",
+        WOFF2,
+        "design/fonts/geist-400-700.woff2"
+    ),
+    asset!(
+        "/fonts/geist-mono-400-600.woff2",
+        WOFF2,
+        "design/fonts/geist-mono-400-600.woff2"
+    ),
+    asset!(
         "/fonts/instrument-sans-400-700.woff2",
         WOFF2,
         "design/fonts/instrument-sans-400-700.woff2"

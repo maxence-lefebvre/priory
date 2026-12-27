@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { Frame } from "../components/Frame.jsx";
 import { SHIPPED_LAYOUT, shellOf, where } from "../frame.js";
-import { useSize } from "../hooks/useScreen.js";
+import { useBottomBar, useSize } from "../hooks/useScreen.js";
 import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
 import { Place } from "../pages/place.js";
 import { abbotOrder, avatar } from "../reads/abbots.js";
@@ -11,6 +11,7 @@ import { abbotOrder, avatar } from "../reads/abbots.js";
 export const Framed = ({ href, abbots: factory, children }) => {
   const abbots = useOrderedAbbots(factory);
   const size = useSize();
+  const bottom = useBottomBar();
   const at = useMemo(() => where(href), [href]);
   const shell = shellOf(at, { size, list: "desk", layout: SHIPPED_LAYOUT });
   const here = href.split("/")[2];
@@ -18,7 +19,7 @@ export const Framed = ({ href, abbots: factory, children }) => {
   return (
     <div id="app">
       <Place.Provider value={place}>
-        <Frame shell={shell} size={size} factory="shop" abbots={abbots} tab={Boolean(factory?.length)} here={here} layout={SHIPPED_LAYOUT} open={1} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
+        <Frame shell={shell} size={size} factory="shop" tab={Boolean(factory?.length)} layout={SHIPPED_LAYOUT} open={1} bottom={bottom} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
       </Place.Provider>
     </div>
   );

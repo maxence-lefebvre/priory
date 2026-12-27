@@ -35,16 +35,19 @@ const Row = ({ href, icon, name, meta, mono }) => (
   <li><a href={href}><Icon name={icon} size="s20" /><span className="mrow"><span className={mono ? "mono" : "mname"}>{name}</span>{meta ? <span className="mmeta">{meta}</span> : null}</span><span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li>
 );
 
-/** The abbots, each a link, or with "Edit order" a row with up and down buttons until "Done" saves. */
-const Abbots = ({ abbots, editing = false }) => (
+/**
+ * The abbots, each a link with how many of its items wait on the person, or with "Edit order" a row
+ * with up and down buttons until "Done" saves.
+ */
+const Abbots = ({ abbots, counts = {}, editing = false }) => (
   <OrderList abbots={abbots} editing={editing} title={<h2>Abbots</h2>}>
-    <ul className="links">{abbots.map((abbot) => <li key={abbot.id}><a href={`/abbots/${encodeURIComponent(abbot.id)}`}><Face name={abbot.name} path={abbot.avatar} />{abbot.name}<span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li>)}</ul>
+    <ul className="links">{abbots.map((abbot) => <li key={abbot.id}><a href={`/abbots/${encodeURIComponent(abbot.id)}`}><Face name={abbot.name} path={abbot.avatar} />{abbot.name}{counts[abbot.id] ? <span className="tag yours num">{`${counts[abbot.id]} yours`}</span> : null}<span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li>)}</ul>
   </OrderList>
 );
 
 const MODE_WORDS = { system: "follows the system", light: "light", dark: "dark" };
 
-/** What the menu lists: the factory's own pages, on a phone the abbots, the journals no abbot owns and the sign-out. */
+/** What the menu lists: the factory's own pages, the abbots, the journals no abbot owns and the sign-out. */
 const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = false }) {
   const { size, abbots: ordered, factory } = usePlace();
   const abbots = ordered ?? [];
@@ -58,7 +61,7 @@ const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = fal
   const flows = newest(cache, "flows")?.workflows;
   const phone = size !== "wide";
   const root = document.documentElement.dataset;
-  const theme = THEMES.find(([key]) => key === root.theme)?.[1] ?? "Graphite";
+  const theme = THEMES.find(([key]) => key === root.theme)?.[1] ?? "Cobalt";
   return (
     <>
       <div className="fhead"><Heading id="menu-title">{factory ?? "This factory"}</Heading>{phone ? <SearchButton compact /> : null}</div>
@@ -71,7 +74,7 @@ const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = fal
         <Row href="/menu/notifications" icon="bell" name="Notifications" meta={status === "on" ? "On for this device" : status === "off" ? "Off for this device" : null} />
         <Row href="/menu/journals" icon="journal" name="Journals" meta={journals ? plural(journals.length, "trigger") : null} />
       </ul>
-      {phone && abbots.length ? <Abbots abbots={abbots} editing={editing} /> : null}
+      {abbots.length ? <Abbots abbots={abbots} counts={desk?.abbots} editing={editing} /> : null}
       {free?.length ? (
         <section aria-labelledby="free-head"><div className="ghead"><h2 id="free-head">Journals with no abbot</h2></div>
           <ul className="links">{free.map((journal) => <Row key={journal.trigger} href={journalHref(journal.trigger, "entries", owners)} icon="journal" name={journal.trigger} meta={journal.summary} mono />)}</ul></section>
