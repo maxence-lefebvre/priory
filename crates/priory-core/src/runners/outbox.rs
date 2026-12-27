@@ -187,6 +187,8 @@ pub(crate) fn tick(
     reports::post(&tx, me, factory)?;
     abbots::post(&tx, me, factory, now, said.is_none())?;
     post(&tx, me, now)?;
+    // A picture's parts come last, a few at a time, so the messages above never wait behind them.
+    super::pictures::pace(&tx, me)?;
     tx.commit()?;
     *said = Some(minute);
     Ok(())
@@ -294,8 +296,8 @@ fn adopt(db: &mut Connection, me: &str) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-/// Publishes the queued messages, oldest first, but only the newest alive message and the newest
-/// want: a lease runs from the last alive message, so a runner back from a long cut sends one
+/// Publishes the queued messages, oldest first, with a picture's parts after every other one, but
+/// only the newest alive message and the newest want: a lease runs from the last alive message, so a runner back from a long cut sends one
 /// instead of one per minute away. A want older than its life says nothing of the room now, so it
 /// goes nowhere. One published twice after a crash adds nothing, since the log keeps the first
 /// message of each id.
@@ -336,12 +338,23 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
         params![fresh_want, WANTED],
     )?;
     let kept = [newest(ALIVE), fresh_want];
+    let (parts, queued): (Vec<_>, Vec<_>) = queued
+        .into_iter()
+        .partition(|(_, message)| message.kind == intake::PICTURE_SENT);
     for (id, message) in queued {
         if [ALIVE, WANTED].contains(&message.kind.as_str()) && !kept.contains(&Some(id)) {
             continue;
         }
         log.publish(OUTPUT, &message)?;
         db.execute("DELETE FROM sends WHERE id = ?1", [id])?;
+    }
+    // A tick's few parts go together, in one round trip on a distant log.
+    let (ids, parts): (Vec<i64>, Vec<Message>) = parts.into_iter().unzip();
+    if !parts.is_empty() {
+        log.publish_all(OUTPUT, &parts)?;
+        for id in ids {
+            db.execute("DELETE FROM sends WHERE id = ?1", [id])?;
+        }
     }
     Ok(())
 }
@@ -398,6 +411,28 @@ mod tests {
             .query_row("SELECT count(*) FROM sends", [], |row| row.get(0))
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn a_pictures_parts_go_after_every_other_queued_message() {
+        let mut db = crate::state::memory();
+        let tx = db.transaction().unwrap();
+        let part = json!({ "runner": "a", "ask": 4, "n": 0, "sha256": "s", "part": 0, "parts": 1, "body": "" });
+        let held = json!({ "key": "k", "runner": "a", "hold": "kept" });
+        send(&tx, &stamped(intake::PICTURE_SENT, part, "picture/a/s/0")).unwrap();
+        send(&tx, &Message::new(HELD, held)).unwrap();
+        tx.commit().unwrap();
+
+        let log = Published::default();
+        flush(&db, &log).unwrap();
+
+        let kinds: Vec<_> = log
+            .0
+            .borrow()
+            .iter()
+            .map(|message| message.kind.clone())
+            .collect();
+        assert_eq!(kinds, [HELD, intake::PICTURE_SENT]);
     }
 
     #[test]

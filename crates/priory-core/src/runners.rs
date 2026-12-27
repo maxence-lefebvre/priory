@@ -22,6 +22,7 @@ mod messages;
 mod named;
 mod outbox;
 mod ownership;
+pub mod pictures;
 mod posts;
 mod remote;
 pub(crate) mod reports;
@@ -143,6 +144,15 @@ pub(crate) fn view(
     }
     if message.kind == REPORT_POSTED {
         reports::mirror(&tx, &message.data, None, trace.factory)?;
+        return Ok(tx.commit()?);
+    }
+    if message.kind == intake::PICTURE_WANTED {
+        let consumer = view_consumer(viewer);
+        pictures::wanted(&tx, &message.data, None, &consumer, trace.factory)?;
+        return Ok(tx.commit()?);
+    }
+    if message.kind == intake::PICTURE_SENT {
+        pictures::received(&tx, &message.data, None, trace.factory)?;
         return Ok(tx.commit()?);
     }
     if message.kind == intake::ABBOT_STATUS {

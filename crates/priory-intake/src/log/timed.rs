@@ -22,6 +22,9 @@ impl Log for Timed {
     fn publish(&self, output: &str, message: &Message) -> Result<Seq> {
         timed(|| self.0.publish(output, message))
     }
+    fn publish_all(&self, output: &str, messages: &[Message]) -> Result<()> {
+        timed(|| self.0.publish_all(output, messages))
+    }
     fn message(&self, seq: Seq) -> Result<Stored> {
         timed(|| self.0.message(seq))
     }

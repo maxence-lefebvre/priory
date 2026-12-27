@@ -634,6 +634,10 @@ fn mirror(tx: &Transaction, message: &Message) -> rusqlite::Result<()> {
     if let Some(plan) = data.get("plan_file") {
         listed["plan_file"] = plan.clone();
     }
+    // An older runner posts no pictures, so its ask lists none, as before.
+    if let Some(pictures) = data.get("pictures") {
+        listed[super::pictures::POSTED] = pictures.clone();
+    }
     tx.execute(
         "INSERT INTO remote_asks (runner, ask, version, data) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (runner, ask) DO UPDATE SET version = excluded.version, data = excluded.data
