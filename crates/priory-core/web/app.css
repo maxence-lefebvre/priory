@@ -1630,7 +1630,20 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .ffold > .facets { margin-top: 8px; }
 .work:not(.wide-board) .whead { padding: 10px 0; }
 .work:not(.wide-board) .whead > * { margin: 0 var(--gutter); }
-.work:not(.wide-board) .whead > .seg { width: calc(100% - 2 * var(--gutter)); }
+.whead > .wviews { grid-template-columns: repeat(2, minmax(max-content, 1fr)); }
+.wviews button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; }
+/* A phone's head is one row: the view control, Runbooks and the search and filter button. */
+.work:not(.wide-board) .whead { position: relative; flex-wrap: nowrap; gap: 10px; }
+.work:not(.wide-board) .whead > * { margin: 0; }
+.work:not(.wide-board) .whead > :first-child { margin-left: var(--gutter); }
+.work:not(.wide-board) .whead > :last-child { margin-right: var(--gutter); }
+.work:not(.wide-board) .whead > .meta { display: none; }
+.work:not(.wide-board) .whead > .wviews { flex: 1; margin-left: 0; }
+.wfind > summary { position: relative; }
+.wfind > summary .num { position: absolute; top: 1px; right: 1px; font: 600 11px/1 var(--font-ui); color: var(--action-text); }
+.wfind[open] { flex-basis: auto; }
+.wfind > .views { position: absolute; z-index: 3; left: 0; right: 0; top: 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px var(--gutter); background: var(--surface); border-bottom: 1px solid var(--line); }
+.wfind > .views > .find { flex: 1 1 100%; max-width: none; }
 .wboard { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); min-height: 0; overflow-x: auto; border-right: 1px solid var(--line); }
 .wboard > .wgroup { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
 .wboard > .wgroup:last-child { border-right: 0; }

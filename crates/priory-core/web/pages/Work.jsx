@@ -396,7 +396,7 @@ const Search = memo(function Search({ query }) {
   );
 });
 
-const VIEW_NAMES = [["floor", "Floor"], ["turn", "By turn"]];
+const VIEW_NAMES = [["floor", "Floor", "panels-top-left"], ["turn", "By turn", "tasks"]];
 const KEYS = {
   floor: [["J K", "move"], ["Enter", "open"], ["S", "say"], ["M", "by turn"], ["/", "search"]],
   turn: [["J K", "move"], ["Enter", "open"], ["Alt ↑ ↓", "reorder, or drag"], ["S", "say"], ["M", "floor"], ["/", "search"]],
@@ -478,7 +478,7 @@ function Board({ wide }) {
   const facets = <Facets picks={picks} specs={specs} items={active} at={`/work?view=${at.view}`} kept={kept} />;
   const head = (
     <Head at={at} meta={meta} ended={ended}>
-      <div className="views"><Search query={at.q} />{size === "compact" ? <details className="ffold"><summary className="btn secondary">Filters{picks.size ? <span className="num">{picks.size}</span> : null}</summary>{facets}</details> : facets}</div>
+      {size === "compact" ? <Find query={at.q} on={picks.size + (at.q ? 1 : 0)}>{facets}</Find> : <div className="views"><Search query={at.q} />{facets}</div>}
     </Head>
   );
   // The floor of an idle factory still draws each machine, empty.
@@ -508,8 +508,19 @@ function pick(event, wide) {
   else go(row.dataset.href);
 }
 
+// A phone keeps the search and the filters behind one button, so the floor's runners come next.
+// A search in the address opens it, so the person sees what filters the list.
+const Find = memo(function Find({ query, on, children }) {
+  return (
+    <details className="ffold wfind" open={query ? true : undefined}>
+      <summary className="iconbtn" aria-label="Search and filter"><Icon name="search" size="s20" />{on ? <span className="num">{on}</span> : null}</summary>
+      <div className="views"><Search query={query} />{children}</div>
+    </details>
+  );
+});
+
 const Head = memo(function Head({ at, meta, ended, children }) {
-  const views = <Segmented options={VIEW_NAMES} value={at.view} label="Arrange the tasks" onPick={(view) => go(withParam(withParam(here(), "group", null), "view", view === "floor" ? null : view))} />;
+  const views = <Segmented className="seg wviews" options={VIEW_NAMES} value={at.view} label="Arrange the tasks" onPick={(view) => go(withParam(withParam(here(), "group", null), "view", view === "floor" ? null : view))} />;
   return (
     <div className="whead">
       <h1>Work</h1>

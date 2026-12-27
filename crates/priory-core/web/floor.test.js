@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentOf, agentsOf, floorOf, sentenceOf, steady } from "./floor.js";
-import { workRows } from "./work.js";
+import { agentOf, agentsOf, cardKind, floorOf, sentenceOf, steady } from "./floor.js";
+import { byTurn, workRows } from "./work.js";
 
 const NOW = Date.parse("2026-12-27T12:00:00Z");
 const ago = (minutes) => new Date(NOW - minutes * 60000).toISOString();
@@ -27,6 +27,22 @@ test("a band holds this machine's running and waiting-on-you tasks by stage, sto
   assert.deepEqual(keys(band.waiting), ["ENG-8", "ENG-14", "ENG-9"], "a queued task folds in its place, even when a pause makes it the person's turn");
   assert.deepEqual(band.answered.map((one) => one.key), ["ENG-12"], "only the last day's");
   assert.deepEqual([band.running, band.stopped], [3, [7]]);
+});
+
+test("a card is blue exactly when By turn puts its task under Waits on you, so a hold that waits for a date folds", () => {
+  const tasks = [
+    task(1, "held", yours("held: one deploy a day")),
+    task(2, "held", { turn: { party: "world", why: "held: one deploy a day, until 2026-12-29T09:00:00Z", since: ago(2) } }),
+    task(3, "blocked", yours("tests failed")),
+    task(4, "asleep", yours("Open the pull request?", { turn: { party: "you", why: "Open the pull request?", on: { kind: "ask" }, since: ago(4) } })),
+    task(5, "asleep", { turn: { party: "agent", why: "autopilot answers it", since: ago(5) } }),
+    task(6, "running"),
+  ];
+  const rows = workRows(tasks, [], NOW);
+  const [band] = floorOf(rows, [], [], "workstation", NOW);
+  const blue = Object.values(band.columns).flat().filter((row) => cardKind(row.task) !== "agent");
+  assert.deepEqual(keys(blue).sort(), keys(byTurn(rows).you).sort());
+  assert.deepEqual(keys(band.waiting), ["ENG-2"], "the date hold is the world's turn, as Priory says");
 });
 
 test("another machine gets its own band, named away once silent, and an empty factory still draws this one", () => {

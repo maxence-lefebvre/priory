@@ -23,7 +23,9 @@ const HERE = [
   card(316, "build", "Rebuild the search index", { state: "blocked", turn: turn("you", "I stopped before replacing the index: the test cluster refused the connection.", 18) }),
   card(304, "plan", "Remember our packing rule?", ask("Save the gift slip rule for every order?")),
   card(306, "review", "How often should stock sync retry?", ask("Double the wait after each failed request, up to ten minutes?")),
-  card(330, "build", "Ship the VAT number on invoices", { state: "held", turn: turn("you", "held: a person holds it until the release on Tuesday", 30, { kind: "hold", id: 2, task: null }) }),
+  card(330, "build", "Ship the VAT number on invoices", { state: "held", turn: turn("you", "held: one deploy a day", 30, { kind: "hold", id: 2, task: null }) }),
+  // A hold that waits for a date is the world's turn, so it folds, as By turn puts it under Waiting on the world.
+  card(343, "build", "Turn on the winter prices", { state: "held", turn: turn("world", "held: one deploy a day, until 2026-12-29T09:00:00Z", 30, { kind: "hold", id: 3, task: null }) }),
   card(320, "build", "Export invoices as PDF", said("I'm checking how long addresses wrap on the second page.", "message")),
   card(323, "land", "Track returns by parcel", said("Running `gh pr create`", "tool")),
   card(318, "plan", "Offer pickup at checkout for every studio within twenty kilometres of the customer", said("Mapped the three studios that can hand orders over the counter", "progress", 3)),
@@ -110,7 +112,8 @@ const laptop = (viewport) => ({
       await expect(canvasElement.querySelector('.fcard[data-key="310"] .cs').textContent).toMatch(/^On implement for \d+ min$/);
     });
     await step("a held task names its reason, and an away machine on an older release gets no stage made up", async () => {
-      await expect(canvasElement.querySelector('.fcard[data-key="330"]').textContent).toMatch(/Held.*held: a person holds it until the release on Tuesday/);
+      await expect(canvasElement.querySelector('.fcard[data-key="330"]').textContent).toMatch(/Held.*held: one deploy a day/);
+      await expect(canvasElement.querySelector('.fcard[data-key="343"]')).toBeNull();
       const desktop = canvasElement.querySelector("#work-machine-desktop");
       await expect(desktop.querySelector(".fstate").textContent).toMatch(/^away since \d\d:\d\d$/);
       await expect(desktop.querySelector(".nostage").textContent).toMatch(/desktop runs a release that sends no stage/);
@@ -151,7 +154,7 @@ export const Reader = {
   parameters: { seed: seeded(BUSY, { picked: HERE[3] }) },
   play: async ({ canvasElement }) => {
     const pane = await within(canvasElement).findByRole("complementary", { name: "Picked task" });
-    await within(pane).findByText(/held: a person holds it until the release on Tuesday/);
+    await within(pane).findByText(/held: one deploy a day/);
     await expect(canvasElement.querySelector('.fcard[data-key="330"]')).toHaveAttribute("aria-current", "true");
     const open = within(pane).getByRole("link", { name: "Open the task" });
     open.focus();

@@ -1847,10 +1847,12 @@ it is. It replaces the Tasks, Runs, Queue and Terminal pages. A view file's `tas
 `queue` and `terminal` panels draw Work, once in each node.
 
 - **Head**: "Work", then "12 active, 1 quiet too long" in `--text-3`, and "4 tasks ended in the last
-  day" as a link to History's Ended. Then a segmented control, Floor and By turn, a Runbooks link,
-  the search box and the facet chips State, Lane, Workflow and Runner. The search and the chips
-  share a row: beside the title at 1440 px, under it at 1280 px. On a phone the four chips fold
-  into one Filters button beside the search, which counts the filters on. The view lives in the
+  day" as a link to History's Ended. Then a segmented control, Floor (`panels-top-left`) and By
+  turn (`tasks`), each segment as wide as its name and icon need, a Runbooks link, the search box
+  and the facet chips State, Lane, Workflow and Runner. The search and the chips share a row:
+  beside the title at 1440 px, under it at 1280 px. On a phone the head is one row under the top
+  bar: the control, which fills what is left, Runbooks, and one search button that opens the search
+  and the chips under the head and counts what filters the list. The counts leave the phone. The view lives in the
   address as `?view=turn`; the floor has none. The facets and `?q=` live there too, and a letter
   typed replaces the address, so Back leaves Work. `?group=` opens By turn at a group: `agents`,
   `room`, `world` or `you`. The older `?view=machine` opens the floor, and `?view=lane` By turn.

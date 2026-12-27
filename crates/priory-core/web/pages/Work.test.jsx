@@ -220,7 +220,7 @@ test("Work opens on the floor: a band per machine, the stage columns as headings
   order(html, 'id="work-machine-workstation"', "Queued and waiting", 'Plan<span class="fn">0', 'Build<span class="fn">2', "Kept back", "Ship the invoices", 'id="work-machine-desktop"', "No stage", "desktop runs a release that sends no stage.", "Reindex the catalog");
   assert.match(html, /<a class="fcard agent" href="\/tasks\/1" data-key="1" data-pane="1">/, "one link, so one stop, that opens the reader");
   assert.doesNotMatch(html, />First</, "a queued task folds, and draws only once opened");
-  assert.match(html, /aria-checked="true"[^>]*>Floor</);
+  assert.match(html, /aria-checked="true"[^>]*><svg[^]*?<\/svg>Floor</, "the view control names each view beside its icon");
 });
 
 test("older addresses land: By machine on the floor, By lane and a group By turn", (t) => {
@@ -235,4 +235,6 @@ test("a phone shows one machine at a time, with a switch that counts each one's 
   assert.match(html, /<nav class="fswitch" aria-label="Machines"><a href="[^"]*machine=workstation">workstation<span class="fn stop">1<\/span><\/a><a href="[^"]*machine=desktop" aria-current="page">desktop<\/a><\/nav>/);
   assert.doesNotMatch(html, /id="work-machine-workstation"/);
   assert.match(html, /<a class="fcard yours" href="\/tasks\/desktop:linear%3AENG-264" data-key="desktop:linear%3AENG-264">/, "a phone opens the task's page, not a reader");
+  assert.match(html, /<details class="ffold wfind"><summary class="iconbtn" aria-label="Search and filter">/, "the search and the filters wait behind one button");
+  assert.match(draw(t, { href: "/work?q=perf", size: "compact" }), /<details class="ffold wfind" open="">.*aria-label="Search and filter"><svg[^]*?<\/svg><span class="num">1<\/span>/, "a search opens it and counts");
 });
