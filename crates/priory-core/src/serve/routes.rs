@@ -69,6 +69,8 @@ pub(super) struct Served {
     pub(super) messages: BTreeMap<String, Option<Trigger>>,
     /// The log and runner files the writes to another runner check.
     pub(super) remote: Remote,
+    /// The repositories the factory names, which a pull request's review page may read.
+    pub(super) repos: Vec<String>,
 }
 
 impl Served {
@@ -94,6 +96,7 @@ impl Served {
                 "workflows": factory.requestable(),
                 "opted_out": factory.not_requestable(),
                 "bands": factory.bands(),
+                "repos": repos(factory),
             })
             .to_string(),
             prices: factory.prices.clone(),
@@ -109,6 +112,7 @@ impl Served {
                     .collect(),
             },
             usage: crate::plan_usage::caps(factory),
+            repos: repos(factory),
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),
             snapshots,
@@ -141,6 +145,17 @@ impl Served {
                 .collect(),
         }
     }
+}
+
+/// The repositories `factory` names, each once, as it writes them.
+fn repos(factory: &Factory) -> Vec<String> {
+    let mut repos: Vec<String> = Vec::new();
+    for repo in factory.named_repos() {
+        if !repos.iter().any(|named| named.eq_ignore_ascii_case(repo)) {
+            repos.push(repo.to_owned());
+        }
+    }
+    repos
 }
 
 /// The listings `http` computes in their own lane.
@@ -178,6 +193,7 @@ pub(super) fn lane(request: &Request) -> Lane {
         {
             Lane::Diff
         }
+        _ if path.starts_with("/api/pulls/") => Lane::Diff,
         "/api/tasks" if query.starts_with("pr=") => Lane::Read,
         _ if LISTED.contains(&path) => Lane::Listing,
         _ => Lane::Read,
@@ -469,6 +485,9 @@ pub(super) fn route(
             .and_then(|rest| rest.split_once('/')) =>
         {
             return super::guides::read(db, home, task, query);
+        }
+        _ if let Some(rest) = path.strip_prefix("/api/pulls/") => {
+            return super::pulls::route(db, home, &served.repos, rest, query);
         }
         _ if let Some((task, read)) = path
             .strip_prefix("/api/tasks/")

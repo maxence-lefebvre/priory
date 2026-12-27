@@ -295,7 +295,8 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   const waits = ask && review?.waits?.ask === ask.id ? ask : null;
   // While the page looks for a send whose reply dropped, nothing else sends: a second answer would
   // race the first.
-  const off = Boolean(sender.pending) || sender.busy || sender.looking;
+  // A review names the commit it read: until the first fetch shows one, nothing sends.
+  const off = !head || Boolean(sender.pending) || sender.busy || sender.looking;
   const armedTimer = useRef(0);
   useEffect(() => () => clearTimeout(armedTimer.current), []);
   // What a tap answers: the ask's revision and options, the drafts and their words, and the head.
@@ -390,6 +391,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
       </div>
       {strip}
       <div className="rvacts rvendacts" ref={foot}>
+        {head ? null : <p className="note" role="status">Sending waits for the diff: the first fetch from GitHub still runs.</p>}
         {waits ? (
           <>
             {(waits.options ?? []).map((option, index) => {

@@ -399,6 +399,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             state::irreversible_asks(&mut db, &factory.workflows)?;
             state::undelegable_asks(&mut db, &factory.workflows)?;
             state::written_steps(&mut db, &factory.workflows)?;
+            state::step_stages(&mut db, &factory.workflows)?;
             state::wake_bands(&mut db, &factory.workflows)?;
             // A reload that jails a workflow probes as a start would.
             if !probed && factory.sandboxed() {

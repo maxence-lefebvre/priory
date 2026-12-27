@@ -73,6 +73,7 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Runner     | A machine that runs agents, named by its Tailscale hostname              | runner       | the host         |
 | Trigger    | An event source, a filter and the workflow its events start              | automation   | watch            |
 | Workflow   | The typed steps a task goes through                                       |              | brief and rules  |
+| Stage      | Where a step sits in a task's life: Plan, Build, Review or Land, from its `stage` key or worked out from its decider and effect |  |                  |
 | Task       | One unit of work, from intake to an outcome                               |              | pick             |
 | Run        | One stretch of an agent process's work on a task, from its start or a wake to its sleep or exit. A kept run's process outlives its sleep, and the run its task's next wake starts uses the same process | run | worker launch |
 | Kept run   | A run that ended asleep while Priory keeps its agent process              |              |                  |

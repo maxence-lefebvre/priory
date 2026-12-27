@@ -37,7 +37,9 @@ after any command, before a `--`, does the same. Each exits 0, on stdout."#,
 A warning with a code prints as `warning[CODE]:`, such as `warning[green-trusts-any]:`, and prints
 nothing once the file it is about acknowledges it.
 
-With `--explain`, a factory with a debate step gets a last table, each debate's worst case. A
+With `--explain`, a table after the verified outcomes lists each step with its stage and whether
+its `stage` key or the rule gave it, `key` or `rule`, and `stages` in the JSON. A factory with a
+debate step gets a last table, each debate's worst case. A
 factory with `[sandboxes]` gets a table of each workflow with its sandbox, its kind and its `read`,
 `write` and `env`, or `-` for none. On a machine without `bwrap`, it refuses each workflow that
 turns a sandbox on.
@@ -49,6 +51,7 @@ or `the person's own credentials` for an agent with no `secrets`, and `credentia
             "reference/keep-busy.md#zone-keys",
             "reference/workflows.md#irreversible-steps-and-their-gates",
             "reference/workflows.md#debate-steps",
+            "reference/workflows.md#stages",
             "daemon/sandboxes.md",
             "daemon/secrets.md",
             "reference/readiness.md",
@@ -57,7 +60,7 @@ or `the person's own credentials` for an agent with no `secrets`, and `credentia
         flags: &[
             (
                 "--explain",
-                "lists each irreversible step with what approves it, and the outcomes the daemon verifies",
+                "lists each irreversible step with what approves it, the outcomes the daemon verifies and each step's stage",
             ),
             ("--json", "prints the explanation or the score as JSON"),
             (
@@ -82,8 +85,10 @@ or `the person's own credentials` for an agent with no `secrets`, and `credentia
         verb: "draw",
         summary: "Prints a workflow as a Mermaid flowchart",
         usage: &["priory draw [DIR] WORKFLOW"],
-        about: r#"Prints the workflow `WORKFLOW` of the factory in `DIR` as a Mermaid flowchart."#,
-        see: &[],
+        about: r#"Prints the workflow `WORKFLOW` of the factory in `DIR` as a Mermaid flowchart, with each
+stage's steps in a subgraph: Plan, Build, Review and Land, in that order, each only when it has a
+step."#,
+        see: &["reference/workflows.md#stages"],
         flags: &[],
     },
     Command {

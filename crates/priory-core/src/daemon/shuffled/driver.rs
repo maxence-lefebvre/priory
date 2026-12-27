@@ -108,6 +108,10 @@ pub(super) struct Shuffle {
     /// The branches the daemon cannot read at the next result.
     unread: BTreeSet<String>,
     ids: u128,
+    /// The runner this daemon is, in a factory with runners.
+    pub(super) runner: Option<&'static str>,
+    /// The minute of its last alive message.
+    said: Option<i64>,
 }
 
 impl Drop for Shuffle {
@@ -117,18 +121,24 @@ impl Drop for Shuffle {
     }
 }
 
-fn trace(factory: &Factory) -> Trace<'_> {
+fn trace<'a>(factory: &'a Factory, runner: Option<&str>) -> Trace<'a> {
     Trace {
         factory,
         revision: None,
         machine: None,
-        runner: None,
+        runner: runner.map(str::to_owned),
         usage: |_, _| None,
     }
 }
 
 impl Shuffle {
     pub(super) fn new(case: u64) -> Shuffle {
+        Shuffle::on(case, None)
+    }
+
+    /// A shuffle whose daemon is `runner` of a factory with runners, on a log that gives back each
+    /// message it publishes at once.
+    pub(super) fn on(case: u64, runner: Option<&'static str>) -> Shuffle {
         clock::install();
         let now = jiff::Timestamp::now()
             .round(jiff::Unit::Second)
@@ -145,7 +155,10 @@ impl Shuffle {
             ("agents/implementer/agent.md", AGENT),
             ("workflows/implement.toml", WORKFLOW),
             ("triggers/agent-label.toml", TRIGGER),
-        ] {
+        ]
+        .into_iter()
+        .chain(runner.map(|_| ("runners/a.toml", "platform = { os = \"linux\" }\n")))
+        {
             let file = dir.join(path);
             std::fs::create_dir_all(file.parent().expect("a parent")).expect("a folder");
             std::fs::write(file, text).expect("a factory file");
@@ -153,6 +166,10 @@ impl Shuffle {
         let factory = priory_factory::rules::validated(&dir).expect("the factory loads");
         std::fs::copy(template(), dir.join("state.db")).expect("the state copies");
         let db = state::open_at(&dir.join("state.db")).expect("the state opens");
+        if let Some(runner) = runner {
+            db.execute("INSERT INTO runner (id, name) VALUES (1, ?1)", [runner])
+                .expect("the runner names itself");
+        }
         let kit = crate::kit::Fetchers::new(&db, &factory, &dir).expect("the kit loads");
         Shuffle {
             dir,
@@ -168,6 +185,8 @@ impl Shuffle {
             worktree: BTreeMap::new(),
             unread: BTreeSet::new(),
             ids: 0,
+            runner,
+            said: None,
         }
     }
 
@@ -238,7 +257,7 @@ impl Shuffle {
             .optional()
             .expect("inbox read")
             .is_some();
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         state::handle(&mut self.db, &message, &trace, None).expect("the message applies");
         self.delivered.push(message);
         Done {
@@ -344,6 +363,25 @@ impl Shuffle {
                 released: self.task(task),
                 ..self.act(task, json!({ "act": "release" }))
             },
+            Step::Reopen { task } => {
+                let Some(id) = self.task(task) else {
+                    return skipped();
+                };
+                let ended: bool = self
+                    .db
+                    .query_row(
+                        "SELECT state IN ('failed', 'dropped') FROM tasks WHERE id = ?1",
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .expect("the task reads");
+                match ended {
+                    // At its model step: a revive into `approve-pr` asks again without the
+                    // says its task kept, which the rules count as unheard.
+                    true => self.act(task, json!({ "act": "revive", "step": "implement" })),
+                    false => skipped(),
+                }
+            }
             Step::Restart => self.restart(),
             Step::Upgrade => {
                 self.restart();
@@ -448,7 +486,7 @@ impl Shuffle {
     }
 
     fn call(&mut self, session: &str, tool: &str, arguments: Value) -> Result<String, String> {
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         let (worktree, unread) = (&self.worktree, &self.unread);
         let head = |_: &Path, branch: &str| {
             (!unread.contains(branch))
@@ -475,7 +513,7 @@ impl Shuffle {
     }
 
     fn signal(&mut self, signal: &Signal, call: &str) {
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         once(&mut self.db, Some(call), |db| {
             let kill = state::signal(db, signal, None, &trace, &|_| false)?;
             Ok(("ok".to_owned(), kill))
@@ -553,7 +591,7 @@ impl Shuffle {
                 })
             }
         };
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         crate::head_reads::found(&mut self.db, &trace, (&resource, &head, seq), found)
             .expect("the read applies");
         Done::default()
@@ -586,7 +624,7 @@ impl Shuffle {
             },
             call: None,
         };
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         let github = &self.github;
         let head = |_: &Path, branch: &str| github.branches.get(branch).cloned();
         let reply =
@@ -623,7 +661,7 @@ impl Shuffle {
             },
             call: Some(call),
         };
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         let github = &self.github;
         let head = |_: &Path, branch: &str| github.branches.get(branch).cloned();
         let reply =
@@ -676,7 +714,7 @@ impl Shuffle {
         };
         act["task"] = json!(task);
         let act: Act = serde_json::from_value(act).expect("an act line");
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         let _ = tools::act(&mut self.db, &act, &trace).expect("the act applies");
         Done::default()
     }
@@ -690,10 +728,32 @@ impl Shuffle {
         Done::default()
     }
 
+    /// As a runner's daemon does each pass: its tick queues its claims and holds, the flush
+    /// publishes them, and it reads them back, until it queues nothing more.
+    fn relay(&mut self) {
+        let Some(me) = self.runner else {
+            return;
+        };
+        for _ in 0..8 {
+            crate::runners::tick(&mut self.db, me, &self.factory, self.now, &mut self.said)
+                .expect("the tick queues");
+            let log = super::relayed::Relayed::default();
+            crate::runners::flush(&self.db, &log).expect("the flush publishes");
+            let published = log.0.into_inner();
+            if published.is_empty() {
+                return;
+            }
+            for message in published {
+                self.handle(message);
+            }
+        }
+    }
+
     /// One daemon pass over what does not need tmux: held answers, timers, queued tasks, the
     /// actions of code steps and the start of each run the queue admits.
     pub(super) fn pass(&mut self) {
-        let trace = trace(&self.factory);
+        self.relay();
+        let trace = trace(&self.factory, self.runner);
         let github = &self.github;
         let head = |_: &Path, branch: &str| github.branches.get(branch).cloned();
         tools::undo::tick(&mut self.db, &trace, &head).expect("held answers apply");
@@ -713,7 +773,7 @@ impl Shuffle {
     /// Types each queued prompt an idle run may take, as the daemon pastes it in tmux, and the
     /// agent's `UserPromptSubmit` hook confirms it.
     fn type_prompts(&mut self) {
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         for _ in 0..8 {
             let Some(found) = state::next_attempt(&self.db, &[]).expect("prompts read") else {
                 return;
@@ -735,7 +795,7 @@ impl Shuffle {
 
     /// Opens the pull requests of each task at `open-pr`, as `open_pr` would on GitHub.
     fn perform(&mut self) {
-        let trace = trace(&self.factory);
+        let trace = trace(&self.factory, self.runner);
         for due in state::actionable(&self.db, &self.factory.workflows).expect("actions read") {
             let step = self.factory.workflows[&due.workflow]
                 .value
@@ -789,11 +849,11 @@ impl Shuffle {
             load: 0.0,
             cpus: 64,
         });
-        for _ in 0..4 {
+        for _ in 0..8 {
             let pass = state::admissible(
                 &self.db,
                 &self.factory,
-                None,
+                self.runner,
                 &share,
                 || &room,
                 &|_| true,
@@ -804,6 +864,14 @@ impl Shuffle {
             let Some(admission) = pass.admission else {
                 return;
             };
+            if let Some(me) = self.runner
+                && crate::runners::cleared(&mut self.db, me, admission.task)
+                    .expect("the claim reads")
+                    != Some(true)
+            {
+                self.relay();
+                continue;
+            }
             let session = match state::resumable(&self.db, admission.task, "implementer")
                 .expect("sessions read")
             {
@@ -846,7 +914,7 @@ impl Shuffle {
                 },
             )
             .expect("the run starts");
-            let trace = trace(&self.factory);
+            let trace = trace(&self.factory, self.runner);
             state::signal(
                 &mut self.db,
                 &hook("SessionStart", &session),

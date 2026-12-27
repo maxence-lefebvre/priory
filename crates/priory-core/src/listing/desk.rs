@@ -579,4 +579,50 @@ mod tests {
             .unwrap();
         assert_eq!(prompts(), Vec::<String>::new());
     }
+
+    #[test]
+    fn a_claim_that_has_not_come_back_for_15_minutes_is_an_alarm_while_the_log_answers() {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('cli:k', 'w', 'build', 'ready', 't', 'e');",
+        )
+        .unwrap();
+        db.execute("UPDATE tasks SET reason = ?1", [crate::runners::CLAIMING])
+            .unwrap();
+        let alarmed = || alarm(&db, "claim", &json!(1), Timestamp::now()).unwrap();
+        assert_eq!(alarmed(), None, "a claim on its way is no alarm");
+
+        db.execute_batch("UPDATE claim_waits SET since = '2026-01-01T00:00:00Z'")
+            .unwrap();
+        assert_eq!(
+            alarmed(),
+            Some(("task cli:k waits for its claim".to_owned(), Some(1)))
+        );
+        let what: String = rows(&db, &desk_items(), [])
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == "claim")
+            .unwrap()["what"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            what,
+            "its claim of cli:k has not come back from the log since 2026-01-01T00:00:00Z: \
+             check its runners with priory runners, then drop it with priory cancel 1 or \
+             request it again"
+        );
+
+        db.execute_batch(
+            "INSERT INTO log_link (id, since, error) VALUES (1, '2026-01-01T00:00:00Z', 'down')",
+        )
+        .unwrap();
+        assert_eq!(alarmed(), None, "the log's own banner says it");
+        db.execute_batch("DELETE FROM log_link; UPDATE tasks SET reason = NULL")
+            .unwrap();
+        assert_eq!(alarmed(), None, "the claim came back");
+    }
 }

@@ -58,6 +58,7 @@ pub(super) fn settings(
     state::irreversible_asks(db, &factory.workflows)?;
     state::undelegable_asks(db, &factory.workflows)?;
     state::written_steps(db, &factory.workflows)?;
+    state::step_stages(db, &factory.workflows)?;
     state::wake_bands(db, &factory.workflows)?;
     search::configure(db, embedder)?;
     runners::name(db, trace.runner.as_deref(), false)?;

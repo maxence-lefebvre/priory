@@ -11,6 +11,7 @@
       "key": "linear:ENG-7",
       "workflow": "implement",
       "step": "build",
+      "stage": "build",
       "state": "running",
       "band": "now",
       "lane": "web",

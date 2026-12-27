@@ -1,4 +1,5 @@
 use crate::factory::{By, Decider, Effect, Step, Workflow};
+use crate::stage::Stage;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -9,8 +10,23 @@ pub fn mermaid(workflow: &Workflow) -> String {
     };
     let mut out =
         String::from("flowchart TD\n    classDef irreversible stroke:#c00,stroke-width:3px\n");
-    for (index, step) in workflow.steps.iter().enumerate() {
-        let _ = writeln!(out, "    {}", declaration(index, step));
+    for stage in Stage::ALL {
+        let steps: Vec<_> = workflow
+            .steps
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| crate::stage::stage(workflow, step).0 == stage)
+            .collect();
+        if steps.is_empty() {
+            continue;
+        }
+        let name = stage.name();
+        let title = name[..1].to_uppercase() + &name[1..];
+        let _ = writeln!(out, "    subgraph {name}[\"{title}\"]");
+        for (index, step) in steps {
+            let _ = writeln!(out, "        {}", declaration(index, step));
+        }
+        let _ = writeln!(out, "    end");
     }
     let terminals: BTreeSet<&str> = workflow
         .steps

@@ -2043,7 +2043,7 @@ it follows, when it is newer than the one it has. A release before `doing` skips
 | `runner` | string | The runner that holds the task |
 | `key` | string | The task's key |
 | `version` | integer | Raised by every task post of the runner, so a later post of the key wins. A post of `doing` alone repeats the version of the task's last post |
-| `task` | object, absent | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps`, `pull_request` and `doing`, the last only when the task has one. Absent in a post of `doing` alone. Each text is cut at 4 KB, a request or issue description at 20 KB, each list keeps its newest 40, and a result's attachments keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest results, then asks, then steps go, and `dropped` counts what each list lost, such as `{"results": 3}`, and under `links` the links of the results it dropped. A link is never cut. Then the plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and `dropped` names what each lost, such as `{"plan": ["data"]}` |
+| `task` | object, absent | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `stage`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps`, `pull_request` and `doing`, the last only when the task has one. Absent in a post of `doing` alone. Each text is cut at 4 KB, a request or issue description at 20 KB, each list keeps its newest 40, and a result's attachments keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest results, then asks, then steps go, and `dropped` counts what each list lost, such as `{"results": 3}`, and under `links` the links of the results it dropped. A link is never cut. Then the plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and `dropped` names what each lost, such as `{"plan": ["data"]}`. An older runner's task has no `stage`, and a reader shows none rather than work it out |
 | `doing` | object, absent | In a post of `doing` alone: `text`, one sentence of at most 140 characters, `source`, `tool`, `message` or `progress`, and `time`. Absent in a task post, whose `task` carries it |
 
 ```json
@@ -2055,6 +2055,7 @@ it follows, when it is newer than the one it has. A release before `doing` skips
     "key": "linear:ENG-7",
     "workflow": "implement",
     "step": "build",
+    "stage": "build",
     "state": "running",
     "band": "now",
     "lane": "web",

@@ -114,11 +114,11 @@ impl Postgres {
     }
 }
 
-/// How long a quiet connection waits before TCP checks the server is there, and between checks.
 /// The most bytes of messages one read carries past the first: a 4 Mbit/s link carries them in
 /// about 2 seconds, well within the default timeout of 10.
 const READ_BYTES: i64 = 1024 * 1024;
 
+/// How long a quiet connection waits before TCP checks the server is there, and between checks.
 const KEEPALIVE: Duration = Duration::from_secs(10);
 
 /// Runs `operation` on `client`, or on a new connection when there is none or the server dropped

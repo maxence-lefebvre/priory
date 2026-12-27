@@ -239,9 +239,12 @@ opens fetches nothing, and a video still loads nothing before Play video:
 
 1. The page reads `/api/asks/<runner>:<ask>/pictures/<n>?v=SHA256`. With no copy, the server
    publishes [`priory.ask.picture.wanted`](../reference/events.md#prioryaskpicturewanted) and
-   answers `202`, at most once a minute per picture. One thread publishes the wants in turn, so a
-   hung log holds no request and 50 pictures hold one log connection. The page reads again after 1, 2, 4, 8, 15 and 30 seconds, counted again from each
-   read that finds more parts, and keeps the box's height meanwhile. After 1 second the box says
+   answers `202`, at most once a minute per picture. One thread publishes the wants, so a hung
+   log holds no request. The wants that wait while it publishes go together in one statement on
+   one connection, so 40 pictures cost a distant desk the round trips of one publish. When
+   a publish fails, or the thread stops, every waiting read answers with why. The page reads
+   again after 1, 2, 4, 8, 15 and 30 seconds, counted again from each read that finds more parts,
+   and keeps the box's height meanwhile. After 1 second the box says
    `Fetching it from <runner>`.
 2. The owner reads the want. It answers another runner's daemon or a view-only machine, and no
    other consumer. It checks it still keeps those bytes with that hash, and sends them as
@@ -259,8 +262,9 @@ While a picture is on its way, the ask's answer waits for it as for a picture th
 
 The pace keeps every reader moving. A 5 MB video takes about 50 seconds, and a 200 KB picture
 about 2. When several sends are under way, the one with the fewest parts left goes first, so a
-small picture does not wait behind a large ask's. The owner publishes a second's parts in one
-transaction. Every machine reads every part, and acknowledges parts together with the next other
+small picture does not wait behind a large ask's. The oldest send still gets one part each
+second, so small pictures that keep coming never hold a video past the hour a send may last. The
+owner publishes a second's parts in one transaction. Every machine reads every part, and acknowledges parts together with the next other
 message or at the end of what it read, so a video costs a distant reader few round trips.
 
 A reader reads at most 1 MB of messages at once on a Postgres log, and always one, so a slow link

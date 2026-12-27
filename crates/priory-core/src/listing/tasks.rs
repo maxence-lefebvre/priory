@@ -1,6 +1,6 @@
 //! The task and run listings, and the tasks that hold a pull request.
 
-use super::{CONDITIONS, ME, TITLE, UNPARKED, mark_changed, places, rows};
+use super::{CONDITIONS, ME, STAGE, TITLE, UNPARKED, mark_changed, places, rows};
 use crate::state;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -168,7 +168,7 @@ fn tasks_since(
     let query = format!(
         "{} SELECT id, key, workflow, step, state, band, lane, reason, queue.place AS position,
            generation, retired, tldr, changed AS since, grade, grade_reason, progress, {CONDITIONS},
-           {TITLE}, batch, added_by, coalesce(labels, '{{}}') AS labels,
+           {TITLE}, batch, added_by, coalesce(labels, '{{}}') AS labels, {STAGE},
            (SELECT json_object('text', doings.text, 'source', doings.source, 'time', doings.time)
               FROM doings WHERE doings.task = tasks.id) AS doing
          FROM tasks LEFT JOIN queue USING (id)

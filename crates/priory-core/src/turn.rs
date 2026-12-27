@@ -62,9 +62,9 @@ pub const STATES: [&str; 9] = [
 ];
 
 /// The desk item kinds the turn has a rule for.
-pub const DESK_KINDS: [&str; 23] = [
+pub const DESK_KINDS: [&str; 24] = [
     "ask", "delivery", "blocked", "failed", "prompt", "command", "held", "batch", "sweep",
-    "memory", "memories", "pattern", "stall", "jam", "report", "retired", "todo", "base",
+    "memory", "memories", "pattern", "stall", "jam", "report", "retired", "todo", "base", "claim",
     "comment", "queue", "worktree", "review", "unrouted",
 ];
 
@@ -170,7 +170,7 @@ pub fn desk_party(kind: &str) -> Option<Party> {
         "delivery" | "prompt" | "command" | "sweep" | "memory" | "memories" | "pattern"
         | "report" | "retired" | "todo" | "comment" | "worktree" | "review" | "ask"
         | "unrouted" => Some(Party::You),
-        "base" => Some(Party::World),
+        "base" | "claim" => Some(Party::World),
         "stall" | "jam" | "queue" => Some(Party::Room),
         "blocked" | "failed" | "held" | "batch" => Some(Party::You),
         _ => None,
