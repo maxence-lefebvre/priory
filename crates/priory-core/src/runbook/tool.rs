@@ -1,5 +1,5 @@
 //! The agents' `runbook` tool: a task's run opens a standalone runbook, or closes one its own task
-//! opened (docs/design/standalone-runbooks.md#how-it-starts). Its arguments are untrusted, so it
+//! opened (docs/daemon/runbooks.md#how-it-starts). Its arguments are untrusted, so it
 //! takes the body of `POST /api/runbooks` and every check of that endpoint.
 
 use super::fold;

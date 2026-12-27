@@ -923,7 +923,7 @@ read from its entries and their pull requests on each request, and are never sto
 steps, gates, notes and order come from the [`priory.runbook.*` messages](events.md#runbooks) that
 `priory runbook` publishes. See
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page) and
-[docs/design/standalone-runbooks.md](../design/standalone-runbooks.md).
+[docs/daemon/runbooks.md](../daemon/runbooks.md).
 
 | Field | Meaning |
 | ----- | ------- |
