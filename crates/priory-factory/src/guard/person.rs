@@ -16,6 +16,7 @@ pub const PERSON_VERBS: &[&str] = &[
     "hold",
     "move",
     "say",
+    "unsay",
     "overturn",
     "pause",
     "unpause",
@@ -185,6 +186,17 @@ mod tests {
             "priory journal get history --from daily",
         ] {
             assert_eq!(hit(command), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn an_agents_shell_cannot_take_back_a_persons_say_in_either_form() {
+        for command in [
+            "priory unsay 7 12",
+            "priory unsay ~/factory cli:a a:7",
+            "env -u PRIORY_SESSION priory unsay b:cli:a a:late/3",
+        ] {
+            assert_eq!(hit(command).as_deref(), Some("priory-person"), "{command}");
         }
     }
 
