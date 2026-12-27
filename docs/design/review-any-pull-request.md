@@ -8,6 +8,11 @@ the guide, who may open what, and what the server changes.
 Status: designed. No slice is on `main`. The design page with the mockups is a private artifact
 that the person reviewed.
 
+Decided by the person, after the design review:
+
+- The guide starts on a press, never on open.
+- Approve and Request changes ship in the last slice, after Comment and the guide.
+
 ## What the page has today
 
 The page reads 13 endpoints, all under `/api/tasks/{id}/`: `files`, `diff`, `description`, four
