@@ -1827,6 +1827,9 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .add { color: var(--ok-text); }
 .del { color: var(--danger-text); }
 .rvacts { flex: none; display: flex; gap: 8px; padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bar); }
+.rvacts:has(.rvquizacts:not(:empty)) { flex-wrap: wrap; }
+.rvquizacts { display: contents; }
+.rvacts:has(.rvquizacts:not(:empty)) .btn.primary { flex: 1 0 auto; }
 .rvacts .btn.primary { flex: 1; min-width: 0; justify-content: space-between; }
 .rvacts .btn.primary > span { overflow: hidden; text-overflow: ellipsis; }
 .rvacts .btn kbd { background: transparent; color: inherit; border-color: currentColor; }

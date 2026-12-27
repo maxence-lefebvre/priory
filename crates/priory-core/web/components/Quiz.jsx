@@ -1,6 +1,7 @@
 // The guide's quiz (DESIGN.md, Review): a reading aid that blocks nothing. Its keys, 1 to 4, Enter and
 // S, act only while the quiz holds the focus, so no key of it ever answers the ask.
 import { memo, useState } from "react";
+import { createPortal } from "react-dom";
 import { marked } from "../diffs.js";
 import { failureWords } from "../session.js";
 import { Icon } from "./Icon.jsx";
@@ -13,9 +14,11 @@ const citeName = (cite) => (cite ? marked(cite.file?.path ?? cite.name).text : "
 /**
  * `questions` of the guide, `answers` the server's by question id, `cited` each question's lines as
  * placed on the diff on screen, `score` from guide.js. `onAnswer(id, option)` resolves with the
- * server's grade, `onCite(cite)` shows a question's lines, `onSkip` leaves the quiz.
+ * server's grade, `onCite(cite)` shows a question's lines, `onSkip` leaves the quiz. `foot`, an
+ * element of the page's foot, holds the quiz's buttons, so none of them is ever under the fold.
+ * React carries a key on them to the quiz's own handler through the portal.
  */
-export const Quiz = memo(function Quiz({ questions, answers, first, cited, score, head, stepOf, onAnswer, onCite, onSkip, onRetake, wide }) {
+export const Quiz = memo(function Quiz({ questions, answers, first, cited, score, head, stepOf, onAnswer, onCite, onSkip, onRetake, wide, foot = null }) {
   const firstOpen = questions.findIndex((question) => !answers?.[question.id]);
   const [index, setIndex] = useState(firstOpen < 0 ? questions.length : firstOpen);
   const [picked, setPicked] = useState(null);
@@ -55,6 +58,7 @@ export const Quiz = memo(function Quiz({ questions, answers, first, cited, score
     setPicked(null);
     return undefined;
   };
+  const acts = (buttons) => (foot ? createPortal(buttons, foot) : <div className="gdacts">{buttons}</div>);
   const onKeyDown = (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest?.("a, input, textarea")) return;
     const number = Number(event.key);
@@ -85,7 +89,7 @@ export const Quiz = memo(function Quiz({ questions, answers, first, cited, score
           );
         })}</ol>
         <p className="gdnote">{`The score belongs to commit ${short(head)} and this guide. A push or a new guide resets it. It stays on this machine.`}</p>
-        <div className="gdacts"><button type="button" className="btn secondary" onClick={again}>Take it again <kbd>R</kbd></button></div>
+        {acts(<button type="button" className="btn secondary" onClick={again}>Take it again <kbd>R</kbd></button>)}
       </section>
     );
   }
@@ -118,13 +122,13 @@ export const Quiz = memo(function Quiz({ questions, answers, first, cited, score
         </div>
       ) : null}
       {error ? <p className="note fail" role="alert">{error}</p> : null}
-      <div className="gdacts">
+      {acts(<>
         {!graded ? <button type="button" className="btn primary" disabled={picked == null || sending} onClick={check}>{sending ? <><span className="busy" aria-hidden="true" />Checking</> : <>Check <kbd>Enter</kbd></>}</button>
           : graded.right ? <button type="button" className="btn primary" onClick={() => move(index + 1)}>{index + 1 < questions.length ? "Next question" : "See the score"} <kbd>Enter</kbd></button>
           : <button type="button" className="btn primary" onClick={enter}>Try again <kbd>Enter</kbd></button>}
         {wrong ? <button type="button" className="btn secondary" onClick={() => move(index + 1)}>{index + 1 < questions.length ? "Next question" : "See the score"}</button> : null}
-        <button type="button" className="btn secondary" onClick={onSkip}>Skip the quiz <kbd>S</kbd></button>
-      </div>
+        <button type="button" className="btn secondary" onClick={onSkip}>Skip <kbd>S</kbd></button>
+      </>)}
     </section>
   );
 });

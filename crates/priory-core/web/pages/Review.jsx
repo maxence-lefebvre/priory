@@ -134,10 +134,14 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const [treeShows, setTreeShows] = useState("all");
   const outsideSet = useMemo(() => new Set(walk.outside.files), [walk.outside.files]);
   const only = walk.ready && (treeShows === "outside" || walk.station === "outside") ? outsideSet : null;
+  // The files the diff lists: the tree's, so "Outside the guide" shows the same files in both.
+  const seen = useMemo(() => (only ? entries.filter((file) => only.has(file)) : entries), [only, entries]);
   const walked = walk.ready && walk.station && walk.station !== "outside" && walk.station !== "quiz" ? walk.steps.find((one) => String(one.n) === walk.station) ?? null : null;
   // The line a wrong answer moved the diff to, and the file it moved from, until Back.
   const [cited, setCited] = useState(null);
   const [guideRoot, setGuideRoot] = useState(null);
+  // The foot's slot for the quiz's buttons (Quiz.jsx).
+  const [quizFoot, setQuizFoot] = useState(null);
   const [marks, setMarks] = useState(EMPTY);
   useEffect(() => {
     setMarks(pull ? load(localStorage, pull) : EMPTY);
@@ -238,8 +242,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     step();
   }, [holds, currentKey]);
   const fileAt = (key) => (key ? byKey.get(key) : null);
-  const current = (shownKey && fileAt(shownKey) && entries.includes(fileAt(shownKey)) ? fileAt(shownKey) : null) ?? named ?? entries[0] ?? null;
-  const currentAt = entries.indexOf(current);
+  const current = (shownKey && fileAt(shownKey) && seen.includes(fileAt(shownKey)) ? fileAt(shownKey) : null) ?? (named && seen.includes(named) ? named : null) ?? seen[0] ?? null;
+  const currentAt = seen.indexOf(current);
   // At a press, the current file as it is now, which the bar names after the same reading.
   const currentNow = () => {
     const key = currentKey();
@@ -276,12 +280,14 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }, [id, address.place, keyOf, choose]);
   const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
   const step = (by) => {
-    const at = entries.indexOf(currentNow());
-    open(entries[at < 0 ? 0 : at + by]);
+    const at = seen.indexOf(currentNow());
+    open(seen[at < 0 ? 0 : at + by]);
   };
   // A file at a line: on a wide screen the diff goes there; on a phone, so does the Diff place.
   const openAt = (file, line, side = "new") => {
     if (!file) return;
+    // A file outside the list on screen brings back every file.
+    if (only && !only.has(file)) setTreeShows("all");
     clicked.current = null;
     setOpened(file);
     choose(keyOf.get(file));
@@ -352,7 +358,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       root.removeEventListener("scroll", onScroll);
       sized.disconnect();
     };
-  }, [root, entries, refresh]);
+  }, [root, seen, refresh]);
 
   const keys = (event) => {
     const ask = openAsk(task);
@@ -435,11 +441,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const list = filesState ?? (
     <>
       {listed.cut ? <p className="note pad">{`The diff has ${listed.total} files: these are its first ${files.length}.`}</p> : null}
-      {entries.map((file, index) => {
+      {seen.map((file, index) => {
         const key = keyOf.get(file);
         const shown = marked(file.path).text;
         // Two files whose names read the same get names a screen reader tells apart.
-        const label = twins.has(shown) ? `${shown}, file ${index + 1} of ${entries.length}` : shown;
+        const label = twins.has(shown) ? `${shown}, file ${index + 1} of ${seen.length}` : shown;
         return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"} wrap={!wide}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
           seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek} step={stepOn(file)} guided={guidedOf(file)} />;
@@ -450,7 +456,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const treeChoice = walk.ready ? <Segmented className="seg ftshow" options={[["all", `All ${files.length}`], ["outside", `Outside ${outsideCount}`]]} value={only ? "outside" : "all"} onPick={setTreeShows} label="Files the tree shows" /> : null;
   const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter}
     steps={walk.ready ? walk.byFile : null} step={walked?.n ?? null} only={only} above={treeChoice} /> : filesState;
-  const nextFile = entries[currentAt + 1] ?? null;
+  const nextFile = seen[currentAt + 1] ?? null;
   const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
   const answer = ask ? <a className="btn secondary" href={`/asks/${encodeURIComponent(ask.id)}`} aria-keyshortcuts="A">Answer <kbd>A</kbd></a> : null;
   const nextStation = walk.station ? walk.stations[walk.stations.indexOf(walk.station) + 1] ?? null : null;
@@ -459,7 +465,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const strip = own ? <GuideStrip walk={walk} onGo={openStation} viewed={outsideViewed} files={entries} viewedOf={viewedOf} /> : null;
   const quiz = walk.ready && walk.questions.length ? (
     <Quiz key={`${walk.ready.id}:${walk.ready.head}`} questions={walk.questions} answers={walk.ready.answers} first={walk.firstTries} cited={walk.cited} score={walk.score} head={walk.ready.head}
-      stepOf={(cite) => walk.byFile.get(cite.file)?.[0]} onAnswer={walk.answer} onCite={showCite} onSkip={() => walk.go(null)} onRetake={walk.retake} wide={wide} />
+      stepOf={(cite) => walk.byFile.get(cite.file)?.[0]} onAnswer={walk.answer} onCite={showCite} onSkip={() => walk.go(null)} onRetake={walk.retake} wide={wide} foot={walk.station === "quiz" && (wide || place === "guide") ? quizFoot : null} />
   ) : null;
   const guideWalk = (diffOf) => <GuideWalk walk={walk} files={files} viewedOf={viewedOf} onGo={openStation} onOpenFile={openAt} wide={wide} quiz={quiz} diffOf={diffOf} />;
   const panel = own ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} /> : null;
@@ -473,7 +479,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       <div className="review wide3">
         <aside className="rvside" aria-label="The task, its guide and its description">
           <div className="rvsidescroll">{headOf(strip)}{side}{!walk.station || full ? <Description read={description} order={order} onOpen={openPath} summary={!full} onAll={() => setFull(true)} onBack={() => setFull(false)} repo={task.repo} /> : null}</div>
-          <div className="rvacts">{walk.station ? nextStep ?? answer : nextButton}{walk.station && !nextStep ? null : answer}</div>
+          <div className="rvacts"><div className="rvquizacts" ref={setQuizFoot} />{walk.station === "quiz" ? answer : <>{walk.station ? nextStep ?? answer : nextButton}{walk.station && !nextStep ? null : answer}</>}</div>
         </aside>
         <nav className="rvtree" aria-label="Files" ref={tree0}>
           <p className="rvtreehead"><b>Files</b><span>{only ? `${outsideViewed} of ${outsideCount} viewed` : `${viewedCount} of ${files.length} viewed`}</span></p>
@@ -482,7 +488,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         <section className="rvdiff" aria-label="The diff">
           <div className="rvbar">
             <Segmented options={STYLES} value={style} onPick={pickStyle} label="Layout of the diff" />
-            {current ? <span className="rvwhere mono">{walked && current === walked.file && walked.range ? `${marked(current.path).text}, step ${walked.n} is ${walked.range.start === walked.range.end ? `line ${walked.range.start}` : `lines ${walked.range.start} to ${walked.range.end}`}` : `${marked(current.path).text}, file ${currentAt + 1} of ${entries.length}`}</span> : null}
+            {current ? <span className="rvwhere mono">{walked && current === walked.file && walked.range ? `${marked(current.path).text}, step ${walked.n} is ${walked.range.start === walked.range.end ? `line ${walked.range.start}` : `lines ${walked.range.start} to ${walked.range.end}`}` : `${marked(current.path).text}, file ${currentAt + 1} of ${seen.length}`}</span> : null}
             {awayFromStep && !cited ? <button type="button" className="btn secondary rvback" aria-keyshortcuts="0" onClick={back}>{`Back to step ${walked.n}`} <kbd>0</kbd></button> : null}
           </div>
           {cited ? <p className="rvmoved" role="status"><span>{`The diff moved to ${cited.line ? `line ${cited.line} of ` : ""}${marked(cited.file.path.split("/").pop()).text}, for the quiz.`}</span>{cited.back ? <button type="button" className="btn secondary" onClick={back}>Back <kbd>0</kbd></button> : null}</p> : null}
@@ -501,6 +507,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   let foot;
   if (place === "diff" && walked?.file) foot = backButton(`Back to step ${walked.n}${walked.range ? `, at line ${walked.range.start}` : ""}`);
   else if (place === "diff") foot = nextButton;
+  else if (place === "guide" && walk.station === "quiz") foot = null;
   else if (place === "guide" && walk.station) {
     foot = <><button type="button" className="btn secondary" aria-label="Previous station" onClick={() => walkBy(-1)}><Icon name="chevron-left" size="s15" /></button>{nextStep}</>;
   } else foot = <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{`Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>;
@@ -521,6 +528,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       </div>
       <div className="rvplace" hidden={place !== "description"}>{headOf(strip)}<Description read={description} order={order} onOpen={openPath} repo={task.repo} /></div>
       <div className="rvacts">
+        <div className="rvquizacts" ref={setQuizFoot} />
         {foot}
         {answer}
       </div>

@@ -69,7 +69,8 @@ export const GuideStrip = memo(function GuideStrip({ walk, onGo, viewed, files, 
   );
 });
 
-const Stop = ({ walk, id, children = "Stop" }) => (
+// Each Stop names the guide it stops, so two in one box never leave a doubt.
+const Stop = ({ walk, id, children }) => (
   <button type="button" className="ghost" disabled={walk.sending?.kind === "stop" && !walk.sending.error} onClick={() => walk.stop(id)}>{children}</button>
 );
 
@@ -80,7 +81,7 @@ const Write = ({ walk, children = "Write a guide" }) => {
 
 /** The guides of older heads that wait or run, which a person can stop. */
 const Others = ({ walk }) => (walk.read?.others ?? []).map((other) => (
-  <p key={other.id} className="gdother">{`Guide ${other.id}, for commit ${short(other.head)}, ${other.state === "running" ? "is being written" : "waits"}${other.reason ? `: ${other.reason}` : ""}. `}<Stop walk={walk} id={other.id}>Stop it</Stop></p>
+  <p key={other.id} className="gdother">{`Guide ${other.id}, for commit ${short(other.head)}, ${other.state === "running" ? "is being written" : "waits"}${other.reason ? `: ${other.reason}` : ""}. `}<Stop walk={walk} id={other.id}>{`Stop guide ${other.id}`}</Stop></p>
 ));
 
 /**
@@ -124,7 +125,7 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
         <Others walk={walk} />
       </>
     );
-    acts = <Stop walk={walk} id={read.id} />;
+    acts = <Stop walk={walk} id={read.id}>{state === "writing" ? "Stop writing this one" : "Do not write this one"}</Stop>;
   } else if (state === "failed" || state === "stopped") {
     icon = <Icon name="triangle-alert" size="s15" />;
     title = state === "failed" ? "The guide could not be written" : "The guide was stopped";

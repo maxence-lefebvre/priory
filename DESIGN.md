@@ -1269,7 +1269,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
   the file's path, then each file as a card. A key hint bar spans the foot.
 - **Phone**: the frame's tab bar hides. A header holds "‹" and four places as a segmented
-  control: Guide, Diff, Files and Description, each as wide as its word. Each place keeps its own
+  control: Guide, Diff, Files and Description, each as wide as its word, on one row down to 360 px. Each place keeps its own
   scroll and its position in the header. The guide's strip sits under the header in every place.
   The diff is unified, with wrapped lines. The first place is Guide, unless the address names a
   file. Guide holds the head, the guide's panel and the description's summary, or the walk, where
@@ -1356,8 +1356,9 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   - reading: "Reading the guide's state".
   - waiting or writing: a spinner, "A review guide waits to be written" with the server's reason,
     such as "Waits for room: 0.4 GB of memory free, 1 GB needed", or "A review guide is being
-    written", the commit it is for, and a secondary Stop. Another guide of the pull request that
-    waits or runs is listed with its own Stop.
+    written", the commit it is for, and a ghost "Do not write this one" or "Stop writing this one".
+    Another guide of the pull request that waits or runs is listed with "Stop guide 3", so each
+    Stop names what it stops.
   - idle: "No guide yet" and why none started: a change under 50 lines ("A small change, 12 lines:
     a guide starts on a tap."), the device's setting off, with a link to Settings, or a closed
     pull request. A secondary "Write a guide" starts one.
@@ -1383,10 +1384,13 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   marks a file viewed. Away from the step's file, the diff bar holds "Back to step N `0`".
 - **Outside the guide**: its station says how many files and lines no step shows, and the tree
   shows only those files, in the same folders, under All and Outside as a segmented control. The
-  diff opens the first of them.
+  diff lists the same files as the tree and opens the first of them. Opening a file of a step
+  brings every file back.
 - **Quiz**: a card that blocks nothing: "Quiz, question 1 of 3", "A reading aid. It never blocks
   your answer or a merge.", the question, and up to four options as radio rows with their digit.
-  `1` to `4`, `Enter` and `S` act only while the quiz holds the focus. A wrong answer says "Not this
+  `1` to `4`, `Enter` and `S` act only while the quiz holds the focus. Its buttons, Check, Try
+  again, Next question and Skip, stand in the page's foot beside Answer, so none is ever under the
+  fold. A wrong answer says "Not this
   one", why, and the cited line, and the diff moves to that line with "The diff moved to line 22
   of retry.rs, for the quiz" and `0` to go back. The score shows at the end, and the first tries
   stay on the device.
