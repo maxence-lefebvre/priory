@@ -1,0 +1,75 @@
+# How to measure where Priory's time goes
+
+This guide shows how to run Priory's speed benchmark on a generated state, read its table, and
+compare a change against `main`. The benchmark is not a CI gate: run it before and after a change
+that should make a person or an agent wait less. [speed.md](design/speed.md) ranks what it found.
+
+## Before you start
+
+- A checkout of this repository, with the Rust toolchain and Python 3. It runs on Linux and macOS.
+- About 4 GB of free memory for the release build, and 1 GB to run it.
+- No running daemon of your own needs to stop: the benchmark seeds its own state in scratch
+  folders, drops every `PRIORY_*` and `HERDR_*` variable, and gives tmux an empty folder.
+
+## 1. Run it
+
+From the repository root:
+
+```sh
+python3 scripts/bench/speed.py --json speed.json
+```
+
+The first run builds two test binaries in release mode, which takes several minutes. Later runs
+take about 40 seconds at the default scale. The script prints three tables and writes the same
+numbers to `speed.json`.
+
+## 2. Pick the size
+
+`--scale N` multiplies every seeded count. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for
+the daemon's pass, and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10
+seeds ten times that, and takes about 5 minutes, most of it seeding.
+
+`--runs N` sets how many times each command and read runs, 7 by default. Each row gives the
+median, the 95th percentile and the worst of those runs.
+
+## 3. Read the tables
+
+- **Daemon pass step**: one step of a daemon pass, with its time, its SQL statements, the bytes it
+  read from the state file, and its calls on the log. `MB read` counts reads that the operating
+  system served from its cache, so it shows a scan even when the disk stays quiet. Linux only.
+- **log ms @ RTT**: what those log calls would cost on a Postgres log at `--rtt-ms` per round
+  trip, 100 by default. The benchmark's own log is a local file, so its log calls cost nearly
+  nothing. Set `--rtt-ms` to your link's round trip to price them.
+- **group, measure**: each read a page of the web view makes, after a write and then unchanged,
+  with the bytes it returns, then the waits and the commands a run's hooks and tools call.
+- **bundle file**: each file of the web view's bundle, as served and gzipped.
+
+## 4. Compare a change
+
+Run the script on `main`, then on your branch, with the same `--scale`, on a quiet machine:
+
+```sh
+git switch main && python3 scripts/bench/speed.py --json before.json
+git switch my-branch && python3 scripts/bench/speed.py --json after.json
+```
+
+Run each side at least 5 times, alternating, and call a gap real only when it is larger than the
+spread between one side's runs.
+
+## 5. Measure a state of your own
+
+The daemon's pass can run on a copy of a real state file. Copy it with SQLite's backup, never
+with `cp` while a daemon writes it, then run the pass on the copy:
+
+```sh
+python3 -c "import sqlite3; s = sqlite3.connect('file:$HOME/.local/state/priory/priory.db?mode=ro', uri=True); d = sqlite3.connect('/tmp/copy.db'); s.backup(d)"
+env -u TMUX TMUX_TMPDIR=$(mktemp -d) PASS_DB=/tmp/copy.db \
+  cargo test -p priory-core --release --lib pass_costs -- --ignored --nocapture --exact daemon::pass_costs::pass_costs
+rm /tmp/copy.db
+```
+
+The pass writes to the copy and asks tmux about the copy's live runs, so keep `TMUX` unset and
+`TMUX_TMPDIR` on an empty folder. The copy holds your tasks' text: delete it when you are done.
+
+To time the Desk's read on the copy, statement by statement, run `desk_costs` as the comment at
+the top of `crates/priory-core/src/listing/desk_costs.rs` says, with `DESK_DB` on the copy.

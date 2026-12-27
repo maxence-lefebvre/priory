@@ -240,7 +240,7 @@ pub fn open_at(path: &std::path::Path) -> Result<Connection, String> {
 }
 
 /// Opens the state file `path` and migrates it.
-pub(super) fn migrate_at(path: &std::path::Path) -> Result<Connection, String> {
+pub(crate) fn migrate_at(path: &std::path::Path) -> Result<Connection, String> {
     let at = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let mut db = connect(path)?;
     let found = schema(&db).map_err(at)?;
