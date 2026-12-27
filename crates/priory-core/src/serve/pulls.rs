@@ -166,28 +166,10 @@ fn away() -> String {
 /// `GET /api/pulls/{owner}/{name}/{number}`: the task that holds the pull request, when an active
 /// one does, else its title, state, author, base and head, and its diff's totals.
 fn head(db: &Connection, home: &Path, repo: &str, number: u64) -> Reply {
-    let held = match listing::holding(db, repo, number) {
-        Ok(held) => held,
+    let owner = match listing::owning(db, repo, number) {
+        Ok(owner) => owner,
         Err(error) => return Reply::error(500, &error.to_string()),
     };
-    // Only a task whose own branch opened this pull request takes the page over: a task that
-    // reviews it, waits on it or subscribes to it, or a stack's task that moved on, shows another
-    // pull request or none on its own review page.
-    let wanted = format!("{repo}#{number}");
-    let mut owner = None;
-    for task in held.as_array().into_iter().flatten() {
-        let Some(id) = task["id"].as_i64().filter(|_| task["state"] != "done") else {
-            continue;
-        };
-        match listing::own_pull_request(db, id) {
-            Ok(Some(own)) if own.eq_ignore_ascii_case(&wanted) => {
-                owner = Some(task);
-                break;
-            }
-            Ok(_) => {}
-            Err(error) => return Reply::error(500, &error.to_string()),
-        }
-    }
     if let Some(task) = owner {
         let shown =
             json!({ "repo": repo, "number": number, "task": task["id"], "key": task["key"] });

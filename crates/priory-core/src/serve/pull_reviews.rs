@@ -19,6 +19,23 @@ const KEPT: usize = 16;
 
 type Kept = (String, Instant, Result<Gates, String>);
 static GATES: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+/// The login `gh` posts as, read at most once a minute, since a person can switch it.
+static LOGIN: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+
+/// The login `gh` posts as, asked again when `fresh` or when the kept one is older than a minute.
+fn login(fresh: bool) -> Option<String> {
+    let now = Instant::now();
+    let mut kept = LOGIN.lock().unwrap_or_else(PoisonError::into_inner);
+    if !fresh
+        && let Some((at, login)) = kept.as_ref()
+        && now.duration_since(*at) < FRESH
+    {
+        return login.clone();
+    }
+    let login = priory_intake::intake::github_login_now();
+    *kept = Some((now, login.clone()));
+    login
+}
 
 /// The pull request `rest`, `owner/name/number`, names, in the factory's spelling.
 pub(super) fn subject(repos: &[String], rest: &str) -> Result<Pull, Reply> {
@@ -58,18 +75,15 @@ fn gates(pull: &Pull, fresh: bool) -> Result<Gates, String> {
     read
 }
 
-/// `open`, `closed` or `merged`.
-pub(super) fn state_of(pull: &PullBody) -> &'static str {
-    match (pull.merged, pull.state.as_deref()) {
-        (true, _) => "merged",
-        (false, Some("closed")) => "closed",
-        _ => "open",
-    }
-}
+pub(super) use acts::state_of;
 
 /// Each end of the review, open or with the reason it is not, and whether an approval may merge.
-fn ends(pull: &Pull, github: &Result<PullBody, String>, gates: &Result<Gates, String>) -> Value {
-    let login = priory_intake::intake::github_login();
+fn ends(
+    pull: &Pull,
+    github: &Result<PullBody, String>,
+    gates: &Result<Gates, String>,
+    login: Option<&str>,
+) -> Value {
     let gates = gates.as_ref().map_err(String::as_str);
     let end = |event: Event| -> Value {
         let open = match github {
@@ -112,7 +126,9 @@ pub(super) fn read(db: &Connection, home: &Path, pull: &Pull) -> Reply {
     };
     let github = pulls::github(&pull.repo, pull.number);
     let gates = gates(pull, false);
-    read["ends"] = ends(pull, &github, &gates);
+    let login = login(false);
+    read["ends"] = ends(pull, &github, &gates, login.as_deref());
+    read["login"] = json!(login);
     if let Ok(found) = &github {
         read["author"] = json!(found.user.as_ref().map(|user| &user.login));
         read["pull_state"] = json!(state_of(found));
@@ -128,10 +144,30 @@ pub(super) fn merges(pull: &Pull) -> Reply {
     Reply::json(200, json!({ "merges": merges }).to_string())
 }
 
-/// Whether `body` may go to the daemon as a review of `pull`: its end is open, an approval names
-/// the head GitHub has now, and one that may merge carries the second tap.
-pub(super) fn sendable(pull: &Pull, body: &SendBody) -> Result<(), Reply> {
+/// Whether `body` may go to the daemon as a review of `pull`: no task owns it, `gh` posts as the
+/// login the page named, its end is open, an approval names the head GitHub has now, and one that
+/// may merge carries the second tap.
+pub(super) fn sendable(db: &Connection, pull: &Pull, body: &SendBody) -> Result<(), Reply> {
     let name = format!("{}#{}", pull.repo, pull.number);
+    let owner = crate::listing::owning(db, &pull.repo, pull.number)
+        .map_err(|error| Reply::error(500, &error.to_string()))?;
+    if let Some(task) = owner {
+        let (id, key) = (task["id"].as_i64().unwrap_or_default(), &task["key"]);
+        let why = acts::owned(&name, id, key.as_str().unwrap_or_default());
+        return Err(Reply::error(409, &why));
+    }
+    let Some(shown) = body.login.as_deref() else {
+        return Err(Reply::error(
+            422,
+            "a review of a pull request names the login the page showed",
+        ));
+    };
+    let login = login(true);
+    if let Some(login) = login.as_deref()
+        && !login.eq_ignore_ascii_case(shown)
+    {
+        return Err(Reply::error(409, &acts::switched(login, shown)));
+    }
     // An approval reads the head again, outside the minute the page's reads are kept.
     let github = match body.event {
         Event::Approve => pull_body::read(&pull.repo, pull.number)
@@ -139,7 +175,7 @@ pub(super) fn sendable(pull: &Pull, body: &SendBody) -> Result<(), Reply> {
         _ => pulls::github(&pull.repo, pull.number),
     };
     let gates = gates(pull, false);
-    let ends = ends(pull, &github, &gates);
+    let ends = ends(pull, &github, &gates, login.as_deref());
     let key = match body.event {
         Event::Comment => "comment",
         Event::Approve => "approve",

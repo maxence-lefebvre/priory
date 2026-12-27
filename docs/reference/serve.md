@@ -922,8 +922,11 @@ with these differences. [reviews.md](../daemon/reviews.md#a-pull-request-no-task
 - The read adds `ends`, `author` and `pull_state`, and `waits` is always null. `ends` holds
   `comment`, `approve` and `request_changes`, each `{"open": true}` or `{"open": false, "why"}`,
   and `merges`, as below. `held` and `sent` add each review's `event`.
-- A send takes `event`: `COMMENT`, the default, `APPROVE` or `REQUEST_CHANGES`, and `merges`, a
-  boolean. It takes no `answer`, and a comment on a screenshot gets `422`.
+- A send takes `event`: `COMMENT`, the default, `APPROVE` or `REQUEST_CHANGES`, `merges`, a
+  boolean, and `login`, the login the read named. It takes no `answer`, and a comment on a
+  screenshot gets `422`. A send with no `login` gets `422`.
+- A pull request that a task's own branch opened gets `409`, naming the task and its page,
+  `/review/{id}`. A `login` other than the one `gh` names now gets `409`.
 - An end that is not open gets `409` with its why. `APPROVE` reads the pull request from GitHub at
   the send, and gets `409` when its head is not the sent `head`, or not the head the diff's last
   fetch pinned. An approval that may merge at once gets `409` unless `merges` is true.

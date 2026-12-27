@@ -223,6 +223,23 @@ pub fn holding(db: &Connection, repo: &str, number: u64) -> rusqlite::Result<Val
     Ok(tasks)
 }
 
+/// The active task whose own branch opened pull request `number` of `repo`, which takes its review
+/// page over: a task that reviews it, waits on it or subscribes to it, or a stack's task that moved
+/// on, does not.
+pub fn owning(db: &Connection, repo: &str, number: u64) -> rusqlite::Result<Option<Value>> {
+    let wanted = format!("{repo}#{number}");
+    let held = holding(db, repo, number)?;
+    for task in held.as_array().into_iter().flatten() {
+        let Some(id) = task["id"].as_i64().filter(|_| task["state"] != "done") else {
+            continue;
+        };
+        if super::own_pull_request(db, id)?.is_some_and(|own| own.eq_ignore_ascii_case(&wanted)) {
+            return Ok(Some(task.clone()));
+        }
+    }
+    Ok(None)
+}
+
 /// The done tasks that hold the open pull request `number` of `repo` and that `say` reopens.
 fn done_holding(db: &Connection, repo: &str, number: u64) -> rusqlite::Result<Value> {
     let resource = format!("github:{repo}#{number}");

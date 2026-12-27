@@ -2,7 +2,16 @@
 //! page shows the same reasons the server refuses with, so no button does nothing.
 
 use super::Event;
-use priory_intake::intake::pull_body::Gates;
+use priory_intake::intake::pull_body::{Gates, PullBody};
+
+/// `open`, `closed` or `merged`.
+pub fn state_of(pull: &PullBody) -> &'static str {
+    match (pull.merged, pull.state.as_deref()) {
+        (true, _) => "merged",
+        (false, Some("closed")) => "closed",
+        _ => "open",
+    }
+}
 
 /// What the ends of a review depend on.
 pub struct Facts<'a> {
@@ -61,6 +70,18 @@ pub fn open(facts: &Facts, event: Event) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Why a review of `pull` goes on the page of task `id`, keyed `key`, whose own branch opened it.
+pub fn owned(pull: &str, id: i64, key: &str) -> String {
+    format!("Task {id}, {key}, holds {pull}: review it on its page, /review/{id}")
+}
+
+/// Why a review that names `shown` cannot go as `login`, the one `gh` posts as now.
+pub fn switched(login: &str, shown: &str) -> String {
+    format!(
+        "gh posts as {login} now, not as {shown}, the login the page named. Read the page again before you send it"
+    )
 }
 
 /// Whether an approval may merge the pull request at once, and why: auto-merge or a merge queue,

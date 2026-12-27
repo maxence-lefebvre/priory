@@ -89,7 +89,11 @@ fn draft(address: &str, head: &str, line: i64, quote: &str, body: &str) -> i64 {
         .unwrap()
 }
 
-fn send(address: &str, body: Value) -> (u16, String) {
+/// Sends `body` as the page does, naming the login it showed: sam's, unless `body` names another.
+fn send(address: &str, mut body: Value) -> (u16, String) {
+    if body.get("login").is_none() {
+        body["login"] = json!("sam");
+    }
     post(address, &format!("{PULL}/review"), "", &body.to_string())
 }
 
@@ -565,4 +569,134 @@ fn a_run_its_agent_and_autopilot_never_send_a_review() {
         git(mirror, &["rev-parse", "refs/priory/pulls/12/head"]),
         head
     );
+}
+
+/// A run's process that writes `request` to `address` and exits without reading the reply.
+fn hang_up(address: &str, request: &str) {
+    let (host, port) = address.rsplit_once(':').unwrap();
+    let sent = harness::command("bash")
+        .args([
+            "-c",
+            "exec 3<>/dev/tcp/$0/$1; printf '%s' \"$2\" >&3",
+            host,
+            port,
+            request,
+        ])
+        .env("PRIORY_SESSION", "run-1")
+        .status()
+        .unwrap();
+    assert!(sent.success());
+}
+
+#[test]
+fn a_run_that_hangs_up_after_its_request_sends_nothing() {
+    let (mut setup, _repo, head) = teammates("pull-review-hang-up");
+    let address = daemon(&mut setup);
+    let on_ten = draft(&address, &head, 10, "ten", "Name it.");
+
+    for call in [CALL, OTHER, THIRD] {
+        let body = json!({ "drafts": [on_ten], "head": head, "call": call, "event": "APPROVE",
+            "login": "sam" })
+        .to_string();
+        let request = format!(
+            "POST {PULL}/review HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {TOKEN}\r\n\
+             Content-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        hang_up(&address, &request);
+    }
+    std::thread::sleep(Duration::from_secs(3));
+
+    for call in [CALL, OTHER, THIRD] {
+        assert_eq!(column(&setup, call, "call"), "", "{call} is stored");
+    }
+    assert!(posted(&setup).is_empty());
+    assert_eq!(drafts(&address), [(on_ten, "Name it.".to_owned())]);
+}
+
+#[test]
+fn a_pull_request_a_task_holds_takes_its_review_on_the_task_page_at_the_press_and_the_post() {
+    let (mut setup, _repo, head) = teammates("pull-review-owned");
+    let address = daemon(&mut setup);
+    let on_ten = draft(&address, &head, 10, "ten", "Name it.");
+    let owns = "UPDATE tasks SET branch = 'priory/1' WHERE id = 1;
+        INSERT INTO pull_requests (task, resource, branch, base)
+          VALUES (1, 'github:owner/repo#12', 'priory/1', 'main');";
+    let review = |call: &str, hold_ms: u64| json!({ "drafts": [on_ten], "head": head, "call": call, "hold_ms": hold_ms, "event": "APPROVE" });
+
+    // During the hold: a task takes the pull request after the press.
+    let held = send(&address, review(CALL, 1500));
+    assert_eq!(held.0, 200, "{held:?}");
+    setup.db().execute_batch(owns).unwrap();
+    eventually("the approval to stop", || {
+        column(&setup, CALL, "outcome") == "refused"
+    });
+    // At the press: the task holds it already.
+    let pressed = send(&address, review(OTHER, 300));
+
+    assert_eq!(pressed.0, 409, "{pressed:?}");
+    for why in [why(&pressed), column(&setup, CALL, "why")] {
+        assert!(why.contains("cli:docs-1"), "{why}");
+        assert!(why.contains("/review/1"), "{why}");
+    }
+    assert!(
+        posted(&setup).is_empty(),
+        "no review of a task's pull request here"
+    );
+    assert_eq!(drafts(&address), [(on_ten, "Name it.".to_owned())]);
+}
+
+#[test]
+fn another_login_auto_merge_or_a_merge_during_the_hold_stops_the_review() {
+    let (mut setup, _repo, head) = teammates("pull-review-moved");
+    let address = daemon(&mut setup);
+    let on_ten = draft(&address, &head, 10, "ten", "Name it.");
+    let review = |call: &str, event: &str| json!({ "drafts": [on_ten], "head": head, "call": call, "hold_ms": 1500, "event": event });
+    let stopped = |call: &str| {
+        eventually("the review to stop", || {
+            column(&setup, call, "outcome") == "refused"
+        });
+        column(&setup, call, "why")
+    };
+
+    // At the press: the page showed another login than gh's.
+    let shown = send(
+        &address,
+        json!({ "drafts": [on_ten], "head": head, "call": CALL, "hold_ms": 300, "login": "kim" }),
+    );
+    // During the hold: gh switches to kim.
+    let comment = send(&address, review(OTHER, "COMMENT"));
+    fs::write(setup.dir.join("fake/gh-user"), "kim").unwrap();
+    let switched = stopped(OTHER);
+    fs::write(setup.dir.join("fake/gh-user"), "sam").unwrap();
+    // During the hold: auto-merge goes on.
+    let approve = send(&address, review(THIRD, "APPROVE"));
+    let gates = json!({"data": {"repository": {"isArchived": false, "viewerPermission": "WRITE",
+        "pullRequest": {"autoMergeRequest": {"enabledAt": "2026-11-17T10:00:00Z"},
+        "isInMergeQueue": false, "locked": false}}}});
+    fs::write(setup.dir.join("fake/gates"), gates.to_string()).unwrap();
+    let merging = stopped(THIRD);
+    fs::remove_file(setup.dir.join("fake/gates")).unwrap();
+    // During the hold: the pull request is merged.
+    let fourth = "0a1b2c3d-0000-4000-8000-0000000000c4";
+    let request = send(&address, review(fourth, "REQUEST_CHANGES"));
+    pull(&setup, &head, "closed", true, "teammate");
+    let merged = stopped(fourth);
+
+    assert_eq!(shown.0, 409, "{shown:?}");
+    assert!(why(&shown).contains("kim"), "{shown:?}");
+    assert_eq!(
+        column(&setup, CALL, "call"),
+        "",
+        "a refused press stores nothing"
+    );
+    assert_eq!((comment.0, approve.0, request.0), (200, 200, 200));
+    assert!(
+        switched.contains("kim") && switched.contains("sam"),
+        "{switched}"
+    );
+    assert!(merging.contains("auto-merge is on"), "{merging}");
+    assert!(merged.contains("is merged"), "{merged}");
+    assert!(posted(&setup).is_empty());
+    assert_eq!(drafts(&address), [(on_ten, "Name it.".to_owned())]);
 }

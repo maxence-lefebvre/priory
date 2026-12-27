@@ -25,6 +25,12 @@ pub struct Send {
     pub hold_ms: Option<u64>,
     #[serde(default)]
     pub event: Event,
+    /// The login the page named on the pull request's ends, which the post checks again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
+    /// The second tap of an approval that may merge, which the post checks again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merges: bool,
 }
 
 /// The answer a review carries: to ask `ask` at `revision`, an option or a written text.
@@ -151,10 +157,10 @@ fn store(
         ],
         |row| row.get(0),
     )?;
-    if sent.event != Event::Comment {
+    if subject.task.is_none() {
         tx.execute(
-            "INSERT INTO review_events (call, event) VALUES (?1, ?2)",
-            params![call, sent.event.name()],
+            "INSERT INTO review_events (call, event, login, merges) VALUES (?1, ?2, ?3, ?4)",
+            params![call, sent.event.name(), sent.login, sent.merges],
         )?;
     }
     for draft in &sent.drafts {

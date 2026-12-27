@@ -92,6 +92,8 @@ pub(super) struct SendBody {
     /// The second tap of an approval that may merge the pull request at once.
     #[serde(default)]
     pub(super) merges: bool,
+    /// The login the page named on a pull request's ends.
+    pub(super) login: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -202,7 +204,8 @@ pub(super) fn write(
         Ok(named) => named,
         Err(reply) => return reply,
     };
-    let review = match written(named, act, request.body) {
+    let sendable = |pull: &Pull, body: &SendBody| pull_reviews::sendable(db, pull, body);
+    let review = match written(named, act, request.body, &sendable) {
         Ok(review) => review,
         Err(reply) => return reply,
     };
@@ -221,7 +224,12 @@ pub(super) fn write(
 }
 
 /// The socket line of a review write on `named`.
-fn written(named: Named, act: &Act, body: &[u8]) -> Result<Called<Line>, Reply> {
+fn written(
+    named: Named,
+    act: &Act,
+    body: &[u8],
+    sendable: &dyn Fn(&Pull, &SendBody) -> Result<(), Reply>,
+) -> Result<Called<Line>, Reply> {
     let bad = |error: serde_json::Error| Reply::error(400, &error.to_string());
     let call = |call: &str| {
         uuid::Uuid::parse_str(call)
@@ -255,7 +263,7 @@ fn written(named: Named, act: &Act, body: &[u8]) -> Result<Called<Line>, Reply> 
             }
             let body = sent.write;
             if let Some(pull) = &pull {
-                pull_reviews::sendable(pull, &body)?;
+                sendable(pull, &body)?;
             }
             let answer = match body.answer {
                 None => None,
@@ -281,6 +289,8 @@ fn written(named: Named, act: &Act, body: &[u8]) -> Result<Called<Line>, Reply> 
                 answer,
                 hold_ms: body.hold_ms,
                 event: body.event,
+                login: body.login,
+                merges: body.merges,
             };
             (Write::Send(send), sent.call)
         }
@@ -352,7 +362,7 @@ mod tests {
         ) {
             let act = [Act::Send, Act::Draft, Act::Undraft("1"), Act::Withdraw("x"), Act::Retry("y")]
                 .into_iter().nth(act).unwrap();
-            let _ = written(Named::Task(1), &act, body.as_bytes());
+            let _ = written(Named::Task(1), &act, body.as_bytes(), &|_, _| Ok(()));
         }
 
         #[test]

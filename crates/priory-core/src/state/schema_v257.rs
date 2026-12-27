@@ -53,12 +53,15 @@ CREATE INDEX IF NOT EXISTS plan_carries_of_task ON plan_carries (task);
 "
 );
 
-// The act of each review that sends more than a comment to GitHub: an approval or a request for
-// changes of a pull request no task holds. A review with no row is a comment. A side table, unlike
-// ADD COLUMN, runs again on a file the upgrade tests set back.
+// What each review of a pull request no task holds sends, and what the post checks again: its
+// event, the login the page showed, and whether the person took a second tap for an approval that
+// may merge. A task's review has no row, and is a comment. A side table, unlike ADD COLUMN, runs
+// again on a file the upgrade tests set back.
 pub(super) const SCHEMA_258: &str = "CREATE TABLE IF NOT EXISTS review_events (
-  call  TEXT PRIMARY KEY,
-  event TEXT NOT NULL CHECK (event IN ('APPROVE', 'REQUEST_CHANGES'))
+  call   TEXT PRIMARY KEY,
+  event  TEXT NOT NULL CHECK (event IN ('COMMENT', 'APPROVE', 'REQUEST_CHANGES')),
+  login  TEXT,
+  merges INTEGER NOT NULL DEFAULT 0
 );
 PRAGMA user_version = 258;
 ";

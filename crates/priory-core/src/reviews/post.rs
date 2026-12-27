@@ -141,6 +141,10 @@ struct Due {
     flat: bool,
     late: bool,
     why: Option<String>,
+    /// For a pull request no task holds: the login its page named.
+    shown: Option<String>,
+    /// For a pull request no task holds: the person's second tap on an approval that may merge.
+    merges: bool,
 }
 
 fn due(db: &Connection, call: &str) -> rusqlite::Result<Due> {
@@ -148,7 +152,9 @@ fn due(db: &Connection, call: &str) -> rusqlite::Result<Due> {
         &format!(
             "SELECT repo, pull, task, summary, github, login, flat,
                first_try IS NOT NULL AND first_try < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '{TRYING}'),
-               github_why, head, {EVENT}
+               github_why, head, {EVENT},
+               (SELECT login FROM review_events WHERE review_events.call = reviews.call),
+               coalesce((SELECT merges FROM review_events WHERE review_events.call = reviews.call), 0)
              FROM reviews WHERE call = ?1"
         ),
         [call],
@@ -165,6 +171,8 @@ fn due(db: &Connection, call: &str) -> rusqlite::Result<Due> {
                 why: row.get(8)?,
                 head: row.get(9)?,
                 event: Event::of(&row.get::<_, String>(10)?).unwrap_or_default(),
+                shown: row.get(11)?,
+                merges: row.get(12)?,
             })
         },
     )
@@ -185,6 +193,14 @@ fn start(db: &Connection, home: &Path, posts: &mut Posts, call: &str) -> rusqlit
             }
         },
         None => {
+            // A task can take the pull request during the hold: its review goes on its own page.
+            if due.github == "due"
+                && let Some(task) = crate::listing::owning(db, &due.repo, due.pull)?
+            {
+                let (id, key) = (task["id"].as_i64().unwrap_or_default(), &task["key"]);
+                let why = super::acts::owned(&subject, id, key.as_str().unwrap_or_default());
+                return returned(db, call, &due, &why);
+            }
             let pinned = crate::diff::locate_pinned(db, home, &due.repo, due.pull)?;
             Some(pinned.ok_or_else(|| {
                 crate::diff::Missing::none(format!("no fetch pinned the diff of {subject} yet"))
@@ -238,15 +254,10 @@ fn look(
     let Some(login) = priory_intake::intake::github_login_now() else {
         return Done::Later("gh names no login to post as".to_owned());
     };
-    // GitHub takes an approval of an older commit, so the head is read again right before.
-    if due.event == Event::Approve {
-        match priory_intake::intake::pull_body::read(&due.repo, due.pull) {
-            Ok(pull) if pull.head.sha != due.head => {
-                return Done::Returned(super::send::pushed(&pull.head.sha));
-            }
-            Ok(_) => {}
-            Err(why) => return Done::Later(format!("reading the head before the approval: {why}")),
-        }
+    if due.task.is_none()
+        && let Err(done) = still(due, &login)
+    {
+        return done;
     }
     let paths: Vec<&str> = comments
         .iter()
@@ -262,6 +273,52 @@ fn look(
             body: serde_json::to_vec(&review).expect("a review serializes"),
         },
         Err(why) => Done::Later(format!("the diff is not ready: {why}")),
+    }
+}
+
+/// Whether the review of a pull request no task holds may still go, read right before its post:
+/// `gh` posts as the login the page named, GitHub takes its end, an approval covers the head now,
+/// and one that may merge now had the second tap. GitHub takes an approval of an older commit and
+/// of a merged pull request, so only this read stops them.
+fn still(due: &Due, login: &str) -> Result<(), Done> {
+    if let Some(shown) = &due.shown
+        && !shown.eq_ignore_ascii_case(login)
+    {
+        return Err(Done::Returned(super::acts::switched(login, shown)));
+    }
+    use priory_intake::intake::pull_body;
+    let read = pull_body::read(&due.repo, due.pull)
+        .map_err(|why| Done::Later(format!("reading the pull request before the post: {why}")))?;
+    let gates = pull_body::gates(&due.repo, due.pull);
+    if let Err(why) = &gates
+        && due.event == Event::Approve
+        && !due.merges
+    {
+        let why = format!("reading whether the approval may merge it: {why}");
+        return Err(Done::Later(why));
+    }
+    let gates = gates.as_ref().map_err(String::as_str);
+    let facts = super::acts::Facts {
+        repo: &due.repo,
+        number: due.pull,
+        state: super::acts::state_of(&read),
+        author: read.user.as_ref().map(|user| user.login.as_str()),
+        login: Some(login),
+        gates,
+    };
+    super::acts::open(&facts, due.event).map_err(Done::Returned)?;
+    if due.event != Event::Approve {
+        return Ok(());
+    }
+    if read.head.sha != due.head {
+        return Err(Done::Returned(super::send::pushed(&read.head.sha)));
+    }
+    match super::acts::merges(gates) {
+        Some(reason) if !due.merges => Err(Done::Returned(format!(
+            "Approving {}#{} may merge it at once now: {reason}. Tap Approve again to approve it anyway",
+            due.repo, due.pull
+        ))),
+        _ => Ok(()),
     }
 }
 

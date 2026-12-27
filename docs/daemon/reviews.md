@@ -155,15 +155,33 @@ under `/api/pulls/{owner}/{name}/{number}/review` ([serve.md](../reference/serve
 A review row with no task is a pull request's. It has no agent, no ask and no answer, so its
 comments go to GitHub alone, and a comment on a screenshot is refused.
 
-A send names its event: `COMMENT`, `APPROVE` or `REQUEST_CHANGES`. The event is kept in
-`review_events` beside the review, and the post sends it to GitHub. Each event is public and in the
-person's name, so these rules hold:
+A send names its event: `COMMENT`, `APPROVE` or `REQUEST_CHANGES`, and the `gh` login the page
+named on its ends. `review_events` keeps both beside the review, with the second tap of an approval
+that may merge, and the post sends the event to GitHub. Each event is public and in the person's
+name, so these rules hold:
 
-- **Only a person sends.** The server refuses a send or a retry from inside a run with `403`. It
-  finds the process at the other end of the connection in `/proc`, and refuses it when it sets
-  `PRIORY_SESSION` or descends from a run's process, as the daemon's socket already refuses a
-  run's `Person` lines. No agent tool sends, approves or requests changes, and autopilot answers
+- **A run's request is refused.** The server refuses a send or a retry from inside a run with
+  `403`. It finds the client's socket in `/proc/net/tcp` and the process that holds it. It refuses
+  that process when it sets `PRIORY_SESSION`, descends from a run's process, or runs in a run's
+  slice, as the daemon's socket refuses a run's `Person` lines. A client at one of this machine's
+  addresses is refused too when no live socket holds its end, as when it wrote its request and hung
+  up. So is one whose end the daemon's user holds in a process the daemon cannot find. A browser
+  first started from inside a run descends from it, so its requests are refused too: start the
+  browser outside any run. No agent tool sends, approves or requests changes, and autopilot answers
   asks only, so no agent and no autopilot ever sends a review.
+- **What the check cannot see.** The server reads only this machine's processes. A request from
+  another machine, such as a phone, passes with the token alone. So does one through a proxy that
+  another user runs, such as root: its socket is not the daemon user's, and its process may not be
+  readable. A run that holds the token and reaches the server from another machine, or through
+  such a proxy, is not told apart from the person. Off Linux, the server reads no peer and refuses
+  none.
+- **A task's pull request is reviewed on its page.** When a task's own branch opened the pull
+  request, its review goes through that task, at `/review/{id}`. The send is refused with `409`,
+  naming the task and that address. A task can take the pull request during the hold, so the
+  daemon looks again right before the post, and gives the drafts back when one did.
+- **The login the page named posts it.** The send is refused with `409` when `gh` names another
+  login than the one the page showed. Right before the post, the daemon asks `gh` again. When a
+  person switched the login during the hold, nothing is posted, and the drafts come back.
 - **What GitHub takes.** The read asks GitHub once per minute, in one GraphQL query of 1 point,
   whether the repository is archived, whether the conversation is locked and what this login may
   do there. With the pull request's state and author, it says for each event whether it can go,
@@ -172,16 +190,21 @@ person's name, so these rules hold:
   author. With no `gh` login, nothing can go. The page draws only the events that can go.
 - **Approve covers the head the person read.** A send of `APPROVE` reads the pull request from
   GitHub, and is refused with `409` when GitHub's head, or the head the diff's last fetch pinned,
-  is not the one the page sent. Right before the post, the daemon reads GitHub's head again. A push
-  that came during the hold stops the approval: nothing is posted, and the review gives its drafts
-  back with the push's head as its why.
+  is not the one the page sent. Right before the post, the daemon reads the pull request and its
+  gates from GitHub again. A push that came during the hold stops the approval: nothing is posted,
+  and the review gives its drafts back with the push's head as its why. A pull request merged or
+  closed during the hold stops an approval and a request for changes the same way. A lock or an
+  archive stops every event.
 - **An approval that may merge takes a second tap.** When auto-merge is on, the pull request is in
   a merge queue, or GitHub did not answer, an approval may merge it at once. The page reads that
   fresh at the first tap on Approve and arms it with the reason. The send carries `merges`, and the
-  server refuses an approval that may merge without it.
+  server refuses an approval that may merge without it. Right before the post, an approval sent
+  without the second tap stops when auto-merge or a merge queue came on during the hold. It waits
+  while GitHub does not say.
 - **A refused review gives its drafts back.** When GitHub refuses the post, or the approval stops,
   the review ends `refused` with GitHub's words, and its comments turn back into drafts, as they
-  were. A desk report says so. A post that failed for any other reason keeps its comments with the
+  were. A desk report says so. The page keeps the summary until GitHub has the review, so a
+  refusal after the hold keeps it too. A post that failed for any other reason keeps its comments with the
   review, as a task's does.
 
 The send happens once in the same ways as a task's: the call id makes a resend reply the same, the
