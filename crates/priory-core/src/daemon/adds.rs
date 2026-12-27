@@ -1,11 +1,12 @@
-//! A socket line's `add`. The loop decides who sent it and checks it, a thread of its own runs the
-//! `pre` script and publishes, and the loop replies, so no tick waits on a script. At most
-//! `RUNNING` threads run at once, and the rest wait in turn.
+//! A socket line's `add`. The loop decides who sent it and checks it, then queues it. At most
+//! `RUNNING` worker threads take the queued adds in turn, each running an add's `pre` script and
+//! publishing it, then taking the next, so no tick waits on a script and the queue moves at the
+//! speed of the scripts, not of the loop's passes. The loop replies once an add ended.
 
 use super::*;
 use priory_intake::request::{self, By, Prepared, Published, Refused};
-use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 /// How many adds run their `pre` script at once.
 const RUNNING: usize = 4;
@@ -14,12 +15,29 @@ const RUNNING: usize = 4;
 /// socket's 20 s stop window.
 const STOP_WAITS: Duration = Duration::from_secs(10);
 
-/// The adds that wait their turn or run their `pre` script on a thread of their own.
-#[derive(Default)]
+/// The adds that wait their turn or run their `pre` script on a worker thread.
 pub(super) struct Adds {
-    queued: VecDeque<Queued>,
-    running: Vec<Running>,
+    /// The callers and the cancel of each add queued or running, by its number.
+    adds: BTreeMap<u64, Pending>,
+    next: u64,
+    queue: Arc<Mutex<Queue>>,
+    ended: Receiver<Ended>,
+    ends: Sender<Ended>,
     stopping: bool,
+}
+
+impl Default for Adds {
+    fn default() -> Self {
+        let (ends, ended) = mpsc::channel();
+        Adds {
+            adds: BTreeMap::new(),
+            next: 0,
+            queue: Arc::default(),
+            ended,
+            ends,
+            stopping: false,
+        }
+    }
 }
 
 /// Who waits for an add's reply: the line that sent it, and each line that sent its call id again.
@@ -28,18 +46,30 @@ struct Callers {
     applied: Vec<Sender<String>>,
 }
 
-/// An add that waits for a thread.
-struct Queued {
-    callers: Callers,
-    prepared: Prepared,
-}
-
-/// An add whose thread runs its `pre` script, then publishes, unless a stop cancels it first.
-struct Running {
+/// An add queued or running, as the loop keeps it until its reply.
+struct Pending {
     callers: Callers,
     cancel: Arc<script::Cancel>,
-    done: JoinHandle<Result<Published, Refused>>,
 }
+
+/// The adds that wait for a worker, oldest first, and how many workers run.
+#[derive(Default)]
+struct Queue {
+    waiting: VecDeque<Queued>,
+    workers: usize,
+    stopping: bool,
+}
+
+/// An add that waits for a worker, which runs its `pre` script, then publishes, unless a stop
+/// cancels it first.
+struct Queued {
+    number: u64,
+    prepared: Prepared,
+    cancel: Arc<script::Cancel>,
+}
+
+/// What publishing the add of a number did.
+type Ended = (u64, Result<Published, Refused>);
 
 impl Adds {
     /// Starts `line` when it is an add, and gives back any other line. It also gives back an add
@@ -92,31 +122,26 @@ impl Adds {
             Err(refused) => Err(refused),
         };
         match prepared {
-            Ok(prepared) => {
-                self.queued.push_back(Queued { callers, prepared });
-                self.run_queued();
-            }
+            Ok(prepared) => self.queue(callers, prepared),
             Err(refused) => answer(db, &callers, Err(refused))?,
         }
         Ok(None)
     }
 
-    /// Replies to each add whose thread ended, and starts queued adds in their place. The replies
-    /// share one `ADD_WAITS` of passes of the log, so a tick spends at most that on them.
+    /// Replies to each add that ended since the last call. The replies share one `ADD_WAITS` of
+    /// passes of the log, so a tick spends at most that on them, and `between` runs before each
+    /// message they take in, as in the tick's own drain.
     pub(super) fn finish(
         &mut self,
         db: &mut Connection,
         trace: &Trace,
         counter: Option<&embed::Counter>,
+        between: &mut dyn FnMut(&mut Connection) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let (ended, running) = std::mem::take(&mut self.running)
-            .into_iter()
-            .partition::<Vec<_>, _>(|add| add.done.is_finished());
-        self.running = running;
-        self.run_queued();
+        let ended: Vec<Ended> = self.ended.try_iter().collect();
         let until = Instant::now() + ADD_WAITS;
-        for add in ended {
-            self.reply(db, add, trace, counter, until)?;
+        for (number, published) in ended {
+            self.reply(db, number, published, trace, counter, until, between)?;
         }
         Ok(())
     }
@@ -131,67 +156,132 @@ impl Adds {
         counter: Option<&embed::Counter>,
     ) -> Result<(), Error> {
         self.stopping = true;
-        for queued in std::mem::take(&mut self.queued) {
-            unapplied(db, &queued.callers)?;
+        let waiting = {
+            let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            queue.stopping = true;
+            std::mem::take(&mut queue.waiting)
+        };
+        for queued in waiting {
+            if let Some(pending) = self.adds.remove(&queued.number) {
+                unapplied(db, &pending.callers)?;
+            }
         }
         let until = Instant::now() + STOP_WAITS;
-        while !self.running.is_empty() && Instant::now() < until {
-            self.finish(db, trace, counter)?;
-            std::thread::sleep(Duration::from_millis(20));
+        while !self.adds.is_empty() {
+            let left = until.saturating_duration_since(Instant::now());
+            let Ok((number, published)) = self.ended.recv_timeout(left) else {
+                break;
+            };
+            let until = Instant::now() + ADD_WAITS;
+            self.reply(
+                db,
+                number,
+                published,
+                trace,
+                counter,
+                until,
+                &mut |_| Ok(()),
+            )?;
         }
-        for add in &self.running {
-            add.cancel.cancel();
+        for pending in self.adds.values() {
+            pending.cancel.cancel();
         }
-        for add in std::mem::take(&mut self.running) {
-            self.reply(db, add, trace, counter, Instant::now())?;
+        // Each worker sends what it took, so every add left ends once its script is ended.
+        while !self.adds.is_empty() {
+            let (number, published) = self.ended.recv().expect("the loop keeps a sender");
+            let now = Instant::now();
+            self.reply(db, number, published, trace, counter, now, &mut |_| Ok(()))?;
         }
         Ok(())
     }
 
     /// The callers of the queued or running add with the call id `call`.
     fn callers(&mut self, call: &str) -> Option<&mut Callers> {
-        let queued = self.queued.iter_mut().map(|add| &mut add.callers);
-        let running = self.running.iter_mut().map(|add| &mut add.callers);
-        queued
-            .chain(running)
+        self.adds
+            .values_mut()
+            .map(|pending| &mut pending.callers)
             .find(|callers| callers.call.as_deref() == Some(call))
     }
 
-    /// Starts queued adds while fewer than `RUNNING` run.
-    fn run_queued(&mut self) {
-        while self.running.len() < RUNNING
-            && let Some(Queued { callers, prepared }) = self.queued.pop_front()
-        {
-            let cancel = Arc::new(script::Cancel::default());
-            let cancelling = Arc::clone(&cancel);
-            self.running.push(Running {
+    /// Queues `prepared` for a worker, and starts one while fewer than `RUNNING` run.
+    fn queue(&mut self, callers: Callers, prepared: Prepared) {
+        let number = self.next;
+        self.next += 1;
+        let cancel = Arc::new(script::Cancel::default());
+        self.adds.insert(
+            number,
+            Pending {
                 callers,
-                cancel,
-                done: std::thread::spawn(move || prepared.publish(&cancelling)),
-            });
+                cancel: Arc::clone(&cancel),
+            },
+        );
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.waiting.push_back(Queued {
+            number,
+            prepared,
+            cancel,
+        });
+        if queue.workers < RUNNING {
+            queue.workers += 1;
+            let (queue, ends) = (Arc::clone(&self.queue), self.ends.clone());
+            std::thread::spawn(move || work(&queue, &ends));
         }
     }
 
-    /// Waits for `add`'s thread, then replies to its callers, taking in passes of the log until
-    /// `until`.
+    /// Replies to the callers of the add `number` once `published` says what its worker did,
+    /// taking in passes of the log until `until`, with `between` before each message.
+    #[allow(clippy::too_many_arguments)]
     fn reply(
-        &self,
+        &mut self,
         db: &mut Connection,
-        add: Running,
+        number: u64,
+        published: Result<Published, Refused>,
         trace: &Trace,
         counter: Option<&embed::Counter>,
         until: Instant,
+        between: &mut dyn FnMut(&mut Connection) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let published = add.done.join().unwrap_or_else(|_| {
+        let Some(pending) = self.adds.remove(&number) else {
+            return Ok(());
+        };
+        if pending.cancel.cancelled() {
+            return unapplied(db, &pending.callers);
+        }
+        let reply = reply_to(db, published, trace, counter, until, between)?;
+        answer(db, &pending.callers, reply)
+    }
+}
+
+/// A worker: takes the oldest queued add, runs its `pre` script and publishes it, sends what that
+/// did on `ends`, and takes the next, until the queue is empty or a stop began.
+fn work(queue: &Mutex<Queue>, ends: &Sender<Ended>) {
+    loop {
+        let next = {
+            let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
+            let next = match queue.stopping {
+                true => None,
+                false => queue.waiting.pop_front(),
+            };
+            if next.is_none() {
+                queue.workers -= 1;
+            }
+            next
+        };
+        let Some(Queued {
+            number,
+            prepared,
+            cancel,
+        }) = next
+        else {
+            return;
+        };
+        let publish = std::panic::AssertUnwindSafe(|| prepared.publish(&cancel));
+        let published = std::panic::catch_unwind(publish).unwrap_or_else(|_| {
             Err(Refused::Invalid(
                 "the thread that ran its `pre` script panicked".to_owned(),
             ))
         });
-        if add.cancel.cancelled() {
-            return unapplied(db, &add.callers);
-        }
-        let reply = reply_to(db, published, trace, counter, until)?;
-        answer(db, &add.callers, reply)
+        let _ = ends.send((number, published));
     }
 }
 
@@ -354,7 +444,8 @@ pub(super) fn add(
     match prepared(db, add, adder, trace.factory)? {
         Ok(prepared) => {
             let published = prepared.publish(&script::Cancel::default());
-            reply_to(db, published, trace, counter, Instant::now() + ADD_WAITS)
+            let until = Instant::now() + ADD_WAITS;
+            reply_to(db, published, trace, counter, until, &mut |_| Ok(()))
         }
         Err(refused) => Ok(Err(refused)),
     }
@@ -468,13 +559,14 @@ fn run_request(
 }
 
 /// The reply `add` gives once `published` says what publishing did, taking in passes of the log
-/// until `until`.
+/// until `until`, with `between` before each message.
 fn reply_to(
     db: &mut Connection,
     published: Result<Published, Refused>,
     trace: &Trace,
     counter: Option<&embed::Counter>,
     until: Instant,
+    between: &mut dyn FnMut(&mut Connection) -> Result<(), Error>,
 ) -> Result<Result<String, String>, Error> {
     let (key, error, failed, held) = match published {
         Ok(published) => (published.key, None, published.failed, published.held),
@@ -487,7 +579,7 @@ fn reply_to(
     let log = log::open(trace.factory.log())?;
     let consumer = runners::consumer(trace.runner.as_deref());
     // A request the log took but did not hand back yet: the loop takes it in later.
-    match take_in_request(&*log, &consumer, db, trace, counter, &key, until) {
+    match take_in_request(&*log, &consumer, db, trace, counter, &key, until, between) {
         Err(error) if !log::unreachable(&*error) => return Err(error),
         _ => {}
     }
@@ -513,7 +605,8 @@ const ADD_WAITS: Duration = Duration::from_secs(5);
 
 /// Takes in passes of the log until one handled the request for `key`, one read the log to its
 /// end, or `until` passed. One pass stops after `DRAIN` messages or `DRAIN_FOR`, which a busy
-/// machine spends on the messages ahead of the request.
+/// machine spends on the messages ahead of the request. `between` runs before each message.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn take_in_request(
     bus: &dyn Log,
     consumer: &str,
@@ -522,9 +615,10 @@ pub(super) fn take_in_request(
     counter: Option<&embed::Counter>,
     key: &str,
     until: Instant,
+    between: &mut dyn FnMut(&mut Connection) -> Result<(), Error>,
 ) -> Result<(), Error> {
     while Instant::now() < until
-        && !take_in(bus, consumer, db, trace, counter)?
+        && !take_in(bus, consumer, db, trace, counter, between)?
         && added(db, key)?.is_none()
     {}
     Ok(())
@@ -532,14 +626,16 @@ pub(super) fn take_in_request(
 
 /// Takes in one pass of the log, and publishes what is queued only when the pass read it to its end,
 /// since the rest of the log may overrule it. Returns whether it read the log to its end.
+/// `between` runs before each message.
 pub(super) fn take_in(
     bus: &dyn Log,
     consumer: &str,
     db: &mut Connection,
     trace: &Trace,
     counter: Option<&embed::Counter>,
+    between: &mut dyn FnMut(&mut Connection) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    let ended = drain_some(bus, consumer, db, trace, counter, false, &mut |_| Ok(()))?;
+    let ended = drain_some(bus, consumer, db, trace, counter, false, between)?;
     if ended {
         runners::flush(db, bus)?;
     }

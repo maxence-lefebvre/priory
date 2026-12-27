@@ -478,7 +478,16 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             continue;
         }
         ticks::phase("signals");
-        adds.finish(&mut db, &trace, counting.get(&home))?;
+        // A person's line goes on applying while the replies take in the log, as in the drain
+        // above. A locked state file leaves it for the next try.
+        let mut people = |db: &mut Connection| match trace.runner {
+            None => match lines.people(db, &trace) {
+                Err(error) if locks::locked(&error) => Ok(()),
+                applied => applied,
+            },
+            Some(_) => Ok(()),
+        };
+        adds.finish(&mut db, &trace, counting.get(&home), &mut people)?;
         pass!(locked, lines.people(&mut db, &trace));
         while let Some(line) = lines.waiting.pop_front() {
             pass!(
