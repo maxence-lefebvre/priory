@@ -172,8 +172,8 @@ pub(super) fn lane(request: &Request) -> Lane {
         _ if path.starts_with("/api/tasks/")
             && (path.ends_with("/files")
                 || path.ends_with("/diff")
-                || path.ends_with("/description")
                 || path.ends_with("/review")
+                || path.ends_with("/description")
                 || path.ends_with("/guide")) =>
         {
             Lane::Diff
