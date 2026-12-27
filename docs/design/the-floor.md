@@ -7,7 +7,7 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. It also redraws History's costs and gives each abbot three views. This note turns
 that prototype into slices that each ship alone, and decides what the prototype left open.
 
-Status: designed. No slice is on `main`. Slice 5 is in #1201, and slice 6 is being built.
+Status: designed. No slice is on `main`. Slice 5 is in #1201, and slices 6 and 11 are being built.
 
 ## What is settled
 
@@ -357,7 +357,7 @@ and dark.
 10. **History.** Feed and Costs tabs, Machine coverage, the chart against last week, the rows by
     day, By workflow, Costliest tasks, and the kept tiles, scores and Attention. Proof: stories with
     an offline runner whose days draw "No record" and fill in once its costs arrive.
-11. **Abbots on the server.** Every plan issue in `/api/abbots/{id}`, each with its state and the
+11. **Abbots on the server.** Being built. Every plan issue in `/api/abbots/{id}`, each with its state and the
     tasks given out for it. Proof: tests of a plan with done, running, waiting and stopped issues,
     and a plan written as Markdown.
 12. **Abbots.** The directory, and Talk, Watching and Plan. Proof: stories with eight abbots, a
