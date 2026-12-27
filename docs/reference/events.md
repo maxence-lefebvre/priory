@@ -1202,6 +1202,7 @@ keep-busy picker takes from a pool. Only this message creates a task. Subject: t
 | `subjects` | array of strings, optional | The tracker items the task is about, such as `linear:ENG-7`. A second request of the same workflow that shares one joins the active task, and a pool's refill after its issue left the view settles with no run when the subject's last task in that workflow ended done. Absent means no join. See [Subjects](../intake/task-requests.md#subjects) |
 | `again` | boolean, optional | True from `priory request --again`: the request was sent anew, though an earlier one had its key and text |
 | `alongside` | boolean, optional | True from `priory request --alongside` or `priory add --alongside`: the task starts though an active task of another workflow holds one of its subjects |
+| `approved_by` | object, optional | From `priory request --approved-by` or the outside `add` tool's `approvedBy`: `ask`, the number of the ask in which a person approved the task's plan, and `runner`, the runner that holds it in a factory of several. See [A plan approved before its task](../daemon/asks.md#a-plan-approved-before-its-task) |
 | `band` | string or null | The trigger's or request's band |
 | `lane` | string or null | The trigger's or request's lane; null when `lanes.toml` derives it |
 | `trigger` | string | The trigger's name, or `cli` |
@@ -2033,13 +2034,18 @@ sends `reason` and no part. Subject: `<runner>:<ask>`.
 A runner posts one of its tasks each time a part its page shows changes, while it is active and
 once more when it ends. Every other machine keeps the post with the highest `version` and serves it
 as [`/api/tasks/<runner>:<key>`](serve.md#another-runners-task-in-detail). Subject: the task's key.
+Between those posts, a runner posts an active task's `doing` alone, with no `task`, at most every 5
+minutes and only when its sentence or time changed. Every other machine puts it on the task post
+it follows, when it is newer than the one it has. A release before `doing` skips such a post. See
+[doing.md](../daemon/doing.md).
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that holds the task |
 | `key` | string | The task's key |
-| `version` | integer | Raised by every task post of the runner, so a later post of the key wins |
-| `task` | object | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `stage`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps` and `pull_request`. Each text is cut at 4 KB, a request or issue description at 20 KB, each list keeps its newest 40, and a result's attachments keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest results, then asks, then steps go, and `dropped` counts what each list lost, such as `{"results": 3}`, and under `links` the links of the results it dropped. A link is never cut. Then the plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and `dropped` names what each lost, such as `{"plan": ["data"]}`. An older runner's task has no `stage`, and a reader shows none rather than work it out |
+| `version` | integer | Raised by every task post of the runner, so a later post of the key wins. A post of `doing` alone repeats the version of the task's last post |
+| `task` | object, absent | The task as the runner's [task detail](serve.md#task-in-detail) serves it, with only `key`, `workflow`, `step`, `stage`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`, `plan`, `results`, `asks`, `steps`, `pull_request` and `doing`, the last only when the task has one. Absent in a post of `doing` alone. Each text is cut at 4 KB, a request or issue description at 20 KB, each list keeps its newest 40, and a result's attachments keep only their `kind` and `caption`. The whole stays under 64 KB: past that, the oldest results, then asks, then steps go, and `dropped` counts what each list lost, such as `{"results": 3}`, and under `links` the links of the results it dropped. A link is never cut. Then the plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and `dropped` names what each lost, such as `{"plan": ["data"]}`. An older runner's task has no `stage`, and a reader shows none rather than work it out |
+| `doing` | object, absent | In a post of `doing` alone: `text`, one sentence of at most 140 characters, `source`, `tool`, `message` or `progress`, and `time`. Absent in a task post, whose `task` carries it |
 
 ```json
 {

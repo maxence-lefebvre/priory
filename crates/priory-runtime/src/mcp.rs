@@ -417,6 +417,9 @@ pub fn outside_tools() -> Value {
     ask_properties["id"] = text(
         "A name for the ask, unique to this question, such as cache.ship: 1 to 100 letters, digits, '.', '_' or '-'. Asking under the same id again revises the ask.",
     );
+    ask_properties["repo"] = text(
+        "With approves: the repository the attached plan is for, as owner/name. Default: the GitHub origin of this session's folder.",
+    );
     json!([
         {
             "name": "desk",
@@ -462,6 +465,7 @@ pub fn outside_tools() -> Value {
                     "band": text("The band the task queues in."),
                     "lane": text("The task's lane."),
                     "repo": text("The repository the task works in, as owner/name."),
+                    "approvedBy": { "type": ["integer", "string"], "description": "The ask in which the person approved this work's plan: its id, RUNNER:ID or its name. The task's approval step then passes with no ask when its plan is byte for byte the one that ask showed." },
                 },
                 "required": ["text"],
                 "additionalProperties": false,
@@ -723,6 +727,11 @@ pub(crate) fn tools() -> Value {
                         "items": { "type": "string" },
                         "maxItems": 2,
                         "description": "Up to 2 Markdown files for the person to read and comment on, such as .priory/plan.md: paths inside your working folder, relative to it or absolute. The ask shows them in its Plan section, and an answer to it is refused if one changes. Attach a plan here rather than naming its path in text.",
+                    },
+                    "approves": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "With plans: the options that approve the attached plan exactly as it stands, word for word. Leave out an option that asks for changes, such as \"Approve with these changes\". Only such an answer lets a task's approval step take this approval without asking again.",
                     },
                 },
                 "required": ["question", "options", "recommendation", "tradeoff"],

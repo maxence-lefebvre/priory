@@ -95,12 +95,22 @@ INSERT INTO claim_waits (task, since)
 PRAGMA user_version = 255;
 ";
 
-// The act of each review that sends more than a comment to GitHub: an approval or a request for
-// changes of a pull request no task holds. A review with no row is a comment. A side table, unlike
-// ADD COLUMN, runs again on a file the upgrade tests set back.
-pub(super) const SCHEMA_256: &str = "CREATE TABLE IF NOT EXISTS review_events (
-  call  TEXT PRIMARY KEY,
-  event TEXT NOT NULL CHECK (event IN ('APPROVE', 'REQUEST_CHANGES'))
+// What each task's agent is doing, in one sentence, from its newest source, and the sentence its
+// runner last posted on the log apart from a task post, with when.
+pub(super) const SCHEMA_256: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS doings (
+  task   INTEGER PRIMARY KEY,
+  source TEXT NOT NULL CHECK (source IN ('tool', 'message', 'progress')),
+  text   TEXT NOT NULL,
+  time   TEXT NOT NULL
 );
-PRAGMA user_version = 256;
-";
+CREATE TABLE IF NOT EXISTS doing_posts (
+  task   INTEGER PRIMARY KEY,
+  said   TEXT NOT NULL,
+  posted TEXT NOT NULL
+);
+",
+    bumps!("doings"),
+    "PRAGMA user_version = 256;
+"
+);

@@ -317,7 +317,8 @@ pub(crate) fn with_remote_tasks(
                claims.generation, coalesce(json_extract(request.data, '$.labels'), '{{}}'),
                said.state, said.step, holds.spec,
                CASE WHEN json_extract(posts.data, '$.step') = said.step
-                 THEN json_extract(posts.data, '$.stage') END
+                 THEN json_extract(posts.data, '$.stage') END,
+               json_extract(posts.data, '$.doing')
              FROM claims LEFT JOIN inbox AS claim ON claim.seq = claims.won
                LEFT JOIN inbox AS request ON request.id = claims.request
                LEFT JOIN held_states AS said ON said.key = claims.key
@@ -349,6 +350,12 @@ pub(crate) fn with_remote_tasks(
             // Only the post names the stage: an older runner's has none, and none is worked out.
             if let Some(stage) = row.get::<_, Option<String>>(13)? {
                 task["stage"] = json!(stage);
+            }
+            if let Some(doing) = row
+                .get::<_, Option<String>>(14)?
+                .and_then(|doing| serde_json::from_str::<Value>(&doing).ok())
+            {
+                task["doing"] = doing;
             }
             Ok((row.get::<_, String>(1)?, task))
         })?

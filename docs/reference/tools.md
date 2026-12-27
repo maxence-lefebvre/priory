@@ -204,7 +204,7 @@ low` lists the asks of tasks graded low. `priory asks` prints the five lines in 
 `merge_risk`. A human step's ask also takes the verdict and the five lines as its `text`, which the
 web view and a routed ask's lead read.
 
-## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, review?, title?, text?, whatWaits?, nextAction?, command?, links?, plans?)`
+## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, review?, title?, text?, whatWaits?, nextAction?, command?, links?, plans?, approves?)`
 
 `ask` puts a question on the desk and stores it as an ask at revision 1. The agent then ends its
 turn and sleeps with no process. The person's answer arrives as its next prompt (see
@@ -234,6 +234,7 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 | `review`     | A boolean: `true` when the ask asks a person to look at a design, an artifact, screenshots or a recording (see Review asks) |
 | `links`      | Up to 10 links a person opens before answering (see Links)          |
 | `plans`      | Up to 2 paths of Markdown files in the task's worktree, shown in the ask's Plan section (see [Plans an asker attaches](../daemon/asks.md#plans-an-asker-attaches)) |
+| `approves`   | The options that approve the attached `plans` as they stand, so a task requested with this ask's approval may carry it over (see [A plan approved before its task](../daemon/asks.md#a-plan-approved-before-its-task)) |
 
 An ask whose question, title or text names a local Markdown file, by absolute path, `~/` or
 `.priory/`, and attaches no plan is stored all the same. Its reply then names the file and says to
@@ -422,8 +423,8 @@ server](../daemon/tools.md#the-outside-server) explains how it reaches the daemo
 | `desk()` | lists what waits on the person | `priory desk --json` |
 | `asks(all?)` | lists the open asks, or every ask with `all` true | `priory asks --json` |
 | `task(id)` | one task in detail | `priory task ID --json` |
-| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, links?, plans?)` | stores an outside ask under `id`, as a task when the call declares the tasks extension. It takes the run's `ask` arguments but `command`. `plans` lie beneath the server's working folder | `priory ask ID JSON` |
-| `add(text, workflow?, band?, lane?, repo?)` | asks for a task | `priory add` |
+| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, links?, plans?, approves?, repo?)` | stores an outside ask under `id`, as a task when the call declares the tasks extension. It takes the run's `ask` arguments but `command`. `plans` lie beneath the server's working folder. `repo`, or else the folder's `origin`, names the repository a plan that `approves` marks is for | `priory ask ID JSON` |
+| `add(text, workflow?, band?, lane?, repo?, approvedBy?)` | asks for a task. `approvedBy` names the ask that approved its plan, by number, `RUNNER:NUMBER` or name | `priory request --approved-by ASK` |
 | `claim(key, for?, release?)` | claims `key` for this session, for `for` such as `2h` (4 hours by default, at most 7 days), or releases it with `release` true. The claim names the session as `session:<session>` | `priory claim KEY --for DURATION` |
 | `answer(ask, revision, answer)` | answers an ask a lead could answer, as this session | `priory answer --expected REVISION ASK ANSWER` |
 | `dismiss(ask, revision)` | dismisses an ask a lead could answer, as this session | `priory dismiss --expected REVISION ASK` |

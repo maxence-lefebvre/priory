@@ -177,6 +177,13 @@
           },
           "type": "array"
         },
+        "approves_plan": {
+          "description": "Human steps that approve a plan only: the option that approves the plan as it stands. When a\nperson already approved these exact plan documents in the ask the task's request names, the\nstep passes with no ask and the task goes where this option leads. Every plan is asked when\nunset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "attach": {
           "default": false,
           "description": "Model steps only, debate steps included: whether each new run of the step runs the factory's\n`[runs] attach` command, which opens the run where a person can watch it. False when unset.",

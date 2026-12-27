@@ -571,3 +571,98 @@ fn a_guard_cap_on_an_unknown_or_never_granted_guard_is_refused() {
          factory.toml:3: `[guard.caps]` names `priory-person`, which only a person runs, so nothing may grant it\n"
     );
 }
+
+/// A plan step whose plan a person approves at `approve-plan` before the implement step.
+fn planned(approves_plan: &str) -> String {
+    let plan = format!(
+        r#"start = "plan"
+
+[[steps]]
+id = "plan"
+decides = "model"
+agent = "implementer"
+prompt = "Plan the issue."
+effect = "reversible"
+next = {{ passed = "approve-plan", failed = "stop" }}
+
+[[steps]]
+id = "approve-plan"
+decides = "human"
+effect = "none"
+options = ["approved", "rejected"]
+{approves_plan}
+next = {{ approved = "implement", rejected = "stop" }}
+"#
+    );
+    plan + &WORKFLOW.replace("start = \"implement\"\n", "")
+}
+
+/// `planned` with its approved option leading to `open-pr`, the irreversible step, and its other
+/// option to `implement`, so every step stays reachable.
+fn planned_to_open_pr(open_pr: &str) -> String {
+    planned("approves_plan = \"approved\"")
+        .replace(
+            "next = { approved = \"implement\", rejected = \"stop\" }",
+            "next = { approved = \"open-pr\", rejected = \"implement\" }",
+        )
+        .replace("effect = \"irreversible\"", open_pr)
+}
+
+#[test]
+fn approves_plan_names_an_option_of_a_plans_approval_that_leads_to_no_unguarded_irreversible_step()
+{
+    let carried = check(&factory(
+        "approves-plan",
+        &with(
+            "workflows/implement.toml",
+            &planned("approves_plan = \"approved\""),
+        ),
+    ));
+    assert_eq!((carried.stderr.as_str(), carried.code), ("", 0));
+    // An irreversible step with its own reason to run alone may follow: the carried approval is
+    // not its approval.
+    let autonomous =
+        planned_to_open_pr("effect = \"irreversible\"\nautonomous = \"draft PRs only\"");
+    let carried = check(&factory(
+        "approves-plan-autonomous",
+        &with("workflows/implement.toml", &autonomous),
+    ));
+    assert_eq!((carried.stderr.as_str(), carried.code), ("", 0));
+
+    for (at, (step, workflow, refused)) in [
+        (
+            "approve-plan",
+            planned("approves_plan = \"merged\""),
+            "`approves_plan` is `merged`, but it is not one of the step's `options`",
+        ),
+        (
+            "approve-pr",
+            planned("").replace(
+                "approves = [\"open-pr\"]",
+                "approves = [\"open-pr\"]\napproves_plan = \"open\"",
+            ),
+            "`approves_plan` is `open`, but the step approves an irreversible step",
+        ),
+        (
+            "approve-plan",
+            planned_to_open_pr("effect = \"irreversible\""),
+            "`approves_plan` is `approved`, but it leads to `open-pr`, which is irreversible and not `autonomous`",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let outcome = check(&factory(
+            &format!("approves-plan-{at}"),
+            &with("workflows/implement.toml", &workflow),
+        ));
+        assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+        assert!(
+            outcome
+                .stderr
+                .contains(&format!("step `{step}`: {refused}")),
+            "{}",
+            outcome.stderr
+        );
+    }
+}

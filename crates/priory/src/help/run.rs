@@ -160,7 +160,7 @@ stored, and to run `priory tasks` before you add it again."#,
         verb: "request",
         summary: "Asks for a task with a key of your own",
         usage: &[
-            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--hold <reason> [CONDITION]...] <text>",
+            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--approved-by <ask>] [--hold <reason> [CONDITION]...] <text>",
         ],
         about: r#"Asks for a task with a key of your own, and every field as a flag. It runs the `pre` script of
 `triggers/cli.toml` first, if it has one.
@@ -180,10 +180,16 @@ requested, with a warning such as
 
 Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks and publishes the
 request for the run's task, on the daemon's own factory only. Outside a run, with that variable
-unset, it fails with `[log] backend = "postgres" reads its connection string from $PRIORY_LOG_URL, which is not set`."#,
+unset, it fails with `[log] backend = "postgres" reads its connection string from $PRIORY_LOG_URL, which is not set`.
+
+`--approved-by` names the ask in which a person approved this work's plan: its number, `RUNNER:ID`
+or an outside ask's name, found in this machine's state file. When the task reaches an approval
+step with `approves_plan`, and its plan is byte for byte the one that ask showed, the step passes
+with no ask. A run names only an ask of its own task."#,
         see: &[
             "intake/cli.md",
             "daemon/runs.md#requesting-a-task-from-a-run",
+            "daemon/asks.md#a-plan-approved-before-its-task",
         ],
         flags: &[
             ("--workflow <name>", "the workflow"),
@@ -223,6 +229,10 @@ unset, it fails with `[log] backend = "postgres" reads its connection string fro
             (
                 "--stack-on <task>",
                 "starts from that task's branch once it waits on its open pull request; an id or cli:KEY",
+            ),
+            (
+                "--approved-by <ask>",
+                "the ask whose approved plan the task's approval step takes, unchanged; an id, RUNNER:ID or an outside ask's name",
             ),
         ],
     },
