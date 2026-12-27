@@ -7,12 +7,17 @@ import { agentWords, countWords, githubWords, linesWords, outgoing, secondsLeft,
 import { marked } from "../diffs.js";
 import { appendLine } from "../rebase.js";
 import { clock as hourOf } from "../times.js";
+import { optionsShown, useShownGuard } from "../pages/Asks.jsx";
 import { AskOption } from "./AskOption.jsx";
 import { Countdown } from "./Countdown.jsx";
 import { Icon } from "./Icon.jsx";
 import { Rebase } from "./Rebase.jsx";
 
 const clock = () => Date.now();
+
+/** The server's words as a sentence: "the ask was answered" reads "The ask was answered." */
+const sentence = (why) => (why ? `${why[0].toUpperCase()}${why.slice(1)}${why.endsWith(".") ? "" : "."}` : "");
+const dropped = (status) => status === 0 || status === 504;
 
 /** "your answer and your 3 comments", "your 3 comments", or "your answer". */
 const sentWords = (count, answered) => [answered ? "your answer" : null, count === "no comment" ? null : `your ${count}`].filter(Boolean).join(" and ") || "your review";
@@ -30,17 +35,21 @@ export function useReviewSend({ writes, held, reread }) {
   const [gone, setGone] = useState(null);
   const shown = useMemo(() => pending ?? (held && held.call !== gone ? { call: held.call, until: Date.parse(held.due), count: countWords(outgoing(held.comments ?? [])), answered: held.ask != null } : null), [pending, held, gone]);
   const until = shown?.until;
+  const holding = shown?.call;
   useEffect(() => {
     if (until == null) return undefined;
-    // The hold ends on the server: the page reads what came of it a moment after.
+    // The hold ends on the server: the page reads what came of it a moment after, and says why
+    // when the server refused it.
     const timer = setTimeout(() => {
       setPending(null);
-      reread();
+      reread().then((read) => {
+        const done = read?.sent?.find((one) => one.call === holding);
+        if (done?.outcome === "refused") setNote({ tone: "fail", text: `Not sent: ${sentence(done.why)} Your drafts and your words stay here.` });
+      }, () => {});
     }, Math.max(until - Date.now(), 0) + 700);
     return () => clearTimeout(timer);
-  }, [until, reread]);
-  const send = useCallback(async ({ fields, hold }) => {
-    const call = crypto.randomUUID();
+  }, [until, holding, reread]);
+  const send = useCallback(async ({ fields, hold, call = crypto.randomUUID() }) => {
     const body = sendBody({ ...fields, call, hold });
     setNote(null);
     setBusy(true);
@@ -49,6 +58,18 @@ export function useReviewSend({ writes, held, reread }) {
     if (hold) setPending({ call, until: clock() + hold, count, answered });
     const failed = await writes.send(body);
     setBusy(false);
+    if (failed && dropped(failed.status)) {
+      // The server may hold or have sent it: the page looks for the call before it says either.
+      setPending((now) => (now?.call === call ? null : now));
+      setNote({ tone: "warn", text: "Not confirmed: the connection dropped before Priory answered. Looking for this review on the server." });
+      const read = await reread().catch(() => null);
+      const done = read?.sent?.find((one) => one.call === call);
+      if (read?.held?.call === call) setNote(null);
+      else if (done?.outcome === "applied") setNote({ tone: "ok", text: `Sent: ${sentWords(count, answered)}.` });
+      else if (done) setNote({ tone: "fail", text: `Not sent: ${sentence(done.why) || "it was undone."} Your drafts stay here.` });
+      else setNote({ tone: "fail", text: `Not sent: ${read ? "the connection dropped, and Priory has no record of this review." : "the connection dropped, and Priory could not be read to see whether it has this review."} Your drafts stay here.` });
+      return read?.held?.call === call || done?.outcome === "applied";
+    }
     if (failed) {
       setPending((now) => (now?.call === call ? null : now));
       // An undo that came first refuses the send: that is what the person asked for.
@@ -63,14 +84,21 @@ export function useReviewSend({ writes, held, reread }) {
   }, [writes, reread]);
   const undo = useCallback(async () => {
     if (!shown) return;
-    const { call, count, answered } = shown;
+    const held = shown;
+    const { call, count, answered } = held;
+    setNote(null);
     setPending(null);
     setGone(call);
     const failed = await writes.undo(call);
     if (!failed) setNote({ tone: "ok", text: `Undone: ${sentWords(count, answered)}, back as ${answered && count === "no comment" ? "it was" : "they were"}.` });
     else if (failed.status === 409) setNote({ tone: "fail", text: "Too late to undo: the review went out." });
-    else setNote({ tone: "fail", text: `Could not undo: ${failed.words} The review may still go when its 5 s end.` });
-    reread();
+    else {
+      // The review is still held: the strip and its Undo stay, with the note beside them, as on the Desk.
+      setGone(null);
+      setPending((now) => now ?? held);
+      setNote({ tone: "fail", text: dropped(failed.status) ? "The connection dropped before Priory confirmed the undo. The strip stays while the review is held: undo it again." : `Could not undo: ${failed.words} The strip stays while the review is held: undo it again.` });
+    }
+    reread().catch(() => {});
   }, [shown, writes, reread]);
   return { pending: shown, note, busy, send, undo, clearNote: () => setNote(null) };
 }
@@ -90,7 +118,7 @@ export const UndoBar = memo(function UndoBar({ sender }) {
     return (
       <div className="rvundo" role="status">
         <Countdown at={pending.until - HOLD_MS} ms={HOLD_MS} />
-        <span>{`Sending ${sentWords(pending.count, pending.answered)}. Nothing goes to the agent or GitHub for ${left} s.`}</span>
+        <span>{`Sending ${sentWords(pending.count, pending.answered)}. Nothing goes to the agent or GitHub for ${left} s.`}{note ? <b className="rvundonote">{` ${note.text}`}</b> : null}</span>
         <button type="button" className="btn" aria-keyshortcuts="Z" onClick={sender.undo}>Undo<kbd>Z</kbd></button>
       </div>
     );
@@ -168,7 +196,7 @@ const SentReview = memo(function SentReview({ review, pull, onRetry, retrying, r
   const stuck = review.github.state === "failed" || review.github.state === "unsure";
   return (
     <div className="rvsent">
-      <h2>{stuck ? `The agent has your ${review.ask != null ? "answer" : "comments"}. GitHub does not have the review.` : "Sent."}</h2>
+      <h2>{stuck ? `The agent has your ${review.ask != null ? "answer" : "comments"}. GitHub ${review.github.state === "unsure" ? "may have" : "does not have"} the review.` : "Sent."}</h2>
       {review.ended ? <p className="note">{`You sent it at ${hourOf(review.ended)}. Nothing is lost.`}</p> : null}
       <Box tone={agent.tone} icon={agent.tone === "ok" ? "check" : "triangle-alert"} title={agent.title} text={agent.text} />
       <Box tone={github.tone} icon={github.tone === "ok" ? "check" : github.tone === "danger" ? "circle-x" : "triangle-alert"} title={github.title} text={github.text}>
@@ -192,11 +220,14 @@ const SentReview = memo(function SentReview({ review, pull, onRetry, retrying, r
  * `screenOf(id)` a screenshot's name, `pr` the pull request, `sender` from `useReviewSend`, and
  * `top` the task's head, which stays above.
  */
-export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, top = null }) {
-  const [summary, setSummary] = useState("");
+export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, ending, onEnding, top = null }) {
+  // The summary and the written answer live in the page, so they outlive the end and an Undo.
+  const summing = ending.summary != null;
+  const summary = ending.summary ?? "";
+  const text = ending.answer;
+  const setSummary = (value) => onEnding((now) => ({ ...now, summary: value }));
+  const setText = (value) => onEnding((now) => ({ ...now, answer: typeof value === "function" ? value(now.answer) : value }));
   const [armed, setArmed] = useState(null);
-  const [text, setText] = useState(null);
-  const [summing, setSumming] = useState(false);
   const list = useRef(null);
   const answerField = useRef(null);
   const summaryField = useRef(null);
@@ -211,24 +242,27 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   const off = Boolean(sender.pending) || sender.busy;
   const armedTimer = useRef(0);
   useEffect(() => () => clearTimeout(armedTimer.current), []);
+  // What a tap answers: the ask's revision and options, the drafts and their words, and the head.
+  // Options newly drawn take no tap for 600 ms, and a change disarms an armed option.
+  const shown = JSON.stringify([waits ? optionsShown(waits, false) : null, drafts.map((one) => [one.id, one.body]), head]);
+  const takes = useShownGuard(shown);
+  // An option armed on what no longer shows is not armed.
+  const armedNow = armed?.shown === shown ? armed : null;
 
+  // The words stay until the review applies: the page clears them once the sent list has its call.
   const go = (answer, hold) => {
-    sender.send({ fields: { head, drafts, summary, answer }, hold }).then((sent) => {
-      if (sent) {
-        setSummary("");
-        setSumming(false);
-        setText(null);
-      }
-    });
+    const call = crypto.randomUUID();
+    onEnding((now) => ({ ...now, call }));
+    sender.send({ fields: { head, drafts, summary, answer }, hold, call });
   };
   const choose = (option, written = false) => {
     if (off) return;
     const answer = { ask: waits.id, revision: waits.revision, ...(written ? { text: option } : { option }), run: !written && runsCommand(waits, option) };
     if (holdable(waits, written ? null : option)) return go(answer, HOLD_MS);
     // An answer that cannot be undone takes a second tap, and goes with no hold.
-    const pressed = press(armed, waits, option, clock());
+    const pressed = press(armedNow, waits, option, clock());
     if (pressed.arm) {
-      setArmed(pressed.arm);
+      setArmed({ ...pressed.arm, shown });
       clearTimeout(armedTimer.current);
       armedTimer.current = setTimeout(() => setArmed(null), 4000);
     }
@@ -282,7 +316,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
               <label className="outsummary"><span>Summary, optional<small>GitHub shows it as the review's text, and the agent reads it first.</small></span><textarea className="field" rows={2} value={summary} ref={summaryField} onChange={(event) => setSummary(event.target.value)} /></label>
             ) : (
               <p className="outsummary"><button type="button" className="ghost" onClick={() => {
-                setSumming(true);
+                setSummary("");
                 requestAnimationFrame(() => summaryField.current?.focus());
               }}><Icon name="plus" size="s15" />Add a summary</button><small>GitHub shows it as the review's text, and the agent reads it first.</small></p>
             )) : null}
@@ -298,11 +332,11 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
           <>
             {(waits.options ?? []).map((option, index) => {
               const once = holdable(waits, option);
-              const isArmed = armed?.text === option;
+              const isArmed = armedNow?.text === option;
               const recommended = option === waits.recommendation;
               return <AskOption key={option} option={option} index={index} off={off} armed={isArmed} recommended={recommended} runs={runsCommand(waits, option)}
                 label={<span>{isArmed ? `Tap again: ${option}${goesWith}` : `${option}${goesWith}`}<small>{`${recommended ? "Recommended. " : ""}${once ? "5 s to undo." : `It cannot be undone. ${isArmed ? "Tap again to send." : "Tap twice."}${words === "no comment" ? "" : ` The ${words} still go.`}`}`}</small></span>}
-                onPress={() => choose(option)} />;
+                onPress={(event) => takes(event) && choose(option)} />;
             })}
             {waits.takes_text !== false && pr?.state === "open" ? (
               <Rebase pull={pr} repo={pr.repo} onPrefill={prefill} />
@@ -311,18 +345,18 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
               <div className="outwrite">
                 <label htmlFor="rvanswer">Your answer<small>{`It goes to the agent only, with ${words === "no comment" ? "your review" : `the ${words}`}. GitHub gets the comments and the summary, not this answer.`}</small></label>
                 <textarea id="rvanswer" className="field" rows={2} ref={answerField} value={text} onChange={(event) => setText(event.target.value)} />
-                <button type="button" className="btn primary" disabled={off || !text.trim()} onClick={() => choose(text.trim(), true)}>{`Send the answer${goesWith}`}</button>
+                <button type="button" className="btn primary" disabled={off || !text.trim()} onClick={(event) => takes(event) && choose(text.trim(), true)}>{`Send the answer${goesWith}`}</button>
               </div>
             ) : null}
             <p className="outmore">
               {waits.takes_text !== false && text == null ? <button type="button" className="ghost" onClick={() => setText("")}>Write an answer</button> : null}
-              {drafts.length ? <button type="button" className="ghost" disabled={off} onClick={() => go(null, HOLD_MS)}>{`Send ${words}, answer later`}</button> : null}
+              {drafts.length ? <button type="button" className="ghost" disabled={off} onClick={(event) => takes(event) && go(null, HOLD_MS)}>{`Send ${words}, answer later`}</button> : null}
               <a className="ghost" href={`/asks/${encodeURIComponent(waits.id)}`}>Open the ask</a>
             </p>
           </>
         ) : drafts.length ? (
           <>
-            <button type="button" className="btn primary" disabled={off} onClick={() => go(null, HOLD_MS)}>{`Send ${words}`}</button>
+            <button type="button" className="btn primary" disabled={off} onClick={(event) => takes(event) && go(null, HOLD_MS)}>{`Send ${words}`}</button>
             <p className="note">No ask waits: the agent reads them at its next turn. 5 s to undo.</p>
           </>
         ) : stuck ? <PostAgain review={latest} onRetry={retryPost} retrying={retry.busy} />

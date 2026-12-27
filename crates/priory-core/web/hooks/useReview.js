@@ -47,14 +47,32 @@ export function useReviewWrites(task) {
       await cache.invalidateQueries({ queryKey: comments(task).queryKey });
       return sent.status === 200 ? null : { status: sent.status, words: refusal(sent.status, sent.body) };
     };
+    // A save whose reply dropped keeps its call id, and the server replays its "kept" to that id.
+    // Once a delete applies, the draft that save stored may be the one deleted: a save sent again
+    // takes a new call id, so it stores a draft.
+    const forgetSaves = () => {
+      const prefix = JSON.stringify(["draft", task]).slice(0, -1);
+      for (const key of calls.keys()) if (key.startsWith(`${prefix},`)) calls.delete(key);
+    };
     return {
-      saveDraft: (draft) => {
+      /** Resolves to why the save did not apply, or null; `onKept` hears the id of the draft it stored. */
+      saveDraft: async (draft, onKept) => {
         const key = JSON.stringify(["draft", task, draft]);
-        return run(key, `${base}/drafts`, { ...draft, call: callOf(key) });
+        const call = callOf(key);
+        const sent = await post(`${base}/drafts`, { ...draft, call }).catch(() => ({ status: 0, body: {} }));
+        if (sent.status === 200) {
+          calls.delete(key);
+          const id = Number(/^draft (\d+)/.exec(sent.body?.ok ?? "")?.[1]);
+          if (id) onKept?.(id);
+        }
+        await cache.invalidateQueries({ queryKey: comments(task).queryKey });
+        return sent.status === 200 ? null : { status: sent.status, words: refusal(sent.status, sent.body) };
       },
-      deleteDraft: (id) => {
+      deleteDraft: async (id) => {
         const key = JSON.stringify(["undraft", task, id]);
-        return run(key, `${base}/drafts/${id}/delete`, { call: callOf(key) });
+        const failed = await run(key, `${base}/drafts/${id}/delete`, { call: callOf(key) });
+        if (!failed) forgetSaves();
+        return failed;
       },
       send: (body) => run(null, base, body),
       undo: (call) => run(null, `${base}/${call}`, undefined, "DELETE"),

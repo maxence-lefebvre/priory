@@ -105,6 +105,7 @@ export default {
   beforeEach: () => {
     localStorage.removeItem("priory.review.acme/shop#212");
     localStorage.removeItem("priory.review.writing.acme/shop#212");
+    for (const key of Object.keys(localStorage)) if (key.startsWith("priory.review.end.")) localStorage.removeItem(key);
   },
 };
 
@@ -207,6 +208,7 @@ export const SendAndUndo = {
     await step("one tap on Send back sends the drafts, the summary and the answer, held for undo", async () => {
       await userEvent.click(canvas.getByRole("button", { name: "Add a summary" }));
       await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), "Two small things.");
+      await wait(700);
       await userEvent.click(canvas.getByRole("button", { name: /^Send back with 3 comments and 1 note/ }));
       await waitFor(() => expect(writes(server, "/api/tasks/1/review")).toHaveLength(1));
       const [sent] = writes(server, "/api/tasks/1/review");
@@ -238,6 +240,8 @@ export const MergeTakesTwoTaps = {
       await userEvent.click(canvas.getByRole("button", { name: /^Answer/ }));
       const merge = await canvas.findByRole("button", { name: /^Merge with/ });
       await expect(merge.textContent).toContain("It cannot be undone");
+      // New options take no tap for their first 600 ms.
+      await wait(700);
       await userEvent.click(merge);
       await waitFor(() => expect(canvas.getByRole("button", { name: /^Tap again: Merge/ })).toBeVisible());
       await expect(writes(server, "/api/tasks/1/review")).toHaveLength(0);
@@ -453,5 +457,308 @@ export const EndOnSmallPhone = {
     await expect(send.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight);
     await userEvent.click(more);
     await waitFor(() => expect(listShown(canvasElement)).toBeGreaterThan(1));
+  },
+};
+
+// The card of the draft that says `body`, in the diff, not its line in the list of drafts.
+const cardOf = (canvas, body) => waitFor(() => {
+  const found = canvas.getAllByText(body).map((text) => text.closest(".draft")).find(Boolean);
+  expect(found).toBeTruthy();
+  return found;
+}, { timeout: 8000 });
+const DRAFTS_PATH = "/api/tasks/1/review/drafts";
+const PUSHED = { ...TASK, diff: { ...DIFF, head: "c0ffee42", github: { ...DIFF.github, head: "c0ffee42" } } };
+const DONE = { agent: { prompt: null, unheard: null }, github: { state: "none", url: null, why: null, tries: 0, next_try: null, login: "sam-acme" } };
+
+/** A push shown while a comment is written: the comment saves with the head its lines were picked on. */
+export const CommentAfterPush = {
+  parameters: { server: routes({ "GET /api/tasks/1": [TASK, PUSHED] }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await pickByKeys(canvasElement);
+    await pressKey("c");
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Comment on lines 10 to 11" }), "Name the limit.");
+    server.refresh();
+    await userEvent.click(await canvas.findByRole("button", { name: "Show the new push" }));
+    await waitFor(() => expect(canvas.queryByRole("button", { name: "Show the new push" })).toBeNull());
+    await userEvent.click(await canvas.findByRole("button", { name: /Save draft/ }, { timeout: 8000 }));
+    await waitFor(() => expect(writes(server, DRAFTS_PATH)).toHaveLength(1));
+    await expect(writes(server, DRAFTS_PATH)[0].body).toMatchObject({ head: HEAD, first: 10, last: 11, body: "Name the limit." });
+  },
+};
+
+/** Another box never takes the words of the one being written: the page asks to save or cancel it first. */
+export const AnotherBoxKeepsWords = {
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const said = "Read this from config/mailer.toml, as the delays are.";
+    await step("an edit keeps its words when C opens another box", async () => {
+      await userEvent.click(within(await cardOf(canvas, said)).getByRole("button", { name: "Edit" }));
+      const box = await canvas.findByRole("textbox", { name: /Edit your draft/ });
+      await userEvent.type(box, " Soon.");
+      await pickByKeys(canvasElement);
+      await pressKey("c");
+      await canvas.findByText(/Save or cancel the comment you are writing first/);
+      await expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon.`);
+      await expect(canvas.queryByRole("group", { name: "Comment on lines 10 to 11" })).toBeNull();
+      await userEvent.click(within(canvas.getByRole("group", { name: /Edit your draft/ })).getByRole("button", { name: "Cancel" }));
+    });
+    await step("a half-written comment keeps its words when Edit opens a draft", async () => {
+      // Lines 10 to 11 are still picked.
+      await pressKey("c");
+      await userEvent.type(await canvas.findByRole("textbox", { name: "Comment on lines 10 to 11" }), "Half");
+      await userEvent.click(within(await cardOf(canvas, said)).getByRole("button", { name: "Edit" }));
+      await canvas.findByText(/Save or cancel the comment you are writing first/);
+      await expect(canvas.getByRole("textbox", { name: "Comment on lines 10 to 11" })).toHaveValue("Half");
+      await expect(canvas.queryByRole("textbox", { name: /Edit your draft/ })).toBeNull();
+    });
+  },
+};
+
+/** The summary and the written answer outlive a visit to the diff, and an Undo brings them back. */
+export const EndKeepsWords = {
+  parameters: { server: routes({ "POST /api/tasks/1/review": { ok: "held" }, "DELETE /api/tasks/1/review/*": { ok: "undone" } }) },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, step, server }) => {
+    const canvas = within(canvasElement);
+    const kept = async () => {
+      await expect(await canvas.findByRole("textbox", { name: /Summary/ })).toHaveValue("Two small things.");
+      await expect(canvas.getByRole("textbox", { name: /Your answer/ })).toHaveValue("Rename the limit.");
+    };
+    await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
+    await step("a draft opened from the list, then A, finds both as they were", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: "Add a summary" }));
+      await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), "Two small things.");
+      await userEvent.click(canvas.getByRole("button", { name: "Write an answer" }));
+      await userEvent.type(canvas.getByRole("textbox", { name: /Your answer/ }), "Rename the limit.");
+      await userEvent.click(canvas.getByRole("button", { name: "crates/mailer/src/retry.rs line 10" }));
+      await waitFor(() => expect(canvas.queryByText(/To GitHub: one review/)).toBeNull());
+      await pressKey("a");
+      await kept();
+    });
+    await step("a send, then Undo, finds both as they were", async () => {
+      await wait(700);
+      await userEvent.click(canvas.getByRole("button", { name: /^Send the answer/ }));
+      await waitFor(() => expect(writes(server, "/api/tasks/1/review")).toHaveLength(1));
+      await expect(writes(server, "/api/tasks/1/review")[0].body).toMatchObject({ summary: "Two small things.", answer: { text: "Rename the limit." } });
+      await userEvent.click(await canvas.findByRole("button", { name: /Undo/ }));
+      await canvas.findByText(/Undone/);
+      await kept();
+    });
+  },
+};
+
+/** An edit whose draft goes away stays on screen as a new comment, with the draft's head. */
+export const EditOutlivesDraft = {
+  parameters: { server: routes({ "GET /api/tasks/1/review": [REVIEW, { ...REVIEW, drafts: DRAFTS.slice(1) }] }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    const said = "Read this from config/mailer.toml, as the delays are.";
+    await userEvent.click(within(await cardOf(canvas, said)).getByRole("button", { name: "Edit" }));
+    await userEvent.type(await canvas.findByRole("textbox", { name: /Edit your draft/ }), " Soon.");
+    server.refresh();
+    await waitFor(() => expect(canvas.getByRole("textbox", { name: "Comment on line 10" })).toHaveValue(`${said} Soon.`), { timeout: 8000 });
+    await userEvent.click(canvas.getByRole("button", { name: /Save draft/ }));
+    await waitFor(() => expect(writes(server, DRAFTS_PATH)).toHaveLength(1));
+    await expect(writes(server, DRAFTS_PATH)[0].body).toMatchObject({ head: HEAD, path: "crates/mailer/src/retry.rs", first: 10, last: 10, quote: "x", body: `${said} Soon.` });
+    await expect(server.sent.some((request) => request.path.endsWith("/delete"))).toBe(false);
+  },
+};
+
+let edited = false;
+/** Words typed while an edit saves stay in the box, which then edits the draft the save made. */
+export const EditTypedWhileSaving = {
+  parameters: {
+    server: routes({
+      "GET /api/tasks/1/review": () => (edited ? { ...REVIEW, drafts: [line(5, "crates/mailer/src/retry.rs", 10, 10, "Read this from config/mailer.toml, as the delays are. Soon."), ...DRAFTS.slice(1)] } : REVIEW),
+      "POST /api/tasks/1/review/drafts": [late(() => {
+        edited = true;
+        return { ok: "draft 5 kept on acme/shop#212" };
+      }), { ok: "draft 6 kept on acme/shop#212" }],
+      "POST /api/tasks/1/review/drafts/*": { ok: "deleted" },
+    }),
+  },
+  play: async ({ canvasElement, server }) => {
+    edited = false;
+    const canvas = within(canvasElement);
+    const said = "Read this from config/mailer.toml, as the delays are.";
+    await userEvent.click(within(await cardOf(canvas, said)).getByRole("button", { name: "Edit" }));
+    const box = await canvas.findByRole("textbox", { name: /Edit your draft/ });
+    await userEvent.type(box, " Soon.");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(writes(server, DRAFTS_PATH)).toHaveLength(1));
+    await userEvent.type(box, " Later.");
+    server.release();
+    await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/1/delete")).toHaveLength(1));
+    await waitFor(() => expect(canvas.getAllByText(`${said} Soon.`).length).toBeGreaterThan(0), { timeout: 8000 });
+    await expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon. Later.`);
+    await userEvent.click(canvas.getByRole("button", { name: /Save draft/ }));
+    await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/5/delete")).toHaveLength(1));
+    await expect(writes(server, DRAFTS_PATH)[1].body.body).toBe(`${said} Soon. Later.`);
+  },
+};
+
+/** A draft that arrives on the same file while the person types keeps the focus in the box. */
+export const FocusKept = {
+  parameters: { server: routes({ "GET /api/tasks/1/review": [REVIEW, { ...REVIEW, drafts: [...DRAFTS, line(6, "crates/mailer/src/retry.rs", 3, 3, "Why five seconds?")] }] }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await pickByKeys(canvasElement);
+    await pressKey("c");
+    const box = await canvas.findByRole("textbox", { name: "Comment on lines 10 to 11" });
+    await userEvent.type(box, "ab");
+    server.refresh();
+    await waitFor(() => expect(canvas.getAllByText("Why five seconds?").length).toBeGreaterThan(0), { timeout: 8000 });
+    await wait(300);
+    await expect(canvas.getByRole("textbox", { name: "Comment on lines 10 to 11" })).toHaveFocus();
+    await userEvent.keyboard("a");
+    await expect(canvas.getByRole("textbox", { name: "Comment on lines 10 to 11" })).toHaveValue("aba");
+    await expect(address.location.search).not.toContain("place=send");
+  },
+};
+
+/** Options that a new revision redrew take no tap at once, and a change to the drafts disarms Merge. */
+export const OptionsGuarded = {
+  parameters: {
+    server: routes({
+      "GET /api/tasks/1": [TASK, { ...TASK, asks: [{ ...ASK, revision: 3, options: ["Delete", "Send back"], recommendation: null }] }],
+      "GET /api/tasks/1/review": [REVIEW, { ...REVIEW, waits: { ...REVIEW.waits, revision: 3 } }],
+      "POST /api/tasks/1/review": { ok: "held" },
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Send back with/ }, { timeout: 8000 });
+    await wait(700);
+    server.refresh();
+    const first = await waitFor(() => {
+      const found = canvasElement.querySelector('.rvendacts [data-option="0"]');
+      expect(found?.textContent).toMatch(/^Delete/);
+      return found;
+    });
+    await userEvent.click(first);
+    await wait(300);
+    await expect(writes(server, "/api/tasks/1/review")).toHaveLength(0);
+  },
+};
+
+/** An armed Merge disarms when a draft arrives from another device: its second tap sends nothing. */
+export const MergeDisarms = {
+  parameters: {
+    server: routes({
+      "GET /api/tasks/1/review": [REVIEW, { ...REVIEW, drafts: [...DRAFTS, line(5, "crates/mailer/src/retry.rs", 3, 3, "From the phone.")] }],
+      "POST /api/tasks/1/review": { ok: "sent" },
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Merge with 3 comments/ }, { timeout: 8000 });
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Merge with 3 comments/ }));
+    await canvas.findByRole("button", { name: /^Tap again: Merge/ });
+    server.refresh();
+    await canvas.findByRole("button", { name: /^Merge with 4 comments/ });
+    await expect(canvas.queryByRole("button", { name: /^Tap again/ })).toBeNull();
+    await expect(writes(server, "/api/tasks/1/review")).toHaveLength(0);
+  },
+};
+
+/** An undo whose request drops keeps the strip and its Undo, with a note. */
+export const UndoDropped = {
+  parameters: { server: routes({ "POST /api/tasks/1/review": { ok: "held" }, "DELETE /api/tasks/1/review/*": fail(0) }) },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Send back with/ }, { timeout: 8000 });
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Send back with/ }));
+    await userEvent.click(await canvas.findByRole("button", { name: /Undo/ }));
+    await waitFor(() => expect(server.sent.filter((request) => request.method === "DELETE")).toHaveLength(1));
+    await canvas.findByText(/The connection dropped before Priory confirmed the undo/);
+    await expect(canvas.getByRole("button", { name: /Undo/ })).toBeVisible();
+  },
+};
+
+/** A save that timed out, then a delete, then Save again: the save goes with a new call, so it is stored. */
+export const SaveAgainAfterDelete = {
+  parameters: { server: routes({ "POST /api/tasks/1/review/drafts": [fail(504), { ok: "draft 6 kept" }], "POST /api/tasks/1/review/drafts/*": { ok: "deleted" } }) },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await pickByKeys(canvasElement);
+    await pressKey("c");
+    await userEvent.type(await canvas.findByRole("textbox", { name: "Comment on lines 10 to 11" }), "Name it.");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await canvas.findByText(/Not saved: The connection dropped/);
+    await userEvent.click(within(await cardOf(canvas, "Read this from config/mailer.toml, as the delays are.")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/1/delete")).toHaveLength(1));
+    await userEvent.click(canvas.getByRole("button", { name: /Save again/ }));
+    await waitFor(() => expect(writes(server, DRAFTS_PATH)).toHaveLength(2));
+    const [first, second] = writes(server, DRAFTS_PATH);
+    await expect(second.body.call).not.toBe(first.body.call);
+  },
+};
+
+let dropped = null;
+/** A send whose reply dropped, though the server holds it: the page finds the hold and shows its Undo. */
+export const SendDropped = {
+  parameters: {
+    server: routes({
+      "POST /api/tasks/1/review": (request) => {
+        dropped = request.body.call;
+        return fail(504);
+      },
+      "GET /api/tasks/1/review": () => (dropped ? { ...REVIEW, drafts: [], held: { call: dropped, due: soon(4000), summary: "", ask: 9, comments: DRAFTS.slice(0, 3) } } : REVIEW),
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement }) => {
+    dropped = null;
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Send back with/ }, { timeout: 8000 });
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Send back with/ }));
+    await canvas.findByText(/Sending your answer and your 3 comments/);
+    await wait(300);
+    await expect(canvas.queryByText(/Your drafts stay here|Not confirmed/)).toBeNull();
+  },
+};
+
+let refusedCall = null;
+/** A held answer the server refused says why once its hold ends. */
+export const HeldRefused = {
+  parameters: {
+    server: routes({
+      "POST /api/tasks/1/review": (request) => {
+        refusedCall = request.body.call;
+        return { ok: "held" };
+      },
+      "GET /api/tasks/1/review": () => (refusedCall ? { ...REVIEW, sent: [{ call: refusedCall, outcome: "refused", ended: ago(0), summary: "", ask: 9, why: "the ask was answered on the desk", comments: [], ...DONE }] } : REVIEW),
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement }) => {
+    refusedCall = null;
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: /^Send back with/ }, { timeout: 8000 });
+    await wait(700);
+    await userEvent.click(canvas.getByRole("button", { name: /^Send back with/ }));
+    await canvas.findByText(/Not sent: The ask was answered on the desk/, {}, { timeout: 9000 });
+  },
+};
+
+/** A review whose post GitHub may have: the heading and the box say the same. */
+export const PostUnsure = {
+  parameters: {
+    server: routes({
+      "GET /api/tasks/1/review": { ...REVIEW, drafts: [], waits: null, sent: [{ call: "c-1", outcome: "applied", ended: ago(1), summary: "", ask: 9, why: null, agent: { prompt: 104, unheard: null }, comments: DRAFTS.slice(0, 2), github: { state: "unsure", url: null, why: null, tries: 1, next_try: soon(60000), login: "sam-acme" } }] },
+    }),
+  },
+  args: { href: "/review/1?place=send" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("The agent has your answer. GitHub may have the review.", {}, { timeout: 8000 });
+    await expect(canvas.queryByText(/does not have the review/)).toBeNull();
   },
 };

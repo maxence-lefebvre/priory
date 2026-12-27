@@ -43,6 +43,10 @@ const FROM_TREE = new Set(["/", "Escape", "]", "[", "v", "V"]);
 const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
 const sideOf = (range) => ((range.endSide ?? range.side) === "deletions" ? "old" : "new");
 const writingKey = (pull) => `priory.review.writing.${pull}`;
+// The summary and the written answer of the end, kept per task, ask and revision.
+const endKey = (task, ask) => `priory.review.end.${task}.${ask?.id ?? "-"}.${ask?.revision ?? "-"}`;
+const NO_END = { summary: null, answer: null, call: null };
+const BUSY = "Save or cancel the comment you are writing first.";
 
 
 const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
@@ -157,10 +161,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const writes = useReviewWrites(id);
   const reads = useRef(null);
   reads.current = { commentsRead, taskRead };
-  const reread = useCallback(() => {
-    reads.current.commentsRead.refetch();
-    reads.current.taskRead.refetch();
-  }, []);
+  // Reads the comments and the task again, and resolves to the comments read.
+  const reread = useCallback(() => Promise.all([reads.current.commentsRead.refetch(), reads.current.taskRead.refetch()]).then(([read]) => read.data), []);
   const sender = useReviewSend({ writes, held: review?.held ?? null, reread });
   const screens = useMemo(() => screensOf(task), [task]);
   const [shotAt, setShotAt] = useState(0);
@@ -199,6 +201,42 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     });
     setSaving({ busy: false, error: null });
   }, [pull]);
+  // Whether a box edits a draft still listed. An edit whose draft went away, sent or deleted, is a
+  // new comment, with the draft's head, lines and words.
+  const draftIds = useMemo(() => new Set(drafts.map((one) => one.id)), [drafts]);
+  const editing = useCallback((now) => now?.edit != null && draftIds.has(now.edit), [draftIds]);
+  // Whether the box holds words a person would lose: a new comment's words, or an edit's changed ones.
+  const unsaved = useCallback((now) => Boolean(now?.text.trim()) && !(editing(now) && now.text.trim() === (now.from ?? "").trim()), [editing]);
+  const state = useRef(null);
+  state.current = { writing, editing, unsaved, head: at?.head };
+  // The summary and the written answer outlive the end, a visit to the diff and an Undo, until the
+  // review they went with applies.
+  const ask0 = openAsk(task);
+  const endAt = task ? endKey(id, ask0) : null;
+  const [ending, setEndingNow] = useState(NO_END);
+  useEffect(() => {
+    if (!endAt) return;
+    try {
+      setEndingNow({ ...NO_END, ...JSON.parse(localStorage.getItem(endAt) ?? "null") });
+    } catch {
+      localStorage.removeItem(endAt);
+      setEndingNow(NO_END);
+    }
+  }, [endAt]);
+  const setEnding = useCallback((next) => {
+    setEndingNow((now) => {
+      const value = typeof next === "function" ? next(now) : next;
+      if (endAt) {
+        if (value.summary == null && value.answer == null) localStorage.removeItem(endAt);
+        else localStorage.setItem(endAt, JSON.stringify(value));
+      }
+      return value;
+    });
+  }, [endAt]);
+  const applied = ending.call != null && (review?.sent ?? []).some((one) => one.call === ending.call && one.outcome === "applied");
+  useEffect(() => {
+    if (applied) setEnding(NO_END);
+  }, [applied, setEnding]);
   const hunksOf = useRef(new Map());
   const onHunks = useCallback((key, hunks) => hunksOf.current.set(key, hunks), []);
   const drafted = useMemo(() => countsOf(drafts), [drafts]);
@@ -339,9 +377,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setOpened(file);
     setPicked({ key, range });
     setWriting((now) => {
-      if (now?.kind !== "line" || now.edit || now.key !== key) return now;
+      if (now?.kind !== "line" || state.current.editing(now) || now.key !== key) return now;
       const lines = rangeOf(hunks, range);
-      return lines ? { ...now, range: lines } : now;
+      return lines ? { ...now, range: lines, head: state.current.head, edit: null } : now;
     });
     choose(key, { align: false });
     replace(reviewHref(id, { file: file.path, line: range.end, side: sideOf(range), place: address.place }));
@@ -350,10 +388,15 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (cannot) return setHint(cannot);
     const lines = rangeOf(hunks, range);
     if (!lines) return setHint("Those lines are not in the diff on screen: pick lines it shows.");
+    // The words of a new comment move to the lines picked; any other box with words stays open.
+    const { writing: open, editing: isLive, unsaved: holds, head } = state.current;
+    const carries = open?.kind === "line" && !isLive(open);
+    if (holds(open) && !carries) return setHint(BUSY);
     setHint(null);
     const key = keyOf.get(file);
     setPicked({ key, range: selectionOf(lines) });
-    setWriting((now) => (now?.kind === "line" && now.key === key && !now.edit ? { ...now, range: lines } : { kind: "line", key, path: file.path, range: lines, text: now?.kind === "line" && !now.edit ? now.text : "", edit: null }));
+    // The box keeps the head its lines were picked on: a push shown later does not move them.
+    setWriting((now) => ({ kind: "line", key, path: file.path, range: lines, head, text: carries ? now.text : "", edit: null }));
     return undefined;
   }, [cannot, keyOf, setWriting]);
   const saveWriting = async () => {
@@ -365,20 +408,33 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     // An edit keeps the draft's commit and place: only its words change.
     if (kept?.kind === "line") draft = { head: kept.head, path: kept.path, side: kept.side, first: kept.first, last: kept.last, quote: kept.quote, body: now.text };
     else if (kept) draft = { head: kept.head, evidence: kept.evidence, x: kept.x, y: kept.y, body: now.text };
-    else if (now.kind === "line") draft = { head: at.head, path: now.path, side: now.range.side, first: now.range.first, last: now.range.last, quote: now.range.quote, body: now.text };
-    else draft = { head: at.head, evidence: now.evidence, x: now.x, y: now.y, body: now.text };
-    const failed = await writes.saveDraft(draft);
+    // A new comment goes with the head its box was opened on; the server places it by its quote.
+    else if (now.kind === "line") draft = { head: now.head ?? at.head, path: now.path, side: now.range.side, first: now.range.first, last: now.range.last, quote: now.range.quote, body: now.text };
+    else draft = { head: now.head ?? at.head, evidence: now.evidence, x: now.x, y: now.y, body: now.text };
+    let made = null;
+    const failed = await writes.saveDraft(draft, (id) => (made = id));
     if (failed) return setSaving({ busy: false, error: `Not saved: ${failed.words} Your words stay here.` });
-    if (now.edit) {
-      const gone = await writes.deleteDraft(now.edit);
+    if (kept) {
+      const gone = await writes.deleteDraft(kept.id);
       if (gone) setHint(`Saved. The draft as it was stays too: ${gone.words}`);
     }
-    setWriting((current) => (current === now || current?.text === now.text ? null : current));
+    // Words typed while it saved stay in the box, which then edits the draft the save made.
+    setWriting((current) => {
+      if (!current || current === now || current.text === now.text) return null;
+      return current.edit === now.edit && made ? { ...current, edit: made, from: now.text, head: draft.head } : current;
+    });
     return undefined;
   };
-  const editDraft = (draft) => setWriting(draft.kind === "line"
-    ? { kind: "line", key: null, path: draft.path, range: { side: draft.side, first: draft.first, last: draft.last, quote: draft.quote }, text: draft.body, edit: draft.id }
-    : { kind: "shot", evidence: draft.evidence, x: draft.x, y: draft.y, text: draft.body, edit: draft.id });
+  const editDraft = (draft) => {
+    if (writing?.edit === draft.id) return undefined;
+    if (unsaved(writing)) return setHint(BUSY);
+    setHint(null);
+    const file = draft.kind === "line" ? entries.find((one) => one.path === draft.path) : null;
+    setWriting(draft.kind === "line"
+      ? { kind: "line", key: file ? keyOf.get(file) : null, path: draft.path, range: { side: draft.side, first: draft.first, last: draft.last, quote: draft.quote }, head: draft.head, text: draft.body, from: draft.body, edit: draft.id }
+      : { kind: "shot", evidence: draft.evidence, x: draft.x, y: draft.y, head: draft.head, text: draft.body, from: draft.body, edit: draft.id });
+    return undefined;
+  };
   const deleteDraft = async (draft) => {
     setBusyDraft({ id: draft.id, error: null });
     const failed = await writes.deleteDraft(draft.id);
@@ -386,8 +442,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   };
   const pin = useCallback((item, point) => {
     if (cannot) return setHint(cannot);
+    const { writing: open, editing: isLive, unsaved: holds, head } = state.current;
+    const carries = open?.kind === "shot" && !isLive(open);
+    if (holds(open) && !carries) return setHint(BUSY);
     setHint(null);
-    setWriting((now) => ({ kind: "shot", evidence: item.id, x: point.x, y: point.y, text: now?.kind === "shot" && !now.edit ? now.text : "", edit: null }));
+    setWriting((now) => ({ kind: "shot", evidence: item.id, x: point.x, y: point.y, head, text: carries ? now.text : "", edit: null }));
     return undefined;
   }, [cannot, setWriting]);
   const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
@@ -519,16 +578,22 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   ) : <div className="dfwait pad" aria-busy="true"><i /><i /><i /></div>;
   // A phone goes back with its header's arrow alone.
   const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={files.length} back={wide} />;
-  const bars = <Bars push={push} onShow={() => setAt(push)} diff={task.diff} />;
+  // A push shown drops the lines picked on the old diff: C reads only the new diff's hunks.
+  const onShow = () => {
+    hunksOf.current.clear();
+    setPicked(null);
+    setAt(push);
+  };
+  const bars = <Bars push={push} onShow={onShow} diff={task.diff} />;
 
   const waits = review?.waits && ask?.id === review.waits.ask;
   const foot = writing?.kind === "shot" ? "Kept as a draft. A note on a screenshot goes to the agent only."
     : `Kept as a draft until you send. ${waits ? "It goes with your answer, and" : "The agent gets it, and"} GitHub gets it as ${review?.login ?? "the runner's gh login"}.`;
   const composer = (title, quote, above) => (
-    <Composer title={title} hint={writing.edit ? null : writing.kind === "shot" ? null : coarse() ? "Drag on the line numbers to change the lines." : "Shift and the arrows change the lines."}
+    <Composer title={title} hint={editing(writing) ? null : writing.kind === "shot" ? null : coarse() ? "Drag on the line numbers to change the lines." : "Shift and the arrows change the lines."}
       foot={foot} text={writing.text} onText={(text) => setWriting((now) => (now ? { ...now, text } : now))} onSave={saveWriting}
       onCancel={() => setWriting(null)} saving={saving.busy} error={saving.error} quote={quote} above={above}
-      blocked={!writing.edit && review && drafts.length >= review.caps.drafts ? `A pull request keeps at most ${review.caps.drafts} drafts: send or delete some first.` : null} />
+      blocked={!editing(writing) && review && drafts.length >= review.caps.drafts ? `A pull request keeps at most ${review.caps.drafts} drafts: send or delete some first.` : null} />
   );
   const card = (draft, where, said, extra = null) => (
     writing?.edit === draft.id ? <div key={draft.id}>{composer(`Edit your draft on ${where}`, "", 0)}</div>
@@ -547,7 +612,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       key: `d${draft.id}`, side: lines.side === "LEFT" ? "deletions" : "additions", line: lines.last,
       node: card(draft, linesWords(lines), moved ? `A push moved it here from ${linesWords(draft)}.` : null),
     }));
-    if (writing?.kind === "line" && !writing.edit && writing.key === key) {
+    // A new comment, or an edit whose draft went away, draws below its lines.
+    if (writing?.kind === "line" && !editing(writing) && (writing.key === key || (writing.key == null && writing.path === file.path))) {
       const range = writing.range;
       notes.push({ key: "writing", side: range.side === "LEFT" ? "deletions" : "additions", line: range.last,
         node: composer(`Comment on ${linesWords(range)}`, range.quote, Math.min((range.last - range.first + 1) * 20, MOST_ABOVE)) });
@@ -595,12 +661,12 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const shotNotes = (
     <div className="shotnotes">
       {onScreen.flatMap((evidence) => (pins.get(evidence) ?? []).map((one) => card(one.draft, `pin ${one.number}`, null)))}
-      {writing?.kind === "shot" && !writing.edit && onScreen.includes(writing.evidence) ? composer("A note on this point", "", 0) : null}
+      {writing?.kind === "shot" && !editing(writing) && onScreen.includes(writing.evidence) ? composer("A note on this point", "", 0) : null}
     </div>
   );
   const shots = screens.length ? (
     <div className="rvshotscroll">
-      <Shots screens={screens} at={Math.min(shotAt, screens.length - 1)} onAt={setShotAt} pins={pins} writing={writing?.kind === "shot" && !writing.edit ? writing : null} onPoint={pin}
+      <Shots screens={screens} at={Math.min(shotAt, screens.length - 1)} onAt={setShotAt} pins={pins} writing={writing?.kind === "shot" && !editing(writing) ? writing : null} onPoint={pin}
         notes={shotNotes} wide={wide} onDiff={wide ? () => toPlace(null) : null} />
     </div>
   ) : null;
@@ -612,7 +678,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   );
   const readNote = commentsRead.isError ? `Could not read your drafts: ${commentsRead.error.message}. They are kept: read them again.` : cannot;
   const end = (
-    <ReviewEnd review={review} ask={ask} drafts={drafts} head={at?.head} writing={Boolean(writing)} screenOf={screenOf} pr={own} sender={sender} writes={writes}
+    <ReviewEnd review={review} ask={ask} drafts={drafts} ending={ending} onEnding={setEnding} head={at?.head} writing={Boolean(writing)} screenOf={screenOf} pr={own} sender={sender} writes={writes}
       onOpen={openDraft} onBack={() => toPlace(wide ? null : "diff")} readNote={readNote} top={wide ? head : null} />
   );
   const whereOf = (draft) => (draft.kind === "line" ? `${marked(draft.path.split("/").pop()).text} ${linesWords(draft)}` : `${screenOf(draft.evidence)}, a pin`);

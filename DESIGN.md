@@ -1354,6 +1354,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   it as login.", Cancel and a primary "Save draft". The box scrolls itself into the room between the
   bar and the keyboard, with its last line above it. A save that fails keeps the words, says why in
   `--danger-text` and turns the button to "Save again". No "+" shows where no comment can go.
+  One box is open at a time: "+", `C`, Edit or a pin over a box with unsaved words says "Save or
+  cancel the comment you are writing first." and keeps it. A new comment's words move to new lines.
+  The box keeps the head its lines were picked on, through a push shown, and keeps its focus when a
+  draft arrives on its file. An edit whose draft was sent or deleted stays, as a new comment.
 - **Drafts**: a draft is a card on `--you-soft` between its lines: "Your draft" and its lines in
   mono, its words, ghost Edit and Delete. Delete reads "Deleting" until the reply. A draft a push
   moved says "A push moved it here from lines 11 to 12."; one on lines a push removed sits above
@@ -1380,14 +1384,19 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   resolve conflicts", which writes its line into the answer and sends nothing, and ghost "Write an
   answer", "Send 3 comments, answer later" and "Open the ask". The written answer says "It goes to
   the agent only, with the 3 comments. GitHub gets the comments and the summary, not this answer."
-  Without an ask it says the agent reads them at its next turn.
+  Without an ask it says the agent reads them at its next turn. The summary and the written answer
+  outlive a visit to the diff, a reload and an Undo, until the review applies. New options, and
+  options whose drafts, words or head changed, take no tap for 600 ms, and an armed option disarms.
 - **Undo**: one tap sends the comments and the answer together, held 5 s. A strip at the foot of
   the page shows the countdown, "Sending your answer and your 3 comments. Nothing goes to the agent
   or GitHub for 5 s." and "Undo `Z`". An undo brings the drafts back as they were, "Undone: ...,
   back as they were." An answer that cannot be undone, such as Merge, arms on the first tap, "Tap
-  again: Merge with 3 comments", and goes on the second, with no hold. A reload keeps the hold.
+  again: Merge with 3 comments", and goes on the second, with no hold. A reload keeps the hold. An
+  undo whose request failed keeps the strip and its Undo, with why beside them. A send whose reply
+  dropped says "Not confirmed", then shows the hold or the review the server has. A held review the
+  server refused says why once its hold ends.
 - **Not on GitHub**: on the end's 640 px, "The agent has your answer. GitHub does not have the
-  review." and the time in 24 hours,
+  review." and the time in 24 hours, or "GitHub may have the review." when the post did not say,
   a box "Delivered to the agent", a `--danger-soft` box "Not posted on GitHub" with GitHub's reason
   and the comments, what to do ("sign in again with gh auth login on the runner, then post again"),
   then a primary "Post the review again" and "Copy the 3" in the foot.

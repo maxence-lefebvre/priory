@@ -543,10 +543,14 @@ const agrees = async (canvas, root) => {
       seen.push(root.scrollTop);
       expect(seen.length >= 4 && seen.slice(-4).every((one) => one === seen.at(-1))).toBe(true);
     }, { interval: 150, timeout: 8000 });
-    await wait(100);
-    const named = barPath(canvas);
+    // The bar reads the file a frame after the scroll ends: the check waits for the bar and the
+    // screen to agree, then holds that file on screen while V marks it.
+    let named;
+    await waitFor(() => {
+      named = barPath(canvas);
+      expect(onScreen(sectionOf(canvas, named), root)).toBe(true);
+    }, { interval: 50, timeout: 2000 });
     const at = root.scrollTop;
-    await expect(onScreen(sectionOf(canvas, named), root)).toBe(true);
     const before = new Set(viewedKeys());
     await pressKey("v");
     const changed = () => {

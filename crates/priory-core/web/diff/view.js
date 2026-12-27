@@ -196,7 +196,28 @@ export function drawFile(host, root, served, cacheKey, { style, wrap, label, onL
     },
     annotate: (next) => {
       notes = next;
+      // Placing the note hosts again moves them, which blurs a field inside one: the person's next
+      // letters would act as the page's keys. The focus and its selection come back once placed.
+      let focused = document.activeElement;
+      while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+      const inNote = focused?.closest?.(".dfnotehost") ? focused : null;
+      const range = inNote && "selectionStart" in inNote ? [inNote.selectionStart, inNote.selectionEnd, inNote.selectionDirection] : null;
+      const restore = () => {
+        // Only a blur comes back: a focus the person moved elsewhere stays there.
+        const now = document.activeElement;
+        if (!inNote?.isConnected || (now && now !== document.body)) return;
+        inNote.focus({ preventScroll: true });
+        if (range) inNote.setSelectionRange(...range);
+      };
       view?.render({ fileDiff: file, fileContainer: container, lineAnnotations: notes });
+      restore();
+      // The library may place them a frame or two later.
+      let frames = 0;
+      const again = () => {
+        restore();
+        if (++frames < 4) requestAnimationFrame(again);
+      };
+      if (inNote) requestAnimationFrame(again);
     },
     scrollTo: (line) => new Promise((done) => (view ? view.scrollToLine(line, "center", done) : done())),
     destroy: () => {

@@ -1972,6 +1972,8 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .rvundo .ghost { color: inherit; }
 .rvundo.fail { background: var(--danger-soft); color: var(--text); }
 .rvundo.ok { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
+.rvundo.warn { background: var(--surface); color: var(--warn-text); border: 1px solid var(--line); }
+.rvundonote { display: block; font-weight: 500; }
 .review.wide3 .rvundo { bottom: 52px; }
 .btn.turn { box-shadow: inset 0 0 0 1px var(--you-line); background: var(--you-soft); }
 .draftlist { padding: 12px var(--gutter) 20px; display: grid; gap: 8px; border-top: 1px solid var(--line); }
