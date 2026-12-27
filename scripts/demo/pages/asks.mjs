@@ -1,8 +1,8 @@
 // What the page reads once the revision moves, sorted. The Desk took the Asks list, so /asks reads
 // the Desk's, and an ask's address opens its task's thread.
 export const reads = [
-  ["/asks", "/api/abbots/order /api/asks /api/desk /api/queue /api/tasks"],
-  ["/asks/1", "/api/abbots/order /api/asks /api/desk /api/tasks /api/tasks/1"],
+  ["/asks", "/api/asks /api/desk /api/queue /api/tasks"],
+  ["/asks/1", "/api/asks /api/desk /api/tasks /api/tasks/1"],
 ];
 
 const refused = { error: "refused by the check" };

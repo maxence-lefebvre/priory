@@ -11,7 +11,7 @@ import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
 import { menuShown } from "../components/MenuButton.jsx";
 import { useOwners } from "../hooks/useJournals.js";
 import { useShortcuts } from "../hooks/useShortcuts.js";
-import { useSize } from "../hooks/useScreen.js";
+import { useBottomBar, useSize } from "../hooks/useScreen.js";
 import { pageTitle } from "../pages.js";
 import { placeAt, replace } from "../router.js";
 import { session, signIn } from "../session.js";
@@ -59,6 +59,7 @@ function useAnnounce(desk) {
 const Signed = memo(function Signed() {
   const location = useRouterState({ select: (state) => state.location });
   const size = useSize();
+  const bottom = useBottomBar();
   const views = useViews().data;
   const desk = useDesk().data;
   useLinks();
@@ -82,10 +83,10 @@ const Signed = memo(function Signed() {
   const list = place.trail.list;
   const shell = useMemo(() => shellOf(at, { size, list, layout }), [at, size, list, layout]);
   const section = parts(place.href)[1];
-  // The rail, the Abbots page and the factory menu draw the abbots in their order. A phone reads it
-  // only on those pages or while the menu is open, so its other pages read no order on each refresh.
+  // The Abbots page and the factory menu draw the abbots in their order. It is read only on those
+  // pages or while the menu is open, so other pages read no order on each refresh.
   const menuOpen = useStore(menuShown);
-  const abbots = useOrderedAbbots(size === "wide" || at.here === "menu" || at.here === "abbots" || menuOpen ? views?.abbots : undefined);
+  const abbots = useOrderedAbbots(at.here === "menu" || at.here === "abbots" || menuOpen ? views?.abbots : undefined);
   // A journal's address moves under its abbot, or under the menu, once the abbots are read.
   const owners = useOwners(at.here === "journals");
   useEffect(() => {
@@ -94,13 +95,13 @@ const Signed = memo(function Signed() {
   }, [place.href, owners]);
   const factory = views?.factory;
   const value = useMemo(() => ({ href: place.href, entry: place.entry, trail: place.trail, at, size, shell, section, layout, abbots, factoryAbbots: views?.abbots, factory }), [place, at, size, shell, section, layout, abbots, views?.abbots, factory]);
-  // One number on the tab, the rail, the deck's head and the app's icon: the person's turns.
+  // One number on the tab, the Desk's place, the deck's head and the app's icon: the person's turns.
   const open = desk ? deckOf(desk).length : undefined;
   useEffect(() => {
     if (open === undefined || !("setAppBadge" in navigator)) return;
     (open ? navigator.setAppBadge(open) : navigator.clearAppBadge()).catch(() => {});
   }, [open]);
-  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} abbots={abbots} tab={Boolean(views?.abbots?.length)} here={section} layout={layout} open={open} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><MenuSheet /><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
+  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} tab={Boolean(views?.abbots?.length)} layout={layout} open={open} bottom={bottom} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><MenuSheet /><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
 });
 
 export const Shell = memo(function Shell() {

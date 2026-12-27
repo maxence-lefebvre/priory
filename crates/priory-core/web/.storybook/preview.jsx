@@ -23,13 +23,13 @@ const Seeded = ({ seed, server, children }) => {
 
 // Sizes a story can run at, as `globals: { viewport: { value: "keyboard" } }`.
 const size = (name, width, height) => ({ name, styles: { width: `${width}px`, height: `${height}px` }, type: width < 600 ? "mobile" : "desktop" });
-const SIZES = { phone: size("Phone", 390, 844), small: size("Small phone", 360, 740), keyboard: size("Phone, keyboard open", 390, 510), wide: size("Wide", 1280, 800), desktop: size("Desktop", 1440, 900), full: size("Full HD", 1920, 1080) };
+const SIZES = { phone: size("Phone", 390, 844), small: size("Small phone", 360, 740), keyboard: size("Phone, keyboard open", 390, 510), edge: size("Bottom bar's widest", 760, 1024), past: size("Top bar's narrowest", 761, 1024), wide: size("Wide", 1280, 800), desktop: size("Desktop", 1440, 900), full: size("Full HD", 1920, 1080) };
 
 export default {
   globalTypes: {
     theme: {
       description: "Theme",
-      toolbar: { title: "Theme", items: ["graphite", "indigo", "ink", "parchment", "abbey", "slate"], dynamicTitle: true },
+      toolbar: { title: "Theme", items: ["cobalt", "graphite", "indigo", "ink", "parchment", "abbey", "slate"], dynamicTitle: true },
     },
     mode: {
       description: "Light or dark",
@@ -37,7 +37,7 @@ export default {
     },
   },
   // `web:stories` runs each story in light and in dark (vitest.config.js).
-  initialGlobals: { theme: "graphite", mode: import.meta.env.STORY_MODE ?? "system" },
+  initialGlobals: { theme: "cobalt", mode: import.meta.env.STORY_MODE ?? "system" },
   // An a11y violation fails the story under `web:stories`. A story with a known larger fault sets
   // `a11y: { test: "todo" }` and names the fault beside it.
   parameters: { viewport: { options: SIZES }, a11y: { test: "error" } },
