@@ -43,6 +43,9 @@ export default {
   parameters: { viewport: { options: SIZES }, a11y: { test: "error" } },
   // A narrow story runs on a touch screen under `web:stories` (hands.js), as a phone does.
   async beforeEach(context) {
+    // The theme and mode are in place before the story draws, not set during its render.
+    document.documentElement.dataset.theme = context.globals.theme;
+    document.documentElement.dataset.mode = context.globals.mode;
     const seat = globalThis.priorySeat;
     const narrow = SIZES[context.globals.viewport?.value]?.type === "mobile";
     if (narrow) await seat?.touch(true);

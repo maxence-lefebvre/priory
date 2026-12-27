@@ -70,7 +70,7 @@ const Why = ({ task }) => (task.turn ? <TurnSentence party={task.turn.party} why
 
 /** A task's row in a list, this runner's or another's. `stack` is its pull requests, from the tasks
  * listing; `place` leads its meta line, and `children` follow, as Work's Move. `open` names it for
- * Work's side pane, which a tap opens instead of its page, and `current` marks it picked. Each part of
+ * Work's reader, which a tap opens instead of its page, and `current` marks it picked. Each part of
  * the meta line has a class, so Work's CSS keeps the key, the step and the runner alone. */
 export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack, query, place = null, open, current, children }) {
   const href = taskHref(task.id, task.key, task.runner);
