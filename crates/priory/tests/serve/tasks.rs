@@ -643,6 +643,8 @@ fn progress_stores_the_four_fields_that_the_task_endpoint_and_the_tasks_listing_
     assert_eq!(task["progress"], progress);
     assert_eq!(task["doing"]["text"], "Rewrote the intro");
     assert_eq!(task["doing"]["source"], "progress");
+    let listed = &api(&address, "/api/tasks")["tasks"][0];
+    assert_eq!(listed["doing"], task["doing"], "the list carries it too");
     assert_eq!(
         api(&address, "/api/tasks")["tasks"][0]["progress"],
         progress

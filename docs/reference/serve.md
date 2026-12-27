@@ -365,7 +365,8 @@ or the planning task of, or null), `labels` (its labels as an object, which
 [runner filters](runners.md#filters) match), `added_by` (the outside session that added it through
 [`priory mcp --outside`](../daemon/tools.md#the-outside-server), or null), `stack`, `relations`
 and `changed`, when the task last [changed since `me` looked](../daemon/desk.md#changed-marks),
-or null, and `turn`, [whose turn it is](#turn). The listing also carries `last_visit`, the time
+or null, `turn`, [whose turn it is](#turn), and `doing`, as [Task in detail](#task-in-detail)
+serves it, absent until the task has a source. The listing also carries `last_visit`, the time
 of that visit, or null. See Grades in [tools.md](tools.md#grades).
 
 In a factory of several runners, each task also has `runner`, this runner's name, `hold`, the
@@ -392,6 +393,7 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 | `conditions` | array or null | Set only while `state` is `held`: each condition of that hold, as [Conditions](#conditions) lists them, with `task`, `met` and `met_as` null |
 | `submissions` | array | Every resume, revive, cancel, release and say sent to it from any machine, oldest first: `submission`, `act`, `generation`, `text`, `step`, `sent`, then `outcome` (`applied` or `refused`), `why` and `applied`, null until its runner applied it |
 | `turn` | object | [Whose turn it is](#turn), from its published state, and `you` once that runner's lease lapsed |
+| `doing` | object, absent | The `doing` of that runner's newest task post, as [Task in detail](#task-in-detail) serves it. Absent until a post carries one |
 
 Last comes the first request of each key that [no runner's filters
 accept](../daemon/runners.md#placing-tasks-with-filters). Its `runner`, `hold` and `id` are null, and

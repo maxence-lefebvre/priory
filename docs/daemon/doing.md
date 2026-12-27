@@ -13,7 +13,7 @@ sentence comes from, what is cut out of it before it leaves the machine, and wha
 - **`message`**: the first sentence of the agent's last message, from its transcript.
 - **`progress`**: the `latestChange` of the agent's last [`progress`](../reference/tools.md#progressgoal-acceptancecriteria-latestchange-nextaction) call.
 
-The newest source wins, by the time its entry gives. A task with no source has no `doing`, and the
+The newest source wins, by the time its entry gives, and a time later than the read is the read's. A task with no source has no `doing`, and the
 reader writes its own line. Priory never makes up a sentence, and no model writes one.
 
 The tool call comes from the transcript and not from the [tool guard](guard.md), for two reasons.
@@ -30,6 +30,8 @@ tool call or message. It reads only whole lines.
 - A transcript that was cut, or that another file replaced, reads again from its last 256 KiB.
 - A run whose transcript moves, as a resumed session's does, reads the new file the same way.
 - A missing transcript keeps the task's last `doing`. Its time then shows its age.
+- A transcript that is not a regular file, such as a FIFO, or that links out of its folder, is
+  refused without a wait, by this reader and by the one that counts tokens.
 - Codex session files work too: their function, custom and shell calls, and assistant messages.
 
 Thirty live transcripts of 12 MB cost about 2 ms on a first read and about 1 ms on a steady read.
@@ -37,34 +39,53 @@ Reading them whole would cost about 3 seconds.
 
 ## What leaves the machine
 
-The sentence crosses the log to every other machine, so it is treated as outside text:
+The sentence crosses the log to every other machine, so it is treated as outside text. Priory does
+not hunt for secrets in it and show the rest: it shows only what it knows to be safe.
 
-- **A shell command** names only its program and, for a fixed list of programs such as `git`,
-  `cargo` and `gh`, its subcommand: `git push`, never `git push https://user:pass@host`. Inline
-  variables such as `TOKEN=x cargo test` and setup commands such as `cd` are skipped. A program
-  whose name is not a plain word shows as "a command".
-- **A file** is named relative to the run's worktree. A file outside it shows only its base name.
+- **A shell command** names a program only when the program is in a fixed list in the code, such
+  as `cargo`, `git`, `gh`, `pnpm`, `node`, `python`, `make`, `rg` and `ls`. It names a subcommand
+  only from that program's own list: `git push`, never `git push https://user:pass@host`, and
+  `make`, never `make` with its target. Any other command reads "Running a command", so an inline
+  variable, a wrapper such as `env` or `time`, or an array such as `KEYS=(...)` never shows. Setup
+  commands such as `cd` are skipped. A Codex command list is read as its words, never joined into
+  a script and split again.
+- **A file** is named relative to the run's worktree, or by its base name when it lies outside it.
+  It shows only when the name holds letters, digits, `.`, `_`, `-` and `/`, and at most 60 of
+  them. Any other name reads "a file", so a name cannot carry words that look like Priory's.
 - **Any other tool** is named by a fixed phrase, such as "Searching the files" for Grep. An MCP
-  tool shows as its tool and its server.
-- **A message or progress line** first loses its escape sequences, control and format characters,
-  right-to-left overrides and line breaks. Then the redaction of the terminal's tail runs on it: the
-  factory's secret values and the token shapes it knows. Then Priory hides a URL's password, an
-  `Authorization` header, a bearer token and the value of a secret-like name such as
-  `API_TOKEN=...` or `--password ...`. Only then is the text cut to its first sentence and 140
-  characters, so a cut never hides the end of a secret from the patterns. A text in which a secret
-  still shows after redaction is dropped.
+  tool shows as its tool and its server, by the same rule as a file name, else "Calling a tool".
+- **A message or progress line** is dropped whole when its text holds one of the factory's secret
+  values or a token's shape. The check reads the raw text, the text with its escape sequences and
+  control characters gone, and the text with its spaces and line breaks gone, so neither a code
+  nor a line break can split a value. Then the first sentence, on one line with no escape, control
+  or format character, is dropped when it names a credential: `password`, `secret`, `token`,
+  `jwt`, `authorization`, `bearer`, `credential`, `cookie`, or `pass`, `key` and `auth` inside a
+  name or with a value, such as `DB_PASS=`. Each other word shows only when it is plain: letters
+  with ordinary punctuation around them, at most 24 of them; a number of at most 6 digits, such as
+  `#1202` or `80%`; or a relative path that exists in the worktree. Any other word reads "…". The
+  sentence is then cut at a word to 140 characters.
 
-Redaction cannot know every secret. A password written as plain prose, with no shape and in no
-secret variable, still passes in a message. A machine that receives a sentence cleans it again: it
-keeps only a known source, a time and at most 140 characters on one line.
+When the newest message or progress line may not show, the card falls back to the act before it in
+the transcript, such as the tool call that came first.
+
+**What can still show**: a secret that is a plain word, such as a password made of letters only,
+in a sentence that does not name it as one. "The answer is hunter." shows whole.
+
+A machine that receives a sentence keeps it only when it would write it itself, since the sender
+may run another release, or an altered one. A `tool` sentence must be one of the templates above,
+with a program from the list and a safe name. A `message` or `progress` sentence must pass the
+word rules again, with a path checked by its shape alone, since the receiver cannot see the
+worktree. A time later than the post's own is cut to the post's time.
 
 ## How often it crosses the log
 
 A task post carries the task's whole page, about 12 KB, so a post on every change of `doing` would
 grow the log by about 415 MB a day for 30 busy tasks. So a change of `doing` alone sends a short
 `priory.task.posted` that carries `doing` and no `task`. A runner sends one at most every 5 minutes
-for each task, and only when the sentence changed. A task post carries the latest `doing` as well,
-so a change of state brings it at once.
+for each task, and only when the sentence or its time changed, so the same sentence said an hour
+later shows its new time. A task post carries the latest `doing` as well, so a change of state
+brings it at once. A new task's post carries its own `doing`, or none: another machine never shows
+the sentence of the task before it. A short post goes only on the task post it follows.
 
 For 30 tasks that are busy all day, that is at most 8,640 short posts, about 3 MB a day. The
 sentence changes in about 80% of an agent's busy minutes. Another machine's sentence can lag by up

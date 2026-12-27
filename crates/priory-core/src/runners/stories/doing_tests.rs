@@ -72,9 +72,20 @@ fn a_runner_posts_doing_at_most_every_5_minutes_and_only_when_it_changed() {
     assert_eq!(sent(&db).len(), 2);
     assert_eq!(sent(&db)[1]["data"]["doing"]["text"], "Editing `src/a.rs`");
 
-    doing(&db, "Editing `src/a.rs`", "2026-12-27T10:20:00Z");
     post_doings(&mut db, 3 * DOING_EVERY);
-    assert_eq!(sent(&db).len(), 2, "the same sentence later is no change");
+    assert_eq!(
+        sent(&db).len(),
+        2,
+        "the same sentence at the same time is no change"
+    );
+    // The same sentence said later posts its later time, so another machine sees no false quiet.
+    doing(&db, "Editing `src/a.rs`", "2026-12-27T10:20:00Z");
+    post_doings(&mut db, 4 * DOING_EVERY);
+    assert_eq!(sent(&db).len(), 3);
+    assert_eq!(
+        sent(&db)[2]["data"]["doing"]["time"],
+        "2026-12-27T10:20:00Z"
+    );
 }
 
 #[test]
@@ -113,7 +124,7 @@ fn read(db: &mut Connection, factory: &Factory, data: Value) {
         runner: Some("viewer".into()),
         usage: priory_runtime::transcript::usage,
     };
-    let message = Message::new(TASK_POSTED, data).time(at(0));
+    let message = Message::new(TASK_POSTED, data).time(at(3600));
     let tx = db.transaction().unwrap();
     mirror(&tx, &message, &trace).unwrap();
     tx.commit().unwrap();
@@ -124,21 +135,9 @@ fn doing_of(time: &str, text: &str) -> Value {
 }
 
 #[test]
-fn another_runners_doing_is_kept_newest_first_from_either_post() {
+fn another_runners_doing_follows_its_task_post_and_a_new_task_starts_with_none() {
     let (mut db, factory) = viewer();
-    let light = |time: &str, text: &str| json!({ "runner": "desktop", "key": "cli:a", "version": 1, "doing": doing_of(time, text) });
-    read(
-        &mut db,
-        &factory,
-        light("2026-12-27T10:00:00Z", "Before any post."),
-    );
-    assert_eq!(
-        posted(&db, "desktop", "cli:a").unwrap(),
-        None,
-        "a light post makes no task"
-    );
-
-    // An older runner's task post has no doing.
+    let light = |version: i64, time: &str, text: &str| json!({ "runner": "desktop", "key": "cli:a", "version": version, "doing": doing_of(time, text) });
     let full = |version: i64, doing: Option<Value>| {
         let mut task = json!({ "key": "cli:a", "state": "running" });
         if let Some(doing) = doing {
@@ -146,32 +145,54 @@ fn another_runners_doing_is_kept_newest_first_from_either_post() {
         }
         json!({ "runner": "desktop", "key": "cli:a", "version": version, "task": task })
     };
+    let kept = |db: &Connection| posted(db, "desktop", "cli:a").unwrap();
+    read(
+        &mut db,
+        &factory,
+        light(1, "2026-12-27T10:00:00Z", "Before any post."),
+    );
+    assert_eq!(kept(&db), None, "a light post makes no task");
+
+    // An older runner's task post has no doing.
     read(&mut db, &factory, full(1, None));
-    let kept = posted(&db, "desktop", "cli:a").unwrap().unwrap();
-    assert!(kept.get("doing").is_none(), "{kept}");
+    assert!(kept(&db).unwrap().get("doing").is_none());
 
     read(
         &mut db,
         &factory,
-        light("2026-12-27T10:05:00Z", "Tests\x1b[2J pass.\u{202E}"),
+        light(1, "2026-12-27T10:05:00Z", "Tests\x1b[2J pass.\u{202E}"),
     );
-    let kept = posted(&db, "desktop", "cli:a").unwrap().unwrap();
+    let task = kept(&db).unwrap();
     assert_eq!(
-        kept["doing"],
+        task["doing"],
         doing_of("2026-12-27T10:05:00Z", "Tests pass.")
     );
-    assert_eq!(kept["state"], "running", "the light post keeps the task");
-
-    read(&mut db, &factory, light("2026-12-27T10:04:00Z", "Older."));
+    assert_eq!(task["state"], "running", "the light post keeps the task");
     read(
         &mut db,
         &factory,
-        full(2, Some(doing_of("2026-12-27T10:03:00Z", "Older still."))),
+        light(1, "2026-12-27T10:04:00Z", "Older."),
     );
-    let kept = posted(&db, "desktop", "cli:a").unwrap().unwrap();
     assert_eq!(
-        kept["doing"]["text"], "Tests pass.",
-        "the newest doing stays"
+        kept(&db).unwrap()["doing"]["text"],
+        "Tests pass.",
+        "an older light post loses"
+    );
+
+    // Generation 2 is a new task post: its doing as it is, absent too.
+    read(&mut db, &factory, full(2, None));
+    assert!(
+        kept(&db).unwrap().get("doing").is_none(),
+        "no sentence of the old task"
+    );
+    read(
+        &mut db,
+        &factory,
+        light(1, "2026-12-27T10:30:00Z", "Late from the old task."),
+    );
+    assert!(
+        kept(&db).unwrap().get("doing").is_none(),
+        "a light post of an older post"
     );
 
     read(
@@ -179,18 +200,61 @@ fn another_runners_doing_is_kept_newest_first_from_either_post() {
         &factory,
         full(3, Some(doing_of("2026-12-27T10:09:00Z", "Newest."))),
     );
-    let kept = posted(&db, "desktop", "cli:a").unwrap().unwrap();
-    assert_eq!(kept["doing"]["text"], "Newest.");
-
-    read(&mut db, &factory, light("2026-12-27T10:10:00Z", "\x1b[0m"));
+    assert_eq!(kept(&db).unwrap()["doing"]["text"], "Newest.");
     read(
         &mut db,
         &factory,
-        json!({ "runner": "desktop", "key": "cli:a", "version": 4 }),
+        light(3, "2026-12-27T10:10:00Z", "\x1b[0m"),
     );
-    let kept = posted(&db, "desktop", "cli:a").unwrap().unwrap();
+    read(
+        &mut db,
+        &factory,
+        json!({ "runner": "desktop", "key": "cli:a", "version": 3 }),
+    );
     assert_eq!(
-        kept["doing"]["text"], "Newest.",
+        kept(&db).unwrap()["doing"]["text"],
+        "Newest.",
         "an empty or missing doing changes nothing"
+    );
+}
+
+#[test]
+fn the_task_list_carries_doing_for_this_runners_tasks_and_anothers() {
+    let (mut db, factory) = viewer();
+    db.execute_batch(
+        "INSERT INTO runner (id, name) VALUES (1, 'viewer');
+         INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (1, 'cli:mine', 'build', 'code', 'running', 'cli', 'e1'),
+                  (2, 'cli:quiet', 'build', 'code', 'running', 'cli', 'e2');
+         INSERT INTO claims (key, runner, request) VALUES ('cli:mine', 'viewer', '{}'),
+           ('cli:quiet', 'viewer', '{}'), ('cli:a', 'desktop', '{}');
+         INSERT INTO doings (task, source, text, time)
+           VALUES (1, 'tool', 'Running `cargo test`', '2026-12-27T10:00:00Z');",
+    )
+    .unwrap();
+    let task = json!({ "key": "cli:a", "state": "running",
+        "doing": doing_of("2026-12-27T10:01:00Z", "Tests pass.") });
+    read(
+        &mut db,
+        &factory,
+        json!({ "runner": "desktop", "key": "cli:a", "version": 1, "task": task }),
+    );
+
+    let listed = crate::listing::recent_tasks(&db, None).unwrap();
+    let doing = |key: &str| {
+        listed["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|task| task["key"] == key)
+            .unwrap_or_else(|| panic!("{key} in {listed}"))
+            .get("doing")
+            .cloned()
+    };
+    assert_eq!(doing("cli:mine").unwrap()["text"], "Running `cargo test`");
+    assert_eq!(doing("cli:quiet"), None, "no source, no doing");
+    assert_eq!(
+        doing("cli:a"),
+        Some(doing_of("2026-12-27T10:01:00Z", "Tests pass."))
     );
 }

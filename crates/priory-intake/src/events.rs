@@ -1975,8 +1975,8 @@ pub struct PictureSent {
 /// A runner posts one of its tasks each time a part its page shows changes, while it is active and
 /// once more when it ends. Every other machine keeps the post with the highest `version` and serves
 /// it as `/api/tasks/<runner>:<key>`. Between those posts, a runner posts an active task's `doing`
-/// alone, with no `task`, at most every 5 minutes and only when it changed: every other machine
-/// puts it on the task it keeps, when it is newer than the one it has.
+/// alone, with no `task`, at most every 5 minutes and only when its sentence or time changed. Every
+/// other machine puts it on the task post it follows, when it is newer than the one it has.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskPosted {
@@ -2009,9 +2009,10 @@ pub struct TaskPosted {
 #[serde(deny_unknown_fields)]
 pub struct Doing {
     /// One sentence, at most 140 characters, on one line with no control character. For `tool`,
-    /// Priory's own words, such as "Running `cargo test`": a shell call names only its program
-    /// and, for some programs, its subcommand. For `message` and `progress`, the first sentence of
-    /// the agent's text, with its secrets replaced by `[redacted]`.
+    /// Priory's own words, such as "Running `cargo test`": a shell call names a program and a
+    /// subcommand only from Priory's own list. For `message` and `progress`, the first sentence of
+    /// the agent's text, each word that is not a plain word, a short number, a file or an issue
+    /// number shown as `…`. A receiver keeps only a sentence it would write itself.
     pub text: String,
     /// `tool`: the agent's last tool call. `message`: its last message. `progress`: the
     /// `latestChange` of its last `progress` call.

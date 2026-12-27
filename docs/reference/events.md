@@ -2034,8 +2034,8 @@ A runner posts one of its tasks each time a part its page shows changes, while i
 once more when it ends. Every other machine keeps the post with the highest `version` and serves it
 as [`/api/tasks/<runner>:<key>`](serve.md#another-runners-task-in-detail). Subject: the task's key.
 Between those posts, a runner posts an active task's `doing` alone, with no `task`, at most every 5
-minutes and only when it changed. Every other machine puts it on the task it keeps, when it is
-newer than the one it has. A release before `doing` skips such a post. See
+minutes and only when its sentence or time changed. Every other machine puts it on the task post
+it follows, when it is newer than the one it has. A release before `doing` skips such a post. See
 [doing.md](../daemon/doing.md).
 
 | Field | Type | Meaning |

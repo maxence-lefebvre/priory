@@ -315,7 +315,9 @@ pub(crate) fn with_remote_tasks(
                json_extract(request.data, '$.workflow'), json_extract(request.data, '$.band'),
                json_extract(request.data, '$.lane'), {title},
                claims.generation, coalesce(json_extract(request.data, '$.labels'), '{{}}'),
-               said.state, said.step, holds.spec
+               said.state, said.step, holds.spec,
+               (SELECT json_extract(posts.data, '$.doing') FROM remote_task_posts AS posts
+                  WHERE posts.runner = claims.runner AND posts.key = claims.key)
              FROM claims LEFT JOIN inbox AS claim ON claim.seq = claims.won
                LEFT JOIN inbox AS request ON request.id = claims.request
                LEFT JOIN held_states AS said ON said.key = claims.key
@@ -342,6 +344,12 @@ pub(crate) fn with_remote_tasks(
                 "step": row.get::<_, Option<String>>(11)?,
             });
             crate::hold::remote::show(&mut task, row.get::<_, Option<String>>(12)?.as_deref());
+            if let Some(doing) = row
+                .get::<_, Option<String>>(13)?
+                .and_then(|doing| serde_json::from_str::<Value>(&doing).ok())
+            {
+                task["doing"] = doing;
+            }
             Ok((row.get::<_, String>(1)?, task))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

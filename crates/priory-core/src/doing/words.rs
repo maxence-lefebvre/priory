@@ -1,56 +1,168 @@
-//! Priory's own words for a tool call: a fixed template that names the program and its subcommand,
-//! a file or a tool, and never a command's arguments.
+//! Priory's own words for a tool call: a fixed template that names only what a list in this file
+//! knows to be safe, a program and its subcommand, or a plain file or tool name, and nothing else
+//! of the call.
 
 use priory_factory::guard;
 use priory_runtime::transcript::Act;
 use std::path::Path;
 
-/// The programs whose second word is a subcommand worth naming, such as `cargo test`.
-const SUBCOMMANDS: &[&str] = &[
-    "cargo", "git", "gh", "pnpm", "npm", "corepack", "yarn", "docker", "go", "priory", "make",
-    "just", "kubectl", "nix", "uv",
+/// The programs a sentence may name, each with the subcommands it may name after it.
+const PROGRAMS: &[(&str, &[&str])] = &[
+    (
+        "cargo",
+        &[
+            "add", "bench", "build", "check", "clippy", "deny", "doc", "fmt", "install",
+            "metadata", "mutants", "nextest", "remove", "run", "test", "tree", "update",
+        ],
+    ),
+    (
+        "git",
+        &[
+            "add",
+            "blame",
+            "branch",
+            "checkout",
+            "cherry-pick",
+            "clone",
+            "commit",
+            "diff",
+            "fetch",
+            "grep",
+            "log",
+            "ls-files",
+            "merge",
+            "pull",
+            "push",
+            "rebase",
+            "remote",
+            "reset",
+            "restore",
+            "rev-parse",
+            "revert",
+            "show",
+            "stash",
+            "status",
+            "switch",
+            "tag",
+            "worktree",
+        ],
+    ),
+    (
+        "gh",
+        &[
+            "api", "issue", "pr", "release", "repo", "run", "search", "workflow",
+        ],
+    ),
+    (
+        "pnpm",
+        &["add", "build", "exec", "install", "remove", "run", "test"],
+    ),
+    ("npm", &["ci", "exec", "install", "run", "test"]),
+    ("yarn", &["add", "build", "install", "run", "test"]),
+    ("corepack", &["npm", "pnpm", "yarn"]),
+    ("npx", &[]),
+    ("node", &[]),
+    ("python", &[]),
+    ("python3", &[]),
+    ("uv", &["pip", "run", "sync"]),
+    ("go", &["build", "mod", "run", "test", "vet"]),
+    (
+        "docker",
+        &[
+            "build", "compose", "exec", "images", "logs", "ps", "pull", "push", "run",
+        ],
+    ),
+    ("kubectl", &["apply", "describe", "get", "logs"]),
+    ("nix", &["build", "develop", "flake", "run", "shell"]),
+    (
+        "priory",
+        &[
+            "asks", "check", "daemon", "desk", "draw", "memory", "runs", "serve", "show", "status",
+            "tasks", "trace",
+        ],
+    ),
+    ("make", &[]),
+    ("just", &[]),
+    ("rg", &[]),
+    ("grep", &[]),
+    ("ls", &[]),
+    ("find", &[]),
+    ("sed", &[]),
+    ("awk", &[]),
+    ("cat", &[]),
+    ("head", &[]),
+    ("tail", &[]),
+    ("wc", &[]),
+    ("sort", &[]),
+    ("diff", &[]),
+    ("jq", &[]),
+    ("curl", &[]),
+    ("echo", &[]),
+    ("printf", &[]),
+    ("mkdir", &[]),
+    ("rm", &[]),
+    ("cp", &[]),
+    ("mv", &[]),
+    ("touch", &[]),
+    ("chmod", &[]),
+    ("tar", &[]),
+    ("sqlite3", &[]),
+    ("tmux", &[]),
+    ("ps", &[]),
+    ("sleep", &[]),
+    ("stat", &[]),
+    ("du", &[]),
+    ("df", &[]),
+    ("which", &[]),
+    ("bash", &[]),
+    ("sh", &[]),
 ];
-/// Commands that only set up the shell, so the call names the one after them.
+/// Commands that only set up the shell, so the sentence names the command after them.
 const SET_UP: &[&str] = &[
-    "cd", "pushd", "popd", "export", "unset", "set", "source", ".", "true", ":", "local", "declare",
+    "cd", "pushd", "popd", "export", "unset", "set", "source", ".", "true", ":",
 ];
+/// The longest file or tool name a sentence shows.
+const NAME: usize = 60;
 
 /// The sentence for `act`, a tool call of a run in `worktree`, or None for a message.
 pub(super) fn tool(act: &Act, worktree: Option<&Path>) -> Option<String> {
     Some(match act {
-        Act::Shell(command) => format!("Running {}", program(command)),
+        Act::Shell(script) => {
+            let words = guard::commands(script)
+                .into_iter()
+                .find(|words| !words[0].starts_with('\0') && !SET_UP.contains(&words[0].as_str()));
+            running(words.as_deref().unwrap_or_default())
+        }
+        Act::Argv(words) => running(words),
         Act::File(verb, path) => {
             let verb = match *verb {
                 "read" => "Reading",
                 "write" => "Writing",
                 _ => "Editing",
             };
-            format!("{verb} `{}`", file(path, worktree))
+            format!("{verb} {}", quoted(&file(path, worktree), "a file"))
         }
         Act::Tool(name) => named(name),
         Act::Message(_) => return None,
     })
 }
 
-/// The program of the first command of `script` that does more than set up the shell, with its
-/// subcommand when the program is one of `SUBCOMMANDS`, in backticks; "a command" when none reads
-/// as a plain name.
-fn program(script: &str) -> String {
-    let words = guard::commands(script)
-        .into_iter()
-        .find(|words| !words[0].starts_with('\0') && !SET_UP.contains(&words[0].as_str()));
-    let Some(words) = words.filter(|words| plain(&words[0], 32)) else {
-        return "a command".to_owned();
+/// "Running" and the program of `words`, with its subcommand, when `PROGRAMS` names both.
+fn running(words: &[String]) -> String {
+    let program = words
+        .first()
+        .and_then(|program| Path::new(program).file_name())
+        .and_then(|program| program.to_str());
+    let Some((program, subcommands)) = PROGRAMS.iter().find(|(name, _)| Some(*name) == program)
+    else {
+        return "Running a command".to_owned();
     };
-    let sub = words.get(1).filter(|sub| {
-        SUBCOMMANDS.contains(&words[0].as_str())
-            && sub.len() <= 24
-            && sub.starts_with(|c: char| c.is_ascii_lowercase())
-            && sub.chars().all(|c| c.is_ascii_lowercase() || c == '-')
-    });
-    match sub {
-        Some(sub) => format!("`{} {sub}`", words[0]),
-        None => format!("`{}`", words[0]),
+    match words
+        .get(1)
+        .filter(|sub| subcommands.contains(&sub.as_str()))
+    {
+        Some(sub) => format!("Running `{program} {sub}`"),
+        None => format!("Running `{program}`"),
     }
 }
 
@@ -70,20 +182,20 @@ fn file(path: &str, worktree: Option<&Path>) -> String {
     });
     match inside {
         Some(inside) => inside.to_string_lossy().into_owned(),
-        None => path.file_name().map_or_else(
-            || "a file".to_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        ),
+        None => path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
     }
 }
 
-/// A tool by its name: an MCP tool as its tool and server.
+/// A tool by a fixed phrase, or by its name: an MCP tool as its tool and server.
 fn named(name: &str) -> String {
     if let Some((server, tool)) = name
         .strip_prefix("mcp__")
         .and_then(|rest| rest.split_once("__"))
     {
-        if plain(server, 40) && plain(tool, 40) {
+        if safe_name(server) && safe_name(tool) {
             return format!("Calling `{tool}` on `{server}`");
         }
         return "Calling a tool".to_owned();
@@ -93,18 +205,62 @@ fn named(name: &str) -> String {
         "WebFetch" | "WebSearch" | "web_search" => "Searching the web".to_owned(),
         "Task" | "Agent" => "Starting a subagent".to_owned(),
         "TodoWrite" | "update_plan" => "Updating its plan".to_owned(),
-        _ if plain(name, 40) => format!("Using `{name}`"),
-        _ => "Using a tool".to_owned(),
+        _ => format!("Using {}", quoted(name, "a tool")),
     }
 }
 
-/// Whether `word` is a plain name of at most `longest` bytes: letters, digits, `.`, `_`, `+` and
-/// `-`, starting with a letter or digit.
-fn plain(word: &str, longest: usize) -> bool {
-    !word.is_empty()
-        && word.len() <= longest
-        && word.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && word
+/// `name` in backticks when it is safe to show, else `instead`.
+fn quoted(name: &str, instead: &str) -> String {
+    match safe_name(name) {
+        true => format!("`{name}`"),
+        false => instead.to_owned(),
+    }
+}
+
+/// Whether `name` holds only letters, digits, `.`, `_`, `-` and `/`, and at most `NAME` of them.
+pub(super) fn safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= NAME
+        && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+}
+
+/// Whether `text` is one of the sentences `tool` writes, with names it may show. Another machine
+/// keeps a `tool` sentence only then, since a runner of another release may write others.
+pub(super) fn written(text: &str) -> bool {
+    let fixed = [
+        "Running a command",
+        "Reading a file",
+        "Editing a file",
+        "Writing a file",
+        "Calling a tool",
+        "Using a tool",
+        "Searching the files",
+        "Searching the web",
+        "Starting a subagent",
+        "Updating its plan",
+    ];
+    if fixed.contains(&text) {
+        return true;
+    }
+    let ticked = |rest: &str| {
+        rest.strip_prefix('`')
+            .and_then(|rest| rest.strip_suffix('`'))
+            .filter(|name| !name.contains('`'))
+            .map(str::to_owned)
+    };
+    if let Some(command) = text.strip_prefix("Running ").and_then(ticked) {
+        let words: Vec<String> = command.split(' ').map(str::to_owned).collect();
+        return words.len() <= 2 && running(&words) == text;
+    }
+    for verb in ["Reading ", "Editing ", "Writing ", "Using "] {
+        if let Some(name) = text.strip_prefix(verb).and_then(ticked) {
+            return safe_name(&name);
+        }
+    }
+    text.strip_prefix("Calling ")
+        .and_then(|rest| rest.split_once(" on "))
+        .and_then(|(tool, server)| Some((ticked(tool)?, ticked(server)?)))
+        .is_some_and(|(tool, server)| safe_name(&tool) && safe_name(&server))
 }

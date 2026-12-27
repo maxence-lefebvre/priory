@@ -2,7 +2,6 @@
 //! last read stopped and never more than the file's last `LATEST_TAIL` bytes.
 
 use serde_json::Value;
-use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +14,8 @@ pub const LATEST_TAIL: u64 = 256 * 1024;
 pub enum Act {
     /// A shell command, as the agent wrote it.
     Shell(String),
+    /// A command as its words, which no shell reads, as Codex runs one.
+    Argv(Vec<String>),
     /// A call on a file: `read`, `edit` or `write`, and its path as the agent named it.
     File(&'static str, String),
     /// Any other tool, by its name.
@@ -40,12 +41,17 @@ pub struct Cursor {
     pub end: u64,
 }
 
-/// The newest act in the transcript at `path` past `cursor`, and where this read stopped. A read
-/// starts at the cursor, or at the last `LATEST_TAIL` bytes when the cursor is further back, names
-/// another file, or lies past the end of a file that was cut. A read that starts inside a line
-/// skips it. None when the new bytes hold no act; an error when the file is missing.
-pub fn latest(path: &Path, cursor: Option<&Cursor>) -> io::Result<(Option<Latest>, Cursor)> {
-    let mut file = File::open(path)?;
+/// The newest act in the transcript at `path` past `cursor` that `take` takes, newest first, and
+/// where this read stopped. A read starts at the cursor, or at the last `LATEST_TAIL` bytes when the
+/// cursor is further back, names another file, or lies past the end of a file that was cut. A read
+/// that starts inside a line skips it. None when no new act is taken; an error when the file is
+/// missing or is no regular file in its folder (see `super::open`).
+pub fn latest<T>(
+    path: &Path,
+    cursor: Option<&Cursor>,
+    mut take: impl FnMut(&Latest) -> Option<T>,
+) -> io::Result<(Option<T>, Cursor)> {
+    let mut file = super::open(path)?;
     let metadata = file.metadata()?;
     let (size, id) = (metadata.len(), inode(&metadata));
     let tail = size.saturating_sub(LATEST_TAIL);
@@ -81,7 +87,8 @@ pub fn latest(path: &Path, cursor: Option<&Cursor>) -> io::Result<(Option<Latest
     let found = whole[first..]
         .split(|&byte| byte == b'\n')
         .rev()
-        .find_map(entry);
+        .flat_map(entry)
+        .find_map(|latest| take(&latest));
     Ok((found, at(from + last as u64 + 1)))
 }
 
@@ -95,35 +102,44 @@ fn inode(_: &std::fs::Metadata) -> u64 {
     0
 }
 
-/// The act of one transcript line, when it is a Claude assistant entry or a Codex response item.
-fn entry(line: &[u8]) -> Option<Latest> {
+/// The acts of one transcript line, newest first, when it is a Claude assistant entry or a Codex
+/// response item.
+fn entry(line: &[u8]) -> Vec<Latest> {
     let looks = |needle: &[u8]| line.windows(needle.len()).any(|window| window == needle);
     if !looks(b"\"assistant\"") && !looks(b"\"response_item\"") {
-        return None;
+        return Vec::new();
     }
-    let entry: Value = serde_json::from_slice(line).ok()?;
-    let act = match entry["type"].as_str()? {
-        "assistant" => claude(&entry["message"]["content"])?,
-        "response_item" => codex(&entry["payload"])?,
-        _ => return None,
+    let Ok(entry) = serde_json::from_slice::<Value>(line) else {
+        return Vec::new();
     };
-    Some(Latest {
-        act,
-        time: entry["timestamp"].as_str().map(str::to_owned),
-    })
+    let acts = match entry["type"].as_str() {
+        Some("assistant") => claude(&entry["message"]["content"]),
+        Some("response_item") => codex(&entry["payload"]).into_iter().collect(),
+        _ => Vec::new(),
+    };
+    let time = entry["timestamp"].as_str().map(str::to_owned);
+    acts.into_iter()
+        .map(|act| Latest {
+            act,
+            time: time.clone(),
+        })
+        .collect()
 }
 
-/// The last tool call or non-empty text of a Claude assistant entry.
-fn claude(content: &Value) -> Option<Act> {
-    content
-        .as_array()?
+/// The tool calls and non-empty texts of a Claude assistant entry, last first.
+fn claude(content: &Value) -> Vec<Act> {
+    let Some(blocks) = content.as_array() else {
+        return Vec::new();
+    };
+    blocks
         .iter()
         .rev()
-        .find_map(|block| match block["type"].as_str()? {
+        .filter_map(|block| match block["type"].as_str()? {
             "tool_use" => Some(claude_tool(block["name"].as_str()?, &block["input"])),
             "text" => message(block["text"].as_str()?),
             _ => None,
         })
+        .collect()
 }
 
 fn claude_tool(name: &str, input: &Value) -> Act {
@@ -160,7 +176,7 @@ fn codex(payload: &Value) -> Option<Act> {
                 .collect();
             message(&text.join(" "))
         }
-        "local_shell_call" => argv(&payload["action"]["command"]).map(Act::Shell),
+        "local_shell_call" => argv(&payload["action"]["command"]),
         "function_call" => {
             let name = payload["name"].as_str()?;
             let arguments: Value = payload["arguments"]
@@ -168,11 +184,11 @@ fn codex(payload: &Value) -> Option<Act> {
                 .and_then(|text| serde_json::from_str(text).ok())
                 .unwrap_or(Value::Null);
             let command = match &arguments["cmd"] {
-                Value::String(cmd) => Some(cmd.clone()),
+                Value::String(cmd) => Some(Act::Shell(cmd.clone())),
                 _ => argv(&arguments["command"]),
             };
             match name {
-                "shell" | "exec_command" | "container.exec" => command.map(Act::Shell),
+                "shell" | "exec_command" | "container.exec" => command,
                 _ => None,
             }
             .or_else(|| Some(Act::Tool(name.to_owned())))
@@ -189,21 +205,24 @@ fn codex(payload: &Value) -> Option<Act> {
     }
 }
 
-/// A Codex command list as one script: the script of `bash -lc <script>`, or its words joined.
-fn argv(command: &Value) -> Option<String> {
-    let words: Vec<&str> = command
+/// A Codex command list: the script of `bash -lc <script>`, or else its words as they are.
+fn argv(command: &Value) -> Option<Act> {
+    let words: Vec<String> = command
         .as_array()?
         .iter()
-        .filter_map(Value::as_str)
-        .collect();
+        .map(|word| word.as_str().map(str::to_owned))
+        .collect::<Option<_>>()?;
     match words.as_slice() {
         [shell, flag, script]
-            if shell.ends_with("sh") && flag.starts_with('-') && flag.ends_with('c') =>
+            if matches!(
+                shell.as_str(),
+                "bash" | "sh" | "zsh" | "/bin/bash" | "/bin/sh" | "/bin/zsh"
+            ) && matches!(flag.as_str(), "-c" | "-lc") =>
         {
-            Some((*script).to_owned())
+            Some(Act::Shell(script.clone()))
         }
         [] => None,
-        words => Some(words.join(" ")),
+        _ => Some(Act::Argv(words)),
     }
 }
 

@@ -108,8 +108,8 @@ pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Res
     Ok(())
 }
 
-/// Posts the `doing` of each active task runner `me` holds and has posted, when it changed since
-/// the runner last said it and that was `DOING_EVERY` ago or more. The post carries no `task`, so
+/// Posts the `doing` of each active task runner `me` holds and has posted, when its sentence or its
+/// time changed since the runner last said it and that was `DOING_EVERY` ago or more. The post carries no `task`, so
 /// a runner that reads it without knowing `doing` skips it.
 pub(super) fn doings(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
     let before = Timestamp::from_second(now.as_second() - DOING_EVERY)
@@ -123,7 +123,7 @@ pub(super) fn doings(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Re
              JOIN doings ON doings.task = tasks.id
              LEFT JOIN doing_posts ON doing_posts.task = tasks.id
              WHERE claims.runner = ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
-               AND doing_posts.said IS NOT doings.source || '|' || doings.text
+               AND doing_posts.said IS NOT doings.source || '|' || doings.text || '|' || doings.time
                AND (doing_posts.posted IS NULL OR doing_posts.posted <= ?2)
              ORDER BY tasks.id LIMIT ?3",
         )?
@@ -154,9 +154,10 @@ pub(super) fn doings(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Re
 /// Records that the runner said `doing` of task `id` at `now`.
 fn said_doing(tx: &Transaction, id: i64, doing: &Value, now: Timestamp) -> rusqlite::Result<()> {
     let said = format!(
-        "{}|{}",
+        "{}|{}|{}",
         doing["source"].as_str().unwrap_or_default(),
-        doing["text"].as_str().unwrap_or_default()
+        doing["text"].as_str().unwrap_or_default(),
+        doing["time"].as_str().unwrap_or_default()
     );
     let now = Timestamp::from_second(now.as_second()).unwrap_or(now);
     tx.execute(
@@ -359,26 +360,32 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, trace: &Trace) -> rusq
     else {
         return Ok(());
     };
-    let doing = |data: &Value| data.get("doing").and_then(crate::doing::received);
+    let doing = |data: &Value| {
+        data.get("doing")
+            .and_then(|doing| crate::doing::received(doing, message.time))
+    };
+    // A post of `doing` alone goes on the task post it follows, and on no newer one.
     if !data["task"].is_object() {
         if let Some(doing) = doing(data) {
             tx.execute(
                 "UPDATE remote_task_posts SET data = json_set(data, '$.doing', json(?3))
-                 WHERE runner = ?1 AND key = ?2
+                 WHERE runner = ?1 AND key = ?2 AND version <= ?5
                    AND coalesce(json_extract(data, '$.doing.time'), '') <= ?4",
-                params![runner, key, doing.to_string(), doing["time"].as_str()],
+                params![
+                    runner,
+                    key,
+                    doing.to_string(),
+                    doing["time"].as_str(),
+                    version
+                ],
             )?;
         }
         return Ok(());
     }
     let mut task = data["task"].clone();
     task["posted"] = json!(message.time.to_string());
-    let kept = posted(tx, runner, key)?.and_then(|kept| doing(&kept));
-    let doing = [doing(&task), kept]
-        .into_iter()
-        .flatten()
-        .max_by(|one, other| one["time"].as_str().cmp(&other["time"].as_str()));
-    match doing {
+    // A task post's `doing` is the task's as it is, absent too: a new task starts with none.
+    match doing(&task) {
         Some(doing) => task["doing"] = doing,
         None => drop(task.as_object_mut().and_then(|task| task.remove("doing"))),
     }

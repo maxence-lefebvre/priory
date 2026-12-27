@@ -12,7 +12,7 @@
           "type": "string"
         },
         "text": {
-          "description": "One sentence, at most 140 characters, on one line with no control character. For `tool`,\nPriory's own words, such as \"Running `cargo test`\": a shell call names only its program\nand, for some programs, its subcommand. For `message` and `progress`, the first sentence of\nthe agent's text, with its secrets replaced by `[redacted]`.",
+          "description": "One sentence, at most 140 characters, on one line with no control character. For `tool`,\nPriory's own words, such as \"Running `cargo test`\": a shell call names a program and a\nsubcommand only from Priory's own list. For `message` and `progress`, the first sentence of\nthe agent's text, each word that is not a plain word, a short number, a file or an issue\nnumber shown as `…`. A receiver keeps only a sentence it would write itself.",
           "type": "string"
         },
         "time": {
@@ -47,7 +47,7 @@
     },
     "TaskPosted": {
       "additionalProperties": false,
-      "description": "A runner posts one of its tasks each time a part its page shows changes, while it is active and\nonce more when it ends. Every other machine keeps the post with the highest `version` and serves\nit as `/api/tasks/<runner>:<key>`. Between those posts, a runner posts an active task's `doing`\nalone, with no `task`, at most every 5 minutes and only when it changed: every other machine\nputs it on the task it keeps, when it is newer than the one it has.",
+      "description": "A runner posts one of its tasks each time a part its page shows changes, while it is active and\nonce more when it ends. Every other machine keeps the post with the highest `version` and serves\nit as `/api/tasks/<runner>:<key>`. Between those posts, a runner posts an active task's `doing`\nalone, with no `task`, at most every 5 minutes and only when its sentence or time changed. Every\nother machine puts it on the task post it follows, when it is newer than the one it has.",
       "properties": {
         "doing": {
           "anyOf": [
@@ -85,7 +85,7 @@
       "type": "object"
     }
   },
-  "description": "A runner posts one of its tasks each time a part its page shows changes, while it is active and\nonce more when it ends. Every other machine keeps the post with the highest `version` and serves\nit as `/api/tasks/<runner>:<key>`. Between those posts, a runner posts an active task's `doing`\nalone, with no `task`, at most every 5 minutes and only when it changed: every other machine\nputs it on the task it keeps, when it is newer than the one it has.",
+  "description": "A runner posts one of its tasks each time a part its page shows changes, while it is active and\nonce more when it ends. Every other machine keeps the post with the highest `version` and serves\nit as `/api/tasks/<runner>:<key>`. Between those posts, a runner posts an active task's `doing`\nalone, with no `task`, at most every 5 minutes and only when its sentence or time changed. Every\nother machine puts it on the task post it follows, when it is newer than the one it has.",
   "properties": {
     "data": {
       "$ref": "#/definitions/TaskPosted"

@@ -30,6 +30,11 @@ fn append(path: &Path, text: &str) {
     file.write_all(text.as_bytes()).unwrap();
 }
 
+/// The newest act past `cursor`, whatever it is.
+fn newest(path: &Path, cursor: Option<&Cursor>) -> io::Result<(Option<Latest>, Cursor)> {
+    latest(path, cursor, |latest| Some(latest.clone()))
+}
+
 fn act(read: &io::Result<(Option<Latest>, Cursor)>) -> Option<Act> {
     read.as_ref()
         .unwrap()
@@ -51,8 +56,8 @@ fn the_newest_entry_wins_and_gives_its_time() {
         ) + &said("Now the docs.", "2026-12-27T10:01:00Z")
             + &result_line(10)),
     );
-    let (latest, _) = latest(&path, None).unwrap();
-    let latest = latest.unwrap();
+    let (found, _) = newest(&path, None).unwrap();
+    let latest = found.unwrap();
     assert_eq!(latest.act, Act::Message("Now the docs.".into()));
     assert_eq!(latest.time.as_deref(), Some("2026-12-27T10:01:00Z"));
     append(
@@ -63,10 +68,10 @@ fn the_newest_entry_wins_and_gives_its_time() {
             "2026-12-27T10:02:00Z",
         ),
     );
-    let (_, cursor) = super::latest(&path, None).unwrap();
+    let (_, cursor) = newest(&path, None).unwrap();
     assert_eq!(cursor.end, std::fs::metadata(&path).unwrap().len());
     assert_eq!(
-        act(&super::latest(&path, None)),
+        act(&newest(&path, None)),
         Some(Act::File("edit", "/w/src/a.rs".into()))
     );
 }
@@ -76,17 +81,17 @@ fn a_read_resumes_at_its_cursor_and_waits_for_a_whole_line() {
     let dir = tempfile();
     let path = dir.join("t.jsonl");
     write(&path, &tool("Read", r#"{"file_path":"/w/a.md"}"#, "t1"));
-    let first = latest(&path, None).unwrap();
+    let first = newest(&path, None).unwrap();
     assert_eq!(first.0.unwrap().act, Act::File("read", "/w/a.md".into()));
     let line = tool("Bash", r#"{"command":"git push"}"#, "t2");
     append(&path, &line[..20]);
-    let half = latest(&path, Some(&first.1)).unwrap();
+    let half = newest(&path, Some(&first.1)).unwrap();
     assert_eq!(half.0, None);
     assert_eq!(half.1, first.1);
     append(&path, &line[20..]);
-    let whole = latest(&path, Some(&half.1)).unwrap();
+    let whole = newest(&path, Some(&half.1)).unwrap();
     assert_eq!(whole.0.unwrap().act, Act::Shell("git push".into()));
-    let nothing = latest(&path, Some(&whole.1)).unwrap();
+    let nothing = newest(&path, Some(&whole.1)).unwrap();
     assert_eq!(nothing.0, None);
 }
 
@@ -100,8 +105,8 @@ fn a_long_transcript_reads_only_its_tail() {
     }
     text += &said("Fresh.", "t2");
     write(&path, &text);
-    let (latest, cursor) = latest(&path, None).unwrap();
-    assert_eq!(latest.unwrap().act, Act::Message("Fresh.".into()));
+    let (found, cursor) = newest(&path, None).unwrap();
+    assert_eq!(found.unwrap().act, Act::Message("Fresh.".into()));
     assert_eq!(cursor.end, text.len() as u64);
     // The old call is past the tail, so a file with nothing newer in reach says nothing.
     let mut stale = tool("Bash", r#"{"command":"old"}"#, "t1");
@@ -109,7 +114,7 @@ fn a_long_transcript_reads_only_its_tail() {
         stale += &result_line(4000);
     }
     write(&path, &stale);
-    assert_eq!(act(&super::latest(&path, None)), None);
+    assert_eq!(act(&newest(&path, None)), None);
 }
 
 #[test]
@@ -117,27 +122,27 @@ fn a_cut_or_replaced_transcript_reads_again_from_its_tail() {
     let dir = tempfile();
     let path = dir.join("t.jsonl");
     write(&path, &(said("Before.", "t1") + &result_line(2000)));
-    let (_, cursor) = latest(&path, None).unwrap();
+    let (_, cursor) = newest(&path, None).unwrap();
     // Cut: shorter than the cursor.
     write(&path, &said("After the cut.", "t2"));
-    let cut = latest(&path, Some(&cursor)).unwrap();
+    let cut = newest(&path, Some(&cursor)).unwrap();
     assert_eq!(cut.0.unwrap().act, Act::Message("After the cut.".into()));
     // Rotated: another file takes the path, longer than the cursor.
     let other = dir.join("new.jsonl");
     write(&other, &(result_line(4000) + &said("Rotated.", "t3")));
     std::fs::rename(&other, &path).unwrap();
-    let rotated = latest(&path, Some(&cut.1)).unwrap();
+    let rotated = newest(&path, Some(&cut.1)).unwrap();
     assert_eq!(rotated.0.unwrap().act, Act::Message("Rotated.".into()));
     // A new path, as a resumed session's, reads from its own tail.
     let moved = dir.join("moved.jsonl");
     write(&moved, &said("Moved.", "t4"));
     assert_eq!(
-        act(&latest(&moved, Some(&rotated.1))),
+        act(&newest(&moved, Some(&rotated.1))),
         Some(Act::Message("Moved.".into()))
     );
     // Missing.
     std::fs::remove_file(&moved).unwrap();
-    let missing = latest(&moved, None).unwrap_err();
+    let missing = newest(&moved, None).unwrap_err();
     assert_eq!(missing.kind(), io::ErrorKind::NotFound);
 }
 
@@ -151,6 +156,7 @@ fn codex_calls_and_messages_read_as_acts() {
         r#"{"type":"response_item","timestamp":"t3","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Update File: src/lib.rs\n@@"}}"#,
         r#"{"type":"response_item","timestamp":"t4","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done with the lib."}]}}"#,
         r#"{"type":"response_item","timestamp":"t5","payload":{"type":"function_call","name":"view_image","arguments":"{}"}}"#,
+        r#"{"type":"response_item","timestamp":"t6","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"env\",\"TOKEN=first s3cr3t\",\"cargo\"]}"}}"#,
     ];
     let expected = [
         Act::Shell("cargo clippy --all".into()),
@@ -158,11 +164,61 @@ fn codex_calls_and_messages_read_as_acts() {
         Act::File("edit", "src/lib.rs".into()),
         Act::Message("Done with the lib.".into()),
         Act::Tool("view_image".into()),
+        Act::Argv(vec![
+            "env".into(),
+            "TOKEN=first s3cr3t".into(),
+            "cargo".into(),
+        ]),
     ];
     for (line, expected) in lines.iter().zip(expected) {
         write(&path, &format!("{line}\n"));
-        assert_eq!(act(&latest(&path, None)), Some(expected));
+        assert_eq!(act(&newest(&path, None)), Some(expected));
     }
+}
+
+#[test]
+fn a_read_falls_back_to_an_older_act_that_take_takes() {
+    let dir = tempfile();
+    let path = dir.join("t.jsonl");
+    let both = r#"{"type":"assistant","timestamp":"t2","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}},{"type":"text","text":"Refused."}]}}"#;
+    write(&path, &(said("Older.", "t1") + both + "\n"));
+    let tools =
+        |latest: &Latest| (!matches!(latest.act, Act::Message(_))).then(|| latest.act.clone());
+    assert_eq!(
+        latest(&path, None, tools).unwrap().0,
+        Some(Act::Shell("ls".into()))
+    );
+    let older = |latest: &Latest| (latest.act == Act::Message("Older.".into())).then_some(1);
+    assert_eq!(latest(&path, None, older).unwrap().0, Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_or_a_link_out_of_the_folder_is_refused_without_a_wait() {
+    let dir = tempfile();
+    let fifo = dir.join("fifo.jsonl");
+    let name = std::ffi::CString::new(fifo.to_string_lossy().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let refused = newest(&fifo, None).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+    assert!(crate::transcript::usage(&fifo, 0).is_none());
+    let outside = tempfile();
+    let secret = outside.join("secret.jsonl");
+    write(&secret, &said("Outside.", "t1"));
+    let link = dir.join("link.jsonl");
+    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    assert_eq!(
+        newest(&link, None).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    let inside = dir.join("inside.jsonl");
+    write(&inside, &said("Inside.", "t1"));
+    let near = dir.join("near.jsonl");
+    std::os::unix::fs::symlink(&inside, &near).unwrap();
+    assert_eq!(
+        act(&newest(&near, None)),
+        Some(Act::Message("Inside.".into()))
+    );
 }
 
 proptest! {
@@ -184,9 +240,9 @@ proptest! {
         let text = lines.join("\n");
         let cut = cut.min(text.len());
         std::fs::write(&path, &text.as_bytes()[..cut]).unwrap();
-        let (_, cursor) = latest(&path, None).unwrap();
+        let (_, cursor) = newest(&path, None).unwrap();
         std::fs::write(&path, text.as_bytes()).unwrap();
-        let (_, after) = latest(&path, Some(&cursor)).unwrap();
+        let (_, after) = newest(&path, Some(&cursor)).unwrap();
         prop_assert!(after.end <= text.len() as u64);
     }
 }
@@ -227,7 +283,7 @@ fn latest_cost() {
     timed("first read", &mut || {
         cursors = paths
             .iter()
-            .map(|path| latest(path, None).unwrap().1)
+            .map(|path| newest(path, None).unwrap().1)
             .collect();
     });
     let more = (tool("Read", r#"{"file_path":"/w/a.rs"}"#, "t") + &result_line(3000)).repeat(23);
@@ -238,7 +294,7 @@ fn latest_cost() {
     let start = cursors.clone();
     timed("steady read", &mut || {
         for (path, cursor) in paths.iter().zip(&start) {
-            latest(path, Some(cursor)).unwrap();
+            newest(path, Some(cursor)).unwrap();
         }
     });
     timed("whole read and parse", &mut || {
@@ -246,7 +302,7 @@ fn latest_cost() {
             let bytes = std::fs::read(path).unwrap();
             let found = bytes
                 .split(|&byte| byte == b'\n')
-                .filter_map(entry)
+                .flat_map(entry)
                 .fold(None, |_, found| Some(found));
             assert!(found.is_some());
         }
