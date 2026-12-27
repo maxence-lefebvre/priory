@@ -22,6 +22,7 @@ import { Icon } from "../components/Icon.jsx";
 import { Facets, facetPicks } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { PageTop } from "../components/PhonePage.jsx";
+import { MenuItem, PopMenu } from "../components/PopMenu.jsx";
 import { RemoteActs, Say } from "../components/RemoteActs.jsx";
 import { SLIDE, Settled, keepEscape, plugins, sensors } from "../components/RailAbbots.jsx";
 import { Segmented } from "../components/Segmented.jsx";
@@ -88,20 +89,23 @@ const placeOf = (id) => drawn.bands.map((band) => `${band.band} ${band.tasks.fin
 function pickMove(task, label, seen) {
   if (placeOf(task.id) !== seen) return change({ seen: placeOf(task.id) });
   const option = moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).find((each) => each.label === label);
+  change({ open: null });
   if (option) moveTask(task, option.body, null, true);
 }
 
 const MoveMenu = memo(function MoveMenu({ task }) {
   const { busy, open, seen } = useStore(moving);
-  const toggle = (event) => {
-    if (event.currentTarget.open) change({ open: task.id, seen: placeOf(task.id) });
+  const toggle = (opened) => {
+    if (opened) change({ open: task.id, seen: placeOf(task.id) });
     else if (moving.get().open === task.id) change({ open: null });
   };
+  const trigger = { id: `move-${task.id}`, className: "btn secondary move", "data-move": task.id, "aria-label": `Move ${taskLabel(task.key)}`, "aria-busy": busy === task.id ? "true" : undefined };
   return (
-    <details className="move" data-move={task.id} open={open === task.id} onToggle={toggle}><summary id={`move-${task.id}`} className="btn secondary" aria-label={`Move ${taskLabel(task.key)}`} aria-busy={busy === task.id ? "true" : undefined}><Icon name="more" size="s15" /></summary>
-      <div className="pick">{open === task.id ? moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).map((option, at) => (
-        <button key={option.label} type="button" id={`move-${task.id}-${at}`} data-action="move" aria-disabled={busy === task.id ? "true" : undefined} onClick={() => pickMove(task, option.label, seen)}>{option.label}</button>
-      )) : null}</div></details>
+    <PopMenu trigger={trigger} label={<Icon name="more" size="s15" />} align="end" open={open === task.id} onOpenChange={toggle}>
+      {open === task.id ? moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).map((option, at) => (
+        <MenuItem key={option.label} id={`move-${task.id}-${at}`} data-action="move" disabled={busy === task.id} stay onClick={() => pickMove(task, option.label, seen)}>{option.label}</MenuItem>
+      )) : null}
+    </PopMenu>
   );
 });
 
@@ -109,15 +113,6 @@ const MoveNote = memo(function MoveNote({ task }) {
   const notice = useStore(moving).notices.get(task.id);
   return notice ? <p className="note warn" role="status"><Icon name="circle-x" size="s15" /><span>{notice}</span></p> : null;
 });
-
-/** Esc closes an open Move menu and gives its button the focus. */
-function closeMove(event) {
-  const menu = event.key === "Escape" && document.querySelector("details.move[open]");
-  if (!menu) return false;
-  change({ open: null });
-  menu.querySelector("summary").focus();
-  return true;
-}
 
 // A row's run: its last terminal line, and how long it has said nothing when that is far past its step's usual time.
 const Run = ({ run, quiet }) => (
@@ -527,7 +522,7 @@ function Board({ wide }) {
   const ended = queue?.ended?.length ? <a href="/history?kind=ended">{`${plural(queue.ended.length, "task")} ended in the last day`}</a> : null;
   const kept = `${at.group ? `&group=${at.group}` : ""}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
   // On a phone the filters fold into one button, which says how many are on.
-  const facets = <Facets view={at.view} picks={picks} specs={specs} base="/work" items={active} kept={kept} />;
+  const facets = <Facets picks={picks} specs={specs} items={active} at={`/work?view=${at.view}`} kept={kept} />;
   const head = (
     <Head at={at} meta={meta} ended={ended}>
       <div className="views"><Search query={at.q} />{size === "compact" ? <details className="ffold"><summary className="btn secondary">Filters{picks.size ? <span className="num">{picks.size}</span> : null}</summary>{facets}</details> : facets}</div>
@@ -622,7 +617,6 @@ export function workKey(event) {
   // Each entry hears every key: Work's act only while the person sees Work, with the focus in it,
   // or on its own page with the focus outside every panel, as on the rail.
   if (!work || !(work.contains(focus) || (page && !focus?.closest("main > :not(nav)")))) return false;
-  if (closeMove(event)) return true;
   const { key } = event, say = document.getElementById("say"), pick = picked();
   if (key === "j" || key === "k") stepPick(key === "j" ? 1 : -1);
   else if (key === "m") go(withParam(here(), "view", workAt(here()).view === "machine" ? null : "machine"));
