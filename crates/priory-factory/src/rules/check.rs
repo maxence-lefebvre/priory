@@ -198,6 +198,7 @@ would turn the overlap hold off: set `overlap = false` instead"
         let one_shots = [
             ("handler", "handler", settings.value.handler.as_ref()),
             ("search", "summarizer", settings.value.search.tldr.as_ref()),
+            ("review", "guide", settings.value.review.guide.as_ref()),
         ];
         for (field, role, name) in one_shots {
             let Some(name) = name else {

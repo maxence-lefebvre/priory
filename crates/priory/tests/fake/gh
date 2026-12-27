@@ -7,6 +7,7 @@
 # requests 7, 8, 9 and on, in order, and `pr edit` prints the URL of the pull request it edits. `api user` names the login in FAKE_DIR/gh-user, and fails without it.
 # `api repos/{owner}/{repo}` prints FAKE_DIR/repo, and fails without it. `api repos/<repo>/rules/branches/<b>`
 # prints FAKE_DIR/rules, `[]` by default, and `api repos/<repo>/branches/<b>` prints FAKE_DIR/branch, unprotected by default.
+# `api repos/<repo>/pulls/<n>` prints FAKE_DIR/pull-body as the pull request's body, null without it.
 set -u
 jq -nc '$ARGS.positional' --args -- "$@" >> "$FAKE_DIR/gh.log"
 case "$1 $2" in
@@ -50,6 +51,8 @@ case "$1 $2" in
     if [ -e "$FAKE_DIR/branch" ]; then cat "$FAKE_DIR/branch"; else echo '{"name":"main","protection":{"enabled":false}}'; fi ;;
   "api repos/"*"/statuses/"*)
     echo '{}' ;;
+  "api repos/"*"/pulls/"[0-9]*)
+    jq -n --rawfile body "$FAKE_DIR/pull-body" '{body: $body}' 2>/dev/null || echo '{"body":null}' ;;
   "issue create")
     echo 'https://github.com/owner/repo/issues/9' ;;
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
