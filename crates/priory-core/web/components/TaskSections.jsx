@@ -7,7 +7,7 @@ import { prStack, pullUrl, stateWords } from "../stack.js";
 import { triageWords } from "../tasks.js";
 import { Checks } from "./Checks.jsx";
 import { Icon, Tile } from "./Icon.jsx";
-import { CommentedPart, GoneDrafts, Resolved } from "./PlanComments.jsx";
+import { CommentedPart, GoneDrafts, Resolved, SourceToggle } from "./PlanComments.jsx";
 import { Markdown } from "./Md.jsx";
 import { Linked, Time } from "./Text.jsx";
 
@@ -99,11 +99,13 @@ const Plan = memo(function Plan({ task, ask }) {
     // Only an open ask that approves the plan of this revision takes comments on its lines.
     const commented = ask?.state === "open" && task.plan_file.ask === ownAskId(ask) && task.plan_file.revision === ask.revision;
     const body = (part) => (commented ? <CommentedPart part={part} plan={task.plan_file} ask={ask} repo={task.repo} /> : <PlanBody part={part} repo={task.repo} />);
+    // "Source lines" sits on its part's heading row, so the plan's first words come higher.
+    const meta = (part) => <><PlanMeta part={part} />{commented ? <SourceToggle part={part} ask={ask} /> : null}</>;
     return (
-      <Section id="plan" icon="check" title="Plan" meta={<PlanMeta part={first} />}>
+      <Section id="plan" icon="check" title="Plan" meta={meta(first)}>
         {body(first)}
         {others.map((part) => (
-          <PlanPart key={part.path || part.from} part={part} body={body} />
+          <PlanPart key={part.path || part.from} part={part} body={body} meta={meta} />
         ))}
         {commented ? <><GoneDrafts ask={ask} paths={[first, ...others].map((part) => part.path ?? "")} /><Resolved comments={lostComments(task.plan_file, ask.revision)} /></> : null}
       </Section>
@@ -113,8 +115,8 @@ const Plan = memo(function Plan({ task, ask }) {
   return <Section id="plan" icon="check" title="Plan" meta={`${task.plan.step}, run ${task.plan.run}`}><Markdown text={task.plan.summary} repo={task.repo} /></Section>;
 });
 
-const PlanPart = memo(function PlanPart({ part, body }) {
-  return <><div className="sh"><Icon name="check" size="s15" />Plan<span className="meta"><PlanMeta part={part} /></span></div>{body(part)}</>;
+const PlanPart = memo(function PlanPart({ part, body, meta }) {
+  return <><div className="sh"><Icon name="check" size="s15" />Plan<span className="meta">{meta(part)}</span></div>{body(part)}</>;
 });
 
 const PULL_TILES = { merged: "done", closed: "dropped" };

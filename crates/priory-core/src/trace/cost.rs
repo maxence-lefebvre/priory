@@ -11,12 +11,13 @@ use uuid::Uuid;
 const STEP_ENDED: &str = "factory.step.ended";
 const HANDLER: &str = "factory.handler.called";
 const SUMMARIZER: &str = "factory.summarizer.called";
+const GUIDE: &str = "factory.guide.called";
 
 /// The record types a cost message can carry.
-pub(crate) const PRICED_TYPES: [&str; 4] = [STEP_ENDED, DEBATE_TURN, HANDLER, SUMMARIZER];
+pub(crate) const PRICED_TYPES: [&str; 5] = [STEP_ENDED, DEBATE_TURN, HANDLER, SUMMARIZER, GUIDE];
 
 /// Whether `priory costs` prices a record of `kind` with `data`: a model step that is no debate, a
-/// debate turn, a handler call or a summarizer call.
+/// debate turn, or a handler, summarizer or guide call.
 fn priced(kind: &str, data: &Value) -> bool {
     match kind {
         STEP_ENDED => data["decider"] == "model" && data.get("debate").is_none(),
@@ -76,6 +77,7 @@ pub(crate) fn send(
     let agent = match kind {
         HANDLER => Some("handler".to_owned()),
         SUMMARIZER => Some("summarizer".to_owned()),
+        GUIDE => Some("guide".to_owned()),
         _ => tx
             .query_row(
                 "SELECT agent FROM runs WHERE id = ?1",

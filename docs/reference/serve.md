@@ -289,7 +289,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `id` | integer or string | The ask: its number, or the id an outside ask was given |
 | `task`, `key`, `step`, `lane`, `band`, `repo` | | The task, its key, the ask's step, and the task's lane, band and repository. An outside ask has no task, so its `lane`, `band` and `repo` are null, and its `key` is the one it sent |
 | `risk` | array of strings | What answering risks, empty for none: `irreversible` when the answer lets an irreversible step run before a person decides again, the rule `priory check --explain` uses, or when it is an agent's or a step's ask whose answer runs a [command](tools.md#commands-an-answer-runs); then the task's [merge risk](tools.md#merge-risk) verdict, `low`, `medium` or `high`; then the task's grooming grade, `red`, `yellow` or `green`. An outside ask has none. The daemon records its factory's irreversible approvals when it starts and on each [reload](../daemon/reload.md) |
-| `risk_estimate` | object or null | Null when the trace cannot be read. Only on a step's ask whose answer lets an irreversible step run: that step's own row in [`priory report risk`](../daemon/trace.md#risk), over its default window. `workflow`, `step`, `trials`, `shown` (false under 20 trials), `judged_wrong` and `landed_wrong` (each `k`, `p05`, `median` and `p95`), and `line`, the History line the ask shows, such as `History: 17 of 53 tasks through this step were judged wrong within 30 days, 3 after the merge. 95 % posterior upper bounds: 43.4 % and 13.7 %.` A non-breaking space joins each number to its `%`. Under 20 trials, `line` ends `Too few to estimate.` It changes no value of `risk`. A process reads the trace for it at most once a minute per state file, so it can be up to a minute old. `/api/desk` items of kind `ask` carry it too |
+| `risk_estimate` | object or null | Null when the trace cannot be read. Only on a step's ask whose answer lets an irreversible step run: that step's own row in [`priory report risk`](../daemon/trace.md#risk), over its default window. `workflow`, `step`, `trials`, `shown` (false under 20 trials), `judged_wrong` and `landed_wrong` (each `k`, `p05`, `median` and `p95`), and `line`, the History line the ask shows, such as `History: 17 of 53 tasks through this step were judged wrong within 30 days, 3 after the merge. 95 % posterior upper bounds: 43.4 % and 13.7 %.` A non-breaking space joins each number to its `%`. Under 20 trials, `line` ends `Too few to estimate.`; with no trial it is `null`, and the ask shows no History line. It changes no value of `risk`. A process reads the trace for it at most once a minute per state file, so it can be up to a minute old. `/api/desk` items of kind `ask` carry it too |
 | `merge_risk` | object or null | The task's latest [merge risk](tools.md#merge-risk): `verdict`, then the lines `ask`, `blast_radius`, `verification`, `rollback` and `detection`. Null before a risk step ends |
 | `run` | integer or null | The run that asked |
 | `changed` | string or null | When the ask's task last [changed since `me` looked](../daemon/desk.md#changed-marks), as in [Tasks](#tasks). Null for an outside ask and for another runner's ask, which get no mark yet |
@@ -678,6 +678,67 @@ On a debug build on a busy desktop, with 5 changed files, the detail took 57 to 
 read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the first read and
 27 ms while the failure was kept. Before the reads were hardened, the same build took 122 to 130 ms
 and 34 to 39 ms, on a branch of 301 files.
+
+## Guide
+
+A task's pull request has at most one review guide per head: up to 8 steps through the diff, a
+quiz and a video read. [guides.md](../daemon/guides.md) says how the daemon writes one. `{id}` is
+the task's number or its key. Another runner's task answers `404` with `the guide stays on runner
+<runner>: open the task in that runner's web view`, since no guide or diff crosses the log.
+
+### `GET /api/tasks/{id}/guide`
+
+The guide at the diff's current head, or the newest guide of the pull request, marked `stale`. A
+read never starts a run. It answers, with `200`:
+
+| Field | Meaning |
+| ----- | ------- |
+| `state` | `none`, `queued`, `running`, `ready`, `failed` or `stopped` |
+| `reason` | Why there is none, why it failed or was stopped, or why it waits, such as `waits behind guide 3`, `waits: usage cap: ...` or `waits for room: ...` |
+| `id` | The guide's number, which the writes below take |
+| `source` | `run`, or `description` for the description's block, used as it is |
+| `head`, `current_head` | The commit the guide describes, and the diff's head now |
+| `stale` | True after a push: `head` is not `current_head`. Nothing starts until a `POST` |
+| `model`, `asked`, `started`, `ended` | The run's model and its times |
+| `guide` | The checked guide, in the [block's format](../adapters/github.md#the-review-guide-block), or null |
+| `outside` | The diff's files that no step shows, and every file the run did not read. Each is named as the run read it: its path with hidden characters as `\u{..}`, and ` (2)` after a name another file already reads as |
+| `unread` | Each file the run did not read, as `{"file", "why"}`: its name is not UTF-8, it is over the diff's size limit, it is past the guide's text budget, its diff is cut after 2,000 lines, or its read failed |
+| `unlisted` | How many files the diff's list left out, past its first 3,000. They are outside the guide too |
+| `dropped` | Each step or question dropped, and why, such as `step "X": a.txt:90-95 is not in a hunk of the diff` |
+| `answers` | This machine's quiz answers by question id: `option`, counted from 0, and `right` |
+| `others` | The pull request's other guides that wait or run, as `{"id", "head", "state", "reason"}`, so a page can stop an older run |
+| `video` | `{"state": "none", "reason": "no factory names a video tool"}`: show no video button |
+
+`guide`'s text was written by a model or by the description's author. It is checked again when it
+is read back, and a client must show it as text, never as HTML. Each control, bidirectional
+control or invisible character in it reads as `\u{..}`, such as `\u{202e}`.
+
+### `POST /api/tasks/{id}/guide`
+
+Body `{}`. Starts the guide at the current head, unless that head has one that is `queued`,
+`running` or `ready`: then it answers that guide and starts nothing. One start at a time reads a
+task's diff: a start while another reads it answers `202` with
+`{"state": "starting", "reason": ...}`, and the guide shows on a later read. When the run would
+read no line of any text file, no run starts, and it answers `409` with `state` `none` and a
+`reason` that names the first file left out and why. After `failed` or `stopped` it starts again, with the same `id`. A
+start stops the pull request's guides at older heads that have not started yet, which then read
+`stopped: a newer head was asked for`. When the
+description holds [a block](../adapters/github.md#the-review-guide-block) for this head that
+passes the checks, it is stored as `ready` with `source` `description`, and no run starts. It
+answers the read above, or `409` with `reason` when the task has no pull request or no diff yet.
+
+### `POST /api/tasks/{id}/guide/stop`
+
+Body `{"guide": ID}`. Stops a `queued` or `running` guide of the task's pull request, at any
+head: it kills the run and reads `stopped by a person`. `409` for a guide in another state, or a
+guide that is not the task's.
+
+### `POST /api/tasks/{id}/guide/answers`
+
+Body `{"guide": ID, "question": "1", "option": 0}`, with `option` counted from 0. Keeps the
+answer in this machine's state, replacing an earlier one, and answers `right`, `answer` (the right
+option, counted from 0) and `why`. The answer goes to no log, agent, trace or GitHub. `409` for a
+guide that is not the task's or not `ready`, or a question or option it does not have.
 
 ## Another runner's task in detail
 

@@ -386,8 +386,26 @@ fn later(db: &Connection, call: &str, why: &str) -> rusqlite::Result<()> {
 }
 
 /// The copy stops trying: the desk says whether it did not reach GitHub or may have, and whether
-/// its comments reached the agent. The comments stay with their review.
+/// its comments reached the agent. The comments stay with their review. The state and the line are
+/// written together, so no read finds the review failed with no line on the desk.
 fn failed(db: &Connection, call: &str, due: &Due, maybe: bool, why: &str) -> rusqlite::Result<()> {
+    db.execute_batch("SAVEPOINT review_failed")?;
+    match stop_trying(db, call, due, maybe, why) {
+        Ok(()) => db.execute_batch("RELEASE review_failed"),
+        Err(error) => {
+            db.execute_batch("ROLLBACK TO review_failed; RELEASE review_failed")?;
+            Err(error)
+        }
+    }
+}
+
+fn stop_trying(
+    db: &Connection,
+    call: &str,
+    due: &Due,
+    maybe: bool,
+    why: &str,
+) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE reviews SET github = 'failed', github_why = ?2, next_try = NULL WHERE call = ?1",
         params![call, why],

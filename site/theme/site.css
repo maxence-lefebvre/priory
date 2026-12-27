@@ -5,7 +5,7 @@
 
 /* Docs site sizes, beside the web view's structure tokens: the docs read longer, so their type is larger. */
 :root {
-  --nav: 264px; --toc: 216px;
+  --nav: 264px; --toc: 216px; --tabbar: 60px;
   --type-doc: 16px/26px; --type-doc-lede: 17px/27px; --type-doc-title: 36px/42px;
   --type-doc-h2: 22px/28px; --type-doc-h3: 17px/24px; --type-doc-code: 13px/21px; --type-home: 52px/56px;
 }
@@ -73,6 +73,24 @@ kbd { font: 500 11px/16px var(--font-mono); padding: 0 5px; border: 1px solid va
 #mdbook-searchresults a { display: block; padding: var(--space-2) var(--space-3) 0; font: 600 var(--type-small) var(--font-ui); text-decoration: none; color: var(--text); }
 #mdbook-searchresults .teaser { display: block; padding: 2px var(--space-3) var(--space-2); font: var(--type-caption) var(--font-ui); color: var(--text-2); }
 #mdbook-searchresults .teaser em { font-style: normal; font-weight: 600; color: var(--action-text); }
+/* Results by section: a chip per section filters them, and each group's first item carries its label */
+.results .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 var(--space-3) var(--space-2); }
+.results .chips[hidden] { display: none; }
+.chips button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); color: var(--text-2); font: 500 var(--type-caption) var(--font-ui); cursor: pointer; }
+.chips button:hover:not(:disabled) { color: var(--text); border-color: var(--control-line); }
+.chips button:disabled { cursor: default; color: var(--text-3); }
+.chips button i { font-style: normal; color: var(--text-3); }
+.chips button[aria-pressed="true"] { background: var(--emph); border-color: var(--emph); color: var(--on-emph); font-weight: 600; }
+.chips button[aria-pressed="true"] i { color: var(--on-emph-2); }
+#mdbook-searchresults li[data-group]::before { content: attr(data-group); display: block; padding: var(--space-3) var(--space-3) var(--space-1); background: var(--surface); font: 600 var(--type-caption) var(--font-ui); color: var(--text-3); }
+#mdbook-searchresults li[data-group]:first-child::before { padding-top: var(--space-1); }
+.results-foot, .results .keys { margin: 0; padding: var(--space-2) var(--space-3); font: var(--type-caption) var(--font-ui); color: var(--text-3); }
+.results-foot { border-top: 1px solid var(--line); margin-top: var(--space-2); }
+.results .keys kbd { margin-right: 2px; }
+
+/* The phone's bottom bar: the four sections, shown below 900 px */
+.tabbar { display: none; }
+.tabbar a { text-decoration: none; }
 
 /* Frame: navigation, page, on this page */
 .frame { display: grid; grid-template-columns: var(--nav) minmax(0, 1fr) var(--toc); max-width: 1440px; margin: 0 auto; }
@@ -80,7 +98,6 @@ kbd { font: 500 11px/16px var(--font-mono); padding: 0 5px; border: 1px solid va
 /* The sidebar: the current section's groups, each folding with no script; the current page's group is open */
 .nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .nav .section { font: 600 var(--type-caption) var(--font-ui); color: var(--text-3); margin: var(--space-2) var(--space-3) var(--space-2); }
-.nav .places { display: none; }
 .nav details + details { margin-top: var(--space-1); }
 .nav summary { list-style: none; display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-fine); padding: 6px var(--space-3); border-radius: var(--radius-md); font: 600 var(--type-small) var(--font-ui); color: var(--text); cursor: pointer; }
 .nav summary::-webkit-details-marker { display: none; }
@@ -285,23 +302,30 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
 @media (max-width: 899px) {
   .frame { grid-template-columns: minmax(0, 1fr); }
   .nav { display: none; }
-  .nav-open .nav, .is-home.nav-open .nav { display: block; position: fixed; inset: var(--top-bar) 0 auto 0; z-index: 4; height: calc(100dvh - var(--top-bar)); border: 0; background: var(--bar); padding: var(--space-2) var(--gutter) var(--space-8); }
+  .nav-open .nav { display: block; position: fixed; inset: var(--top-bar) 0 auto 0; z-index: 4; height: calc(100dvh - var(--top-bar) - var(--tabbar) - env(safe-area-inset-bottom)); border: 0; background: var(--bar); padding: var(--space-2) var(--gutter) var(--space-8); }
   .nav-open body { overflow: hidden; }
   .nav li a, .nav summary { font-size: 15px; }
   .nav summary { min-height: var(--control); }
-  .nav .places { display: flex; flex-flow: row wrap; gap: var(--space-1); margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
   /* With no script, the menu cannot open: the sidebar follows the page instead. */
   html:not(.js) .nav { display: block; position: static; order: 1; height: auto; border: 0; border-top: 1px solid var(--line); padding: var(--space-4) var(--gutter) var(--space-6); }
   .top { gap: var(--space-2); padding: 0 var(--space-2); }
   .top .menu, .top .search-icon { display: inline-grid; }
+  /* The landing and the not-found page belong to no section: the bottom bar is their navigation. */
+  .is-home .top .menu, .is-404 .top .menu { display: none; }
+  html.is-home:not(.js) .nav, html.is-404:not(.js) .nav { display: none; }
   .tabs { display: none; }
   .iconbtn { width: var(--control); height: var(--control); }
   .top .brand span { display: none; }
   #mdbook-search-wrapper.hidden { display: none; }
   #mdbook-search-wrapper { position: fixed; top: var(--top-bar); left: 0; right: 0; max-width: none; margin: 0; padding: var(--space-3) var(--gutter); background: var(--bar); border-bottom: 1px solid var(--line); z-index: 4; }
   .search { height: var(--control); }
-  .results { position: static; margin-top: var(--space-3); max-height: 70dvh; box-shadow: none; }
-  .search kbd { display: none; }
+  .results { position: static; margin-top: var(--space-3); max-height: calc(100dvh - var(--top-bar) - var(--tabbar) - 120px); box-shadow: none; }
+  .search kbd, .results .keys { display: none; }
+  .chips button { height: var(--control); }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; height: calc(var(--tabbar) + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); padding: 4px var(--space-2) calc(4px + env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid var(--line); }
+  .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 44px; border-radius: var(--radius-md); color: var(--text-2); font: 500 12px/16px var(--font-ui); }
+  .tabbar a[aria-current="true"] { background: var(--raised); color: var(--text); font-weight: 600; }
+  body { padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); }
   main { padding: var(--space-5) var(--gutter) var(--space-8); }
   .prose h1 { font-size: 30px; line-height: 36px; }
   .prose h2 { font-size: 20px; line-height: 26px; margin-top: var(--space-6); }
@@ -349,7 +373,8 @@ figcaption { font: var(--type-caption) var(--font-ui); color: var(--text-3); mar
 
 /* Print: the page alone, in black on white, with each outside link's address after it */
 @media print {
-  .top, .nav, .toc, .toc-inline, .pager, .crumbs, .copy, .copy-md, .skip, footer .project { display: none !important; }
+  .top, .nav, .toc, .toc-inline, .pager, .crumbs, .copy, .copy-md, .skip, footer .project, .tabbar { display: none !important; }
+  body { padding-bottom: 0; }
   html, body { background: none; color: black; }
   .frame, .is-home .frame { display: block; max-width: none; }
   main { padding: 0; }

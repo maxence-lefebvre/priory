@@ -247,6 +247,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         runtime::forget(&summaries, id);
     }
     let mut summarizing = Vec::new();
+    crate::guide::adopt(&db, &home)?;
+    let mut guiding = None;
     let mut stalls = Stalls::default();
     let mut export = factory.otlp().map(|endpoint| Export {
         endpoint: endpoint.trim_end_matches('/').to_owned(),
@@ -586,6 +588,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         drop(asking);
         let counter = counting.get(&home);
         summarize(&mut db, &trace, &summaries, &mut summarizing, counter)?;
+        crate::guide::tick(&mut db, &trace, &home, &share, &mut guiding)?;
         if let Some(export) = &mut export {
             send_spans(&db, &trace, &home, export)?;
         }
@@ -725,6 +728,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             && recipes.is_empty()
             && scripts.is_empty()
             && summarizing.is_empty()
+            && guiding.is_none()
             && stalls.calls.is_empty()
             && deliveries.is_empty()
             && !crate::cloud::polling()

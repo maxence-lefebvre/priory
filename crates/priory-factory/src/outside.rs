@@ -136,6 +136,8 @@ pub enum SocketLine {
     Label,
     BatchEdit,
     Move,
+    /// A person's start, stop or quiz answer of a review guide, from the web view.
+    Guide,
     Handover,
     Deliver,
     Keyboard,
@@ -145,7 +147,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 49] = [
+    pub const ALL: [SocketLine; 50] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -189,6 +191,7 @@ impl SocketLine {
         SocketLine::Label,
         SocketLine::BatchEdit,
         SocketLine::Move,
+        SocketLine::Guide,
         SocketLine::Handover,
         SocketLine::Deliver,
         SocketLine::Keyboard,
@@ -243,6 +246,7 @@ impl SocketLine {
             SocketLine::Label => "label",
             SocketLine::BatchEdit => "batch_edit",
             SocketLine::Move => "move",
+            SocketLine::Guide => "guide",
             SocketLine::Handover => "handover",
             SocketLine::Deliver => "deliver",
             SocketLine::Keyboard => "keyboard",
@@ -302,6 +306,7 @@ impl SocketLine {
             | SocketLine::Label
             | SocketLine::BatchEdit
             | SocketLine::Move
+            | SocketLine::Guide
             | SocketLine::Handover
             | SocketLine::Deliver
             | SocketLine::Keyboard

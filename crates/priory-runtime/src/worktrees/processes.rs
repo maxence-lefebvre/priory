@@ -6,6 +6,101 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+/// The start of the reason a process keeps a worktree.
+pub const OCCUPIED: &str = "a process runs in it";
+
+/// Why a process keeps the worktree at `path`: `a process runs in it`, with the first one's name, pid
+/// and run scope on Linux, such as `a process runs in it: node 505656 in run-p4-i1.scope`.
+pub(super) fn occupant(path: &Path) -> Result<Option<String>, String> {
+    if cfg!(target_os = "macos") {
+        return Ok(occupied(path)?.then(|| OCCUPIED.to_owned()));
+    }
+    let Ok(path) = fs::canonicalize(path) else {
+        return Ok(None);
+    };
+    let within = |process: &Path| {
+        fs::read_link(process.join("cwd")).is_ok_and(|cwd| cwd.starts_with(&path)) && !own(process)
+    };
+    let Some(process) = processes().find(|process| within(process)) else {
+        return Ok(None);
+    };
+    let Some(pid) = process
+        .file_name()
+        .and_then(|pid| pid.to_str()?.parse().ok())
+    else {
+        return Ok(Some(OCCUPIED.to_owned()));
+    };
+    let scope = fs::read_to_string(process.join("cgroup"))
+        .ok()
+        .and_then(|text| crate::cgroup::scope_in(&text, &crate::slice::name()));
+    let unit = scope.as_deref().and_then(|scope| scope.rsplit('/').next());
+    let mut reason = format!("{OCCUPIED}: {}", named(&[pid]));
+    if let Some(unit) = unit {
+        reason.push_str(&format!(" in {unit}"));
+    }
+    Ok(Some(reason))
+}
+
+/// The process and the scope unit a reason of `occupant` names, such as `node 505656` and
+/// `run-p4-i1.scope`.
+pub fn occupant_of(reason: &str) -> Option<(&str, Option<&str>)> {
+    let named = reason.strip_prefix(OCCUPIED)?.strip_prefix(": ")?;
+    Some(match named.split_once(" in ") {
+        Some((process, unit)) if unit.ends_with(".scope") => (process, Some(unit)),
+        _ => (named, None),
+    })
+}
+
+/// The command names and pids of `pids`, such as `node 505656, esbuild 505990`, at most five.
+pub fn named(pids: &[u32]) -> String {
+    let name = |pid: &u32| {
+        let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+        match comm.trim() {
+            "" => format!("process {pid}"),
+            comm => format!("{comm} {pid}"),
+        }
+    };
+    let mut listed: Vec<String> = pids.iter().take(5).map(name).collect();
+    if pids.len() > 5 {
+        listed.push(format!("{} more", pids.len() - 5));
+    }
+    listed.join(", ")
+}
+
+/// Whether a process other than Priory's own git commands has its working directory, its program
+/// or an open file inside the folder `path`. A process this user cannot read does not count.
+pub(super) fn used(path: &Path) -> bool {
+    let Ok(path) = fs::canonicalize(path) else {
+        return false;
+    };
+    let inside = |link: PathBuf| fs::read_link(link).is_ok_and(|to| to.starts_with(&path));
+    processes().any(|process| {
+        let open = || {
+            fs::read_dir(process.join("fd"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|fd| inside(fd.path()))
+        };
+        (inside(process.join("cwd")) || inside(process.join("exe")) || open()) && !own(&process)
+    })
+}
+
+/// The folder in `/proc` of each process.
+fn processes() -> impl Iterator<Item = PathBuf> {
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|process| process.path())
+        .filter(|process| {
+            process
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+}
+
 /// Whether a process other than Priory's own git commands has its working directory inside `path`.
 pub(super) fn occupied(path: &Path) -> Result<bool, String> {
     let Ok(path) = fs::canonicalize(path) else {

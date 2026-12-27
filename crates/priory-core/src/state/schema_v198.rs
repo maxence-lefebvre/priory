@@ -755,11 +755,57 @@ CREATE INDEX IF NOT EXISTS late_says_open ON late_says (id) WHERE ended IS NULL;
 PRAGMA user_version = 242;
 ";
 
+// The systemd scope of each run that may still hold processes: written at the run's first sample,
+// and deleted once the run ended and its scope is gone, so an ended task's leftovers can be ended.
+// `owner` names the boot and the daemon's home, and `inode` the scope's cgroup folder, so a daemon
+// on a copied state file, or after a reboot, never signals a scope it did not record.
+pub(super) const SCHEMA_243: &str = "CREATE TABLE IF NOT EXISTS run_scopes (
+  run   INTEGER PRIMARY KEY,
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  inode INTEGER NOT NULL
+);
+PRAGMA user_version = 243;
+";
+
+// The review guides, one per pull request head, and a person's quiz picks, which stay on this
+// machine. A guide's run reads `input` and clears it when it ends.
+pub(super) const SCHEMA_244: &str = "CREATE TABLE IF NOT EXISTS guides (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo        TEXT NOT NULL,
+  pr          INTEGER NOT NULL,
+  head        TEXT NOT NULL,
+  task        INTEGER,
+  source      TEXT NOT NULL CHECK (source IN ('run', 'description')),
+  state       TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'stopped')),
+  reason      TEXT,
+  input       TEXT,
+  guide       TEXT,
+  model       TEXT,
+  pid         INTEGER,
+  pid_started INTEGER,
+  asked       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started     TEXT,
+  ended       TEXT,
+  UNIQUE (repo, pr, head)
+);
+CREATE INDEX IF NOT EXISTS guides_waiting ON guides (id) WHERE state IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS guide_answers (
+  guide    INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  option   INTEGER NOT NULL,
+  right    INTEGER NOT NULL,
+  answered TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (guide, question)
+);
+PRAGMA user_version = 244;
+";
+
 // A person's review comments on a pull request, inside Priory: each draft on a range of lines of a
 // file at a head, or on a point of a screenshot, and each review that sends some of them. They are
 // keyed by repository, pull request and head, with the task an optional link, so a teammate's pull
 // request can take them later. A review with an answer holds it in `pending_answers` under its call.
-pub(super) const SCHEMA_243: &str = concat!(
+pub(super) const SCHEMA_245: &str = concat!(
     "CREATE TABLE IF NOT EXISTS review_drafts (
   id       INTEGER PRIMARY KEY,
   call     TEXT,
@@ -819,6 +865,6 @@ CREATE INDEX IF NOT EXISTS reviews_posts ON reviews (next_try)
 CREATE INDEX IF NOT EXISTS reviews_of_pull ON reviews (repo, pull, by, created);
 ",
     bumps!("review_drafts", "reviews"),
-    "PRAGMA user_version = 243;
+    "PRAGMA user_version = 245;
 "
 );
