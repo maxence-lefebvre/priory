@@ -7,7 +7,9 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. This note turns that prototype into slices that each ship alone, and decides what
 the prototype left open.
 
-Status: designed. No slice is on `main`.
+Status: designed, in part a draft. No slice is on `main`. The prototype is getting one more pass,
+so the sizes below, the new places in the table under decision 5 and the slices are a draft until
+that pass lands. The four places, the floor and the quick run stay.
 
 ## What is settled
 
@@ -29,7 +31,7 @@ Status: designed. No slice is on `main`.
 
 ## The prototype in numbers
 
-The prototype is one HTML file with in-memory state. Settings, Prototype states, Busy factory
+Draft: these numbers come from the prototype before its last pass. The prototype is one HTML file with in-memory state. Settings, Prototype states, Busy factory
 loads 70 tasks, 41 files, a 5,000-line replay and eight abbots. It was read at 1440, 1280, 768 and
 390 px, light and dark. The sizes below come from its CSS.
 
@@ -194,7 +196,8 @@ on you, is someone's choice. Cobalt's blue and red are a different one.
 ### 5. What each page loses
 
 Every component in [DESIGN.md's index](../../DESIGN.md#index-of-components), and the frame around
-them, has a row. "Stays" means every action and fact keeps its place, restyled.
+them, has a row. The left column, today's actions and facts, is final. The right column is a draft
+until the prototype's last pass. "Stays" means every action and fact keeps its place, restyled.
 
 | Today | After |
 | ----- | ----- |
@@ -253,7 +256,7 @@ Three things the prototype dropped come back, at these places:
 ### 6. Type
 
 Cobalt uses Geist and Geist Mono, from the npm package `geist` 1.10.0, released 2026-12-10, under
-OFL-1.1 with no Reserved Font Name. **This is a proposed dependency, waiting for approval.** No npm
+OFL-1.1 with no Reserved Font Name. The owner approved this dependency. No npm
 package joins the build. The two `woff2` files join `design/fonts/` with their license, as the
 other eight families did.
 
@@ -272,11 +275,11 @@ fonts.
 
 ## Later slices
 
-None is built yet. Each slice is one pull request that leaves every page whole, and each updates DESIGN.md for what
+Draft until the prototype's last pass. None is built yet. Each slice is one pull request that leaves every page whole, and each updates DESIGN.md for what
 it changes. Each runs its stories at 1440, 1280, 768 and 390 px, light and dark.
 
 1. **Look and frame.** Cobalt in `themes.css`, the new type scale in `structure.css`, Geist in
-   `design/fonts/` once approved, served by `serve.rs`. The top bar and the phone's bottom bar
+   `design/fonts/`, served by `serve.rs`. The top bar and the phone's bottom bar
    replace the rail. A person sees the new look on every page, and their own theme if they picked
    one. Proof: Shell stories in every theme; `web:check` finds the license files.
 2. **Desk.** 56 px rows, the four filters and Later, the reader with its 680 px measure and side
