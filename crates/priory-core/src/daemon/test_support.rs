@@ -35,6 +35,9 @@ pub(super) struct Counts {
     pub actions: i64,
     pub waits: i64,
     pub inbox: i64,
+    pub outbox: i64,
+    /// Runs that have not ended, as a busy machine has.
+    pub live: i64,
 }
 
 impl Counts {
@@ -46,13 +49,16 @@ impl Counts {
             actions: 20_000 * scale,
             waits: 5_000 * scale,
             inbox: 300_000 * scale,
+            outbox: 6_000 * scale,
+            live: 8,
         }
     }
 }
 
 /// Fills `db` with a state of `counts`: most tasks ended, one in 40 asleep on an open wait, one
-/// result per run, and an inbox over 30 days of which one row in 30 is a heartbeat. Every 15th
-/// inbox row is an action's, every 50th a wait's, so some heartbeats stay referenced.
+/// result per run, `live` runs not ended, 3 KB outbox messages, and an inbox over 30 days of which
+/// one row in 30 is a heartbeat. Every 15th inbox row is an action's, every 50th a wait's, so some
+/// heartbeats stay referenced.
 pub(super) fn seed(db: &Connection, counts: &Counts) {
     let Counts {
         tasks,
@@ -60,6 +66,8 @@ pub(super) fn seed(db: &Connection, counts: &Counts) {
         actions,
         waits,
         inbox,
+        outbox,
+        live,
     } = counts;
     db.execute_batch(&format!(
         "BEGIN;
@@ -106,6 +114,14 @@ pub(super) fn seed(db: &Connection, counts: &Counts) {
              iif((1 + (i - 1) % {tasks}) % 40 = 0, NULL, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
              iif(i % 2 = 0, i * 50 % {inbox} + 1, NULL)
            FROM n;
+         WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {outbox})
+         INSERT INTO outbox (task, run, text, state, confirmed)
+           SELECT 1 + (i - 1) % {tasks}, 1 + (i - 1) % {runs}, replace(hex(zeroblob(1500)), '00', 'ab'),
+             iif(i % 5 = 0, 'queued', 'confirmed'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+           FROM n;
+         UPDATE tasks SET entered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE entered IS NULL;
+         UPDATE runs SET ended = NULL, ended_as = NULL
+           WHERE id IN (SELECT min(id) FROM runs WHERE task % 40 = 0 GROUP BY task LIMIT {live});
          INSERT INTO leases (runner, alive) VALUES ('desk', unixepoch());
          INSERT INTO diocese (id, last, back) VALUES (1, unixepoch(), unixepoch());
          COMMIT;"
