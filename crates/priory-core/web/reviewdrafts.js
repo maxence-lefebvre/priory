@@ -134,8 +134,11 @@ export function countWords({ code, shots }) {
   return parts.join(" and ") || "no comment";
 }
 
-/** The body of `POST /api/tasks/{id}/review`. */
-export function sendBody({ call, head, drafts, summary, answer, hold }) {
+/**
+ * The body of `POST /api/tasks/{id}/review`, or of a pull request's: its `event`, and `merges` once
+ * the person tapped Approve twice on one that may merge.
+ */
+export function sendBody({ call, head, drafts, summary, answer, hold, event = null, merges = false }) {
   return {
     call,
     head,
@@ -143,6 +146,8 @@ export function sendBody({ call, head, drafts, summary, answer, hold }) {
     ...(summary.trim() ? { summary: summary.trim() } : {}),
     ...(answer ? { answer } : {}),
     ...(hold ? { hold_ms: hold } : {}),
+    ...(event ? { event } : {}),
+    ...(merges ? { merges: true } : {}),
   };
 }
 

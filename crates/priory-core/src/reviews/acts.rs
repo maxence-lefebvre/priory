@@ -46,33 +46,18 @@ pub fn open(facts: &Facts, event: Event) -> Result<(), String> {
     if event == Event::Comment {
         return Ok(());
     }
-    let act = match event {
-        Event::Approve => "an approval",
-        _ => "a request for changes",
-    };
-    match facts.state {
-        "merged" => {
-            return Err(format!(
-                "{pull} is merged: {act} gates nothing now. Comment on it instead"
-            ));
-        }
-        "closed" => {
-            return Err(format!(
-                "{pull} is closed: {act} gates nothing now. Comment on it instead"
-            ));
-        }
-        _ => {}
+    // Approve and Request changes share each sentence, so the page says it once for both.
+    if let state @ ("merged" | "closed") = facts.state {
+        return Err(format!(
+            "{pull} is {state}: a verdict gates nothing now. Comment on it instead"
+        ));
     }
     if facts
         .author
         .is_some_and(|author| author.eq_ignore_ascii_case(login))
     {
         return Err(format!(
-            "{login} opened {pull}, and GitHub takes no {} from its author. Comment on it instead",
-            match event {
-                Event::Approve => "approval",
-                _ => "request for changes",
-            }
+            "{login} opened {pull}, and GitHub takes no verdict from its author. Comment on it instead"
         ));
     }
     Ok(())
