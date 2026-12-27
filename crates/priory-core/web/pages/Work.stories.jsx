@@ -101,6 +101,8 @@ export const DragIntoAnotherBand = {
       await expect(server.sent.find((request) => request.method === "POST").body.band).toBe("now");
       // React draws the row in its new band once the drop settles.
       await waitFor(() => expect(canvasElement.querySelector('#work-room [data-task-id="62"]')).toHaveAttribute("data-band", "now"));
+      // The story ends once dnd-kit's drop has ended: a provider unmounted mid-drop goes idle during React's cleanup.
+      await waitFor(() => expect(document.querySelector("[data-dnd-dragging], [data-dnd-dropping], [data-dnd-placeholder]")).toBeNull());
     });
   },
 };
