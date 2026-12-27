@@ -448,7 +448,7 @@ export const AbbotDock = memo(function AbbotDock({ panel, open, target, dockTo, 
   return (
     <div className="tdock" tabIndex={-1} ref={dock}>
       {named && !fold ? <DockFor ask={ask} open={open} to={dockTo} /> : null}
-      {!ask ? null : fold ? <Fold ask={ask} dock={dock} /> : cardOptions(ask) ? <CardOptions ask={ask} hold named={named} label={`Options for ${askHeading(ask)}`} />
+      {!ask ? null : fold ? <Fold ask={ask} dock={dock} /> : cardOptions(ask) ? <CardOptions ask={ask} named={named} label={`Options for ${askHeading(ask)}`} />
         : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>}
       <Composer panel={panel} />
     </div>

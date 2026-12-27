@@ -343,6 +343,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .sent b { font-weight: 600; }
 .sent .btn { flex: none; gap: 8px; min-height: 44px; background: none; color: var(--on-emph); border: 1px solid var(--on-emph); box-shadow: none; }
 .sent .drain { margin-left: 0; width: 20px; height: 20px; }
+.sent .btn kbd { background: transparent; color: inherit; border-color: currentColor; }
+@media (hover: none) and (pointer: coarse) { .sent kbd { display: none; } }
 /* A wide screen gives the live terminal its own pane beside the thread. */
 .tpanes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 44%); }
 .tmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
