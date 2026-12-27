@@ -60,6 +60,17 @@ pub(crate) fn handle_in(
         crate::runners::stories::mirror(tx, message, trace)?;
         return Ok(Vec::new());
     }
+    if message.kind == priory_intake::intake::PICTURE_WANTED {
+        let me = trace.runner.as_deref();
+        let consumer = crate::runners::consumer(me);
+        crate::runners::pictures::wanted(tx, &message.data, me, &consumer, trace.factory)?;
+        return Ok(Vec::new());
+    }
+    if message.kind == priory_intake::intake::PICTURE_SENT {
+        let me = trace.runner.as_deref();
+        crate::runners::pictures::received(tx, &message.data, me, trace.factory)?;
+        return Ok(Vec::new());
+    }
     if message.kind == priory_intake::intake::REPORT_POSTED {
         let me = trace.runner.as_deref();
         crate::runners::reports::mirror(tx, &message.data, me, trace.factory)?;

@@ -38,6 +38,13 @@ const BARS = 24;
  * The walk's stations as one strip: a step is a bar, outside a dashed square, the quiz a square.
  * Before a guide is ready, the same strip shows the files viewed, so its arrival moves nothing.
  */
+// A guide for a push the screen does not show yet: its steps differ on screen, nothing changed since it.
+function changedWords(walk) {
+  const count = walk.steps.filter((step) => step.changed).length;
+  if (!count) return "";
+  return walk.behind ? `, ${count} ${count === 1 ? "differs" : "differ"} on screen` : `, ${count} changed since the guide`;
+}
+
 export const GuideStrip = memo(function GuideStrip({ walk, onGo, viewed, files, viewedOf }) {
   const { stations, station, visited, steps } = walk;
   if (!walk.ready || !stations.length) {
@@ -54,7 +61,7 @@ export const GuideStrip = memo(function GuideStrip({ walk, onGo, viewed, files, 
   }
   const caption = station === "outside" ? <><b>Outside the guide</b>{`, ${viewed} of ${walk.outside.files.length} viewed`}</>
     : station === "quiz" ? <><b>Quiz</b>{`, ${walk.questions.length} ${walk.questions.length === 1 ? "question" : "questions"}`}</>
-    : station ? <><b>{`Step ${station} of ${steps.length}`}</b>{walk.steps.some((step) => step.changed) ? `, ${walk.steps.filter((step) => step.changed).length} changed since the guide` : ""}</>
+    : station ? <><b>{`Step ${station} of ${steps.length}`}</b>{changedWords(walk)}</>
     : <><b>{`${steps.length} ${steps.length === 1 ? "step" : "steps"}`}</b>{", not started"}</>;
   return (
     <div className="gdstrip">

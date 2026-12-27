@@ -52,7 +52,7 @@ test("an ask opened from History goes back to History at its filter, and says so
 test("an ask whose answer is held shows the strip with Undo in place of its options", (t) => {
   const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fd", answer: "skip", by: "serve", due: "2026-11-25T10:00:04Z", left_ms: 4000 };
   const html = draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" }, asks: ASKS.map((each) => (each.id === 3 ? { ...each, pending } : each)) });
-  assert.match(html, /<p class="sr" role="status">Answered skip\. Undo before it sends\.<\/p><div class="sent" data-ask="3"><span><b>Answered<\/b> skip\. .*Undo<\/button><\/div>/);
+  assert.match(html, /<p class="sr" role="status">Answered skip\. Undo before it sends\.<\/p><div class="sent" data-ask="3" data-call="[^"]+"><span><b>Answered<\/b> skip\. .*Undo<\/button><\/div>/);
   assert.doesNotMatch(html, /<div class="opts" role="group" aria-label="Options"/, "no live options while it holds");
   assert.doesNotMatch(html, /class="abar"/, "the phone's answer bar offers no option while it holds");
   assert.match(draw(t, AskPage, { size: "compact", ask: "3", props: { id: "3" } }), /<div class="abar" hidden="">/, "and comes back once it does not");

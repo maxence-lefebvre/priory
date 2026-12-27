@@ -343,6 +343,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .sent b { font-weight: 600; }
 .sent .btn { flex: none; gap: 8px; min-height: 44px; background: none; color: var(--on-emph); border: 1px solid var(--on-emph); box-shadow: none; }
 .sent .drain { margin-left: 0; width: 20px; height: 20px; }
+.sent .btn kbd { background: transparent; color: inherit; border-color: currentColor; }
+@media (hover: none) and (pointer: coarse) { .sent kbd { display: none; } }
 /* A wide screen gives the live terminal its own pane beside the thread. */
 .tpanes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 44%); }
 .tmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
@@ -479,6 +481,8 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 .md .picbox > img, .md .picbox.wait { display: block; width: 100%; height: auto; margin: 0 auto; }
 .md .picbox.wait { min-height: 120px; cursor: default; }
 .md .picbox.wait[style*="aspect-ratio"] { min-height: 0; }
+.md .picbox.wait:has(.fetching) { display: grid; place-items: center; }
+.md .picbox .fetching { margin: 0; padding: 12px; color: var(--text-3); font: 400 var(--type-small) var(--font-ui); }
 .md :is(.picbox, .vidbox):focus-visible { outline: 2px solid var(--action-text); outline-offset: -2px; }
 .md .piccap { grid-column: 1; grid-row: 2; display: grid; align-content: center; min-height: var(--control-fine); padding: 6px 12px; border-top: 1px solid var(--line); font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
 .md .piccap .path { font: 400 12px/16px var(--font-mono); color: var(--text-3); }
@@ -1830,6 +1834,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .rvhead { padding: 14px var(--gutter) 12px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
 .rvhead .back { display: inline-flex; align-items: center; gap: 2px; color: var(--text-2); font-weight: 500; }
 .rvhead .question { font-size: 22px; line-height: 28px; }
+.rvendq { font: 500 var(--type-body) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
 .rvhead .prpin { margin: 0; }
 .rvchips { display: flex; flex-wrap: wrap; gap: 8px; }
 .rvchips .tag { font: 500 13px/20px var(--font-ui); padding: 2px 8px; }
@@ -2148,7 +2153,9 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 /* A strip at the foot of the list, over what lies below it: it never hides a comment that shows. */
 .rvmore { position: sticky; bottom: -20px; margin: 0 calc(-1 * var(--gutter)) -20px; display: flex; justify-content: center; align-items: center; gap: 4px; min-height: 36px; padding: 4px var(--gutter) 24px; background: linear-gradient(transparent, var(--bg) 40%); font: 600 var(--type-small) var(--font-ui); color: var(--text); }
 .outsummary textarea { width: 100%; resize: vertical; font: 400 16px/22px var(--font-ui); padding: 8px 12px; }
-.rvendacts { flex-direction: column; align-items: stretch; gap: 6px; max-height: 60%; overflow-y: auto; }
+.rvendacts { flex-direction: column; align-items: stretch; gap: 6px; max-height: 50%; overflow-y: auto; }
+.rvendacts > * { flex-shrink: 0; }
+.review.places .rvendplace > .rvundo { position: static; translate: none; flex: none; margin: 6px auto; }
 .rvendacts .opt { padding-block: 8px; }
 .outmore { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .outmore .ghost { min-height: var(--control-fine); height: auto; }

@@ -1,11 +1,13 @@
+import { useLayoutEffect, useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
-import { later, tap } from "../.storybook/hands.js";
+import { later, pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
-import { DeskDrawer, DeskList, DeskPage } from "./Desk.jsx";
+import { history as address } from "../router.js";
+import { DeskDrawer, DeskList, DeskPage, deskKey } from "./Desk.jsx";
 
 // The Desk's card for each kind of ask: the card shows what the ask's page shows, and its dock
 // answers it. A text over 1 KiB parses in the built Markdown worker, which Storybook does not
@@ -149,6 +151,25 @@ export const PictureFailsToLoad = {
   },
 };
 
+// Another runner's picture on its way locks the options from the first 202, with Answer without it.
+const REMOTE_SHOT = { ...SHOT, url: `/api/asks/server:9/pictures/0?v=${"b".repeat(64)}` };
+const REMOTE_PICTURE_ASK = { ...PICTURE_ASK, id: "server:9", runner: "server", pictures: [REMOTE_SHOT] };
+export const PictureOnItsWay = {
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/?card=ask:server:9" },
+  parameters: { seed: seeded(REMOTE_PICTURE_ASK), server: { "GET /api/asks/server:9/pictures/0": fail(202, { fetching: "server", held: 0, parts: 0 }) } },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await page.findByText("A picture of this ask is still on the way. Wait, or answer without it.");
+    await waitFor(() => expect(page.getByRole("button", { name: /^ship/ })).toHaveAttribute("aria-disabled", "true"));
+    await later(600);
+    await step("Answer without it opens the options", async () => {
+      await tap(page.getByRole("button", { name: "Answer without it" }));
+      await waitFor(() => expect(page.getByRole("button", { name: /^ship/ })).not.toHaveAttribute("aria-disabled", "true"));
+    });
+  },
+};
+
 // A plan that cannot be read says so and offers Retry; the options wait for it.
 export const PlanFailsToLoad = {
   globals: { viewport: { value: "phone" } },
@@ -208,4 +229,67 @@ export const FiveOptions = {
 export const LongTextWithPictures = {
   globals: { viewport: { value: "phone" } },
   parameters: { seed: seeded(ask({ step: "implement", question: "Keep the old export dialog for a release?", text: `${"The new dialog streams each invoice, so an export of 400 invoices holds under 300 MB. ".repeat(4)}\n\n![The old dialog](https://example.com/old.png)\n\n![The new dialog](https://example.com/new.png)\n\n${"Three customers asked for a per-month file, and the new dialog gives it. ".repeat(3)}`, tradeoff: "Keeping both doubles the dialog's tests for one release.", what_waits: "The release notes.", options: ["keep both", "new only"], recommendation: "new only" })) },
+};
+
+// Two answers held at once: Z takes back the one given last, whose Undo shows Z, then the one before.
+const FIRST = ask({ step: "implement", question: "Which staging cluster for the search tests?", options: ["staging-a", "staging-b"], recommendation: "staging-b" });
+const SECOND = ask({ id: 4, task: 4, key: "ENG-413", step: "implement", question: "Retry the flaky export test?", options: ["retry", "skip"], recommendation: "retry" });
+const heldReply = (one) => (request) => ({ ok: "held", ask: { ...one, pending: { call: request.body.call, answer: request.body.option, by: "serve", left_ms: 5000 } } });
+const marked = (element) => [...element.querySelectorAll(".sent")].filter((strip) => strip.querySelector('[aria-keyshortcuts="Z"]')).map((strip) => strip.dataset.ask);
+const deletes = (server) => server.sent.filter((request) => request.method === "DELETE").map((request) => request.path.split("/")[3]);
+// The Desk as the app draws it, following the address as the person moves between cards, with its keys.
+const Following = ({ href }) => {
+  const [at, setAt] = useState(href);
+  useLayoutEffect(() => {
+    const kept = location.href;
+    address.replace(href);
+    const stop = address.subscribe(() => setAt(`${address.location.pathname}${address.location.search}`));
+    document.addEventListener("keydown", deskKey);
+    return () => {
+      stop();
+      document.removeEventListener("keydown", deskKey);
+      globalThis.history.replaceState(null, "", kept);
+    };
+  }, [href]);
+  return <Framed href={at}><Deck /></Framed>;
+};
+export const UndoTheLastAnswer = {
+  render: ({ href }) => <Following href={href} />,
+  globals: { viewport: { value: "wide" } },
+  parameters: {
+    seed: (cache) => {
+      seeded(FIRST)(cache);
+      const items = [itemOf(FIRST), itemOf(SECOND), TODO];
+      cache.setQueryData(keyOf("desk"), { revision: 4, counts: {}, items, ranked: items, next: null });
+      cache.setQueryData(keyOf("asks"), { asks: [FIRST, SECOND], bands: [], older: { answered: 0, withdrawn: 0 } });
+    },
+    server: {
+      "POST /api/asks/3/answer": heldReply(FIRST), "POST /api/asks/4/answer": heldReply(SECOND),
+      "DELETE /api/asks/4/answer/*": late({ ok: "withdrawn", ask: SECOND }), "DELETE /api/asks/3/answer/*": fail(500, { error: "the state is locked" }),
+    },
+  },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await step("answer the first ask, then the second", async () => {
+      await later(650);
+      await tap(await page.findByRole("button", { name: /^staging-b/ }));
+      address.push("/?card=ask:4");
+      await waitFor(() => expect(canvasElement.querySelector("#card-q")?.textContent).toMatch(/Retry the flaky export test/));
+      await later(650);
+      await tap(await page.findByRole("button", { name: /^retry/ }));
+      await waitFor(() => expect(posts(server).map((request) => request.path)).toEqual(["/api/asks/3/answer", "/api/asks/4/answer"]));
+      await waitFor(() => expect(marked(canvasElement)).toEqual(["4"]));
+    });
+    await step("Z takes back the second, while its reply is late, and Z moves to the first", async () => {
+      await pressKey("z");
+      await waitFor(() => expect(deletes(server)).toEqual(["4"]));
+      server.release();
+      await waitFor(() => expect(marked(canvasElement)).toEqual(["3"]));
+    });
+    await step("a failed Undo says why, and the strip stays", async () => {
+      await pressKey("z");
+      await waitFor(() => expect(page.getByText(/Could not undo: the state is locked/)).toBeVisible());
+      await expect(canvasElement.querySelector('.sent[data-ask="3"]')).toBeTruthy();
+    });
+  },
 };

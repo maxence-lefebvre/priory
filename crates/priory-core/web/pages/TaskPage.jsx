@@ -20,14 +20,22 @@ import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { TerminalPane, terminalRun } from "../components/TerminalPane.jsx";
 import { backTo, visitDue, visitSince } from "../pages.js";
-import { replace } from "../router.js";
+import { where } from "../frame.js";
+import { history, hrefOf, replace } from "../router.js";
 import { post } from "../session.js";
 import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { reviewHref, reviewable } from "../review.js";
 import { remoteId, taskLabel, workStep } from "../tasks.js";
-import { AskDock } from "./Asks.jsx";
+import { AskDock, TookBack, undoLast } from "./Asks.jsx";
+
+/** Z on a task's page undoes this tab's last held answer. */
+export function taskKey(event) {
+  if (where(hrefOf(history.location)).here !== "tasks" || (event.key !== "z" && event.key !== "Z")) return false;
+  if (!event.repeat) undoLast();
+  return true;
+}
 import { listClass, usePlace } from "./place.js";
 
 // Where the terminal is when the page cannot show it: on another runner, or gone with the last run.
@@ -202,7 +210,7 @@ export const Dock = memo(function Dock({ task, open, target }) {
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;
   return (
     <div className="tdock" tabIndex={-1} ref={dock}>
-      {named ? <DockFor ask={ask} open={open} /> : null}{answer}
+      {named ? <DockFor ask={ask} open={open} /> : null}{answer}<TookBack />
       {task.id == null ? <RemoteActs task={task} /> : <>{sayId(task) == null ? null : <Say id={task.id} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
       <QuietRebase task={task} />
     </div>

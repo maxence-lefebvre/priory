@@ -1940,6 +1940,7 @@ never posted. Subject: `<runner>:<ask>`.
 | `kind` | `step`, `agent` or `outside` | Who asked: a human step, an agent, or a session Priory did not start |
 | `listed` | object | The ask as the runner's own `priory asks --json` lists it. See [serve.md](serve.md#asks) |
 | `plan_file` | object or null, optional | The plan an open ask's revision shows, as the owner's [task detail](serve.md#task-in-detail) serves it in `plan_file`. Null for a closed ask or one that approves no plan |
+| `pictures` | array, optional | The ask's [pictures](serve.md#an-asks-pictures), without their bytes or `url`: each with `n`, its place in the ask, and `sha256`, the hash of its bytes, null when it shows none. An older runner leaves it out |
 
 ```json
 {
@@ -1963,6 +1964,67 @@ never posted. Subject: `<runner>:<ask>`.
     "revisions": [],
     "refused": []
   }
+}
+```
+
+### `priory.ask.picture.wanted`
+
+A machine whose page reads a picture of another runner's ask, and holds no copy of it, wants its
+bytes. It sends one want a minute at most while the page waits. Only the runner that owns the ask
+answers, with [`priory.ask.picture.sent`](#prioryaskpicturesent), and only the machine named in
+`from` keeps the parts. The owner answers only another runner's consumer or a view-only machine's,
+`priory.view.<host>`. See [asks.md](../daemon/asks.md#another-runners-pictures). Subject:
+`<runner>:<ask>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that owns the ask |
+| `ask` | integer | The ask's id on that runner |
+| `n` | integer | The picture's place in the ask, from 0 |
+| `sha256` | string | The hash of the bytes, as the ask's post names it |
+| `from` | string | The log consumer of the machine that wants them, such as `priory.server` |
+| `submission` | string | The message's own id |
+
+```json
+{
+  "runner": "desktop",
+  "ask": 7,
+  "n": 0,
+  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "from": "priory.server",
+  "submission": "5b2e7c1a-8d4f-5e60-9a1b-2c3d4e5f6a7b"
+}
+```
+
+### `priory.ask.picture.sent`
+
+The runner that owns an ask sends a picture's bytes to each desk that wanted it, in parts of at most
+16 KB of base64. It queues at most 8 parts a second, after every other message it sends. A desk
+that wants the same picture again within 2 minutes of its send ending gets nothing more. The
+machine that wanted it joins the parts, checks them against the post and keeps a copy, or why it
+shows none. A machine that wanted nothing drops them. An owner that no longer keeps the bytes
+sends `reason` and no part. Subject: `<runner>:<ask>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that owns the ask |
+| `ask` | integer | The ask's id on that runner |
+| `n` | integer | The picture's place in the ask, from 0 |
+| `sha256` | string | The hash of the bytes, as the ask's post names it |
+| `part` | integer, optional | This part's place among the parts, from 0. Absent with `reason` |
+| `parts` | integer, optional | How many parts the bytes take. Absent with `reason` |
+| `body` | string, optional | This part of the bytes in standard base64. The parts, joined in order and decoded, are the file. Absent with `reason` |
+| `reason` | string, optional | Why the runner sends no bytes, such as `desktop no longer keeps this picture` |
+
+```json
+{
+  "runner": "desktop",
+  "ask": 7,
+  "n": 0,
+  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "part": 0,
+  "parts": 1,
+  "body": "iVBORw0KGgoAAAANSUhEUgAAAoAAAAGQCAYAAAAAAAA="
 }
 ```
 

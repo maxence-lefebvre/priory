@@ -213,7 +213,7 @@ Known limits:
 - An approval carries over to plan approval steps only, never before a command, a batch's go or an
   irreversible step. `priory check` refuses such an `approves_plan`.
 - An edit after the next step's run started is not checked.
-- A release before schema 252 carries no approval over, so the step asks as before.
+- A release before schema 253 carries no approval over, so the step asks as before.
 
 ## Pictures in an ask
 
@@ -262,9 +262,81 @@ keeps its answer.
 
 Known limits:
 
-- Another runner's ask shows no picture yet: its post carries none.
 - A video shows its length but no frame until it plays.
 - A release before schema 251 shows no picture and checks no answer against one.
+
+### Another runner's pictures
+
+Another runner's open ask shows its pictures on the desk, the ask page and the task page, as a
+local one does. Its post carries no bytes: only each picture's place, caption, size, type and the
+SHA-256 of its bytes, about 250 bytes each. So an ask with 50 MB of pictures reaches the other
+desk as fast as one with none.
+
+A machine fetches the bytes only when a page reads a picture, so a machine whose desk nobody
+opens fetches nothing, and a video still loads nothing before Play video:
+
+1. The page reads `/api/asks/<runner>:<ask>/pictures/<n>?v=SHA256`. With no copy, the server
+   publishes [`priory.ask.picture.wanted`](../reference/events.md#prioryaskpicturewanted) and
+   answers `202`, at most once a minute per picture. One thread publishes the wants in turn, so a
+   hung log holds no request and 50 pictures hold one log connection. The page reads again after 1, 2, 4, 8, 15 and 30 seconds, counted again from each
+   read that finds more parts, and keeps the box's height meanwhile. After 1 second the box says
+   `Fetching it from <runner>`.
+2. The owner reads the want. It answers another runner's daemon or a view-only machine, and no
+   other consumer. It checks it still keeps those bytes with that hash, and sends them as
+   [`priory.ask.picture.sent`](../reference/events.md#prioryaskpicturesent), in parts of at most
+   16 KB of base64, as [a report in parts](runners.md#every-runners-reports) travels. It queues at
+   most 8 parts a second, after every other message it sends, so an answer or a say waits behind
+   a few parts at most. Each desk that wants a picture gets a send of its own, and a desk that
+   wants it again within 2 minutes of its send ending gets nothing more. An owner that no longer
+   keeps the bytes says so, and the box shows why.
+3. Only the machine that wanted it keeps the parts. Once all are there, it checks the bytes and
+   keeps a copy, which it then serves as a local picture.
+
+While a picture is on its way, the ask's answer waits for it as for a picture that failed, with
+`A picture of this ask is still on the way. Wait, or answer without it.` and Answer without it.
+
+The pace keeps every reader moving. A 5 MB video takes about 50 seconds, and a 200 KB picture
+about 2. When several sends are under way, the one with the fewest parts left goes first, so a
+small picture does not wait behind a large ask's. The owner publishes a second's parts in one
+transaction. Every machine reads every part, and acknowledges parts together with the next other
+message or at the end of what it read, so a video costs a distant reader few round trips.
+
+A reader reads at most 1 MB of messages at once on a Postgres log, and always one, so a slow link
+moves too. A release before this one reads 100 messages at once, at most 1.7 MB of parts, which a
+4 Mbit/s link carries within the log's 10 second timeout. The owner sends at most 128 KB a second,
+so a reader away for a night meets at most about 460 MB of parts for each hour that pictures were
+sent. Five 5 MB videos are about 34 MB of parts: a reader back after a night read them in 22
+seconds at 50 Mbit/s and 40 ms from the log, and in 50 seconds at 20 Mbit/s and 120 ms.
+
+The receiving machine trusts nothing the owner says. It checks that the bytes hash to the hash the
+post named, takes the type from their first bytes and refuses one that is not the posted type, and
+applies the same limits: 10 MB a file, and 20 files and 50 MB for the copies of one task's asks,
+or of an outside ask alone. A mismatch shows the caption with why, such as `Not shown: what server
+sent is not the picture this ask named.`, and the daemon's log names both hashes. A refusal shows
+for 10 minutes, then the page fetches the picture again, so one bad part does not hide it for
+long. A post names at most 20 pictures. Parts that wait an hour for the rest are dropped.
+
+While the owner was last seen more than 3 minutes ago, the picture says `This picture is on
+<runner>, last seen 12 min ago. It cannot be read now.`, with Retry. A picture whose runner sends
+nothing more within a minute says `This picture is on <runner>. It did not arrive within a
+minute.` Either way the answer waits as for any picture that does not load, until the person retries it or taps Answer without it, for that revision only.
+
+A copy goes by the original's rules: this machine drops it 30 days after the post says the ask
+was answered or withdrawn, and when an outside ask is still open after 90 days. A view-only machine
+sweeps its copies once an hour.
+
+An older runner posts no hashes, so its ask shows no picture on other machines, as before. An
+older machine ignores the hashes in a post and shows no picture.
+
+Known limits:
+
+- The parts stay on the log: a 5 MB video adds about 7 MB of base64 to it for each desk that
+  fetches it.
+  `priory log compact` deletes journal messages only.
+- A machine on an older release records each part it reads as `ignored` in its inbox, with the
+  part's bytes.
+- A copy outlives a task that ended without its ask closing, since the post does not say when the
+  task ended.
 
 ## Comments on a plan
 

@@ -125,6 +125,8 @@ impl Sweeping {
         }
         crate::evidence::sweep(db, home)?;
         crate::pictures::sweep(db)?;
+        let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+        crate::runners::pictures::sweep(db, now)?;
         let all = worktrees::found(home);
         worktrees::forget_scans(home, &all);
         let mut repos: Vec<_> = all.iter().map(|found| found.repo.clone()).collect();

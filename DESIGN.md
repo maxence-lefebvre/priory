@@ -85,8 +85,8 @@ Each component's rules are under [Components](#components), in this order:
 6. **State is a stroke icon and a word, then color.** Every state has an icon and its daemon
    name. Color only reinforces it, and no state draws a filled square.
 7. **One structure, many themes.** A theme changes colors and the three font roles, nothing else.
-8. **Never answer by accident.** No gesture answers an ask. On a Desk card and in a task's thread,
-   an answer that can be undone goes out on one tap, held 5 s on the server for Undo. An answer
+8. **Never answer by accident.** No gesture answers an ask. Wherever an ask's options draw, an
+   answer that can be undone goes out on one tap, held 5 s on the server for Undo. An answer
    that cannot be undone needs a second, deliberate tap: an irreversible ask's, a command's, a
    review ask's, a drop's, a cancel's, a give's and another runner's. New options take no tap for
    600 ms, and a key held down presses nothing.
@@ -586,7 +586,10 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
 - **A card that left** the deck, as one answered on another device, stays drawn with what became of
   it, "Answered: staging-b. By a person 2 min ago.", and Next turn. A notification opens such a card too.
 - **Keys.** `J` and `K` step to the next and previous turn, `1` to `9` press the card's options,
-  `Z` its Undo, `L` its Later and `T` opens its task. A key held down presses nothing, and a digit
+  `Z` the Undo of the answer this tab gave last, `L` its Later and `T` opens its task. That Undo
+  shows `Z`; a second `Z` takes back the answer before it. An answer another tab, a phone or
+  autopilot holds keeps its own Undo, and `Z` never presses it. `Z` works the same on an ask's
+  page and a task's page. A key held down presses nothing, and a digit
   presses nothing for 600 ms after a sheet or the search closes. On a wide screen the bar under
   the list names these keys.
 
@@ -1128,8 +1131,9 @@ did not show. Until then the options are disabled under a `layers` note, "Readin
   `--control` width, and the position leaves. Scrolling the options back restores the header.
 - A **sticky answer bar** on `--bar`, `--answer-bar` tall, holds two buttons with
   `--radius-card`: a secondary "3 options" with `chevron-up`, and the recommended option as a
-  primary button with "Recommended" under its label. The recommended button arms on the first
-  tap and answers on the second, as every option does. "3 options" opens the answer sheet.
+  primary button with "Recommended" under its label. The recommended button answers as every
+  option does: on one tap, held 5 s for Undo, when it can be undone, else on a second tap. A held
+  answer keeps the page on its ask, with its strip. "3 options" opens the answer sheet.
 - The **answer sheet** slides up over `--scrim`: "Answer ask #42" and the revision, every
   option, the command block for a command ask, and a close button. Tapping the scrim closes it.
 
@@ -1348,7 +1352,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   guide's panel (below). The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
   ask is open, a secondary "Answer `A`", which opens the ask's own options. The tree takes 264 px
   on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
-  the file's path, then each file as a card. A key hint bar spans the foot.
+  the file's path, then each file as a card. A key hint bar spans the foot. Until the person picks a
+  layout, the diff is split while each side, its numbers included, keeps 320 px, and unified below
+  that: split from about 1,390 px of window, so at 1440 px, and unified at 1280 px and on a phone. A
+  picked layout holds at any width, and the device keeps it.
 - **Phone**: the frame's tab bar hides. A header holds "‹" and the places as a segmented control:
   Guide, Diff, Files and Description, and Shots when the task has screenshots, each as wide as its
   word, on one row down to 360 px. Each place keeps its own scroll and its position in the header.
@@ -1365,11 +1372,14 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   and a Viewed checkbox with its `V` key. A file with no lines to draw says what it is in
   `--text-2`: "A binary file: there are no lines to show.", "Only its mode changed, from 100644 to
   100755.", "A new empty file.". A generated file holds its lines behind a ghost "Show its N changed
-  lines".
+  lines", unless a draft or an open comment box is on it.
 - **Lines**: an added line on `--ok-soft`, a removed one on `--danger-soft`, its number on the same
   tint, with a 4 px bar in `--ok-text` or `--danger-text`. A changed word sits on `--diff-add-word`
   or `--diff-del-word`. Picked lines and their numbers sit on `--you-soft`, unmixed with the line's
-  tint. Code is mono, 12.5 px on 20 px.
+  tint. Code is mono, 12.5 px on 20 px, with no ligatures, so each character shows as itself. Lines
+  wrap in both layouts, and nothing scrolls sideways. A wrapped line keeps one number, on its first
+  row, and its next rows sit 2 characters past the line's own indent. Both sides of a split row stay
+  level. A copy of a wrapped line holds no break. A resize keeps the line at the top of the diff.
 - **Syntax**: `--syn-keyword`, `--syn-function`, `--syn-constant`, `--syn-string` and
   `--syn-comment` (italic), each at 4.5:1 or more on every line background, as `contrast.js`
   asserts. No gold: gold stays the person's. Colours come after the text with no change of layout.
@@ -1434,7 +1444,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Guide strip**: under the head, one bar per step, a dashed square for "Outside the guide" and a
   square for the quiz. The open station is a 14 px outlined bar, a visited one is filled in
   `--text`. Its line says "Step 2 of 5", "5 steps, not started" or "Outside the guide, 0 of 35
-  viewed". Before a guide is ready, the same strip shows the files viewed, one bar per file or per
+  viewed". After a push it adds ", 1 changed since the guide", or ", 1 differs on screen" while the
+  guide is for a push the screen does not show yet. Before a guide is ready, the same strip shows the files viewed, one bar per file or per
   group of files, so the guide's arrival moves nothing.
 - **Guide panel**: one `--surface` box with a `--control-line` edge and a fixed least height of
   156 px, so its states replace each other in place. Its title is a live `status` and takes no
@@ -1511,6 +1522,9 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   box whose lines the diff on screen does not show sits above the file's lines with its quote, and
   above the list when its file left the diff: an open box is always on the page. It takes the
   focus when the person opens it, never when it is drawn again. A save runs once at a time.
+  `Esc` or Cancel closes an empty box at once. A box with words closes with "Comment closed." and
+  "Bring it back", which opens it again with its words and the focus. Another tab of the same
+  review takes the words, the summary and the answer this one keeps, so neither writes over them.
 - **Drafts**: a draft is a card on `--you-soft` between its lines: "Your draft" and its lines in
   mono, its words, ghost Edit and Delete. Delete reads "Deleting" until the reply. A draft a push
   moved says "A push moved it here from lines 11 to 12."; one on lines a push removed sits above
@@ -1525,11 +1539,15 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   goes to the agent only. GitHub does not get it."
 - **End**: `A` or Answer opens "What your answer sends", or "What your review sends" with no ask.
   On a wide screen the end takes the Files column's width, 640 px, and the head drops the pull
-  request pin and "N of M files viewed", which the end names itself. A box "To GitHub: one review
-  with N comments" says "On repo#212, posted as login, the login this Priory uses." and lists them,
-  each a button to its lines. A box "To the agent" lists the notes on screenshots. Three comments
+  request pin and "N of M files viewed", which the end names itself. A phone has no head there, so
+  its end shows the ask's question under its title in `--text-2`. The end's back link names where
+  it goes: "The description" on a wide screen, "The diff" on a phone. A box "To GitHub: one review
+  with N comments", or "with its summary" when only a summary goes, says "On repo#212, posted as login, the login this Priory uses." and lists them,
+  each a button to its lines. A box "To the agent" lists the notes on screenshots, each with the
+  number its pin shows on its screenshot. Three comments
   and a note fit above the options at 1440x900. A longer list ends in a strip, "2 more below", that
-  counts every comment, the summary and the written answer out of sight, and scrolls to them, and the options stay in the foot. A ghost "Add a summary" says "GitHub shows it
+  counts every comment, the summary and the written answer out of sight, and scrolls to them, and the options stay in the foot. The foot takes at most half the
+  screen and scrolls, and its rows keep their height, so no option clips its words. A ghost "Add a summary" says "GitHub shows it
   as the review's text, and the agent reads it first." "Not sent: which files you viewed. That stays
   on this device." The foot holds each option of the ask, "Send
   back with 3 comments and 1 note", with "5 s to undo." or "It cannot be undone. Tap twice.", the
@@ -1546,7 +1564,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   words or head changed, and an answer box that opens, take no tap for 600 ms, and an armed option
   disarms. "Write an answer" keeps its room once the box opens, so nothing slides under a second tap.
 - **Undo**: one tap sends the comments and the answer together, held 5 s. A strip at the foot of
-  the page shows the countdown, "Sending your answer and your 3 comments. Nothing goes to the agent
+  the page, on a phone's end above the foot so it covers no option, shows the countdown, "Sending your answer and your 3 comments. Nothing goes to the agent
   or GitHub for 5 s." and "Undo `Z`". An undo brings the drafts back as they were, "Undone: ...,
   back as they were." An answer that cannot be undone, such as Merge, arms on the first tap, "Tap
   again: Merge with 3 comments", and goes on the second, with no hold. A reload keeps the hold. An
@@ -1554,12 +1572,15 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   dropped says "Not confirmed", then shows the hold or the review the server has. A held review the
   server refused says why once its hold ends, and one it applied says "Sent:". "Not confirmed" stays,
   with the options and sends off, until a read names the call; only a call the server refused or withdrew reads "Not sent". An undo
-  whose reply dropped leaves the strip once a read shows the review gone.
+  whose reply dropped leaves the strip once a read shows the review gone. It says "Undone" only
+  once a read shows the call withdrawn: a read with no trace of the call, as while the send is
+  still on its way, says "Not confirmed" and looks again.
 - **Not on GitHub**: on the end's 640 px, "The agent has your answer. GitHub does not have the
   review." and the time in 24 hours, or "GitHub may have the review." when the post did not say,
   a box "Delivered to the agent", a `--danger-soft` box "Not posted on GitHub" with GitHub's reason
   and the comments, what to do ("sign in again with gh auth login on the runner, then post again"),
-  then a primary "Post the review again" and "Copy the 3" in the foot.
+  then a primary "Post the review again" and "Copy the 3" in the foot, with no Copy for a review
+  with no comment on code.
 - **Cannot comment**: a task on another runner says "This task runs on runner name: its drafts and
   its diff stay there. Comment in that runner's web view." A merged or closed pull request says
   comments still reach the agent. Offline, a warning line says "You are offline. What you write

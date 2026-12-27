@@ -1,51 +1,45 @@
-// A plan a person approved that carries over to a task's approval step (docs/daemon/asks.md, A plan
-// approved before its task). `ask_plan_options` holds the options an asker marked as approving the
-// plan as it stands, and an outside ask's repository. On the ask's runner, `plan_bindings` holds
-// the one request key each approval carries over to. On the task's runner, `task_approvals` holds
-// the ask a request named, and `plan_carries` each approval step that passed with no ask.
-pub(super) const SCHEMA_252: &str = concat!(
-    "CREATE TABLE IF NOT EXISTS ask_plan_options (
-  ask     INTEGER PRIMARY KEY,
-  options TEXT NOT NULL,
-  repo    TEXT
+// Copies of other runners' pictures, which this machine fetched over the log when a page showed
+// them: each by its runner and hash, with its bytes and the type they sniff as, or why it shows
+// none. The parts of a fetch wait in `remote_picture_parts`, and `remote_picture_wants` names the
+// fetches this machine asked for. A part's `body` comes last, so a read of its other columns skips
+// it. `picture_sends` holds this runner's sends of its own pictures, one per picture and desk that
+// wants it: the next part to queue, when the last parts went, and when the send ended.
+pub(super) const SCHEMA_252: &str = "CREATE TABLE IF NOT EXISTS remote_pictures (
+  runner  TEXT NOT NULL,
+  sha256  TEXT NOT NULL,
+  media   TEXT,
+  bytes   BLOB,
+  reason  TEXT,
+  fetched INTEGER NOT NULL,
+  PRIMARY KEY (runner, sha256),
+  CHECK (bytes IS NOT NULL OR reason IS NOT NULL)
 );
-CREATE TABLE IF NOT EXISTS plan_bindings (
-  ask      INTEGER NOT NULL,
-  revision INTEGER NOT NULL,
-  key      TEXT NOT NULL,
-  request  TEXT NOT NULL,
-  bound    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-  PRIMARY KEY (ask, revision)
+CREATE TABLE IF NOT EXISTS remote_picture_parts (
+  runner   TEXT NOT NULL,
+  sha256   TEXT NOT NULL,
+  part     INTEGER NOT NULL,
+  parts    INTEGER NOT NULL,
+  received INTEGER NOT NULL,
+  body     TEXT NOT NULL,
+  PRIMARY KEY (runner, sha256, part)
 );
-CREATE TRIGGER IF NOT EXISTS ask_version_bound AFTER INSERT ON plan_bindings BEGIN
-  INSERT INTO ask_versions (ask, version) VALUES (NEW.ask, 2)
-    ON CONFLICT (ask) DO UPDATE SET version = version + 1;
-END;
-CREATE TABLE IF NOT EXISTS task_approvals (
-  task   INTEGER PRIMARY KEY,
-  runner TEXT,
-  ask    INTEGER NOT NULL
+CREATE TABLE IF NOT EXISTS remote_picture_wants (
+  runner TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  wanted INTEGER NOT NULL,
+  PRIMARY KEY (runner, sha256)
 );
-CREATE TABLE IF NOT EXISTS plan_carries (
-  id       INTEGER PRIMARY KEY,
-  task     INTEGER NOT NULL,
-  step     TEXT NOT NULL,
-  author   TEXT NOT NULL,
-  target   TEXT NOT NULL,
-  prompt   INTEGER,
-  runner   TEXT,
-  ask      INTEGER NOT NULL,
-  revision INTEGER NOT NULL,
-  answered TEXT NOT NULL,
-  contents TEXT NOT NULL,
-  files    TEXT NOT NULL,
-  carried  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-  launched TEXT,
-  broken   TEXT
+CREATE TABLE IF NOT EXISTS picture_sends (
+  sha256  TEXT NOT NULL,
+  desk    TEXT NOT NULL,
+  ask     INTEGER NOT NULL,
+  n       INTEGER NOT NULL,
+  parts   INTEGER NOT NULL,
+  next    INTEGER NOT NULL,
+  started INTEGER NOT NULL,
+  last    INTEGER NOT NULL,
+  done    INTEGER,
+  PRIMARY KEY (sha256, desk)
 );
-CREATE INDEX IF NOT EXISTS plan_carries_of_task ON plan_carries (task);
-",
-    bumps!("ask_plan_options", "plan_carries"),
-    "PRAGMA user_version = 252;
-"
-);
+PRAGMA user_version = 252;
+";

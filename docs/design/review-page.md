@@ -51,7 +51,13 @@ shared link return there. The device keeps, per pull request, the folded folders
 marked viewed, each with both its blob ids and both its modes. A push then clears "viewed" only for
 the files it changed. A task of a stack owns several pull requests: the diff, the description and the
 page all read the newest one of the task's own branch.
-The device also keeps the person's choice of split or unified.
+The device also keeps the person's choice of split or unified. Before a choice, a wide screen draws
+split while each side keeps 320 px, its numbers included, and unified below.
+
+Lines always wrap, with the library's own `overflow: "wrap"`. It lays a split out as one grid, so both
+sides of a row stay level, and its virtualizer measures each drawn row. The page turns ligatures
+off in code: with them, a 980-character run of `~` took 2.9 s to wrap in Chromium, and without them
+it takes as long as an unwrapped line.
 
 ## Measures
 
