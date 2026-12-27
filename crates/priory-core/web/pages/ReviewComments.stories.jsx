@@ -96,16 +96,22 @@ const pickByKeys = async (canvasElement) => {
   await waitFor(() => expect(address.location.search).toContain("line=11"));
 };
 
+const forget = () => {
+  localStorage.removeItem("priory.review.acme/shop#212");
+  localStorage.removeItem("priory.review.writing.acme/shop#212");
+  for (const key of Object.keys(localStorage)) if (/^priory\.review\.(summary|answer)\./.test(key)) localStorage.removeItem(key);
+};
+
 export default {
   title: "Review comments",
   render: ({ href, id = 1 }) => <Following href={href} id={id} />,
   args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" },
   globals: { viewport: { value: "desktop" } },
   parameters: { layout: "fullscreen", server: routes() },
+  // What a story leaves on this device, such as a box it left open, never reaches the next story.
   beforeEach: () => {
-    localStorage.removeItem("priory.review.acme/shop#212");
-    localStorage.removeItem("priory.review.writing.acme/shop#212");
-    for (const key of Object.keys(localStorage)) if (/^priory\.review\.(summary|answer)\./.test(key)) localStorage.removeItem(key);
+    forget();
+    return forget;
   },
 };
 
@@ -966,5 +972,6 @@ export const SaveOnce = {
     await wait(300);
     await expect(writes(server, DRAFTS_PATH)).toHaveLength(1);
     server.release();
+    await waitFor(() => expect(canvas.queryByRole("button", { name: /Saving/ })).toBeNull());
   },
 };

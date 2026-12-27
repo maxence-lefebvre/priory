@@ -106,6 +106,8 @@ export default {
   beforeEach: () => {
     localStorage.removeItem("priory.review.acme/shop#212");
     localStorage.removeItem("priory.review.style");
+    // A comment box another story left open would draw on this page too.
+    localStorage.removeItem("priory.review.writing.acme/shop#212");
   },
 };
 
