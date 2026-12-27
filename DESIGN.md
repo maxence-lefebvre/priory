@@ -85,8 +85,8 @@ Each component's rules are under [Components](#components), in this order:
 6. **State is a stroke icon and a word, then color.** Every state has an icon and its daemon
    name. Color only reinforces it, and no state draws a filled square.
 7. **One structure, many themes.** A theme changes colors and the three font roles, nothing else.
-8. **Never answer by accident.** No gesture answers an ask. On a Desk card and in a task's thread,
-   an answer that can be undone goes out on one tap, held 5 s on the server for Undo. An answer
+8. **Never answer by accident.** No gesture answers an ask. Wherever an ask's options draw, an
+   answer that can be undone goes out on one tap, held 5 s on the server for Undo. An answer
    that cannot be undone needs a second, deliberate tap: an irreversible ask's, a command's, a
    review ask's, a drop's, a cancel's, a give's and another runner's. New options take no tap for
    600 ms, and a key held down presses nothing.
@@ -586,7 +586,10 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
 - **A card that left** the deck, as one answered on another device, stays drawn with what became of
   it, "Answered: staging-b. By a person 2 min ago.", and Next turn. A notification opens such a card too.
 - **Keys.** `J` and `K` step to the next and previous turn, `1` to `9` press the card's options,
-  `Z` its Undo, `L` its Later and `T` opens its task. A key held down presses nothing, and a digit
+  `Z` the Undo of the answer this tab gave last, `L` its Later and `T` opens its task. That Undo
+  shows `Z`; a second `Z` takes back the answer before it. An answer another tab, a phone or
+  autopilot holds keeps its own Undo, and `Z` never presses it. `Z` works the same on an ask's
+  page and a task's page. A key held down presses nothing, and a digit
   presses nothing for 600 ms after a sheet or the search closes. On a wide screen the bar under
   the list names these keys.
 
@@ -1128,8 +1131,9 @@ did not show. Until then the options are disabled under a `layers` note, "Readin
   `--control` width, and the position leaves. Scrolling the options back restores the header.
 - A **sticky answer bar** on `--bar`, `--answer-bar` tall, holds two buttons with
   `--radius-card`: a secondary "3 options" with `chevron-up`, and the recommended option as a
-  primary button with "Recommended" under its label. The recommended button arms on the first
-  tap and answers on the second, as every option does. "3 options" opens the answer sheet.
+  primary button with "Recommended" under its label. The recommended button answers as every
+  option does: on one tap, held 5 s for Undo, when it can be undone, else on a second tap. A held
+  answer keeps the page on its ask, with its strip. "3 options" opens the answer sheet.
 - The **answer sheet** slides up over `--scrim`: "Answer ask #42" and the revision, every
   option, the command block for a command ask, and a close button. Tapping the scrim closes it.
 

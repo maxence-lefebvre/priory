@@ -293,7 +293,7 @@ test("one tap sends an answer it can undo with a 5 s hold, and a refused hold ar
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
   const held = (body) => ({ ok: "held", ask: { ...OPEN, pending: { call: body.call, answer: body.option, by: "serve", due: new Date(1_005_000).toISOString() } } });
   const sent = stub(t, [[200, held]]);
-  pressOption(OPEN, 1, false, true);
+  pressOption(OPEN, 1, false);
   await settle();
   await settle();
   assert.equal(sent.length, 1, "the first tap sends");
@@ -303,13 +303,13 @@ test("one tap sends an answer it can undo with a 5 s hold, and a refused hold ar
 
   const refused = stub(t, [[422, { error: "ask 5 cannot be held" }], [200, { ok: "answered" }]]);
   const five = { ...OPEN, id: 5 };
-  pressOption(five, 0, false, true);
+  pressOption(five, 0, false);
   await settle();
   await settle();
   assert.equal(answers.get().armed.text, "staging", "the refused hold arms the option");
   assert.equal(answers.get().notices.get(5), "This answer cannot be undone. Tap it again to send it.");
   t.mock.timers.tick(400);
-  pressOption(five, 0, false, true);
+  pressOption(five, 0, false);
   await settle();
   assert.deepEqual(refused.map(([, , sentBody]) => sentBody.hold_ms), [5000, undefined], "the second tap sends with no hold");
 });
@@ -318,7 +318,7 @@ test("a held answer shows on every tab from the ask's pending, counts down, and 
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
   const pending = { call: "8a3c1f6e-0000-4000-8000-000000000001", answer: "prod", by: "cli", due: new Date(1_003_200).toISOString() };
   const html = dock(draw(t, {}, { asks: [{ ...OPEN, pending }] }));
-  assert.match(html, /<p class="sr" role="status">Answered prod\. Undo before it sends\.<\/p><div class="sent" data-ask="4"><span><b>Answered<\/b> prod\. <span aria-hidden="true">Sends in 4 s\.<\/span><\/span><button type="button" class="btn"><svg class="drain"[^>]*>.*style="animation-delay:-1800ms;animation-duration:5000ms".*<\/svg>Undo<\/button><\/div>/, "a tab that did not send it, or a reload, draws it from the server's deadline, under a live region");
+  assert.match(html, /<p class="sr" role="status">Answered prod\. Undo before it sends\.<\/p><div class="sent" data-ask="4" data-call="8a3c1f6e-0000-4000-8000-000000000001"><span><b>Answered<\/b> prod\. <span aria-hidden="true">Sends in 4 s\.<\/span><\/span><button type="button" class="btn"><svg class="drain"[^>]*>.*style="animation-delay:-1800ms;animation-duration:5000ms".*<\/svg>Undo<\/button><\/div>/, "a tab that did not send it, or a reload, draws it from the server's deadline, under a live region");
   assert.doesNotMatch(dock(html), /data-answer|Answer with a note/, "a held answer leaves nothing else to answer with");
   assert.doesNotMatch(html, /card-opts/, "the options wait while it holds");
   const sent = stub(t, [[200, { ok: "withdrawn", ask: OPEN }], [409, { error: "applied", ask: { ...OPEN, state: "answered", answer: "prod", answered_at: new Date(1_000_000).toISOString() } }]]);
@@ -346,12 +346,12 @@ test("an Undo forgets its call id, so the same option's next tap is a new answer
   const ask = { ...OPEN, id: 8 };
   const sent = stub(t, [[0, {}], [200, {}], [200, {}], [200, {}], [200, {}], [200, {}]]);
   globalThis.fetch = ((first) => async (path, init) => (sent.length ? first(path, init) : Promise.reject(new Error("dropped")).finally(() => sent.push([init.method, path, JSON.parse(init.body)]))))(globalThis.fetch);
-  pressOption(ask, 1, false, true);
+  pressOption(ask, 1, false);
   await settle();
   await settle();
   const call = sent[0][2].call;
   await undo({ ...ask, pending: { call, answer: "prod", by: "serve", due: new Date(1_005_000).toISOString() } });
-  pressOption(ask, 1, false, true);
+  pressOption(ask, 1, false);
   await settle();
   const again = sent.filter(([method, path]) => method === "POST" && path === "/api/asks/8/answer");
   assert.equal(again.length, 2);
@@ -362,12 +362,12 @@ test("a 409 for an ask whose answer is held says an answer is on its way, and ev
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
   const pending = { call: "8a3c1f6e-0000-4000-8000-0000000000fb", answer: "prod", by: "serve", due: new Date(1_004_000).toISOString(), left_ms: 4000 };
   stub(t, [[409, { error: "held", ask: { ...OPEN, id: 9, pending } }], [200, {}], [200, {}], [200, {}]]);
-  pressOption({ ...OPEN, id: 9 }, 0, false, true);
+  pressOption({ ...OPEN, id: 9 }, 0, false);
   await settle();
   await settle();
   assert.equal(answers.get().notices.get(9), "An answer is on its way: prod.");
   const card = render(t, <CardOptions ask={{ ...OPEN, id: 9, pending }} />);
-  assert.match(card, /<div class="sent" data-ask="9"><span><b>Answered<\/b> prod\. .*Undo<\/button><\/div>/, "the Desk's card shows the held answer with Undo");
+  assert.match(card, /<div class="sent" data-ask="9" data-call="[^"]+"><span><b>Answered<\/b> prod\. .*Undo<\/button><\/div>/, "the Desk's card shows the held answer with Undo");
   assert.doesNotMatch(card, /data-answer/, "and no live options");
 });
 
