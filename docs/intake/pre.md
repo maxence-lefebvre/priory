@@ -235,7 +235,8 @@ the poll nor another trigger's events:
 - A trigger reload waits for the running scripts and publishes their decisions. The next start
   runs the scripts that had not started, as it does after a stop.
 - The daemon runs at most 4 scripts of `priory add` inside a run at once. Later adds wait their
-  turn. A client that sends an add again while its script runs gets that add's reply.
+  turn, in order, and the next starts as soon as a script ends, however long the daemon's pass
+  takes. A client that sends an add again while its script runs gets that add's reply.
 - A daemon stop waits 10 seconds for the running scripts, then ends the rest and publishes nothing
   for their adds. Each such add answers that the daemon stopped before it applied the line, so its
   client sends it again to the next daemon, which adds it once.

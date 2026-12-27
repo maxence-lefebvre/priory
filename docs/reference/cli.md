@@ -195,7 +195,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `pre` script of `triggers/cli.toml` first, if it has one. Inside a run, the daemon adds it, reads the run from
   the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot
   read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled
-  `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
+  `abbot=<id>` ([abbots.md](abbots.md#wakes)). When no reply comes, it sends the add again with
+  the same call id for up to 30 s, so the daemon adds it once. If it then gives up, it says how
+  long it waited in all, that the add may already be stored, and to run `priory tasks` before you
+  add it again. See [cli.md](../intake/cli.md).
 - `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--hold <reason> [CONDITION]...] <text>`:
   asks for a task with a key of your own, and every field as a flag. A request about an issue
   whose active task of the same workflow has another key joins that task, even while another
