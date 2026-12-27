@@ -98,8 +98,9 @@ and does not end with `-compact`.
 - **The plan.** The project's journal keeps a document `plan`, which its wakes write with
   `journal_put`: `{"issues": [{"id": "ENG-7", "title": "...", "waits": "ENG-6 merges", "done": false}]}`,
   in the order they run. `GET /api/abbots/{id}` reads progress as the issues with `done` true of
-  all issues, and lists the first 3 not done as next. A plan that is Markdown shows as text, with
-  no progress.
+  all issues, and lists the first 3 not done as next. `GET /api/abbots/{id}` also serves every issue
+  with its state and the tasks given out for it ([serve.md](serve.md#plan-issues)). A plan that is
+  Markdown shows as text, with no progress.
 - **The daily wake.** The trigger `abbot-<id>.<key>` wakes the abbot's own agent at `wake_at`,
   with no triage. It reads the plan, starts the first issue that waits on nothing open as one
   worker, and writes the plan back. Its fixed key keeps one daily wake per project.

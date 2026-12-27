@@ -1285,7 +1285,7 @@ a `/` in a trigger or document name.
 
 The web view's abbot page reads `/api/abbots/{id}`, where `id` is the abbot's file name
 ([abbots.md](abbots.md)). It returns `404` for an id the factory has no abbot for. The Abbots page
-and the rail read `/api/abbots`, which returns `abbots`, each abbot's panel by id, read against one
+and the rail read `/api/abbots`, which returns `abbots`, each abbot's panel by id without its plan issues, read against one
 desk and one caps ledger, and `revision`. Its fields:
 
 | Field | Meaning |
@@ -1305,7 +1305,7 @@ desk and one caps ledger, and `revision`. Its fields:
 | `wakes` | Its other tasks, newest first by their first run's start, at most 10. Each is `{id, key, at, state, trigger, source, what, verdict, cost}`: `source` is its trigger's source, `message` for a person's message, or `null` for a trigger it does not own; `what` is its title; `verdict` is the outcome its triage entry left in the journal, else `null` |
 | `journal` | Its journal's name, `abbot-<id>`, which every wake writes |
 | `from` | `null` when `state`, `state_since`, `state_until`, `breaker`, `spend`, `workers` and `wakes` are this machine's own. Else `{runner, at}`: they come from the newest [status post](events.md#prioryabbotstatus) of the runner whose wakes are newest, read there at `at`. A worker's or wake's `id` is then `<runner>:<key>`, and the breaker's `ask` is `<runner>:<ask>`. A view-only machine that holds no post yet serves all seven as `null`, and so does `from` |
-| `projects` | Each of its projects, by key: `{key, name, goal, source, workers, next_wake, journal, progress, next, plan_text}`. `source` is `{linear}` or `{label}`; `workers` is `{running, max}`, its workers that run or sleep and its cap, with `running` `null` on a view-only machine; `next_wake` is when its daily wake fires next; `journal` is `abbot-<id>.<key>`. From its `plan` document, `progress` is `{done, planned}` and `next` its first 3 issues not done, each `{id, title, waits}`; a plan that is no issue list gives `progress` `null`, `next` `[]` and its text in `plan_text`. See [abbots.md](abbots.md#projects) |
+| `projects` | Each of its projects, by key: `{key, name, goal, source, workers, next_wake, journal, progress, next, plan_text}`. `source` is `{linear}` or `{label}`; `workers` is `{running, max}`, its workers that run or sleep and its cap, with `running` `null` on a view-only machine; `next_wake` is when its daily wake fires next; `journal` is `abbot-<id>.<key>`. From its `plan` document, `progress` is `{done, planned}` and `next` its first 3 issues not done, each `{id, title, waits}`; a plan that is no issue list gives `progress` `null`, `next` `[]` and its text in `plan_text`. Only `/api/abbots/{id}` adds `issues` and `issues_left_out`, as [Plan issues](#plan-issues) says. See [abbots.md](abbots.md#projects) |
 
 Each `cost` is in dollars, priced as the `task` spend cap prices a task: its recorded model steps and calls, and the step an active task is at. `spend` and `state` come from the same caps ledger the daemon holds new wakes and workers with.
 
@@ -1321,6 +1321,28 @@ An item of an abbot is a task with the label `abbot=<id>`. Each automation has:
 | `journal` | Whether the trigger's journal holds an entry or a document |
 
 `priory abbots --json` prints `abbots`, a list of these objects, with `needs` as a count.
+
+### Plan issues
+
+On `/api/abbots/{id}`, each project's `issues` lists the first 300 issues of its plan, in plan
+order. `issues_left_out` counts the issues past them and the entries that are no object. A plan
+that is no issue list gives `[]` and `0`. Each issue has:
+
+| Field | Meaning |
+| ----- | ------- |
+| `id` | The issue's id as the plan writes it, a number as text, or `null` |
+| `title`, `waits` | The plan's text, cut to its first line and 200 characters. A `waits` list is joined with commas |
+| `done` | Whether the plan marks it done |
+| `state` | The first that holds: `done` when the plan marks it done; `stopped` when one of its tasks not ended is blocked, or when its newest task failed and none is active; `your_turn` when an active task has an open ask; `running` when a task has not ended; `waiting` when `waits` names an issue of the plan not done, or names no issue of the plan; else `next` |
+| `on` | When `waiting`, the issues of the plan not done that `waits` names |
+| `tasks` | The tasks given out for it, the newest first, at most 5. Each is `{id, key, title, workflow, state, since, runner}`. `runner` is `null` for this machine's task, and another runner's task has the id `<runner>:<key>` |
+| `tasks_left_out` | How many of its tasks are past the 5 |
+
+A task of this machine is the issue's when it has the labels `abbot=<id>` and `project=<key>`,
+and its key or one of its subjects is the issue id, `cli:<id>` or `linear:<id>`. Another
+runner's posted task is the issue's when its key or a subject of its claim is: its post carries no
+labels. A dropped or done task gives the issue no state. `waits` is read one level deep, so a
+cycle leaves each issue of it `waiting`.
 
 `/api/abbots/{id}/avatar` returns the avatar's bytes with `Content-Type: image/png` or
 `image/svg+xml`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src
