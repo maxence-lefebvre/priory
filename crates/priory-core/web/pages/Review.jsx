@@ -206,6 +206,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   }, [pull]);
   // `typing` keeps a save that runs: words typed while it saves never enable a second save.
   const setWriting = useCallback((next, { typing = false } = {}) => {
+    if (!state.current?.writing) setServed(new Map(hunksOf.current));
     setWritingNow((now) => {
       const value = typeof next === "function" ? next(now) : next;
       if (pull) {
@@ -266,9 +267,15 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     }));
     setCarried(null);
   }, [applied, carried, setEnding]);
-  // The hunks each file served: a box whose lines they do not show draws above the file's lines.
+  // The hunks each file served, which C reads. While a box is open, the page draws from a copy: a
+  // box whose lines they do not show sits above the file's lines. With no box, hunks that arrive
+  // draw nothing again.
+  const hunksOf = useRef(new Map());
   const [served, setServed] = useState(() => new Map());
-  const onHunks = useCallback((key, hunks) => setServed((now) => (now.get(key) === hunks ? now : new Map(now).set(key, hunks))), []);
+  const onHunks = useCallback((key, hunks) => {
+    hunksOf.current.set(key, hunks);
+    if (state.current.writing) setServed((now) => (now.get(key) === hunks ? now : new Map(now).set(key, hunks)));
+  }, []);
   const drafted = useMemo(() => countsOf(drafts), [drafts]);
   const screenOf = useCallback((evidence) => {
     const at = screens.findIndex((one) => one.after.id === evidence || one.before?.id === evidence);
@@ -547,8 +554,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       // The lines picked last, else the line the address names.
       const fileKey = picked?.key ?? (named && address.line ? keyOf.get(named) : null);
       const range = picked?.range ?? (fileKey ? { start: address.line, end: address.line, side: address.side === "old" ? "deletions" : "additions" } : null);
-      if (!range || !served.get(fileKey)) setHint("Pick lines first: click a line number, or move to a line with J or K.");
-      else comment(byKey.get(fileKey), range, served.get(fileKey));
+      if (!range || !hunksOf.current.get(fileKey)) setHint("Pick lines first: click a line number, or move to a line with J or K.");
+      else comment(byKey.get(fileKey), range, hunksOf.current.get(fileKey));
     } else if (key === "s" && screens.length) toPlace(place === "shots" ? "diff" : "shots");
     else if (key === "f" && place === "shots") toPlace("diff");
     else if (key === "z" && sender.pending) sender.undo();
@@ -614,6 +621,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={files.length} back={wide} />;
   // A push shown drops the lines picked on the old diff: C reads only the new diff's hunks.
   const onShow = () => {
+    hunksOf.current.clear();
     setServed(new Map());
     setPicked(null);
     setAt(push);
