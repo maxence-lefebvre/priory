@@ -22,6 +22,50 @@ Explorer treats every list as one query over the factory. Saved views and facet 
 so nobody has to learn a syntax. The Desk is a deck of the person's turns. An ask opens into a detail that
 puts the decision first and everything to read after it.
 
+## Index of components
+
+Each component's rules are under [Components](#components), in this order:
+
+- [Turn marks](#turn-marks)
+- [State tile](#state-tile)
+- [Explorer list](#explorer-list)
+- [Desk](#desk)
+- [Factory menu](#factory-menu)
+- [Search](#search)
+- [Memory candidates](#memory-candidates)
+- [History](#history)
+- [Unrouted events](#unrouted-events)
+- [Add](#add)
+- [Asks list](#asks-list)
+- [Routed ask](#routed-ask)
+- [Another runner's ask](#another-runners-ask)
+- [Ask detail](#ask-detail)
+- [Markdown](#markdown)
+- [Link cards](#link-cards)
+- [Review](#review)
+- [Pull request summary](#pull-request-summary)
+- [Trace waterfall and run blocks](#trace-waterfall-and-run-blocks)
+- [Answer history](#answer-history)
+- [Appearance screen](#appearance-screen)
+- [Notifications screen](#notifications-screen)
+- [Task row and run row](#task-row-and-run-row)
+- [Another runner's task](#another-runners-task)
+- [Work](#work)
+- [Task detail](#task-detail)
+- [Batch page and lane graph](#batch-page-and-lane-graph)
+- [Panel chrome](#panel-chrome)
+- [Terminal pane](#terminal-pane)
+- [Reports and tables](#reports-and-tables)
+- [Reports panel](#reports-panel)
+- [Flows panel](#flows-panel)
+- [Costs panel](#costs-panel)
+- [Journals panel](#journals-panel)
+- [Abbot panel](#abbot-panel)
+- [Runbooks page](#runbooks-page)
+- [Buttons and inputs](#buttons-and-inputs)
+- [Empty, loading and error states](#empty-loading-and-error-states)
+- [Motion](#motion)
+
 ## Principles
 
 1. **The desk comes first.** What waits on a person (asks, blocked tasks, uncertain prompts, room
@@ -1127,7 +1171,7 @@ written, in a `.mdl` span that takes the Markdown link and code styles. Text a p
 accepts is `strict`, as a plan is: every plan, and a memory candidate's text and current text, with
 its name and description showing hidden characters as code points. Text a person typed shows as typed, with autolinks and line breaks, since GFM would
 read `__init__.py` or `a *b* c` as emphasis: their message to an abbot, their report thread
-comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.md)).
+comments and every plan comment ([markdown.md](docs/daemon/markdown.md)).
 
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
@@ -1202,10 +1246,10 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
   on its opening line, or whose source styles, configures or comments, draws with its Source row
   open under the note "This chart sets styles or holds text that the drawing may not show." A
   chart never holds an answer back
-  ([agent-markdown.md](docs/design/agent-markdown.md#charts)).
+  ([markdown.md](docs/daemon/markdown.md#charts)).
 - A text over 1 KiB shows as plain text, with its line breaks and autolinks, while it parses off
   the page's thread. So does a text that does not parse in time, that throws or that is over 64 KiB
-  ([agent-markdown.md](docs/design/agent-markdown.md#limits)).
+  ([markdown.md](docs/daemon/markdown.md#limits)).
 - A table scrolls sideways inside its box, which a keyboard reaches: a region named "Table, N
   columns".
 - A check list's open item shows an empty box in `--text-3`.
