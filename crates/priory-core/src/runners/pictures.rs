@@ -327,7 +327,7 @@ fn kept(tx: &Connection, ask: i64, n: i64, sha256: &str) -> rusqlite::Result<Opt
 /// small picture does not wait behind a large ask's, but at least one of the oldest send, so small
 /// ones that keep coming do not hold it past `STALE`: at most `BATCH` in a second,
 /// and none while parts it queued before still wait for the log, so every other message it queues
-/// goes first and a lost log does not pile parts up. `now` is the tick's time.
+/// goes first and a lost log does not pile parts up. `now` is the time it paces by.
 pub(crate) fn pace(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
     let now = now.as_second();
     let waiting = tx
