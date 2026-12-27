@@ -168,7 +168,9 @@ fn tasks_since(
     let query = format!(
         "{} SELECT id, key, workflow, step, state, band, lane, reason, queue.place AS position,
            generation, retired, tldr, changed AS since, grade, grade_reason, progress, {CONDITIONS},
-           {TITLE}, batch, added_by, coalesce(labels, '{{}}') AS labels, {STAGE}
+           {TITLE}, batch, added_by, coalesce(labels, '{{}}') AS labels, {STAGE},
+           (SELECT json_object('text', doings.text, 'source', doings.source, 'time', doings.time)
+              FROM doings WHERE doings.task = tasks.id) AS doing
          FROM tasks LEFT JOIN queue USING (id)
          WHERE (?1 IS NULL OR lane = ?1) AND (?2 IS NULL OR grade = ?2)
            AND (?3 IS NULL OR state NOT IN ('done', 'failed', 'dropped') OR changed >= ?3)
@@ -274,10 +276,15 @@ pub(super) fn parse_json(task: &mut Value) {
         "stops",
         "protected",
         "labels",
+        "doing",
     ] {
         if let Some(text) = task[field].as_str() {
             task[field] = serde_json::from_str(text).unwrap_or(Value::Null);
         }
+    }
+    // No source, no `doing`, as the task in detail.
+    if task["doing"].is_null() {
+        task.as_object_mut().map(|fields| fields.remove("doing"));
     }
 }
 

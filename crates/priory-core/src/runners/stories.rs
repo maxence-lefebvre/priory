@@ -25,10 +25,12 @@ const DROPS: [&str; 3] = ["results", "asks", "steps"];
 /// under `dropped`: first their `data` goes, then their texts are cut to `SHORT` bytes.
 const SHRINKS: [(&str, &str); 2] = [("/plan", "plan"), ("/brief/result", "brief.result")];
 const SHORT: usize = 512;
+/// How often a runner posts a task's `doing` apart from a task post, at most, in seconds.
+pub(crate) const DOING_EVERY: i64 = 5 * 60;
 /// What a cut text ends with.
 const CUT: &str = "\n\n[cut: the rest is on its runner]";
 /// The task detail's parts a post carries. Runs cross as `priory.run.posted`.
-const PARTS: [&str; 18] = [
+const PARTS: [&str; 19] = [
     "key",
     "workflow",
     "step",
@@ -47,6 +49,7 @@ const PARTS: [&str; 18] = [
     "asks",
     "steps",
     "pull_request",
+    "doing",
 ];
 
 /// What a task's page shows changed when this changes: its state, step, band, lane, progress,
@@ -103,7 +106,70 @@ pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Res
              ON CONFLICT (task) DO UPDATE SET said = excluded.said, version = excluded.version",
             params![id, said, version],
         )?;
+        if task["doing"].is_object() {
+            said_doing(tx, id, &task["doing"], now)?;
+        }
     }
+    Ok(())
+}
+
+/// Posts the `doing` of each active task runner `me` holds and has posted, when its sentence or its
+/// time changed since the runner last said it and that was `DOING_EVERY` ago or more. The post carries no `task`, so
+/// a runner that reads it without knowing `doing` skips it.
+pub(super) fn doings(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
+    let before = Timestamp::from_second(now.as_second() - DOING_EVERY)
+        .map_or_else(|_| String::new(), |time| time.to_string());
+    let due = tx
+        .prepare(
+            "SELECT tasks.id, tasks.key, task_posts.version, doings.source, doings.text, doings.time
+             FROM claims JOIN tasks ON tasks.id =
+               (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
+             JOIN task_posts ON task_posts.task = tasks.id
+             JOIN doings ON doings.task = tasks.id
+             LEFT JOIN doing_posts ON doing_posts.task = tasks.id
+             WHERE claims.runner = ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               AND doing_posts.said IS NOT doings.source || '|' || doings.text || '|' || doings.time
+               AND (doing_posts.posted IS NULL OR doing_posts.posted <= ?2)
+             ORDER BY tasks.id LIMIT ?3",
+        )?
+        .query_map(params![me, before, CHUNK], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                json!({ "text": row.get::<_, String>(4)?, "source": row.get::<_, String>(3)?,
+                        "time": row.get::<_, String>(5)? }),
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, key, version, doing) in due {
+        let data = json!({ "runner": me, "key": key, "version": version, "doing": doing });
+        let message = stamped(
+            TASK_POSTED,
+            data,
+            &format!("doing/{me}/{id}/{}", now.as_second()),
+        )
+        .subject(&key);
+        send(tx, &message.time(now))?;
+        said_doing(tx, id, &doing, now)?;
+    }
+    Ok(())
+}
+
+/// Records that the runner said `doing` of task `id` at `now`.
+fn said_doing(tx: &Transaction, id: i64, doing: &Value, now: Timestamp) -> rusqlite::Result<()> {
+    let said = format!(
+        "{}|{}|{}",
+        doing["source"].as_str().unwrap_or_default(),
+        doing["text"].as_str().unwrap_or_default(),
+        doing["time"].as_str().unwrap_or_default()
+    );
+    let now = Timestamp::from_second(now.as_second()).unwrap_or(now);
+    tx.execute(
+        "INSERT INTO doing_posts (task, said, posted) VALUES (?1, ?2, ?3)
+         ON CONFLICT (task) DO UPDATE SET said = excluded.said, posted = excluded.posted",
+        params![id, said, now.to_string()],
+    )?;
     Ok(())
 }
 
@@ -128,6 +194,10 @@ fn story(task: &Value) -> Value {
     let mut story = Map::new();
     let mut dropped = Map::new();
     for part in PARTS {
+        // No source, no `doing`: the reader writes its own line.
+        if part == "doing" && task[part].is_null() {
+            continue;
+        }
         let mut value = task[part].clone();
         if let Value::Array(items) = &value
             && items.len() > NEWEST
@@ -294,11 +364,36 @@ pub(crate) fn mirror(tx: &Transaction, message: &Message, trace: &Trace) -> rusq
     else {
         return Ok(());
     };
+    let servers = crate::doing::servers(trace.factory);
+    let doing = |data: &Value| {
+        data.get("doing")
+            .and_then(|doing| crate::doing::received(doing, message.time, &servers))
+    };
+    // A post of `doing` alone goes on the task post of its own version only.
     if !data["task"].is_object() {
+        if let Some(doing) = doing(data) {
+            tx.execute(
+                "UPDATE remote_task_posts SET data = json_set(data, '$.doing', json(?3))
+                 WHERE runner = ?1 AND key = ?2 AND version = ?5
+                   AND coalesce(json_extract(data, '$.doing.time'), '') <= ?4",
+                params![
+                    runner,
+                    key,
+                    doing.to_string(),
+                    doing["time"].as_str(),
+                    version
+                ],
+            )?;
+        }
         return Ok(());
     }
     let mut task = data["task"].clone();
     task["posted"] = json!(message.time.to_string());
+    // A task post's `doing` is the task's as it is, absent too: a new task starts with none.
+    match doing(&task) {
+        Some(doing) => task["doing"] = doing,
+        None => drop(task.as_object_mut().and_then(|task| task.remove("doing"))),
+    }
     tx.execute(
         "INSERT INTO remote_task_posts (runner, key, version, data) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (runner, key) DO UPDATE SET version = excluded.version, data = excluded.data
@@ -322,3 +417,6 @@ pub(super) fn posted(db: &Connection, runner: &str, key: &str) -> rusqlite::Resu
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod doing_tests;

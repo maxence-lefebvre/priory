@@ -893,7 +893,11 @@ fn again(
         params![carry.id, why],
     )?;
     let mut kept = Vec::new();
-    for prompt in [carry.prompt, pasting].into_iter().flatten() {
+    let mut prompts: Vec<i64> = [carry.prompt, pasting].into_iter().flatten().collect();
+    prompts.dedup();
+    // Only a prompt this check withdrew gives its words back: one typed already may have reached
+    // the run.
+    for prompt in prompts {
         let withdrawn = tx.execute(
             "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND state IN ('queued', 'held')",
             [prompt],

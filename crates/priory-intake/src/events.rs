@@ -1978,7 +1978,9 @@ pub struct PictureSent {
 
 /// A runner posts one of its tasks each time a part its page shows changes, while it is active and
 /// once more when it ends. Every other machine keeps the post with the highest `version` and serves
-/// it as `/api/tasks/<runner>:<key>`.
+/// it as `/api/tasks/<runner>:<key>`. Between those posts, a runner posts an active task's `doing`
+/// alone, with no `task`, at most every 5 minutes and only when its sentence or time changed. Every
+/// other machine puts it on the task post it follows, when it is newer than the one it has.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskPosted {
@@ -1986,7 +1988,8 @@ pub struct TaskPosted {
     pub runner: String,
     /// The task's key.
     pub key: String,
-    /// Raised by every task post of the runner, so a later post of the key wins.
+    /// Raised by every task post of the runner, so a later post of the key wins. A post of `doing`
+    /// alone repeats the version of the task's last post.
     pub version: i64,
     /// The task as the runner's own `/api/tasks/{id}` serves it, with only `key`, `workflow`,
     /// `step`, `stage`, `state`, `band`, `lane`, `reason`, `tldr`, `since`, `generation`, `progress`, `brief`,
@@ -1996,8 +1999,31 @@ pub struct TaskPosted {
     /// results, then asks, then steps go, and `dropped` counts what each list lost. Then the
     /// plan's and the brief result's `data` go, then their texts are cut to 512 bytes, and
     /// `dropped` names what each lost, such as `{"plan": ["data"]}`. An older runner's task has
-    /// no `stage`.
-    pub task: serde_json::Value,
+    /// no `stage`. The task's `doing` comes with it, when it has one. Absent in a post of `doing`
+    /// alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<serde_json::Value>,
+    /// What the task's agent is doing, in a post that carries no `task`: its `text`, at most 140
+    /// characters on one line, its `source`, `tool`, `message` or `progress`, and its `time`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<Doing>,
+}
+
+/// What a task's agent is doing, as the task view's `doing` serves it.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Doing {
+    /// One sentence, at most 140 characters, on one line with no control character. For `tool`,
+    /// Priory's own words, such as "Running `cargo test`": a shell call names a program and a
+    /// subcommand only from Priory's own list. For `message` and `progress`, the first sentence of
+    /// the agent's text, each word that is not a plain word, a short number, a file or an issue
+    /// number shown as `…`. A receiver keeps only a sentence it would write itself.
+    pub text: String,
+    /// `tool`: the agent's last tool call. `message`: its last message. `progress`: the
+    /// `latestChange` of its last `progress` call.
+    pub source: String,
+    /// When the source said it, to the second.
+    pub time: String,
 }
 
 /// A runner posts a note one of its tasks sent with the `notify` tool. Only a view-only machine

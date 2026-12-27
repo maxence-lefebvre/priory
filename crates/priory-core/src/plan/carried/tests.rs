@@ -693,6 +693,52 @@ fn a_persons_words_merged_into_a_withdrawn_prompt_wait_for_the_next_run_once() {
 }
 
 #[test]
+fn words_in_a_prompt_already_typed_are_not_given_back() {
+    let mut setup = approved("carry-typed");
+    assert_eq!(setup.judged(), None);
+    setup.building();
+    let typed = setup.queued_prompt();
+    // The carried prompt was typed, and its paste ended unsure: the run may have read it.
+    setup
+        .db
+        .execute(
+            "UPDATE outbox SET state = 'attempted' WHERE id = ?1",
+            [typed],
+        )
+        .unwrap();
+    setup
+        .db
+        .execute(
+            "INSERT INTO says (outbox, said) VALUES (?1, 'Keep the old name.')",
+            [typed],
+        )
+        .unwrap();
+    setup
+        .db
+        .execute(
+            "INSERT INTO outbox (task, text) VALUES (1, 'A later prompt')",
+            [],
+        )
+        .unwrap();
+    let later = setup.queued_prompt();
+    setup.write("plan.md", "# Plan\n- edited before the next paste\n", 0);
+
+    assert!(matches!(
+        retyped(&mut setup.db, later, &setup.factory).unwrap(),
+        Again::Asks(_)
+    ));
+    let owners: Vec<i64> = {
+        let mut statement = setup.db.prepare("SELECT outbox FROM says").unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(owners, [typed]);
+}
+
+#[test]
 fn a_build_whose_prompt_its_run_confirmed_has_started() {
     let mut setup = approved("carry-confirmed");
     assert_eq!(setup.judged(), None);

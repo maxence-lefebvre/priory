@@ -82,8 +82,15 @@ pub(crate) fn put(
     let mut progress: Map<String, Value> = stored
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
+    let latest_change = set
+        .get("latestChange")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     progress.extend(set);
     let progress = Value::Object(progress);
+    if let Some(latest_change) = latest_change {
+        crate::doing::progressed(&tx, trace, put.task, &latest_change, jiff::Timestamp::now())?;
+    }
     tx.execute(
         "UPDATE tasks SET progress = ?2 WHERE id = ?1",
         rusqlite::params![put.task, progress.to_string()],

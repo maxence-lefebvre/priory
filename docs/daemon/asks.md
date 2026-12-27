@@ -234,7 +234,7 @@ Known limits:
   step that runs a command, or to an irreversible step with no `autonomous`.
 - A carried approval never counts as the approval that an irreversible step or its guard needs.
 - An edit after the next step's run started is not checked.
-- A release before schema 256 carries no approval over, so the step asks as before.
+- A release before schema 257 carries no approval over, so the step asks as before.
 
 ## Pictures in an ask
 

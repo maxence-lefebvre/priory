@@ -33,7 +33,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
     SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245, SCHEMA_246, SCHEMA_247, SCHEMA_248, SCHEMA_249,
-    SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254, SCHEMA_255, SCHEMA_256,
+    SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254, SCHEMA_255, SCHEMA_256, SCHEMA_257,
 ];
 
 /// What a migration does to the releases before it.
@@ -370,7 +370,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 255 only adds `claim_waits` and the triggers that keep it, which write only it: a release
     // before it raises no alarm for a claim that never came back.
     Kind::Additive,
-    // 256 only adds the tables of a plan approved before its task: a release before it carries no
+    // 256 only adds `doings` and `doing_posts`: a release before it serves no `doing` and posts
+    // none, and leaves the rows.
+    Kind::Additive,
+    // 257 only adds the tables of a plan approved before its task: a release before it carries no
     // approval over, so the approval step asks as before, and leaves the rows.
     Kind::Additive,
 ];

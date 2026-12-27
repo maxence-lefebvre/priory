@@ -4,6 +4,36 @@ use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 
+mod latest;
+pub use latest::{Act, Cursor, LATEST_TAIL, Latest, latest};
+
+/// Opens the transcript at `path` to read, refusing what an agent could put in its place to hold
+/// or mislead the daemon: a file outside the transcript's folder through a symlink, and anything
+/// that is not a regular file, such as a FIFO, which the open never waits on.
+pub(crate) fn open(path: &Path) -> std::io::Result<File> {
+    let refused = |why: &str| std::io::Error::new(ErrorKind::InvalidInput, why.to_owned());
+    let target = std::fs::canonicalize(path)?;
+    let folder = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if !target.starts_with(std::fs::canonicalize(folder)?) {
+        return Err(refused("the transcript links out of its folder"));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NONBLOCK | libc::O_NOFOLLOW,
+    );
+    let file = options.open(&target)?;
+    if !file.metadata()?.is_file() {
+        return Err(refused("the transcript is not a regular file"));
+    }
+    Ok(file)
+}
+
 /// The tokens of the assistant messages in part of a Claude Code session transcript.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Usage {
@@ -28,7 +58,7 @@ pub struct Usage {
 /// read.
 pub fn usage(path: &Path, from: u64) -> Option<Usage> {
     let mut bytes = Vec::new();
-    match File::open(path) {
+    match open(path) {
         Ok(mut file) => {
             file.seek(SeekFrom::Start(from)).ok()?;
             file.read_to_end(&mut bytes).ok()?;
@@ -181,7 +211,7 @@ pub fn in_tool_call_at(path: &Path) -> std::io::Result<Option<bool>> {
 }
 
 fn tail_call(path: &Path, mut tail: u64) -> std::io::Result<Option<bool>> {
-    let mut file = std::fs::File::open(path)?;
+    let mut file = open(path)?;
     let size = file.metadata()?.len();
     loop {
         let from = size.saturating_sub(tail);
