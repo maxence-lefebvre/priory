@@ -7,7 +7,7 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. It also redraws History's costs and gives each abbot three views. This note turns
 that prototype into slices that each ship alone, and decides what the prototype left open.
 
-Status: designed. No slice is on `main`. Slices 5 and 6 are being built.
+Status: designed. No slice is on `main`. Slice 5 is in #1201, and slice 6 is being built.
 
 ## What is settled
 
@@ -333,10 +333,13 @@ and dark.
 4. **Review.** Panel tabs on request, the code across the window, the resize handle. Proof: the
    review stories, and #1199's width stories unchanged. This slice rebuilds `dist/diff/page.js`
    and the small part of `app.js` that holds the route.
-5. **Stages on the server.** Being built. The `stage` key and the rule in `priory-factory`, the
-   schema, the `workflows.md` key table, `check --explain`, `draw`, and `stage` in the task view and
-   `priory.task.posted`. Stage joins the PRD's Concepts table. Proof: a test that runs the rule over
-   the examples and expects 18, 20, 12 and 15.
+5. **Stages on the server.** In #1201. The `stage` key and the rule in `priory-factory`, the
+   schema, the `workflows.md` key table, `check --explain`, `draw`, and `stage` in the task list,
+   the task view and `priory.task.posted`. The daemon records each step's stage in the state file
+   when it starts and reloads, so every listing reads it without the factory. A changed stage posts
+   each active task once. Desk items carry none: the floor reads it from the list by task. Stage
+   joins the PRD's Concepts table. Proof: a test that runs the rule over the examples and expects
+   18, 20, 12 and 15, which it gives.
 6. **The agent's sentence on the server.** Being built. `doing` in the task view and in
    `priory.task.posted`, from the transcript's last tool call and last message and from progress,
    redacted. Proof: tests per source, for the order, the 10 minute fall back, the once-a-minute

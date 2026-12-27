@@ -127,11 +127,7 @@ pub fn apply(
                 return Ok(Err("id must be a task's number".to_owned()));
             };
             Ok(match listing::task(db, id)? {
-                Some(mut task) => {
-                    let stages = priory_factory::stage::Stages::of(factory);
-                    listing::with_stage(&mut task, &stages);
-                    Ok(task.to_string())
-                }
+                Some(task) => Ok(task.to_string()),
                 None => Err(format!("no task {id}")),
             })
         }

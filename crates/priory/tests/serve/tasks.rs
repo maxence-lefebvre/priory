@@ -141,8 +141,8 @@ next = { opened = "done", failed = "stop" }
 #[test]
 fn a_task_endpoint_names_the_stage_of_the_step_a_task_runs_or_waits_at() {
     let mut setup = Setup::new("task-stage", SERVE);
-    setup.seed();
     fs::write(setup.dir.join("factory/workflows/implement.toml"), STAGED).unwrap();
+    setup.seed();
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
     let address = setup.start(&["serve", &setup.factory()]);
     let stage = |state: &str, step: &str| {
@@ -151,7 +151,21 @@ fn a_task_endpoint_names_the_stage_of_the_step_a_task_runs_or_waits_at() {
             [state, step],
         )
         .unwrap();
-        api(&address, "/api/tasks/1")["stage"].clone()
+        let listed = |path: &str| {
+            let tasks = api(&address, path)["tasks"].clone();
+            let one = tasks
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|task| task["id"] == 1);
+            one.map(|task| task["stage"].clone())
+        };
+        let shown = api(&address, "/api/tasks/1")["stage"].clone();
+        assert_eq!(listed("/api/tasks?all=1"), Some(shown.clone()), "{state}");
+        if state != "done" {
+            assert_eq!(listed("/api/tasks"), Some(shown.clone()), "{state}");
+        }
+        shown
     };
 
     assert_eq!(stage("running", "implement"), "build");
@@ -431,12 +445,7 @@ fn task_json_prints_the_task_endpoints_body() {
     setup.seed();
     let address = setup.start(&["serve", &setup.factory()]);
 
-    let output = setup
-        .command()
-        .env("PRIORY_FACTORY", setup.factory())
-        .args(["task", "1", "--json"])
-        .output()
-        .unwrap();
+    let output = setup.priory(&["task", "1", "--json"]);
     succeeded(&output);
     let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
 

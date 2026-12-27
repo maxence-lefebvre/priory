@@ -509,39 +509,75 @@ fn an_hour_of_check_runs_on_7500_tasks_860_claims_and_300000_inbox_rows() {
     assert_eq!(played.posts, 1_200, "the first 20 changed pages, each pass");
 }
 
-/// A factory whose workflow `ship` has a Build, a Review and a Land step.
-fn staged() -> Factory {
+/// The workflows of a factory whose `ship` has a Build, a Review and a Land step, with `approve`
+/// also given `extra`.
+fn ship(
+    extra: &str,
+) -> std::collections::BTreeMap<
+    String,
+    priory_factory::factory::Loaded<priory_factory::factory::Workflow>,
+> {
     let thread = format!("{:?}", std::thread::current().id()).replace(['(', ')'], "");
     let dir = std::env::temp_dir().join(format!("priory-stage-{}-{thread}", std::process::id()));
+    let workflow = format!(
+        "start = \"build\"\n\n[[steps]]\nid = \"build\"\ndecides = \"model\"\nagent = \"a\"\n\
+         prompt = \"Build.\"\neffect = \"reversible\"\nnext = {{ passed = \"approve\" }}\n\n\
+         [[steps]]\nid = \"approve\"\ndecides = \"human\"\neffect = \"none\"\n{extra}\
+         options = [\"open\"]\napproves = [\"open\"]\nnext = {{ open = \"open\" }}\n\n\
+         [[steps]]\nid = \"open\"\ndecides = \"code\"\naction = \"open-pr\"\n\
+         effect = \"irreversible\"\nnext = {{ opened = \"done\" }}\n"
+    );
     for (path, text) in [
         ("factory.toml", "name = \"demo\"\n"),
         (
             "agents/a/agent.md",
             "+++\ndescription = \"Builds.\"\nharness = \"claude-code\"\n+++\n",
         ),
-        (
-            "workflows/ship.toml",
-            "start = \"build\"\n\n[[steps]]\nid = \"build\"\ndecides = \"model\"\nagent = \"a\"\n\
-             prompt = \"Build.\"\neffect = \"reversible\"\nnext = { passed = \"approve\" }\n\n\
-             [[steps]]\nid = \"approve\"\ndecides = \"human\"\neffect = \"none\"\n\
-             options = [\"open\"]\napproves = [\"open\"]\nnext = { open = \"open\" }\n\n\
-             [[steps]]\nid = \"open\"\ndecides = \"code\"\naction = \"open-pr\"\n\
-             effect = \"irreversible\"\nnext = { opened = \"done\" }\n",
-        ),
+        ("workflows/ship.toml", workflow.as_str()),
     ] {
         let file = dir.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     }
-    let factory = priory_factory::factory::load(&dir).0;
+    let (factory, problems) = priory_factory::factory::load(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(factory.workflows.contains_key("ship"));
-    factory
+    assert!(problems.is_empty(), "{problems:?}");
+    factory.workflows
+}
+
+/// The posts sent so far, each as its key and the stage its task carries.
+fn posts(db: &Connection) -> Vec<(String, Value)> {
+    db.prepare(
+        "SELECT json_extract(message, '$.data.key'), json_extract(message, '$.data.task')
+         FROM sends WHERE json_extract(message, '$.type') = 'priory.task.posted' ORDER BY id",
+    )
+    .unwrap()
+    .query_map([], |row| {
+        let task: Value = serde_json::from_str(&row.get::<_, String>(1)?).unwrap();
+        Ok((row.get(0)?, task["stage"].clone()))
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+/// Ticks until a tick posts nothing, and returns what the ticks posted.
+fn settle(db: &mut Connection) -> Vec<(String, Value)> {
+    let before = posts(db).len();
+    let now = "2026-12-17T08:00:00Z".parse().unwrap();
+    loop {
+        let sent = posts(db).len();
+        crate::runners::tick(db, "desktop", &Default::default(), now, &mut None).unwrap();
+        if posts(db).len() == sent {
+            return posts(db).split_off(before);
+        }
+    }
 }
 
 #[test]
 fn a_post_names_the_stage_of_the_step_each_task_runs_or_waits_at() {
     let mut db = crate::state::memory();
+    crate::state::step_stages(&mut db, &ship("")).unwrap();
     db.execute_batch(
         "INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
            (1, 'cli:a', 'ship', 'build', 'running', 'cli', 'e1'),
@@ -551,25 +587,9 @@ fn a_post_names_the_stage_of_the_step_each_task_runs_or_waits_at() {
          INSERT INTO claims (key, runner, request) SELECT key, 'desktop', '{}' FROM tasks;",
     )
     .unwrap();
-    let now = "2026-12-17T08:00:00Z".parse().unwrap();
 
-    crate::runners::tick(&mut db, "desktop", &staged(), now, &mut None).unwrap();
-
-    let stages: Vec<(String, Value)> = db
-        .prepare(
-            "SELECT json_extract(message, '$.data.key'), json_extract(message, '$.data.task')
-             FROM sends WHERE json_extract(message, '$.type') = 'priory.task.posted' ORDER BY id",
-        )
-        .unwrap()
-        .query_map([], |row| {
-            let task: Value = serde_json::from_str(&row.get::<_, String>(1)?).unwrap();
-            Ok((row.get(0)?, task["stage"].clone()))
-        })
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap();
     assert_eq!(
-        stages,
+        settle(&mut db),
         [
             ("cli:a".to_owned(), json!("build")),
             ("cli:b".to_owned(), json!("review")),
@@ -580,12 +600,73 @@ fn a_post_names_the_stage_of_the_step_each_task_runs_or_waits_at() {
 }
 
 #[test]
-fn another_runners_task_shows_the_stage_its_post_carries_and_none_from_an_older_runner() {
-    let db = crate::state::memory();
+fn an_upgrade_posts_each_active_task_once_and_a_changed_key_its_steps_tasks_only() {
+    let mut db = crate::state::memory();
     db.execute_batch(
-        "INSERT INTO remote_task_posts (runner, key, version, data) VALUES
-           ('laptop', 'cli:new', 2, '{\"key\": \"cli:new\", \"workflow\": \"ship\", \"step\": \"approve\", \"stage\": \"review\"}'),
-           ('laptop', 'cli:old', 1, '{\"key\": \"cli:old\", \"workflow\": \"ship\", \"step\": \"approve\"}');",
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 53)
+         INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           SELECT i, 'cli:task-' || i, 'ship', CASE WHEN i % 2 = 0 THEN 'approve' ELSE 'build' END,
+             CASE WHEN i % 2 = 0 THEN 'asleep' ELSE 'running' END, 'cli', 'e' || i FROM n;
+         INSERT INTO claims (key, runner, request) SELECT key, 'desktop', '{}' FROM tasks;",
+    )
+    .unwrap();
+    // Before the upgrade: every task posted with no stage, then three of them ended.
+    assert_eq!(settle(&mut db).len(), 53);
+    db.execute(
+        "UPDATE tasks SET state = 'done', step = 'done' WHERE id > 50",
+        [],
+    )
+    .unwrap();
+    assert_eq!(settle(&mut db).len(), 3);
+
+    crate::state::step_stages(&mut db, &ship("")).unwrap();
+    let upgraded = settle(&mut db);
+
+    assert_eq!(
+        upgraded.len(),
+        50,
+        "each active task once, in chunks of {CHUNK}"
+    );
+    assert!(
+        upgraded
+            .iter()
+            .all(|(_, stage)| stage == "build" || stage == "review")
+    );
+
+    crate::state::step_stages(&mut db, &ship("stage = \"plan\"\n")).unwrap();
+    let changed = settle(&mut db);
+
+    assert_eq!(changed.len(), 25, "the tasks asleep at approve");
+    assert!(changed.iter().all(|(_, stage)| stage == "plan"));
+    crate::state::step_stages(&mut db, &ship("stage = \"plan\"\n")).unwrap();
+    assert_eq!(
+        settle(&mut db),
+        [],
+        "a reload that changes nothing posts nothing"
+    );
+}
+
+#[test]
+fn another_runners_task_shows_the_stage_its_post_carries_and_none_from_an_older_runner() {
+    let mut db = crate::state::memory();
+    crate::state::step_stages(&mut db, &ship("")).unwrap();
+    db.execute_batch(
+        "INSERT INTO runner (id, name) VALUES (1, 'desktop');
+         INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (1, 'cli:mine', 'ship', 'open', 'queued', 'cli', 'e1');
+         INSERT INTO inbox (id, type, time, data, links, outcome) VALUES
+           ('r1', 'priory.task.requested', '2026-12-16T10:00:00Z', '{\"workflow\":\"ship\"}', '[]', 'ok');
+         INSERT INTO claims (key, runner, request) VALUES
+           ('cli:mine', 'desktop', 'r1'), ('cli:new', 'laptop', 'r1'), ('cli:old', 'laptop', 'r1'),
+           ('cli:moved', 'laptop', 'r1');
+         INSERT INTO held_states (key, runner, state, step, changed) VALUES
+           ('cli:new', 'laptop', 'asleep', 'approve', '2026-12-16T10:00:00Z'),
+           ('cli:old', 'laptop', 'asleep', 'approve', '2026-12-16T10:00:00Z'),
+           ('cli:moved', 'laptop', 'queued', 'open', '2026-12-16T10:00:00Z');
+         INSERT INTO remote_task_posts (runner, key, version, data) VALUES
+           ('laptop', 'cli:new', 2, '{\"key\": \"cli:new\", \"step\": \"approve\", \"stage\": \"review\"}'),
+           ('laptop', 'cli:old', 1, '{\"key\": \"cli:old\", \"step\": \"approve\"}'),
+           ('laptop', 'cli:moved', 3, '{\"key\": \"cli:moved\", \"step\": \"approve\", \"stage\": \"review\"}');",
     )
     .unwrap();
 
@@ -595,7 +676,24 @@ fn another_runners_task_shows_the_stage_its_post_carries_and_none_from_an_older_
             .unwrap()["stage"]
             .clone()
     };
+    let listed = crate::listing::recent_tasks(&db, None).unwrap();
+    let listed: Vec<(Value, Option<Value>)> = listed["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| (task["key"].clone(), task.get("stage").cloned()))
+        .collect();
 
     assert_eq!(shown("cli:new"), "review");
     assert_eq!(shown("cli:old"), Value::Null);
+    assert_eq!(
+        listed,
+        [
+            (json!("cli:mine"), Some(json!("land"))),
+            (json!("cli:moved"), None),
+            (json!("cli:new"), Some(json!("review"))),
+            (json!("cli:old"), None),
+        ],
+        "a post of an older step names no stage for the step its hold says now"
+    );
 }

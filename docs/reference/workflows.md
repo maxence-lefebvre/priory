@@ -369,7 +369,8 @@ it. Without the key, the first rule that matches sets it:
 
 `priory check` refuses an unknown value with the step's line and says nothing about a missing key.
 `priory check --explain` lists each step's stage and gives `key` or `rule` as the source.
-`priory draw` puts each stage's steps in a subgraph. A task's detail and its
+`priory draw` puts each stage's steps in a subgraph. The daemon records each step's stage when it
+starts and when it reloads the factory. The [task list](serve.md#tasks), a task's detail and its
 [`priory.task.posted`](events.md#priorytaskposted) give the stage of the step the task runs at, or
 waits at while queued, waiting or asleep. The stage is null once the task is at `done` or `stop`.
 

@@ -240,6 +240,39 @@ pub(crate) fn written_steps(
     tx.commit()
 }
 
+/// Records the stage of each workflow step, so a listing reads it without the factory. It writes
+/// only the rows that change, since each write bumps the revision every page reads.
+pub(crate) fn step_stages(
+    db: &mut Connection,
+    workflows: &BTreeMap<String, Loaded<Workflow>>,
+) -> rusqlite::Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "CREATE TEMP TABLE IF NOT EXISTS loaded_stages (workflow TEXT, step TEXT, stage TEXT)",
+        [],
+    )?;
+    tx.execute("DELETE FROM temp.loaded_stages", [])?;
+    for (name, workflow) in workflows {
+        for step in &workflow.value.steps {
+            let (stage, _) = priory_factory::stage::stage(&workflow.value, step);
+            tx.execute(
+                "INSERT INTO temp.loaded_stages (workflow, step, stage) VALUES (?1, ?2, ?3)",
+                params![name, step.id, stage.name()],
+            )?;
+        }
+    }
+    tx.execute_batch(
+        "DELETE FROM step_stages WHERE NOT EXISTS (SELECT 1 FROM temp.loaded_stages AS loaded
+           WHERE loaded.workflow = step_stages.workflow AND loaded.step = step_stages.step);
+         INSERT INTO step_stages (workflow, step, stage)
+           SELECT workflow, step, stage FROM temp.loaded_stages WHERE true
+           ON CONFLICT (workflow, step) DO UPDATE SET stage = excluded.stage
+           WHERE stage IS NOT excluded.stage;
+         DELETE FROM temp.loaded_stages;",
+    )?;
+    tx.commit()
+}
+
 /// Records each workflow's `wake_band`, so a wake reads it without the factory.
 pub(crate) fn wake_bands(
     db: &mut Connection,

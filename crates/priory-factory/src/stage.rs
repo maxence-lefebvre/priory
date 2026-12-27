@@ -1,6 +1,6 @@
 //! Which of the four stages a workflow step belongs to: its `stage` key, or the rule.
 
-use crate::factory::{Decider, Effect, Factory, Step, Workflow};
+use crate::factory::{Decider, Effect, Step, Workflow};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -41,34 +41,6 @@ impl Source {
             Source::Key => "key",
             Source::Rule => "rule",
         }
-    }
-}
-
-/// The stage of each step of a factory's workflows, by workflow name and step id.
-#[derive(Debug, Default, Clone)]
-pub struct Stages(BTreeMap<(String, String), Stage>);
-
-impl Stages {
-    pub fn of(factory: &Factory) -> Stages {
-        Stages(
-            factory
-                .workflows
-                .iter()
-                .flat_map(|(name, workflow)| {
-                    let workflow = &workflow.value;
-                    workflow
-                        .steps
-                        .iter()
-                        .map(move |step| ((name.clone(), step.id.clone()), stage(workflow, step).0))
-                })
-                .collect(),
-        )
-    }
-
-    /// The stage of step `step` of workflow `workflow`; none for `done`, `stop` or a step the
-    /// factory no longer has.
-    pub fn get(&self, workflow: &str, step: &str) -> Option<Stage> {
-        self.0.get(&(workflow.to_owned(), step.to_owned())).copied()
     }
 }
 

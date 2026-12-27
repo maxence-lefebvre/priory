@@ -481,12 +481,7 @@ pub(crate) fn task_json(task: &str) -> ExitCode {
             .and_then(|task| priory_core::diff::attach(&db, &runtime::home(), id, task))
             .map_err(|error| error.to_string())?
         {
-            Some(mut task) => {
-                if let Some(dir) = priory_factory::factory::named_folder(None) {
-                    let factory = priory_factory::factory::load(&dir).0;
-                    let stages = priory_factory::stage::Stages::of(&factory);
-                    listing::with_stage(&mut task, &stages);
-                }
+            Some(task) => {
                 state::emit(&task.to_string());
                 Ok(())
             }

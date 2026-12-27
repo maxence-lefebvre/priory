@@ -364,8 +364,11 @@ cut to 120 characters), `batch` (the id of the batch it is an entry
 or the planning task of, or null), `labels` (its labels as an object, which
 [runner filters](runners.md#filters) match), `added_by` (the outside session that added it through
 [`priory mcp --outside`](../daemon/tools.md#the-outside-server), or null), `stack`, `relations`
-and `changed`, when the task last [changed since `me` looked](../daemon/desk.md#changed-marks),
-or null, and `turn`, [whose turn it is](#turn). The listing also carries `last_visit`, the time
+`changed`, when the task last [changed since `me` looked](../daemon/desk.md#changed-marks),
+or null, `turn`, [whose turn it is](#turn), and `stage`, the [stage](workflows.md#stages) of the
+step the task runs at or waits at, as the daemon last loaded the factory: `plan`, `build`,
+`review` or `land`, or null at `done`, `stop` or a step the factory no longer has. Desk items carry
+no `stage`: read it here by the item's `task`. The listing also carries `last_visit`, the time
 of that visit, or null. See Grades in [tools.md](tools.md#grades).
 
 In a factory of several runners, each task also has `runner`, this runner's name, `hold`, the
@@ -378,6 +381,7 @@ The list then adds, after this runner's tasks, each task another runner holds wh
 | ----- | ---- | ------- |
 | `id` | null | The task's number stays on its runner |
 | `state`, `step` | string or null | The state and step that runner's last held message said. Null from a build that sends none |
+| `stage` | string | The stage the task's newest [post](#another-runners-task-in-detail) names, set only when that post's `step` is `step`. Absent from an older runner's post, and never worked out from this machine's factory |
 | `changed` | null | Another runner's task gets no changed mark yet |
 | `key` | string | The task's key |
 | `runner` | string | The runner that holds it |
@@ -508,9 +512,7 @@ first created from, or null for a task with no worktree yet or one created befor
 `auto_answer` (`high`, `medium` or null; see [triggers.md](triggers.md#auto_answer)), `lead` (the agent that answers a `hands-off` task's asks, or null), `merge_risk` (as in
 [Asks](#asks)), `plan_goal`, `plan_testing`, `plan_brief` and `verification` (what the latest result that gave
 them sent as its `goal`, `testing`, `brief` and `verification`, else null; see [`result`](tools.md#resultoutcome-summary-evidence-commit-reason-confidence-rationale-branches-risk-goal-testing-brief-verification-feedback-replies-batch-links)),
-`stage` (the [stage](workflows.md#stages) of the step the task is at: `plan`, `build`, `review` or
-`land`, or null at `done`, `stop` or a step the factory no longer has; `priory task ID --json`
-gives it only when `PRIORY_FACTORY` names the factory),
+`stage` (as in [Tasks](#tasks)),
 and these arrays, oldest first unless the table says otherwise:
 
 | Field | Each entry |

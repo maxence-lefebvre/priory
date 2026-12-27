@@ -122,12 +122,7 @@ struct RemoteActBody {
 /// for that runner and answers `202` with the submission. `None` for a task of this machine, named
 /// by its number.
 /// `GET /api/tasks/<runner>:<key>`, with the key percent-encoded: that task as its page shows it.
-pub(super) fn remote_task(
-    db: &Connection,
-    home: &std::path::Path,
-    stages: &priory_factory::stage::Stages,
-    named: &str,
-) -> Reply {
+pub(super) fn remote_task(db: &Connection, home: &std::path::Path, named: &str) -> Reply {
     let Some(named) = decode(named) else {
         return Reply::error(400, "the task is not percent-encoded UTF-8");
     };
@@ -136,8 +131,7 @@ pub(super) fn remote_task(
     };
     let shown = runners::remote_task(db, runner, key).and_then(|task| match task {
         // This runner's own task is its detail, with its diff.
-        Some(mut task) if let Some(id) = task["id"].as_i64() => {
-            crate::listing::with_stage(&mut task, stages);
+        Some(task) if let Some(id) = task["id"].as_i64() => {
             crate::diff::attach(db, home, id, Some(task))
         }
         Some(mut task) => {

@@ -1,7 +1,6 @@
 //! One task's page: its inbox, posts, debates, plan and pull request.
 
-use super::{CONDITIONS, asks_of, parse_json, parse_run, places, rows, usage_total};
-use priory_factory::stage::{Stage, Stages};
+use super::{CONDITIONS, STAGE, asks_of, parse_json, parse_run, places, rows, usage_total};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -165,7 +164,7 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
             "{} SELECT id, key, workflow, step, state, band, lane, reason, queue.place AS position,
                generation, retired, tldr, changed AS since, repo, branch, base_sha, grade, grade_reason,
                merge_risk, progress, plan_goal, plan_testing, plan_brief, verification, intervention, lead, auto_answer, batch, added_by,
-               intent, noop, coalesce(labels, '{{}}') AS labels, {CONDITIONS}
+               intent, noop, coalesce(labels, '{{}}') AS labels, {CONDITIONS}, {STAGE}
              FROM tasks LEFT JOIN queue USING (id) WHERE id = ?1",
             places()
         ),
@@ -278,14 +277,6 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
     task["pull_requests"] = json!(pulls);
     parse_json(&mut task);
     Ok(Some(task))
-}
-
-/// Sets `stage` on a task of this runner: the stage of the step it is at, or sits at between
-/// steps, or null at `done`, `stop` or a step the factory no longer has.
-pub fn with_stage(task: &mut Value, stages: &Stages) {
-    let workflow = task["workflow"].as_str().unwrap_or_default();
-    let step = task["step"].as_str().unwrap_or_default();
-    task["stage"] = json!(stages.get(workflow, step).map(Stage::name));
 }
 
 /// The state the newest event of a Linear task's issue names, as `name` and `at`, or null.

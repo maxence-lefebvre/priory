@@ -5,8 +5,6 @@ use super::{send, stamped};
 use crate::trace::Trace;
 use herdr_bus::Message;
 use jiff::Timestamp;
-use priory_factory::factory::Factory;
-use priory_factory::stage::Stages;
 use priory_intake::intake::TASK_POSTED;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
@@ -53,7 +51,8 @@ const PARTS: [&str; 18] = [
 
 /// What a task's page shows changed when this changes: its state, step, band, lane, progress,
 /// reason and TL;DR, its results, its asks' versions, its issue's newest event and its pull
-/// requests' newest event.
+/// requests' newest event, and an active task's stage. An ended task's said leaves the stage out,
+/// so an upgrade or a changed `stage` key posts each active task again once and no ended one.
 /// The `+` drops the key's text affinity, which would keep `inbox_by_issue` from serving the issue.
 const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.changed, '') || '|'
   || coalesce(tasks.band, '') || '|' || coalesce(tasks.lane, '') || '|'
@@ -69,18 +68,15 @@ const SAID: &str = "tasks.state || '|' || tasks.step || '|' || coalesce(tasks.ch
        SELECT substr(resource, 8) FROM pull_requests WHERE task = tasks.id
        UNION SELECT substr(resource, 8) FROM owns
          WHERE task = tasks.id AND resource LIKE 'github:%#%')
-       AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%')), 0)";
+       AND (inbox.type LIKE 'github.pull_request%' OR inbox.type LIKE 'github.check_run%')), 0)
+  || coalesce(CASE WHEN tasks.state NOT IN ('done', 'failed', 'dropped') THEN '|' ||
+     (SELECT stage FROM step_stages
+      WHERE step_stages.workflow = tasks.workflow AND step_stages.step = tasks.step) END, '')";
 
 /// Posts each task runner `me` holds whose page changed since it last said it: an active task, or
 /// one it posted before, so a task that ends posts its end. A task that ended before this runner
 /// first posted stays unposted.
-pub(super) fn tasks(
-    tx: &Transaction,
-    me: &str,
-    factory: &Factory,
-    now: Timestamp,
-) -> rusqlite::Result<()> {
-    let stages = Stages::of(factory);
+pub(super) fn tasks(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Result<()> {
     let changed = tx
         .prepare(&changed())?
         .query_map(params![me, CHUNK], |row| {
@@ -88,10 +84,9 @@ pub(super) fn tasks(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, said) in changed {
-        let Some(mut task) = crate::listing::posted(tx, id)? else {
+        let Some(task) = crate::listing::posted(tx, id)? else {
             continue;
         };
-        crate::listing::with_stage(&mut task, &stages);
         let key = task["key"].as_str().unwrap_or_default().to_owned();
         // One count for every task, so a later task of the same key posts over an earlier one.
         let version: i64 = tx.query_row(
