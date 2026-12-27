@@ -39,14 +39,14 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/runbooks` | | `runbooks`: the [runbook](#runbooks) of each going batch and each open standalone runbook, in the order they started |
 | `/api/runbooks?folded=ID,ID` | | the same, and `folded`: for each of at most 64 message ids that this machine has folded, `noted` or `refused`. An id it has not folded is left out. See [Runbook writes](serve-writes.md#runbook-writes) |
 | `/api/views` | `priory views --json` | an object: [Views](#views) |
-| `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; and `bands`, its bands in order |
+| `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; `bands`, its bands in order; and `repos`, each repository the factory names, as it writes it, which Ctrl K offers to [review](#pull-request) |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
 | `/api/flows` | `priory flows --json` | an object: [Flows](#flows) |
 | `/api/reports` | `priory report list --json` | `reports`: each task's report on any runner as `task`, `date`, `greeting`, `put`, `runner` and `key`, newest first. A report of this machine has its task's number as `task` and null `runner` and `key`; another runner's has `<runner>:<number>`. See [runners.md](../daemon/runners.md#every-runners-reports) |
 | `/api/reports/latest` | `priory report show --json` | the [report](#report) written last on any runner, this machine's on a tie. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
 | `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report). `task` is a number of this machine, or `<runner>:<number>` for another runner's report |
 | `/api/usage` | | `accounts`: the daemon's Claude account with its plan windows against the factory's usage caps. See [Usage](#usage) |
-| `/api/costs?since=WINDOW&by=SPLIT` | `priory costs --json --since WINDOW --by SPLIT` | an object: [Costs](#costs) |
+| `/api/costs?since=WINDOW&by=SPLIT&machine=RUNNER` | `priory costs --json --since WINDOW --by SPLIT --machine RUNNER` | an object: [Costs](#costs) |
 | `/api/grades?since=WINDOW` | `priory grades --json --since WINDOW` | an object: [Grades](#grades) |
 | `/api/attention?since=WINDOW&by=SPLIT` | `priory report attention --json --since WINDOW --by SPLIT` | an object: [Attention](#attention) |
 | `/api/history?since=TIME&before=CURSOR&limit=N` | | a page of what was done for `me`, newest first. See [History](#history) |
@@ -60,6 +60,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/abbots/{id}` | `priory abbots --json` | one abbot with what needs you, what it closed and its automations. See [Abbots](#abbots) |
 | `/api/abbots/{id}/avatar` | | the abbot's avatar, a PNG or an SVG. See [Abbots](#abbots) |
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
+| `/api/pulls/{owner}/{name}/{number}` | | a pull request no task holds, or the task that holds it, for its review page. See [Pull request](#pull-request) |
 | `/api/tasks/{id}/review` | | the person's drafts on the task's pull request, the held review and the reviews sent. See [Reviews](#reviews) |
 | `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them, or of another runner's ask `<runner>:<ask>` once this machine fetched them. See [An ask's pictures](#an-asks-pictures) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
@@ -76,7 +77,7 @@ or a reason, is untrusted: render it as text.
 | ---- | ---- |
 | `200` | The endpoint answered |
 | `202` | A signed webhook delivery was taken: published, or dropped on purpose |
-| `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; `/api/runbooks` has a parameter other than `folded`, or more than 64 ids or one that is not a message id; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since` and `by`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), or a `by` other than the six [below](#costs); `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; `/api/search` lacks `q` or has a parameter out of range, as [Search](#search) lists; a write's body is not the shape [below](serve-writes.md#writes); a keys body whose text or key the [Keyboard](serve-writes.md#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
+| `400` | The request does not parse, or its target does not start with `/`; `/api/events` lacks `since` or has a parameter out of range; `/api/desk` has a parameter other than `person`, or a broken escape; `/api/asks` has a parameter other than `band`, `risk` and `all=1`, a band the factory does not have, or a risk other than the eight [below](#asks); `/api/tasks` has a parameter other than `all=1`, or a `pr` that is not a pull request such as `github:owner/repo#7`; `/api/runs` has a parameter other than `all=1`; `/api/runbooks` has a parameter other than `folded`, or more than 64 ids or one that is not a message id; a run screen's `history` is not a whole number; `/api/costs` has a parameter other than `since`, `by` and `machine`, a broken escape, a `since` that cannot form a window (see [trace.md](../daemon/trace.md#costs)), a `by` other than the seven [below](#costs), or a `machine` that is not a runner of the factory; `/api/attention` has a `machine`; `/api/grades` has a parameter other than `since`, a broken escape, or a `since` that does not parse; `/api/attention` has the same faults, with a `by` other than the three [below](#attention); `/api/journals/{trigger}` has a parameter other than `before` and `kind`, a `before` that is not a whole number, or a broken escape; a journal's documents path has any parameter; `/api/search` lacks `q` or has a parameter out of range, as [Search](#search) lists; a write's body is not the shape [below](serve-writes.md#writes); a keys body whose text or key the [Keyboard](serve-writes.md#keyboard) section refuses; for a webhook, it sends two `Content-Length`, or its payload lacks a field its event needs |
 | `401` | The token is missing or wrong on a path under `/api`; for a webhook, the signature is |
 | `403` | A `POST` or `DELETE` carries an `Origin` whose host and port differ from its `Host`, such as a page on another site, and that is not one of [`[serve] extension_origins`](factory.md#serve). Or a keys or keyboard return request whose secret matches no open grant of the run |
 | `404` | No such path, task, report, ask, batch, memory candidate, evidence item, abbot, avatar or web view file; a run screen whose run ended or does not exist; any run screen with `[serve] terminal = "off"`; any [keyboard](serve-writes.md#keyboard) path, for any method, unless `[serve] terminal = "type"` |
@@ -707,6 +708,68 @@ read and 29 to 34 ms after. With a diff that fails, it took 53 to 58 ms on the f
 27 ms while the failure was kept. Before the reads were hardened, the same build took 122 to 130 ms
 and 34 to 39 ms, on a branch of 301 files.
 
+## Pull request
+
+The [review page](../design/review-any-pull-request.md) of a pull request that no task holds, such
+as a teammate's, reads four endpoints under `/api/pulls/{owner}/{name}/{number}`. Each shares its
+handler with a task's read of the same name:
+
+| Endpoint | Answers as |
+| -------- | ---------- |
+| `GET /api/pulls/{owner}/{name}/{number}` | The pull request, below |
+| `GET /api/pulls/{owner}/{name}/{number}/files[?base=SHA&head=SHA]` | [`/api/tasks/{id}/files`](#get-apitasksidfilesbaseshaheadsha) |
+| `GET /api/pulls/{owner}/{name}/{number}/diff?path=PATH&base=SHA&head=SHA[&from=N]` | [`/api/tasks/{id}/diff`](#get-apitasksiddiffpathpathbaseshaheadshafromn) |
+| `GET /api/pulls/{owner}/{name}/{number}/description` | [`/api/tasks/{id}/description`](#get-apitasksiddescription), always from GitHub |
+
+The server checks the address before it reads the state, GitHub or git:
+
+| Status | When |
+| ------ | ---- |
+| `400` | The owner or name starts with a dash, holds a character GitHub's names do not, is `.` or `..`, or the address holds an escape or an empty or extra segment. Or the number is not 1 to 18 digits with no leading zero |
+| `404` | No factory names the repository: no `[repos]` key, sweeper repository or trigger's `repo`. The error is "Priory does not know other/name: no factory names it." Case does not count, and every read uses the factory's own spelling |
+
+One `gh` read of `repos/{owner}/{name}/pulls/{number}` gives the base branch, the head, the state
+and the author. It runs through the intake's `gh` login, gets 10 s with no retry, and is kept 60 s,
+a failure 30 s. A second request waits for the read in flight, so a page's four reads make one
+GitHub call. The fetch then pins the base's tip and `refs/pull/{number}/head` in the repository's
+mirror, under `refs/priory/pulls/{number}/`, with its record in `priory/pull-{number}.json`. One
+fetch runs per repository at a time, as for a task's diff.
+
+A merged pull request pins the base commit GitHub names in place of the base branch's tip, so one
+merged with a merge commit keeps its diff. When GitHub no longer has that commit, the branch's tip
+pins. Its fetch stops once the pin holds the head and the base commit GitHub names: a push before
+the merge that no read fetched is fetched once more, and so is a pin of the branch's tip. While
+GitHub does not answer, the last pin shows and nothing is fetched. When the diff's head is not
+GitHub's head, the page says so. A fetch that runs past its limit backs off only that pull
+request's or task's next fetch, not the repository's.
+
+The mirror keeps a pull request's commits while a read touched its record in the last 24 h, at
+most for the 32 pull requests read last. The prune after each fetch of the repository drops the
+others' refs and records, and `git gc --auto` frees their objects on its own expiry. So the mirror
+holds the repository's history, the tasks' commits and the unique commits of at most 32 pull
+requests.
+
+`GET /api/pulls/{owner}/{name}/{number}` answers `{"repo", "number", "task", "key"}` when the
+pull request is an active task's own, the newest one its branch opened, and reads nothing from
+GitHub. The page then opens that task's review. A task that reviews the pull request, waits on it
+or subscribes to it, or a stack's task whose own pull request is another, does not take the page.
+Otherwise it answers:
+
+| Field | Meaning |
+| ----- | ------- |
+| `repo`, `number`, `url` | The pull request |
+| `task` | `null` |
+| `read` | `ready`; `missing` when GitHub answers 404; `refused` when it answers 401 or 403; `away` when it does not answer, or answers 403 or 429 for a rate limit |
+| `reason` | With any `read` but `ready`: what is true and what to do. A 404 reads the repository once more, to say whether GitHub has no such pull request or shows no such repository to the login |
+| `title`, `author`, `branch` | Untrusted text from GitHub. `branch` is `null` once GitHub deleted the head's branch |
+| `state` | `open`, `closed` or `merged` |
+| `onto`, `head`, `updated_at` | The base branch, the head commit and when GitHub last changed the pull request |
+| `diff` | The diff's totals, as the [task's detail](#task-in-detail) gives them. While GitHub is away, the last fetch's commits with their age, or `failed` with none. `null` with `read` `missing` or `refused` |
+
+A page reads this and the description each time it opens, and this again only while `diff` is
+`busy` or when the person reads it again after a refusal, GitHub away or a failed fetch. It reads GitHub again only on a reload, so a push since the last read shows then. Once a
+diff is on screen, a read that fails keeps it.
+
 ## Guide
 
 A task's pull request has at most one review guide per head: up to 8 steps through the diff, a
@@ -1075,19 +1138,24 @@ reads `closed` until it merges, and a draft reads as an open one, such as `ready
 
 ## Costs
 
-`/api/costs` prices from the `prices.toml` of the factory `serve` runs, as of its last [reload](../daemon/reload.md). Both
-parameters are optional: `since` takes an RFC 3339 instant or a duration such as `30 days`, and `by`
-one of `workflow` (the default), `agent`, `model`, `machine`, `repo` and `lane`. See
-[trace.md](../daemon/trace.md#costs) for the windows, what each dimension reads, and how every
-runner's costs reach each machine.
+`/api/costs` prices from the `prices.toml` of the factory `serve` runs, as of its last [reload](../daemon/reload.md). Every
+parameter is optional: `since` takes an RFC 3339 instant or a duration such as `30 days`, `by`
+one of `workflow` (the default), `agent`, `model`, `machine`, `repo`, `lane` and `task`, and
+`machine` a runner of the factory, whose records and merges alone count. See
+[trace.md](../daemon/trace.md#costs) for the windows, what each dimension reads, how every
+runner's costs reach each machine, and which days are unknown.
+
+A runner's late cost messages change past days. Each one is an inbox entry, so it raises the
+revision, and a page that waits on [`/api/events`](#apievents) reads `/api/costs` again.
 
 | Field | Value |
 | ----- | ----- |
 | `by` | The split's dimension |
-| `current`, `previous` | The two windows: `since` and `until`, `since_day`, the local date `since` falls on in the daemon's timezone, as `days` are keyed, then a [total](#cost-total) and `merges` |
-| `days` | One entry per local day of either window with a record, a merge or a task ended or requested, oldest first: `day` (`YYYY-MM-DD`), a [total](#cost-total), `merges`, then the work merged: `added` and `deleted`, the lines of the merges whose lines are known, or null when none is; `lines_unknown`, the merges whose lines are unknown; `done`, `dropped` and `requested`, this machine's tasks; and `cost_per_1k_added_usd`, or null with no known line added or no cost. See [trace.md](../daemon/trace.md#costs) |
-| `split` | One entry per value of the current window's records, sorted: the value under the dimension's name, such as `"model": "claude-opus-5-5"`, and a [total](#cost-total) |
-| `scores` | One entry per value and scorer of the current window's scores, sorted: the value under the dimension's name, `scorer`, then the count of each verdict, `pass`, `fail`, `error` and `not_applicable`. A run counts once per scorer, with its latest score in the window |
+| `current`, `previous` | The two windows: `since` and `until`, `since_day`, the local date `since` falls on in the daemon's timezone, as `days` are keyed, then a [total](#cost-total), `merges`, and `missing`, the runners with an unknown day in the window, sorted |
+| `days` | One entry per local day of either window with a record, a merge, a task ended or requested, or a runner whose costs are unknown, oldest first: `day` (`YYYY-MM-DD`), a [total](#cost-total), `missing`, the runners whose costs of the day have not reached this machine, sorted, `merges`, then the work merged: `added` and `deleted`, the lines of the merges whose lines are known, or null when none is; `lines_unknown`, the merges whose lines are unknown; `landed`, the first 3 merges of the day as `pull_request` and `title`, or a null title; `landed_more`, the day's other merges; `done`, `dropped` and `requested`, this machine's tasks, null with a `machine` that is another runner; and `cost_per_1k_added_usd`, or null with no known line added or no cost. A day absent from both windows cost 0. When `missing` holds every runner the report counts, as on an unknown day of one `machine`, `cost_usd` and `cost_per_1k_added_usd` are null. See [trace.md](../daemon/trace.md#costs) |
+| `split` | One entry per value of the current window's records, sorted: the value under the dimension's name, such as `"model": "claude-opus-5-5"`, and a [total](#cost-total). By `task`: the 20 costliest tasks, costliest first, each with `title`, or null, and `machines`, the runners whose records it holds, sorted |
+| `split_rest` | By `task`: the current window's other tasks, as `tasks`, their count, and a [total](#cost-total). Null by any other dimension |
+| `scores` | One entry per value and scorer of the current window's scores, sorted, and by `task` only the tasks of `split`: the value under the dimension's name, `scorer`, then the count of each verdict, `pass`, `fail`, `error` and `not_applicable`. A run counts once per scorer, with its latest score in the window |
 | `caps` | One entry per spend cap: `scope` (`factory`, `trigger <name>` or `lane <lane>`), `period` (`task`, `day` or `week`), `cap_usd`, `spent_usd` and `task`. A `day` or `week` cap's `spent_usd` is what its window spent up to now, and `task` is null. A `task` cap's is the most an active task under it spent, and `task` names that task; both are null with no such task. See [spend.md](../daemon/spend.md) |
 | `held` | One entry per task held at a spend cap now, by task: `task`, its `key`, the cap it reached as `scope` and `period`, `cap_usd`, and `spent_usd`, what the cap counted when the task was held: the task's spend for a `task` cap, its window's for a `day` or `week` cap. See [spend.md](../daemon/spend.md#held-with-one-ask) |
 | `runners` | One entry per runner of the factory, sorted: `runner`, `last_seen`, when its lease was last renewed, or null, and `last_cost`, the `time` of its newest priced record this machine counts, or null. A view uses them to say whose costs may be late. Empty in a factory with no runner files |

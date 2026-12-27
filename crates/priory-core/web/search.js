@@ -55,6 +55,43 @@ export function localItems({ layout, desk, journals, reports }) {
   return [...pages, ...former, ...settings, ...asks, ...memories, ...kept, ...read];
 }
 
+// A GitHub owner, a repository's name and a pull request's number, as the server checks them too.
+const OWNER = "[A-Za-z0-9][A-Za-z0-9-]*";
+const NAME = "[A-Za-z0-9._][A-Za-z0-9._-]*";
+const NUMBER = "[1-9][0-9]{0,17}";
+const PULL_URL = new RegExp(`^(?:https?://)?(?:www\\.)?github\\.com/(${OWNER})/(${NAME})/pull/(${NUMBER})(?:[/?#].*)?$`, "i");
+const PULL_SHORT = new RegExp(`^(${OWNER})/(${NAME})#(${NUMBER})$`);
+const NUMBER_ONLY = new RegExp(`^#(${NUMBER})$`);
+
+/**
+ * The pull request `q` names: a pasted address, `owner/name#12`, or `#12` with no repository. Null
+ * for any other text. Nothing is read to know it.
+ */
+export function pullAddress(q) {
+  const text = q.trim();
+  const [, owner, name, number] = PULL_URL.exec(text) ?? PULL_SHORT.exec(text) ?? [];
+  if (owner && name !== "." && name !== "..") return { repo: `${owner}/${name}`, number };
+  const only = NUMBER_ONLY.exec(text);
+  return only ? { repo: null, number: only[1] } : null;
+}
+
+/**
+ * The Do rows that review the pull request `q` names: one for its repository, or one for each of
+ * `repos`, the repositories the factory names, for `#12`. A repository the factory does not name
+ * gets a row that says so, which opens the page that says so too. `repos` is null until it is read.
+ */
+export function reviewItems(q, repos) {
+  const named = pullAddress(q);
+  if (!named) return [];
+  const row = (repo, meta) => ({ group: "Do", title: `Review ${repo}#${named.number}`, meta, href: `/review/${repo}/${named.number}`, icon: "workflow", id: `review ${repo}` });
+  if (!named.repo) return (repos ?? []).map((repo) => row(repo, "A repository your factory names."));
+  const own = repos?.find((repo) => repo.toLowerCase() === named.repo.toLowerCase());
+  if (repos && !own) {
+    return [{ group: "Do", title: `Priory does not know ${named.repo}`, meta: "No factory names it, so Priory reads nothing of it.", href: `/review/${named.repo}/${named.number}`, icon: "triangle-alert", id: `review ${named.repo}` }];
+  }
+  return [row(own ?? named.repo, "Opens its diff here.")];
+}
+
 /** The commands, last: Add a task with the text typed, unless a draft already waits there, and the shortcuts sheet. */
 const commands = (q, drafted) => [
   { group: "Do", title: q && !drafted ? `Add a task: "${q}"` : "Add a task", meta: q && drafted ? "Your draft waits there" : undefined, act: "add", icon: "plus", shortcut: "N" },
@@ -71,13 +108,13 @@ const startsWith = (item, q) => [item.title, ...(item.also ?? [])].some((name) =
  * The local items whose title, meta or old name hold every word of `q`, each with its title marked.
  * One found by its old name says so, and `named` marks one whose name starts with `q`.
  */
-export function findLocal(items, q, { drafted = false } = {}) {
+export function findLocal(items, q, { drafted = false, repos = null } = {}) {
   const words = wordsOf(q);
   const text = words.join(" ");
   const held = (item) => words.every((word) => `${item.title} ${item.meta ?? ""} ${(item.also ?? []).join(" ")}`.toLowerCase().includes(word));
   const found = words.length ? items.filter(held) : items.filter((item) => (item.group === "Pages" && !item.former) || item.group === "Settings");
   const acts = commands(q.trim(), drafted).filter((item) => !words.length || item.act === "add" || words.every((word) => item.title.toLowerCase().includes(word)));
-  return [...found, ...acts].map(({ also, ...item }) => {
+  return [...found, ...reviewItems(q, repos), ...acts].map(({ also, ...item }) => {
     const was = words.length && !words.every((word) => `${item.title} ${item.meta ?? ""}`.toLowerCase().includes(word)) ? also?.find((name) => words.every((word) => name.toLowerCase().includes(word))) : null;
     return { ...item, meta: was ? `Was ${was}` : item.meta, named: Boolean(text) && NAMED.includes(item.group) && item.act !== "add" && startsWith({ title: item.title, also }, text), spans: marked(item.title, item.act ? [] : words) };
   });

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 mod fetched;
 mod parse;
+mod pulls;
 
 /// The most files the file list returns.
 pub const FILES: usize = 3_000;
@@ -45,8 +46,8 @@ const CLONE_WAIT: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone)]
 pub struct Located {
     wanted: fetched::Wanted,
-    /// The task's clone, for its branch's head alone.
-    clone: PathBuf,
+    /// The task's clone, for its branch's head alone: none for a pull request no task holds.
+    clone: Option<PathBuf>,
     branch: String,
     /// The head the intake last read from GitHub, which starts a fetch when it is new.
     hint: Option<String>,
@@ -66,12 +67,109 @@ struct At {
     clone_head: Option<String>,
 }
 
+/// A pull request no task holds, as one read of GitHub names it.
+#[derive(Debug, Clone)]
+pub struct Pull<'a> {
+    /// `owner/name`, which the caller checked and the factory names.
+    pub repo: &'a str,
+    pub number: u64,
+    /// The branch it goes into.
+    pub onto: &'a str,
+    pub merged: bool,
+    /// Its head's branch, if GitHub still has it.
+    pub branch: Option<&'a str>,
+    /// The head GitHub named, which starts a fetch when it is new.
+    pub head: Option<&'a str>,
+    /// The base commit GitHub names, pinned once the pull request is merged.
+    pub base: Option<&'a str>,
+    /// GitHub did not answer: the pin there is shows, and nothing is fetched.
+    pub away: bool,
+}
+
+/// Where the diff of `pull` is. Its commits are pinned apart from every task's.
+pub fn locate_pull_request(db: &Connection, home: &Path, pull: &Pull) -> rusqlite::Result<Located> {
+    let keep = kept_tasks(db, pull.repo)?;
+    let mut wanted = fetched::Wanted {
+        mirror: mirror(home, pull.repo),
+        url: format!("https://github.com/{}.git", pull.repo),
+        pin: fetched::Pin::Pull(pull.number),
+        names: fetched::Names::Pull {
+            number: pull.number,
+            onto: pull.onto.to_owned(),
+            merged: false,
+            base: pull.base.filter(|_| pull.merged).map(str::to_owned),
+        },
+        keep,
+    };
+    // A merged pull request stops fetching only once its pin holds the head and base GitHub names:
+    // a push before the merge that no read fetched is fetched once more. While GitHub is away, a
+    // fetch would pin the base branch's tip, which may hold the head already: none runs.
+    let pinned = fetched::read(&wanted).pinned;
+    if let fetched::Names::Pull { merged, .. } = &mut wanted.names {
+        *merged = pull.away || fetched::settled(pull.merged, pinned.as_ref(), pull.head, pull.base);
+    }
+    Ok(Located {
+        wanted,
+        clone: None,
+        branch: pull
+            .branch
+            .map_or_else(|| format!("pull/{}/head", pull.number), str::to_owned),
+        hint: pull.head.map(str::to_owned),
+    })
+}
+
+/// The base branch the last fetch of pull request `number` of `repo` pinned, read without
+/// fetching: what a page shows while GitHub does not answer.
+pub fn pinned_onto(home: &Path, repo: &str, number: u64) -> Option<String> {
+    let wanted = fetched::Wanted {
+        mirror: mirror(home, repo),
+        url: String::new(),
+        pin: fetched::Pin::Pull(number),
+        names: fetched::Names::Pull {
+            number,
+            onto: String::new(),
+            merged: false,
+            base: None,
+        },
+        keep: Default::default(),
+    };
+    fetched::read(&wanted).pinned.map(|pinned| pinned.onto)
+}
+
+fn mirror(home: &Path, repo: &str) -> PathBuf {
+    home.join("diffs").join(format!("{repo}.git"))
+}
+
+/// The tasks whose commits the mirror of `repo` keeps: those with a worktree or an open pull request.
+fn kept_tasks(db: &Connection, repo: &str) -> rusqlite::Result<std::collections::BTreeSet<i64>> {
+    let mut keep = db.prepare_cached(
+        "SELECT id FROM tasks WHERE repo = ?1 AND (worktree IS NOT NULL
+           OR id IN (SELECT task FROM pull_requests WHERE state = 'open'))",
+    )?;
+    keep.query_map([repo], |row| row.get(0))?.collect()
+}
+
 /// Why a task has no diff to show: `none` when there is nothing to read, `failed` when git
 /// failed, and `busy` when the other reads hold every reader.
 #[derive(Debug, Clone)]
 pub struct Missing {
     state: &'static str,
     reason: String,
+}
+
+impl Missing {
+    /// Nothing to read, as `reason` says: no git runs.
+    pub fn none(reason: String) -> Missing {
+        none(reason)
+    }
+
+    /// A failure outside git, such as GitHub's, as `reason` says.
+    pub fn failed(reason: String) -> Missing {
+        Missing {
+            state: "failed",
+            reason,
+        }
+    }
 }
 
 fn none(reason: String) -> Missing {
@@ -229,6 +327,7 @@ fn located(
                     number,
                     onto,
                     merged,
+                    base: None,
                 },
                 head,
             )
@@ -240,23 +339,16 @@ fn located(
             None,
         ),
     };
-    // The tasks whose commits the mirror keeps: those with a worktree or an open pull request.
-    let mut keep = db.prepare_cached(
-        "SELECT id FROM tasks WHERE repo = ?1 AND (worktree IS NOT NULL
-           OR id IN (SELECT task FROM pull_requests WHERE state = 'open'))",
-    )?;
-    let keep = keep
-        .query_map([&repo], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+    let keep = kept_tasks(db, &repo)?;
     Ok(Some(Ok(Located {
         wanted: fetched::Wanted {
-            mirror: home.join("diffs").join(format!("{repo}.git")),
+            mirror: mirror(home, &repo),
             url: format!("https://github.com/{repo}.git"),
-            task,
+            pin: fetched::Pin::Task(task),
             names,
             keep,
         },
-        clone: home.join("repos").join(&repo).join(".git"),
+        clone: Some(home.join("repos").join(&repo).join(".git")),
         branch,
         hint,
     })))
@@ -444,20 +536,17 @@ fn read_at(located: &Located, wait: Duration) -> Result<At, Missing> {
     }
     let branch_ref = format!("refs/heads/{}", located.branch);
     // An agent can make the clone's refs block git, so this read is short and its failure kept.
-    let key = (
-        located.clone.clone(),
-        "refs",
-        String::new(),
-        branch_ref.clone(),
-    );
-    let clone_head = kept(
-        &Mutex::new(Kept::new()),
-        key,
-        |_| 0,
-        || runtime::ref_targets(&located.clone, &[&branch_ref], CLONE_WAIT).map_err(failed),
-    )
-    .ok()
-    .and_then(|found| found.into_iter().next().flatten());
+    let clone_head = located.clone.as_ref().and_then(|clone| {
+        let key = (clone.clone(), "refs", String::new(), branch_ref.clone());
+        kept(
+            &Mutex::new(Kept::new()),
+            key,
+            |_| 0,
+            || runtime::ref_targets(clone, &[&branch_ref], CLONE_WAIT).map_err(failed),
+        )
+        .ok()
+        .and_then(|found| found.into_iter().next().flatten())
+    });
     Ok(At {
         git_dir: git_dir.clone(),
         onto: pinned.onto.clone(),
@@ -820,4 +909,64 @@ fn hunk_json(hunk: &parse::Hunk) -> Value {
         "header": hunk.header,
         "lines": lines,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn while_github_is_away_a_pinned_pull_request_fetches_nothing() {
+        let home = std::env::temp_dir().join(format!("priory-away-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE tasks (id INTEGER, repo TEXT, worktree TEXT);
+             CREATE TABLE pull_requests (task INTEGER, state TEXT);",
+        )
+        .unwrap();
+        let away = Pull {
+            repo: "owner/repo",
+            number: 12,
+            onto: "main",
+            merged: false,
+            branch: None,
+            head: None,
+            base: None,
+            away: true,
+        };
+        let pinned = fetched::Pinned {
+            at: 0,
+            onto: "main".to_owned(),
+            tip: "t".to_owned(),
+            head: "h".to_owned(),
+            source: "pull_request".to_owned(),
+            pull: Some(12),
+            known: None,
+        };
+        let record = fetched::Record {
+            pinned: Some(pinned),
+            problem: None,
+        };
+        fetched::write(
+            &locate_pull_request(&db, &home, &away).unwrap().wanted,
+            &record,
+        );
+
+        let frozen = |pull: &Pull| match locate_pull_request(&db, &home, pull).unwrap().wanted.names
+        {
+            fetched::Names::Pull { merged, .. } => merged,
+            fetched::Names::Branch { .. } => unreachable!("a pull request's names"),
+        };
+
+        assert!(frozen(&away), "the pin shows and no fetch is due");
+        assert!(
+            !frozen(&Pull {
+                away: false,
+                ..away
+            }),
+            "GitHub answers: a fetch may run"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

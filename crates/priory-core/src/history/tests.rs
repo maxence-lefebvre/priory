@@ -439,6 +439,7 @@ fn no_statement_reads_the_inbox_outside_its_range() {
             // A merge's title reads its task's request by id: one row, never a range.
             assert!(
                 step.ends_with("USING INDEX inbox_by_day (<expr>>? AND <expr><?)")
+                    || step.ends_with("USING INDEX inbox_closes_by_day (<expr>>? AND <expr><?)")
                     || step.ends_with("USING INDEX inbox_by_subject (subject=?)")
                     || step.contains("USING INDEX sqlite_autoindex_inbox_1 (id=?)"),
                 "{step}\nin the plan of {statement}:\n{plan}"

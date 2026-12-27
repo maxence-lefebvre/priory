@@ -190,12 +190,12 @@ fn costs_compare_this_week_from_monday_in_the_local_timezone_with_last_week() {
                      "until": "2026-11-17T11:00:00.000Z",
                      "cost_usd": 2.0, "tokens": { "input": 1_000_000, "output": 500_000,
                      "cache_read": 0, "cache_write": 0 }, "unpriced": [], "unknown": 0,
-                     "merges": 0 }),
+                     "merges": 0, "missing": [] }),
             &json!({ "since": "2026-11-08T23:00:00.000Z", "since_day": "2026-11-09",
                      "until": "2026-11-15T23:00:00.000Z",
                      "cost_usd": 5.0, "tokens": { "input": 3_000_000, "output": 1_000_000,
                      "cache_read": 0, "cache_write": 0 }, "unpriced": [], "unknown": 0,
-                     "merges": 0 }),
+                     "merges": 0, "missing": [] }),
         ]
     );
     let days: Vec<_> = costs["days"]

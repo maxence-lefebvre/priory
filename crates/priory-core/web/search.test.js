@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { placed } from "./frame.js";
-import { START, answered, filterCounts, findLocal, localItems, marked, rows, serverItem, slow, statusLine, typed, wordsOf } from "./search.js";
+import { START, answered, filterCounts, findLocal, localItems, marked, pullAddress, reviewItems, rows, serverItem, slow, statusLine, typed, wordsOf } from "./search.js";
 
 const LAYOUT = placed({ tabs: ["desk", "tasks", "workflow"].map((panel) => ({ panel })) });
 const TASK = { kind: "task", task: 7, key: "linear:ENG-7", title: "Export invoices", state: "running", href: "/tasks/7", turn: { party: "agent", why: "implement, run 3" }, passage: [{ text: "renders the ", match: false }, { text: "invoice", match: true }, { text: " row", match: false }] };
@@ -117,4 +117,33 @@ test("Add a task promises the text typed only when no draft waits in the Add she
   const add = (drafted) => findLocal([], "refund", { drafted }).find((item) => item.act === "add");
   assert.deepEqual([add(false).title, add(false).meta], ['Add a task: "refund"', undefined]);
   assert.deepEqual([add(true).title, add(true).meta], ["Add a task", "Your draft waits there"]);
+});
+
+test("a pasted address, owner/name#12 or #12 names a pull request, and any other text none", () => {
+  const pr = (repo, number) => ({ repo, number });
+  assert.deepEqual(pullAddress("https://github.com/acme/shop/pull/12"), pr("acme/shop", "12"));
+  assert.deepEqual(pullAddress("  github.com/acme/shop.web/pull/12/files?w=1#diff "), pr("acme/shop.web", "12"));
+  assert.deepEqual(pullAddress("http://www.github.com/Acme/Shop/pull/7"), pr("Acme/Shop", "7"));
+  assert.deepEqual(pullAddress("acme/shop#12"), pr("acme/shop", "12"));
+  assert.deepEqual(pullAddress("#12"), pr(null, "12"));
+  for (const text of ["", "#0", "#012", "#12a", "acme/shop#", "acme#12", "-acme/shop#12", "acme/-shop#12", "acme/..#12", "acme/.#12", "a/b/c#12", "acme/shop#12 more",
+    "https://github.com/acme/shop/issues/12", "https://evil.example/github.com/acme/shop/pull/12", "acme/shop#1234567890123456789", "acme/sh op#12", "ac.me/shop#12"]) {
+    assert.equal(pullAddress(text), null, text);
+  }
+});
+
+test("a review row needs no read: #12 gives one per named repository, and an unnamed one says so", () => {
+  const titles = (q, repos) => reviewItems(q, repos).map((item) => [item.title, item.href]);
+  assert.deepEqual(titles("acme/shop#12", null), [["Review acme/shop#12", "/review/acme/shop/12"]], "before the repositories are read");
+  assert.deepEqual(titles("ACME/shop#12", ["Acme/Shop"]), [["Review Acme/Shop#12", "/review/Acme/Shop/12"]], "the factory's spelling");
+  assert.deepEqual(titles("#12", ["acme/shop", "acme/api"]), [["Review acme/shop#12", "/review/acme/shop/12"], ["Review acme/api#12", "/review/acme/api/12"]]);
+  assert.deepEqual(titles("#12", null), []);
+  const [unknown] = reviewItems("other/thing#4", ["acme/shop"]);
+  assert.equal(unknown.title, "Priory does not know other/thing");
+  assert.equal(unknown.meta, "No factory names it, so Priory reads nothing of it.");
+  assert.equal(unknown.href, "/review/other/thing/4", "the page says so too, from the server's refusal");
+  assert.deepEqual(reviewItems("shop", ["acme/shop"]), []);
+  const found = findLocal(localItems({ layout: LAYOUT }), "acme/shop#12", { repos: ["acme/shop"] });
+  const doRows = found.filter((item) => item.group === "Do").map((item) => item.title);
+  assert.deepEqual(doRows.slice(0, 2), ["Review acme/shop#12", 'Add a task: "acme/shop#12"'], "the review comes before Add");
 });

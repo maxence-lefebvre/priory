@@ -1847,6 +1847,9 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .rvendq { font: 500 var(--type-body) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
 .rvhead .prpin { margin: 0; }
 .rvchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rvhead .rvwho { margin: 0; color: var(--text-3); font: 400 var(--type-caption) var(--font-ui); }
+.pagestate.rvnote h1 { margin: 0; font: 600 var(--type-page) var(--font-ui); color: var(--text); }
+.pagestate.rvnote > .ico { color: var(--warn-text); }
 .rvchips .tag { font: 500 13px/20px var(--font-ui); padding: 2px 8px; }
 .rvchips .tag.t-ok { background: var(--ok-soft); border-color: transparent; }
 .rvchips .tag.t-danger { background: var(--danger-soft); border-color: transparent; }

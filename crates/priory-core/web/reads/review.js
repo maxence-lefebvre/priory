@@ -1,8 +1,10 @@
 // The review page's reads: the diff's files at two commits, one file's hunks from a line on, the
 // pull request's description and the person's comments. Commits never change, so a refresh reads no diff again.
+import { apiOf, isPull } from "../review.js";
 import { session } from "../session.js";
 
-const path = (task, read, query) => `/api/tasks/${task}/${read}?${new URLSearchParams(query)}`;
+// `task` is a task's id, or a pull request's `owner/name/number` (review.js).
+const path = (task, read, query) => `${apiOf(task)}/${read}?${new URLSearchParams(query)}`;
 
 export const files = (task, base, head) => ({
   queryKey: ["review-files", task, base, head],
@@ -22,9 +24,19 @@ export const hunks = (task, file, base, head) => ({
   getNextPageParam: (last) => last.next ?? undefined,
 });
 
+/** The description: a task's is read again at each change of the state, and that of a pull request no task holds only as the page opens. */
 export const description = (task) => ({
   queryKey: ["review-description", task],
-  meta: { read: (api, signal) => api(`/api/tasks/${task}/description`, signal) },
+  meta: { once: isPull(task), read: (api, signal) => api(`${apiOf(task)}/description`, signal) },
+});
+
+/**
+ * A pull request no task holds, `owner/name/number`: its title, state, author and diff. Read once
+ * as the page opens, and again only while its first fetch runs: an open page never polls GitHub.
+ */
+export const pull = (id) => ({
+  queryKey: ["review-pull", id],
+  meta: { once: true, read: (api, signal) => api(`/api/pulls/${id}`, signal) },
 });
 
 /**
