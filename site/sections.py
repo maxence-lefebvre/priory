@@ -163,6 +163,7 @@ SECTIONS = [
         ("What agents know", [
             ("docs/daemon/skills.md", "skills"),
             ("docs/daemon/writing.md", "writing"),
+            ("docs/daemon/markdown.md", "markdown"),
             ("docs/daemon/guard.md", "guard"),
             ("docs/daemon/journals.md", "journals"),
             ("docs/daemon/search.md", "search"),
@@ -208,4 +209,6 @@ MERGED = [
     ("docs/daemon/kept-runs.html", "docs/daemon/sessions.md", "kept-runs"),
     ("docs/design/standalone-runbooks.html", "docs/daemon/runbooks.md", "standalone-runbooks"),
     ("project/design/standalone-runbooks.html", "docs/daemon/runbooks.md", "standalone-runbooks"),
+    ("docs/design/agent-markdown.html", "docs/daemon/markdown.md", "markdown-for-agent-text"),
+    ("project/design/agent-markdown.html", "docs/daemon/markdown.md", "markdown-for-agent-text"),
 ]

@@ -16,7 +16,9 @@ types one twice. `priory outbox` lists every prompt with its state.
 | `withdrawn` | Never typed: a person revived the task, the agent read it already as [news](routing.md#news-during-a-turn), or the pair it was about ended |
 
 The task page lists the task's `queued` and `held` prompts under its Say box, oldest first, from
-the task's [`prompts`](../reference/serve.md#task-in-detail).
+the task's [`prompts`](../reference/serve.md#task-in-detail). A queued prompt that holds a person's
+words keeps the task from sleeping or ending over them
+([runs.md](runs.md#a-persons-words-before-a-result)).
 
 For an `uncertain` prompt, Priory cannot tell whether the agent received the text, so it shows the
 prompt on the desk for a person to judge instead of typing it again. A cloud run's prompt is

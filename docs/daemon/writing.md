@@ -21,7 +21,7 @@ the agent's own instructions. The starters' guides are about 1 KB.
 Nine starters ship the same `WRITING.md`: question first, then the recommendation, what waits and
 what happens next, in plain words. Its last line says that agent text renders as GitHub markdown
 everywhere a person reads it. Most runs write no plan, so the groom step's own prompt says when a
-plan draws a chart ([agent-markdown.md](../design/agent-markdown.md#what-agents-are-told)).
+plan draws a chart ([markdown.md](markdown.md#what-agents-are-told)).
 `examples/writing.eval.toml` runs two cases that each end in an ask, with and without the guide, on
 Haiku (see [evaluating-a-prompt.md](../evaluating-a-prompt.md)).
 Its `shape` setting counts an ask as `short` when its question is one line of at most 25 words.

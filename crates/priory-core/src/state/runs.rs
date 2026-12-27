@@ -374,7 +374,14 @@ pub(crate) fn first_prompt(
                  ON CONFLICT (outbox) DO UPDATE SET said = said || char(10) || excluded.said",
                 params![prompt, id],
             )?;
+            tx.execute(
+                "INSERT INTO say_speakers (outbox, task) SELECT ?1, task FROM say_speakers
+                 WHERE outbox = ?2
+                 ON CONFLICT (outbox) DO UPDATE SET task = coalesce(say_speakers.task, excluded.task)",
+                params![prompt, id],
+            )?;
             tx.execute("DELETE FROM says WHERE outbox = ?1", [id])?;
+            tx.execute("DELETE FROM say_speakers WHERE outbox = ?1", [id])?;
             tx.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
         }
     }
