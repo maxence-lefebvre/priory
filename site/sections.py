@@ -40,6 +40,7 @@ SECTIONS = [
             ("docs/sending-traces-to-opentelemetry.md", "sending-traces-to-opentelemetry"),
             ("docs/sending-metrics.md", "sending-metrics"),
             ("docs/evaluating-a-prompt.md", "evaluating-a-prompt"),
+            ("docs/measuring-speed.md", "measuring-speed"),
         ]),
         ("Connect", [
             ("docs/installing-the-herdr-adapter.md", "installing-the-herdr-adapter"),

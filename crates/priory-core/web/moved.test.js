@@ -40,7 +40,7 @@ test("each address Work took lands on its group, with the rest of its query and 
   assert.equal(moved("/queue?view=running"), "/work?group=agents");
   assert.equal(moved("/queue?view=held#queue-held"), "/work?group=world#queue-held");
   assert.equal(moved("/queue?view=ended"), "/history?kind=ended");
-  assert.equal(moved("/runbooks"), "/work?group=runbooks");
+  assert.equal(moved("/runbooks"), "/work/runbooks", "the floor lists no runbooks: their page does");
   assert.equal(moved("/runbooks/invoice-review?filter=x"), "/work/runbooks/invoice-review?filter=x");
   assert.equal(moved("/?view=needs"), "/");
   assert.equal(moved("/?view=running"), "/work?group=agents");

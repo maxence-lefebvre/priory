@@ -8,6 +8,7 @@ import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
 import { history as address } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage, deskKey } from "./Desk.jsx";
+import { seedFlows } from "../.storybook/factory.js";
 
 // The Desk's card for each kind of ask: the card shows what the ask's page shows, and its dock
 // answers it. A text over 1 KiB parses in the built Markdown worker, which Storybook does not
@@ -44,6 +45,7 @@ const itemOf = (one) => ({ kind: "ask", id: one.id, task: one.task, key: one.key
 const deskOf = (one) => ({ revision: 4, counts: {}, items: [itemOf(one), TODO], ranked: [itemOf(one), TODO], next: null });
 
 const seeded = (one, read = null) => (cache) => {
+  seedFlows(cache);
   cache.setQueryData(keyOf("links"), []);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), deskOf(one));

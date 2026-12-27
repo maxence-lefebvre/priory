@@ -6,6 +6,7 @@ import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
 import { history as address } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage } from "./Desk.jsx";
+import { seedFlows } from "../.storybook/factory.js";
 
 // A queue jam of ten holders, which waits on the room, beside a turn of every kind that can be an
 // alarm, each with its longest real words. The jam stays out of the deck, and each alarm's whole title
@@ -45,6 +46,7 @@ const deskOf = (turns) => ({ revision: 4, counts: { asleep: 0 }, items: [...turn
 const TASKS = [7, 8, 9, 10].map((id) => ({ id, key: `ENG-${220 + id}`, state: id === 8 ? "failed" : "blocked", repo: "acme/shop", title: LONG, reason: "work stopped" }));
 
 const seedOf = (turns) => (cache) => {
+  seedFlows(cache);
   cache.setQueryData(keyOf("links"), []);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), deskOf(turns));

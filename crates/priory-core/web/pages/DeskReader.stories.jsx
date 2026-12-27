@@ -9,6 +9,7 @@ import { history } from "../reads/history.js";
 import { history as address } from "../router.js";
 import { session } from "../session.js";
 import { DeskDrawer, DeskList, DeskPage, deskKey } from "./Desk.jsx";
+import { seedFlows } from "../.storybook/factory.js";
 
 // The Desk as a list beside a reader: its 56 px rows, its key bar from 600 to 1023 px, and the
 // states a turn can be in when the person opens it. Its reads never answer, unless a story has a server.
@@ -21,6 +22,7 @@ const deskOf = (items, more = {}) => ({ revision: 4, counts: { asleep: 0 }, item
 const TODO = { kind: "todo", id: 5, what: "Renew the staging certificate", since: ago(30), priority: "info", turn: you("a to-do") };
 
 const seeded = ({ desk, asks = [], tasks = [] }) => (cache) => {
+  seedFlows(cache);
   cache.setQueryData(keyOf("links"), []);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), desk);

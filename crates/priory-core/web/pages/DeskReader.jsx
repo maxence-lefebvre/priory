@@ -1,21 +1,24 @@
 // The Desk's reader (DESIGN.md, Desk): one turn at a time under a bar with its place, its text at
 // most 680 px wide with its facts beside it, and its answer in the dock at its foot.
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { answeredBy, dismissable, heldOf, runnerOf, seenAgo, snoozeShortcut } from "../asks.js";
 import { ACTS, acts, actsOf, pressTask } from "../acts.js";
 import { TURN_KINDS, agentOf, batchParts, cardHref, cardKey, commentWords, noteView, stoppedView, taskRepo, turnKind } from "../desk.js";
+import { faceIndex, faces } from "../faces.js";
+import { agentsOf } from "../floor.js";
 import { role } from "../icons.js";
 import { session } from "../session.js";
 import { reviewHref, reviewable } from "../review.js";
 import { taskLabel } from "../tasks.js";
 import { age, ago } from "../times.js";
-import { Face } from "../components/Face.jsx";
+import { PixelFace } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { MenuItem, MenuLink, PopMenu } from "../components/PopMenu.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { Linked, Time } from "../components/Text.jsx";
 import { useStore, useTask } from "../hooks/useData.js";
+import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { AskDock, AskNotice, AskPanel, HeldAnswer, answers, dismiss, snooze, useShownGuard, writeAnswer } from "./Asks.jsx";
@@ -52,7 +55,7 @@ const Context = ({ item, ask, kind }) => {
 };
 
 /** The agent whose words follow, by its face, its name and its machine: agent text never reads as Priory's own. */
-const Byline = ({ agent, machine }) => <p className="by"><Face name={agent} size="sm" /><b>{agent}</b><span>{machine ? `Agent on ${machine}` : "Agent"}</span></p>;
+const Byline = ({ agent, face, machine }) => <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{machine ? `Agent on ${machine}` : "Agent"}</span></p>;
 
 // A stopped task: why it stopped, when, the last lines it left or its last result, and what its act does.
 const StoppedBody = memo(function StoppedBody({ item, tasks, repo, title, by }) {
@@ -235,7 +238,10 @@ export const Reader = memo(function Reader({ item, ask, data, order, place, next
   const task = useTask(own, { enabled: own != null && !runnerOf(ask) }).data;
   const agent = agentOf(task, ask?.run ?? null, item.step ?? ask?.step ?? null);
   // Words whose agent is unknown, such as an outside asker's, keep their heading.
-  const by = agent ? <Byline agent={agent} machine={runnerOf(ask) ?? task?.runner ?? data.queue?.runner ?? null} /> : null;
+  // The face the Work floor gives this agent: the factory's agents share out the 12 faces first.
+  const flows = useFlows().data;
+  const faceOf = useMemo(() => faces(agentsOf(flows).values()), [flows]);
+  const by = agent ? <Byline agent={agent} face={faceOf.get(agent) ?? faceIndex(agent)} machine={runnerOf(ask) ?? task?.runner ?? data.queue?.runner ?? null} /> : null;
   const kind = turnKind(item, ask);
   const guard = (event) => {
     if (takes(event)) return;

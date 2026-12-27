@@ -17,7 +17,7 @@ const { Place } = await import("./place.js");
 
 const SINCE = "2026-11-25T10:00:00Z";
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
-const task = (id, state, more = {}) => ({ id, key: `linear:ENG-${id}`, state, workflow: "build", step: "implement", lane: "web", runner: "workstation", since: SINCE, updated_at: SINCE, ...more });
+const task = (id, state, more = {}) => ({ id, key: `linear:ENG-${id}`, state, workflow: "build", step: "implement", stage: "build", lane: "web", runner: "workstation", since: SINCE, updated_at: SINCE, ...more });
 const TASKS = {
   revision: 9,
   tasks: [
@@ -30,12 +30,12 @@ const TASKS = {
     { key: "linear:ENG-264", runner: "desktop", hold: "kept", generation: 2, state: "waiting", workflow: "build", step: "implement", since: SINCE, last_seen: ago(42), title: "Reindex the catalog", turn: { party: "you", why: "desktop was last seen 42 min ago" } },
   ],
 };
-const QUEUE = { revision: 9, bands: ["now", "later"], waiting: [], ended: [task(9, "done")], up_next: [{ kind: "queued", task: 5, key: "linear:ENG-5", why: "first in the queue", at: SINCE }], lanes: [], unheard: [] };
+const QUEUE = { revision: 9, runner: "workstation", bands: ["now", "later"], waiting: [], ended: [task(9, "done")], up_next: [{ kind: "queued", task: 5, key: "linear:ENG-5", why: "first in the queue", at: SINCE }], lanes: [], unheard: [] };
 const RUNS = { runs: [{ run: 12, task: 1, key: "linear:ENG-1", step: "implement", started: ago(40), usual_ms: 6 * 60000, tail: { line: "cargo test: 41 passed" } }] };
 const K = (name) => JSON.stringify(keyOf(name, { all: { asks: false, tasks: false, runs: false } }));
 const DATA = { [K("tasks")]: TASKS, [K("queue")]: QUEUE, [JSON.stringify(["live-runs"])]: RUNS };
 
-function draw(t, { href = "/work", size = "wide", data = DATA, errors = {} } = {}) {
+function draw(t, { href = "/work?view=turn", size = "wide", data = DATA, errors = {} } = {}) {
   const cache = client({ api: async () => ({}) });
   for (const [key, value] of Object.entries(data)) cache.setQueryData(JSON.parse(key), value);
   for (const [key, [path, status]] of Object.entries(errors)) cache.getQueryCache().build(cache, { queryKey: JSON.parse(key) }).setState({ status: "error", error: Object.assign(new Error(`${path} answered ${status}`), { path, status }) });
@@ -77,7 +77,7 @@ test("a row's sentence leaves its group's words to a screen reader, and the meta
   assert.match(html, /<p class="turn"><span class="party">Waits for room:<\/span> queue position 2<\/p>/, "the words stay in the markup, for the CSS to hide by turn");
   assert.match(html, /<span class="meta"><span class="num">#2<\/span><a href="\/tasks\/6"[^>]*>.*?<\/a><span class="ws"><span>build, <\/span><span>implement<\/span><\/span><span class="xs">queued<\/span><span class="fit"><\/span><span class="xs">web<\/span><span class="xs">now<\/span><span class="rn">workstation<\/span><\/span>/);
   assert.match(html, /<div class="wboard">/, "two machines: the runner shows");
-  assert.match(draw(t, { href: "/work?view=machine" }), /<div class="wboard one">/, "by machine the group names it");
+  assert.match(draw(t, { href: "/work" }), /<div class="wboard one onfloor">/, "on the floor the band names it");
 });
 
 test("what waits on the person shows 3 rows and the count of the rest, and links the Desk", (t) => {
@@ -117,38 +117,28 @@ test("a pending move draws the row at its new place until the server's next read
   assert.equal(placed(groups, null), groups);
 });
 
-test("by machine, a silent machine may still run, and Give carries the CLI's warning with no force", (t) => {
-  const html = draw(t, { href: "/work?view=machine" });
-  order(html, 'aria-label="workstation"', "here, 1 running", 'aria-label="desktop"', "silent since 42 min, may still run", "Reindex the catalog", "Give to workstation");
-  assert.match(html, /desktop may still run ENG-264\. A give starts it over from its request, and it runs on both until desktop reads the claim\./);
-  const found = draw(t, { href: "/work?view=machine&q=catalog" });
-  assert.doesNotMatch(found, /aria-label="workstation"/, "the search leaves the workstation no row");
-  assert.match(found, /Give to workstation/, "Give still offers each machine that answers");
-  assert.match(html, /6 active, 1 quiet too long/);
-  assert.doesNotMatch(html, /lost|of \d runs|force/i);
-});
-
 const REMOTE = "desktop:linear%3AENG-264";
 const withTask = (id, value) => ({ ...DATA, [JSON.stringify(["task", id])]: value });
 
-test("another machine's task shows no live line, diff or screenshot in the pane", (t) => {
+test("another machine's task shows no live line, diff or screenshot in the reader", (t) => {
   const html = draw(t, { href: `/work?task=${encodeURIComponent(REMOTE)}`, data: withTask(REMOTE, TASKS.tasks.at(-1)) });
   const pane = html.slice(html.indexOf('class="wpane"'));
   assert.match(pane, /Reindex the catalog.*Open the task.*>Resume<.*>Cancel task<.*>Release</, "a kept task keeps Release");
   assert.doesNotMatch(pane, /class="wtail"|class="diff"|screenshot|class="term/);
 });
 
-test("a held task's pane keeps its turn, which names its reason and conditions, and Cancel", (t) => {
-  const held = { ...TASKS.tasks[3], revision: 4 };
+test("a held task's reader keeps its turn, which names its reason and conditions, and Cancel, and no terminal", (t) => {
+  const held = { ...TASKS.tasks[3], revision: 4, runs: [{ id: 3, tmux: "priory-7" }] };
   const html = draw(t, { href: "/work?task=7", data: withTask(7, held) });
   const pane = html.slice(html.indexOf('class="wpane"'));
   assert.match(pane, /held: until the release/);
   assert.match(pane, /id="pane-act-7-cancel"/);
+  assert.match(pane, /aria-label="Close the task"/);
+  assert.doesNotMatch(pane, /id="terminal"/, "the terminal is on the task's page");
 });
 
-test("a held task keeps its reason, and the lane view groups A to Z", (t) => {
+test("a held task keeps its reason By turn", (t) => {
   assert.match(draw(t), /<span class="ti">Kept back<\/span>.*?held: until the release/);
-  order(draw(t, { href: "/work?view=lane" }), "web", "Reindex the catalog");
 });
 
 test("a phone draws the groups one under the other, and opens a row's page", (t) => {
@@ -159,15 +149,17 @@ test("a phone draws the groups one under the other, and opens a row's page", (t)
   assert.doesNotMatch(html, /data-pane=/);
 });
 
-test("a wide screen opens a row in the side pane, and a key bar shows the keys", (t) => {
-  const html = draw(t, { href: "/work?task=5" });
+test("a wide screen opens a row in the reader, and a key bar shows the keys; with no pick, no reader", (t) => {
+  const html = draw(t, { href: "/work?view=turn&task=5" });
   assert.match(html, /data-href="\/tasks\/5" data-pane="5" aria-current="true"/);
   assert.match(html, /class="keybar"/);
+  assert.doesNotMatch(draw(t), /class="wpane"/);
 });
 
 test("a search or a filter that leaves nothing says so, and a failed read says what failed", (t) => {
   assert.match(draw(t, { href: "/work?q=zzz" }), /No active task matches “zzz”\./);
   assert.match(draw(t, { data: { [K("tasks")]: { revision: 1, tasks: [] } } }), /No active task\. Add one with \+, or run priory add\./);
+  assert.match(draw(t, { href: "/work", data: { [K("tasks")]: { revision: 1, tasks: [] }, [K("queue")]: QUEUE } }), /<h2 id="work-machine-workstation-h">.*?Nothing runs here, and nothing waits on you\./, "the floor of an idle factory still draws this machine");
   assert.match(draw(t, { data: {}, errors: { [K("tasks")]: ["/api/tasks", 500] } }), /<h2>Could not load tasks<\/h2><p>The server answered 500\./);
 });
 
@@ -213,13 +205,6 @@ test("a reason that holds the whole queue shows once in its head", (t) => {
   assert.equal(html.split('<div role="listitem" class="drag"').length, 3, "each queued task still shows once");
 });
 
-test("Give offers this machine when no machine but the silent one holds a task", (t) => {
-  const remote = TASKS.tasks.filter((each) => each.runner === "desktop");
-  const html = draw(t, { href: "/work?view=machine", data: { ...DATA, [K("tasks")]: { ...TASKS, tasks: remote }, [K("queue")]: { ...QUEUE, runner: "workstation" } } });
-  assert.match(html, /Give to workstation/);
-  assert.doesNotMatch(html, /Give to desktop/, "never to the machine that holds it");
-});
-
 test("a done task's pane keeps Say while its pull request is open, so Rebase fills a draft the person sees", (t) => {
   const pull = { repo: "acme/shop", number: 212, url: "https://github.com/acme/shop/pull/212", base: "main", state: "open", checks: [], conflict: { base: "main", head: "abc", woken: null } };
   const done = { ...TASKS.tasks[5], revision: 4, repo: "acme/shop", pull_request: pull, pull_requests: [pull] };
@@ -230,8 +215,26 @@ test("a done task's pane keeps Say while its pull request is open, so Rebase fil
   assert.doesNotMatch(pane({ ...done, pull_request: { ...pull, state: "merged" }, pull_requests: [{ ...pull, state: "merged" }] }), /id="say"/, "a done task with no open pull request has none");
 });
 
-test("a view-only machine offers no Give to itself, which the server refuses", (t) => {
-  const remote = TASKS.tasks.filter((each) => each.runner === "desktop");
-  const html = draw(t, { href: "/work?view=machine", data: { ...DATA, [K("tasks")]: { ...TASKS, tasks: remote }, [K("queue")]: { ...QUEUE, runner: "viewer", view_only: true } } });
-  assert.doesNotMatch(html, /Give to viewer/);
+test("Work opens on the floor: a band per machine, the stage columns as headings, and the rest folded", (t) => {
+  const html = draw(t, { href: "/work" });
+  order(html, 'id="work-machine-workstation"', "Queued and waiting", 'Plan<span class="fn">0', 'Build<span class="fn">2', "Kept back", "Ship the invoices", 'id="work-machine-desktop"', "No stage", "desktop runs a release that sends no stage.", "Reindex the catalog");
+  assert.match(html, /<a class="fcard agent" href="\/tasks\/1" data-key="1" data-pane="1">/, "one link, so one stop, that opens the reader");
+  assert.doesNotMatch(html, />First</, "a queued task folds, and draws only once opened");
+  assert.match(html, /aria-checked="true"[^>]*><svg[^]*?<\/svg>Floor</, "the view control names each view beside its icon");
+});
+
+test("older addresses land: By machine on the floor, By lane and a group By turn", (t) => {
+  assert.match(draw(t, { href: "/work?view=machine" }), /class="floor"/);
+  assert.match(draw(t, { href: "/work?view=lane" }), /id="work-agents"/);
+  assert.match(draw(t, { href: "/work?group=room" }), /id="work-room"/);
+});
+
+test("a phone shows one machine at a time, with a switch that counts each one's stops", (t) => {
+  const stopped = task(3, "blocked", { title: "Stopped here", stage: "build", turn: { party: "you", why: "tests failed" } });
+  const html = draw(t, { href: "/work?machine=desktop", size: "compact", data: { ...DATA, [K("tasks")]: { ...TASKS, tasks: [...TASKS.tasks, stopped] } } });
+  assert.match(html, /<nav class="fswitch" aria-label="Machines"><a href="[^"]*machine=workstation">workstation<span class="fn stop">1<\/span><\/a><a href="[^"]*machine=desktop" aria-current="page">desktop<\/a><\/nav>/);
+  assert.doesNotMatch(html, /id="work-machine-workstation"/);
+  assert.match(html, /<a class="fcard yours" href="\/tasks\/desktop:linear%3AENG-264" data-key="desktop:linear%3AENG-264">/, "a phone opens the task's page, not a reader");
+  assert.match(html, /<details class="ffold wfind"><summary class="iconbtn" aria-label="Search and filter">/, "the search and the filters wait behind one button");
+  assert.match(draw(t, { href: "/work?q=perf", size: "compact" }), /<details class="ffold wfind" open="">.*aria-label="Search and filter"><svg[^]*?<\/svg><span class="num">1<\/span>/, "a search opens it and counts");
 });

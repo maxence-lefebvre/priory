@@ -65,27 +65,37 @@ answer. The desk's batch row opens the batch page, with each entry's state and w
 
 ![The ask "Open the pull request for ENG-212?" on a phone in light mode, on its task's page: the pull request with its checks, the steps, the question with its reasons, and the options open, recommended, and stop at the bottom.](../images/web-view-ask-390-light.png)
 
-Work, at `/work`, lists every active task once, under whose turn it is: With agents, Waiting
-for room, Waiting on the world, and Waits on you. A view file's `tasks`, `runs`, `queue` and
-`terminal` panels draw Work, once in each node. A live run's row shows its last terminal line, and a
-run quiet past twice its step's usual time, and never under 10 minutes, says both spans. Waiting for
-room is the queue in start order, band by band, and a row moves with its Move menu, a drag, or Alt
-and an arrow key, as `priory move` does. By machine groups the tasks by runner, says when a quiet
-one was last seen, and offers Give, as `priory give` does without `--force`. By lane groups them by
-lane. The view, the filters by state, lane, workflow and runner, and the search live in the
-address: `?view=machine`, `?state=held`, `?q=ENG`. On a wide screen a tap opens the task in a side
-pane, with its acts and, for a task on this machine, its live terminal. A task's page lists each of
-its runs in its thread, and `/tasks/<task>#run-<id>` opens the page at one run. `priory tasks`,
-`priory runs` and `priory queue` print the same tasks, runs and queue. Another runner's task opens
-its row in place, with the actions its hold allows: Resume, Cancel, Release and Say for a `kept`
-task, Cancel for a `waiting` one. Each goes to its runner through the log, and the row then shows
-"Sent to laptop: cancel", or what laptop did with it. The old `/tasks`, `/queue`, `/runs`,
-`/terminal` and `/runbooks` addresses redirect to Work with their query, and `/runs/<id>` opens
-that run on its task's page.
+Work, at `/work`, opens on the floor: a band per machine, with a column for each
+[stage](workflows.md#stages), Plan, Build, Review and Land. Each task that runs or waits on you
+has a card with its agent's face and name, one sentence of what the agent is doing, and how long.
+A sentence from the agent's message or progress is the agent's own, under its name. A tool call,
+a hold and every line Priory writes, such as "On `implement` for 3 min", are Priory's, in a
+quieter grey. A stopped task and a task that waits on you lead their column, and a band's stopped
+count jumps to the first. Queued and waiting tasks fold into the band's Queued and waiting line, and
+the tasks that ended in the last day into its Answered line. A band whose machine went quiet says
+since when it is away. A task from a release that sends no stage sits under the band's No stage.
+On a phone a switch shows one machine at a time. `m`, or By turn, lists every active task once
+under whose turn it is: With agents, Waiting for room, Waiting on the world, and Waits on you.
+A view file's `tasks`, `runs`, `queue` and `terminal` panels draw Work, once in each node. By turn,
+a live run's row shows its last terminal line, and a run quiet past twice its step's usual time,
+and never under 10 minutes, says both spans. Waiting for room is the queue in start order, band by
+band, and a row moves with its Move menu, a drag, or Alt and an arrow key, as `priory move` does.
+The view, the filters by state, lane, workflow and runner, and the search live in the address:
+`?view=turn`, `?state=held`, `?q=ENG`. The older `?view=machine` opens the floor, `?view=lane` By
+turn, and `?group=room` By turn at that group. On a wide screen a tap opens the task in a reader
+beside the list, with its turn, Say and acts. A task's page holds its live terminal, and lists each
+of its runs in its thread, and `/tasks/<task>#run-<id>` opens the page at one run. A task whose
+machine went quiet offers Give on its page, as `priory give` does without `--force`.
+`priory tasks`, `priory runs` and `priory queue` print the same tasks, runs and queue. Another
+runner's task opens in the reader, with the actions its hold allows: Resume, Cancel, Release and
+Say for a `kept` task, Cancel for a `waiting` one. Each goes to its runner through the log, and the
+task then shows "Sent to laptop: cancel", or what laptop did with it. The old `/tasks`, `/queue`,
+`/runs`, `/terminal` and `/runbooks` addresses redirect to Work with their query, and `/runs/<id>`
+opens that run on its task's page.
 
-![Work on a 1440 px screen in light mode: the head with By turn, the search box and the filters, then the columns With agents, Waiting for room with the bands today and later and each task's place and menu, and Waiting on the world above Waits on you, beside the side pane and the open runbooks.](../images/web-view-work-1440-light.png)
+![Work on a 1440 px screen in light mode: the floor's columns Plan, Build, Review and Land, then a band per machine with its running count, its folds and a card per task, each with its agent's face, its sentence and its age.](../images/web-view-work-1440-light.png)
 
-![Work on a phone in dark mode.](../images/web-view-work-390-dark.png)
+![Work on a phone in dark mode: the machine switch, then one machine's band with its stages one under the other.](../images/web-view-work-390-dark.png)
 
 ![A running task's page on a 1440 px screen in light mode: "Export invoices as PDF" at its implement step, its runs in the thread, and beside them the live terminal of run 108.](../images/web-view-task-1440-light.png)
 

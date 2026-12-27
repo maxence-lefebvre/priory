@@ -8,6 +8,7 @@ import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
 import { history as address } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage } from "./Desk.jsx";
+import { seedFlows } from "../.storybook/factory.js";
 
 // The Desk over seeded reads, whose reads never answer: a deck of turns with a stopped task first,
 // one where only an alarm waits, and a quiet one. A phone draws the card alone, a wide screen the
@@ -42,6 +43,7 @@ const READS = [
 ];
 
 const seeded = (read) => (cache) => {
+  seedFlows(cache);
   cache.setQueryData(keyOf("links"), []);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), read);

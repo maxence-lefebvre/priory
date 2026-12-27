@@ -53,7 +53,7 @@ export function moved(href, owners = null) {
   if (first === "tasks" && !id) return view === "changed" ? to("/history", {}, query, ["view"], hash) : view === "ended" ? to("/history", { kind: "ended" }, query, ["view"], hash) : work(TASKS[view]);
   if (first === "queue" && !id) return view === "ended" ? to("/history", { kind: "ended" }, query, ["view"], hash) : work(QUEUE[view] ?? "room");
   if ((first === "runs" || first === "terminal") && !id) return work("agents");
-  if (first === "runbooks") return id ? to(`/work/runbooks/${id}`, {}, query, [], hash) : work("runbooks");
+  if (first === "runbooks") return to(id ? `/work/runbooks/${id}` : "/work/runbooks", {}, query, [], hash);
   // The deck took the Asks list's open and snoozed asks, and History its answered and all.
   if (first === "asks" && !id) return deckList(view ?? "open", query, ["view"], hash);
   if (first === "reports") return to("/history", id ? { report: decoded(id) } : { kind: "report" }, query, [], hash);
