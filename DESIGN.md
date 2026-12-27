@@ -1480,8 +1480,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   shows only those files, in the same folders, under All and Outside as a segmented control. The
   diff lists the same files as the tree and opens the first of them. It also counts the changed
   lines of the steps' own files that no step shows, with one row per file that opens its first such
-  line, so a step on 5 of a file's 900 lines never counts the file as read. The station shows
-  whenever a file or a line is outside. All, a draft, or a file opened elsewhere brings every file
+  line, so a step on 5 of a file's 900 lines never counts the file as read. A file the guide lists
+  outside counts there only. When those lines do not read, it says "Could not count the lines no
+  step shows." with a ghost Retry. The station shows whenever a file or a line is outside, or the
+  count failed. All, a draft, or a file opened elsewhere brings every file
   back. A file with an open comment box stays listed.
 - **Quiz**: a card that blocks nothing: "Quiz, question 1 of 3", "A reading aid. It never blocks
   your answer or a merge.", the question, and up to four options as radio rows with their digit.

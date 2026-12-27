@@ -224,6 +224,8 @@ const StepCard = ({ step, total, ready, behind, onShow, onOpenFile, diff }) => (
   </li>
 );
 
+const UNCOUNTED = "Could not count the lines no step shows.";
+
 /** What no step shows: its files, its lines, and each file the guide's run did not read, and why. */
 const Outside = memo(function Outside({ walk, files, viewedOf, onOpenFile, wide }) {
   const out = walk.outside.files;
@@ -238,7 +240,8 @@ const Outside = memo(function Outside({ walk, files, viewedOf, onOpenFile, wide 
       <h2 id="gd-outside">Outside the guide</h2>
       <p>{out.length ? `The guide's steps show ${guided} of ${files.length} files. These ${out.length} are in no step. They are part of what you approve.` : "The guide's steps show every file."}</p>
       {all && left ? <meter className="gdmeter" min={0} max={all} value={all - here - unshown} aria-label="Changed lines a step shows" /> : null}
-      {all ? <p className="gdnote">{left ? `${all - here - unshown} of ${all} changed lines are in a step. ${here + unshown} are not.` : "Counting the changed lines no step shows."}</p> : null}
+      {walk.outside.failed ? <p className="gdnote warn" role="status">{UNCOUNTED}{" "}<button type="button" className="ghost" onClick={() => walk.outside.recount()}>Retry</button></p>
+        : all ? <p className="gdnote">{left ? `${all - here - unshown} of ${all} changed lines are in a step. ${here + unshown} are not.` : "Counting the changed lines no step shows."}</p> : null}
       {left?.length ? (
         <>
           <h3>Lines no step shows</h3>
@@ -291,7 +294,7 @@ export const GuideWalk = memo(function GuideWalk({ walk, files, viewedOf, onGo, 
           : <StepRow key={step.n} step={step} visited={walk.visited.includes(String(step.n))} onGo={onGo} />))}
       </ol>
       <ul className="gdstations">
-        {walk.stations.includes("outside") ? <li><button type="button" className="gdrow" onClick={() => onGo("outside")}><span className="gdnum out" aria-hidden="true"><Icon name="file-text" size="s13" /></span><span className="gdrowt"><span className="gdrowh">Outside the guide</span><span className="gdrowm">{`${walk.outside.files.length} ${walk.outside.files.length === 1 ? "file" : "files"}, ${outLines} lines`}</span></span></button></li> : null}
+        {walk.stations.includes("outside") ? <li><button type="button" className="gdrow" onClick={() => onGo("outside")}><span className="gdnum out" aria-hidden="true"><Icon name="file-text" size="s13" /></span><span className="gdrowt"><span className="gdrowh">Outside the guide</span><span className="gdrowm">{`${walk.outside.files.length} ${walk.outside.files.length === 1 ? "file" : "files"}, ${walk.outside.failed ? "lines not counted" : `${outLines} lines`}`}</span></span></button></li> : null}
         {walk.stations.includes("quiz") ? <li><button type="button" className="gdrow" onClick={() => onGo("quiz")}><span className="gdnum quiz" aria-hidden="true"><Icon name="circle-help" size="s13" /></span><span className="gdrowt"><span className="gdrowh">Quiz</span><span className="gdrowm">{`${walk.questions.length} ${walk.questions.length === 1 ? "question" : "questions"}, never blocks`}</span></span></button></li> : null}
       </ul>
     </div>
