@@ -189,12 +189,26 @@ It reads and prices the same records as `report --cost`, plus the costs other ru
   before a second runner joined, since it sends no cost while its factory has one runner. A machine that upgrades after another runner sent them counts them
   too: a build before cost messages kept each one in its `inbox` as `ignored`.
 - A runner on a build before cost messages sends none, so its costs show on its own machine only.
+- A runner that is away, its lease over, may hold costs it has not sent. So each local day after
+  the day of its `last_cost`, up to today, is unknown, not zero: the day names it in `missing`, and
+  each window names it too. A runner with no `last_cost` lacks every day while it is away. This
+  machine's runner, and a runner whose lease holds, lack no day. A day before `last_cost` with no
+  record from the runner is a real zero. Once the runner is back and its messages arrive, its
+  days fill in. A runner on a build before cost messages reads unknown while away and zero while
+  live.
+- `--machine RUNNER` counts only that runner's records: this machine's trace for its own runner,
+  else the runner's cost messages. It counts the merges of that runner's tasks too. Only this
+  machine knows its tasks ended and requested, so another runner's `done`, `dropped` and
+  `requested` read `-`, and `null` in `--json`. An unknown day of one machine has a null cost,
+  never `$0`.
 
 - Without `--since`, the current window starts this Monday at 00:00 local time (`TZ`) and ends
   now, and the previous window is the week before. With `--since`, which must start before now,
   the previous window has the current one's length and ends where it starts.
 - Days are local dates. A day appears once it has a record, a merge, or a task that ended or was requested.
-- `--by` defaults to `workflow`. `agent` reads `handler` or `summarizer` for those calls, and
+- `--by` defaults to `workflow`. `task` reads the task's key, so a task that ran on two runners
+  sums into one row, and the split keeps the 20 costliest tasks by dollars, costliest first, with
+  each one's title and runners, then one row for the other tasks. `agent` reads `handler` or `summarizer` for those calls, and
   `lane` is the lane the task has now. Another runner's record keeps the lane its task had when
   the record committed. A record with no `machine` reads its runner's name, and any other record
   with no value reads `-`.
@@ -209,6 +223,11 @@ It reads and prices the same records as `report --cost`, plus the costs other ru
   them. A day whose merges all have unknown lines reads `-`, and `null` in `--json`, never 0.
   When only some are unknown, the day sums the others, and its `notes` cell says
   `lines unknown for N merges`.
+- A day lists its first 3 merges with their titles in `--json`, and counts the others. A merge's
+  title is its close event's, else its task's, else the request another runner claimed, as
+  History names it.
+- A title is agent or issue text. The server sends its first line, without control characters,
+  cut to 120 characters.
 - `per_1k_added` divides the day's cost by its known lines added, per 1,000. It reads `-` when the
   day has no known line added or no cost. Its cost covers every merge of the day, so a day with
   unknown lines reads high: the note says so.

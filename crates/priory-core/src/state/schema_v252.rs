@@ -44,9 +44,22 @@ CREATE TABLE IF NOT EXISTS picture_sends (
 PRAGMA user_version = 252;
 ";
 
+// `priory costs` reads the cost messages of its windows by their record's time, each runner's
+// newest one, and the merged closes of its windows by day, not the whole inbox. The queries repeat
+// these expressions and the types literally.
+pub(super) const SCHEMA_253: &str = "CREATE INDEX IF NOT EXISTS inbox_costs_by_time
+  ON inbox (json_extract(data, '$.time')) WHERE type = 'priory.step.cost';
+CREATE INDEX IF NOT EXISTS inbox_costs_by_runner
+  ON inbox (json_extract(data, '$.runner'), json_extract(data, '$.time'))
+  WHERE type = 'priory.step.cost';
+CREATE INDEX IF NOT EXISTS inbox_closes_by_day
+  ON inbox (julianday(time)) WHERE type = 'github.pull_request.closed';
+PRAGMA user_version = 253;
+";
+
 // When each task began to wait for its claim to reach the log, while it waits: the desk raises an
 // alarm for one that waited too long. The triggers keep it, so a release before it leaves no row.
-pub(super) const SCHEMA_253: &str = "CREATE TABLE IF NOT EXISTS claim_waits (
+pub(super) const SCHEMA_254: &str = "CREATE TABLE IF NOT EXISTS claim_waits (
   task  INTEGER PRIMARY KEY,
   since TEXT NOT NULL
 );
@@ -64,5 +77,5 @@ END;
 INSERT INTO claim_waits (task, since)
   SELECT id, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM tasks
   WHERE state IN ('queued', 'ready') AND reason LIKE 'waits for its claim to reach the log%';
-PRAGMA user_version = 253;
+PRAGMA user_version = 254;
 ";
