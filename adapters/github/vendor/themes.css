@@ -69,6 +69,14 @@
   --agent-soft: light-dark(#E6F0FB, #0F2236);
   --ok-soft: light-dark(#E4F3E8, #11261A);
   --danger-soft: light-dark(#FBE4E5, #3A1617);
+  /* The review page's diff: word changes on a changed line, and code by kind. */
+  --diff-add-word: light-dark(#BBDAC3, #1B412B);
+  --diff-del-word: light-dark(#F1C4C6, #5B1E20);
+  --syn-keyword: light-dark(#6D28D9, #C4B5FD);
+  --syn-function: light-dark(#1E40AF, #93C5FD);
+  --syn-constant: light-dark(#155E75, #67E8F9);
+  --syn-string: light-dark(#86198F, #F0ABFC);
+  --syn-comment: light-dark(#585858, #B0B0B0);
 }
 
 /* Indigo: ink emphasis, indigo action */
@@ -130,6 +138,14 @@
   --agent-soft: light-dark(#E1F0FA, #0E2433);
   --ok-soft: light-dark(#E3F4E7, #0F2A17);
   --danger-soft: light-dark(#FCE3E4, #3A1214);
+  /* The review page's diff: word changes on a changed line, and code by kind. */
+  --diff-add-word: light-dark(#BADAC2, #163F22);
+  --diff-del-word: light-dark(#F3C2C4, #5D0E14);
+  --syn-keyword: light-dark(#6D28D9, #C4B5FD);
+  --syn-function: light-dark(#1E40AF, #93C5FD);
+  --syn-constant: light-dark(#155E75, #67E8F9);
+  --syn-string: light-dark(#86198F, #F0ABFC);
+  --syn-comment: light-dark(#575760, #AFAFB6);
 }
 
 /* Ink: monochrome; what needs you is printed in solid ink */
@@ -191,6 +207,14 @@
   --agent-soft: light-dark(#F0F0F0, #1C1C1C);
   --ok-soft: light-dark(#EAF4ED, #0F2416);
   --danger-soft: light-dark(#FBE5E6, #3A1416);
+  /* The review page's diff: word changes on a changed line, and code by kind. */
+  --diff-add-word: light-dark(#C0DBC9, #143A1F);
+  --diff-del-word: light-dark(#F3C3C5, #57181C);
+  --syn-keyword: light-dark(#6D28D9, #C4B5FD);
+  --syn-function: light-dark(#1E40AF, #93C5FD);
+  --syn-constant: light-dark(#155E75, #67E8F9);
+  --syn-string: light-dark(#86198F, #F0ABFC);
+  --syn-comment: light-dark(#585858, #B0B0B0);
 }
 /* Parchment: parchment and iron-gall ink; rubric red marks only what waits on a person; lapis is the action */
 [data-theme="parchment"] {
@@ -251,6 +275,14 @@
   --agent-soft: light-dark(#DDE3F2, #1E2742);
   --ok-soft: light-dark(#E1E6CC, #1F2A18);
   --danger-soft: light-dark(#EBD3C8, #3A1E17);
+  /* The review page's diff: word changes on a changed line, and code by kind. */
+  --diff-add-word: light-dark(#C1CDAD, #283C1E);
+  --diff-del-word: light-dark(#DABAAF, #451F17);
+  --syn-keyword: light-dark(#6415CD, #C4B5FD);
+  --syn-function: light-dark(#1E40AF, #93C5FD);
+  --syn-constant: light-dark(#06556C, #67E8F9);
+  --syn-string: light-dark(#86198F, #F0ABFC);
+  --syn-comment: light-dark(#584C3C, #B8AF9B);
 }
 
 /* Abbey: vellum, lapis and gold; rubric red marks only what waits on a person; lapis is the action */
@@ -312,6 +344,14 @@
   --agent-soft: light-dark(#E3E8F5, #1E2742);
   --ok-soft: light-dark(#DCE8DC, #13281F);
   --danger-soft: light-dark(#EBD5CC, #3A1C1A);
+  /* The review page's diff: word changes on a changed line, and code by kind. */
+  --diff-add-word: light-dark(#BACFC0, #193A2B);
+  --diff-del-word: light-dark(#DABCB3, #451E1B);
+  --syn-keyword: light-dark(#6518CF, #C4B5FD);
+  --syn-function: light-dark(#1E40AF, #93C5FD);
+  --syn-constant: light-dark(#08576E, #67E8F9);
+  --syn-string: light-dark(#86198F, #F0ABFC);
+  --syn-comment: light-dark(#554F43, #B7AF9E);
 }
 
 /* Slate: cool blue-grey grounds, slate ink actions, one gold for the person's turn and crimson for what stopped */
@@ -373,6 +413,14 @@
   --agent-soft: light-dark(#E6EEFF, #15233F);
   --ok-soft: light-dark(#E3F5E9, #10291B);
   --danger-soft: light-dark(#FFE6EB, #3A1420);
+  /* The review page's diff: word changes on a changed line, and code by kind. */
+  --diff-add-word: light-dark(#BCDBC7, #174029);
+  --diff-del-word: light-dark(#F4C2CD, #55202F);
+  --syn-keyword: light-dark(#6D28D9, #C4B5FD);
+  --syn-function: light-dark(#1E40AF, #93C5FD);
+  --syn-constant: light-dark(#155E75, #67E8F9);
+  --syn-string: light-dark(#86198F, #F0ABFC);
+  --syn-comment: light-dark(#4B5870, #A3B1C6);
 }
 
 /* Derived, the same in every theme; declared on each theme root so it resolves to that theme. */

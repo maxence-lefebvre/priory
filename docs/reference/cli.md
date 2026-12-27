@@ -347,9 +347,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   naming the rule, such as a review ask or an ask that recommends `I closed #8`. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead).
 - `priory deliver ASK (--retry | --clear)`: sends a failed answer delivery again, or clears it from
   the desk. See [asks.md](../daemon/asks.md).
-- `priory ask ID JSON [--link TITLE=URL]...`: stores an ask from a session Priory did not start.
-  Each `--link` adds a link after the ones `links` in `JSON` lists, split at the first `=`, its kind
-  inferred. It checks the links only against the secrets of the factory its own `PRIORY_FACTORY`
+- `priory ask ID JSON [--link TITLE=URL]... [--plan FILE]...`: stores an ask from a session Priory
+  did not start. Each `--link` adds a link after the ones `links` in `JSON` lists, split at the
+  first `=`, its kind inferred. Each `--plan` attaches a Markdown file beneath the command's folder,
+  at most 2, after the ones `plans` lists (see
+  [Plans an asker attaches](../daemon/asks.md#plans-an-asker-attaches)). When the ask names a local
+  Markdown file and attaches none, stderr says so and names the flag. It checks the links only against the secrets of the factory its own `PRIORY_FACTORY`
   names, and warns on stderr when that names no factory that loads. See
   [tools.md](tools.md#asks-from-outside-priory) and [Links](tools.md#links).
 - `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one

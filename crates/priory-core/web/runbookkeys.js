@@ -1,6 +1,6 @@
-// The keys of the Runbooks page (docs/design/standalone-runbooks.md, Each action on a phone and with
-// the keys): a cursor over the steps drawn, and the actions on the step under it. Done, Close and
-// Remove arm on a first press, as their buttons do.
+// The keys of the Runbooks page (DESIGN.md#runbooks-page, its Keys): a cursor over the steps drawn,
+// and the actions on the step under it. Done, Close and Remove arm on a first press, as their
+// buttons do.
 import { closeRunbook, doneStep, edits, moveStep, toggleMenu } from "./runbookedits.js";
 import { formOf, openForm, openStep } from "./runbookform.js";
 import { rowId } from "./runbooks.js";
