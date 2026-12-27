@@ -25,6 +25,19 @@ pub(crate) fn linked(args: &[String]) -> Option<(Vec<String>, Vec<String>)> {
     Some((rest, links))
 }
 
+/// `args` without its `--plan FILE` flags, and those files in order.
+pub(crate) fn planned(args: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+    let (mut rest, mut plans) = (Vec::new(), Vec::new());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--plan" => plans.push(args.next()?.clone()),
+            _ => rest.push(arg.clone()),
+        }
+    }
+    Some((rest, plans))
+}
+
 /// `fields` with the `--link` flags `links` added after the links it lists.
 pub(crate) fn with_links(
     mut fields: serde_json::Value,
@@ -72,8 +85,9 @@ pub(crate) fn known_secrets(command: &str, value: &Value) -> Vec<priory_core::ev
     }
 }
 
-/// Stores or revises an ask from a session Priory did not start, from Fleet's JSON shape.
-pub(crate) fn ask(name: &str, fields: &str, links: &[String]) -> ExitCode {
+/// Stores or revises an ask from a session Priory did not start, from Fleet's JSON shape, with the
+/// `--plan` files `plans`, read beneath this command's folder.
+pub(crate) fn ask(name: &str, fields: &str, links: &[String], plans: &[String]) -> ExitCode {
     let stored = serde_json::from_str(fields)
         .map_err(|error| format!("ask fields must be a JSON object: {error}"))
         .map(|mut fields: serde_json::Value| {
@@ -83,18 +97,44 @@ pub(crate) fn ask(name: &str, fields: &str, links: &[String]) -> ExitCode {
             fields
         })
         .and_then(|fields| with_links(fields, links))
+        .and_then(|fields| with_plans(fields, plans))
         .and_then(|fields| {
             let mut db = state::open()?;
-            tools::ask_outside(&mut db, name, &fields, &known_secrets("ask", &fields))
+            let folder = std::env::current_dir().ok();
+            let secrets = known_secrets("ask", &fields);
+            tools::ask_outside(&mut db, name, &fields, folder.as_deref(), &secrets)
                 .map_err(|error| error.to_string())?
         })
-        .map(|ignored| {
-            for field in ignored {
+        .map(|stored| {
+            for field in stored.ignored {
                 eprintln!("priory ask: ignored unknown field {field}");
+            }
+            if let Some(path) = stored.unattached {
+                eprintln!(
+                    "priory ask: the ask names {path} but attaches no plan, so the person cannot open it: pass --plan {path} to show it in the ask's Plan section"
+                );
             }
             println!("{name}");
         });
     exit("ask", stored)
+}
+
+/// `fields` with the `--plan` files `plans` added after the plans it lists.
+fn with_plans(mut fields: Value, plans: &[String]) -> Result<Value, String> {
+    if plans.is_empty() {
+        return Ok(fields);
+    }
+    let mut all = match fields.get("plans") {
+        Some(Value::Array(listed)) => listed.clone(),
+        None | Some(Value::Null) => Vec::new(),
+        Some(_) => return Err("plans must be a list of file paths".to_owned()),
+    };
+    all.extend(plans.iter().map(|plan| Value::from(plan.as_str())));
+    let Some(object) = fields.as_object_mut() else {
+        return Err("the fields must be a JSON object".to_owned());
+    };
+    object.insert("plans".to_owned(), all.into());
+    Ok(fields)
 }
 
 /// The hc terminal that runs `priory ask`, then the Claude session in it when there is one, so the

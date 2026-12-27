@@ -80,6 +80,13 @@ pub(crate) fn handle_in(
     if seen.is_some() {
         return Ok(Vec::new());
     }
+    // A copy that the intake could not tell, as after `gh`'s login changed, is a copy all the same.
+    if message.data["copy"] != true && crate::reviews::copied(tx, &message.kind, &message.data)? {
+        let mut copy = message.clone();
+        copy.data["copy"] = serde_json::json!(true);
+        copy.data["agent"] = serde_json::json!(true);
+        return route_in(tx, &copy, trace, counter);
+    }
     if let Some(kept) = crate::red::kept_timed_out(tx, message)? {
         return route_in(tx, &kept, trace, counter);
     }
@@ -870,7 +877,11 @@ fn delivered(
     factory: &Factory,
 ) -> rusqlite::Result<Option<(&'static str, Option<i64>)>> {
     // Only a checks gate acts on merge state: it wakes once per head, a subscriber at each base tip.
-    if crate::tools::MERGE_STATE.contains(&message.kind.as_str()) {
+    // A person's review that Priory copied to GitHub reached the task when it was sent: only
+    // GitHub feedback can be such a copy.
+    let copy = priory_intake::intake::FEEDBACK.contains(&message.kind.as_str())
+        && message.data["copy"] == true;
+    if crate::tools::MERGE_STATE.contains(&message.kind.as_str()) || copy {
         return Ok(None);
     }
     let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();

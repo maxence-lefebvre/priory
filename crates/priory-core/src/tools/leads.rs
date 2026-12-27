@@ -215,7 +215,9 @@ pub(crate) fn call_lead(tx: &Transaction, ask: i64, lead: &str) -> rusqlite::Res
              'revision', asks.revision, 'question', asks.question, 'options', json(asks.options),
              'recommendation', asks.recommendation, 'tradeoff', asks.tradeoff,
              'title', asks.title, 'text', asks.text,
-             'plan', (SELECT json(ask_plans.files) FROM ask_plans WHERE ask_plans.ask = asks.id)),
+             'plan', coalesce(
+               (SELECT json(ask_plans.files) FROM ask_plans WHERE ask_plans.ask = asks.id),
+               (SELECT json(files) FROM ask_attachments WHERE ask_attachments.ask = asks.id))),
            '[]', ?3, 'created'
          FROM asks JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1",
         params![ask, source, task],
