@@ -79,7 +79,7 @@ fn ends(pull: &Pull, github: &Result<PullBody, String>, gates: &Result<Gates, St
                     number: pull.number,
                     state: state_of(read),
                     author: read.user.as_ref().map(|user| user.login.as_str()),
-                    login: login.as_deref(),
+                    login,
                     gates,
                 },
                 event,

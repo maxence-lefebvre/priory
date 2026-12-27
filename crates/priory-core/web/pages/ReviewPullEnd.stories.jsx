@@ -173,7 +173,7 @@ export const NewerHead = {
   play: async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
     const approve = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
-    await expect(approve).toHaveTextContent("A push came: head c0ffee4. Show it before you approve.");
+    await expect(approve).toHaveTextContent("GitHub has a newer head, c0ffee4. Reload the page and read it before you approve.");
     await expect(approve).toHaveAttribute("aria-disabled", "true");
     await wait(700);
     await tap(approve);

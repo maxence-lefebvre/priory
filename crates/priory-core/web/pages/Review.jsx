@@ -819,7 +819,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const endProps = { review, drafts, ending, onEnding: setEnding, onCarried: setCarried, head: at?.head, writing: Boolean(writing), pr: own, sender, writes, onOpen: openDraft,
     onBack: () => toPlace(wide ? null : "diff"), backTo: wide ? "description" : "diff", readNote, top: wide ? head : null, strip: wide ? null : <UndoBar sender={sender} /> };
   // GitHub's head, newer than the diff on screen, stops an approval as a push shown would.
-  const newer = push ?? (task.pullHead && at?.head && task.pullHead !== at.head ? { head: task.pullHead } : null);
+  const newer = push ?? (task.pullHead && at?.head && task.pullHead !== at.head ? { head: task.pullHead, reload: true } : null);
   const end = teammate ? <PullEnd {...endProps} push={newer} onReread={() => commentsRead.refetch()} /> : <ReviewEnd {...endProps} ask={ask} screenOf={screenOf} />;
   const whereOf = (draft) => (draft.kind === "line" ? `${marked(draft.path.split("/").pop()).text} ${linesWords(draft)}` : `${screenOf(draft.evidence)}, a pin`);
   const draftList = <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;

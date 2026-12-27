@@ -702,6 +702,9 @@ pub(crate) fn withdrawn_with(tx: &Transaction, call: &str) -> rusqlite::Result<(
     Ok(())
 }
 
+/// A review row's task, repository, pull request, outcome and end.
+type Owned = (Option<i64>, String, i64, Option<String>, Option<String>);
+
 /// `DELETE /api/tasks/{id}/review/{call}`: undoes the review and its held answer before the hold
 /// ends, and its comments become drafts again. One that comes before its review leaves a mark, so
 /// the review is refused when it arrives.
@@ -711,7 +714,7 @@ pub(super) fn withdraw(
     call: uuid::Uuid,
 ) -> rusqlite::Result<Result<String, String>> {
     let call = call.to_string();
-    let found: Option<(Option<i64>, String, i64, Option<String>, Option<String>)> = tx
+    let found: Option<Owned> = tx
         .query_row(
             "SELECT task, repo, pull, outcome, ended FROM reviews WHERE call = ?1",
             [&call],

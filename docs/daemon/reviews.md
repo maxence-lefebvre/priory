@@ -14,7 +14,8 @@ lines keeps the text of its lines as its quote. The daemon stores drafts in the 
 survive a reload and show on every device that reads the task.
 
 Drafts are keyed by the repository, the pull request, the head and the person. The task is only a
-link. A teammate's pull request can use the same drafts later, which was also decided by the person.
+link, so a teammate's pull request that no task holds uses the same drafts, which was also decided
+by the person. See [A pull request no task holds](#a-pull-request-no-task-holds).
 
 A person keeps at most 200 drafts on one pull request. Each comment, quote and summary holds at most
 4 KB. A draft past a cap is refused with `422`, and nothing is stored.
@@ -79,8 +80,9 @@ Notes on screenshots go to the agent only.
 
 ## To GitHub
 
-The comments on code are posted as one review on the pull request, always as `COMMENT`, never as an
-approval or a request for changes. The daemon posts with the `gh` login of the runner that holds the
+The comments on code of a task's review are posted as one review on the pull request, always as
+`COMMENT`, never as an approval or a request for changes. A pull request no task holds may also be
+approved or asked for changes, as [below](#a-pull-request-no-task-holds). The daemon posts with the `gh` login of the runner that holds the
 task, which it asks `gh` for again before each post, since a person can switch it. The read names
 the login `gh` gave when the daemon started, so the page can show it before the person sends. The
 review's body holds the summary. Its body and each of its comments end with the line
@@ -145,6 +147,47 @@ knows the copy as its own. The daemon then reads the mark itself: GitHub feedbac
 review it posted, written by the login that posted it, is a `copy` too. Only GitHub's reviews and
 comments can be a copy: any other event with `copy` reaches its tasks as before.
 
+## A pull request no task holds
+
+A person can review a teammate's pull request, or any pull request of a repository that the factory
+names, that no task holds. Its review uses the same drafts, send, hold, undo and post as a task's,
+under `/api/pulls/{owner}/{name}/{number}/review` ([serve.md](../reference/serve.md#a-pull-requests-review)).
+A review row with no task is a pull request's. It has no agent, no ask and no answer, so its
+comments go to GitHub alone, and a comment on a screenshot is refused.
+
+A send names its event: `COMMENT`, `APPROVE` or `REQUEST_CHANGES`. The event is kept in
+`review_events` beside the review, and the post sends it to GitHub. Each event is public and in the
+person's name, so these rules hold:
+
+- **Only a person sends.** The server refuses a send or a retry from inside a run with `403`. It
+  finds the process at the other end of the connection in `/proc`, and refuses it when it sets
+  `PRIORY_SESSION` or descends from a run's process, as the daemon's socket already refuses a
+  run's `Person` lines. No agent tool sends, approves or requests changes, and autopilot answers
+  asks only, so no agent and no autopilot ever sends a review.
+- **What GitHub takes.** The read asks GitHub once per minute, in one GraphQL query of 1 point,
+  whether the repository is archived, whether the conversation is locked and what this login may
+  do there. With the pull request's state and author, it says for each event whether it can go,
+  and why not: an archived repository and a locked conversation take none, a merged or closed pull
+  request takes a comment and no verdict, and GitHub takes no verdict from the pull request's own
+  author. With no `gh` login, nothing can go. The page draws only the events that can go.
+- **Approve covers the head the person read.** A send of `APPROVE` reads the pull request from
+  GitHub, and is refused with `409` when GitHub's head, or the head the diff's last fetch pinned,
+  is not the one the page sent. Right before the post, the daemon reads GitHub's head again. A push
+  that came during the hold stops the approval: nothing is posted, and the review gives its drafts
+  back with the push's head as its why.
+- **An approval that may merge takes a second tap.** When auto-merge is on, the pull request is in
+  a merge queue, or GitHub did not answer, an approval may merge it at once. The page reads that
+  fresh at the first tap on Approve and arms it with the reason. The send carries `merges`, and the
+  server refuses an approval that may merge without it.
+- **A refused review gives its drafts back.** When GitHub refuses the post, or the approval stops,
+  the review ends `refused` with GitHub's words, and its comments turn back into drafts, as they
+  were. A desk report says so. A post that failed for any other reason keeps its comments with the
+  review, as a task's does.
+
+The send happens once in the same ways as a task's: the call id makes a resend reply the same, the
+mark finds a post that timed out after GitHub took it, a restart during the hold sends it on the
+first tick, and two tabs or devices that send the same drafts send one review.
+
 ## Another runner's task
 
 A task another runner holds keeps its drafts and its diff on that runner. Its review read and
@@ -184,5 +227,8 @@ The migration only adds `review_drafts` and `reviews`. A release before it opens
 no review, applies no held review and posts nothing to GitHub. A held review's answer waits in
 `pending_answers`, which such a release applies or undoes alone. A release after it then sends the
 review's comments late when that answer applied, and turns them back into drafts otherwise.
+
+Version 256 only adds `review_events`. A release before it posts every review as a comment, and
+one on a pull request no task holds not at all.
 
 Reviews and drafts stay in the state file: nothing prunes them yet.

@@ -109,7 +109,8 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
   const acts = {
     approve: {
       label: armedNow ? `Tap again: approve as ${name}` : `Approve as ${name}`,
-      note: push ? `A push came: head ${short(push.head)}. Show it before you approve.`
+      note: push?.reload ? `GitHub has a newer head, ${short(push.head)}. Reload the page and read it before you approve.`
+        : push ? `A push came: head ${short(push.head)}. Show it before you approve.`
         : armedNow ? `${capital(armedNow.merges)}, so this may merge it at once. Then 5 s to undo.`
           : head ? `Approves head ${short(head)}${goesWith}. 5 s to undo.` : null,
       blocked: Boolean(push),
@@ -154,7 +155,7 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
             requestAnimationFrame(() => summaryField.current?.focus());
           }}><Icon name="plus" size="s15" />Add a summary</button><small>GitHub shows it as the review's text.</small></p>
         )}
-        <p className="note">{"Not sent: which files you viewed. That stays on this device. Others' comments are on GitHub: "}<a href={pr.url} rel="noopener noreferrer" target="_blank">read them there</a>.</p>
+        <p className="note"><span>{"Not sent: which files you viewed. That stays on this device. Others' comments are on GitHub: "}<a href={pr.url} rel="noopener noreferrer" target="_blank">read them there</a>.</span></p>
         <MoreBelow scroller={list} foot={foot} sends={String(Boolean(summary.trim()))} />
       </div>
       {strip}

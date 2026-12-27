@@ -62,6 +62,8 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/evidence/{id}` | | the evidence item's file. See [Evidence](#evidence) |
 | `/api/pulls/{owner}/{name}/{number}` | | a pull request no task holds, or the task that holds it, for its review page. See [Pull request](#pull-request) |
 | `/api/tasks/{id}/review` | | the person's drafts on the task's pull request, the held review and the reviews sent. See [Reviews](#reviews) |
+| `/api/pulls/{owner}/{name}/{number}/review` | | the same for a pull request no task holds, with the ends GitHub takes from the login. See [A pull request's review](#a-pull-requests-review) |
+| `/api/pulls/{owner}/{name}/{number}/review/merges` | | `{"merges"}`: why an approval may merge the pull request at once, read fresh from GitHub, or null. See [A pull request's review](#a-pull-requests-review) |
 | `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them, or of another runner's ask `<runner>:<ask>` once this machine fetched them. See [An ask's pictures](#an-asks-pictures) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
@@ -898,6 +900,33 @@ needs a JSON body of at most 16 KiB, as the other [writes](serve-writes.md#write
 | `422` | a field past its cap or out of range; 200 drafts already; a review whose body on GitHub, with every comment in it, would pass 60,000 bytes; a task whose own branch has no pull request; a review no agent can hear; an answer the daemon refuses, or one that takes no hold sent with `hold_ms` |
 
 A resend with the same `call` gets the same reply.
+
+A send or a retry that comes from inside a run gets `403`, and Priory changes nothing: the server
+finds the client's process from its connection, and refuses one that sets `PRIORY_SESSION` or
+descends from a run's process. A review goes to GitHub in the person's name, so only a person's
+page sends one.
+
+### A pull request's review
+
+A pull request that no task holds, such as a teammate's, has the same review under
+`/api/pulls/{owner}/{name}/{number}/review`: the same reads, writes, holds and replies as a task's,
+with these differences. [reviews.md](../daemon/reviews.md#a-pull-request-no-task-holds) explains them.
+
+- A repository that no factory names gets `404`.
+- The read adds `ends`, `author` and `pull_state`, and `waits` is always null. `ends` holds
+  `comment`, `approve` and `request_changes`, each `{"open": true}` or `{"open": false, "why"}`,
+  and `merges`, as below. `held` and `sent` add each review's `event`.
+- A send takes `event`: `COMMENT`, the default, `APPROVE` or `REQUEST_CHANGES`, and `merges`, a
+  boolean. It takes no `answer`, and a comment on a screenshot gets `422`.
+- An end that is not open gets `409` with its why. `APPROVE` reads the pull request from GitHub at
+  the send, and gets `409` when its head is not the sent `head`, or not the head the diff's last
+  fetch pinned. An approval that may merge at once gets `409` unless `merges` is true.
+- `COMMENT` and `REQUEST_CHANGES` with no draft and no summary get `422`.
+
+`GET .../review/merges` answers `{"merges"}`: `auto-merge is on`, `it is in a merge queue`,
+`GitHub did not say whether auto-merge is on` when the read failed, or null.
+
+A task's review is a comment on GitHub: a task's send with another `event` gets `422`.
 
 ## Evidence
 

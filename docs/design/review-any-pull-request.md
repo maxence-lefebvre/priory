@@ -5,7 +5,7 @@ such as a teammate's. A person reviews those as often as their agents' work, and
 diff, guide and comments there. It says how a person opens one, how the review ends, what starts
 the guide, who may open what, and what the server changes.
 
-Status: slices 1 and 2, the width rule and Read, are on `main`. The design page with the mockups is a
+Status: slices 1 to 3, the width rule, Read and the three acts, are on `main`. The design page with the mockups is a
 private artifact that the person reviewed.
 
 Decided by the person, after the design review:
@@ -191,7 +191,7 @@ The handlers take a subject, a task or a pull request, in place of a task id.
 | ---- | ------------------- |
 | Diff | `diff::located` takes a pull request: the repository from the address, the base branch and head from the description's `gh` read. The mirror pins its commits under `refs/priory/pulls/<number>/`, with a record in `priory/pull-<number>.json`. The prune keeps them while the pull request is open or holds a draft or a held review. |
 | Description | The read takes the repository and number. A closed pull request's body comes from GitHub, since the intake may hold no event of it. |
-| Drafts and reviews | No schema change. A review posts with the act's `event` in place of the fixed `COMMENT`. `waits` is null, there is no "To the agent" box, and drafts are only `line`. |
+| Drafts and reviews | A review posts with the act's `event` in place of the fixed `COMMENT`. The event needs one side table, `review_events`, since a column added to `reviews` would not re-run idempotently. `waits` is null, there is no "To the agent" box, and drafts are only `line`. |
 | Guide | No schema change: rows have a null `task`. Stop and answer check the guide's repository and number in place of its task. |
 | Screenshots | None. With no task, there is no evidence, and the Shots place does not show. |
 
@@ -209,7 +209,7 @@ untrusted text between the lines.
 2. Built. Read: the address, the `/api/pulls/` reads of files, diff and description, the
    mirror's pull request pins, Ctrl K's row, the extension's link, and the closed and unknown
    repository states. No comments, no guide.
-3. Not built. Comment, Approve and Request changes: drafts and the three acts through the
+3. Built. Comment, Approve and Request changes: drafts and the three acts through the
    `/api/pulls/` review endpoints, the 5 s hold, the placement after a push, the head check for
    Approve at the press and at the hold's end, and the second tap where an approval can merge.
 4. Not built. The guide on a press, and a description's block on open.
