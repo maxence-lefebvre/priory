@@ -204,7 +204,7 @@ low` lists the asks of tasks graded low. `priory asks` prints the five lines in 
 `merge_risk`. A human step's ask also takes the verdict and the five lines as its `text`, which the
 web view and a routed ask's lead read.
 
-## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, review?, title?, text?, whatWaits?, nextAction?, command?, links?)`
+## `ask(question, options, recommendation, tradeoff, confidence?, rationale?, review?, title?, text?, whatWaits?, nextAction?, command?, links?, plans?)`
 
 `ask` puts a question on the desk and stores it as an ask at revision 1. The agent then ends its
 turn and sleeps with no process. The person's answer arrives as its next prompt (see
@@ -233,6 +233,11 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 | `rationale`  | Why, in one line of at most 200 characters a person can check later |
 | `review`     | A boolean: `true` when the ask asks a person to look at a design, an artifact, screenshots or a recording (see Review asks) |
 | `links`      | Up to 10 links a person opens before answering (see Links)          |
+| `plans`      | Up to 2 paths of Markdown files in the task's worktree, shown in the ask's Plan section (see [Plans an asker attaches](../daemon/asks.md#plans-an-asker-attaches)) |
+
+An ask whose question, title or text names a local Markdown file, by absolute path, `~/` or
+`.priory/`, and attaches no plan is stored all the same. Its reply then names the file and says to
+pass it in `plans`.
 
 `priory asks` and `priory asks --json` show them, the JSON as `title`, `text`, `what_waits`,
 `next_action` and `command`. `priory asks --all --json`, `/api/asks` and the task page's API carry
@@ -378,6 +383,10 @@ does not know is ignored, with `priory ask: ignored unknown field <name>` on std
 under the same ID replaces every field. If any field changed, the ask gets a new revision and is
 open again, even after an answer or a dismiss. The same fields change nothing.
 
+`--plan FILE`, at most twice, or a `plans` list in the JSON, attaches a Markdown file beneath the
+folder `priory ask` runs in ([Plans an asker attaches](../daemon/asks.md#plans-an-asker-attaches)).
+A plan whose content changed starts a new revision, as a changed field does.
+
 Without `session` in the JSON, `priory ask` stores the session that ran it: the hc terminal in
 `HC_TERMINAL_ID`, then a space and the Claude session in `CLAUDE_CODE_SESSION_ID` when it is set.
 Outside an hc terminal, `session` stays empty.
@@ -408,7 +417,7 @@ server](../daemon/tools.md#the-outside-server) explains how it reaches the daemo
 | `desk()` | lists what waits on the person | `priory desk --json` |
 | `asks(all?)` | lists the open asks, or every ask with `all` true | `priory asks --json` |
 | `task(id)` | one task in detail | `priory task ID --json` |
-| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, links?)` | stores an outside ask under `id`, as a task when the call declares the tasks extension. It takes the run's `ask` arguments but `command` | `priory ask ID JSON` |
+| `ask(id, question, options, recommendation, tradeoff, confidence?, rationale?, title?, text?, whatWaits?, nextAction?, links?, plans?)` | stores an outside ask under `id`, as a task when the call declares the tasks extension. It takes the run's `ask` arguments but `command`. `plans` lie beneath the server's working folder | `priory ask ID JSON` |
 | `add(text, workflow?, band?, lane?, repo?)` | asks for a task | `priory add` |
 | `claim(key, for?, release?)` | claims `key` for this session, for `for` such as `2h` (4 hours by default, at most 7 days), or releases it with `release` true. The claim names the session as `session:<session>` | `priory claim KEY --for DURATION` |
 | `answer(ask, revision, answer)` | answers an ask a lead could answer, as this session | `priory answer --expected REVISION ASK ANSWER` |

@@ -32,7 +32,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_218, SCHEMA_219, SCHEMA_220, SCHEMA_221, SCHEMA_222, SCHEMA_223, SCHEMA_224, SCHEMA_225,
     SCHEMA_226, SCHEMA_227, SCHEMA_228, SCHEMA_229, SCHEMA_230, SCHEMA_231, SCHEMA_232, SCHEMA_233,
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
-    SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245,
+    SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245, SCHEMA_246,
 ];
 
 /// What a migration does to the releases before it.
@@ -338,6 +338,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 245 only adds `run_dialog_screens` and the trigger that clears it: a release before it
     // answers no dialog, ends no run a dialog holds, and leaves the rows.
+    Kind::Additive,
+    // 246 only adds `ask_attachments`: a release before it shows no attached plan and checks no
+    // answer against one.
     Kind::Additive,
 ];
 

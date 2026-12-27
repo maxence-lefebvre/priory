@@ -305,6 +305,13 @@ pub fn serve_outside(session: Option<&str>) -> Result<(), String> {
             "session": session,
             "arguments": params["arguments"],
         } });
+        // A plan is read beneath this server's folder, which only the server names.
+        if name == "ask"
+            && !params["arguments"]["plans"].is_null()
+            && let Ok(folder) = std::env::current_dir()
+        {
+            line["outside"]["folder"] = json!(folder);
+        }
         let owner = (name == "ask" && tasks::declares(params))
             .then(|| tasks::owner(session.as_deref()))
             .flatten();
@@ -348,7 +355,7 @@ pub fn gateway_tools() -> Value {
         .collect();
     for tool in &mut served {
         if let Some(properties) = tool["inputSchema"]["properties"].as_object_mut() {
-            for key in ["command", "batch", "branches"] {
+            for key in ["command", "batch", "branches", "plans"] {
                 properties.remove(key);
             }
         }
@@ -711,6 +718,12 @@ pub(crate) fn tools() -> Value {
                         "additionalProperties": false,
                     },
                     "links": links,
+                    "plans": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "maxItems": 2,
+                        "description": "Up to 2 Markdown files for the person to read and comment on, such as .priory/plan.md: paths inside your working folder, relative to it or absolute. The ask shows them in its Plan section, and an answer to it is refused if one changes. Attach a plan here rather than naming its path in text.",
+                    },
                 },
                 "required": ["question", "options", "recommendation", "tradeoff"],
             },
