@@ -29,10 +29,11 @@ import { useDesk, useQueue, useStore, useTask, useTasks, useViews } from "../hoo
 import { useHistory } from "../hooks/useHistory.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
+import { useOlder } from "../hooks/useOlder.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { AskDock, AskNotice, AskPanel, HeldAnswer, SHOWN_MS, heldDue, answers, dismiss, goKeepingFocus, snooze, useAsksList, useListSearch, useShownGuard, writeAnswer } from "./Asks.jsx";
 import { ItemKey, TodoText, askOfItem, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
-import { DeskLists, listOf, turnsWords } from "./DeskLists.jsx";
+import { DeskLists, listOf, showsOlder, turnsWords } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
 import { usePlace } from "./place.js";
 import { useRowClicks } from "../components/Lists.jsx";
@@ -81,8 +82,9 @@ export function watchLooks(node, look) {
   };
 }
 
-// The Desk's four listings, and whether all of them are read.
+// The Desk's four listings, and whether all of them are read. Only a list that shows the older asks reads them.
 function useDeskData() {
+  useOlder("asks", showsOlder(listOf(useListSearch())));
   const desk = useDesk();
   const asks = useAsksList();
   const queue = useQueue();
@@ -382,6 +384,7 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
   // the early tap itself, so it moves no focus off the title either.
   const takes = useShownGuard(key);
   useTitleFocus();
+  const scroll = useKeptScroll(`card ${key}`);
   const guard = (event) => {
     if (takes(event)) return;
     event.preventDefault();
@@ -403,7 +406,7 @@ const Card = memo(function Card({ item, ask, data, order, next, gone }) {
       : itemActs(item, desk.revision, "card-", moved);
   return (
     <article className="card" aria-labelledby="card-q">
-      <div className="scroll" data-sections>
+      <div className="scroll" data-sections ref={scroll}>
         <Context item={item} ask={ask} />
         <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
         {ask ? <AskPanel ask={ask} /> : <ItemBody item={item} tasks={tasks} title={title} />}

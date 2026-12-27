@@ -101,12 +101,15 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
       return after === before || { before, after };
     });
   }
-  await hooked("J on Asks still moves to the next ask", "/asks", 'document.querySelector("#app .list [href^=\'/asks/\']")', {}, async () => {
+  // The Desk's Yours list draws turns, whose rows open a card on the Desk.
+  await hooked("J on the Desk's Yours list opens the first turn's card", "/?list=yours", 'document.querySelector("#app .list [href^=\'/?card=\']")', {}, async () => {
     await sleep(1000);
+    const first = await evaluate('document.querySelector("#app .list [href^=\'/?card=\']").getAttribute("href")');
     await evaluate("document.activeElement?.blur()");
     await press("j", "KeyJ");
-    await until('location.pathname.startsWith("/asks/")', "J to open an ask");
-    return true;
+    await until('location.search.startsWith("?card=")', "J to open a card");
+    const opened = await evaluate("location.pathname + location.search");
+    return opened === first || { first, opened };
   });
   // A view file that draws Work in a column: one Work, as on a phone, whose keys need the focus in it.
   const COLUMN = { layout: { columns: [{ panel: "queue" }, { rows: [{ panel: "runs" }, { panel: "workflow" }] }] } };
