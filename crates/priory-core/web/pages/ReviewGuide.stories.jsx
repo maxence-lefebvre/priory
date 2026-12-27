@@ -459,13 +459,15 @@ const boxOf = (canvas) => canvas.queryByRole("textbox", { name: "Comment on line
 /** An open comment box keeps its words through a step, the quiz and the end of the review. */
 export const CommentThroughTheGuide = {
   args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" },
+  // Walk starts from the step of the file on screen, which a split's taller wrapped rows change: one row a line.
+  beforeEach: () => localStorage.setItem("priory.review.style", "unified"),
   parameters: { server: routes({ "GET /api/tasks/1/guide": READ, "GET /api/tasks/1/review": REVIEW }) },
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     await canvas.findByText("Guide ready: 3 steps, quiz of 2");
     await step("lines 10 and 11 of retry.rs get an open box with words", async () => {
       const code = await waitFor(() => {
-        const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector("code[data-code]");
+        const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector('[role="textbox"]');
         expect(found).toBeTruthy();
         return found;
       }, { timeout: 8000 });
@@ -549,7 +551,7 @@ export const DraftsThroughAStep = {
 
 const pickLines = async (canvasElement) => {
   const code = await waitFor(() => {
-    const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector("code[data-code]");
+    const found = sectionOf(canvasElement, "crates/mailer/src/retry.rs")?.querySelector("diffs-container")?.shadowRoot?.querySelector('[role="textbox"]');
     expect(found).toBeTruthy();
     return found;
   }, { timeout: 8000 });

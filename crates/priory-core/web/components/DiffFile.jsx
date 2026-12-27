@@ -47,7 +47,7 @@ const single = (mark) => (mark?.line ? { start: mark.line, end: mark.line, side:
 
 /**
  * `file` from the files read, `fileKey` its key in the tree, `label` its name for a screen reader, `at` the commits on screen, `root` the
- * element that scrolls, `style` split or unified, `wrap` whether long lines wrap, `mark` the line the
+ * element that scrolls, `style` split or unified, `mark` the line the
  * address names in this file, and `seek` whether the page scrolls to it once it draws, after `onSeek`.
  * `step` is a guide's step on this file: `range` and `side`, the lines it shows, which draw as a window
  * of the file with bars that say what it leaves out, and `marks`, the lines it marks. `guided` is the
@@ -55,7 +55,7 @@ const single = (mark) => (mark?.line ? { start: mark.line, end: mark.line, side:
  * `pick` is the lines picked in this file, `onPick(file, range, hunks)` a new pick and `onPlus(file,
  * range, hunks)` the "+". `notes` draw between the lines, each `{ key, side, line, node }`, and `aside` above them.
  */
-export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, wrap, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek, pick = null, onPick, onPlus, onHunks, notes = [], aside = null, step = null, guided = null }) {
+export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek, pick = null, onPick, onPlus, onHunks, notes = [], aside = null, step = null, guided = null }) {
   const box = useRef(null);
   const body = useRef(null);
   const host = useRef(null);
@@ -122,7 +122,7 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
     return hosts.current.get(key);
   };
   given.current = {
-    drawFile: module.loaded?.drawFile, root, served, style, wrap, label: label ?? marked(file.path).text,
+    drawFile: module.loaded?.drawFile, root, served, style, label: label ?? marked(file.path).text,
     windowed: Boolean(cutOut), marks: step?.marks ?? null,
     onLine: (line, side) => onLine(file, line, side),
     onPlain: () => setDrawn((now) => ({ ...now, plain: true })),
@@ -144,8 +144,8 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
   }, [ready, cacheKey]);
 
   useEffect(() => {
-    view.current?.restyle({ style, wrap });
-  }, [style, wrap]);
+    view.current?.restyle(style);
+  }, [style]);
   // The picked lines, or else the line the address names.
   const shownPick = pick ?? single(mark);
   // The pick's value and the notes' keys and lines say when the view changes, not their objects.
