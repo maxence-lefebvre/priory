@@ -31,19 +31,25 @@ pub(super) fn drain_some(
 ) -> Result<bool, Error> {
     some(bus, consumer, probe, &mut |delivery| {
         between(db)?;
+        // A read handed again after a crash: the model's triage and the route ran already.
+        if state::drained(db, consumer, &delivery.message)? {
+            return Ok(());
+        }
         let mut message = runners::clocked(delivery.message.clone(), delivery.logged);
         crate::decision::triage(db, trace, &mut message)?;
-        let ended = state::handle(db, &message, trace, counter)?;
-        // Before the ack, which can fail on a lost link: a redelivered message kills nothing.
-        ended.iter().for_each(|tmux| runtime::kill(tmux));
+        let ended = state::handle_drained(db, consumer, &message, trace, counter)?;
+        ended
+            .into_iter()
+            .flatten()
+            .for_each(|tmux| runtime::kill(&tmux));
         Ok(())
     })
 }
 
-/// Hands `handle` each message past `consumer`'s cursor and acknowledges it, until none is left
-/// (`true`) or a bound of one tick's drain is reached. A picture's part is acknowledged with the
-/// next other message, or at the end of what was read, so the hundreds of parts of a video cost a
-/// slow link few calls. Reading a part again after a crash keeps nothing twice.
+/// Hands `handle` each message past `consumer`'s cursor, until none is left (`true`) or a bound of
+/// one tick's drain is reached, and acknowledges the last message handled of each read, in one
+/// call on the log. A crash before that hands the read again, which the state's ledger of what was
+/// drained keeps a no-op. A failed `handle` acknowledges what came before it when the log answers.
 pub(super) fn some(
     bus: &dyn Log,
     consumer: &str,
@@ -60,26 +66,27 @@ pub(super) fn some(
         if deliveries.is_empty() {
             return Ok(true);
         }
-        let mut unacked = None;
+        let mut last = None;
         let mut bounded = false;
         for delivery in deliveries {
-            handle(&delivery)?;
-            handled += 1;
-            // A part costs little to handle, so the bounds wait for the end of what was read:
-            // a pass that stopped amid the parts would read the rest again on a slow link.
-            if delivery.message.kind == intake::PICTURE_SENT {
-                unacked = Some(delivery);
-                continue;
+            if let Err(error) = handle(&delivery) {
+                if let Some(last) = &last {
+                    let _ = bus.ack(consumer, last);
+                }
+                return Err(error);
             }
-            bus.ack(consumer, &delivery)?;
-            unacked = None;
-            if handled >= DRAIN || started.elapsed() >= DRAIN_FOR {
+            handled += 1;
+            // A part costs little to handle, so the bounds wait for the next other message: a pass
+            // that stopped amid the parts would read the rest again on a slow link.
+            let part = delivery.message.kind == intake::PICTURE_SENT;
+            last = Some(delivery);
+            if !part && (handled >= DRAIN || started.elapsed() >= DRAIN_FOR) {
                 bounded = true;
                 break;
             }
         }
-        if let Some(part) = unacked {
-            bus.ack(consumer, &part)?;
+        if let Some(last) = &last {
+            bus.ack(consumer, last)?;
         }
         if bounded || handled >= DRAIN || started.elapsed() >= DRAIN_FOR {
             return Ok(false);
@@ -112,6 +119,9 @@ pub(super) fn metered(bus: &dyn Log, tried: Result<(), &Error>) {
         Err(_) => metrics::unreached(),
     }
 }
+
+#[cfg(test)]
+mod redelivered;
 
 #[cfg(test)]
 mod tests {
@@ -285,22 +295,39 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// A log that counts its acknowledgements.
-    struct Counted(herdr_bus::Bus, std::cell::Cell<usize>);
+    /// A log that counts its reads and acknowledgements, and refuses each acknowledgement while
+    /// `cut` holds, as one whose link went down after the read.
+    pub(super) struct Counted {
+        pub(super) bus: herdr_bus::Bus,
+        pub(super) reads: std::cell::Cell<usize>,
+        pub(super) acks: std::cell::Cell<usize>,
+        pub(super) cut: std::cell::Cell<bool>,
+    }
+
+    impl Counted {
+        pub(super) fn new(bus: herdr_bus::Bus) -> Counted {
+            Counted {
+                bus,
+                reads: Default::default(),
+                acks: Default::default(),
+                cut: Default::default(),
+            }
+        }
+    }
 
     impl Log for Counted {
         fn declare(&self, output: &herdr_bus::Output) -> log::Result<()> {
-            Log::declare(&self.0, output)
+            Log::declare(&self.bus, output)
         }
         fn publish(
             &self,
             output: &str,
             message: &herdr_bus::Message,
         ) -> log::Result<herdr_bus::Seq> {
-            Log::publish(&self.0, output, message)
+            Log::publish(&self.bus, output, message)
         }
         fn message(&self, seq: herdr_bus::Seq) -> log::Result<herdr_bus::Stored> {
-            Log::message(&self.0, seq)
+            Log::message(&self.bus, seq)
         }
         fn messages(
             &self,
@@ -308,7 +335,7 @@ mod tests {
             before: Option<herdr_bus::Seq>,
             limit: usize,
         ) -> log::Result<Vec<herdr_bus::Stored>> {
-            Log::messages(&self.0, output, before, limit)
+            Log::messages(&self.bus, output, before, limit)
         }
         fn read(
             &self,
@@ -316,20 +343,54 @@ mod tests {
             output: &str,
             limit: usize,
         ) -> log::Result<Vec<log::Delivery>> {
-            Log::read(&self.0, consumer, output, limit)
+            self.reads.set(self.reads.get() + 1);
+            Log::read(&self.bus, consumer, output, limit)
         }
         fn ack(&self, consumer: &str, delivery: &log::Delivery) -> log::Result<()> {
-            self.1.set(self.1.get() + 1);
-            Log::ack(&self.0, consumer, delivery)
+            if self.cut.get() {
+                return Err(Box::new(log::Unreachable("cut".to_owned())));
+            }
+            self.acks.set(self.acks.get() + 1);
+            Log::ack(&self.bus, consumer, delivery)
         }
         fn backlog(&self, output: &str) -> log::Result<Vec<(String, u64)>> {
-            Log::backlog(&self.0, output)
+            Log::backlog(&self.bus, output)
         }
     }
 
     #[test]
-    fn a_pictures_parts_are_acknowledged_with_the_next_other_message_or_at_the_end_of_a_read() {
-        let bus = Counted(backlog("parts-acked", 1), std::cell::Cell::new(0));
+    fn a_read_of_100_messages_costs_one_read_and_one_acknowledgement() {
+        let bus = Counted::new(backlog("one-ack", 100));
+
+        let caught_up = some(&bus, "c", false, &mut |_| Ok(())).unwrap();
+
+        assert!(
+            !caught_up,
+            "a read of `DRAIN` messages leaves the next pass to look again"
+        );
+        assert_eq!((bus.reads.get(), bus.acks.get()), (1, 1));
+        assert!(Log::read(&bus.bus, "c", OUTPUT, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_failed_message_acknowledges_the_ones_before_it_and_the_next_pass_starts_at_it() {
+        let bus = Counted::new(backlog("failed-ack", 5));
+        let at = |delivery: &log::Delivery| delivery.message.data["at"].as_u64().unwrap();
+
+        let failed = some(&bus, "c", false, &mut |delivery| match at(delivery) {
+            2 => Err("no".into()),
+            _ => Ok(()),
+        });
+
+        assert!(failed.is_err());
+        assert_eq!(bus.acks.get(), 1);
+        let left = Log::read(&bus.bus, "c", OUTPUT, 10).unwrap();
+        assert_eq!(left.iter().map(at).collect::<Vec<_>>(), [2, 3, 4]);
+    }
+
+    #[test]
+    fn a_pictures_parts_are_acknowledged_with_the_rest_of_their_read() {
+        let bus = Counted::new(backlog("parts-acked", 1));
         let part = |at: usize| {
             herdr_bus::Message::new(intake::PICTURE_SENT, serde_json::json!({ "at": at }))
         };
@@ -352,11 +413,11 @@ mod tests {
 
         assert!(seen.iter().copied().eq(0..=154), "each message once");
         assert!(
-            bus.1.get() <= 6,
+            bus.acks.get() <= 3,
             "{} acknowledgements for 155 messages",
-            bus.1.get()
+            bus.acks.get()
         );
-        let left = Log::read(&bus.0, "c", OUTPUT, 10).unwrap();
+        let left = Log::read(&bus.bus, "c", OUTPUT, 10).unwrap();
         assert!(left.is_empty(), "the last parts were acknowledged too");
     }
 

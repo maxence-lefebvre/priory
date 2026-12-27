@@ -406,18 +406,33 @@ impl Gate {
                 self.synced_at(began);
                 return Ok(());
             }
+            // One transaction and one acknowledgement a read: a read handed again after a crash
+            // replays in order onto what it recorded, and no call sees it halfway.
+            let tx = db
+                .unchecked_transaction()
+                .map_err(|error| error.to_string())?;
+            let mut recorded = None;
             for delivery in &read {
-                if let Err(why) = record(db, delivery) {
+                if let Err(why) = record(&tx, delivery) {
                     let grant = delivery.message.data["grant"].as_str();
                     let kind = &delivery.message.kind;
                     // An unrecorded revocation stays unread, so the gateway goes stale and
                     // answers 503 rather than keep its grant working.
                     if kind == REVOKED && grant.is_some_and(|grant| !grant.is_empty()) {
+                        if tx.commit().is_ok()
+                            && let Some(recorded) = recorded
+                        {
+                            let _ = log.ack(GATEWAY_CONSUMER, recorded);
+                        }
                         return Err(format!("record the revocation of {grant:?}: {why}"));
                     }
                     self.audit(grant, None, None, &format!("skipped {kind}: {why}"));
                 }
-                log.ack(GATEWAY_CONSUMER, delivery)
+                recorded = Some(delivery);
+            }
+            tx.commit().map_err(|error| error.to_string())?;
+            if let Some(recorded) = recorded {
+                log.ack(GATEWAY_CONSUMER, recorded)
                     .map_err(|error| error.to_string())?;
             }
             if read

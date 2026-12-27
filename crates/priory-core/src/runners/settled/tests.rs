@@ -274,7 +274,7 @@ fn view_only(pair: &Pair) -> rusqlite::Connection {
         usage: |_, _| None,
     };
     for message in &pair.log {
-        crate::runners::view(&mut db, message, "v", &trace).unwrap();
+        crate::runners::view(&mut db, None, message, "v", &trace).unwrap();
     }
     db
 }

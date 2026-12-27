@@ -69,6 +69,11 @@ pub(super) enum Step {
     Again {
         back: u8,
     },
+    /// The daemon crashed before it acknowledged its last read, so the log hands its newest
+    /// `count % 4 + 1` messages again, in order.
+    Reread {
+        count: u8,
+    },
     Comment {
         task: u8,
         pull: u8,
@@ -176,6 +181,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         2 => (task(), pull(), check(), any::<bool>())
             .prop_map(|(task, pull, check, red)| Step::Late { task, pull, check, red }),
         2 => (0..4u8).prop_map(|back| Step::Again { back }),
+        2 => (0..4u8).prop_map(|count| Step::Reread { count }),
         1 => (task(), pull()).prop_map(|(task, pull)| Step::Comment { task, pull }),
         2 => (task(), pull()).prop_map(|(task, pull)| Step::Merge { task, pull }),
         1 => (task(), pull()).prop_map(|(task, pull)| Step::Close { task, pull }),

@@ -11,9 +11,10 @@ use priory_intake::intake::{
     self, OUTPUT, RUNNER_ALIVE as ALIVE, RUNNER_WANTED as WANTED, TASK_CLAIMED as CLAIMED,
     TASK_HELD as HELD,
 };
-use priory_intake::log::Log;
+use priory_intake::log::{Log, unreachable};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 /// A message of `kind` whose id derives from `name`, so a runner that sends it again adds nothing.
@@ -297,11 +298,17 @@ fn adopt(db: &mut Connection, me: &str) -> rusqlite::Result<()> {
     tx.commit()
 }
 
+/// How many queued messages go to the log in one call, and how long one flush starts new batches.
+const FLUSH: usize = 100;
+const FLUSH_FOR: Duration = Duration::from_secs(1);
+
 /// Publishes the queued messages, oldest first, with a picture's parts after every other one, but
-/// only the newest alive message and the newest want: a lease runs from the last alive message, so a runner back from a long cut sends one
-/// instead of one per minute away. A want older than its life says nothing of the room now, so it
-/// goes nowhere. One published twice after a crash adds nothing, since the log keeps the first
-/// message of each id.
+/// only the newest alive message and the newest want: a lease runs from the last alive message, so
+/// a runner back from a long cut sends one instead of one per minute away. A want older than its
+/// life says nothing of the room now, so it goes nowhere. They go in batches of `FLUSH`, one call
+/// each, until `FLUSH_FOR` passed; the rest waits for the next flush. A message the log refuses
+/// stays queued and the flush returns its error, but the others go. One published twice after a
+/// crash adds nothing, since the log keeps the first message of each id.
 pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
     let queued = db
         .prepare("SELECT id, message FROM sends ORDER BY id")?
@@ -341,23 +348,48 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
     let kept = [newest(ALIVE), fresh_want];
     let (parts, queued): (Vec<_>, Vec<_>) = queued
         .into_iter()
+        .filter(|(id, message)| {
+            ![ALIVE, WANTED].contains(&message.kind.as_str()) || kept.contains(&Some(*id))
+        })
         .partition(|(_, message)| message.kind == intake::PICTURE_SENT);
-    for (id, message) in queued {
-        if [ALIVE, WANTED].contains(&message.kind.as_str()) && !kept.contains(&Some(id)) {
-            continue;
+    let queued: Vec<_> = queued.into_iter().chain(parts).collect();
+    let started = Instant::now();
+    let mut refused = None;
+    for (at, batch) in queued.chunks(FLUSH).enumerate() {
+        // At least one batch a pass, so a slow log still moves the queue.
+        if at > 0 && started.elapsed() >= FLUSH_FOR {
+            break;
         }
-        log.publish(OUTPUT, &message)?;
-        db.execute("DELETE FROM sends WHERE id = ?1", [id])?;
-    }
-    // A tick's few parts go together, in one round trip on a distant log.
-    let (ids, parts): (Vec<i64>, Vec<Message>) = parts.into_iter().unzip();
-    if !parts.is_empty() {
-        log.publish_all(OUTPUT, &parts)?;
-        for id in ids {
-            db.execute("DELETE FROM sends WHERE id = ?1", [id])?;
+        let messages: Vec<Message> = batch.iter().map(|(_, message)| message.clone()).collect();
+        match log.publish_all(OUTPUT, &messages) {
+            Ok(()) => sent(db, batch.iter().map(|(id, _)| *id))?,
+            Err(error) if unreachable(&*error) => return Err(error),
+            // A message the log refuses stays queued, and holds none of the others.
+            Err(_) => {
+                for (id, message) in batch {
+                    match log.publish(OUTPUT, message) {
+                        Ok(_) => sent(db, [*id])?,
+                        Err(error) if unreachable(&*error) => return Err(error),
+                        Err(error) => {
+                            refused.get_or_insert(error);
+                        }
+                    }
+                }
+            }
         }
     }
-    Ok(())
+    refused.map_or(Ok(()), Err)
+}
+
+/// Deletes the queued messages `ids`, which the log holds now, in one transaction.
+fn sent(db: &Connection, ids: impl IntoIterator<Item = i64>) -> rusqlite::Result<()> {
+    let tx = db.unchecked_transaction()?;
+    let mut delete = tx.prepare_cached("DELETE FROM sends WHERE id = ?1")?;
+    for id in ids {
+        delete.execute([id])?;
+    }
+    drop(delete);
+    tx.commit()
 }
 
 #[cfg(test)]
@@ -463,5 +495,162 @@ mod tests {
                 .unwrap();
             assert_eq!(sends, sent, "{case}");
         }
+    }
+
+    /// A log that keeps what it is given and each call, refuses the message `refused`, and
+    /// answers nothing while `down` holds.
+    #[derive(Default)]
+    struct Batched {
+        published: std::cell::RefCell<Vec<Message>>,
+        calls: std::cell::RefCell<Vec<(&'static str, usize)>>,
+        refused: Option<Uuid>,
+        down: bool,
+    }
+
+    impl Batched {
+        fn take(&self, call: &'static str, messages: &[Message]) -> priory_intake::log::Result<()> {
+            self.calls.borrow_mut().push((call, messages.len()));
+            if self.down {
+                return Err(Box::new(priory_intake::log::Unreachable("down".to_owned())));
+            }
+            if messages
+                .iter()
+                .any(|message| Some(message.id) == self.refused)
+            {
+                return Err("the log refuses it".into());
+            }
+            self.published.borrow_mut().extend_from_slice(messages);
+            Ok(())
+        }
+    }
+
+    impl Log for Batched {
+        fn declare(&self, _: &herdr_bus::Output) -> priory_intake::log::Result<()> {
+            Ok(())
+        }
+        fn publish(
+            &self,
+            _: &str,
+            message: &Message,
+        ) -> priory_intake::log::Result<herdr_bus::Seq> {
+            self.take("publish", std::slice::from_ref(message))?;
+            Ok(herdr_bus::Seq(0))
+        }
+        fn publish_all(&self, _: &str, messages: &[Message]) -> priory_intake::log::Result<()> {
+            self.take("publish_all", messages)
+        }
+        fn message(&self, _: herdr_bus::Seq) -> priory_intake::log::Result<herdr_bus::Stored> {
+            unimplemented!()
+        }
+        fn messages(
+            &self,
+            _: &str,
+            _: Option<herdr_bus::Seq>,
+            _: usize,
+        ) -> priory_intake::log::Result<Vec<herdr_bus::Stored>> {
+            unimplemented!()
+        }
+        fn read(
+            &self,
+            _: &str,
+            _: &str,
+            _: usize,
+        ) -> priory_intake::log::Result<Vec<priory_intake::log::Delivery>> {
+            unimplemented!()
+        }
+        fn ack(&self, _: &str, _: &priory_intake::log::Delivery) -> priory_intake::log::Result<()> {
+            unimplemented!()
+        }
+        fn backlog(&self, _: &str) -> priory_intake::log::Result<Vec<(String, u64)>> {
+            unimplemented!()
+        }
+    }
+
+    /// A state that queued `count` held messages, and their ids in order.
+    fn queued(count: usize) -> (Connection, Vec<Uuid>) {
+        let mut db = crate::state::memory();
+        let tx = db.transaction().unwrap();
+        let ids = (0..count)
+            .map(|at| {
+                let held = json!({ "key": format!("k{at}"), "runner": "a", "hold": "kept" });
+                let message = Message::new(HELD, held);
+                send(&tx, &message).unwrap();
+                message.id
+            })
+            .collect();
+        tx.commit().unwrap();
+        (db, ids)
+    }
+
+    fn left(db: &Connection) -> i64 {
+        db.query_row("SELECT count(*) FROM sends", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_flush_of_20_messages_costs_one_call_on_the_log() {
+        let (db, ids) = queued(20);
+        let log = Batched::default();
+
+        flush(&db, &log).unwrap();
+
+        assert_eq!(*log.calls.borrow(), [("publish_all", 20)]);
+        let published: Vec<_> = log.published.borrow().iter().map(|m| m.id).collect();
+        assert_eq!(published, ids);
+        assert_eq!(left(&db), 0);
+    }
+
+    #[test]
+    fn a_long_queue_goes_in_order_in_batches_of_100() {
+        let (db, ids) = queued(250);
+        let log = Batched::default();
+
+        flush(&db, &log).unwrap();
+
+        let calls = log.calls.borrow().clone();
+        assert_eq!(
+            calls,
+            [
+                ("publish_all", 100),
+                ("publish_all", 100),
+                ("publish_all", 50)
+            ]
+        );
+        let published: Vec<_> = log.published.borrow().iter().map(|m| m.id).collect();
+        assert_eq!(published, ids);
+    }
+
+    #[test]
+    fn a_message_the_log_refuses_stays_queued_and_the_others_go_in_order() {
+        let (db, ids) = queued(5);
+        let log = Batched {
+            refused: Some(ids[2]),
+            ..Batched::default()
+        };
+
+        let flushed = flush(&db, &log);
+
+        assert!(flushed.unwrap_err().to_string().contains("refuses"));
+        let published: Vec<_> = log.published.borrow().iter().map(|m| m.id).collect();
+        assert_eq!(published, [ids[0], ids[1], ids[3], ids[4]]);
+        let kept: String = db
+            .query_row("SELECT message FROM sends", [], |row| row.get(0))
+            .unwrap();
+        assert!(kept.contains(&ids[2].to_string()), "{kept}");
+    }
+
+    #[test]
+    fn an_unreachable_log_keeps_every_message_queued_after_one_call() {
+        let (db, _) = queued(5);
+        let log = Batched {
+            down: true,
+            ..Batched::default()
+        };
+
+        let flushed = flush(&db, &log);
+
+        assert!(priory_intake::log::unreachable(&*flushed.unwrap_err()));
+        assert_eq!(*log.calls.borrow(), [("publish_all", 5)]);
+        assert_eq!(left(&db), 5);
     }
 }

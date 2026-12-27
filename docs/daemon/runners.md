@@ -351,8 +351,10 @@ daemon's [`log` metrics group](metrics.md#the-log-group) draws the cut over time
 
 A daemon reads the log before it starts any run and before it publishes what it queued. A task that
 moved while it was away is dropped with the reason `moved to runner <name>: its lease ended`.
-Answers given meanwhile on other runners apply in log order. Then it publishes its queue in order.
-Each queued message keeps its id, so one published twice adds nothing.
+Answers given meanwhile on other runners apply in log order. Then it publishes its queue in order,
+100 messages to a call on the log. It starts no new call after 1 second, and the next pass sends
+the rest. Each queued message keeps its id, so one published twice adds nothing. A message the log
+refuses stays queued and the pass reports the error, but the messages after it still go.
 
 ## Why no task runs twice
 
