@@ -23,8 +23,9 @@ const MOST: usize = 256 * 1024;
 static SHAPES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.*?)(?:-----END [A-Z ]*PRIVATE KEY-----|\z)",
-        r"|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}",
-        r"|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}",
+        // A GitHub token glued to a word, as `Aghp_...`, still counts: no prose word holds `ghp_`.
+        r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}",
+        r"|\b(?:sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}",
         r"|xox[abpr]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|lin_api_[A-Za-z0-9]{20,})",
     ))
     .expect("the secret shapes compile")
@@ -369,7 +370,16 @@ pub fn reply(screen: Value, have: Option<&str>) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{HIDDEN, TAIL, holds_any_secret, last_line, redact};
+    use super::{HIDDEN, TAIL, holds_any_secret, holds_secret, last_line, redact};
+
+    #[test]
+    fn a_github_token_glued_to_a_word_still_holds_a_secret() {
+        assert!(holds_secret("A.Aghp_abcdefghijklmnopqrstuvwxyz0123456789"));
+        assert!(
+            !holds_secret("the task-abcdefghijklmnopqrstuvwxyz label"),
+            "sk- needs a word start"
+        );
+    }
 
     #[test]
     fn a_tail_is_the_last_row_with_text_without_escapes_or_control_codes_and_cut() {

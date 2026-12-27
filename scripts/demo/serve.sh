@@ -50,6 +50,8 @@ export PRIORY_DB="$dir/state.db" PRIORY_HOME="$dir/home" PRIORY_TOKEN=demo-token
 [ ! -e "$PRIORY_DB" ] || { echo "serve.sh: $PRIORY_DB exists; give a new folder" >&2; exit 1; }
 "$bin" tasks --json > /dev/null # any verb creates and migrates the state
 sqlite3 "$PRIORY_DB" < "${SEED:-$here/seed.sql}"
+# Each step's stage, as a daemon records it when it loads the factory, so Work's floor has columns.
+"$bin" check --explain --json "$dir/factory" | node -e 'let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => { for (const { workflow, step, stage } of JSON.parse(s).stages) console.log(`INSERT OR REPLACE INTO step_stages VALUES ('"'"'${workflow}'"'"', '"'"'${step}'"'"', '"'"'${stage}'"'"');`); })' | sqlite3 "$PRIORY_DB"
 # ENG-212's clone, and its pull request's head on GitHub
 clone="$PRIORY_HOME/repos/example/shop"
 branch=eng-212-retry-invoice-emails

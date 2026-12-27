@@ -52,6 +52,7 @@ Each component's rules are under [Components](#components), in this order:
 - [Task row and run row](#task-row-and-run-row)
 - [Another runner's task](#another-runners-task)
 - [Work](#work)
+- [Faces](#faces)
 - [Task detail](#task-detail)
 - [Batch page and lane graph](#batch-page-and-lane-graph)
 - [Panel chrome](#panel-chrome)
@@ -1834,6 +1835,11 @@ Its title is its request's TL;DR, else its source's title or first line of text,
   adds the Say box. There is no Revive, since an ended task leaves the list, and no Hold.
 - **Note**, under them, with the `corner-down-right` icon: "This task runs on laptop. An action goes
   there through the log, and laptop applies it when it reads it."
+- **Give**: once the task's machine was last seen more than 10 minutes ago, or never, the dock
+  offers Give to each machine that answers, this one first unless it is view-only. A first tap arms
+  it, "Tap again to give to laptop", and a second sends `POST /api/tasks/{runner}:{key}/give` with
+  no force. Under the buttons the CLI's warning reads "desktop may still run ENG-264. A give starts
+  it over from its request, and it runs on both until desktop reads the claim."
 - **Sent**: the newest submission takes a line of its own under the row's title, and ends the
   page's note. "Sent to laptop: cancel" in `--action-text` while pending; "laptop
   refused resume: task 2 is running, not blocked" in `--warn-text`; "laptop applied release" in
@@ -1849,32 +1855,71 @@ It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `--action-
 
 ### Work
 
-Every active task once, under whose turn it is, at `/work`. It replaces the Tasks, Runs, Queue and
-Terminal pages. A view file's `tasks`, `runs`, `queue` and `terminal` panels draw Work, once in each
-node. The rows are task rows of [Task row](#task-row-and-run-row), and each row's sentence is the
-server's `turn`.
-
-- **Row**: a Work row says only what its place on the page does not. Its meta line holds the key,
-  the step and, when the tasks run on more than one machine, the runner. It shows no state word, as
-  the mark and the sentence say it. It shows no band, lane or workflow either: the side pane, the
-  task's page and the filters hold them. By machine the group names the runner. The batch tag shows
-  only where it fits at the line's end. The sentence keeps to two lines; the pane and the task's
-  page hold the rest. By turn it leaves out its group's words: under Waiting for room it reads
-  "Behind ENG-239". A screen reader still hears "Waits for room: behind ENG-239". By machine and by
-  lane the sentence keeps its words.
+Every active task once, at `/work`: on the floor by machine and stage, or By turn under whose turn
+it is. It replaces the Tasks, Runs, Queue and Terminal pages. A view file's `tasks`, `runs`,
+`queue` and `terminal` panels draw Work, once in each node.
 
 - **Head**: "Work", then "12 active, 1 quiet too long" in `--text-3`, and "4 tasks ended in the last
-  day" as a link to History's Ended. Then a
-  segmented control, By turn, By machine and By lane, the search box and the facet chips State,
-  Lane, Workflow and Runner, as the old Tasks list had them. The search and the chips share a row:
-  beside the title at 1440 px, under it at 1280 px. On a phone the four chips fold into one
-  Filters button beside the search, which counts the filters on. The view lives in the address as
-  `?view=machine` or `?view=lane`. The facets and `?q=` live there too, and a letter typed
-  replaces the address, so Back leaves Work. `?group=` scrolls to a group: `agents`, `room`,
-  `world`, `you` or `runbooks`.
+  day" as a link to History's Ended. Then a segmented control, Floor (`panels-top-left`) and By
+  turn (`tasks`), each segment as wide as its name and icon need, a Runbooks link, the search box
+  and the facet chips State, Lane, Workflow and Runner. The search and the chips share a row:
+  beside the title at 1440 px, under it at 1280 px. On a phone the head is one row under the top
+  bar: the control, which fills what is left, Runbooks, and one search button that opens the search
+  and the chips under the head and counts what filters the list. The counts leave the phone. The view lives in the
+  address as `?view=turn`; the floor has none. The facets and `?q=` live there too, and a letter
+  typed replaces the address, so Back leaves Work. `?group=` opens By turn at a group: `agents`,
+  `room`, `world` or `you`. The older `?view=machine` opens the floor, and `?view=lane` By turn.
+- **Floor**: a sticky row of the four stage names, Plan, Build, Review and Land, each with its icon
+  (`file-text`, `play`, `eye`, `workflow`), then a band per machine: this one first, then by name,
+  then "No runner accepts it yet". The stage comes from the task's `stage`, never worked out here.
+- **Band**: its head names the machine in mono 16 px at 600, beside `server`, then a dot in
+  `--tile-ok` and "3 running", or a dot in `--tile-muted` and "away since 14:02" in `--warn-text`
+  once the machine was last seen more than 10 minutes ago, or "away, never seen alive". It never
+  says lost. "1 stopped" in `--danger-text` follows when a card is stopped: it scrolls to the
+  band's first stopped card and gives it the focus. At the head's end two folds, "Queued and waiting
+  2" and "Answered 1", in `--action-text`. Queued and waiting holds the band's queued, ready,
+  asleep and held-on-the-world tasks as [task rows](#task-row-and-run-row), queued ones in their
+  place order, each with its stage, then "Reorder in By turn". Answered holds the tasks that ended
+  in the last day, then "Open History". A fold draws its rows only while open. A band with no card
+  says "Nothing runs here, and nothing waits on you." Under the columns, "No stage" holds the cards
+  of tasks with no stage, with why: "laptop runs a release that sends no stage", or the factory as
+  this machine loaded it has none for their step.
+- **Columns**: four equal columns, 10 px apart, each an `h3` with its count, which a screen reader
+  hears and a laptop hides under the sticky row. A column holds the band's tasks that run or wait
+  on the person: stopped first, then the person's turns, then held tasks, then the agents' work, each
+  oldest first, so a new card joins the end.
+- **Card**: one link, so one stop, with nothing focusable inside. 126 px tall while the floor is
+  wider than 1,080 px, and 150 px from 741 to 1,080 px, so every card of a row has one height and
+  rows line up across the columns. Below 741 px of floor, the columns wrap two to a row, and one
+  below 521 px, each with its name, and each card takes its natural height and shows its whole title. Radius 9 px, `--surface` with
+  a 1 px `--line` ring; a stopped card `--danger-soft` with a `--tile-danger` ring; a card that
+  waits on the person `--you-soft` with `--you-line` at 42% in its ring; hover and the picked card a
+  2 px `--action-text` ring. Its first line: the agent's [pixel face](#faces) and name at 600, the
+  key in mono, then at its end "Stopped" in `--danger-text`, "Your turn" or "Held" in `--you`, and
+  the age of its turn. Then the title, 15 px at 600, two lines. Then one sentence, two lines.
+- **The sentence**: the agent's own words, `--text-2`, for its last message or progress, its stop
+  summary or its question. A screen reader hears "builder says:" before them. Priory's words,
+  `--text-3`, for the agent's last tool call ("Running `cargo test`"), a hold, a lapsed lease, "No
+  word for 12 min" once a busy run's newest source is 10 minutes old, the turn of a task that runs
+  nothing ("autopilot answers it: Open the pull request for ENG-212?"), and "On `implement` for 3
+  min" for a run with no source. A sentence 2 minutes old adds its age. Nothing is made up.
+- **Phone**: one band at a time. A switch above it names each machine in mono, with its stopped
+  count in `--danger-text`, as `?machine=laptop`. A tap on a card opens the task's page.
+- **Reader**, on a wide screen only: a tap on a card or row picks it, as `?task=7`, replacing the
+  address, and opens the reader beside the list, `clamp(395px, 37vw, 620px)` wide. It shows the
+  task's head and turn, Open the task, Say and the task's acts, or another runner's acts. Enter on a
+  card opens it and gives its first act the focus; Esc or the close button shuts it and gives the
+  card back the focus. The terminal is on the task's page. With no pick, no reader.
 - **By turn**: four groups, in this order: With agents, Waiting for room, Waiting on the world, and
   Waits on you. On a wide screen each group is a column with its own scroll, and the world's and
-  the person's groups share the third column, one under the other. On a phone they stack.
+  the person's groups share the third column, one under the other. On a phone they stack. Its rows
+  are task rows of [Task row](#task-row-and-run-row), and each row's sentence is the server's
+  `turn`. A row says only what its place on the page does not. Its meta line holds the key, the
+  step and, when the tasks run on more than one machine, the runner. It shows no state word, band,
+  lane or workflow: the reader, the task's page and the filters hold them. The batch tag shows only
+  where it fits at the line's end. The sentence keeps to two lines and leaves out its group's
+  words: under Waiting for room it reads "Behind ENG-239". A screen reader still hears "Waits for
+  room: behind ENG-239".
 - **With agents** puts the quietest run first. A row adds its run's last terminal line in mono
   `--text-3`. A run quiet past twice its step's usual time, and never under 10 minutes, adds "No
   output for 40 min. This step usually takes 6 min." in `--warn-text`. It raises no Desk alarm of
@@ -1897,41 +1942,37 @@ server's `turn`.
   turn, which names its reason and its conditions: "Waits on the world: held: needs the paged
   endpoint, waits for task ENG-231 to end". Waits on you shows its first 3 rows, then "7 more wait
   on you", which opens the rest in place, and Open the Desk.
-- **By machine**: one group per runner, this machine first, then by name, then "No runner accepts
-  it yet". Each header names the machine and what it runs: "here, 2 running", "3 running", or
-  "silent since 42 min, may still run" once it was last seen more than 10 minutes ago. A machine
-  never seen alive reads "never seen alive, may still run". Work never says a machine is lost, and
-  never draws "2 of 3 runs". A silent machine's task offers Give to each machine that answers. A
-  first tap arms it, "Tap again to give to laptop", and a second sends `POST
-  /api/tasks/{runner}:{key}/give` with no force. Under the buttons the CLI's warning reads
-  "desktop may still run ENG-264. A give starts it over from its request, and it runs on both until
-  desktop reads the claim." Work lists a machine only when it holds an active task or its lease
-  lapsed.
-- **By lane**: one group per lane, A to Z, then the tasks of no lane.
-- **Side pane**, on a wide screen only: a tap on a row picks it, as `?task=7`, replacing the address.
-  The pane shows the task's head and turn, Open the task, Say and the task's acts, or another
-  runner's acts, and the live terminal when the task runs on this machine. Another machine's task
-  shows no live line, diff or screen: none crosses the log. Empty, it says "Pick a task to see its
-  turn, acts and terminal here." The open runbooks follow, each with its steps left.
-- **Runbooks**: the open runbooks, under the pane on a wide screen and after the groups on a phone,
-  link to `/work/runbooks/<id>`. See [Runbooks page](#runbooks-page).
-- **Keys**: `j` and `k` move the pick, `Enter` opens the picked task, Alt+Up and Alt+Down reorder a
-  queued row ("reorder, or drag" in the key bar), `s` focuses Say, `m` switches to By machine and back, and `/` searches. A key bar
-  under the board shows them, hidden on a coarse pointer.
-- **Phone**: a tap on a row opens its task's page. The groups stack in one scroll, with no pane and
-  no key bar.
-- Empty: "No active task. Add one with +, or run priory add." A search or a filter with
-  no match reads "No active task matches “q”." Rows outside the screen skip layout
-  (`content-visibility: auto`), and a filtered queued row stays mounted and hidden, so 500 tasks
-  scroll and filter with no long task.
-- Actions live on the task page and the side pane, not in the row. Two exceptions, since acting on
-  them is why they are there: the Desk's stopped rows, and Work's queued rows, which carry Move.
+- **Keys**: `j` and `k` move the pick across cards or rows, `Enter` opens the picked task, Alt+Up
+  and Alt+Down reorder a queued row By turn ("reorder, or drag" in the key bar), `s` focuses Say,
+  `m` switches between the floor and By turn, and `/` searches. A key bar under the board shows
+  them, hidden on a coarse pointer.
+- **Refresh**: a read that lands while a pointer rests on a card or a card has the focus moves no
+  card. Each card keeps its place in its column, a card that ended leaves an empty slot above the
+  held card, and new cards join the column's end. Whatever still moves the held card, such as a
+  band above it that grew, the floor scrolls back by the same amount.
+- Empty: the floor of an idle factory draws this machine's band, empty. By turn reads "No active
+  task. Add one with +, or run priory add." A search or a filter with no match reads "No active
+  task matches “q”." Rows and bands outside the screen skip layout (`content-visibility: auto`), a
+  filtered queued row stays mounted and hidden, and a shut fold draws no row, so 500 tasks scroll
+  and filter with no long task.
+- Actions live on the task page and the reader, not in the card or row. Two exceptions, since acting on
+  them is why they are there: the Desk's stopped rows, and Work's queued rows By turn, which carry Move.
 - Old addresses move to Work and keep their query: `/tasks` and `/queue` to Work, their `running`
   view to `?group=agents`, `blocked` to `you` and `held` to `world`, their Changed and Ended views
   to History. `/runs` and `/terminal` move to `?group=agents`, and the Desk's old `?view=` to the
   matching group. `/runs/<id>` opens its task's page at the run, `/tasks/<task>#run-<id>`, once
   the runs listing holds it, and reads the older runs when it has to. A run the listing no longer
   holds reads "No run 7: Priory no longer lists it." with a link to Work.
+
+### Faces
+
+Each agent has a pixel face, 20 px on a card: one of 4 bodies and 3 eyes, in one of 12 colours,
+from the FNV-1a hash of its folder name (`faces.js`). Every runner of a factory draws the same face
+with nothing sent. A name whose face an earlier name in sort order took takes the next free face,
+so a factory's first 12 agents never share one. The body takes the colour for the mode, the eyes
+the card's `--surface`. Each colour stands 3:1 on a card, a card that waits on the person and a
+stopped card, in every theme and mode, which `node contrast.js` checks. The name sits beside every
+face, and the faces differ in shape as well as colour. An abbot keeps its avatar or letter.
 
 ### Task detail
 

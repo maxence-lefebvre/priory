@@ -23,7 +23,10 @@ export default defineConfig({
           headless: true,
           screenshotFailures: false,
           commands,
-          provider: playwright({ launchOptions: { executablePath } }),
+          // The browser prefers the project's mode, so a page drawn before the story sets its
+          // mode, or in the system mode, is already in it. Reduced motion takes every duration to
+          // 0 (structure.css), so no colour is read halfway through a transition.
+          provider: playwright({ launchOptions: { executablePath }, contextOptions: { colorScheme: mode, reducedMotion: "reduce" } }),
           instances: [{ browser: "chromium" }],
         },
       },

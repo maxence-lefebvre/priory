@@ -125,7 +125,9 @@ the one CI uses.
   story first. Tap with `tap` from `.storybook/hands.js`, which misses a control that moves, as a
   phone does. `corepack pnpm web:stories` runs every story in headless Chromium, once in light
   and once in dark, and fails on a console error or on an accessibility violation that
-  `@storybook/addon-a11y` finds. Fix a violation in the story's component. Only a fault too large
+  `@storybook/addon-a11y` finds. The browser prefers the run's mode and reduced motion, so no
+  colour is read halfway through a transition, and a story fails if it ends with a transition or
+  a finite animation still running. Fix a violation in the story's component. Only a fault too large
   for the pull request may set `a11y: { test: "todo" }` on its story, with a comment that names it. Run `node_modules/.bin/playwright install chromium` once in
   `crates/priory-core/web`, or set `PRIORY_CHROMIUM` to a Chromium you have.
 - Before its pull request is ready, verify a web view change with agent-browser against its stories

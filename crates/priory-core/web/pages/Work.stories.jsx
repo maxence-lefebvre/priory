@@ -8,8 +8,9 @@ import { liveRuns } from "../reads/live.js";
 import { runbooks } from "../reads/runbooks.js";
 import { Work, moving } from "./Work.jsx";
 
-// Work over seeded reads, whose reads never answer: each party's tasks with long titles and keys, a
-// run gone quiet, a silent machine, an empty factory, a failed read and one still read.
+// Work By turn over seeded reads, whose reads never answer: each party's tasks with long titles and
+// keys, a run gone quiet, a silent machine, an empty factory, a failed read and one still read.
+// Floor.stories.jsx holds the floor's.
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const turn = (party, why) => ({ party, why, since: ago(5) });
 const task = (id, state, more) => ({ id, key: `ENG-${id}`, state, workflow: "implement", step: "implement", lane: "payments", runner: "workstation", since: ago(id % 50), updated_at: ago(id % 50), ...more });
@@ -53,20 +54,15 @@ const seeded = (tasks, { error, queue = QUEUE } = {}) => (cache) => {
 export default {
   title: "Work",
   render: ({ href }) => <Framed href={href}><Work /></Framed>,
-  args: { href: "/work" },
+  args: { href: "/work?view=turn" },
   parameters: { layout: "fullscreen", seed: seeded(TASKS) },
 };
 
 /** By turn: each party's column, a run gone quiet with both spans, and the queue's bands. */
 export const ByTurn = {};
 
-/** A held task picked: its turn, its conditions and its acts in the side pane. */
-export const Picked = { args: { href: "/work?task=73" } };
-
-/** By machine: this one, a silent one that may still run with Give and its warning, and one that answers. */
-export const ByMachine = { args: { href: "/work?view=machine" } };
-
-export const ByLane = { args: { href: "/work?view=lane" } };
+/** A held task picked: its turn, its conditions and its acts in the reader. */
+export const Picked = { args: { href: "/work?view=turn&task=73" } };
 
 export const Empty = { parameters: { seed: seeded([], { queue: { ...QUEUE, ended: [], up_next: [], lanes: [] } }) } };
 
