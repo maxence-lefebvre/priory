@@ -76,9 +76,9 @@ Each component's rules are under [Components](#components), in this order:
    person: the ask icon, the ask count and the Desk count. Every other color belongs to a state
    icon. Few shapes are filled: primary buttons, the active saved view and an armed option. A
    screen with nothing to do looks quiet.
-3. **One turn at a time, decide first.** The Desk shows the person's turns as a deck of cards, the
-   first one first. A card shows its question and context, with its answers under the thumb, and
-   the deck never moves under the person: only their own act moves it on.
+3. **One turn at a time, decide first.** The Desk shows the person's turns as a list beside a
+   reader, the first one open. The reader shows the turn's question and context, with its answers
+   under the thumb, and the list never moves under the person: only their own act moves it on.
 4. **Dense, not cramped.** Rows show state, key, step and age in one glance. Density comes from
    tight type and hairlines, never from small touch targets.
 5. **Phone first, desktop extends.** Design each panel at 360 px wide first. Wider screens show
@@ -535,30 +535,45 @@ question wraps to two lines instead of truncating.
 
 ### Desk
 
-The Desk is a deck of the person's turns, one card at a time. Its address names the card:
-`/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`. A turn is an item of the desk's
+The Desk is a list of the person's turns beside a reader, which shows one turn at a time. Its
+address names the open turn: `/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`, and
+a filter, as `/?card=ask:12&list=quick`. A turn is an item of the desk's
 `ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm that is not the
 room's. A queue jam, and a stall whose sweeper is at work, wait on the room: they are no turn, and
-the count and the badges leave them out. The deck keeps the
-order of the Yours list: Work stopped, Quick, To read, then From abbots and the factory, each in the
-server's order. So the card's "6 of 15" is the sixth row, and Next and J open the row under it.
+the count and the badges leave them out. The list keeps the
+order of All: Work stopped, Quick, To read, then From abbots and the factory, each in the
+server's order. So the reader's "6 of 15" is the sixth row, and Next and J open the row under it.
+A filter steps through its own rows.
 
-- **Arrival.** A person who arrives at `/` lands on the first card, once. A later read never
-  moves the card on screen: a turn that comes in above it shows a `.newturn` bar in `--you-soft`,
-  "1 new turn before this one: Ship the fix?", with Show it. The card moves only on the person's
-  own act: an answer, Later, Done, Read, Release or a step with Previous and Next. Each move pushes
-  the address, so Back returns to the card before, and a reload or a second tab shows the same one.
+- **Arrival.** A person who arrives at `/` lands on the first turn, once. A later read never
+  moves a row the person saw: a turn that comes in, even one that ranks above, joins the end of the
+  list, and a `.newturn` bar in `--you-soft` says "1 new turn since you looked: Ship the fix", with
+  Show it, which sorts the list again. The open turn moves only on the person's own act: an answer,
+  Later, Done, Read, Release or a step with Previous and Next. Each move pushes the address, so
+  Back returns to the turn before, and a reload or a second tab shows the same one.
 - <a id="cobalt-offer"></a>**Cobalt offer.** A person who picked another theme on this device sees
   one line under the Desk's top, on `--action-soft`: "Priory has a new look, Cobalt.", a ghost
   "Try Cobalt" and a close button, "Close, keep my theme". Either answer ends the offer on that
-  device and the line leaves. It takes the line's own room above the list or card, so it never
-  pushes a card down after the first draw.
-- **Head.** "Your turn" with "2 of 9" in `--text-3`, Previous and Next turn as icon buttons, a
-  disabled link at either end, and on a phone "All 9", which opens the Yours list. Under them the
-  turn strip: one tick a turn, the current one in `--you` with `--you-line`, an alarm in `--danger`.
-  The Desk's place, the head and the app icon's badge show one number: the person's turns.
-- **Card.** The context line (key, step, runner, lane and how long it waits), then the title in
-  `--type-question`. Each thing shows once. An ask's title is its question; under it comes what the
+  device and the line leaves. It takes the line's own room above the list, so it never pushes a
+  row down after the first draw.
+- **List.** "Your turn" at `--type-page` with its count in `--text-3`, then the filters All,
+  Quick, Read and Stopped as chips with their counts, and Later once something is put off. All
+  holds every turn, and each turn is in one of the other three: Quick holds the asks a tap
+  answers, Read the asks and reports to read first, and Stopped the stopped work. Each row is
+  56 px: the turn's mark, its title on one line, its age, then its key and one sentence, such as
+  "The agent recommends staging-b", the command its answer runs, or why its task stopped. The open
+  row is marked in `--action-soft` with a 3 px `--action` edge. From 1024 px the list is
+  `clamp(325px, 27vw, 430px)` wide, and 288 px from 600 px. The Desk's place, the list's count and
+  the app icon's badge show one number: the person's turns.
+- **Reader bar.** The turn's key and "Task", which opens its task (`T`), "2 of 9" in `--text-3`,
+  and Previous and Next turn as icon buttons named with `K` and `J`, a disabled link at either end.
+- **Reader.** The context line (state, step, runner, lane and how long it waits), then the title in
+  `--type-question`, whole. The text stops at 680 px; a plan approval or an attached plan takes
+  the reader's whole width for its tables and charts. From 870 px of reader a 230 px rail stands
+  beside the text: On this turn, the text's headings, each a button that scrolls to it; Facts, the
+  key, step, runner, lane and workflow; and Attachments, the links the agent attached. Agent text
+  shows under a byline: the agent's letter face and name, and "Agent at implement", the run's
+  agent from the task. Priory's own words have no byline. Each thing shows once. An ask's title is its question; under it comes what the
   [ask's page](#ask-detail) shows, drawn by the same components: what this desk sent another
   runner, the routed note, the History line, the recommendation, What the agent asks when it says
   more than the title, the links and pictures, the plan or brief with its comments, the go ask's
@@ -573,18 +588,20 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
   after it, at the end of the scroll. The dock at the bottom holds the answer: every ask shows all
   its options, which answer as [Principle 8](#principles) says. A plan approval's options wait for
   its plan, and the comments on the plan go with the answer. A command's option shows its command
-  once armed. The dock takes a third of the screen at most and scrolls the options that do not fit.
-  Options of 24 characters or fewer stand two to a row, so the plan shows more; a longer label
-  stacks them.
+  once armed. The options stand in one row, the recommended one with a filled star in
+  `--recommended`. A row too narrow for them all keeps the recommended option, else the first, and
+  "5 options", which opens every option in a sheet. The sheet's options answer as the dock's do, and
+  digits press them.
   A stopped task shows the task page's acts, a to-do Done, a report Read, a held task Release, the
   memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
-- **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: Write an answer,
+- **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: on a phone All,
+  which opens the list as a sheet; Write an answer,
   which opens a field under the options whose draft stays with the ask while offline. While the
   form has the focus, Send included, the tab bar gives its room to the keyboard, and the dock keeps
   the field and Send at its end, under the question. When someone else answers the ask first, the
   words stay under its "Answered" line, in a read-only field to copy. Later, which
-  snoozes an ask or a stopped task for 1 h; Open task, or Open ask for an ask with no task; and
-  More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
+  snoozes an ask or a stopped task for 1 h and puts it in the Later list; Review the diff (`R`) for
+  a turn with a pull request; and More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
   Deploy to staging is back in 1 h, at 11:45." More opens a menu above it, at its right edge:
   Snooze until tomorrow 09:00, Dismiss and Open ask, the ask's page with its history and a note.
   The arrow keys move through its acts. Esc and a tap outside close it and give the focus back to
@@ -610,15 +627,16 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
   the option it withdrew. An Undo too late says "Too late to undo: order id was sent."
 - **A card that left** the deck, as one answered on another device, stays drawn with what became of
   it, "Answered: staging-b. By a person 2 min ago.", and Next turn. A notification opens such a card too.
-- **Keys.** `J` and `K` step to the next and previous turn, `1` to `9` press the card's options,
-  `Z` the Undo of the answer this tab gave last, `L` its Later and `T` opens its task. That Undo
+- **Keys.** `J` and `K` step to the next and previous turn, `1` to `9` press the reader's options,
+  `Z` the Undo of the answer this tab gave last, `L` its Later, `T` opens its task and `R` its diff. That Undo
   shows `Z`; a second `Z` takes back the answer before it. An answer another tab, a phone or
   autopilot holds keeps its own Undo, and `Z` never presses it. `Z` works the same on an ask's
   page and a task's page. A key held down presses nothing, and a digit
-  presses nothing for 600 ms after a sheet or the search closes. On a wide screen the bar under
-  the list names these keys.
+  presses nothing for 600 ms after a sheet or the search closes. From 600 px the bar under the
+  list names `J` `K` move, `1` to `9` answer and `Z` undo, and "? keys" opens the rest. It fits a
+  288 px list on one line.
 
-With no turn, the Desk is quiet. "Nothing waits on you." in `--type-hero`, a line naming how many
+With no turn, the Desk is caught up. "You're caught up." in `--type-hero`, a line naming how many
 tasks are with agents or the world and when the person's last answer went out, then Add a task
 (`--action`) and these sections:
 
@@ -654,11 +672,9 @@ The banners sit above the card and the quiet Desk:
   <why>.", with Tell them again at its end. A refused off keeps the banner, with why in its note. Offline it
   says "Autopilot was on 4 min ago, until 08:00 (high, every lane)." and its button is disabled.
 
-**Lists.** The chips Yours, Snoozed, Answered and All asks name the list, as `/?list=yours`.
-Yours groups the person's turns as Work stopped, Quick, To read, and From abbots and the
-factory. Each row is the [task row](#task-row-and-run-row) and opens its card: the title and age,
-then the key, step and runner, then one sentence, such as "The agent recommends staging-b", the
-command its answer runs, or why its task stopped. An ask's options never show in a row. Under them, **Waiting on others** lists the rest of the desk
+**Lists.** The filters name the list, as `/?list=quick`; All is the default. The older
+`/?list=yours` opens All, `/?list=snoozed` Later, and `/?list=answered` and `/?list=asks` open
+History's Answered and Asks filters. An ask's options never show in a row. Under All, **Waiting on others** lists the rest of the desk
 with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and
 worktrees that stay. A queue jam's row has the head's key, title and runner, the daemon's one
 sentence as its title, three lines at most, what happens next in `--text-2`, then the holders as a
@@ -666,10 +682,10 @@ list: one per line over a `--line` rule, the task's key and title, what it holds
 `--text-3`, and the memory in mono at the line's end, largest first. Work shows the same block above
 the queue it holds.
 
-A card whose title is a task's own, a stopped task, a prompt or a command, cuts the title at three
-lines on a phone and two from 600 px, with the whole title in its tooltip. Every other alarm's title
-is the daemon's short sentence. Snoozed opens with **Work put off**: each stopped task or prompt put off with
-Later, when it comes back, and Bring back, which ends its snooze now.
+A row cuts its title at one line, with the whole title in its tooltip; the reader shows it whole.
+Every other alarm's title is the daemon's short sentence. Later opens with **Work put off**: each
+stopped task or prompt put off with Later, when it comes back, and Bring back, which ends its
+snooze now. **Asks put off** follows.
 
 - A chain of [planned holds](docs/daemon/desk.md#planned-holds) is one line in its oldest
   member's place: the `pause` tile in the hold role and the daemon's line, such as "4 tasks wait
@@ -677,10 +693,9 @@ Later, when it comes back, and Bring back, which ends its snooze now.
   lists its held rows under it, indented 16 px, each with its Release button. The line asks for
   nothing: the Waiting on others count leaves its tasks out.
 
-The other lists are the [asks lists](#asks-list). On a phone a list replaces the card, and the
-phone's top bar holds the [factory menu](#factory-menu), the connection, Search and Add. On wide
-screens the list sits beside the card, the current row marked, and an ask opened from a list
-takes the card's place.
+On a phone the reader fills the screen, and its dock's All opens the list as a sheet; `/?list=all`
+with no turn shows the list alone. The phone's top bar holds the [factory menu](#factory-menu),
+the connection, Search and Add. From 600 px the list sits beside the reader, the current row marked.
 
 ### Factory menu
 
@@ -950,8 +965,8 @@ request number). The whole row is the touch target.
 
 ### Asks list
 
-The Desk's asks lists hold every ask: Snoozed, Answered and All asks, at `/?list=snoozed`,
-`/?list=answered` and `/?list=asks`. An older `/asks` address opens the list of its view. Facet
+History's Answered and Asks filters hold every ask, at `/history?kind=answered` and
+`/history?kind=asks`. The older `/asks` address and the Desk's older asks lists open them. Facet
 chips: Command, Lane, Band, Risk and Task, shown on a phone too, and Runner in a factory of several
 runners. Band picks the task's band, with
 its values in the factory's band order, then `none` for an ask with no band, such as an outside
@@ -1173,7 +1188,9 @@ otherwise.
 - After an answer, the next ask slides in and the position updates.
 - Previous, next and a horizontal swipe move without answering. Nothing answers except a second
   tap on an armed option or "Send".
-- **Every option arms first.** The first tap arms an option: it turns solid `--emph` with a 3 px
+- **An option that cannot be undone arms first.** [Principle 8](#principles) is the rule: an
+  answer that can be undone goes out on one tap, held 5 s for Undo. Only an irreversible ask's
+  option, a command's, a review ask's and another runner's arm first. The first tap arms it: it turns solid `--emph` with a 3 px
   `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "Cancels in 4 s", and a
   24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. Under reduced
   motion it stays full. The other options dim their text to `--text-3`. A second tap on it within the 4 s sends at
@@ -2889,11 +2906,12 @@ under the row. From `--pane-split`, the list and the detail sit side by side.
 A person can snooze any ask or Desk item. Snoozing hides the item for a while; the agent keeps
 waiting, and the daemon does nothing different.
 
-- **Snooze 1 h** and **Snooze until tomorrow 09:00** sit in the ask's overflow menu next to the
-  answer bar, and beside "Write an answer". `S` snoozes the selected row for 1 h. The Desk's next
-  thing card has a "Snooze 1 h" button.
+- On an ask's page, **Snooze 1 h** and **Snooze until tomorrow 09:00** sit in the ask's overflow
+  menu next to the answer bar, and beside "Write an answer". `S` snoozes the selected row for 1 h.
+  The Desk says **Later** for the same 1 h snooze, with `L`, and keeps "Snooze until tomorrow
+  09:00" in its More menu.
 - A snoozed item leaves the Needs me count, the Open count and the Desk badge. It moves to the
-  saved view "Snoozed", with its count, on the Desk and in Asks.
+  Desk's Later list, with its count.
 - A snoozed row keeps its tile and shows "Snoozed until 12:05" in `--text-3`, with the `clock`
   icon. Its detail offers Unsnooze and the other snooze.
 - A meaningful change brings the item back early: a new ask revision, a change of task state or a

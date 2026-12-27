@@ -27,16 +27,21 @@ The panels are `desk`, `asks`, `inbox`, `queue`, `tasks`, `runs`, `terminal`, `w
 
 ## What each panel shows
 
-The web view's Desk shows the same desk. It opens on the next thing: the alarm or ask that ranks
-first, with why it ranks there. The card shows what the ask's page shows, its plan and command
-included, and every option of the ask. An option that can be undone sends on one tap and waits 5 s
-for Undo; a command, a review ask, another runner's ask and an irreversible step take two taps. A
-plan approval's options wait until its plan is read. A task page's dock and an ask's own page answer
-the same way; only an ask with no options keeps Answer…, which opens it. A plan part and a brief show
-their paragraphs joined, as GitHub shows a Markdown file. Under Asks, Notes lists each unread report with its title on one line and Read, before Up
-next. A click or `Enter` on a note opens its whole text in a modal. Opening the Desk records the visit as `priory seen` does, which the changed marks count from.
+The web view's Desk shows the same desk as a list beside a reader. The list holds the person's
+turns as 56 px rows, under the filters All, Quick, Read and Stopped, and Later once something is put
+off. The reader opens on the first turn: the alarm or ask that ranks first, with why it ranks
+there. It shows what the ask's page shows, its plan and command included, under the agent's name,
+and every option of the ask in one row, the recommended one starred. An option that can be undone
+sends on one tap and waits 5 s for Undo; a command, a review ask, another runner's ask and an
+irreversible step take two taps. A row too narrow for every option keeps the recommended one and
+opens the rest in a sheet. A plan approval's options wait until its plan is read. Later puts a turn
+off for an hour. A task page's dock and an ask's own page answer the same way; only an ask with no
+options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
+GitHub shows a Markdown file. On a phone the reader fills the screen and its All button opens the
+list. History's Answered and Asks filters list every ask. Opening the Desk records the visit as
+`priory seen` does, which the changed marks count from.
 
-![The Desk on a 1440 px screen in dark mode: the list of 6 turns grouped as Work stopped and Quick, and beside it the card "Pick the retry policy for webhooks", 6 of 6, with a table of three policies, its trade-off and three options, the first recommended.](../images/web-view-desk-1440-dark.png)
+![The Desk on a 1440 px screen in dark mode: the list of 6 turns under the filters All, Quick, Read and Stopped, and beside it the reader for "Pick the retry policy for webhooks", 6 of 6, under the implementer's name, with a table of three policies, the facts in a rail, and three options in one row, the first starred.](../images/web-view-desk-1440-dark.png)
 
 ![The same card on a phone in light mode: Your turn, 6 of 6, the question and its table, and the three options above Write an answer, Later and Open task.](../images/web-view-desk-390-light.png)
 

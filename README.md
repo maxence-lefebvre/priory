@@ -15,7 +15,7 @@ usually to a pull request that a person merges.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/web-view-desk-1440-dark.png">
-  <img src="docs/images/web-view-desk-1440-light.png" alt="The Desk on a 1440 px screen. On the left, the rail with Desk, Work, History, Flows and the abbots. In the middle, the 6 turns that wait on a person: one stopped task, then 5 quick asks. On the right, the open turn Pick the retry policy for webhooks: the agent's question, a table of three retry policies with the events each lost in a replay of 10,000 deliveries, the trade-off, what waits, and three options, exponential capped at 10 min recommended.">
+  <img src="docs/images/web-view-desk-1440-light.png" alt="The Desk on a 1440 px screen. On the left, the list of the 6 turns that wait on a person, one stopped task then 5 asks, under the filters All, Quick, Read and Stopped. On the right, the reader for the open turn, Pick the retry policy for webhooks: the agent's question under its name, a table of three retry policies with the events each lost in a replay of 10,000 deliveries, the trade-off, the facts in a rail, and three options in one row, exponential capped at 10 min starred as recommended.">
 </picture>
 
 ## What is different

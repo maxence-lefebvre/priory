@@ -1,11 +1,16 @@
 // The theme and the mode this device keeps, and the Desk's one offer of Cobalt to a person who picked another theme.
+import { store } from "./store.js";
 
 const OFFER = "priory.cobalt";
+
+/** The mode the page pins, "light" or "dark", or "system" while it follows the system: every pick() sets it. */
+export const mode = store(typeof document === "undefined" ? "system" : document.documentElement.dataset.mode || "system");
 
 /** Sets the document's `mode` or `theme` to `value`, and keeps that one on this device. */
 export function pick(name, value) {
   document.documentElement.dataset[name] = value;
   localStorage.setItem(`priory.${name}`, value);
+  if (name === "mode") mode.set(value);
 }
 
 /** Whether the Desk offers Cobalt: a theme was picked on this device, it is not Cobalt, and the offer was never answered. */

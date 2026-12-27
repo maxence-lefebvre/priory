@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, jamsOf, othersOf, deckGroups, cardIn, cardAfter, landing, quietWords, commentWords, stoppedView } from "./desk.js";
+import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, jamsOf, othersOf, deckGroups, cardIn, cardAfter, steadied, filtersOf, agentOf, landing, quietWords, commentWords, stoppedView } from "./desk.js";
 import { autolink } from "./links.js";
 
 const why = "work stopped and waits on a person";
@@ -283,7 +283,7 @@ test("the deck runs in the list's order, so the card's place and J follow the ro
   const rows = deckGroups(deck, (item) => item.id !== 5).flatMap((group) => group.items);
   assert.deepEqual(deck.map(cardKey), ["failed:3", "ask:4", "ask:6", "ask:5", "todo:2", "report:7"]);
   assert.deepEqual(deck.map(cardKey), rows.map(cardKey), "the list draws the deck's order");
-  assert.equal(cardKey(cardIn(deck, "ask:6", null).next), "ask:5", "J from the third row opens the fourth");
+  assert.equal(cardKey(cardIn(deck, "ask:6").next), "ask:5", "J from the third row opens the fourth");
   assert.equal(landing({ ranked }, asks), "failed:3");
   assert.equal(landing({ ranked: ranked.filter((item) => item.priority !== "alarm") }, asks), "ask:4", "with no alarm the Desk lands on the first quick ask, the list's first row");
 });
@@ -296,15 +296,25 @@ test("the All view groups the deck: stopped work, quick asks, asks to read, then
   ]);
 });
 
-test("a card keeps its place: a turn that ranks above it since it was drawn is fresh, and a key that left is gone", () => {
-  const deck = [turn("stall", 1, "room", "alarm"), turn("ask", 4), turn("todo", 2)];
-  const card = cardIn(deck, "ask:4", new Set(["ask:4", "todo:2"]));
-  assert.equal(card.at, 1);
-  assert.deepEqual(card.fresh.map(cardKey), ["stall:1"]);
-  assert.equal(cardKey(card.next), "todo:2");
-  assert.equal(cardKey(card.previous), "stall:1");
-  const gone = cardIn(deck, "ask:9", new Set(["ask:9"]));
-  assert.deepEqual([gone.gone, gone.item, cardKey(gone.next)], [true, null, "stall:1"]);
+test("a card keeps its place: a new turn that ranks above the open one comes after the rows the person saw, and a key that left is gone", () => {
+  const seen = ["ask:4", "todo:2"];
+  const { deck, fresh } = steadied([turn("stall", 1, "you", "alarm"), turn("ask", 4), turn("todo", 2)], seen);
+  assert.deepEqual(deck.map(cardKey), ["ask:4", "todo:2", "stall:1"], "the open row stays first");
+  assert.deepEqual(fresh.map(cardKey), ["stall:1"]);
+  const card = cardIn(deck, "ask:4");
+  assert.deepEqual([card.at, cardKey(card.next), card.previous], [0, "todo:2", null]);
+  assert.deepEqual(steadied([turn("ask", 4)], null).deck.map(cardKey), ["ask:4"], "a first look takes the server's order");
+  const gone = cardIn(deck, "ask:9");
+  assert.deepEqual([gone.gone, gone.item, cardKey(gone.next)], [true, null, "ask:4"]);
+});
+
+test("every turn is in All and in exactly one of Quick, Read and Stopped", () => {
+  const deck = [turn("failed", 3, "you", "alarm"), turn("ask", 4), turn("ask", 5), turn("todo", 2)];
+  const asks = [4, 5].map((id) => ({ id, state: "open", options: id === 5 ? [] : ["a", "b"] }));
+  const lists = filtersOf(deck, asks);
+  assert.deepEqual(Object.fromEntries(Object.entries(lists).map(([key, items]) => [key, items.map(cardKey)])), {
+    all: ["failed:3", "ask:4", "ask:5", "todo:2"], quick: ["ask:4"], read: ["ask:5", "todo:2"], stopped: ["failed:3"],
+  });
 });
 
 test("after an answer the deck moves to the turn after it in the order the person saw, else the first one left", () => {
@@ -371,4 +381,12 @@ test("a stopped task's card shows the last lines its last step left, else its la
   assert.deepEqual([blocked.tail, blocked.result], [null, "Stopped at the cluster."]);
   assert.equal(blocked.act, "Resume makes it ready: its next run resumes the agent's session at implement and tells it why it stopped.");
   assert.equal(stoppedView(undefined, "blocked").act, "Resume makes it ready: its next run resumes the agent's session and tells it why it stopped.", "before the task is read");
+});
+
+test("agent text goes under the agent that wrote it: the run that asked, else the newest at its step, else none", () => {
+  const task = { runs: [{ id: 1, step: "plan", agent: "scout" }, { id: 2, step: "implement", agent: "builder" }, { id: 3, step: "plan", agent: "scout-2" }] };
+  assert.equal(agentOf(task, 1, "plan"), "scout");
+  assert.equal(agentOf(task, null, "plan"), "scout-2");
+  assert.equal(agentOf(task, null, "review"), null, "no run at the step names no one");
+  assert.equal(agentOf(undefined, 2, "implement"), null, "another runner's task view is not read here");
 });

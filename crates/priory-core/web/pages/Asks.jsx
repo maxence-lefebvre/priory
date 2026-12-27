@@ -54,17 +54,16 @@ let onScreen = { id: null, ask: null, listUrl: "/", picks: new Map() };
 // Facets
 // Each facet's key, label, an ask's values and the order the picker offers them. An ask with no
 // band, such as an outside ask, shows under `none`, and so does an ask with no risk.
-export const facetsOf = (list) => [
+const facetsOf = (list) => [
   ["band", "Band", (ask) => [ask.band ?? "none"], () => [...(list?.bands || []), "none"]],
   ["risk", "Risk", (ask) => (ask.risk?.length ? ask.risk : ["none"]), () => ["irreversible", "high", "medium", "low", "red", "yellow", "green", "none"]],
   ["runner", "Runner", (ask) => [ask.runner ?? "none"], null, (name) => ((list?.asks ?? NONE).some((ask) => ask.runner === name && !runnerOf(ask)) ? `${name} (here)` : name)],
 ];
-export const picksOf = (search) => {
+const picksOf = (search) => {
   const found = new URLSearchParams(search);
   return new Map(facetsOf(null).map(([key]) => [key, found.get(key)]).filter(([, value]) => value));
 };
-export const facetQuery = (picks) => [...picks].map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join("");
-export const faceted = (asks, picks) => filtered(asks, picks, facetsOf(null));
+const faceted = (asks, picks) => filtered(asks, picks, facetsOf(null));
 
 /** The search of the list on screen: while an ask is open, the list keeps the one it was opened from. */
 export function useListSearch() {
@@ -104,22 +103,6 @@ export const AskRow = memo(function AskRow({ ask, current }) {
       <span className="chev"><Icon name="chevron-right" size="s15" /></span></a>
   );
 });
-
-/** The last row of a list that left out older rows; scrolling to it loads them. */
-export const OlderRow = memo(function OlderRow({ listing, count, wide, columns = 6 }) {
-  const row = useRef(null);
-  useEffect(() => {
-    if (!count) return undefined;
-    const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) loadOlder(listing); });
-    observer.observe(row.current);
-    return () => observer.disconnect();
-  }, [listing, count]);
-  if (!count) return null;
-  const text = `Loading older ${listing}…`;
-  return wide ? <tr className="grp" data-older={listing} ref={row}><td colSpan={columns}>{text}</td></tr> : <p className="empty" data-older={listing} ref={row}>{text}</p>;
-});
-
-/** The key hint bar of a wide list. "? all keys" is a button too, so the sheet and its setting stay reachable with the keys off. */
 
 // Answers: each is the twin of a CLI verb, sent with the revision the page showed.
 const listedNow = () => {
@@ -613,7 +596,7 @@ export const AskNotice = memo(function AskNotice({ id }) {
  * that draws the card shows the ask's notice itself, so it outlives the card. `locked` disables
  * them, an armed command option shows its command with `bound`, and `pairs` sets short options two to a row.
  */
-export const CardOptions = memo(function CardOptions({ ask, label = "Options", named = false, notice = true, locked = null, bound = "", pairs = false, onSend, onAnswered }) {
+export const CardOptions = memo(function CardOptions({ ask, label = "Options", named = false, notice = true, locked = null, bound = "", pairs = false, fit = false, onSend, onAnswered }) {
   // Offline disables the options.
   useStore(session);
   const id = ask.id;
@@ -628,25 +611,102 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
   const group = useRef(null);
   useUndoneFocus(ask, group, kept);
   const takes = useShownGuard(optionsShown(ask, Boolean(kept)));
+  const narrow = useNarrow(fit ? group : null, ask);
+  const [sheet, setSheet] = useState(false);
   const tap = (i, event) => {
     if (!takes(event)) return;
     if (!off && !held) onSend?.(ask);
     pressOption(ask, i, off).then((stored) => stored && onAnswered?.(ask, stored));
   };
+  // A row too narrow for every option keeps the recommended one, else the first, and opens the rest in a sheet.
+  const keep = Math.max(0, ask.options.indexOf(ask.recommendation));
+  const layout = fit ? ` fit${narrow ? " narrow" : ""}` : pairs && paired(ask.options) ? " pair" : "";
+  const more = narrow ? <button type="button" className="btn secondary allopts" data-action="options" aria-haspopup="dialog" onClick={() => setSheet(true)}>{plural(ask.options.length, "option")}</button> : null;
+  const wrap = (options) => (fit ? <div className="optrow">{options}{more}</div> : options);
   return (
     <>
-      <HeldOr ask={ask} named={named}><div ref={group} className={`opts card-opts${pairs && paired(ask.options) ? " pair" : ""}`} role="group" aria-label={label} data-ask={ask.id}>{ask.options.map((option, i) => {
+      <HeldOr ask={ask} named={named}>{wrap(<div ref={group} className={`opts card-opts${layout}`} role="group" aria-label={label} data-ask={ask.id}>{ask.options.map((option, i) => {
         const on = armed?.text === option;
         const recommended = option === ask.recommendation;
         const runs = runsCommand(ask, option);
         const note = [recommended && "Recommended", runs && "Runs a command", !oneTap(ask, option) && "Tap twice"].filter(Boolean).join(". ");
-        const button = <AskOption key={i} option={option} index={i} recommended={recommended} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
+        const button = <AskOption key={i} option={option} index={i} recommended={recommended} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} kept={fit && i === keep} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
         return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
-      })}</div></HeldOr>
+      })}</div>)}
+      {sheet ? <OptionsSheet ask={ask} label={label} locked={locked} bound={bound} onSend={onSend} onAnswered={onAnswered} onClose={() => setSheet(false)} /> : null}</HeldOr>
       {away ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
       {notice ? <AskNotice id={ask.id} /> : null}
       {kept || !notice ? null : <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer with a note…</a>}
     </>
+  );
+});
+
+/**
+ * Whether the options in `group` overflow their one row: it measures them all, then hides all but
+ * one while they do not fit. A null `group` measures nothing.
+ */
+function useNarrow(group, ask) {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const row = group?.current;
+    if (!row) return undefined;
+    const check = () => {
+      row.classList.remove("narrow");
+      const over = row.scrollWidth > row.clientWidth + 1;
+      row.classList.toggle("narrow", over);
+      setNarrow(over);
+    };
+    check();
+    // Only a new width can change the answer: the "N options" button the check adds resizes the row's own box.
+    // It checks in the next frame, so the class it sets resizes nothing while the observer delivers.
+    let width = null;
+    let frame = 0;
+    const watch = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === width) return;
+      const first = width === null;
+      width = entry.contentRect.width;
+      if (first) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(check);
+    });
+    watch.observe(row.closest(".tdock") ?? row.parentElement);
+    return () => {
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+    };
+  }, [group, ask.id, ask.revision, ask.options]);
+  return narrow;
+}
+
+/** Every option of `ask` in a sheet, as the dock offers them, for a row too narrow for them all. Digits press them. */
+const OptionsSheet = memo(function OptionsSheet({ ask, label, locked, bound, onSend, onAnswered, onClose }) {
+  const dialog = useRef(null);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    const digit = (event) => {
+      if (!/^[1-9]$/.test(event.key) || event.repeat || event.target.closest?.("textarea, input")) return;
+      node.querySelector(`[data-answer="${Number(event.key) - 1}"]`)?.click();
+    };
+    const outside = (event) => { if (event.target === node) node.close(); };
+    node.addEventListener("keydown", digit);
+    node.addEventListener("click", outside);
+    if (!node.open) node.showModal();
+    return () => {
+      node.removeEventListener("keydown", digit);
+      node.removeEventListener("click", outside);
+      if (node.open) node.close();
+    };
+  }, []);
+  const held = Boolean(heldOf(ask));
+  useEffect(() => { if (held) dialog.current?.close(); }, [held]);
+  return (
+    <dialog ref={dialog} className="sheet optsheet" aria-labelledby={`optsheet-${ask.id}`} onClose={onClose}>
+      <div className="shead"><h2 id={`optsheet-${ask.id}`}>{askHeading(ask)}<small>{plural(ask.options.length, "option")}</small></h2><button type="button" className="iconbtn" aria-label="Close" onClick={() => dialog.current.close()}><Icon name="x" size="s20" /></button></div>
+      <CardOptions ask={ask} label={label} notice={false} locked={locked} bound={bound} onSend={onSend} onAnswered={(answered, stored) => {
+        dialog.current?.close();
+        onAnswered?.(answered, stored);
+      }} />
+    </dialog>
   );
 });
 
@@ -794,7 +854,7 @@ export const AskPanel = memo(function AskPanel({ ask }) {
  * can hold and two for the rest, locked until its plan is read, and the comments that go with the
  * answer. `named` and `notice` pass to `CardOptions`.
  */
-export const AskDock = memo(function AskDock({ ask, named = false, notice = false, onSend, onAnswered }) {
+export const AskDock = memo(function AskDock({ ask, named = false, notice = false, fit = false, onSend, onAnswered }) {
   const { data: task, error: taskError } = useAskTask(ask);
   const { read, error: batchError } = useGoBatch(ask);
   usePictureFails();
@@ -805,7 +865,7 @@ export const AskDock = memo(function AskDock({ ask, named = false, notice = fals
   const comments = commentsNote(answerComments(ask, task));
   return (
     <>
-      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} pairs named={named} notice={notice} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
+      <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} pairs fit={fit} named={named} notice={notice} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />
       <LockedNote ask={ask} task={task} locked={optionsLock(locked)} error={(ask.approves_plan ? taskError : batchError)?.message} />
       {comments ? <p className="note" role="status"><Icon name="corner-down-right" size="s15" /><span>{comments}</span></p> : null}
     </>

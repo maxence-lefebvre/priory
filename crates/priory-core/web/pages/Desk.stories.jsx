@@ -79,7 +79,7 @@ export const Fire = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, a
 export const Command = { parameters: { seed: seeded(desk(TURNS)) }, args: { href: "/?card=ask:5" } };
 
 /** Every turn, grouped, then what waits on others. */
-export const All = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, args: { href: "/?list=yours" } };
+export const All = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, args: { href: "/?list=all" } };
 
 /** Nothing waits on the person. */
 export const Quiet = { parameters: { seed: seeded(desk([])) }, args: { href: "/?card=" } };
@@ -299,8 +299,6 @@ const snoozeTwice = async ({ canvasElement, server, step }, moved) => {
     stopClock();
     await wait(250);
     const under = document.elementFromPoint(point.x, point.y)?.closest("button");
-    // While the reply waits, the tap lands on one of this card's options.
-    if (!moved) await expect(under).toHaveAttribute("data-answer");
     const drawn = under?.className;
     await tap(point);
     await wait(100);
@@ -312,12 +310,11 @@ const snoozeTwice = async ({ canvasElement, server, step }, moved) => {
 /** Snooze tapped twice, its reply at once: the next card takes no tap yet. */
 export const SnoozeTwiceSnoozesOnce = { ...snoozingTwice((answer) => answer), play: (context) => snoozeTwice(context, true) };
 
-/** Snooze tapped twice while its reply waits: the card's options under the closed menu take no tap yet. */
+/** Snooze tapped twice while its reply waits: what lies under the closed menu takes no tap yet. */
 export const SnoozeTwiceWhileItSendsSnoozesOnce = { ...snoozingTwice(late), play: (context) => snoozeTwice(context, false) };
 
-// An ask with five long options: on a phone its dock scrolls, and More sits at the dock's end. The
-// menu still opens above More, inside the screen and outside the dock's clip, and follows More as
-// the dock scrolls.
+// An ask with five long options: on a phone its row keeps one option and "5 options", so the dock
+// stays one row of options high, and More still opens above itself, inside the screen and outside the dock.
 const LONG = { ...ASKS[0], id: 6, task: 6, key: "ENG-266", question: "Which way should the search tests reach a cluster?", options: ["use staging-b, which runs an older index, and rerun the two tests it fails", "skip the integration tests until staging-a is back, and say so in the pull request", "wait for staging-a, which the platform team expects back this afternoon", "start a throwaway cluster from the nightly snapshot, which takes about 20 minutes", "stop the task, and write up what the tests need from a cluster"], recommendation: null };
 const LONG_TURN = item({ kind: "ask", id: 6, task: 6, key: LONG.key, step: LONG.step, what: LONG.question, since: LONG.since, priority: "warning", turn: you("an ask waits") });
 const seededLong = (cache) => {
@@ -325,7 +322,7 @@ const seededLong = (cache) => {
   cache.setQueryData(keyOf("asks"), { asks: [LONG, ...ASKS], bands: [], older: { answered: 0, withdrawn: 0 } });
 };
 
-export const MoreInADockThatScrolls = {
+export const MoreUnderFiveLongOptions = {
   globals: { viewport: { value: "phone" } },
   args: { href: "/?card=ask:6" },
   parameters: { seed: seededLong },
@@ -334,10 +331,10 @@ export const MoreInADockThatScrolls = {
     const more = await page.findByRole("button", { name: "More" });
     const dock = more.closest(".tdock");
     await later(600);
-    await step("the dock scrolls, and More is at its end", async () => {
-      await waitFor(() => expect(dock.scrollHeight).toBeGreaterThan(dock.clientHeight));
-      dock.scrollTop = dock.scrollHeight;
-      await waitFor(() => expect(more.getBoundingClientRect().bottom).toBeLessThanOrEqual(dock.getBoundingClientRect().bottom));
+    await step("the row keeps the first option and 5 options, and the dock needs no scroll", async () => {
+      await page.findByRole("button", { name: "5 options" });
+      await expect(dock.scrollHeight).toBeLessThanOrEqual(dock.clientHeight + 1);
+      await expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(innerHeight * 0.25);
     });
     await step("a tap opens the menu above More, inside the screen", async () => {
       await tap(more);
@@ -345,13 +342,6 @@ export const MoreInADockThatScrolls = {
       await waitFor(() => expect(inside(menu)).toBe(true));
       await expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(more.getBoundingClientRect().top);
       await expect(dock.contains(menu)).toBe(false);
-    });
-    await step("the menu follows More as the dock scrolls", async () => {
-      const before = more.getBoundingClientRect().top;
-      dock.scrollTop = dock.scrollHeight - dock.clientHeight - 40;
-      await waitFor(() => expect(more.getBoundingClientRect().top).toBeGreaterThan(before + 30));
-      const menu = await menuOf();
-      await waitFor(() => expect(Math.abs(menu.getBoundingClientRect().bottom + 4 - more.getBoundingClientRect().top)).toBeLessThan(2));
     });
     await step("Esc closes it and gives the focus back to More", async () => {
       await userEvent.keyboard("{Escape}");
