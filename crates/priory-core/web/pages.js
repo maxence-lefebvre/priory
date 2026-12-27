@@ -54,7 +54,7 @@ export function pageTitle(path, data) {
   else if (first === "asks" && id) name = `Ask #${decoded(id)}`;
   else if (first === "batches" && number) name = `Batch ${id}`;
   else if (first === "review" && number) name = `Review of ${taskLabel(data.tasks.find((task) => String(task.id) === id)?.key) || `task ${id}`}`;
-  else if (first === "menu") name = Object.hasOwn(MENU_TITLES, id ?? "") ? MENU_TITLES[id] : id ? "Page not found" : "Factory menu";
+  else if (first === "menu") name = Object.hasOwn(MENU_TITLES, id ?? "") ? MENU_TITLES[id] : id ? "Page not found" : "Settings";
   else if (first === "work" && id === "runbooks") name = "Runbooks";
   else if (first === "abbots" && id) name = data.abbots?.find((abbot) => abbot.id === decoded(id))?.name ?? decoded(id);
   else if (first === "journals") name = id ? `Journal of ${decoded(id)}` : "Journals";

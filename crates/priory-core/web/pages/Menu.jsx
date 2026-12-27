@@ -47,8 +47,12 @@ const Abbots = ({ abbots, counts = {}, editing = false }) => (
 
 const MODE_WORDS = { system: "follows the system", light: "light", dark: "dark" };
 
-/** What the menu lists: the factory's own pages, the abbots, the journals no abbot owns and the sign-out. */
-const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = false }) {
+/**
+ * What the menu lists: the factory's own pages, the abbots, the journals no abbot owns and the sign-out.
+ * As the page Settings opens it is titled Settings, with the factory's name beside it; as the sheet
+ * the factory's name opens, it is titled with that name.
+ */
+const MenuList = memo(function MenuList({ page = true, editing = false }) {
   const { size, abbots: ordered, factory } = usePlace();
   const abbots = ordered ?? [];
   const desk = useDesk().data;
@@ -64,7 +68,7 @@ const MenuList = memo(function MenuList({ heading: Heading = "h1", editing = fal
   const theme = THEMES.find(([key]) => key === root.theme)?.[1] ?? "Cobalt";
   return (
     <>
-      <div className="fhead"><Heading id="menu-title">{factory ?? "This factory"}</Heading>{phone ? <SearchButton compact /> : null}</div>
+      <div className="fhead">{page ? <div className="ftitle"><h1 id="menu-title">Settings</h1>{factory ? <span className="fac">{factory}</span> : null}</div> : <h2 id="menu-title">{factory ?? "This factory"}</h2>}{phone ? <SearchButton compact /> : null}</div>
       <ul className="links">
         <Row href="/menu/workflows" icon="workflow" name="Workflows" meta={flows ? `${flows.length}, drawn step by step` : "Drawn step by step"} />
         <Row href="/menu/memories" icon="brain" name="Memories" meta={candidates ? (candidates.length ? `${plural(candidates.length, "candidate")} on your Desk` : "No candidate waits") : null} />
@@ -112,5 +116,5 @@ export const MenuSheet = memo(function MenuSheet() {
     };
   }, []);
   // The page's live region is inert behind the modal sheet, so the sheet says what Edit order did in its own.
-  return createPortal(open ? <><MenuList heading="h2" /><p className="sr announce" aria-live="polite" /></> : null, document.getElementById("menu"));
+  return createPortal(open ? <><MenuList page={false} /><p className="sr announce" aria-live="polite" /></> : null, document.getElementById("menu"));
 });

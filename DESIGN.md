@@ -689,7 +689,9 @@ over any page: from the bottom on a phone, and on a wide screen as a 380 px box 
 `--surface` with a `--line` edge and a clear backdrop. `/menu` draws the same list as a page, so a
 link, Back and a reload reach it, and Settings opens it.
 
-- **Head**: the factory name at `--type-page`.
+- **Head**: on the page, "Settings" at `--type-page`, the name of its button, with the factory name
+  beside it in `--type-small` and `--text-3`. The sheet the factory name opens takes the factory
+  name as its head.
 - **Rows**, 52 px, each an icon, a name and a line in `--text-2`, then a chevron: Workflows (how
   many, "drawn step by step"), Memories (the candidates on the Desk), Runbooks, Autopilot (the
   Desk banner's sentence, or "Off"; it opens the Desk, whose banner turns it off), Appearance (the
