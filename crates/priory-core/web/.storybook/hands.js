@@ -32,6 +32,27 @@ export const holdKey = (key) => (chromium() ? chromium().keyDown(key) : userEven
 
 export const releaseKey = (key) => (chromium() ? chromium().keyUp(key) : userEvent.keyboard(`{/${key}}`));
 
+/** Presses `key` once, so the browser does what the key does, such as scroll for PageDown. */
+export const pressKey = (key) => (chromium() ? chromium().press(key) : userEvent.keyboard(`{${key}}`));
+
+/** Turns the mouse wheel by `deltaY` over `element`'s middle. */
+export const wheelOver = (element, deltaY) => {
+  const { x, y } = middle(element);
+  return chromium()?.wheel(x, y, innerWidth, deltaY);
+};
+
+/** Clicks the mouse at `element`'s middle as it is now. */
+export const clickAt = (element) => {
+  const { x, y } = middle(element);
+  return chromium() ? chromium().click(x, y, innerWidth) : userEvent.click(element);
+};
+
+/** A finger swipes `distance` px up from `element`'s middle in `ms` and lifts, so the page flings on. */
+export const fling = (element, distance, ms) => {
+  const { x, y } = middle(element);
+  return chromium()?.fling(x, y, innerWidth, distance, ms);
+};
+
 /**
  * Taps `target` `after` ms from now while the page's thread stays busy for `busy` ms, as a slow
  * phone does: the finger lands then, and the page handles the tap once it is free. Resolves once

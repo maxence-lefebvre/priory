@@ -28,7 +28,6 @@ in.
 | What | Number | How |
 | --- | --- | --- |
 | `dist/app.js` | 686,885 B raw, 215,113 B gzip -9 | `wc -c` and `gzip -9c` after merging `main` on 2026-12-22. The brief quoted 214,555 B from an earlier build. |
-| `app.js` budget | 687,104 B (671 KiB) raw, so 219 B of headroom | `BUDGET` in `crates/priory-core/web/build.mjs` |
 | `app.css` | 113,518 B raw, 20,681 B gzip -9 | served beside the bundle by `serve.rs`, fonts excluded |
 | GitHub extension `dist/frame.js` | 275,026 B raw, 85,353 B gzip -9 | it imports `store.js`, `AskOption.jsx` and `Icon.jsx` from the web view |
 | Prototype, current components | JS 76,044 B gzip -9 | three screens only, so smaller than the real bundle |
@@ -222,10 +221,8 @@ sources, `frame.css` and its own built CSS, since the rule covers the extension 
 ## 4. Slices
 
 Each slice ships alone: it passes the five Verify commands, keeps every page drawn as it was apart
-from the change it names, and has its own screenshots at 390 px and 1280 px. The budgets are
-ceilings on growth, measured with `gzip -9` on `dist/app.js`, and taken from the weights above.
-Each slice raises `BUDGET` in `build.mjs` by its measured raw growth, with a comment line as the
-file does today.
+from the change it names, and has its own screenshots at 390 px and 1280 px. Each slice states
+its growth, measured with `gzip -9` on `dist/app.js`, against the weights above.
 
 | # | Slice | Packages it adds | `app.js` gzip growth, at most | CSS gzip growth, at most |
 | --- | --- | --- | --- | --- |
@@ -238,7 +235,7 @@ file does today.
 
 All slices together add at most 94,500 B: 215,113 B gzipped today becomes at most 309,613 B, and
 the ceiling is 312,000 B. In raw bytes, the packages add about 250,700 B, of which 115,976 B is
-`@dnd-kit/react`, so `BUDGET` in `build.mjs` rises from 671 KiB to about 945 KiB over the slices.
+`@dnd-kit/react`, so `app.js` grows from 671 KiB to about 945 KiB over the slices.
 The prototype grew 76,197 B with nearly the same packages: it had the `cn` helper and
 `lucide-react` in place of `clsx` and `tailwind-merge`.
 

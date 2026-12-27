@@ -31,6 +31,8 @@
     { "files": ["*.mjs", "*.test.js", "*.test.jsx"], "env": { "node": true } },
     { "files": ["sw.js", "sw.test.js"], "env": { "serviceworker": true } },
     // build.mjs sets it to the hash of dist/chart.js.
-    { "files": ["charts.js"], "globals": { "CHART_HASH": "readonly" } }
+    { "files": ["charts.js"], "globals": { "CHART_HASH": "readonly" } },
+    { "files": ["review.js"], "globals": { "DIFF_HASH": "readonly" } },
+    { "files": ["diff/view.js"], "globals": { "TOKEN_CSS": "readonly" } }
   ]
 }

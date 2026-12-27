@@ -289,6 +289,7 @@ and the rubric red `--count`.
   face, its name and, in `--count`, how many of its items wait on the person. Runbooks, Journals and
   Settings sit at the bottom. The active item sits on `--raised` in `--text`. The Desk item carries the open-ask
   count as on the tab bar.
+  During a [review](#review) the rail folds to 64 px of icons, with no labels, and keeps its badges.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
@@ -475,16 +476,24 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
   turn strip: one tick a turn, the current one in `--you` with `--you-line`, an alarm in `--danger`.
   The Desk tab, the rail, the head and the app icon's badge show one number: the person's turns.
 - **Card.** The context line (key, step, runner, lane and how long it waits), then the title in
-  `--type-question`. Each thing shows once. An ask's title is its question; under it come the
-  agent's words only when they say more, then the trade-off, what waits and the command its answer
-  runs, with no heading. A report shows its text as [Markdown](#markdown). A stopped task shows its
+  `--type-question`. Each thing shows once. An ask's title is its question; under it comes what the
+  [ask's page](#ask-detail) shows, drawn by the same components: what this desk sent another
+  runner, the routed note, the History line, the recommendation, What the agent asks when it says
+  more than the title, the links and pictures, the plan or brief with its comments, the go ask's
+  batch plan, the command its answer runs, and the answer history once there is a second revision.
+  The sections line up with the title, with no inset, since a phone needs the width for the plan.
+  While the plan loads, its section keeps a place 40 % of the screen tall, so nothing moves under a
+  tap. A plan that cannot be read says why, with Retry. A report shows its text as [Markdown](#markdown). A stopped task shows its
   task's title, its reason in `--danger-text`, "Blocked 3 h ago at implement.", the last 8 lines its
   last code step left in `--term-bg`, else its last result, and what Resume or Revive does. A
   comment that reached no agent says who wrote it and why, then its events with their words and
   the acts the [unrouted card](#unrouted-events) has for its task. A "Then" line names the turn
-  after it. The dock at the bottom holds the answer: an ask of 1 to 4
-  options with no command and no plan shows its options, which answer as
-  [Principle 8](#principles) says; any other ask shows Answer… (`--action`), which opens the ask.
+  after it, at the end of the scroll. The dock at the bottom holds the answer: every ask shows all
+  its options, which answer as [Principle 8](#principles) says. A plan approval's options wait for
+  its plan, and the comments on the plan go with the answer. A command's option shows its command
+  once armed. The dock takes a third of the screen at most and scrolls the options that do not fit.
+  Options of 24 characters or fewer stand two to a row, so the plan shows more; a longer label
+  stacks them.
   A stopped task shows the task page's acts, a to-do Done, a report Read, a held task Release, the
   memory candidates Review, and the unrouted card the acts of [Unrouted events](#unrouted-events).
 - **Under the dock**, one row of ghost buttons in `--text-2`, on a phone too: Write an answer,
@@ -494,9 +503,10 @@ server's order. So the card's "6 of 15" is the sixth row, and Next and J open th
   words stay under its "Answered" line, in a read-only field to copy. Later, which
   snoozes an ask or a stopped task for 1 h; Open task, or Open ask for an ask with no task; and
   More, an icon button. Later's name is "Later, back in 1 h", and the next card says "Later:
-  Deploy to staging is back in 1 h, at 11:45." More opens a popover above it, which Esc and a tap
-  outside close: Snooze until tomorrow 09:00, Dismiss and Open ask, the ask's page with its history
-  and a note.
+  Deploy to staging is back in 1 h, at 11:45." More opens a menu above it, at its right edge:
+  Snooze until tomorrow 09:00, Dismiss and Open ask, the ask's page with its history and a note.
+  The arrow keys move through its acts. Esc and a tap outside close it and give the focus back to
+  More, and the tap that closes it presses nothing under it.
 - **A new card takes no tap for 600 ms** (`SHOWN_MS`) anywhere in its dock, and no key: a double
   tap's second tap or a key meant for the card before never answers, marks done, reads or puts off
   the next card. Options that change under the finger, with a new revision or a new list, take no
@@ -972,12 +982,14 @@ A section the task lacks, such as a plan, is left out.
 An open ask that **approves a plan** puts Plan first, before Why, as the section the detail opens on.
 Its options are disabled until the plan of its revision on screen is read, under a `layers` note,
 "Reading the plan of revision 2 before you answer.", or "Could not read the plan: ..." when the read
-fails. The answer bar shows the same note. When a file is cut, a `.note.warn` under the options, in the
+fails. The answer bar shows the same note. While the plan is read, the Plan section holds its
+place with "Reading the plan of revision 2."; a failed read says "Could not read the plan of
+revision 2: ..." with Retry, which reads it again. When a file is cut, a `.note.warn` under the options, in the
 answer bar and in the answer sheet says "The plan is cut at 64 KB. Read the rest at ... before you
 answer.".
 
 While such an ask is open and its plan is read, the Plan section draws each part as **rendered
-blocks** that take comments, through [Markdown](#markdown), with no line numbers beside them. Each
+blocks** that take comments, under a one-line note, "Tap a block to comment, another for a range.", through [Markdown](#markdown), with no line numbers beside them. Each
 heading, paragraph, fence and top-level list item is a row, and a table is one row whose own rows
 each select alone. A tap or click on a block's own content selects its source lines, except on a
 link, a control or text being selected; a tap on its comment box or its comments selects nothing.
@@ -993,7 +1005,7 @@ name is its own text. Cancel, `Esc` in an empty field and a sent comment return 
 block's button without scrolling the page. Cancel keeps the words as a draft of those lines: the
 next pick of the same lines brings them back, a pick of other lines starts empty, and a cancelled
 draft holds no keys. "Source lines", a ghost toggle with
-`file-text` at the end of the note, shows the part as **numbered lines** instead, the same way, one
+`file-text` on the part's heading row, beside its file name, shows the part as **numbered lines** instead, the same way, one
 number per line; a part that does not parse, or that is still parsing, shows only those. A
 selection made while the part parses keeps the numbered lines. Nothing of the source is hidden in a
 plan: a link with a title or an empty label, and every image, show as their source; any other link
@@ -1120,7 +1132,8 @@ comments and every plan comment ([agent-markdown.md](docs/design/agent-markdown.
 - `Markdown` in `components/Md.jsx` renders GitHub markdown as React elements: paragraphs,
   headings, quotes, bullet, numbered and check lists, nested lists, tables, rules, bold, italics,
   strikethrough, inline code, fenced code blocks, links and images. A newline inside a paragraph
-  breaks the line. Raw HTML and text and leaf directives show as their source text. A fence line's
+  breaks the line, except in a text from a file, a plan part or a brief, whose lines join as GitHub
+  shows a file; two spaces or a backslash at a line's end still break it. Raw HTML and text and leaf directives show as their source text. A fence line's
   other words show as a `.info` line in mono over the block. A link or image whose target is not
   `https:` shows as its source text.
 - Four **named blocks** draw from container directives. A block draws only when its opening line is
@@ -1241,6 +1254,94 @@ A result, a report and an ask carry up to 10 links to what an agent made for a p
 | another runner's task | The same cards, from the post on the log |
 | a dropped link | "2 more links are only on laptop." under the cards, in `.note` |
 | a link that fails the check again | A card with no link: `triangle-alert` and the title, then "Not a safe link: only https: opens." in `--warn-text` |
+
+### Review
+
+The review page, at `/review/<task>`, reads a task's pull request: its diff, its files as a tree and
+its description. The task's page, the Desk's card and the ask's detail open it with a secondary "Review
+the diff, N files". `docs/design/review-page.md` holds its plan and its measures.
+
+- **Wide screen**: the rail folds (above). Three columns sit beside it. The first is 376 px: a
+  context line ("‹ Task", the key, the step), the open ask's question in the question role, the
+  pull request pin, chips for the checks, `+N -N` and the head sha, then "N of M files viewed".
+  The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
+  ask is open, a secondary "Answer `A`", which opens the ask's own options. The tree takes 264 px
+  on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
+  the file's path, then each file as a card. A key hint bar spans the foot.
+- **Phone**: the frame's tab bar hides. A header holds "‹" and three places as a segmented
+  control: Diff, Files and Description. Each place keeps its own scroll. The diff is unified, with
+  wrapped lines. The first place is the description, unless the address names a file. The foot
+  holds "Read the diff, N files" or "Next file: name", and Answer. The header's "‹" is the only way
+  back: the head drops "‹ Task".
+- **File card**: `--surface`, a `--line` edge, `--radius-card`. Its sticky head holds the path in
+  mono with its folder in `--text-3`, a tag for what the file is ("new", "deleted", "renamed, 98%
+  alike", "mode", "binary", "generated", "too large"), `+N` in `--ok-text`, `-N` in `--danger-text`,
+  and a Viewed checkbox with its `V` key. A file with no lines to draw says what it is in
+  `--text-2`: "A binary file: there are no lines to show.", "Only its mode changed, from 100644 to
+  100755.", "A new empty file.". A generated file holds its lines behind a ghost "Show its N changed
+  lines".
+- **Lines**: an added line on `--ok-soft`, a removed one on `--danger-soft`, its number on the same
+  tint, with a 4 px bar in `--ok-text` or `--danger-text`. A changed word sits on `--diff-add-word`
+  or `--diff-del-word`. The picked line sits on `--you-soft`. Code is mono, 12.5 px on 20 px.
+- **Syntax**: `--syn-keyword`, `--syn-function`, `--syn-constant`, `--syn-string` and
+  `--syn-comment` (italic), each at 4.5:1 or more on every line background, as `contrast.js`
+  asserts. No gold: gold stays the person's. Colours come after the text with no change of layout.
+- **Tree**: folders first, each by name, with numbers by value: `step_2` before `step_10`. A folder
+  that holds one folder joins it in one row (`crates/mailer/src`). A folder's name takes the whole
+  row, and "2 files, 0 viewed" and its lines go under it. A file row holds a checkbox, its name and
+  its lines, or its tag in one word: "renamed", where the file's head says "renamed, 98% alike". The file on screen sits on `--action-soft` with a 3 px `--action` edge. Above the tree,
+  a filter with its `/` key and "Fold all" or "Unfold all". Rows are 28 px on a fine pointer and
+  44 px on a coarse one.
+- **Description**: the summary, the text before its first heading or else its first section, under "The description" and
+  "its summary", then "Read all of it `D`". Read in full, it lists its sections as chips, draws
+  GitHub's folds open under a dashed `--control-line` rule ("GitHub folds what follows under “Logs”.
+  Here it is open."), and draws a file the diff holds, named in code, as a link that opens it. A
+  source line names where the text came from and when: "#212 from GitHub, last changed there 2 min
+  ago, head abc1234", or "as it stood when the pull request closed 3 days ago". A named block such as
+  `:::callout` shows as its source, so the author's text never looks like Priory's own.
+- **Hostile content**: names and lines stay text. A character that shows nothing or reorders
+  text, such as a direction override, a zero-width character, a line separator, a soft hyphen, a
+  tag, a variation selector or a control byte, shows as its code in `«U+202E»`. A carriage
+  return stays only at a line's end, and the file's head warns in `--warn-text` with the count. A
+  line longer than 4 KB ends with `«line cut at 4 KB»`, and the head counts such lines. The head
+  also says a change of mode, "Its mode changed from file (100644) to executable file (100755).",
+  whenever both sides exist, and "Only its line endings changed, between CRLF and LF" when that is
+  all. A file the highlighter does not colour within 8 s shows as text: "Colouring this file took
+  too long, so it shows without colours."
+- **States**: while the page's own code loads, it shows three `--raised` bars, and a failed load
+  offers a ghost Retry. A file waiting for its lines shows the same bars. A failed read says what
+  failed and offers a ghost Retry, and never retries by itself. Offline, the library's failure says
+  the page is offline. A push while the person reads shows a bar on `--agent-soft`, "A new push
+  came: head abc1234. The diff on screen stays until you show it.", with "Show the new push". The
+  head's sha and totals stay those of the diff on screen. Once a diff is on screen, a busy read of
+  the task keeps it.
+- **Source**: one `--text-3` line above the diff says where it comes from and how old it is: "From
+  the pull request on GitHub, fetched 2 min ago." When GitHub could not be read, the line turns to
+  `--warn-text` with `triangle-alert`, in a `--line` border: "GitHub could not be read: why. This
+  is the pull request on GitHub as fetched 14 min ago." When the clone's head is not GitHub's, the
+  warning line gives the server's sentence: "Commit 4f2a9c01d3e7 is in the clone and not on GitHub
+  yet: this is the pushed head 9b1e07c2aa44. Fetched 2 min ago." When both hold, the line gives
+  GitHub's failure first, then the clone's sentence. While the first fetch runs, the
+  page says "The diff is being fetched from GitHub" and reads the task again every 2 s.
+- **Keys**: a touch screen shows no key hints: no hint bar, and no `kbd` on a button or the filter.
+  `]` and `[` the next and previous file, `↓` `↑` or `J` `K` a file's lines, `V` mark
+  viewed, `D` the description, `T` the tree, `/` the filter, `A` the ask's options, `Esc` the Desk.
+  `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
+  file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
+  the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
+  holds while the file stays within 4 px of where the align left it. When a file above draws and
+  moves it, the page aligns it again. Once anything else moves it, such as a key, a finger, a
+  screen reader or the focus, the current file is the one at the top of the diff. `V` always marks
+  the file the bar names, also from the tree: `Enter` on a row opens it, which makes it the bar's
+  file. On a phone, Files shows the bar's file as the current row. A held `V` marks once. An address with a line scrolls to that line once its file draws, and a click on a
+  line leaves the scroll where it is. A line past the lines read says "Line 2500 is past the lines
+  drawn: read on to reach it." beside "Read on". The setting that turns single keys off turns these
+  off too, and `G` then a letter stays the place's. A file stays viewed while both its sides and its modes stay the same.
+  In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
+  No key on this page answers an ask.
+- **Screen reader**: the tree is a `tree` of `treeitem`s with one tab stop. Each line reads its
+  change and its number, such as "added line 12:", and the gutter is hidden. A move between lines
+  is announced in a live region. Focus never jumps: only the diff's own column scrolls.
 
 ### Pull request summary
 
@@ -1612,13 +1713,15 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   what the person reads.
 - **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. It answers
   the open ask the address names, else one whose answer is held, else the oldest not snoozed. For an
-  ask that the [next thing](#desk) card would answer in place, its options, then "Answer with a
-  note…"; for any other, a primary "Answer: " and its heading, to the ask page. With more than one
+  ask with options, the [next thing](#desk) card's dock: every option, a plan approval's locked
+  until its plan is read, short ones two to a row, then "Answer with a note…". For an ask with no options, a primary
+  "Answer: " and its heading, to the ask page. With more than one
   open ask, a line in `--type-small` and `--text-2` first names the ask it answers, "Answering
   **Which cluster?**", and leads to the next, "1 more waits: show the next", which puts that ask in
   the address. The line names the ask too once its options took another ask's place, and new
   options in the dock, or a new revision of the same ask's, ignore taps for 0.5 s, so a late tap
-  meant for the options before answers nothing. An abbot's dock shares this rule. A
+  meant for the options before answers nothing. An abbot's dock shares the rule for an ask of up to
+  4 options with no command and no plan to read. A
   `--line` hairline sets the answer apart from the task's own say field and acts below it. The say
   field grows with its text up to 40dvh, then scrolls inside, and shrinks again after the send. As
   the dock grows, a thread read to its end keeps its newest entry above it. On a phone the say field
@@ -2200,7 +2303,7 @@ daemon act to wake or pause an abbot.
 The Runbooks page walks a person through shipping each going [batch](#batch-page-and-lane-graph):
 which pull request stack to review or merge next, and what each one waits on. It also shows each
 open runbook that belongs to no batch, which a person starts with `priory runbook new` (see
-[standalone-runbooks.md](docs/design/standalone-runbooks.md)) with its New runbook form. A person
+[runbooks.md](docs/daemon/runbooks.md)) with its New runbook form. A person
 adds, edits, moves, gates, marks done and removes steps, writes notes, and closes a standalone
 runbook from the page. `GET /api/runbooks`
 builds it on each read from the batches' entries and their pull requests and the steps on the log,
@@ -2277,9 +2380,9 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   `--action-soft`. On a phone it is a sheet over `--scrim`. The panel holds "Step 4 of 20" in
   `--text-3`, the title in the display role, the pill and where it runs, the pull request, the
   command in a mono block with Copy and Edit, what it waits on and what waits on it with `lock`,
-  then Kind, Written by and Done by. Done is the primary at its foot and arms first: "Tap again to
-  mark it done". A step marked done offers Undo done instead, which stays off until the Done has
-  folded. A stack step, or one merged or closed, has no Done. A step opened from its row takes
+  then Kind, Written by and when, and Done by. Done is the primary at its foot and arms first: "Tap again to
+  mark it done". A step marked done offers Undo done instead, which needs no arming and stays off
+  until the Done has folded. A stack step, or one merged or closed, has no Done. A step opened from its row takes
   the focus to the panel's heading. Close (`x`) and `Escape` close it and give the focus back to
   the row. On a phone, a tap on the scrim closes it too.
 - **Step form**: Add step, Add after and Edit open it in the panel, or the sheet on a phone. "Add a
@@ -2296,7 +2399,8 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 - **Notes**: under the steps, "Notes", then each note on `--raised` with who wrote it and when, and
   a ghost Remove that arms first. A field "Add a note" and Add note end the list.
 - **Row menu**: the `more` button at the end of each row opens Edit, Add after, Move up, Move down,
-  Move to… (a list of places), Add a gate… (a list of steps, "Wait on step 2, title", or "Stop
+  Move to… (a native list of places, which a phone opens as its own picker), Add a gate… (a
+  native list of steps, "Wait on step 2, title", or "Stop
   waiting on step 2" for one it waits on) and Remove inline under the row. Remove arms first, as
   Cancel task does, and a stack step has no Edit and no Remove. From the keyboard, an arrow or a letter on the closed list only picks a
   place, "Enter moves it there" shows, and Enter sends it. A write's refusal shows under the
@@ -2319,13 +2423,22 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   keeps its form and says why. An added
   step stays on the device until its gate is sent, and one dropped after an hour says its gate
   was not sent. Each runbook's open form and unsent note stay on the device.
+  A refused add or edit that comes back while another form is open waits behind it, oldest
+  first, and its note says "Its words come back in the form once you save or close the one
+  open." It opens with its own note once the person saves or closes the open one. The forms that
+  wait stay on the device, as long and as many as the writes the page waits for, and so does the
+  last note, until the next press. A refused note says "Its words are back in the field.", or,
+  when the field holds other words, "The field holds other words, so its words are here:
+  "WORDS"." An edit sent again with this machine's unfolded edits leaves out the fields its kind
+  does not have.
 - **Keys**: `j` and `k` move a cursor over the steps the filter keeps, drawn as a 2 px
   `--action-text` ring inside the row. The cursor starts at the step open in the panel, or the
   first. `[` and `]` open the runbook before or after. `Enter` opens the step, and on a wide screen
   focuses its Done. `a` adds a step after it, or at the end with no cursor, `e` edits it and `m`
-  opens its menu with the focus on Edit. `Shift+J` and `Shift+K` move it one place. `x` opens its
-  panel and arms Done, and a second `x` sends it. `Shift+D` arms Close runbook, and a second sends
-  it. `/` focuses the filter. No key acts in a field or an open sheet, and the setting "Single-key
+  opens its menu with the focus on Edit. `Shift+J` and `Shift+K` move it one place. `x` arms Done,
+  and on a wide screen first opens its panel, where Done is drawn. A second `x` sends it. `Shift+D` arms Close runbook, and a second sends
+  it. `/` focuses the filter. The key hint bar at a wide screen's foot reads `J` `K` move, `A`
+  add, `E` edit, `X` done, `Shift` `J` `K` reorder, `M` menu, `/` filter and `?` all keys. No key acts in a field or an open sheet, and the setting "Single-key
   shortcuts on this device" turns every one off but `Enter`.
 - **Agent text**: titles come from issues and pull requests, so each is a text child, never HTML.
 
@@ -2537,8 +2650,24 @@ turn marks, and it reads on its own, so it differs from the view:
 - **Layout.** The view's 52 px top bar with the lockup, the section tabs, search and a light or
   dark toggle. From 1200 px, a 264 px navigation on the left, the page at most `--measure` wide,
   and a 216 px "On this page" list on the right. From 900 px, the list folds under the title.
-  Below 900 px, the navigation and the search open over the page, and the tabs hide: the
-  navigation's groups carry the same sections.
+  Below 900 px, the navigation and the search open over the page, the tabs hide, and a bottom bar
+  carries the sections.
+- **Bottom bar.** Below 900 px, the four sections sit in a 60 px bar fixed at the foot of the page,
+  as in the view's phone layout: an icon over a 12 px label in `--text-2`, on `--bar` with a
+  `--line` edge above. The current section sits on `--raised` in `--text` at 600. Each target is
+  at least 44 px tall, and the bar adds the phone's safe area below it. `site/build.py` writes it
+  into each page, so it works with no script. It does not print. `contrast.js` holds `--text-2`
+  on `--bar` and `--text` on `--raised` to 4.5:1.
+- **Search.** Results sort into the four sections. The group that holds the best result comes
+  first, so a search for a page's subject opens on that page. Each group opens with its name and
+  count in `--text-3`, such as "Concepts, 3", and keeps mdBook's ranking inside. Headings weigh 3
+  times their text, and the landing is left out of the index, since it only repeats other pages.
+  A row of pill chips above the list, "All" and one per section with its count in the bar's
+  order, shows one group; the chosen chip is `--emph` with `--on-emph` text, and a section with no
+  result is disabled. Below the list, a line says that search leaves out the requirements,
+  decisions and design notes and links each; from 900 px, a line of keys follows: arrows,
+  Enter, Esc, `/` or Ctrl K. Ctrl K or Cmd K opens search as `/` and `s` do. Each chip is 44 px
+  tall below 900 px.
 - **Section tabs.** Start, Guides, Reference and Concepts, the sections of `site/sections.py`,
   drawn as the view's places: 36 px tall, 15 px at 500 in `--text-2`. Each links to its landing
   page. The tab of the current page's section sits on `--raised` in `--text` at 600. The Project
@@ -2560,8 +2689,8 @@ turn marks, and it reads on its own, so it differs from the view:
   below 900 px. The not-found page has neither crumbs nor this button.
 - **Navigation.** The current section's name as a caption in `--text-3`, then its groups. Each
   group is a `<details>` whose summary shows a chevron, its name and page count, and only the
-  current page's group is open. The current page sits on `--raised`. Below 900 px, the four
-  sections head the navigation. `site/build.py` writes the sidebar, the crumbs and "On this page"
+  current page's group is open. The current page sits on `--raised`. Below 900 px, the bottom bar
+  carries the four sections. `site/build.py` writes the sidebar, the crumbs and "On this page"
   into each page, so they work with no script; with none, the sidebar follows the page below
   900 px. In "On this page", a hairline runs beside the list and the current heading takes a
   2 px `--emph` rule.

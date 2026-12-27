@@ -1,16 +1,17 @@
 # How to install Priory
 
-This guide shows how to install `priory` without a clone: the release binary with `install.sh`,
-or a build with Nix. To build from a clone instead, see
-[Getting started](../GETTING_STARTED.md#1-build-priory).
+This guide shows how to install `priory`: the release binary with `install.sh`, a build with Nix,
+or a build from a clone.
 
 ## Before you start
 
 - Linux on x86_64 or aarch64, or macOS on Apple silicon. Each release builds the macOS binary and
   checks that it installs and prints its version. The test suite runs on Linux only.
 - For the install script: `curl`. To verify the build's origin, [gh](https://cli.github.com/)
-  signed in.
+  2.49 or later, signed in.
 - For the Nix build: Nix with flakes.
+- For a build from a clone: `git` and the Rust toolchain. `rust-toolchain.toml` pins the version,
+  and `rustup` installs it on the first build.
 
 ## 1. Install the binary
 
@@ -37,7 +38,8 @@ The script takes the binary for Linux x86_64, Linux aarch64 or macOS on Apple si
 it against its `.sha256`. The `.sha256` sits beside the binary in the same release, so it only
 catches a broken download. When [gh](https://cli.github.com/) is on your `PATH` and signed in, the
 script also runs `gh attestation verify`, which proves this repository's release workflow built the
-binary, and refuses a binary it cannot verify. Without gh, it prints a note and skips that check.
+binary, and refuses a binary it cannot verify. Without gh, or with a gh older than 2.49, which has
+no `attestation` command, it prints a note and skips that check.
 Run `sh install.sh --prefix /usr/local` from a clone to install to `/usr/local/bin`. Set
 `PRIORY_RELEASE_URL` to a release's download address to pick a release other than the latest. With
 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall),
@@ -85,6 +87,19 @@ input and use its package or its overlay:
   };
 }
 ```
+
+### From a clone
+
+Build Priory from a clone of this repository:
+
+```sh
+git clone https://github.com/maxence-lefebvre/priory
+cd priory
+cargo install --path crates/priory
+```
+
+`cargo install` builds Priory and puts `priory` in `~/.cargo/bin`, which `rustup` added to your
+`PATH`, so every terminal you open finds it.
 
 ## 2. Check the version
 

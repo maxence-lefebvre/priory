@@ -174,6 +174,8 @@ pub(super) fn ask(
                 Some(serde_json::to_string(&parsed).expect("a command serializes"))
             }
         };
+        let folder = worktree.as_deref().map(Path::new);
+        let attached = crate::plan::Attachment::read(&arguments["plans"], folder)?;
         Ok::<_, String>((
             text(arguments, "question")?,
             serde_json::to_string(&options).expect("options serialize"),
@@ -182,7 +184,7 @@ pub(super) fn ask(
             with_why(described(arguments)?, why),
             command,
             stated,
-            links,
+            (links, attached),
             review,
         ))
     })();
@@ -191,6 +193,11 @@ pub(super) fn ask(
             Ok(fields) => fields,
             Err(error) => return Ok(Err(error)),
         };
+    let (links, attached) = links;
+    let unattached = match attached {
+        Some(_) => None,
+        None => unattached(&question, &described),
+    };
     let [title, body, what_waits, next_action] = described;
     let (confidence, rationale) = stated;
     let level = level.as_deref().and_then(Confidence::parse);
@@ -253,6 +260,9 @@ pub(super) fn ask(
     )?;
     let id = tx.last_insert_rowid();
     store_links(tx, id, &links)?;
+    if let Some(attached) = &attached {
+        attached.store(tx, id)?;
+    }
     if review {
         tx.execute("INSERT INTO ask_reviews (ask) VALUES (?1)", [id])?;
     }
@@ -279,9 +289,29 @@ pub(super) fn ask(
             [id],
         )?;
     }
+    let hint = unattached
+        .map(|path| plan_hint(&path, "the plans field"))
+        .unwrap_or_default();
     Ok(Ok(format!(
-        "ask {id} stored: end your turn now; the answer arrives as your next prompt"
+        "ask {id} stored: end your turn now; the answer arrives as your next prompt{hint}"
     )))
+}
+
+/// The local Markdown file an ask's question, title or text names, when it attaches no plan.
+fn unattached(question: &str, described: &[Option<String>; 4]) -> Option<String> {
+    let [title, text, ..] = described;
+    crate::plan::named_document(
+        [Some(question), title.as_deref(), text.as_deref()]
+            .into_iter()
+            .flatten(),
+    )
+}
+
+/// What a stored ask's reply adds when it names `path` but attaches no plan: `how` attaches one.
+pub fn plan_hint(path: &str, how: &str) -> String {
+    format!(
+        ". It names {path} but attaches no plan, so the person cannot open it: pass the file in {how} to show it in the ask's Plan section, where the person can comment on its lines"
+    )
 }
 
 /// `described` with `why` as the last paragraph of its text.
@@ -325,15 +355,24 @@ const OUTSIDE_FIELDS: [&str; 14] = [
     "session",
 ];
 
-/// Stores an ask from a session Priory did not start, under `name`, and returns the fields it
-/// ignored. Asking again with other fields replaces them all and starts a new revision, which
-/// reopens an answered or dismissed ask; the same fields change nothing.
+/// What storing an outside ask reports: the fields it ignored, and the local Markdown file its
+/// text names when it attaches no plan.
+pub struct Stored {
+    pub ignored: Vec<String>,
+    pub unattached: Option<String>,
+}
+
+/// Stores an ask from a session Priory did not start, under `name`, with the plans its `plans`
+/// field names beneath `folder`. Asking again with other fields or other plan content replaces
+/// them all and starts a new revision, which reopens an answered or dismissed ask; the same fields
+/// change nothing.
 pub fn ask_outside(
     db: &mut Connection,
     name: &str,
     arguments: &Value,
+    folder: Option<&Path>,
     secrets: &[crate::evidence::Secret],
-) -> rusqlite::Result<Result<Vec<String>, String>> {
+) -> rusqlite::Result<Result<Stored, String>> {
     let named = (1..=100).contains(&name.len())
         && name
             .bytes()
@@ -373,10 +412,13 @@ pub fn ask_outside(
             question,
             serde_json::to_string(&options).expect("options serialize"),
             texts,
-            crate::links::check(&arguments["links"], secrets)?,
+            (
+                crate::links::check(&arguments["links"], secrets)?,
+                crate::plan::Attachment::read(&arguments["plans"], folder)?,
+            ),
         ))
     })();
-    let (question, options, texts, links) = match parsed {
+    let (question, options, texts, (links, attached)) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => return Ok(Err(error)),
     };
@@ -398,24 +440,50 @@ pub fn ask_outside(
            excluded.tradeoff, excluded.title, excluded.text, excluded.what_waits,
            excluded.next_action, excluded.command, excluded.coordinator, excluded.key,
            excluded.run_id, excluded.session)
-           OR (SELECT links FROM ask_links WHERE ask = asks.id) IS NOT ?15",
+           OR (SELECT links FROM ask_links WHERE ask = asks.id) IS NOT ?15
+           OR (SELECT contents FROM ask_attachments WHERE ask = asks.id) IS NOT ?16",
         rusqlite::params_from_iter(
-            [Some(name.to_owned()), Some(question), Some(options)]
+            [Some(name.to_owned()), Some(question.clone()), Some(options)]
                 .into_iter()
-                .chain(texts)
-                .chain([crate::links::stored(&links)]),
+                .chain(texts.iter().cloned())
+                .chain([
+                    crate::links::stored(&links),
+                    attached.as_ref().map(crate::plan::Attachment::hashes),
+                ]),
         ),
     )?;
     let id: i64 = tx.query_row("SELECT id FROM asks WHERE name = ?1", [name], |row| {
         row.get(0)
     })?;
     store_links(&tx, id, &links)?;
+    match &attached {
+        Some(attached) => attached.store(&tx, id)?,
+        None => {
+            tx.execute("DELETE FROM ask_attachments WHERE ask = ?1", [id])?;
+        }
+    }
     tx.commit()?;
-    Ok(Ok(fields
+    // `texts` starts at `recommendation`, then `tradeoff`, `title` and `text`.
+    let unattached = attached
+        .is_none()
+        .then(|| {
+            crate::plan::named_document(
+                [Some(&question), texts[2].as_ref(), texts[3].as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .map(String::as_str),
+            )
+        })
+        .flatten();
+    let ignored = fields
         .keys()
-        .filter(|field| !OUTSIDE_FIELDS.contains(&field.as_str()))
+        .filter(|field| !OUTSIDE_FIELDS.contains(&field.as_str()) && *field != "plans")
         .cloned()
-        .collect()))
+        .collect();
+    Ok(Ok(Stored {
+        ignored,
+        unattached,
+    }))
 }
 
 /// The number of the outside ask stored under `name`.

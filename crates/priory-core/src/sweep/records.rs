@@ -113,6 +113,30 @@ pub fn measure(home: &Path) {
     });
 }
 
+/// The kept worktrees of ended tasks that take the most disk, at most three, largest first, with
+/// the size the last walk measured and why each stays, such as `task 1981 (13.9 GiB, untracked
+/// files)`. None when the last sweep measured none.
+pub(crate) fn most_held(home: &Path) -> Option<String> {
+    let mut kept: Vec<(u64, String, String)> = recorded(home)
+        .into_iter()
+        .filter_map(|(path, kept)| Some((kept.bytes?, path, kept.reason?)))
+        .collect();
+    kept.sort_by_key(|(bytes, _, _)| std::cmp::Reverse(*bytes));
+    let named: Vec<String> = kept
+        .into_iter()
+        .take(3)
+        .map(|(bytes, path, reason)| {
+            let name = Path::new(&path)
+                .file_name()
+                .map(|name| name.to_string_lossy());
+            let task = name.as_deref().and_then(worktrees::task_of);
+            let worktree = task.map_or_else(|| path.clone(), |task| format!("task {task}"));
+            format!("{worktree} ({}, {reason})", human(bytes))
+        })
+        .collect();
+    (!named.is_empty()).then(|| format!("most disk is held by {}", named.join("; ")))
+}
+
 /// `bytes` in the largest binary unit that keeps it at 1 or more, such as `7.4 GiB`.
 fn human(bytes: u64) -> String {
     let mut size = bytes as f64;

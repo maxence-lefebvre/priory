@@ -311,7 +311,12 @@ test("a project's view says what its plan holds, or that it has none", () => {
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 
-test("each abbot's turn says what waits on the person, why it waits, what it does, or what it did and when it wakes", () => {
+// Midday and ten past midnight in local time, so a silence of 42 minutes stays on one day or crosses into the last.
+const MIDDAY = new Date(2026, 11, 17, 12, 0).getTime();
+const PAST_MIDNIGHT = new Date(2026, 11, 18, 0, 10).getTime();
+
+test("each abbot's turn says what waits on the person, why it waits, what it does, or what it did and when it wakes", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: MIDDAY });
   const now = Date.now();
   const asleep = { ...ASLEEP, automations: [STANDUP, { ...STANDUP, trigger: "abbot-bonjour-compact", next: "2026-12-19T04:00:00Z" }] };
   assert.equal(turnOf(asleep, now).words, `It has not woken yet. Next wake ${new Date(STANDUP.next).toLocaleDateString("en", { weekday: "short" })} ${new Date(STANDUP.next).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })}.`, "its compaction is no wake");
@@ -322,8 +327,13 @@ test("each abbot's turn says what waits on the person, why it waits, what it doe
   assert.equal(turnOf({ ...ASLEEP, state: "capped", state_until: null }, now).words, "It spent its day.");
   assert.equal(turnOf({ ...ASLEEP, state: "retired" }, now).words, "Retired. A message still wakes it.");
   assert.equal(turnOf({ ...VIEW_ONLY, needs: [] }, now).word, "elsewhere");
-  assert.match(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(42) } }, now).words, /^desktop is silent since \d\d:\d\d\. It may still run there\.$/);
+  assert.equal(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(42) } }, now).words, "desktop is silent since 11:18. It may still run there.");
   assert.equal(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(2) } }, now).word, "asleep", "a fresh post is no silence");
+});
+
+test("a silence that began before midnight says its date, not its time", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: PAST_MIDNIGHT });
+  assert.equal(turnOf({ ...ASLEEP, from: { runner: "desktop", at: minutesAgo(42) } }, Date.now()).words, "desktop is silent since Dec 17. It may still run there.");
 });
 
 test("spend is a share of the week once a usage rate prices the plan, and dollars without one", () => {

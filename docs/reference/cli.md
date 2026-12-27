@@ -195,7 +195,10 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   `pre` script of `triggers/cli.toml` first, if it has one. Inside a run, the daemon adds it, reads the run from
   the process tree, and runs the script on a thread of its own. Off Linux, where the daemon cannot
   read the process, it refuses an add from inside a run. In the pane of an abbot's wake, it starts the abbot's worker, labelled
-  `abbot=<id>` ([abbots.md](abbots.md#wakes)). See [cli.md](../intake/cli.md).
+  `abbot=<id>` ([abbots.md](abbots.md#wakes)). When no reply comes, it sends the add again with
+  the same call id for up to 30 s, so the daemon adds it once. If it then gives up, it says how
+  long it waited in all, that the add may already be stored, and to run `priory tasks` before you
+  add it again. See [cli.md](../intake/cli.md).
 - `priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--hold <reason> [CONDITION]...] <text>`:
   asks for a task with a key of your own, and every field as a flag. A request about an issue
   whose active task of the same workflow has another key joins that task, even while another
@@ -347,9 +350,12 @@ a group. `PRIORY_METRICS` replaces that list for one process, such as `process,l
   naming the rule, such as a review ask or an ask that recommends `I closed #8`. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead).
 - `priory deliver ASK (--retry | --clear)`: sends a failed answer delivery again, or clears it from
   the desk. See [asks.md](../daemon/asks.md).
-- `priory ask ID JSON [--link TITLE=URL]...`: stores an ask from a session Priory did not start.
-  Each `--link` adds a link after the ones `links` in `JSON` lists, split at the first `=`, its kind
-  inferred. It checks the links only against the secrets of the factory its own `PRIORY_FACTORY`
+- `priory ask ID JSON [--link TITLE=URL]... [--plan FILE]...`: stores an ask from a session Priory
+  did not start. Each `--link` adds a link after the ones `links` in `JSON` lists, split at the
+  first `=`, its kind inferred. Each `--plan` attaches a Markdown file beneath the command's folder,
+  at most 2, after the ones `plans` lists (see
+  [Plans an asker attaches](../daemon/asks.md#plans-an-asker-attaches)). When the ask names a local
+  Markdown file and attaches none, stderr says so and names the flag. It checks the links only against the secrets of the factory its own `PRIORY_FACTORY`
   names, and warns on stderr when that names no factory that loads. See
   [tools.md](tools.md#asks-from-outside-priory) and [Links](tools.md#links).
 - `priory consult [DIR] [--repo OWNER/NAME] AGENT QUESTION`: asks the investigator `AGENT` one

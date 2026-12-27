@@ -27,6 +27,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `intake` | table | no | a failing poll reports after 15 minutes | How the intake treats a failing poll. See [`[intake]`](#intake) | |
 | `memory` | table | no | no limit | How long a gated command waits. See [`[memory]`](#memory) | |
 | `search` | table | no | keyword search, no summarizer | How tasks are found. See [`[search]`](#search) | |
+| `review` | table | no | guides written by `haiku` | What a review in the web view uses. See [`[review]`](#review) | |
 | `log` | table | no | herdr-bus's file on this machine | Where the event log lives. See [`[log]`](#log) | |
 | `telemetry` | table | no | no export | Where trace records go. See [`[telemetry]`](#telemetry) | |
 | `notify` | table | no | no desktop notification | Notifications besides Web Push. See [`[notify]`](#notify) | |
@@ -234,6 +235,14 @@ See [search.md](../daemon/search.md).
 | `model` | string | no | `"sentence-transformers/all-MiniLM-L6-v2"` | The embedding model Priory runs in process, a Hugging Face repository | |
 | `command` | string | no | | A command that reads text on stdin and prints a JSON array of floats, instead of `model` | `"./embed.sh"` |
 
+## `[review]`
+
+See [guides.md](../daemon/guides.md).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `guide` | string | no | `haiku` with the harness's default effort | The agent whose `model` and `effort` write a pull request's review guide. It needs `harness = "claude-code"`. Its other keys are unused: the run has no tools, no MCP server and no secret | `"reviewer"` |
+
 ## `[log]`
 
 Where the intake publishes its events and the daemon reads them. See
@@ -331,6 +340,15 @@ See [serve.md](../daemon/serve.md#repeats).
 | Key | Type | Required | Default | Meaning | Example |
 | --- | ---- | -------- | ------- | ------- | ------- |
 | `repeat` | duration | no | `"30m"` | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat. At least `"1m"` | `"1h"` |
+
+## `[sessions]`
+
+See [outbox.md](../daemon/outbox.md#dialogs-the-daemon-answers).
+
+| Key | Type | Required | Default | Meaning | Example |
+| --- | ---- | -------- | ------- | ------- | ------- |
+| `resume` | `"summary"` or `"full"` | no | `"summary"` | How Claude Code resumes a session it offers to resume from a summary: from the summary, or the full session as it was | `"full"` |
+| `dialog_timeout` | duration | no | `"1h"` | How long a dialog may hold a run's prompts back before the daemon ends the run and blocks its task | `"30m"` |
 
 ## `[attention]`
 
@@ -1053,6 +1071,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` the handler agent `<name>` needs harness = "claude-code" `` | `handler` names a Codex agent |
 | `` the summarizer agent `<name>` does not exist `` | `[search] tldr` names no agent |
 | `` the summarizer agent `<name>` needs harness = "claude-code" `` | `[search] tldr` names a Codex agent |
+| `` the guide agent `<name>` does not exist `` | `[review] guide` names no agent |
+| `` the guide agent `<name>` needs harness = "claude-code" `` | `[review] guide` names a Codex agent |
 | `[search] names both a model and a command: keep one` | `[search]` sets `model` and `command` |
 | `` `[repos]` key `<key>` needs to be `owner/name` `` | A `[repos]` key that is not a GitHub `owner/name` |
 | `` `[repos."<repo>"] <recipe>` needs one of `argv` or `shell` `` | A recipe with neither key, or with both (`, not both`) |

@@ -298,11 +298,11 @@ fn a_real_jail_hides_the_home_keeps_the_worktree_and_reaches_the_daemon() {
         .iter()
         .find(|found| found.path.ends_with("repo/1"))
         .unwrap();
-    assert_eq!(
-        priory_runtime::worktrees::removable(&setup.dir.join("home"), found, false)
-            .err()
-            .as_deref(),
-        Some("a process runs in it")
+    let kept = priory_runtime::worktrees::removable(&setup.dir.join("home"), found, false);
+    assert!(
+        kept.as_ref()
+            .is_err_and(|reason| reason.starts_with("a process runs in it: ")),
+        "{kept:?}"
     );
 
     // With the daemon stopped, the jailed run's Stop hook spools, and the next daemon applies it.

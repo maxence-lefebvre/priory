@@ -45,7 +45,10 @@ fn a_daemon_that_takes_a_write_but_does_not_reply_gets_504_and_the_state_stays_u
 
     silent.join().unwrap();
     assert_eq!(status, 504, "{body}");
-    assert!(body.contains("The daemon may have applied it"), "{body}");
+    assert!(
+        body.contains("it may still apply this call: read the state"),
+        "{body}"
+    );
     assert!(setup.ask()["snoozed_until"].is_null());
 }
 
