@@ -40,3 +40,22 @@ Model `haiku`, runs per case: 3, $0.0329 spent.
 | release-window | bare | ask short whatWaits nextAction | 0/3 | ask whatWaits nextAction 3 |
 | release-window | guided | ask short whatWaits nextAction | 2/3 | ask short whatWaits nextAction 2, ask whatWaits nextAction 1 |
 <!-- /priory eval -->
+
+## Which visual fits which change
+
+A plan reads faster when one visual shows what changes. The `groom` starter's prompt picks one by
+the kind of change, as this table does. Use at most two, and none for a change to one file or
+under about 50 lines.
+
+| The change | The visual | Written as |
+|---|---|---|
+| How parts call each other or how data moves | a chart | a `mermaid` fence: a `flowchart TD` with a Before group above an After group, or a `sequenceDiagram` |
+| A data shape or a file tree | a diff | a `diff` fence with `+` added, `-` removed and `!` changed lines |
+| A screen | a before and an after picture | `![Before: 12 rows](.priory/before.png) ![After: 24 rows](.priory/after.png)` in one paragraph |
+| Motion, such as a drag or a page that loads in steps | a short video | `![Paging forward](.priory/walk.mp4)`, only when the ticket asks for one |
+
+A picture's alt text is its caption, so it says what the picture shows. Priory stores each picture
+when the ask is asked and refuses a file that is not a PNG, JPEG, WebP, GIF, MP4 or WebM file
+beneath `.priory/` (see [Pictures in an ask](asks.md#pictures-in-an-ask)). The chart and diff
+rules are in [markdown.md](markdown.md#what-agents-are-told).
+

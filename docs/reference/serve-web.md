@@ -35,10 +35,11 @@ An unknown file under `/fonts/` or `/tokens/`, or at the top level with a `.` in
 `/nothing.js`, gets `404`.
 
 Every file carries `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src
-'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src
-'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The
-page loads nothing from another host. `blob:` admits the object URLs the page makes from the
-avatars it reads with its token.
+'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self'; manifest-src
+'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The page loads nothing from
+another host. `blob:` admits the object URLs the page makes from what it reads with its token: the
+avatars, and an ask's pictures and videos.
 
 A file goes out compressed only to a browser whose `Accept-Encoding` takes `br`, or `*`, with a `q`
 above 0:

@@ -1,9 +1,9 @@
 //! What the server reads from the factory, and the route of each request to its handler.
 
 use super::{
-    NOT_TYPING, Typing, Write, abbot, abbots, abbots_order, attention, batches, costs, decode,
-    evidence, grades, journal, journals, live_runs, pull_request, remote_task, runbooks, since,
-    terminal, web_file, week_ago,
+    NOT_TYPING, Typing, Write, abbot, abbots, abbots_order, ask_picture, attention, batches, costs,
+    decode, evidence, grades, journal, journals, live_runs, pull_request, remote_task, runbooks,
+    since, terminal, web_file, week_ago,
 };
 use crate::{listing, push, screen, sections, state};
 use priory_factory::factory::{Factory, Price, Terminal, Trigger};
@@ -279,6 +279,12 @@ pub(super) fn route(
     }
     if let Some(id) = path.strip_prefix("/api/evidence/") {
         return evidence(db, home, id);
+    }
+    if let Some((ask, n)) = path
+        .strip_prefix("/api/asks/")
+        .and_then(|rest| rest.split_once("/pictures/"))
+    {
+        return ask_picture(db, ask, n, query);
     }
     if matches!(Write::of(path), Some(Write::AbbotOrder)) {
         return abbots_order(db, served);

@@ -11,6 +11,7 @@ import { usePageReads } from "../hooks/useData.js";
 import { Closes, LaneGraph, LaneKey, PlanNote, Splits } from "../pages/Batch.jsx";
 import { Icon, Tile } from "./Icon.jsx";
 import { Markdown } from "./Md.jsx";
+import { PicturesOf } from "./Pictures.jsx";
 import { Section, TaskSections } from "./TaskSections.jsx";
 import { Time } from "./Text.jsx";
 
@@ -47,8 +48,8 @@ export const Why = memo(function Why({ ask, id = "why", head, quiet = false, chi
   if (quiet && !(body || head || ask.text || ask.tradeoff || ask.what_waits || children)) return null;
   return (
     <Section id={id} icon="message-text" title="What the agent asks" meta={ask.run ? <>run <span className="mono">{ask.run}</span></> : null}>
-      {head}{body ? <Markdown text={body} repo={ask.repo} /> : null}
-      {ask.text || !(body || head || quiet) ? <Markdown text={ask.text || ask.question} repo={ask.repo} /> : null}
+      <PicturesOf pictures={ask.pictures}>{head}{body ? <Markdown text={body} repo={ask.repo} /> : null}
+        {ask.text || !(body || head || quiet) ? <Markdown text={ask.text || ask.question} repo={ask.repo} /> : null}</PicturesOf>
       {ask.tradeoff ? <p className="fact"><Icon name="scale" size="s15" /><span><b>Trade-off.</b>{` ${ask.tradeoff}`}</span></p> : null}
       {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}{children}</Section>
   );

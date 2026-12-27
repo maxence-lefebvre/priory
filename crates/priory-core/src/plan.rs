@@ -62,10 +62,10 @@ impl Shown {
 }
 
 /// A plan document, if the worktree holds it.
-struct Document {
+pub(crate) struct Document {
     written: jiff::Timestamp,
     path: PathBuf,
-    bytes: Vec<u8>,
+    pub(crate) bytes: Vec<u8>,
 }
 
 /// Each of `FILES`: none when it is missing, and why when Priory refuses to read it.
@@ -73,7 +73,7 @@ type Documents = [Result<Option<Document>, Refused>; FILES.len()];
 
 /// Why Priory refuses to read a plan document.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Refused {
+pub(crate) enum Refused {
     Outside,
     Long,
     Unread,
@@ -172,7 +172,8 @@ pub(crate) fn present(
     author: Option<&str>,
 ) -> rusqlite::Result<()> {
     if let Some(step) = author {
-        return snapshot(tx, ask, task, step, None);
+        snapshot(tx, ask, task, step, None)?;
+        return crate::pictures::again(tx, ask);
     }
     tx.execute(
         "UPDATE asks SET text = CASE WHEN coalesce(text, '') = '' THEN ?2
@@ -285,13 +286,12 @@ fn choose<'a>(
 
 /// Takes the plan of ask `ask` again, as when the ask is asked again. An ask with no plan keeps none.
 pub(crate) fn again(tx: &Transaction, ask: i64) -> rusqlite::Result<()> {
-    if attached::again(tx, ask)? {
-        return Ok(());
+    if !attached::again(tx, ask)?
+        && let Some(taken) = of_ask(tx, ask)?
+    {
+        snapshot(tx, ask, taken.task, &taken.step, Some(&taken))?;
     }
-    match of_ask(tx, ask)? {
-        Some(taken) => snapshot(tx, ask, taken.task, &taken.step, Some(&taken)),
-        None => Ok(()),
-    }
+    crate::pictures::again(tx, ask)
 }
 
 /// Whether ask `ask` says that it shows no plan.
@@ -306,6 +306,9 @@ pub(crate) fn missing(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
 /// Whether the plan ask `ask` shows is no longer the task's plan: either document's content or the
 /// author's result changed. A retired task has no worktree to read, so what it showed stands.
 pub(crate) fn changed(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
+    if crate::pictures::changed(tx, ask)? {
+        return Ok(true);
+    }
     if let Some(changed) = attached::changed(tx, ask)? {
         return Ok(changed);
     }
@@ -332,6 +335,12 @@ fn shown(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<Vec<Shown>>> {
         Some(taken) => Ok(Some(taken.files)),
         None => attached::files(tx, ask),
     }
+}
+
+/// The text of each part of the plan ask `ask` shows.
+pub(crate) fn shown_texts(tx: &Transaction, ask: i64) -> rusqlite::Result<Vec<String>> {
+    let parts = shown(tx, ask)?.unwrap_or_default();
+    Ok(parts.into_iter().map(|part| part.text).collect())
 }
 
 fn of_ask(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<Taken>> {
@@ -417,6 +426,16 @@ fn hash(bytes: &[u8]) -> String {
 
 /// `file` of `worktree`, if it is a regular file the worktree holds.
 fn read(worktree: &Path, file: impl AsRef<Path>) -> Result<Option<Document>, Refused> {
+    read_bounded(worktree, file.as_ref(), LONGEST)
+}
+
+/// `file` beneath `worktree`, a canonical folder, if it is a regular file there of at most `most`
+/// bytes. A relative `file` is taken from `worktree`.
+pub(crate) fn read_bounded(
+    worktree: &Path,
+    file: &Path,
+    most: u64,
+) -> Result<Option<Document>, Refused> {
     let path = worktree.join(file);
     let listed = match std::fs::symlink_metadata(&path) {
         Ok(listed) => listed,
@@ -436,10 +455,10 @@ fn read(worktree: &Path, file: impl AsRef<Path>) -> Result<Option<Document>, Ref
     let written = written(&found).ok_or(Refused::Unread)?;
     let mut bytes = Vec::new();
     opened
-        .take(LONGEST + 1)
+        .take(most + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Refused::Unread)?;
-    if bytes.len() as u64 > LONGEST {
+    if bytes.len() as u64 > most {
         return Err(Refused::Long);
     }
     Ok(Some(Document {
