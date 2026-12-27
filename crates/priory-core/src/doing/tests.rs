@@ -135,10 +135,8 @@ fn the_review_inputs_show_only_what_is_known_to_be_safe() {
             Some("Posted to … today."),
         ),
         (format!("Use \x1b{TOKEN} now."), None),
-        (
-            format!("Use {}\n{} now.", &TOKEN[..12], &TOKEN[12..]),
-            Some("Use … now."),
-        ),
+        // A line break cannot split a token: the joined reading finds it, so nothing shows.
+        (format!("Use {}\n{} now.", &TOKEN[..12], &TOKEN[12..]), None),
         (format!("Fetched https://x.test/?k={EXACT} fine."), None),
         (format!("Fetched https://u:{EXACT}@x.test fine."), None),
         ("Tests pass. Then the docs.".into(), Some("Tests pass.")),
