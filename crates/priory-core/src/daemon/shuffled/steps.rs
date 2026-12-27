@@ -115,6 +115,19 @@ pub(super) enum Step {
     Release {
         task: u8,
     },
+    /// A task of the planned workflow is requested. With `approval` 1 to 3 its request names an
+    /// outside ask that attached the plan: answered by a person with the option marked as approving
+    /// it, by autopilot with that option, or by a person with an unmarked option.
+    Planned {
+        approval: u8,
+    },
+    /// The newest planned task's plan run writes `.priory/plan.md` and sends its result. With
+    /// `edit`, the plan is edited again before the daemon's next pass.
+    PlanResult {
+        edit: bool,
+    },
+    /// Someone edits the newest planned task's `.priory/plan.md`.
+    PlanEdit,
     /// The daemon stops and starts on the same state.
     Restart,
     /// The daemon is replaced while a run's hook waits, which then sends its last line again.
@@ -171,6 +184,9 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         4 => task().prop_map(|task| Step::Say { task }),
         1 => task().prop_map(|task| Step::Hold { task }),
         1 => task().prop_map(|task| Step::Release { task }),
+        1 => (0..4u8).prop_map(|approval| Step::Planned { approval }),
+        1 => any::<bool>().prop_map(|edit| Step::PlanResult { edit }),
+        1 => Just(Step::PlanEdit),
         1 => Just(Step::Restart),
         1 => Just(Step::Upgrade),
     ]
@@ -187,7 +203,30 @@ pub(super) fn chunk() -> impl Strategy<Value = Vec<Step>> {
             Step::AllGreen { task, pull },
         ]),
         1 => held_asleep(),
+        1 => planned(),
     ]
+}
+
+/// A planned task's request, its plan's result, and now and then an edit or a person's answer.
+fn planned() -> impl Strategy<Value = Vec<Step>> {
+    (
+        0..4u8,
+        prop::bool::weighted(0.3),
+        prop::bool::weighted(0.2),
+        0..3u8,
+    )
+        .prop_map(|(approval, edit, later, ask)| {
+            let mut steps = vec![Step::Planned { approval }, Step::PlanResult { edit }];
+            if later {
+                steps.push(Step::PlanEdit);
+            }
+            steps.push(Step::Answer {
+                ask,
+                option: 0,
+                stale: false,
+            });
+            steps
+        })
 }
 
 /// A hold on a running task, a turn that ends asleep on an ask or on gates, news or a person's

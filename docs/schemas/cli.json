@@ -454,7 +454,8 @@
             "A second request with the same key, or about the same tracker issue, reaches the same task. One with the key and text of an earlier one starts nothing.",
             "A request about an issue that an active task of another workflow holds, on any runner, publishes nothing and exits non-zero, such as `priory request: linear:ENG-7 is held by task 4 (cli:groom-7) of workflow groom, at step groom, on runner server, so nothing was requested; pass --alongside to start the implement task too`. When the issue's task of the same workflow has another key, the request joins that task instead. It checks the request as given, before the `pre` script, and reads the state file only when it is there and current.",
             "A hold whose `--merge` names a repository that the state file says the intake cannot read is still requested, with a warning such as `priory request: warning: the intake on server cannot read owner/repo since 2026-12-24T10:00:00Z: <error>; its merge cannot release the hold`.",
-            "Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks and publishes the request for the run's task, on the daemon's own factory only. Outside a run, with that variable unset, it fails with `[log] backend = \"postgres\" reads its connection string from $PRIORY_LOG_URL, which is not set`."
+            "Inside a run, on a Postgres log whose `url_env` the run lacks, the daemon checks and publishes the request for the run's task, on the daemon's own factory only. Outside a run, with that variable unset, it fails with `[log] backend = \"postgres\" reads its connection string from $PRIORY_LOG_URL, which is not set`.",
+            "`--approved-by` names the ask in which a person approved this work's plan: its number, `RUNNER:ID` or an outside ask's name, found in this machine's state file. When the task reaches an approval step with `approves_plan`, and its plan is byte for byte the one that ask showed, the step passes with no ask. A run names only an ask of its own task."
           ],
           "flags": [
             [
@@ -512,15 +513,20 @@
             [
               "--stack-on <task>",
               "starts from that task's branch once it waits on its open pull request; an id or cli:KEY"
+            ],
+            [
+              "--approved-by <ask>",
+              "the ask whose approved plan the task's approval step takes, unchanged; an id, RUNNER:ID or an outside ask's name"
             ]
           ],
           "see": [
             "intake/cli.md",
-            "daemon/runs.md#requesting-a-task-from-a-run"
+            "daemon/runs.md#requesting-a-task-from-a-run",
+            "daemon/asks.md#a-plan-approved-before-its-task"
           ],
           "summary": "Asks for a task with a key of your own",
           "usage": [
-            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--hold <reason> [CONDITION]...] <text>"
+            "priory request [DIR] --workflow <name> --key <key> [--band <band>] [--lane <lane>] [--repo <owner/name>] [--intervention plan|hands-off] [--auto-answer high|medium] [--relates KIND:TASK]... [--label KEY=VALUE]... [--issue <ID>] [--again] [--alongside] [--stack-on <task>] [--approved-by <ask>] [--hold <reason> [CONDITION]...] <text>"
           ],
           "verb": "request"
         },

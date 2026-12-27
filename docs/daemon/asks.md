@@ -177,6 +177,44 @@ approval". The match is narrow on purpose: on one history of 765 ended tasks it 
 whose plan waited, and none of the 63 others whose summary
 holds "approv".
 
+## A plan approved before its task
+
+A person often approves a plan in an outside ask, then requests the task that builds it. The
+task's own approval step would show the same plan again. With `--approved-by`, the step takes the
+earlier approval and asks nothing, while the plan is the one the person read.
+
+The asker marks the options that approve the attached plan as it stands, in the ask tool's
+`approves`. The workflow's human step names, in `approves_plan`, the option the approval takes.
+`priory request --approved-by ASK` and the outside `add` tool's `approvedBy` name the ask, by its
+number, `RUNNER:NUMBER` or its name. A run's `add` tool names only an ask of its own task.
+
+When the step is raised, Priory compares the documents it would show with the ones the ask
+showed, by their hashes and whatever their names. It passes the step to the option's next step
+only when all of these hold:
+
+- A person answered the ask, not autopilot, an auto answer, a lead or a session.
+- The answer is an option the asker marked in `approves`, with no comment or redirect.
+- The ask is not withdrawn, and was answered within 72 hours.
+- The ask named the task's repository, in `repo` or by its folder's `origin`.
+- The task is the first request that named the ask: the runner that holds the ask binds it once,
+  in log order.
+- No document changed, appeared or went, and the ask cut none at 64 KB.
+
+Otherwise the step asks as before, and its text opens with one sentence, such as "You approved a
+plan for this in ask 893 on 26 Dec, and .priory/plan.md changed since." Before the next step's
+run starts, Priory compares the documents again. When they changed, it brings the ask back.
+
+The task's thread shows "Plan approved in ask 893 on 26 Dec, unchanged", with a link to the ask.
+`priory task ID` prints the same line, and `--json` serves it in `plan_carried`. An ask's post to
+other runners carries its `approval`, so a task on another runner checks it there.
+
+Known limits:
+
+- An approval carries over to plan approval steps only, never before a command, a batch's go or an
+  irreversible step. `priory check` refuses such an `approves_plan`.
+- An edit after the next step's run started is not checked.
+- A release before schema 252 carries no approval over, so the step asks as before.
+
 ## Pictures in an ask
 
 An ask shows a picture or a video that its text names as a Markdown image beneath `.priory/`, such

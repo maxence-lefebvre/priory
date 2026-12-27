@@ -1148,6 +1148,10 @@ pub struct TaskRequested {
     /// an active task of another workflow holds one of its subjects. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alongside: Option<bool>,
+    /// From `priory request --approved-by` or the outside `add` tool's `approvedBy`: the ask in
+    /// which a person approved the task's plan, which its approval step may take. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approved_by: Option<crate::request::ApprovedBy>,
     /// The trigger's or the request's band.
     pub band: Option<String>,
     /// The trigger's or the request's lane; null when `lanes.toml` derives it.

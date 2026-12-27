@@ -571,3 +571,73 @@ fn a_guard_cap_on_an_unknown_or_never_granted_guard_is_refused() {
          factory.toml:3: `[guard.caps]` names `priory-person`, which only a person runs, so nothing may grant it\n"
     );
 }
+
+/// A plan step whose plan a person approves at `approve-plan` before the implement step.
+fn planned(approves_plan: &str) -> String {
+    let plan = format!(
+        r#"start = "plan"
+
+[[steps]]
+id = "plan"
+decides = "model"
+agent = "implementer"
+prompt = "Plan the issue."
+effect = "reversible"
+next = {{ passed = "approve-plan", failed = "stop" }}
+
+[[steps]]
+id = "approve-plan"
+decides = "human"
+effect = "none"
+options = ["approved", "rejected"]
+{approves_plan}
+next = {{ approved = "implement", rejected = "stop" }}
+"#
+    );
+    plan + &WORKFLOW.replace("start = \"implement\"\n", "")
+}
+
+#[test]
+fn approves_plan_names_an_option_of_a_plans_approval_that_leads_to_no_irreversible_step() {
+    let carried = check(&factory(
+        "approves-plan",
+        &with(
+            "workflows/implement.toml",
+            &planned("approves_plan = \"approved\""),
+        ),
+    ));
+    assert_eq!((carried.stderr.as_str(), carried.code), ("", 0));
+
+    for (step, field, refused) in [
+        (
+            "approve-plan",
+            "approves_plan = \"merged\"",
+            "`approves_plan` is `merged`, but it is not one of the step's `options`",
+        ),
+        (
+            "approve-pr",
+            "approves_plan = \"open\"",
+            "`approves_plan` is `open`, but the step approves an irreversible step",
+        ),
+    ] {
+        let workflow = match step {
+            "approve-plan" => planned(field),
+            _ => planned("").replace(
+                "approves = [\"open-pr\"]",
+                &format!("approves = [\"open-pr\"]\n{field}"),
+            ),
+        };
+        let outcome = check(&factory(
+            &format!("approves-plan-{step}"),
+            &with("workflows/implement.toml", &workflow),
+        ));
+        assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+        assert!(
+            outcome
+                .stderr
+                .contains(&format!("step `{step}`: {refused}")),
+            "{}",
+            outcome.stderr
+        );
+    }
+}

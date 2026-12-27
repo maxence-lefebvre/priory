@@ -349,6 +349,13 @@ pub(super) fn tend(
         if crate::keep_busy::recheck(db, factory, admission.task)? {
             continue;
         }
+        let again = crate::plan::carried::recheck(db, admission.task, &admission.step, factory)?;
+        if let crate::plan::carried::Again::Asks(kill) = again {
+            if let Some(tmux) = kill {
+                runtime::kill(&tmux);
+            }
+            continue;
+        }
         if admission.kept {
             let kept = crate::kept::of(db, admission.task)?;
             match kept.map(|kept| runtime::pane(&kept.tmux, &kept.session)) {
@@ -505,6 +512,15 @@ pub(super) fn tend(
             }
         } else {
             state::dialog_gone(db, found.run)?;
+        }
+        // A carried plan approval holds only while the plan reads as the person approved it.
+        if let crate::plan::carried::Again::Asks(kill) =
+            crate::plan::carried::retyped(db, found.outbox, factory)?
+        {
+            if let Some(tmux) = kill {
+                runtime::kill(&tmux);
+            }
+            continue;
         }
         // The prompt as it reads now, unless a person took the keyboard or it changed state since.
         let Some(attempt) = state::attempt(db, &found)? else {

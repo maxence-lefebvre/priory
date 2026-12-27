@@ -11,12 +11,27 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub(crate) fn request(args: Vec<String>) -> ExitCode {
-    let Some((dir, request)) = request::parse(args) else {
+    let Some((dir, mut request)) = request::parse(args) else {
         return usage();
     };
     let Some(factory) = load(&dir) else {
         return ExitCode::FAILURE;
     };
+    if let Some(named) = request.approved_named().map(str::to_owned) {
+        let resolved = match state::current() {
+            Some(db) => priory_core::approval_named(&db, &named),
+            None => Err(format!(
+                "--approved-by {named}: this machine has no current state file to find the ask in"
+            )),
+        };
+        match resolved {
+            Ok(approved) => request.approve_by(approved),
+            Err(error) => {
+                eprintln!("priory request: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     // A run starts without the log's connection string, so its daemon publishes for it.
     if factory.log().url_unset()
         && let Some(marker) = priory_runtime::peer::run_marker()

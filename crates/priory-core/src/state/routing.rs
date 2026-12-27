@@ -80,6 +80,8 @@ pub(crate) fn handle_in(
     if seen.is_some() {
         return Ok(Vec::new());
     }
+    // Every runner reads every request: the one that holds the ask binds its approval.
+    crate::plan::carried::bind(tx, message, trace.runner.as_deref())?;
     // A copy that the intake could not tell, as after `gh`'s login changed, is a copy all the same.
     if message.data["copy"] != true && crate::reviews::copied(tx, &message.kind, &message.data)? {
         let mut copy = message.clone();
@@ -466,6 +468,7 @@ pub(crate) fn route_in(
                 crate::hold::asked(tx, id, &pre.script, question)?;
             }
             crate::relate::created(tx, id, &new.key, &new.relates)?;
+            crate::plan::carried::requested(tx, id, new.approved_by.as_ref())?;
             if let Some(batch) = &new.batch {
                 crate::batch::created(tx, id, &new.key, batch)?;
             }

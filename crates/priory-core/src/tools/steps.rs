@@ -293,7 +293,7 @@ pub(crate) fn end_unstarted(
 
 /// Moves `task` to `target`: a step id, `done` or `stop`. `from` is the run whose result moved it,
 /// still live; an answer moves an asleep task with none. Returns the tmux session to kill.
-pub(super) fn enter(
+pub(crate) fn enter(
     tx: &Transaction,
     task: i64,
     workflow: &str,
@@ -539,8 +539,8 @@ pub(super) fn step_in(
                 (None, true, None) => target.to_owned(),
                 (None, false, None) => format!("{target}: {context}"),
             };
-            let (text, approves) = match go {
-                Some((_, plan)) => (Some(plan), None),
+            let (mut text, approves) = match &go {
+                Some((_, plan)) => (Some(plan.clone()), None),
                 None => (
                     ask_text(tx, task)?,
                     crate::plan::approved_at(tx, task, target, |at| {
@@ -548,6 +548,36 @@ pub(super) fn step_in(
                     })?,
                 ),
             };
+            let plan = approves.as_ref().map(Option::as_deref);
+            let carried = match plan.is_some() && go.is_none() {
+                true => crate::plan::carried::check(tx, task, step, plan)?,
+                false => None,
+            };
+            match carried {
+                Some(Ok(carry)) => {
+                    let author = plan.flatten().unwrap_or_default();
+                    let carried = crate::plan::carried::record(tx, task, target, author, &carry)?;
+                    let kill = step_in(
+                        tx,
+                        task,
+                        workflow,
+                        &carry.target,
+                        from,
+                        &context,
+                        factory,
+                        gate,
+                    )?;
+                    crate::plan::carried::entered(tx, carried, task)?;
+                    return Ok(kill);
+                }
+                Some(Err(why)) => {
+                    text = Some(match text {
+                        Some(text) if !text.is_empty() => format!("{why}\n\n{text}"),
+                        _ => why,
+                    });
+                }
+                None => {}
+            }
             let command = match step_command(tx, task, step, &values, factory)? {
                 Ok(command) => command,
                 Err(error) => {
@@ -573,6 +603,9 @@ pub(super) fn step_in(
             let ask = tx.last_insert_rowid();
             if let Some(author) = approves {
                 crate::plan::present(tx, ask, task, author.as_deref())?;
+                if let Some(option) = &step.approves_plan {
+                    crate::plan::carried::mark(tx, ask, std::slice::from_ref(option), None)?;
+                }
             }
             if let Some(lead) = &lead {
                 call_lead(tx, ask, lead)?;

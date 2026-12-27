@@ -1,0 +1,428 @@
+use super::super::tests::Setup;
+use super::*;
+use serde_json::{Value, json};
+use std::fs;
+
+const PLAN: &str = "# Plan\n- carry an approval over\n";
+const APPROVE: &str = "Approve as is";
+
+fn document(path: &str, hash: &str) -> Approved {
+    Approved {
+        path: path.to_owned(),
+        hash: hash.to_owned(),
+        cut: false,
+    }
+}
+
+impl Setup {
+    /// Task 1 at `approve-plan`, whose `approved` option takes an earlier approval, with a fresh
+    /// `.priory/plan.md` of `plan`.
+    fn carrying(name: &str, plan: &str) -> Setup {
+        let mut setup = Setup::new(name);
+        let flow = &mut setup.factory.workflows.get_mut("groom").unwrap().value;
+        let step = flow.steps.iter_mut().find(|step| step.id == "approve-plan");
+        step.unwrap().approves_plan = Some("approved".to_owned());
+        setup.write("plan.md", plan, 0);
+        setup
+    }
+
+    /// Ask 1: a session's outside ask that attaches `files`, each a name and its text, from its own
+    /// folder, with `APPROVE` marked as approving the plan, and `fields` over those.
+    fn asked_in(db: &mut Connection, folder: &Path, files: &[(&str, &str)], fields: Value) {
+        fs::create_dir_all(folder).unwrap();
+        for (name, text) in files {
+            fs::write(folder.join(name), text).unwrap();
+        }
+        let names: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
+        let mut arguments = json!({
+            "question": "Build this plan?",
+            "options": [APPROVE, "Approve with these changes", "Do not build it"],
+            "approves": [APPROVE], "repo": "acme/shop", "plans": names,
+        });
+        for (field, value) in fields.as_object().into_iter().flatten() {
+            arguments[field] = value.clone();
+        }
+        let stored = crate::tools::ask_outside(db, "plan.ok", &arguments, Some(folder), &[]);
+        assert!(stored.unwrap().is_ok());
+    }
+
+    fn asked(&mut self, files: &[(&str, &str)], fields: Value) {
+        let folder = self.home().join("session");
+        Setup::asked_in(&mut self.db, &folder, files, fields);
+    }
+
+    /// A request for key `key` that names ask 1 of `runner`, read on this machine, which binds it
+    /// when it holds the ask, and kept for task 1.
+    fn requested_by(&mut self, key: &str, runner: Option<&str>) {
+        let approved = ApprovedBy {
+            runner: runner.map(str::to_owned),
+            ask: 1,
+        };
+        let me = crate::runners::me(&self.db).unwrap();
+        let tx = self.db.transaction().unwrap();
+        bind(&tx, &request(key, &approved), me.as_deref()).unwrap();
+        requested(&tx, 1, Some(&approved)).unwrap();
+        tx.commit().unwrap();
+    }
+
+    /// The text of the approval step's ask, or None when the step passed with no ask.
+    fn step_ask(&self) -> Option<String> {
+        self.db
+            .query_row(
+                "SELECT coalesce(text, '') FROM asks WHERE kind = 'step' ORDER BY id DESC",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap()
+    }
+
+    /// Raises the approval step and returns why it asked, or None when it passed.
+    fn judged(&mut self) -> Option<String> {
+        self.raise();
+        let asked = self.step_ask();
+        assert_eq!(self.step() == "implement", asked.is_none(), "{asked:?}");
+        asked
+    }
+
+    /// Asserts that the approval step asked and says `why`, after any document it cannot show.
+    fn asks_because(&mut self, why: &str) {
+        let text = self.judged().expect("the step asks");
+        assert!(
+            text.split("\n\n").any(|part| part.starts_with(why)),
+            "{text}"
+        );
+    }
+}
+
+/// A task request of key `key` that names `approved`.
+fn request(key: &str, approved: &ApprovedBy) -> herdr_bus::Message {
+    herdr_bus::Message::new(
+        crate::route::TASK_REQUESTED,
+        json!({ "key": key, "workflow": "groom", "approved_by": approved }),
+    )
+}
+
+/// Task 1, its plan approved word for word in ask 1 and requested with it, before its step asks.
+fn approved(name: &str) -> Setup {
+    let mut setup = Setup::carrying(name, PLAN);
+    setup.asked(&[("plan-for-review.md", PLAN)], json!({}));
+    setup.answer_with(1, APPROVE).unwrap();
+    setup.requested_by("cli:7", None);
+    setup
+}
+
+#[test]
+fn a_plan_approved_word_for_word_passes_its_step_with_no_ask_and_says_so() {
+    let mut setup = approved("carry-passes");
+
+    assert_eq!(setup.judged(), None);
+
+    let task = crate::listing::task(&setup.db, 1).unwrap().unwrap();
+    let carried = &task["plan_carried"][0];
+    let today = jiff::Timestamp::now().strftime("%-d %b").to_string();
+    assert_eq!(
+        (&carried["line"], &carried["ask_id"], &carried["target"]),
+        (
+            &json!(format!("Plan approved in ask 1 on {today}, unchanged")),
+            &json!("1"),
+            &json!("implement")
+        ),
+        "{task}"
+    );
+    assert_eq!(carried["documents"][0]["path"], ".priory/plan.md");
+}
+
+#[test]
+fn only_a_persons_answer_carries_over() {
+    for by in ["autopilot", "auto", "agent:lead", "session:t9"] {
+        let mut setup = approved(&format!("carry-by-{}", by.replace(':', "-")));
+        setup
+            .db
+            .execute("UPDATE asks SET answered_by = ?1 WHERE id = 1", [by])
+            .unwrap();
+
+        setup.asks_because(&format!(
+            "Ask 1 was answered by {by}, not by a person, so its approval does not carry over."
+        ));
+    }
+}
+
+#[test]
+fn an_answer_the_asker_did_not_mark_or_that_came_with_words_never_carries_over() {
+    let mut unmarked = Setup::carrying("carry-unmarked", PLAN);
+    unmarked.asked(&[("plan-for-review.md", PLAN)], json!({}));
+    unmarked
+        .answer_with(1, "Approve with these changes")
+        .unwrap();
+    unmarked.requested_by("cli:7", None);
+    unmarked.asks_because(
+        "The answer to ask 1, \"Approve with these changes\", is no option its asker marked",
+    );
+
+    let mut commented = approved("carry-commented");
+    commented
+        .db
+        .execute(
+            "INSERT INTO ask_comments (ask, revision, file, first, last, quote, body)
+             VALUES (1, 1, 'plan-for-review.md', 2, 2, '- carry', 'Why?')",
+            [],
+        )
+        .unwrap();
+    commented.asks_because("The answer to ask 1 came with written comments or a redirect");
+}
+
+#[test]
+fn a_withdrawn_or_unanswered_ask_carries_nothing_over() {
+    let mut withdrawn = approved("carry-withdrawn");
+    withdrawn
+        .db
+        .execute("UPDATE asks SET withdrawn = 1 WHERE id = 1", [])
+        .unwrap();
+    withdrawn.asks_because("Ask 1 was withdrawn, so its approval does not carry over.");
+
+    // A held answer that the person undid never set one.
+    let mut open = Setup::carrying("carry-open", PLAN);
+    open.asked(&[("plan-for-review.md", PLAN)], json!({}));
+    open.requested_by("cli:7", None);
+    open.asks_because("Ask 1 has no answer, so no approval carries over.");
+}
+
+#[test]
+fn a_changed_added_gone_cut_or_unreadable_document_asks_and_names_it() {
+    let today = jiff::Timestamp::now().strftime("%-d %b").to_string();
+    let since =
+        |change: &str| format!("You approved a plan for this in ask 1 on {today}, and {change}.");
+
+    let mut changed = approved("carry-changed");
+    changed.write("plan.md", "# Plan\n- carry it over twice\n", 0);
+    changed.asks_because(&since(".priory/plan.md changed since"));
+
+    let mut added = approved("carry-added");
+    added.write("brief.md", "# Brief\n", 0);
+    added.asks_because(&since(".priory/brief.md appeared since"));
+
+    let mut gone = Setup::carrying("carry-gone", PLAN);
+    gone.asked(&[("plan.md", PLAN), ("brief.md", "# Brief\n")], json!({}));
+    gone.answer_with(1, APPROVE).unwrap();
+    gone.requested_by("cli:7", None);
+    gone.asks_because(&since("brief.md is not in this task's plan"));
+
+    let long = format!("# Plan\n{}\n", "x".repeat(70 * 1024));
+    let mut cut = Setup::carrying("carry-cut", &long);
+    cut.asked(&[("plan.md", &long)], json!({}));
+    cut.answer_with(1, APPROVE).unwrap();
+    cut.requested_by("cli:7", None);
+    cut.asks_because(&since(
+        "that ask cut plan.md at 64 KB, so not all of it was read",
+    ));
+
+    let mut unreadable = approved("carry-unreadable");
+    let plan = unreadable.worktree().join(".priory/plan.md");
+    fs::remove_file(&plan).unwrap();
+    std::os::unix::fs::symlink(unreadable.home().join("session/plan-for-review.md"), &plan)
+        .unwrap();
+    unreadable.asks_because(&since("Priory cannot read .priory/plan.md now"));
+}
+
+#[test]
+fn another_repository_or_an_old_approval_asks() {
+    let mut other = Setup::carrying("carry-repository", PLAN);
+    other.asked(&[("plan.md", PLAN)], json!({ "repo": "acme/other" }));
+    other.answer_with(1, APPROVE).unwrap();
+    other.requested_by("cli:7", None);
+    other.asks_because(
+        "Ask 1 approved a plan for acme/other, and this task works in acme/shop, so its approval does not carry over.",
+    );
+
+    let mut old = approved("carry-old");
+    old.db
+        .execute(
+            "UPDATE asks SET answered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-73 hours')",
+            [],
+        )
+        .unwrap();
+    old.asks_because("You approved a plan for this in ask 1 on ");
+    assert!(old.step_ask().unwrap().contains("more than 72 hours ago"));
+}
+
+#[test]
+fn an_approval_carries_over_once_to_the_first_request_that_named_it() {
+    let mut second = Setup::carrying("carry-second", PLAN);
+    second.asked(&[("plan.md", PLAN)], json!({}));
+    second.answer_with(1, APPROVE).unwrap();
+    second.requested_by("cli:6", None);
+    second.requested_by("cli:7", None);
+
+    second.asks_because(
+        "The approval in ask 1 carries over to cli:6, the first request that named it, not to this task.",
+    );
+}
+
+#[test]
+fn a_step_that_marks_no_approving_option_asks() {
+    let mut setup = approved("carry-unmarked-step");
+    let flow = &mut setup.factory.workflows.get_mut("groom").unwrap().value;
+    let step = flow.steps.iter_mut().find(|step| step.id == "approve-plan");
+    step.unwrap().approves_plan = None;
+
+    setup.asks_because("Step approve-plan marks no option that approves a plan as it stands");
+}
+
+#[test]
+fn an_edit_between_the_check_and_the_builds_start_brings_the_ask_back() {
+    let mut setup = approved("carry-edited");
+    assert_eq!(setup.judged(), None);
+    assert_eq!(setup.queued().len(), 1);
+    setup.write("plan.md", "# Plan\n- something else\n", 0);
+
+    let back = recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap();
+
+    assert_eq!(back, Again::Asks(None));
+    assert_eq!(setup.step(), "approve-plan");
+    let state: String = setup
+        .db
+        .query_row("SELECT state FROM outbox", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(state, "withdrawn");
+    let text = setup.step_ask().unwrap();
+    assert!(
+        text.starts_with("You approved a plan for this in ask 1 on ")
+            && text.contains(", and .priory/plan.md changed since."),
+        "{text}"
+    );
+    let task = crate::listing::task(&setup.db, 1).unwrap().unwrap();
+    assert_eq!(task["plan_carried"][0]["broken"], true, "{task}");
+}
+
+#[test]
+fn an_unchanged_plan_at_the_builds_start_lets_it_start_once() {
+    let mut setup = approved("carry-unedited");
+    assert_eq!(setup.judged(), None);
+
+    assert_eq!(
+        recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
+        Again::Holds
+    );
+    setup.write("plan.md", "# Plan\n- edited once it started\n", 0);
+    assert_eq!(
+        recheck(&mut setup.db, 1, "implement", &setup.factory).unwrap(),
+        Again::Holds
+    );
+    assert_eq!(setup.step(), "implement");
+}
+
+#[test]
+fn another_runners_approval_carries_over_once_its_post_and_binding_arrived() {
+    let posted = |name: &str, bound: bool| -> Setup {
+        let mut setup = Setup::carrying(name, PLAN);
+        setup
+            .db
+            .execute("INSERT INTO runner (id, name) VALUES (1, 'server')", [])
+            .unwrap();
+        let mut desk = crate::state::memory();
+        desk.execute("INSERT INTO runner (id, name) VALUES (1, 'desk')", [])
+            .unwrap();
+        let folder = setup.home().join("desk");
+        Setup::asked_in(&mut desk, &folder, &[("plan.md", PLAN)], json!({}));
+        let trace = super::super::tests::trace_of(&setup.factory);
+        let answer = crate::tools::Called {
+            write: crate::tools::Answer {
+                ask: 1,
+                text: APPROVE.to_owned(),
+                revision: 1,
+                run: false,
+                by: "serve".to_owned(),
+                comments: Vec::new(),
+            },
+            call: None,
+        };
+        crate::tools::answer(&mut desk, &answer, &trace, &|_, _| None)
+            .unwrap()
+            .unwrap();
+        let approved = ApprovedBy {
+            runner: Some("desk".to_owned()),
+            ask: 1,
+        };
+        if bound {
+            let tx = desk.transaction().unwrap();
+            bind(&tx, &request("cli:7", &approved), Some("desk")).unwrap();
+            tx.commit().unwrap();
+        }
+        let listed = crate::listing::ask(&desk, 1).unwrap().unwrap();
+        setup
+            .db
+            .execute(
+                "INSERT INTO remote_asks (runner, ask, version, data) VALUES ('desk', 1, 1, ?1)",
+                [listed.to_string()],
+            )
+            .unwrap();
+        setup.requested_by("cli:7", Some("desk"));
+        setup
+    };
+
+    let mut unposted = Setup::carrying("carry-unposted", PLAN);
+    unposted
+        .db
+        .execute("INSERT INTO runner (id, name) VALUES (1, 'server')", [])
+        .unwrap();
+    unposted.requested_by("cli:7", Some("desk"));
+    unposted.asks_because("Runner desk has not posted ask 1 here yet");
+
+    posted("carry-unbound", false)
+        .asks_because("The runner that holds ask 1 has not bound its approval to this task yet");
+
+    let mut carried = posted("carry-mirrored", true);
+    assert_eq!(carried.judged(), None);
+    let task = crate::listing::task(&carried.db, 1).unwrap().unwrap();
+    assert_eq!(task["plan_carried"][0]["ask_id"], "desk:1", "{task}");
+}
+
+#[test]
+fn the_same_contents_under_other_names_are_unchanged() {
+    let approved = [document("plan-for-review.md", "a")];
+    let now = [document(".priory/plan.md", "a")];
+    assert_eq!(changed(&approved, &now), None);
+}
+
+#[test]
+fn each_difference_names_its_document() {
+    let approved = [document("plan.md", "a")];
+    let cases = [
+        (
+            vec![document(".priory/plan.md", "b")],
+            ".priory/plan.md changed since",
+        ),
+        (
+            vec![
+                document(".priory/plan.md", "a"),
+                document(".priory/brief.md", "c"),
+            ],
+            ".priory/brief.md appeared since",
+        ),
+        (vec![], "this task's plan step wrote no plan file"),
+    ];
+    for (now, said) in cases {
+        assert_eq!(changed(&approved, &now).as_deref(), Some(said));
+    }
+    let unread = [document("plan.md", "unreadable")];
+    assert!(changed(&unread, &[document("plan.md", "unreadable")]).is_some());
+}
+
+#[test]
+fn approval_names_resolve_to_a_runner_and_a_number() {
+    assert_eq!(
+        ApprovedBy::parse("desk:893"),
+        Some(ApprovedBy {
+            runner: Some("desk".to_owned()),
+            ask: 893
+        })
+    );
+    assert_eq!(
+        ApprovedBy::parse("893").map(|named| named.runner),
+        Some(None)
+    );
+    for name in ["cache.ship", ":893", "desk:", "0", "-3"] {
+        assert_eq!(ApprovedBy::parse(name), None, "{name}");
+    }
+}

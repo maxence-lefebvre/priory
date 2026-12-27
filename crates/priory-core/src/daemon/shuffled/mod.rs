@@ -53,8 +53,9 @@ fn play(steps: &[Step]) -> Result<(), String> {
     }
     if std::env::var_os("PRIORY_SHUFFLE_STATS").is_some() {
         eprintln!(
-            "reached: {} steps, {skipped} skipped, {released_asleep} asleep releases, {}",
+            "reached: {} steps, {skipped} skipped, {released_asleep} asleep releases, {} builds, {}",
             steps.len(),
+            shuffle.builds.len(),
             reached(&shuffle)
         );
     }
@@ -78,6 +79,8 @@ fn reached(shuffle: &Shuffle) -> String {
         ("held answers", "SELECT count(*) FROM pending_answers WHERE outcome IS NOT NULL"),
         ("green stacks", "SELECT count(*) FROM inbox WHERE json_extract(data, '$.line') LIKE 'the stack of task % is green%'"),
         ("head reads", "SELECT count(*) FROM inbox WHERE type = 'priory.pull_request.head_read'"),
+        ("carried plans", "SELECT count(*) FROM plan_carries WHERE broken IS NULL"),
+        ("broken carries", "SELECT count(*) FROM plan_carries WHERE broken IS NOT NULL"),
     ]
     .map(|(name, sql)| format!("{name} {}", count(sql)))
     .join(", ")
@@ -903,4 +906,46 @@ fn a_task_held_while_it_sleeps_hears_what_arrived_by_its_release() {
             }
         }
     }
+}
+
+#[test]
+fn a_plan_approved_before_its_task_builds_with_no_ask_and_an_edit_brings_the_ask_back() {
+    let approved = vec![
+        Step::Planned { approval: 1 },
+        Step::PlanResult { edit: false },
+    ];
+    let mut shuffle = Shuffle::new(2);
+    for step in &approved {
+        let done = shuffle.apply(step);
+        assert!(!done.skipped, "{step:?} did nothing");
+        shuffle.pass();
+    }
+    let (step, carried): (String, i64) = shuffle
+        .db
+        .query_row(
+            "SELECT step, (SELECT count(*) FROM plan_carries WHERE broken IS NULL) FROM tasks",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((step.as_str(), carried), ("build", 1));
+    assert_eq!(shuffle.builds.len(), 1, "the build started");
+    assert_eq!(play(&approved), Ok(()));
+
+    let edited = vec![
+        Step::Planned { approval: 1 },
+        Step::PlanResult { edit: true },
+    ];
+    let mut shuffle = Shuffle::new(3);
+    for step in &edited {
+        shuffle.apply(step);
+        shuffle.pass();
+    }
+    let step: String = shuffle
+        .db
+        .query_row("SELECT step FROM tasks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(step, "approve-plan");
+    assert!(shuffle.builds.is_empty());
+    assert_eq!(play(&edited), Ok(()));
 }

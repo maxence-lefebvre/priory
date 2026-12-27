@@ -93,7 +93,7 @@ fn unfit(label: &str, text: &str) -> Option<String> {
 }
 
 /// Whether `by`, an answer's author, is a person, and no agent, session or the daemon itself.
-pub(super) fn by_person(by: &str) -> bool {
+pub(crate) fn by_person(by: &str) -> bool {
     by != AUTO && by != AUTOPILOT && !by.starts_with("agent:") && !by.starts_with(SESSION)
 }
 

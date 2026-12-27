@@ -990,3 +990,38 @@ fn add_takes_labels() {
         json!({ "project": "oss" })
     );
 }
+
+#[test]
+fn approved_by_names_an_ask_of_this_machines_state_in_the_task_request() {
+    let setup = Setup::new("approved-by");
+    succeeded(&setup.priory(&[
+        "ask",
+        "plan.ok",
+        r#"{"question": "Build this plan?", "options": ["yes", "no"]}"#,
+    ]));
+    let named = |ask: &str| {
+        setup.request(&[
+            "--workflow",
+            "implement",
+            "--key",
+            "plan-1",
+            "--approved-by",
+            ask,
+            "Build the plan",
+        ])
+    };
+
+    let unknown = named("plan.no");
+    succeeded(&named("plan.ok"));
+
+    assert_eq!(
+        String::from_utf8_lossy(&unknown.stderr),
+        "priory request: --approved-by plan.no: neither this machine nor its mirror of the other runners holds ask plan.no\n"
+    );
+    let published = setup.published();
+    assert_eq!(published.len(), 2);
+    assert_eq!(
+        published[1].message.data["approved_by"],
+        json!({ "ask": 1 })
+    );
+}

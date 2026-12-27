@@ -78,6 +78,7 @@ pub mod pending;
 pub mod person_claims;
 mod pictures;
 mod plan;
+pub use plan::carried::resolve as approval_named;
 pub mod plan_usage;
 mod planned;
 mod pool_weights;

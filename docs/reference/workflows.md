@@ -52,6 +52,7 @@ Each `[[steps]]` entry takes these keys.
 | `after` | `merged` | no | What the task waits for before it enters the step. `merged`: every pull request of the task's stack merged. Until then the task sleeps on the checks, and green checks alone do not move it on. The task enters the step at once when unset. |
 | `agent` | string | no | The agent that runs a model step, by folder name under `agents/`. A model step without `debate` needs it. |
 | `approves` | array of strings | no | The irreversible steps a human step's answer approves; none when unset. |
+| `approves_plan` | string | no | Human steps that approve a plan only: the option that approves the plan as it stands. When a person already approved these exact plan documents in the ask the task's request names, the step passes with no ask and the task goes where this option leads. Every plan is asked when unset. |
 | `attach` | boolean | no | Model steps only, debate steps included: whether each new run of the step runs the factory's `[runs] attach` command, which opens the run where a person can watch it. False when unset. |
 | `autonomous` | string | no | Why an irreversible step may run without a person's approval. |
 | `brief` | boolean | no | Model steps only, not debates: whether the step's prompt carries `Brief: ` and the task's stored brief, the `brief` an earlier result gave. True when unset. `false` leaves it out, for a step that reads the brief elsewhere. |
@@ -458,6 +459,7 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` outcome `<outcome>` leads to `<target>`, which is not a step, `done` or `stop` `` | A `next` target that does not exist |
 | `no path from start reaches it` | No chain of `next` from `start` reaches the step |
 | `` approves `<id>`, which is not an irreversible step `` | `approves` names a missing or reversible step |
+| `` `approves_plan` is `<option>`, but <why> `` | `approves_plan` is not one of the step's options, the step's answer runs a `command`, the step approves an irreversible step, no `groom`, `plan` or grading step leads to the step, or the option leads to an irreversible step or a command |
 | `` `autonomous` needs a reason `` | `autonomous` is empty |
 | `irreversible, and a path from start reaches it with no human step that approves it` | An irreversible step without `autonomous` and without an approving human step on every path |
 | `` band `<band>` is not one of <bands> `` | `band` is not a band of the factory |

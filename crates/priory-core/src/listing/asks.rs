@@ -63,6 +63,7 @@ fn asks_query() -> String {
      EXISTS (SELECT 1 FROM ask_plans WHERE ask_plans.ask = asks.id)
        OR EXISTS (SELECT 1 FROM ask_attachments WHERE ask_attachments.ask = asks.id)
        AS approves_plan,
+     (SELECT options FROM ask_plan_options WHERE ask_plan_options.ask = asks.id) AS plan_options,
      EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id) AS review,
      EXISTS (SELECT 1 FROM redirects WHERE redirects.ask = asks.id) AS redirected,
      (SELECT links FROM ask_links WHERE ask_links.ask = asks.id) AS links, {}
@@ -254,7 +255,14 @@ pub fn listed_ask(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
 /// Ask `id` as `asks` lists it, if there is one.
 pub fn ask(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     let asks = asks_of(db, None, Some(id), None)?;
-    Ok(asks.as_array().and_then(|asks| asks.first()).cloned())
+    let Some(mut ask) = asks.as_array().and_then(|asks| asks.first()).cloned() else {
+        return Ok(None);
+    };
+    // Another runner checks a task's carried approval against this, from the ask's post.
+    if let Some(approval) = crate::plan::carried::approval(db, id)? {
+        ask["approval"] = serde_json::to_value(approval).expect("an approval serializes");
+    }
+    Ok(Some(ask))
 }
 
 pub(super) fn asks_of(
@@ -275,6 +283,7 @@ pub(super) fn asks_of(
             "refused",
             "pending",
             "merge_risk",
+            "plan_options",
         ] {
             if let Some(text) = ask[field].as_str() {
                 ask[field] = serde_json::from_str(text).unwrap_or(Value::Null);

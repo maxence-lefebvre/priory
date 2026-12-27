@@ -726,4 +726,50 @@ pub(super) fn broken(
         .or_else(|| twice(&shuffle.db))
         .or_else(|| unheard(&shuffle.db))
         .or_else(|| quiet_release(shuffle, before, done))
+        .or_else(|| unapproved_build(shuffle))
+}
+
+/// No build starts after a plan without a person's approval: an answer to the task's own approval
+/// ask, or an earlier ask's option its asker marked, carried over while the plan held the bytes
+/// that ask showed (asks.md, A plan approved before its task).
+fn unapproved_build(shuffle: &Shuffle) -> Option<String> {
+    const PERSON: &str = "coalesce(asks.answered_by, '') NOT IN ('auto', 'autopilot')
+        AND coalesce(asks.answered_by, '') NOT LIKE 'agent:%'
+        AND coalesce(asks.answered_by, '') NOT LIKE 'session:%'";
+    for (task, hash) in &shuffle.builds {
+        let asked: bool = shuffle
+            .db
+            .query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM asks WHERE task = ?1 AND kind = 'step'
+                       AND answer = 'approved' AND withdrawn IS NULL AND {PERSON})"
+                ),
+                [task],
+                |row| row.get(0),
+            )
+            .expect("asks read");
+        let carried: bool = shuffle
+            .db
+            .query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM plan_carries
+                       JOIN asks ON asks.id = plan_carries.ask
+                       JOIN ask_plan_options ON ask_plan_options.ask = asks.id
+                     WHERE plan_carries.task = ?1 AND plan_carries.broken IS NULL
+                       AND plan_carries.contents = json_array(?2) AND asks.withdrawn IS NULL
+                       AND asks.answer IN (SELECT value FROM json_each(ask_plan_options.options))
+                       AND NOT EXISTS (SELECT 1 FROM ask_comments WHERE ask_comments.ask = asks.id)
+                       AND {PERSON})"
+                ),
+                params![task, hash],
+                |row| row.get(0),
+            )
+            .expect("carries read");
+        if !asked && !carried {
+            return Some(format!(
+                "task {task}'s build started on a plan of hash {hash:?} that no person approved"
+            ));
+        }
+    }
+    None
 }

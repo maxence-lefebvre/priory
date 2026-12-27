@@ -119,6 +119,11 @@ pub struct Step {
     /// The irreversible steps a human step's answer approves; none when unset.
     #[serde(default)]
     pub approves: Vec<String>,
+    /// Human steps that approve a plan only: the option that approves the plan as it stands. When a
+    /// person already approved these exact plan documents in the ask the task's request names, the
+    /// step passes with no ask and the task goes where this option leads. Every plan is asked when
+    /// unset.
+    pub approves_plan: Option<String>,
     /// Human steps only: a command an answer runs once, as an ask's `command`. `argv`, the program
     /// and its arguments; `target`, `worktree` or a name in `[asks.targets]`, `worktree` when
     /// unset; `runs`, the options that run it. Such as
