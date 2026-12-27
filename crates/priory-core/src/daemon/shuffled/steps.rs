@@ -115,6 +115,11 @@ pub(super) enum Step {
     Release {
         task: u8,
     },
+    /// A person revives task `task` at `implement` once it failed or was dropped, though a newer
+    /// task of its key may have ended.
+    Reopen {
+        task: u8,
+    },
     /// The daemon stops and starts on the same state.
     Restart,
     /// The daemon is replaced while a run's hook waits, which then sends its last line again.
@@ -171,6 +176,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         4 => task().prop_map(|task| Step::Say { task }),
         1 => task().prop_map(|task| Step::Hold { task }),
         1 => task().prop_map(|task| Step::Release { task }),
+        1 => task().prop_map(|task| Step::Reopen { task }),
         1 => Just(Step::Restart),
         1 => Just(Step::Upgrade),
     ]
@@ -187,7 +193,34 @@ pub(super) fn chunk() -> impl Strategy<Value = Vec<Step>> {
             Step::AllGreen { task, pull },
         ]),
         1 => held_asleep(),
+        1 => older_back(),
     ]
+}
+
+/// The oldest task fails, a new request of its issue makes a newer task of its key that ends, and
+/// a person revives the older one.
+fn older_back() -> impl Strategy<Value = Vec<Step>> {
+    any::<bool>().prop_map(|passes| {
+        vec![
+            Step::Result {
+                task: 0,
+                failed: true,
+                stack: 1,
+            },
+            Step::Request { issue: 0 },
+            Step::Result {
+                task: 1,
+                failed: !passes,
+                stack: 1,
+            },
+            Step::Answer {
+                ask: 0,
+                option: 1,
+                stale: false,
+            },
+            Step::Reopen { task: 0 },
+        ]
+    })
 }
 
 /// A hold on a running task, a turn that ends asleep on an ask or on gates, news or a person's

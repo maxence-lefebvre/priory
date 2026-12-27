@@ -1,6 +1,7 @@
 //! A person's says a task keeps for its next run, carried in `priory.task.held` so that the runner
 //! that takes the task over keeps them (docs/daemon/runners.md#a-say-moves-with-its-task).
 
+use super::HOLDER;
 use crate::tools::{ANSWER, SAYS};
 use crate::trace::Trace;
 use priory_intake::intake::TASK_ACTED as ACTED;
@@ -86,8 +87,7 @@ pub(super) fn published(tx: &Connection, me: &str) -> rusqlite::Result<HashMap<i
     let rows = tx
         .prepare(&format!(
             "WITH owned AS (
-               SELECT tasks.id, tasks.state FROM claims JOIN tasks ON tasks.id =
-                 (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
+               SELECT tasks.id, tasks.state FROM claims JOIN tasks ON tasks.id = {HOLDER}
                WHERE claims.runner = ?1),
              kept AS (
                SELECT owned.id AS task, coalesce(say_origins.origin, ?1 || ':' || outbox.id) AS id,

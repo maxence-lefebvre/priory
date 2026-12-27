@@ -29,6 +29,15 @@ that feedback reopened after another runner claimed its key. The task waits with
 drops its copy with the reason `owned by runner <name>`. When a factory that had one runner gets a
 second, start the first runner's daemon first, so its claims of its own keys land first.
 
+A runner can hold two tasks of one key, such as an older task that a revive or a comment brings
+back after a newer task of its key ended. At most one task of a key is active on a runner, and the
+key's claim stands for it, else for the newest task. So the older task publishes its claim again
+and starts once the log gives it back. When another runner holds the key, the claim loses and the
+daemon drops the older task with the reason `owned by runner <name>`.
+
+A claim that has not come back 15 minutes after its task began to wait is a `claim` alarm on the
+[desk](desk.md), unless the log is unreachable: the log's own banner says so then.
+
 ## Every runner reads the whole log
 
 Each runner reads `factory.intake` as its own consumer, `priory.<runner>`, so every runner sees every
