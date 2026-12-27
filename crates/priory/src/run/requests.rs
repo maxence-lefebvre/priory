@@ -83,11 +83,12 @@ fn request_from_run(
         "factory": folder,
     });
     let replied = runtime::call_for_run(&runtime::home(), &line.to_string(), runtime::REPLY)
-        .map_err(|error| {
-            format!(
+        .map_err(|error| match runtime::may_have_applied(&error) {
+            true => lost("request", &error),
+            false => format!(
                 "[log] backend = \"postgres\" reads its connection string from ${}, which is not set, and the daemon did not take the request: {error}",
                 factory.log().url_env()
-            )
+            ),
         })
         .and_then(|reply| {
             serde_json::from_str::<Result<String, String>>(&reply)
@@ -299,6 +300,10 @@ pub(crate) fn add(args: Vec<String>) -> ExitCode {
 fn add_from_run(add: &request::Add, marker: &str) -> ExitCode {
     let line = serde_json::json!({ "add": add, "run": marker }).to_string();
     let replied = runtime::call_for_run(&runtime::home(), &line, runtime::REPLY)
+        .map_err(|error| match runtime::may_have_applied(&error) {
+            true => lost("add", &error),
+            false => error,
+        })
         .and_then(|reply| {
             serde_json::from_str::<Result<String, String>>(&reply)
                 .map_err(|_| format!("the daemon answered {reply}"))?
@@ -325,6 +330,14 @@ fn add_from_run(add: &request::Add, marker: &str) -> ExitCode {
     }
     println!("{}", reply["key"].as_str().unwrap_or_default());
     ExitCode::SUCCESS
+}
+
+/// The error of a `verb` inside a run whose reply never came: the daemon may have stored it, so a
+/// second `verb` of the same text would add the task twice.
+fn lost(verb: &str, error: &str) -> String {
+    format!(
+        "{error}. The {verb} may already be stored: run `priory tasks` to see it before you {verb} it again"
+    )
 }
 
 /// Refuses `--relates` to a task the state file does not hold, before anything is published.
@@ -425,4 +438,21 @@ fn batch_edit(args: &[String]) -> Option<(&str, priory_core::batch::Edit)> {
         _ => return None,
     };
     Some((which, change))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_add_whose_reply_never_came_says_it_may_be_stored_and_how_to_see_it() {
+        let error = "the daemon did not reply within 10s (the last of 3 tries, 31 s in all), and it may still apply this call";
+
+        assert_eq!(
+            lost("add", error),
+            format!(
+                "{error}. The add may already be stored: run `priory tasks` to see it before you add it again"
+            )
+        );
+    }
 }
