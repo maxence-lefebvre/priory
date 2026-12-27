@@ -82,9 +82,8 @@ export function watchLooks(node, look) {
   };
 }
 
-// The Desk's four listings, and whether all of them are read. Only a list that shows the older asks reads them.
+// The Desk's four listings, and whether all of them are read.
 function useDeskData() {
-  useOlder("asks", showsOlder(listOf(useListSearch())));
   const desk = useDesk();
   const asks = useAsksList();
   const queue = useQueue();
@@ -512,6 +511,8 @@ export const DeskList = memo(function DeskList() {
   const part = useRef(null);
   useKeptFocus(part);
   const list = listOf(useListSearch()) ?? "yours";
+  // Only a list that shows the older asks reads them.
+  useOlder("asks", showsOlder(list));
   return (
     <div className="list" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Desk</h1></div>
       {read.data ? <><ListBody data={read.data} list={list} phone={false} /><DeckKeys /></> : <PageState what="the desk" error={readError(read.results)} desk />}</div>
@@ -531,6 +532,7 @@ export const DeskDrawer = memo(function DeskDrawer() {
 export const DeskPage = memo(function DeskPage() {
   const read = useDeskData();
   const list = listOf(useListSearch());
+  useOlder("asks", showsOlder(list));
   return (
     <div className="flat"><DeskTop />
       <div className="panel" role="region" aria-label="Desk">{read.data ? (list ? <ListBody data={read.data} list={list} phone /> : <Deck data={read.data} phone />) : <PageState what="the desk" error={readError(read.results)} desk />}</div></div>
