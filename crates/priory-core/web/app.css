@@ -2010,6 +2010,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .dquiet > .dline { padding: 0 var(--gutter); color: var(--text-2); max-width: var(--measure); }
 .dquiet > .add { align-self: flex-start; margin: 12px var(--gutter) 4px; }
 .dquiet > .newturn { margin-top: 8px; }
+.dsec .gh { padding-inline: var(--gutter); }
 .dsec .dline { padding: 4px var(--gutter); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .dsec .dline a, .dquiet > .dline a { min-height: var(--control); display: inline-flex; align-items: center; color: var(--action-text); font-weight: 500; }
 .dsec .strip { margin-top: 4px; }
