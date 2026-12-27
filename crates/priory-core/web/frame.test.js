@@ -112,3 +112,10 @@ test("a view file whose only retired panel is inbox opens History on Unrouted, a
   assert.equal(panelHref("history", SHIPPED_LAYOUT), "/history", "the view Priory ships names Reports and Costs too: the feed");
   assert.equal(panelHref("desk", inbox), "/");
 });
+
+test("the top bar's places rules stay under .wtop, so the review page's own .places keeps its width", () => {
+  const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+  const loose = [...css.matchAll(/([^{}]+)\{/g)].flatMap(([, selector]) => selector.split(","))
+    .map((part) => part.trim()).filter((part) => /(^|\s)\.places\b/.test(part) && !/\.wtop \.places\b/.test(part));
+  assert.deepEqual(loose, []);
+});

@@ -79,7 +79,7 @@ option { background: var(--surface); color: var(--text); }
 .tabbar a[aria-current="page"] { color: var(--action-text); }
 .tabbar .add { color: var(--text); }
 .badge { min-width: 18px; height: 18px; padding: 0 3px; color: var(--count); font: 500 11px/18px var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; }
-.tabbar .badge, .places .badge { min-width: 0; height: auto; padding: 0 4px; border-radius: var(--radius-sm); background: var(--badge); color: var(--on-badge); font: 600 12px/18px var(--font-ui); }
+.tabbar .badge, .wtop .places .badge { min-width: 0; height: auto; padding: 0 4px; border-radius: var(--radius-sm); background: var(--badge); color: var(--on-badge); font: 600 12px/18px var(--font-ui); }
 .tabbar .badge { position: absolute; top: 1px; left: calc(50% + 6px); line-height: 16px; padding: 0 3px; }
 .stale { flex: none; display: flex; gap: 8px; align-items: center; padding: 8px var(--gutter); color: var(--warn-text); font: 400 var(--type-small) var(--font-ui); border-bottom: 1px solid var(--line); }
 .stale .ghost { margin-left: auto; min-height: 32px; }
@@ -625,16 +625,16 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .brand { display: inline-flex; align-items: center; gap: 9px; font: 690 22px/1 var(--font-display); letter-spacing: -1px; color: var(--text); white-space: nowrap; }
 .brand .mark { width: 26px; height: 26px; fill: var(--action); flex: none; }
 .wtop .fac { margin-left: 8px; font: 500 14px/1 var(--font-ui); color: var(--text-2); letter-spacing: -0.2px; }
-.places { display: flex; align-items: center; gap: 4px; margin-left: clamp(12px, 3vw, 56px); }
-.places a { display: inline-flex; align-items: center; gap: 7px; height: 37px; padding: 0 11px; border-radius: var(--radius-md); font: 530 var(--type-small) var(--font-ui); color: var(--text-2); white-space: nowrap; }
-.places a:hover, .wtop .iconbtn:hover { background: var(--raised); }
-.places a[aria-current="page"] { background: var(--action-soft); color: var(--action-text); }
+.wtop .places { display: flex; align-items: center; gap: 4px; margin-left: clamp(12px, 3vw, 56px); }
+.wtop .places a { display: inline-flex; align-items: center; gap: 7px; height: 37px; padding: 0 11px; border-radius: var(--radius-md); font: 530 var(--type-small) var(--font-ui); color: var(--text-2); white-space: nowrap; }
+.wtop .places a:hover, .wtop .iconbtn:hover { background: var(--raised); }
+.wtop .places a[aria-current="page"] { background: var(--action-soft); color: var(--action-text); }
 .wtop .add { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; margin-left: 6px; border-radius: var(--radius-md); background: var(--action); color: var(--on-action); font: 560 var(--type-small) var(--font-ui); white-space: nowrap; }
 .wtop .iconbtn { color: var(--text-2); }
 .wtop .iconbtn[aria-current="page"] { background: var(--action-soft); color: var(--action-text); }
-@media (max-width: 1100px) { .places a .ico { display: none; } .srchbtn kbd { display: none; } }
+@media (max-width: 1100px) { .wtop .places a .ico { display: none; } .wtop .srchbtn kbd { display: none; } }
 @media (max-width: 760px) { .wtop .add { display: none; } }
-@media (max-width: 930px) { .wtop { padding-left: 16px; } .brand { font-size: 19px; } .wtop .srchbtn kbd { display: none; } .wtop .srchbtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .wtop .srchbtn { width: var(--control); padding: 0; justify-content: center; box-shadow: none; background: none; } .places a { padding: 0 7px; } }
+@media (max-width: 930px) { .wtop { padding-left: 16px; } .brand { font-size: 19px; } .wtop .srchbtn kbd { display: none; } .wtop .srchbtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .wtop .srchbtn { width: var(--control); padding: 0; justify-content: center; box-shadow: none; background: none; } .wtop .places a { padding: 0 7px; } }
 /* Below 1280 px the drawer gives up width so the list keeps room for its questions. */
 .wide { --gutter: 20px; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) min(var(--drawer), 50vw); }
 .medium { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); }
