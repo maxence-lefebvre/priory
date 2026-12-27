@@ -106,8 +106,9 @@ fn the_approve_pr_ask_shows_its_tasks_merge_risk_and_asks_filter_by_it() {
         ["risk_estimate", "merge_risk"],
         "{text}"
     );
+    // No task reached the step yet, so the ask has no History line.
     assert!(
-        lines[1].contains("\tmedium: does what the issue asks; low: one widget; medium: a test draws the box; low: one revert; low: the widget test fails\tHistory: 0 of 0 tasks"),
+        lines[1].ends_with("\tmedium: does what the issue asks; low: one widget; medium: a test draws the box; low: one revert; low: the widget test fails\t-"),
         "{text}"
     );
 }

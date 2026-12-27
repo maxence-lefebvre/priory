@@ -236,6 +236,58 @@ A `kept` task never moves by itself. A runner cut off from the others keeps its 
 going, so a second runner that started them over would run them twice. A task asleep on an ask
 keeps its ask and sessions on its runner, so an answer given elsewhere reaches it there.
 
+### A say moves with its task
+
+A person's say to a task that has not started is kept for its first run
+([desk.md](desk.md#say)), whether `priory say` ran on the task's runner or came over the log. So is
+a say to a done task whose pull request no event named yet. The owner lists the newest 20 kept says
+in the task's [`priory.task.held`](../reference/events.md#priorytaskheld), in `says`, and publishes
+it again when the list changes. Each say keeps one name on every runner, `<runner>:<prompt>` after
+the runner that first kept it, or `<runner>:late/<id>` for a say to a done task.
+
+A say belongs to the task it was said to. A task that is `done`, `failed` or `dropped` lists none of
+its kept prompts, and they stay on its runner for a revive. A done task still lists its late says.
+
+A runner that takes the task over, or is given it, keeps the says of the old owner's last held
+message before the claim. The task's first run on the new runner reads them after its step's
+prompt, as it would have on the old one. A say taken back over the log before the claim stays out, when the unsay named the generation of
+that held message: the old owner refuses one at another generation.
+A claim of a key whose task ended carries the says kept for that done task the same way.
+
+Four rules keep a say the person's own and read once:
+
+- Only a person's own say moves. The state records who spoke each kept prompt, and a message
+  another task's agent sent with the `message` or `hand_over` tool, or with `priory add` to the
+  task's key, stays on its runner. A run's add reaches the task as `Task <id> says:`, quoted as
+  data.
+- A runner keeps `says` only from the runner that owns the key in its claims. Another machine's
+  held message cannot add one. A held message without `says`, from a release before them, clears
+  the ones before it. The `kept` a runner sends before a first run, which has no `spec` either,
+  clears nothing.
+- A message carries only the person's words. The new runner adds `A person says: ` itself and
+  marks the prompt as a person's say, so the words never stand as a bare prompt.
+- The old owner drops its copy of the task when it reads the claim, and takes back each say it
+  kept, so no run there reads one.
+
+The old owner also compares all its kept says with that same held message. A say the log did not
+carry gets a note to the person, such as one kept just before the runner stopped, one past the
+newest 20 or one a revive queued: `Your say to task <id> was not sent: runner <name> took the task
+over before this runner put the say on the log. You said: TEXT`. An agent's message gets a note on its sender's task instead:
+`Task <id>'s message to task <id> was not sent`. The notes wait until the old owner runs again.
+
+A runner names `carried-says` in its alive messages' `features`. An older runner ignores `says`
+without failing, and takes a task over without its says, as before. The old owner then sends the
+person the note above, ending `runner <name> took the task over, and its Priory carries no says`.
+An older old owner sends no `says`, so a newer runner that takes its task carries nothing and
+nobody is told.
+
+`priory unsay [DIR] <key> <say>` takes a moved say back on whichever runner holds the
+key, through [`priory.task.acted`](../reference/events.md#priorytaskacted) with `act` `unsay`.
+`priory unsay <task> <prompt>` on the old runner, after the move, refuses and names that command.
+A say taken back with `priory unsay` on its own runner just before that runner stopped can still
+reach the new runner, when the last held message on the log lists it. One taken back over the log
+cannot.
+
 ### A log outage with a diocese
 
 When the log itself is down, no runner can publish an alive message. Once it is back, the first
@@ -646,8 +698,9 @@ reads as one with room. On Postgres, a want takes the time the database stored i
 message does, so wants compare one clock. On herdr-bus, a want keeps its sender's time, so clock
 skew only lengthens or shortens its life.
 
-An alive message may name `features`, what its build knows beyond older builds. None is named yet,
-and a message without the list names none.
+An alive message may name `features`, what its build knows beyond older builds, such as
+`carried-says` ([A say moves with its task](#a-say-moves-with-its-task)). A message without the list
+names none.
 
 `priory runners` shows each runner's last alive message, its features, its room from its newest
 want, and the want's age, in tab-separated columns. Ages count from log time while this machine's

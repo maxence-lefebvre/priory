@@ -1,5 +1,5 @@
 //! The top-level keys of `factory.toml` and its `[patterns]`, `[upgrade]`, `[telemetry]`,
-//! `[notify]`, `[desk]`, `[search]` and `[log]` tables.
+//! `[notify]`, `[desk]`, `[sessions]`, `[search]` and `[log]` tables.
 
 use super::{
     Asks, AutoAnswer, Autopilot, BatchDefaults, Caps, Cloud, Consult, Decisions, IntakeSettings,
@@ -76,6 +76,9 @@ pub struct Settings {
     /// How tasks are found; keyword search with no summarizer when unset.
     #[serde(default)]
     pub search: Search,
+    /// What a review in the web view uses; guides written by `haiku` when unset.
+    #[serde(default)]
+    pub review: Review,
     /// Where the event log lives; herdr-bus's file on this machine when unset.
     #[serde(default)]
     pub log: EventLog,
@@ -86,6 +89,10 @@ pub struct Settings {
     /// How the desk tells a person again about what still waits on them.
     #[serde(default)]
     pub desk: Desk,
+    /// How the daemon answers a dialog that holds a run's prompts back; a resume from the summary
+    /// and a 1 hour hold when unset.
+    #[serde(default)]
+    pub sessions: Sessions,
     /// The HTTP server over the factory's state; nothing listens when unset.
     pub serve: Option<Serve>,
     /// The signed webhooks the server takes, which need `[serve]`; no webhook is taken when unset.
@@ -370,6 +377,34 @@ pub struct Desk {
     pub repeat: Option<Duration>,
 }
 
+/// How the daemon answers a dialog that holds a run's prompts back.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Sessions {
+    /// How Claude Code resumes a session it offers to resume from a summary: from the summary, or
+    /// the full session as it was; `summary` when unset.
+    pub resume: Option<Resume>,
+    /// How long a dialog may hold a run's prompts back before the daemon ends the run and blocks
+    /// its task; `"1h"` when unset.
+    #[serde(default, deserialize_with = "duration")]
+    #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
+    pub dialog_timeout: Option<Duration>,
+}
+
+/// How a resumed Claude Code session that is old and large starts again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Resume {
+    /// From a summary of the session, which costs far fewer tokens.
+    #[default]
+    Summary,
+    /// The full session as it was, which keeps every file and output the agent read.
+    Full,
+}
+
+/// How long a dialog may hold a run's prompts back when `[sessions] dialog_timeout` is unset.
+pub const DIALOG_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
 /// How long a review limit holds before the desk shows it, when `[queue] review_limit_notice` is
 /// unset.
 pub const REVIEW_LIMIT_NOTICE: Duration = Duration::from_secs(24 * 60 * 60);
@@ -392,6 +427,16 @@ pub struct Search {
     pub model: Option<String>,
     /// A command that reads text on stdin and prints a JSON array of floats, instead of `model`.
     pub command: Option<String>,
+}
+
+/// What a review in the web view uses.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Review {
+    /// The agent whose `model` and `effort` write a pull request's review guide; `haiku` with the
+    /// harness's default effort when unset. It needs `harness = "claude-code"`. Its other keys are
+    /// unused: the run has no tools, no MCP server and no secret.
+    pub guide: Option<String>,
 }
 
 /// Where the event log lives: herdr-bus's file on this machine, or a Postgres database that

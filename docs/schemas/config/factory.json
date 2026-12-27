@@ -1155,6 +1155,35 @@
       ],
       "type": "string"
     },
+    "Resume": {
+      "description": "How a resumed Claude Code session that is old and large starts again.",
+      "oneOf": [
+        {
+          "const": "summary",
+          "description": "From a summary of the session, which costs far fewer tokens.",
+          "type": "string"
+        },
+        {
+          "const": "full",
+          "description": "The full session as it was, which keeps every file and output the agent read.",
+          "type": "string"
+        }
+      ]
+    },
+    "Review": {
+      "additionalProperties": false,
+      "description": "What a review in the web view uses.",
+      "properties": {
+        "guide": {
+          "description": "The agent whose `model` and `effort` write a pull request's review guide; `haiku` with the\nharness's default effort when unset. It needs `harness = \"claude-code\"`. Its other keys are\nunused: the run has no tools, no MCP server and no secret.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Runs": {
       "additionalProperties": false,
       "description": "What happens when a run starts.",
@@ -1385,6 +1414,30 @@
           "default": true,
           "description": "Whether to serve the web view's files as well as `/api`; true when unset. `false` serves\nonly `/api`.",
           "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Sessions": {
+      "additionalProperties": false,
+      "description": "How the daemon answers a dialog that holds a run's prompts back.",
+      "properties": {
+        "dialog_timeout": {
+          "default": null,
+          "description": "How long a dialog may hold a run's prompts back before the daemon ends the run and blocks\nits task; `\"1h\"` when unset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "resume": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Resume"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How Claude Code resumes a session it offers to resume from a summary: from the summary, or\nthe full session as it was; `summary` when unset."
         }
       },
       "type": "object"
@@ -2152,6 +2205,14 @@
       ],
       "description": "The defaults of `priory add` and `POST /api/request`; `priory add` needs `--workflow` when\nunset."
     },
+    "review": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Review"
+        }
+      ],
+      "description": "What a review in the web view uses; guides written by `haiku` when unset."
+    },
     "runs": {
       "allOf": [
         {
@@ -2192,6 +2253,14 @@
         }
       ],
       "description": "The HTTP server over the factory's state; nothing listens when unset."
+    },
+    "sessions": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Sessions"
+        }
+      ],
+      "description": "How the daemon answers a dialog that holds a run's prompts back; a resume from the summary\nand a 1 hour hold when unset."
     },
     "slack": {
       "anyOf": [

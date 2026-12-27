@@ -48,11 +48,13 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `red_base_timeout` | duration | no | How long a done gate may wait for its red base branch to turn green before the daemon ends the gate and asks a person; `"4h"` when unset. |
 | `repos` | table of tables | no | Recipes by repository, each key a GitHub `owner/name`: the commands the daemon runs in a task's worktree of that repository, with its cloud opt-in and cloud setup script; no recipe runs when unset. |
 | `request` | table | no | The defaults of `priory add` and `POST /api/request`; `priory add` needs `--workflow` when unset. |
+| `review` | table | no | What a review in the web view uses; guides written by `haiku` when unset. |
 | `runs` | table | no | What the daemon runs when a run starts; no command when unset. |
 | `sandboxes` | table of tables | no | Each sandbox, a jail a workflow can turn on with `sandbox` to start its agents in, by its name; no sandbox when unset. |
 | `search` | table | no | How tasks are found; keyword search with no summarizer when unset. |
 | `secrets` | table of tables | no | Each secret an agent or a step can get, by its name. The factory names the variable that holds it, never its value. No secret when unset. |
 | `serve` | table | no | The HTTP server over the factory's state; nothing listens when unset. |
+| `sessions` | table | no | How the daemon answers a dialog that holds a run's prompts back; a resume from the summary and a 1 hour hold when unset. |
 | `slack` | table | no | The Slack message shortcut; none when unset. |
 | `staged` | table | no | The secrets a staged task's irreversible run gets in place of its agent's own credentials; it holds its agent's credentials when unset. |
 | `stalled` | duration | no | How long a run goes without a hook event or a change on its pane before it counts as stalled; `"10m"` when unset. A stalled run gets a `stall` report on the desk, with or without `handler`. |
@@ -64,7 +66,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `writing` | string | no | A writing guide, as a path relative to the factory folder. Priory appends its text to the system prompt of every agent it starts; agents get only their own prompt when unset. `priory check` refuses a missing file and warns past 4096 bytes. |
 <!-- /keys -->
 
-The sections below give the keys of [`[sweep]`](#sweep), [`[intake]`](#intake), [`[memory]`](#memory), [`[search]`](#search), [`[log]`](#log), [`[telemetry]`](#telemetry), [`[notify]`](#notify), [`[serve]`](#serve), [`[webhooks.github]`](#webhooksgithub), [`[webhooks.linear]`](#webhookslinear), [`[webhooks.sentry]`](#webhookssentry), [`[webhooks.honeycomb]`](#webhookshoneycomb), [`[webhooks.intercom]`](#webhooksintercom), [`[webhooks.cloudwatch]`](#webhookscloudwatch), [`[webhooks.figma]`](#webhooksfigma), [`[slack.shortcut]`](#slackshortcut), [`[asks]`](#asks), [`[runs]`](#runs), [`[keep]`](#keep), [`[auto_answer]`](#auto_answer), [`[autopilot]`](#autopilot), [`[links]`](#links), [`[request]`](#request), [`[batch]`](#batch), [`[caps]`](#caps), [`[cloud]`](#cloud), [`[decisions.triage]`](#decisionstriage), [`[consult]`](#consult), [`[mcp.<name>]`](#mcpname), [`[guard]`](#guard), [`[private]`](#private), [`[sandboxes.<name>]`](#sandboxesname), [`[secrets.<name>]`](#secretsname), [`[staged]`](#staged), [`[patterns]`](#patterns), [`[upgrade]`](#upgrade) and [`[repos]`](#repos).
+The sections below give the keys of [`[sweep]`](#sweep), [`[intake]`](#intake), [`[memory]`](#memory), [`[search]`](#search), [`[review]`](#review), [`[log]`](#log), [`[telemetry]`](#telemetry), [`[notify]`](#notify), [`[sessions]`](#sessions), [`[serve]`](#serve), [`[webhooks.github]`](#webhooksgithub), [`[webhooks.linear]`](#webhookslinear), [`[webhooks.sentry]`](#webhookssentry), [`[webhooks.honeycomb]`](#webhookshoneycomb), [`[webhooks.intercom]`](#webhooksintercom), [`[webhooks.cloudwatch]`](#webhookscloudwatch), [`[webhooks.figma]`](#webhooksfigma), [`[slack.shortcut]`](#slackshortcut), [`[asks]`](#asks), [`[runs]`](#runs), [`[keep]`](#keep), [`[auto_answer]`](#auto_answer), [`[autopilot]`](#autopilot), [`[links]`](#links), [`[request]`](#request), [`[batch]`](#batch), [`[caps]`](#caps), [`[cloud]`](#cloud), [`[decisions.triage]`](#decisionstriage), [`[consult]`](#consult), [`[mcp.<name>]`](#mcpname), [`[guard]`](#guard), [`[private]`](#private), [`[sandboxes.<name>]`](#sandboxesname), [`[secrets.<name>]`](#secretsname), [`[staged]`](#staged), [`[patterns]`](#patterns), [`[upgrade]`](#upgrade) and [`[repos]`](#repos).
 
 More on each key:
 
@@ -307,6 +309,16 @@ See [search.md](../daemon/search.md).
 | `tldr` | string | no | The agent whose model writes a new task's TL;DR; no summarizer runs without one. It needs `harness = "claude-code"`. |
 <!-- /keys -->
 
+## `[review]`
+
+See [guides.md](../daemon/guides.md).
+
+<!-- keys: Review -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `guide` | string | no | The agent whose `model` and `effort` write a pull request's review guide; `haiku` with the harness's default effort when unset. It needs `harness = "claude-code"`. Its other keys are unused: the run has no tools, no MCP server and no secret. |
+<!-- /keys -->
+
 ## `[log]`
 
 Where the intake publishes its events and the daemon reads them. See
@@ -419,6 +431,17 @@ See [serve.md](../daemon/serve.md#repeats).
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `repeat` | duration | no | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat; 30 minutes when unset, and at least 1 minute. |
+<!-- /keys -->
+
+## `[sessions]`
+
+See [outbox.md](../daemon/outbox.md#dialogs-the-daemon-answers).
+
+<!-- keys: Sessions -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `dialog_timeout` | duration | no | How long a dialog may hold a run's prompts back before the daemon ends the run and blocks its task; `"1h"` when unset. |
+| `resume` | `summary` or `full` | no | How Claude Code resumes a session it offers to resume from a summary: from the summary, or the full session as it was; `summary` when unset. |
 <!-- /keys -->
 
 ## `[attention]`
@@ -1255,6 +1278,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` the handler agent `<name>` needs harness = "claude-code" `` | `handler` names a Codex agent |
 | `` the summarizer agent `<name>` does not exist `` | `[search] tldr` names no agent |
 | `` the summarizer agent `<name>` needs harness = "claude-code" `` | `[search] tldr` names a Codex agent |
+| `` the guide agent `<name>` does not exist `` | `[review] guide` names no agent |
+| `` the guide agent `<name>` needs harness = "claude-code" `` | `[review] guide` names a Codex agent |
 | `[search] names both a model and a command: keep one` | `[search]` sets `model` and `command` |
 | `` `[repos]` key `<key>` needs to be `owner/name` `` | A `[repos]` key that is not a GitHub `owner/name` |
 | `` `[repos."<repo>"] <recipe>` needs one of `argv` or `shell` `` | A recipe with neither key, or with both (`, not both`) |

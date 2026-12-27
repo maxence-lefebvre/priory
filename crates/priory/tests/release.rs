@@ -184,7 +184,7 @@ fn gh(name: &str, verified: i32) -> PathBuf {
         name,
         "gh",
         &format!(
-            "case \"$1\" in\n  auth) exit 0 ;;\n  attestation) echo \"$@\" >> \"$(dirname \"$0\")/verified\"; exit {verified} ;;\nesac\nexit 2"
+            "case \"$1\" in\n  auth) exit 0 ;;\n  attestation) [ \"$2\" = --help ] && exit 0; echo \"$@\" >> \"$(dirname \"$0\")/verified\"; exit {verified} ;;\nesac\nexit 2"
         ),
     )
 }
@@ -238,4 +238,24 @@ fn install_without_a_signed_in_gh_says_it_checked_the_checksum_only() {
         String::from_utf8_lossy(&output.stdout).contains("Skipped the provenance check"),
         "{output:?}"
     );
+}
+
+#[test]
+fn install_with_a_gh_that_has_no_attestation_command_says_it_checked_the_checksum_only() {
+    let release = release("no-attestation", &sha256(FAKE));
+    let prefix = scratch("no-attestation-prefix");
+    let gh = stub(
+        "no-attestation-gh",
+        "gh",
+        "[ \"$1\" = auth ] && exit 0\necho \"unknown command \\\"$1\\\" for \\\"gh\\\"\" >&2\nexit 1",
+    );
+
+    let output = install(&release, &prefix, Some(&gh));
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("no attestation command"),
+        "{output:?}"
+    );
+    assert_eq!(fs::read(prefix.join("bin/priory")).unwrap(), FAKE);
 }

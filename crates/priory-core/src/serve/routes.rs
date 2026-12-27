@@ -170,7 +170,11 @@ pub(super) fn lane(request: &Request) -> Lane {
         }
         "/api/events" => Lane::Wait,
         _ if path.starts_with("/api/tasks/")
-            && (path.ends_with("/files") || path.ends_with("/diff")) =>
+            && (path.ends_with("/files")
+                || path.ends_with("/diff")
+                || path.ends_with("/review")
+                || path.ends_with("/description")
+                || path.ends_with("/guide")) =>
         {
             Lane::Diff
         }
@@ -212,14 +216,20 @@ pub(super) fn route(
             None => Reply::error(503, "no key yet: start `priory daemon` once to make it"),
         };
     }
-    // The abbots' order and the runbooks are read and written on one path.
+    // The abbots' order, the runbooks and a guide are read and written on one path.
     let written = Write::of(path).is_some_and(|write| {
         !matches!(
             write,
-            Write::AbbotOrder | Write::Runbook(runbooks::Act::New)
+            Write::AbbotOrder
+                | Write::Runbook(runbooks::Act::New)
+                | Write::Review(_, super::reviews::Act::Send)
+                | Write::Guide(_, super::guides::Act::Start)
         )
     });
-    if matches!(Write::of(path), Some(Write::WithdrawAnswer(..))) {
+    if matches!(
+        Write::of(path),
+        Some(Write::WithdrawAnswer(..) | Write::Review(_, super::reviews::Act::Withdraw(_)))
+    ) {
         return Reply {
             headers: Cow::Borrowed("Allow: DELETE\r\n"),
             ..Reply::error(405, "only DELETE is served")
@@ -278,6 +288,9 @@ pub(super) fn route(
     }
     if let Some(id) = path.strip_prefix("/api/abbots/") {
         return abbot(db, home, served, id);
+    }
+    if let Some((task, super::reviews::Act::Send)) = super::reviews::Act::of(path) {
+        return super::reviews::read(db, home, task, query);
     }
     let read = match path {
         "/api/batches" => return batches(db, None),
@@ -442,12 +455,24 @@ pub(super) fn route(
         {
             return remote_task(db, home, &path["/api/tasks/".len()..]);
         }
+        _ if let Some((task, "guide")) = path
+            .strip_prefix("/api/tasks/")
+            .and_then(|rest| rest.split_once('/')) =>
+        {
+            return super::guides::read(db, home, task, query);
+        }
         _ if let Some((task, read)) = path
             .strip_prefix("/api/tasks/")
             .and_then(|rest| rest.split_once('/'))
             && let Some(reply) = super::diffs::read(db, home, task, read, query) =>
         {
             return reply;
+        }
+        _ if let Some(task) = path
+            .strip_prefix("/api/tasks/")
+            .and_then(|rest| rest.strip_suffix("/description")) =>
+        {
+            return super::description::read(db, task, query);
         }
         _ => match (
             path.strip_prefix("/api/tasks/").map(str::parse),

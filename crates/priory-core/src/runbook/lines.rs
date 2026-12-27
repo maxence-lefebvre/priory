@@ -1,5 +1,5 @@
 //! A pasted list read as a runbook's first steps, one step per line that is not blank
-//! (docs/design/standalone-runbooks.md#how-it-starts).
+//! (docs/daemon/runbooks.md#how-it-starts).
 
 use super::fold::pull_request_key;
 use serde_json::{Value, json};

@@ -102,7 +102,7 @@ pub(super) fn walk(
 #[cfg(test)]
 mod tests {
     use crate::sweep::tests::{Home, git, until};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::time::Duration;
 
@@ -127,19 +127,39 @@ mod tests {
         assert!(tree.join("a.txt").exists());
     }
 
-    #[test]
-    fn reclaim_keeps_a_worktree_a_process_entered_after_the_walk() {
-        let mut home = Home::new("process");
-        let tree = home.task(1, "asleep");
-        home.walk();
-        let mut process = Command::new("sleep")
-            .arg("60")
-            .current_dir(&tree)
+    /// Starts `sleep` in `tree`, through `sh -c` with `redirect`, and waits until it runs.
+    fn sleeping(tree: &Path, redirect: &str) -> std::process::Child {
+        let process = Command::new("sh")
+            .args(["-c", &format!("exec sleep 60 {redirect}")])
+            .current_dir(tree)
             .spawn()
             .unwrap();
-        let cwd = PathBuf::from(format!("/proc/{}/cwd", process.id()));
-        let entered = std::fs::canonicalize(&tree).unwrap();
-        until(|| std::fs::read_link(&cwd).is_ok_and(|cwd| cwd == entered));
+        let comm = PathBuf::from(format!("/proc/{}/comm", process.id()));
+        until(|| std::fs::read_to_string(&comm).is_ok_and(|comm| comm.trim() == "sleep"));
+        process
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reclaim_takes_the_build_output_of_a_worktree_a_process_sits_in_outside_it() {
+        let mut home = Home::new("process");
+        let tree = home.task(1, "done");
+        let mut process = sleeping(&tree, "");
+        home.walk();
+        home.tick(false, true);
+        home.deleted();
+        assert!(!tree.join("target").exists());
+        process.kill().unwrap();
+        process.wait().unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reclaim_keeps_a_build_folder_a_process_opened_a_file_in_after_the_walk() {
+        let mut home = Home::new("process-file");
+        let tree = home.task(1, "done");
+        home.walk();
+        let mut process = sleeping(&tree, "3<target/debug/lib.rlib");
         home.keeps(&tree);
         process.kill().unwrap();
         process.wait().unwrap();

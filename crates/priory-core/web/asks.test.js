@@ -324,6 +324,20 @@ test("another runner's approval ask is locked until it carries the plan of its o
   assert.equal(planCut(cut, undefined), "The plan is cut at 64 KB. Read the rest at /w/.priory/plan.md before you answer.", "a view with no task reads the ask's own plan");
 });
 
+test("an ask whose asker attached a plan is locked until it carries the plan of its own revision, whatever its task shows", () => {
+  const attached = (revision) => ({ ask: "cache.ship", revision, step: null, run: null, files: [{ path: "/work/plan.md", text: "P", truncated: false }] });
+  const outside = { id: "cache.ship", task: null, revision: 2, state: "open", approves_plan: true, plan_file: attached(2) };
+  assert.equal(planUnread(outside, undefined), false);
+  assert.equal(planUnread({ ...outside, plan_file: attached(1) }, undefined), true, "a plan of an earlier revision");
+  const run = { id: 7, task: 3, revision: 1, state: "open", approves_plan: true, plan_file: { ...attached(1), ask: 7 } };
+  const stepPlan = { plan_file: { ask: 5, revision: 1, step: "plan", run: 2, files: [] } };
+  assert.equal(planUnread(run, stepPlan), false, "a run's ask waits for its own plan, not its task's");
+  assert.equal(planUnread({ ...run, plan_file: { ...run.plan_file, revision: 0 } }, { plan_file: { ...stepPlan.plan_file, ask: 7 } }), true);
+  const cut = { ...outside, plan_file: attached(2) };
+  cut.plan_file.files[0].truncated = true;
+  assert.equal(planCut(cut, undefined), "The plan is cut at 64 KB. Read the rest at /work/plan.md before you answer.");
+});
+
 test("an older runner's approval ask says its plan is on that runner's view", () => {
   const ask = { id: "desktop:4", revision: 1, state: "open", approves_plan: true, runner: "desktop", submissions: [] };
   assert.equal(planElsewhere(ask), "The plan this ask approves is on desktop's view.");
@@ -368,6 +382,7 @@ test("an ask's locked options say why", () => {
 
 test("a plan file is named from its worktree", () => {
   assert.equal(planName("/home/me/worktrees/acme/shop/7/.priory/brief.md"), ".priory/brief.md");
+  assert.equal(planName("/srv/work/cache/docs/plan.md"), "plan.md", "an attached file outside .priory");
 });
 
 test("Write waits for the plan as the options do, and a form opened before a new revision neither shows nor sends", () => {

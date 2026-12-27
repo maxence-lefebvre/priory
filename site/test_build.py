@@ -27,7 +27,7 @@ class RewriteTarget(unittest.TestCase):
 
     def test_keeps_a_copied_file_under_docs(self):
         self.check("docs/images/web-view-ask-390-light.png", "README.md", "docs/images/web-view-ask-390-light.png")
-        self.check("../images/diagrams/ask.svg", "docs/daemon/waits.md", "../docs/images/diagrams/ask.svg")
+        self.check("../images/diagrams/runners.svg", "docs/daemon/runners.md", "../docs/images/diagrams/runners.svg")
 
     def test_points_a_file_outside_the_book_at_github(self):
         self.check("DESIGN.md#copy", "README.md", f"{build.REPO}/blob/main/DESIGN.md#copy")
@@ -142,6 +142,64 @@ class Tabs(unittest.TestCase):
         self.assertEqual(re.findall(r">(\w+)</a>", tabs), ["Start", "Guides", "Reference", "Concepts"])
         self.assertIn('<a href="{{ path_to_root }}start/first-task.html"{{#if (or (eq path "start/install.md")', tabs)
         self.assertNotIn("<!--", page)
+
+    def test_the_bottom_bar_has_one_link_per_section_with_its_folder_and_marks_the_current_one(self):
+        page = build.theme_page(PAGES, {})
+        bar = re.search(r'<nav class="tabbar" aria-label="Sections">(.*?)</nav>', page)[1]
+        self.assertEqual(re.findall(r'data-folder="(\w+)"', bar), ["start", "guides", "reference", "concepts"])
+        self.assertEqual(re.findall(r"</svg>(\w+)</a>", bar), ["Start", "Guides", "Reference", "Concepts"])
+        self.assertEqual(bar.count('aria-current="true"'), 4)
+
+    def test_search_says_which_section_it_leaves_out_and_links_it(self):
+        page = build.theme_page(PAGES, {})
+        foot = re.search(r'<p class="results-foot">(.*?)</p>', page)[1]
+        self.assertEqual(re.sub(r"<[^>]+>", "", foot), "Search leaves out the requirements, decisions and design notes. The footer links them too.")
+        self.assertIn('<a href="{{ path_to_root }}project/requirements.html">requirements</a>', foot)
+
+
+class Turns(unittest.TestCase):
+    def test_a_labelled_paragraph_and_what_follows_it_become_one_turn_with_its_mark(self):
+        text = "\n".join([
+            "## 2. Run it",
+            "",
+            "Intro, in no turn.",
+            "",
+            "**Your turn, once.** Run this:",
+            "",
+            "```sh",
+            "**Priory answers.** inside code is no label",
+            "```",
+            "",
+            "**Priory answers.** It prints a line.",
+            "",
+            "**The agent's turn.** It works.",
+            "",
+            "A note that stays in the agent's turn.",
+            "",
+            "## 3. Next",
+            "",
+            "Not **Done.** in the middle of a line.",
+        ])
+        staged = build.turns(text)
+        kinds = re.findall(r'<div class="turn (\w+)"><svg class="mk \1"', staged)
+        self.assertEqual(kinds, ["you", "world", "agent"])
+        agent = staged.split('<div class="turn agent">')[1].split("</div>")[0]
+        self.assertIn("A note that stays", agent)
+        self.assertEqual(staged.count('<div class="turn'), staged.count("</div>"))
+        self.assertIn("**Priory answers.** inside code is no label\n```", staged)
+        self.assertIn("\n\n</div>\n\n## 3. Next", staged)
+        self.assertNotIn("Intro", staged.split('<div class="turn')[1])
+
+    def test_the_label_stays_in_the_text_so_the_page_reads_with_no_style(self):
+        staged = build.turns("**Done.** The pull request is open.")
+        self.assertIn('<svg class="mk done" viewBox="0 0 16 16" aria-hidden="true">', staged)
+        self.assertIn("\n\n**Done.** The pull request is open.\n\n</div>", staged)
+
+    def test_the_tutorial_draws_each_of_its_turns(self):
+        page = (build.ROOT / "GETTING_STARTED.md").read_text(encoding="utf-8")
+        labels = len(re.findall(r"^\*\*(Your turn|Priory answers|The agent's turn|Done)", page, re.M))
+        self.assertGreater(labels, 10)
+        self.assertEqual(build.turns(page).count('<div class="turn'), labels)
 
 
 class CopyAsMarkdown(unittest.TestCase):
