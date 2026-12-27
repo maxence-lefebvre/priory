@@ -3,7 +3,7 @@ import { history as address } from "../router.js";
 import { file, Following, forget, line, REVIEW, routes, sectionOf, TASK } from "./ReviewFixtures.jsx";
 
 // Long lines on the review page: every line wraps in both layouts, keeps one number and its row,
-// and copies whole. Split draws while each side has 320 px for its code, unless the person picked a layout.
+// and copies whole. Split draws while each side has 320 px, unless the person picked a layout.
 const words = (count, salt) => Array.from({ length: count }, (_, i) => ["retry", "invoice", "email", "backoff", "queue"][(i + salt) % 5]).join(" ");
 const sized = (length, salt) => `    let ${words(80, salt)}`.slice(0, length - 2).padEnd(length - 2, "x") + ";";
 const LONG = {
@@ -130,13 +130,13 @@ export default {
   },
 };
 
-/** At 1280 px a side of a split would hold less than 320 px of code, so the diff draws unified. */
+/** At 1280 px a side of a split would hold 266 px, less than 320, so the diff draws unified. */
 export const At1280 = { globals: { viewport: { value: "wide" } }, play: wraps("unified") };
 
-/** At 1440 px a side's code would still hold less than 320 px: unified draws. */
-export const At1440 = { globals: { viewport: { value: "desktop" } }, play: wraps("unified") };
+/** At 1440 px each side has 346 px: split draws, and its long lines wrap. */
+export const At1440 = { globals: { viewport: { value: "desktop" } }, play: wraps("split") };
 
-/** At 1920 px each side has room for its code: split draws, and its long lines wrap. */
+/** At 1920 px each side has 586 px: split draws. */
 export const At1920 = { globals: { viewport: { value: "full" } }, play: wraps("split") };
 
 /** A phone draws unified and wraps, as it did. */

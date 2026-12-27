@@ -126,9 +126,9 @@ export function styleOf(storage) {
   }
 }
 
-// The diff column's width at which each side of a split keeps 320 px for its code, about 40
-// characters: both sides' code, their 62 px of numbers and bars, the card's 20 px margins and 1 px edges.
-export const SPLIT_WIDTH = 2 * (320 + 62) + 2 * 20 + 2;
+// The diff column's width at which each side of a split keeps 320 px, its numbers included: both
+// sides, the card's 20 px margins and its 1 px edges. A window of 1440 px gives each side 346 px.
+export const SPLIT_WIDTH = 2 * 320 + 2 * 20 + 2;
 
 /** The layout drawn: the kept one, else split while the diff column is `roomy`, `SPLIT_WIDTH` or wider. */
 export const layoutOf = (kept, roomy) => kept ?? (roomy ? "split" : "unified");
