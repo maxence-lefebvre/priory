@@ -445,7 +445,7 @@ pub fn attention(db: &Connection, window: &Window, by: &str) -> Result<Attention
             &format!(
                 "{MERGED} SELECT {start}, (SELECT count(*) FROM merged
                    WHERE julianday(time) >= julianday(?1) AND julianday(time) < julianday(?2))",
-                MERGED = super::MERGED,
+                MERGED = crate::merge_lines::MERGED,
                 start = ms("?1"),
             ),
             [&window.start, &window.until],

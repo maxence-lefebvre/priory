@@ -95,7 +95,7 @@ fn costs(db: &Connection) -> Value {
     let prices = BTreeMap::from([("m1".to_owned(), price)]);
     let window = crate::report::window(db, None, &Timestamp::now().to_string()).unwrap();
     let runners = RUNNERS.map(str::to_owned);
-    crate::report::costs(db, &prices, &runners, &window, "machine")
+    crate::report::costs(db, &prices, &runners, &window, "machine", None)
         .unwrap()
         .json()
 }
