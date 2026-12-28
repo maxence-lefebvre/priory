@@ -4,8 +4,8 @@
 // revision moves, and checks the hidden tab, Back, a superseded refresh and a draw that throws.
 // Usage: node scripts/demo/refresh.mjs DIR [CHROMIUM]
 // DIR is the folder scripts/demo/serve.sh serves. CHROMIUM defaults to $CHROMIUM, then `chromium`.
-// With $WEB set to crates/priory-core/web, the page loads its bundle, app.css, boot.js, the tokens and
-// Cobalt's fonts in place of the server's, so a web change needs no Rust build to check.
+// With $WEB set to crates/priory-core/web, the page loads its bundle, the review page's bundle, app.css,
+// boot.js, the tokens and Cobalt's fonts in place of the server's, so a web change needs no Rust build to check.
 // It drives Chromium over the DevTools protocol with Node's own WebSocket, so it needs no package, only the `sqlite3` command.
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -45,12 +45,15 @@ const served = {
 };
 // Every page of the app is index.html, which names the dialogs the bundle draws in.
 const PAGE = ["index.html", "text/html"];
+const DIFF = /^\/diff\.[0-9a-f]+\//;
 socket.addEventListener("message", ({ data }) => {
   const message = JSON.parse(data);
   if (message.method === "Fetch.requestPaused") {
     // no-store, as the daemon sends: without it Chrome keeps each page it leaves, and its 25 s event poll
     // with it, until six such polls take every connection to the demo and the next page waits.
-    const [file, type] = message.params.resourceType === "Document" ? PAGE : served[new URL(message.params.request.url).pathname];
+    const path = new URL(message.params.request.url).pathname;
+    // The review page's bundle sits under a folder named by its hash, as app.js names it.
+    const [file, type] = message.params.resourceType === "Document" ? PAGE : DIFF.test(path) ? [`dist/diff/${path.replace(DIFF, "")}`, "text/javascript"] : served[path];
     page("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type }, { name: "Cache-Control", value: "no-store" }], body: readFileSync(join(web, file)).toString("base64") });
   }
   if (waiting.has(message.id)) {
@@ -85,7 +88,7 @@ await page("Page.enable");
 if (web) {
   await page("Network.enable");
   await page("Network.setBypassServiceWorker", { bypass: true });
-  await page("Fetch.enable", { patterns: [...Object.keys(served).map((path) => ({ urlPattern: `*${path}*` })), { urlPattern: `${BASE}/*`, resourceType: "Document" }] });
+  await page("Fetch.enable", { patterns: [...Object.keys(served).map((path) => ({ urlPattern: `*${path}*` })), { urlPattern: `${BASE}/diff.*` }, { urlPattern: `${BASE}/*`, resourceType: "Document" }] });
 }
 await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 // `reads` holds the paths the page read, and `hidden` is what the page says of its tab.
