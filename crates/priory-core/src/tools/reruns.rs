@@ -34,9 +34,32 @@ pub(super) fn same_head(
     };
     let rounds = rounds(tx, wait, task, resource, seen, commit, &now)?;
     let old = newest <= mark && crate::red::told(tx, task, resource, commit, &now)?;
+    // The workflows that made the red checks: another run of one of them may still bring its check.
+    let workflows: BTreeSet<&str> = red
+        .iter()
+        .filter_map(|event| event.data["origin"].as_str())
+        .filter(|origin| origin.starts_with("workflow:"))
+        .collect();
+    let hold = || super::clocks::set_green(tx, wait, false, commit).map(|_| Some((false, None)));
+    // Only a read made after the result can know of a rerun the agent started.
+    let read = |since: i64| -> rusqlite::Result<Option<Value>> {
+        let read = crate::head_reads::read(tx, resource, (commit, since, mark), false)?;
+        if read.is_none() && !workflows.is_empty() {
+            crate::head_reads::list_runs(tx, resource, commit)?;
+        }
+        Ok(read)
+    };
     if !old {
         if rounds.is_empty() {
             return Ok(None);
+        }
+        // Before the attempt that asks a person, a run of the same workflow still going holds it.
+        if rounds.len() + 1 >= ATTEMPTS && !workflows.is_empty() {
+            match read(newest)? {
+                None => return hold(),
+                Some(head) if runs_again(&head, &workflows) => return hold(),
+                Some(_) => {}
+            }
         }
         return round(
             tx,
@@ -79,9 +102,7 @@ pub(super) fn same_head(
         fire(tx, wait, task, &reason, Some(cancel.seq))?;
         return Ok(Some((true, None)));
     }
-    let hold = || super::clocks::set_green(tx, wait, false, commit).map(|_| Some((false, None)));
-    // Only a read made after the result can know of a rerun the agent started.
-    let Some(read) = crate::head_reads::read(tx, resource, (commit, newest, mark), false)? else {
+    let Some(read) = read(newest)? else {
         return hold();
     };
     // A failed read is not known yet, never red: the rerun's own event or `ci_timeout` decides.
@@ -102,7 +123,7 @@ pub(super) fn same_head(
             .any(|name| names.contains(name)),
         None => read["running"].as_u64().is_some_and(|running| running > 0),
     };
-    if rerun {
+    if rerun || runs_again(&read, &workflows) {
         return hold();
     }
     round(
@@ -163,6 +184,17 @@ fn rounds(
         })
     });
     Ok(told)
+}
+
+/// Whether the head read `read` lists a run not completed of one of `workflows`. A read that lists
+/// no runs, as an older one, says nothing.
+fn runs_again(read: &Value, workflows: &BTreeSet<&str>) -> bool {
+    read["running_workflows"].as_array().is_some_and(|running| {
+        running
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|workflow| workflows.contains(workflow))
+    })
 }
 
 /// Whether a gate of `task` on `resource` already fired on the inbox entry `seq`.

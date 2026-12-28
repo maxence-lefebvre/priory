@@ -101,3 +101,13 @@ pub(super) const SCHEMA_261: &str = concat!(
     "PRAGMA user_version = 261;
 "
 );
+
+// Each head read that lists the workflow runs not completed at its head too: one that `same_head`
+// asked for at a red check an Actions workflow made (docs/daemon/waits.md#a-rerun-at-the-same-commit).
+pub(super) const SCHEMA_262: &str = "CREATE TABLE IF NOT EXISTS head_read_runs (
+  resource TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  PRIMARY KEY (resource, head_sha)
+) WITHOUT ROWID;
+PRAGMA user_version = 262;
+";
