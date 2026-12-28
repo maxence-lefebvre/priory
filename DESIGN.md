@@ -93,8 +93,10 @@ Each component's rules are under [Components](#components), in this order:
 8. **Never answer by accident.** No gesture answers an ask. Wherever an ask's options draw, an
    answer that can be undone goes out on one tap, held 5 s on the server for Undo. An answer
    that cannot be undone needs a second, deliberate tap: an irreversible ask's, a command's, a
-   review ask's, a drop's, a cancel's, a give's and another runner's. New options take no tap for
-   600 ms, and a key held down presses nothing.
+   review ask's, a drop's, a cancel's, a give's and another runner's. A written answer is held
+   5 s for Undo too, wherever a tapped option of its ask would be. Words to an ask whose options
+   take two taps send on Send at once, with no hold. New options take no tap for 600 ms, and a key
+   held down presses nothing.
 9. **Agent text is untrusted.** Render questions, options, summaries and terminal output as text
    or sanitized Markdown. Never as HTML.
 10. **Offline is normal.** Show the last known state with its age when the connection drops.
@@ -1294,7 +1296,7 @@ Ask states:
 | State     | What the person sees                                                                      |
 | --------- | ----------------------------------------------------------------------------------------- |
 | open      | As above.                                                                                 |
-| sending   | The pressed option shows the loading state on itself: a spinning ring and "Sending…" under its label, which stays at full strength. The other options dim and take no press. Send under a written answer, and the bar's answer button on a phone, do the same. An open answer sheet stays open until the reply. It has no Undo. |
+| sending   | The pressed option shows the loading state on itself: a spinning ring and "Sending…" under its label, which stays at full strength. The other options dim and take no press. Send under a written answer, and the bar's answer button on a phone, do the same. An open answer sheet stays open until the reply. A written answer that can be undone then shows the held strip with its words, as a tapped option does; one to an ask whose options take two taps has no Undo. |
 | answered  | The card collapses to the question, the answer, who answered and when. No buttons.        |
 | refused   | A `--warn-text` banner: "The question changed. Read revision 3 and answer again." The detail reloads the new revision; the old answer stays in the text field and in the history. |
 | taken     | "Already answered 2 min ago: Merge." Shown when another answer came first.                |
@@ -2195,7 +2197,16 @@ person scrolls, touches or types. With no entry named, it opens at its top.
   sent." A second answer while one holds says "An answer is on its way: stop." and shows the strip.
   The Desk's card and the ask page show the same strip in place of their options, and the phone's
   answer bar goes until an Undo. An Undo's note shows on the answered entry once the ask leaves the
-  dock. These keep the
+  dock.
+- **Written words** take the same hold from Send or `Ctrl` `Enter`, where a tapped option of the
+  ask would. The strip names them, cut after 120 characters with "…"; the live region says them
+  whole. The Desk's reader moves on after them as after a tap, and the ask page keeps its ask.
+  An Undo, from the strip or with `Z`, puts the words back in the ask's box. So does a send that
+  fails and a hold the server refuses at its deadline, under the refusal's note, such as "The
+  question changed. Read revision 3 and answer again.". The box opens with the focus in it and the
+  caret after the words, and the Desk's reader goes back to the ask first. Words typed in the box
+  since stay, after the words that came back. Words the server will not hold are sent again at
+  once, with no hold, as they were before. These keep the
   second tap, with "Tap twice" under each
   option: an irreversible ask, an option that runs the ask's command, a review ask and another
   runner's ask. When the daemon will not hold an answer, the notice says "This answer cannot be
