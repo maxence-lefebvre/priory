@@ -145,17 +145,18 @@ fn runs(db: &Connection, workflow: &str, step: &str, start: &str) -> rusqlite::R
     })?;
     for row in rows {
         let (task, key, label) = row?;
-        by_task
-            .entry(task)
-            .or_insert_with(|| Run {
-                task,
-                key,
-                outcomes: Vec::new(),
-                labels: Vec::new(),
-                patterns: Vec::new(),
-            })
-            .labels
-            .push(label);
+        let run = by_task.entry(task).or_insert_with(|| Run {
+            task,
+            key,
+            outcomes: Vec::new(),
+            labels: Vec::new(),
+            patterns: Vec::new(),
+        });
+        // One event read again, such as a merge, labels its task once more.
+        let known = |old: &Label| old.label == label.label && old.evidence == label.evidence;
+        if !run.labels.iter().any(known) {
+            run.labels.push(label);
+        }
     }
     for run in by_task.values_mut() {
         let of = |sql: &str| -> rusqlite::Result<Vec<String>> {
