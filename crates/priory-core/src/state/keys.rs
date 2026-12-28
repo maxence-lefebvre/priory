@@ -170,8 +170,8 @@ pub(crate) fn fairness(
     tx.commit()
 }
 
-/// Records each workflow's human steps whose answer lets an irreversible step run, so listings
-/// read an ask's risk without the factory.
+/// Records each workflow's human steps whose answer lets an irreversible step run, with the
+/// options that let none run, so listings read an ask's risk without the factory.
 pub(crate) fn irreversible_asks(
     db: &mut Connection,
     workflows: &BTreeMap<String, Loaded<Workflow>>,
@@ -181,9 +181,12 @@ pub(crate) fn irreversible_asks(
     for (name, workflow) in workflows {
         for step in &workflow.value.steps {
             if let Some(lets) = explain::irreversible_step_after(&workflow.value, &step.id) {
+                let holds = explain::undoable_options(&workflow.value, &step.id);
+                let holds = serde_json::to_string(&holds).expect("options serialize");
                 tx.execute(
-                    "INSERT INTO irreversible_asks (workflow, step, lets) VALUES (?1, ?2, ?3)",
-                    params![name, step.id, lets],
+                    "INSERT INTO irreversible_asks (workflow, step, lets, holds)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![name, step.id, lets, holds],
                 )?;
             }
         }

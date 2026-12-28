@@ -124,6 +124,18 @@ pub(crate) const IRREVERSIBLE: &str = "CASE asks.kind
        WHEN 'agent' THEN coalesce(json_array_length(asks.command, '$.runs') > 0, 0)
        ELSE 0 END";
 
+/// The options of an ask, over `asks` joined to its `tasks`, whose answer lets no irreversible
+/// step and no command run, as a JSON array: the answers a server may hold for undo.
+pub(crate) const UNDOABLE: &str =
+    "(SELECT json_group_array(opt.value) FROM json_each(asks.options) AS opt
+       WHERE asks.kind NOT IN ('step', 'agent')
+         OR NOT EXISTS (SELECT 1 FROM json_each(asks.command, '$.runs') AS run
+             WHERE run.value = opt.value)
+           AND NOT (asks.kind = 'step' AND EXISTS (SELECT 1 FROM irreversible_asks AS gate
+             WHERE gate.workflow = tasks.workflow AND gate.step = asks.step
+               AND NOT EXISTS (SELECT 1 FROM json_each(gate.holds) AS held
+                 WHERE held.value = opt.value))))";
+
 /// The workflow and irreversible step a step ask's answer lets run, as a JSON array, or null.
 const LETS: &str = "(SELECT json_array(gate.workflow, gate.lets) FROM irreversible_asks AS gate
        WHERE gate.workflow = tasks.workflow AND gate.step = asks.step AND asks.kind = 'step'

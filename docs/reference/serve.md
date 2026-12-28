@@ -304,6 +304,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `revision` | integer | The question's revision. `priory answer` and `priory dismiss` take it |
 | `question` | string | The question |
 | `options` | array of strings | The options |
+| `undoable` | array of strings | The options whose answer lets no irreversible step and no command run, so the server may [hold](serve-writes.md#held-answers) them for undo. On an ask whose `risk` holds `irreversible`, the others take two taps. Absent on another runner's ask when its runner is older |
 | `dismissable` | boolean | Whether a person may dismiss the ask. False for a step's ask and a hold's ask, which need an answer. Which asks take a written answer is in [waits.md](../daemon/waits.md#asks-and-answers) |
 | `takes_text` | boolean | Whether the ask takes a person's written answer, by the rule `priory answer` applies. False for an answered or withdrawn ask, for the ask of a debate step a model decides, for the ask of a step no longer in the factory, and for a human step's ask whose task ran no model step, in its current generation, that reads one; the views then disable Write an answer and say "This ask takes only a choice." See [waits.md](../daemon/waits.md#asks-and-answers) |
 | `approves_plan` | boolean | Whether the ask approves a plan, which `plan_file` of [the task](#task-in-detail) holds. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves) |

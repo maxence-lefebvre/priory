@@ -171,26 +171,29 @@ fn known(tx: &Transaction, call: uuid::Uuid) -> rusqlite::Result<Option<String>>
     }))
 }
 
-/// Why `answer` must not wait for an undo: its ask is answered already, its answer lets an
-/// irreversible step or a command run, or only a person answers it after reading.
+/// Why `answer` must not wait for an undo: its ask is answered already, its answer is no option
+/// of an irreversible ask's `undoable`, so it may let an irreversible step or a command run, or
+/// only a person answers it after reading.
 fn undoable(
     tx: &Transaction,
     factory: &Factory,
     answer: &Answer,
 ) -> rusqlite::Result<Option<String>> {
     let ask = answer.ask;
-    let irreversible = crate::listing::IRREVERSIBLE;
+    let (irreversible, undoable) = (crate::listing::IRREVERSIBLE, crate::listing::UNDOABLE);
     let found = tx
         .query_row(
             &format!(
-                "SELECT asks.answer IS NOT NULL, coalesce(asks.answered_by, ''), {irreversible},
+                "SELECT asks.answer IS NOT NULL, coalesce(asks.answered_by, ''),
+                   {irreversible} AND NOT EXISTS (SELECT 1 FROM json_each({undoable}) AS safe
+                     WHERE safe.value = ?2),
                    EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id),
                    EXISTS (SELECT 1 FROM gates WHERE gates.ask = asks.id),
                    EXISTS (SELECT 1 FROM holds WHERE holds.ask = asks.id AND holds.released IS NULL),
                    coalesce(tasks.workflow, ''), coalesce(tasks.step, '')
                  FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1"
             ),
-            [ask],
+            params![ask, answer.text.trim()],
             |row| {
                 Ok((
                     [

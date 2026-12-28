@@ -171,10 +171,13 @@ export const APPROVES_NOTE = "Approves the plan as shown. The task will not ask 
 export const HOLD_MS = 5000;
 
 /**
- * Whether `option` goes out on one tap, held for Undo: not for irreversible risk, a command, a
- * review ask or another runner's ask. The daemon refuses a hold for the rest it cannot undo.
+ * Whether `option` goes out on one tap, held for Undo: not for an irreversible ask's option the
+ * server leaves out of `undoable`, a command, a review ask or another runner's ask. With no
+ * `undoable`, as from an older server, no option of an irreversible ask holds. The daemon refuses
+ * a hold for the rest it cannot undo.
  */
-export const holdable = (ask, option) => !runnerOf(ask) && !ask.review && !ask.risk?.includes("irreversible") && !runsCommand(ask, option);
+export const holdable = (ask, option) =>
+  !runnerOf(ask) && !ask.review && !runsCommand(ask, option) && (!ask.risk?.includes("irreversible") || (Array.isArray(ask.undoable) && ask.undoable.includes(option)));
 
 /**
  * Where `/asks/<id>` sends a person who arrived from outside the app, as an older notification

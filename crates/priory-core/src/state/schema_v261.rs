@@ -145,3 +145,11 @@ pub(super) const SCHEMA_264: &str = concat!(
     "PRAGMA user_version = 264;
 "
 );
+
+// The options of each human step in `irreversible_asks` whose answer lets no irreversible step
+// run, as a JSON array, so a server holds those for undo. A release before it writes none, which
+// holds nothing.
+pub(super) const SCHEMA_265: &str =
+    "ALTER TABLE irreversible_asks ADD COLUMN holds TEXT NOT NULL DEFAULT '[]';
+PRAGMA user_version = 265;
+";

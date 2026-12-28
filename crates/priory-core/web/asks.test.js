@@ -599,6 +599,15 @@ test("an answer goes out on one tap, held for Undo, unless it is irreversible, r
   assert.equal(holdable({ ...open, id: "laptop:3", runner: "laptop", submissions: [] }, "go"), false);
 });
 
+test("on an irreversible ask, only the options the server lists in undoable go out on one tap", () => {
+  const merge = ask(4, { revision: 1, options: ["Merge", "Wait"], risk: ["irreversible"], undoable: ["Wait"] });
+  assert.equal(holdable(merge, "Wait"), true);
+  assert.equal(holdable(merge, "Merge"), false);
+  assert.equal(holdable(merge, null), false, "a written answer");
+  const { undoable: _, ...older } = merge;
+  assert.equal(holdable(older, "Wait"), false, "an older server lists none");
+});
+
 test("an ask holds its pending answer only while it is open", () => {
   const pending = { call: "c", answer: "go", by: "serve", due: "2026-11-20T12:00:05.000Z" };
   assert.equal(heldOf(ask(3, { pending })), pending);
