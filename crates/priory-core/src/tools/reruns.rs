@@ -247,6 +247,20 @@ fn round(
     Ok((true, None))
 }
 
+/// The open `ci-fix-exhausted` and `ci-rerun-exhausted` asks about `?1`. The wait's id ends the
+/// ask's name, so the wait is read by its key from the few open asks.
+pub(crate) const EXHAUSTED_ASKS: &str = "SELECT asks.id, asks.task, asked.id, asked.withdrawn_at, asked.head_sha
+     FROM asks JOIN tasks ON tasks.id = asks.task
+     JOIN waits AS asked ON asked.id = CAST(substr(asks.name, length(rtrim(asks.name, '0123456789')) + 1) AS INTEGER)
+       AND asks.name IN (
+         'ci-fix-exhausted-' || asked.task || '-' || asked.id,
+         'ci-rerun-exhausted-' || asked.task || '-' || asked.id)
+     WHERE asks.name GLOB 'ci-*' AND asks.answer IS NULL AND asks.withdrawn IS NULL
+       AND asked.resource = ?1 AND asked.withdrawn_reason = 'asked' AND asked.fired IS NULL
+       AND asked.head_sha IS NOT NULL
+       AND tasks.state NOT IN ('done', 'failed', 'dropped')
+     ORDER BY asks.id";
+
 /// Withdraws each open `ci-fix-exhausted` or `ci-rerun-exhausted` ask about a commit of `resource`
 /// whose checks a rerun turned green, and judges the gates it ended again, so the task goes on
 /// with no answer. Returns the tmux sessions their firings end.
@@ -256,18 +270,7 @@ pub(crate) fn passed(
     resource: &str,
 ) -> rusqlite::Result<Vec<String>> {
     let asks = tx
-        .prepare(
-            "SELECT asks.id, asks.task, asked.id, asked.withdrawn_at, asked.head_sha
-             FROM asks JOIN tasks ON tasks.id = asks.task
-             JOIN waits AS asked ON asks.name IN (
-               'ci-fix-exhausted-' || asked.task || '-' || asked.id,
-               'ci-rerun-exhausted-' || asked.task || '-' || asked.id)
-             WHERE asks.answer IS NULL AND asks.withdrawn IS NULL AND asked.resource = ?1
-               AND asked.withdrawn_reason = 'asked' AND asked.fired IS NULL
-               AND asked.head_sha IS NOT NULL
-               AND tasks.state NOT IN ('done', 'failed', 'dropped')
-             ORDER BY asks.id",
-        )?
+        .prepare(EXHAUSTED_ASKS)?
         .query_map([resource], |row| {
             Ok((
                 row.get::<_, i64>(0)?,

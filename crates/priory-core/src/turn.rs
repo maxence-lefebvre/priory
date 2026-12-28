@@ -251,6 +251,28 @@ pub struct Facts {
     stuck: BTreeMap<i64, Vec<(String, String)>>,
 }
 
+/// What holds a run for a person, by task: its since and why.
+pub(crate) const STUCK: &str = "SELECT runs.task, run_dialogs.since, CASE WHEN run_dialogs.unread
+                 THEN 'tmux cannot read the agent''s pane, so no prompt is typed'
+                 ELSE 'a dialog on the agent''s pane holds its prompt back' END
+             FROM run_dialogs JOIN runs ON runs.id = run_dialogs.run AND runs.ended IS NULL
+             WHERE julianday(run_dialogs.since) <= julianday('now', '-30 seconds')
+             UNION ALL
+             SELECT outbox.task, outbox.attempted, 'a prompt was typed but never confirmed'
+             FROM outbox JOIN tasks ON tasks.id = outbox.task
+             LEFT JOIN runs ON runs.id = outbox.run
+             WHERE outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
+               AND outbox.id NOT IN (SELECT outbox FROM outbox_resent)
+               AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
+                 OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
+                   AND later.id > outbox.id AND later.state = 'confirmed')))
+             UNION ALL
+             SELECT actions.task, actions.ended,
+               'Priory stopped while an answer''s command ran: check its target'
+             FROM actions JOIN tasks ON tasks.id = actions.task
+             WHERE actions.action = 'answer' AND actions.status = 'uncertain'
+               AND tasks.state NOT IN ('done', 'failed', 'dropped')";
+
 impl Facts {
     /// Reads the open asks, holds and waits, the live runs, and tasks `ids` with the tasks their
     /// holds and waits name. It reads no `inbox`.
@@ -456,28 +478,7 @@ impl Facts {
     /// What holds a run for a person: a dialog on its pane, a prompt typed but never confirmed,
     /// or an answer's command that Priory stopped in, as the desk lists them.
     fn read_stuck(&mut self, db: &Connection) -> rusqlite::Result<()> {
-        let mut statement = db.prepare_cached(
-            "SELECT runs.task, run_dialogs.since, CASE WHEN run_dialogs.unread
-                 THEN 'tmux cannot read the agent''s pane, so no prompt is typed'
-                 ELSE 'a dialog on the agent''s pane holds its prompt back' END
-             FROM run_dialogs JOIN runs ON runs.id = run_dialogs.run AND runs.ended IS NULL
-             WHERE julianday(run_dialogs.since) <= julianday('now', '-30 seconds')
-             UNION ALL
-             SELECT outbox.task, outbox.attempted, 'a prompt was typed but never confirmed'
-             FROM outbox JOIN tasks ON tasks.id = outbox.task
-             LEFT JOIN runs ON runs.id = outbox.run
-             WHERE outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
-               AND outbox.id NOT IN (SELECT outbox FROM outbox_resent)
-               AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
-                 OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
-                   AND later.id > outbox.id AND later.state = 'confirmed')))
-             UNION ALL
-             SELECT actions.task, actions.ended,
-               'Priory stopped while an answer''s command ran: check its target'
-             FROM actions JOIN tasks ON tasks.id = actions.task
-             WHERE actions.action = 'answer' AND actions.status = 'uncertain'
-               AND tasks.state NOT IN ('done', 'failed', 'dropped')",
-        )?;
+        let mut statement = db.prepare_cached(STUCK)?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, i64>(0)?,

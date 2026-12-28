@@ -179,6 +179,21 @@ fn newest_check(tx: &Transaction, resource: &str) -> rusqlite::Result<Option<i64
         .map(|event| event.seq))
 }
 
+/// The open `ci-timeout` asks of the gates a timeout on `?1` ended. The wait's id ends the ask's
+/// name, so the wait is read by its key from the few open asks.
+pub(crate) const TIMEOUT_ASKS: &str =
+    "SELECT asks.id, asks.task, asked.id, asked.withdrawn_at, asked.resource, asked.head_sha
+     FROM asks JOIN tasks ON tasks.id = asks.task
+     JOIN waits AS asked ON asked.id = CAST(substr(asks.name, length(rtrim(asks.name, '0123456789')) + 1) AS INTEGER)
+       AND 'ci-timeout-' || asked.task || '-' || asked.id = asks.name
+     WHERE asks.name GLOB 'ci-timeout-*' AND asks.answer IS NULL AND asks.withdrawn IS NULL
+       AND asked.withdrawn_reason = 'asked' AND asked.fired IS NULL
+       AND tasks.state NOT IN ('done', 'failed', 'dropped')
+       AND EXISTS (SELECT 1 FROM waits WHERE task = asked.task AND daemon
+         AND withdrawn_reason = 'asked' AND withdrawn_at = asked.withdrawn_at
+         AND resource = ?1)
+     ORDER BY asks.id";
+
 /// Judges again the gates that each open `ci-timeout` ask ended, when one of them is on the pull
 /// request `resource`, from the news the inbox holds now and never from a green they stored. The
 /// asked gate goes last, and the first that fires ends the ask: red checks, a moved head or a close.
@@ -192,18 +207,7 @@ pub(crate) fn timeouts_ended(
     read: Option<&Value>,
 ) -> rusqlite::Result<Vec<String>> {
     let asks = tx
-        .prepare(
-            "SELECT asks.id, asks.task, asked.id, asked.withdrawn_at, asked.resource, asked.head_sha
-             FROM asks JOIN tasks ON tasks.id = asks.task
-             JOIN waits AS asked ON 'ci-timeout-' || asked.task || '-' || asked.id = asks.name
-             WHERE asks.answer IS NULL AND asks.withdrawn IS NULL
-               AND asked.withdrawn_reason = 'asked' AND asked.fired IS NULL
-               AND tasks.state NOT IN ('done', 'failed', 'dropped')
-               AND EXISTS (SELECT 1 FROM waits WHERE task = asked.task AND daemon
-                 AND withdrawn_reason = 'asked' AND withdrawn_at = asked.withdrawn_at
-                 AND resource = ?1)
-             ORDER BY asks.id",
-        )?
+        .prepare(TIMEOUT_ASKS)?
         .query_map([resource], |row| {
             Ok((
                 row.get::<_, i64>(0)?,

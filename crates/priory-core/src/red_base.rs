@@ -181,6 +181,17 @@ pub(crate) fn moved(
 pub(crate) const RED_BASE_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(4 * 60 * 60);
 
+/// The open gates of tasks still going that waited for their base since before `?1`, a modifier
+/// such as `-60 seconds`. Ordered by the parked row, so the few parked gates lead the join.
+pub(crate) const PARKED_TOO_LONG: &str = "SELECT waits.id, waits.task, waits.resource,
+       parked_gates.repo, parked_gates.branch, parked_gates.checks
+     FROM parked_gates JOIN waits ON waits.id = parked_gates.wait
+     JOIN tasks ON tasks.id = waits.task
+     WHERE waits.fired IS NULL AND waits.withdrawn IS NULL
+       AND tasks.state NOT IN ('done', 'failed', 'dropped')
+       AND parked_gates.since <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
+     ORDER BY parked_gates.wait";
+
 /// Asks a person about each gate that waited `timeout` for its base, as when the pull request is
 /// the base's fix, or a flaky check keeps the base red. The ask ends the gate, so it asks once.
 pub(crate) fn timed_out(
@@ -190,16 +201,7 @@ pub(crate) fn timed_out(
 ) -> rusqlite::Result<()> {
     type Parked = (i64, i64, String, String, String, String);
     let gates = tx
-        .prepare(
-            "SELECT waits.id, waits.task, waits.resource, parked_gates.repo, parked_gates.branch,
-                    parked_gates.checks
-             FROM parked_gates JOIN waits ON waits.id = parked_gates.wait
-             JOIN tasks ON tasks.id = waits.task
-             WHERE waits.fired IS NULL AND waits.withdrawn IS NULL
-               AND tasks.state NOT IN ('done', 'failed', 'dropped')
-               AND parked_gates.since <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)
-             ORDER BY waits.id",
-        )?
+        .prepare(PARKED_TOO_LONG)?
         .query_map([format!("-{} seconds", timeout.as_secs())], |row| {
             Ok((
                 row.get(0)?,

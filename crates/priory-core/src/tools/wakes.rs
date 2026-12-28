@@ -1,17 +1,20 @@
 use super::*;
 
+/// The open time waits whose instant passed and task waits whose task ended.
+pub(crate) const DUE: &str =
+    "SELECT waits.id, waits.task, waits.until, waits.target, target.state FROM waits
+     JOIN tasks ON tasks.id = waits.task LEFT JOIN tasks AS target ON target.id = waits.target
+     WHERE waits.kind IN ('time', 'task') AND waits.fired IS NULL AND waits.withdrawn IS NULL
+     AND tasks.state NOT IN ('done', 'failed', 'dropped')
+     AND ((waits.kind = 'time' AND waits.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+       OR (waits.kind = 'task' AND target.state IN ('done', 'failed', 'dropped')))
+     ORDER BY waits.id";
+
 /// Fires every open time wait whose instant passed and task wait whose task ended.
 pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
     let mut fired = Vec::new();
     {
-        let mut statement = tx.prepare(
-            "SELECT waits.id, waits.task, waits.until, waits.target, target.state FROM waits
-             JOIN tasks ON tasks.id = waits.task LEFT JOIN tasks AS target ON target.id = waits.target
-             WHERE waits.fired IS NULL AND waits.withdrawn IS NULL AND tasks.state NOT IN ('done', 'failed', 'dropped')
-             AND ((waits.kind = 'time' AND waits.until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-               OR (waits.kind = 'task' AND target.state IN ('done', 'failed', 'dropped')))
-             ORDER BY waits.id",
-        )?;
+        let mut statement = tx.prepare(DUE)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let id: i64 = row.get(0)?;
