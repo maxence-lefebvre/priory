@@ -397,7 +397,7 @@ fn held_starts_git_a_stopped_daemon_left_running_keeps_the_row_until_it_ends() {
     until_held(&setup, 1);
     setup.crash();
     // Stands for the checkout git of the stopped daemon's add, which still writes the folder.
-    let mut git = std::process::Command::new("sleep")
+    let mut git = harness::command("sleep")
         .arg("600")
         .current_dir(worktree(&setup, "1"))
         .spawn()
