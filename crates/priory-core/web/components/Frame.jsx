@@ -10,7 +10,6 @@ import { ago } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon } from "./Icon.jsx";
-import { MenuButton } from "./MenuButton.jsx";
 import { SearchButton } from "./SearchButton.jsx";
 
 /** The connection state, shown only while it is lost: a live connection shows nothing. */
@@ -66,10 +65,18 @@ const ModeButton = memo(function ModeButton() {
   return <button type="button" className="iconbtn" data-action="mode" aria-label={label} title={label} onClick={flip}><Icon name={dark ? "sun" : "moon"} size="s20" /></button>;
 });
 
-// The menu's pages, and the factory's other pages it lists: Settings is current on each of them.
+// Settings and the pages under it: Settings is current on each of them.
 const SETTINGS = ["menu", "journals", "workflow"];
 
-/** Settings: the factory's own pages, Appearance, Notifications and Sign out, at /menu. */
+/**
+ * The factory's name, which opens Settings at its Factory group. No read names another factory, so
+ * it switches none; until the views are read it says Factory.
+ */
+export const FactoryName = memo(function FactoryName({ factory }) {
+  return <a className="fac" href="/menu?group=factory">{factory ?? "Factory"}</a>;
+});
+
+/** Settings: every setting, the factory's own pages and Sign out, at /menu. */
 export const SettingsLink = memo(function SettingsLink({ current = null }) {
   return <a className="iconbtn" href="/menu" aria-label="Settings" title="Settings" aria-current={SETTINGS.includes(current) ? "page" : "false"}><Icon name="settings" size="s20" /></a>;
 });
@@ -92,14 +99,14 @@ const AddButton = memo(function AddButton({ onAdd, label }) {
 });
 
 /**
- * The top bar from 600 px: the mark, the factory's name with its menu, the places from 761 px,
+ * The top bar from 600 px: the mark, the factory's name, the places from 761 px,
  * then Search, Add, the mode and Settings.
  */
 const TopBar = memo(function TopBar({ factory, onAdd, places, current }) {
   return (
     <header className="wtop">
       <span className="brand"><svg className="mark" viewBox="0 0 32 32" aria-hidden="true"><path fillRule="evenodd" d={MARK} /><path d="M18 20h4v11l-2-2.5L18 31Z" /></svg>Priory</span>
-      <MenuButton factory={factory} /><Connection />{places}<span className="sp" /><SearchButton />
+      <FactoryName factory={factory} /><Connection />{places}<span className="sp" /><SearchButton />
       <AddButton onAdd={onAdd} label="Add task" /><ModeButton /><SettingsLink current={current} />
     </header>
   );

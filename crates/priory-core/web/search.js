@@ -24,8 +24,13 @@ export function marked(text, words) {
 }
 
 // Work took the Tasks, Queue, Runs and Terminal pages, so their names find it.
-const PLACES = [["Work", "/work", "tasks", ["Tasks", "Queue", "Runs", "Terminal"]], ["Runbooks", "/work/runbooks", "book-open"], ["Journals", "/menu/journals", "journal"], ["Workflows", "/menu/workflows", "workflow", ["Flows"]], ["Memories", "/menu/memories", "brain"], ["Settings", "/menu", "settings", ["Factory menu", "More"]]];
-const SETTINGS = [["Appearance", "/menu/appearance", "Mode, theme and keyboard", ["Settings"]], ["Notifications", "/menu/notifications", "Push on this device", ["Settings"]]];
+const PLACES = [["Work", "/work", "tasks", ["Tasks", "Queue", "Runs", "Terminal"]], ["Runbooks", "/work/runbooks", "book-open"], ["Journals", "/menu/journals", "journal"], ["Workflows", "/menu/workflows", "workflow", ["Flows"]], ["Memories", "/menu/memories", "brain"], ["Settings", "/menu", "settings", ["Factory menu", "More", "Menu"]]];
+const SETTINGS = [
+  ["Appearance", "/menu?group=appearance", "Mode, theme and keyboard", ["Settings"]],
+  ["Factory", "/menu?group=factory", "Machines, repositories and autopilot", ["Machines", "Autopilot"]],
+  ["Notifications", "/menu?group=notifications", "Push on this device", ["Settings"]],
+  ["Sign out", "/menu?group=signout", "Forget this device's token", ["Log out"]],
+];
 // The pages that are gone, by their old name, so a person who types it finds the new place.
 const FORMER = [["Inbox", "Unrouted events, in History", "/history?kind=unrouted"], ["Reports", "Reports, in History", "/history?kind=report"], ["Costs", "Costs, in History", "/history?lens=costs"], ["Changed", "What changed, in History", "/history"]];
 
@@ -34,7 +39,7 @@ const FORMER = [["Inbox", "Unrouted events, in History", "/history?kind=unrouted
  * holds name. Each item is { group, title, meta, icon, href } or, for a command, { act } in place of href.
  */
 export function localItems({ layout, desk, journals, reports }) {
-  // A panel that is also a place of the menu, such as Flows, is one page, found by both names.
+  // A panel that is also a page under Settings, such as Flows, is one page, found by both names.
   const panels = navPanels(layout).map((panel) => {
     const href = panelHref(panel, layout);
     const place = PLACES.find(([, at]) => at === href);
@@ -92,9 +97,13 @@ export function reviewItems(q, repos) {
   return [row(own ?? named.repo, "Opens its diff here.")];
 }
 
-/** The commands, last: Add a task with the text typed, unless a draft already waits there, and the shortcuts sheet. */
+/**
+ * The commands, last: Add a task with the text typed, unless a draft already waits there, Switch
+ * theme, which flips light and dark on this device, and the shortcuts sheet.
+ */
 const commands = (q, drafted) => [
   { group: "Do", title: q && !drafted ? `Add a task: "${q}"` : "Add a task", meta: q && drafted ? "Your draft waits there" : undefined, act: "add", icon: "plus", shortcut: "N" },
+  { group: "Do", title: "Switch theme", meta: "Light or dark, on this device", act: "mode", icon: "moon" },
   { group: "Do", title: "Keyboard shortcuts", act: "keys", icon: "keyboard", shortcut: "?" },
 ];
 

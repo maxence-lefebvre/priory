@@ -5,9 +5,11 @@ import { arrive, bodyText, counts, keepWords, summary, usage, writer } from "./j
 test("a summary is the body's summary string, else its first line", () => {
   assert.equal(summary({ summary: "Sent the report\nand more", run: 1 }), "Sent the report");
   assert.equal(summary({ run: 1 }), '{"run":1}');
-  assert.equal(summary("\n# Notes\nkept"), "# Notes");
+  assert.equal(summary("\n# Notes\nkept"), "Notes");
   assert.equal(summary({ summary: 7, run: 2 }), '{"summary":7,"run":2}', "a summary that is no string is not one");
   assert.equal(summary(null), "null");
+  assert.equal(summary("**40 lines** of `retry.rs` read, see [the PR](https://example.com/1)\nmore"), "40 lines of retry.rs read, see the PR", "a preview shows the words, not their Markdown");
+  assert.equal(summary({ summary: "- _Bumped_ 12 packages" }), "Bumped 12 packages");
 });
 
 test("the bar turns ochre over 80 % and says how much of the limit is used", () => {

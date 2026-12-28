@@ -75,7 +75,7 @@ test("a phone Desk reads the turn its address names: its bar, its kind and wait,
   assert.match(html, /<div class="tdock"><div class="drow"><button type="button" class="ghost listbtn"[^]*?<\/button><p class="sr" role="status"><\/p><div class="optrow">[^]*?<\/div><\/div><span class="cmore"><button type="button" tabindex="0" aria-haspopup="menu" aria-expanded="false" id="[^"]+" aria-label="More" class="ghost iconbtn"><svg/, "one row: All, the options, then More, a menu drawn only once open");
   assert.doesNotMatch(html, />Write an answer<|data-action="later"/, "a phone keeps Write an answer and Later behind More");
   assert.doesNotMatch(html, /Answer with a note…/, "the card's More names its own way to a note");
-  assert.match(html, /<div class="top"><button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog">/, "the phone's top opens the factory's menu");
+  assert.match(html, /<div class="top"><a class="fac" href="\/menu\?group=factory">shop<\/a>/, "the phone's top names the factory, which opens Settings at it");
 });
 
 test("each kind of turn has its reader: a stopped task's whole title, reason, time and act, a to-do's Done, and a command's options under it", (t) => {
