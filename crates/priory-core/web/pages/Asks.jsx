@@ -594,10 +594,11 @@ export const AskNotice = memo(function AskNotice({ id }) {
  * detail): as everywhere, an answer that can be undone sends on one tap, and the daemon holds it
  * 5 s for Undo; any other arms on the first tap and sends on the second. New options take no tap for SHOWN_MS. `onAnswered` hears each answer stored. Without `notice`, the place
  * that draws the card shows the ask's notice itself, so it outlives the card. `locked` disables
- * them, an armed command option shows its command with `bound`, under it or under options that stand side by side, `pairs` sets short options two to a row,
- * and `wraps` wraps a `fit` row onto more lines rather than cut it to "N options".
+ * them, and an armed command option shows its command with `bound`: in a dock (`fit`) above the
+ * options, so none moves, else under the armed one. A `fit` row too narrow for every option turns
+ * into a column, and `wraps` wraps it onto more lines instead.
  */
-export const CardOptions = memo(function CardOptions({ ask, label = "Options", named = false, notice = true, locked = null, bound = "", pairs = false, fit = false, wraps = false, onSend, onAnswered }) {
+export const CardOptions = memo(function CardOptions({ ask, label = "Options", named = false, notice = true, locked = null, bound = "", fit = false, wraps = false, onSend, onAnswered }) {
   // Offline disables the options.
   useStore(session);
   const id = ask.id;
@@ -612,37 +613,34 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
   const group = useRef(null);
   useUndoneFocus(ask, group, kept);
   const takes = useShownGuard(optionsShown(ask, Boolean(kept)));
-  // `wraps` shows every option, wrapped onto more lines, where a row that does not fit would cut them.
-  const narrow = useNarrow(fit && !wraps ? group : null, ask);
-  const [sheet, setSheet] = useState(false);
+  const shape = useColumn(fit && !wraps ? group : null, ask, Boolean(kept));
+  // The box of the option last tapped: armed, it keeps that box, so the second tap lands on it.
+  const [tapped, setTapped] = useState(null);
   const tap = (i, event) => {
     if (!takes(event)) return;
+    const { width, height } = event.currentTarget.getBoundingClientRect();
+    setTapped({ i, box: { width, height } });
     if (!off && !held) onSend?.(ask);
     pressOption(ask, i, off).then((stored) => stored && onAnswered?.(ask, stored));
   };
-  // A row too narrow for every option keeps the recommended one, else the first, and opens the rest in a sheet.
-  const keep = Math.max(0, ask.options.indexOf(ask.recommendation));
-  const layout = fit ? ` fit${narrow ? " narrow" : ""}${wraps ? " wrap" : ""}` : pairs && paired(ask.options) ? " pair" : "";
-  const more = narrow ? <button type="button" className="btn secondary allopts" data-action="options" aria-haspopup="dialog" onClick={() => setSheet(true)}>{plural(ask.options.length, "option")}</button> : null;
-  const wrap = (options) => (fit ? <div className="optrow">{options}{more}</div> : options);
-  const command = armed && runsCommand(ask, armed.text) ? <CommandBlock key="cmd" ask={ask} note={bound} /> : null;
+  const layout = fit ? ` fit${shape.column ? " column" : ""}${wraps ? " wrap" : ""}` : "";
+  const command = armed && runsCommand(ask, armed.text) ? <CommandBlock key="cmd" ask={ask} note={bound} scrolls={fit} /> : null;
+  const options = <div ref={group} className={`opts card-opts${layout}`} style={shape.cap ? { maxHeight: shape.cap } : undefined} role="group" aria-label={label} data-ask={ask.id}>{ask.options.map((option, i) => {
+    const on = armed?.text === option;
+    const recommended = option === ask.recommendation;
+    const runs = runsCommand(ask, option);
+    const twice = !oneTap(ask, option);
+    // In a dock the star says recommended and the digit is the key; an option that takes two taps says so before the first.
+    const note = fit ? [twice && "Tap twice", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command"].filter(Boolean).join(". ")
+      : [recommended && "Recommended", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command", twice && "Tap twice"].filter(Boolean).join(". ");
+    const armedLabel = !on ? undefined : fit ? <KeptLabel option={option} runs={runs} at={armed.at} /> : <ArmedLabel option={option} runs={runs} at={armed.at} />;
+    const button = <AskOption key={i} option={option} index={i} recommended={recommended} filled={fit && recommended && !twice} twice={fit && twice} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} box={fit && on && tapped?.i === i ? tapped.box : undefined} hint={fit && i < 9 ? i + 1 : null} label={armedLabel} onPress={(event) => tap(i, event)} />;
+    // Always an array: a change of shape would remount the button, and drop its focus.
+    return [button, on && !fit ? command : null];
+  })}</div>;
   return (
     <>
-      <HeldOr ask={ask} named={named}>{wrap(<div ref={group} className={`opts card-opts${layout}`} role="group" aria-label={label} data-ask={ask.id}>{ask.options.map((option, i) => {
-        const on = armed?.text === option;
-        const recommended = option === ask.recommendation;
-        const runs = runsCommand(ask, option);
-        const twice = !oneTap(ask, option);
-        // In the reader's row the star says recommended and the digit is the key; an option that takes two taps says so before the first.
-        const note = fit ? [twice && "Tap twice", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command"].filter(Boolean).join(". ")
-          : [recommended && "Recommended", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command", twice && "Tap twice"].filter(Boolean).join(". ");
-        const button = <AskOption key={i} option={option} index={i} recommended={recommended} filled={fit && recommended && !twice} twice={fit && twice} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} kept={fit && i === keep} hint={fit && i < 9 ? i + 1 : null} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
-        // Always an array: a change of shape would remount the button, and drop its focus.
-        return [button, on && !layout ? command : null];
-      })}</div>)}
-      {/* Options side by side leave a command no width, so it stands under them all. */}
-      {layout ? command : null}
-      {sheet ? <OptionsSheet ask={ask} label={label} locked={locked} bound={bound} onSend={onSend} onAnswered={onAnswered} onClose={() => setSheet(false)} /> : null}</HeldOr>
+      <HeldOr ask={ask} named={named}>{fit ? <>{command}<div className={`optrow${shape.column ? " column" : ""}`}>{options}</div></> : options}</HeldOr>
       {away ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
       {notice ? <AskNotice id={ask.id} /> : null}
       {kept || !notice ? null : <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer with a note…</a>}
@@ -650,78 +648,68 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
   );
 });
 
+// An armed option in a dock keeps its words and its box: the ring takes the star's place, and the second tap's words the note's.
+const KeptLabel = ({ option, runs, at }) => <><Countdown at={at} /><span><span className="clip">{option}</span><small className="clip">{`Tap again to ${runs ? "run" : "send"}`}</small><span className="sr">{` Confirm: ${option}. This press lapses in ${ARM_MS / 1000} s.`}</span></span></>;
+
 /**
- * Whether the options in `group` overflow their one row: it measures them all, then hides all but
- * one while they do not fit. A null `group` measures nothing.
+ * Whether the options in `group` stand in a column, as they do once their one row overflows, and
+ * the column's height: a column taller than half the reader, the dock's parent, less the rest of
+ * the dock, stops halfway through an option, so a person sees there is more. It measures again on
+ * a new size of the reader, ask, revision or option list, and never on a refresh of the same ask.
+ * A null `group` measures nothing.
  */
-function useNarrow(group, ask) {
-  const [narrow, setNarrow] = useState(false);
+function useColumn(group, ask, held) {
+  const [shape, setShape] = useState(NO_COLUMN);
   useLayoutEffect(() => {
     const row = group?.current;
     if (!row) return undefined;
+    const dock = row.closest(".tdock") ?? row.parentElement;
+    const reader = dock.parentElement;
     const check = () => {
-      row.classList.remove("narrow");
-      const over = row.scrollWidth > row.clientWidth + 1;
-      row.classList.toggle("narrow", over);
-      setNarrow(over);
+      row.classList.remove("column");
+      row.parentElement.classList.remove("column");
+      row.style.removeProperty("max-height");
+      const column = row.scrollWidth > row.clientWidth + 1;
+      row.classList.toggle("column", column);
+      row.parentElement.classList.toggle("column", column);
+      // A reader taller than the screen, as in a story's frame, counts only what shows.
+      const cap = column ? cutAt(row, Math.min(reader.clientHeight, innerHeight) / 2 - (dock.offsetHeight - row.offsetHeight)) : null;
+      if (cap) row.style.setProperty("max-height", `${cap}px`);
+      setShape((last) => (last.column === column && last.cap === cap ? last : { column, cap }));
     };
     check();
-    // Only a new width can change the answer: the "N options" button the check adds resizes the row's own box.
     // It checks in the next frame, so the class it sets resizes nothing while the observer delivers.
-    let width = null;
+    let size = null;
     let frame = 0;
     const watch = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width === width) return;
-      const first = width === null;
-      width = entry.contentRect.width;
+      const next = `${entry.contentRect.width}x${entry.contentRect.height}`;
+      if (next === size) return;
+      const first = size === null;
+      size = next;
       if (first) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(check);
     });
-    watch.observe(row.closest(".tdock") ?? row.parentElement);
+    watch.observe(reader);
     return () => {
       cancelAnimationFrame(frame);
       watch.disconnect();
     };
-  }, [group, ask.id, ask.revision, ask.options]);
-  return narrow;
+  }, [group, ask.id, ask.revision, ask.options, held]);
+  return shape;
 }
+const NO_COLUMN = { column: false, cap: null };
 
-/** Every option of `ask` in a sheet, as the dock offers them, for a row too narrow for them all. Digits press them. */
-const OptionsSheet = memo(function OptionsSheet({ ask, label, locked, bound, onSend, onAnswered, onClose }) {
-  const dialog = useRef(null);
-  useLayoutEffect(() => {
-    const node = dialog.current;
-    const digit = (event) => {
-      if (!/^[1-9]$/.test(event.key) || event.repeat || event.target.closest?.("textarea, input")) return;
-      node.querySelector(`[data-answer="${Number(event.key) - 1}"]`)?.click();
-    };
-    const outside = (event) => { if (event.target === node) node.close(); };
-    node.addEventListener("keydown", digit);
-    node.addEventListener("click", outside);
-    if (!node.open) node.showModal();
-    return () => {
-      node.removeEventListener("keydown", digit);
-      node.removeEventListener("click", outside);
-      if (node.open) node.close();
-    };
-  }, []);
-  const held = Boolean(heldOf(ask));
-  useEffect(() => { if (held) dialog.current?.close(); }, [held]);
-  return (
-    <dialog ref={dialog} className="sheet optsheet" aria-labelledby={`optsheet-${ask.id}`} onClose={onClose}>
-      <div className="shead"><h2 id={`optsheet-${ask.id}`}>{askHeading(ask)}<small>{plural(ask.options.length, "option")}</small></h2><button type="button" className="iconbtn" aria-label="Close" onClick={() => dialog.current.close()}><Icon name="x" size="s20" /></button></div>
-      <CardOptions ask={ask} label={label} notice={false} locked={locked} bound={bound} onSend={onSend} onAnswered={(answered, stored) => {
-        dialog.current?.close();
-        onAnswered?.(answered, stored);
-      }} />
-    </dialog>
-  );
-});
-
-// Short options stand two to a row on a card, so its dock takes a row less: each label fits two lines of half the width.
-const PAIRED_CHARS = 24;
-const paired = (options) => options.length > 1 && options.every((option) => option.length <= PAIRED_CHARS);
+// The height of a column of options that fits `room` and ends halfway through an option, or null when all fit.
+function cutAt(column, room) {
+  if (column.scrollHeight <= room) return null;
+  const top = column.getBoundingClientRect().top - column.scrollTop;
+  const halves = [...column.children].map((option) => {
+    const box = option.getBoundingClientRect();
+    return Math.round(box.top - top + box.height / 2);
+  });
+  return halves.filter((half) => half <= room).at(-1) ?? halves[0];
+}
 
 const CutNote = memo(function CutNote({ ask, task }) {
   const cut = planCut(ask, task);
@@ -873,7 +861,7 @@ export const AskDock = memo(function AskDock({ ask, named = false, notice = fals
   const bound = `${owner ? `Runs on ${owner}. ` : ""}Bound to revision ${ask.revision}.`;
   const comments = commentsNote(answerComments(ask, task));
   // In the reader the options share one row with what `lead` and `tail` hold: the list on a phone, then the other acts.
-  const options = <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} pairs fit={fit} named={named} notice={notice} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />;
+  const options = <CardOptions key={`${ask.id}:${ask.revision}`} ask={ask} fit={fit} named={named} notice={notice} locked={optionsLock(locked)} bound={bound} label={`Options for ${askHeading(ask)}`} onSend={onSend} onAnswered={onAnswered} />;
   return (
     <>
       {fit ? <div className="drow">{lead}{options}{tail}</div> : options}
