@@ -54,7 +54,7 @@ const Picture = memo(function Picture({ item, name, pins, pending, onPoint }) {
  * `{ key, number, x, y }`, `writing` the pin being written, and `onPoint(item, point)` a new pin.
  * `notes` is what lists the screen's notes and the box under the pictures.
  */
-export const Shots = memo(function Shots({ screens, at, onAt, pins, writing, onPoint, notes, wide, onDiff }) {
+export const Shots = memo(function Shots({ screens, at, onAt, pins, writing, onPoint, notes }) {
   const [side, setSide] = useState("after");
   const screen = screens[at] ?? screens[0];
   if (!screen) return <p className="note pad">This task has no screenshot.</p>;
@@ -62,25 +62,21 @@ export const Shots = memo(function Shots({ screens, at, onAt, pins, writing, onP
   const pending = (item) => (writing?.evidence === item.id ? writing : null);
   const picture = (item, which) => <Picture key={`${which}:${item.id}`} item={item} name={name(item, which)} pins={pins.get(item.id) ?? []} pending={pending(item)} onPoint={onPoint} />;
   const both = Boolean(screen.before);
-  const shown = !both || wide ? null : side;
-  const bar = (
-    <div className="shotbar">
-      <button type="button" className="ghost icon" aria-label="Previous screenshot" aria-keyshortcuts="[" disabled={at === 0} onClick={() => onAt(at - 1)}><Icon name="chevron-left" size="s15" /></button>
-      <p className="shotname"><b>{`${at + 1} of ${screens.length}`}</b>{`: ${screenName(screen.after)}`}<span>{wide ? "Click the picture to pin a note." : "Tap the picture to pin a note."}</span></p>
-      <button type="button" className="ghost icon" aria-label="Next screenshot" aria-keyshortcuts="]" disabled={at >= screens.length - 1} onClick={() => onAt(at + 1)}><Icon name="chevron-right" size="s15" /></button>
-      {onDiff ? <button type="button" className="ghost" aria-keyshortcuts="F" onClick={onDiff}>Show the diff<kbd>F</kbd></button> : null}
-    </div>
-  );
-  // A desktop keeps the bar above the pictures; a phone shows the picture first, as its drawing does.
+  const shown = both ? side : "after";
+  const touch = globalThis.matchMedia?.("(pointer: coarse)").matches;
+  // The panel's tab says "Screenshots": the bar names the one on screen, then its before or after.
   return (
     <div className="rvshots">
-      {wide ? bar : <h2 className="shothead">Screenshots</h2>}
-      {both && !wide ? <Segmented options={[["before", "Before"], ["after", "After"]]} value={side} onPick={setSide} label="Before or after" /> : null}
-      <div className={`shotpair${both && wide ? " two" : ""}`}>
-        {both && (wide || shown === "before") ? <div className="shotside"><p className="shotlabel">{`Before${screen.before.commit_sha ? `, at ${screen.before.commit_sha.slice(0, 7)}` : ""}`}</p>{picture(screen.before, "before")}</div> : null}
-        {!both || wide || shown === "after" ? <div className="shotside"><p className="shotlabel">{`${both ? "After" : "The screenshot"}${screen.after.commit_sha ? `, at ${screen.after.commit_sha.slice(0, 7)}` : ""}`}</p>{picture(screen.after, "after")}</div> : null}
+      <div className="shotbar">
+        <button type="button" className="ghost icon" aria-label="Previous screenshot" aria-keyshortcuts="[" disabled={at === 0} onClick={() => onAt(at - 1)}><Icon name="chevron-left" size="s15" /></button>
+        <p className="shotname"><b>{`${at + 1} of ${screens.length}`}</b>{`: ${screenName(screen.after)}`}<span>{touch ? "Tap the picture to pin a note." : "Click the picture to pin a note."}</span></p>
+        <button type="button" className="ghost icon" aria-label="Next screenshot" aria-keyshortcuts="]" disabled={at >= screens.length - 1} onClick={() => onAt(at + 1)}><Icon name="chevron-right" size="s15" /></button>
       </div>
-      {wide ? null : bar}
+      {both ? <Segmented options={[["before", "Before"], ["after", "After"]]} value={side} onPick={setSide} label="Before or after" /> : null}
+      <div className="shotpair">
+        {shown === "before" ? <div className="shotside"><p className="shotlabel">{`Before${screen.before.commit_sha ? `, at ${screen.before.commit_sha.slice(0, 7)}` : ""}`}</p>{picture(screen.before, "before")}</div> : null}
+        {shown === "after" ? <div className="shotside"><p className="shotlabel">{`${both ? "After" : "The screenshot"}${screen.after.commit_sha ? `, at ${screen.after.commit_sha.slice(0, 7)}` : ""}`}</p>{picture(screen.after, "after")}</div> : null}
+      </div>
       {notes}
       <p className="note">A note on a screenshot goes to the agent only. GitHub does not get it.</p>
     </div>

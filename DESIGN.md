@@ -63,6 +63,7 @@ Each component's rules are under [Components](#components), in this order:
 - [Reports panel](#reports-panel)
 - [Flows panel](#flows-panel)
 - [Costs panel](#costs-panel)
+- [Meter](#meter)
 - [Journals panel](#journals-panel)
 - [Abbot panel](#abbot-panel)
 - [Runbooks page](#runbooks-page)
@@ -883,8 +884,12 @@ the page shows everything a person needs before they tap. Its back link goes to 
 
 ### History
 
-`/history` answers "what happened since I was last here". It reads `/api/history?since=` and a
-page of older entries at a time with `before`. Its nav item and tab carry the `history` icon. A view
+`/history` has two tabs, Feed and Costs, a [Segmented](#buttons-and-inputs) control with the
+`tasks` and `costs` icons beside the title in the [title bar](#title-bar), or on a phone in the
+first row under the top bar. Feed answers "what happened since I was last here", and Costs "what
+did it cost" (the [Costs panel](#costs-panel)). Feed reads `/api/history?since=` and a page of
+older entries at a time with `before`. Its nav item and tab carry the `history` icon. The page sits
+on `--surface`. A view
 file's `inbox`, `reports` and `costs` panels draw History, once per node. A view file whose only
 such panel is `inbox` opens History on Unrouted, and its nav item goes to `/history?kind=unrouted`.
 
@@ -921,15 +926,23 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
 - **Foot**: one `--text-3` line says what the list does not hold: "Another runner's answers,
   failures and posted notes stay on that runner: only its merges, reports and journal entries reach
   here."
-- **Filters**, chips in the address: All, Reports (`?kind=report`, every dossier report), Answered,
-  Snoozed and Asks (the asks listing's groups), Ended (ended tasks), Unrouted (the
-  [unrouted events](#unrouted-events)), then the lenses Costs and Attention (`?lens=`, the
-  [Costs panel](#costs-panel)). Unrouted shows its count, the Desk's unrouted, unheard and dropped
+- **Filters**, chips in the address, on Feed only: All, Reports (`?kind=report`, every dossier
+  report), Answered, Snoozed and Asks (the [Asks list](#asks-list)), Ended (ended tasks), Unrouted
+  (the [unrouted events](#unrouted-events)). The Costs tab is `?lens=costs`, and the old
+  `?lens=attention` opens it scrolled to Your attention. Unrouted shows its count, the Desk's unrouted, unheard and dropped
   events, when it is above zero. It counts the last 24 hours, as its list holds them.
-- **Wide**: from a panel 940 px wide the feed sits beside a 320 to 420 px column with Costs and
-  Attention, and the Costs lens draws Costs and Attention side by side. The width is the panel's
-  scroller's border box, which its own scrollbar does not narrow, so a narrow panel in a view file's
-  tree stacks them and the column never comes and goes with its scrollbar.
+- **Machine coverage**, beside both tabs: an h2, then on Costs a Segmented row of "Every machine"
+  and each runner from `/api/costs` `runners`, which sets `&machine=`. A runner in `current.missing`
+  is named once, with `unplug` and "laptop is offline, last seen 2 days ago". Under them a
+  `--text-2` line: on Costs "21 to 27 December, on every machine. A machine's days fill in once
+  its costs reach this one.", on Feed the foot's sentence. A factory of one runner shows no
+  coverage. On a phone the heading is hidden, the machine row scrolls sideways in one row, and on
+  Costs the offline line is left out, since the head's gap line names the runner.
+- **Wide**: from a panel 940 px wide each tab sits beside a 270 px or wider column, at most 1,390 px
+  in all, two parts to one: the feed beside Machine coverage, and Costs beside Machine coverage, By
+  workflow and Costliest tasks. The column sticks to the top as the page scrolls. The width is the
+  panel's scroller's border box, which its own scrollbar does not narrow, so a narrow panel in a
+  view file's tree stacks them and the column never comes and goes with its scrollbar.
 - **Asks**: an ask opened from History goes back to History at the same filter, with Esc and with
   its back link, which reads "History".
 - **States**: nothing read yet draws the head, then nothing for 300 ms, then a skeleton, "Loading the
@@ -1027,9 +1040,10 @@ request number). The whole row is the touch target.
 ### Asks list
 
 History's Answered and Asks filters hold every ask, at `/history?kind=answered` and
-`/history?kind=asks`. The older `/asks` address and the Desk's older asks lists open them. Facet
-chips: Command, Lane, Band, Risk and Task, shown on a phone too, and Runner in a factory of several
-runners. Band picks the task's band, with
+`/history?kind=asks`. The older `/asks` address and the Desk's older asks lists open them. The Asks
+filter shows facet chips, Band, Risk and Runner, on a phone too, kept in the address with the
+filter, such as `/history?kind=asks&band=fast`. An ask opened from it steps through the asks they
+leave. Band picks the task's band, with
 its values in the factory's band order, then `none` for an ask with no band, such as an outside
 ask. Risk picks what answering risks, with its values in this order: `irreversible`, when the
 answer lets an irreversible step run or runs an agent's command; the task's merge risk `high`,
@@ -1255,7 +1269,7 @@ otherwise.
 - **An option that cannot be undone arms first.** [Principle 8](#principles) is the rule: an
   answer that can be undone goes out on one tap, held 5 s for Undo. Only an irreversible ask's
   option, a command's, a review ask's and another runner's arm first. The first tap arms it: it turns solid `--emph` with a 3 px
-  `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "Cancels in 4 s", and a
+  `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "This press lapses in 4 s", and a
   24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. Under reduced
   motion it stays full. The other options dim their text to `--text-3`. A second tap on it within the 4 s sends at
   once, with no undo bar. A second tap within 250 ms of the first does nothing, so an accidental
@@ -1454,26 +1468,29 @@ The review page, at `/review/<task>`, reads a task's pull request: its diff, its
 its description. The task's page, the Desk's card and the ask's detail open it with a secondary "Review
 the diff, N files". `docs/design/review-page.md` holds its plan and its measures.
 
-- **Wide screen**: three columns sit under the top bar. The first is 376 px: a
-  context line ("‹ Task", the key, the step), the open ask's question in the question role, the
-  pull request pin, chips for the checks, `+N -N` and the head sha, then the guide's strip and the
-  guide's panel (below). The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
-  ask is open, a secondary "Answer `A`", which opens the ask's own options. The tree takes 264 px
-  on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
-  the file's path, then each file as a card. A key hint bar spans the foot. Until the person picks a
-  layout, the diff is split while each side, its numbers included, keeps 320 px, and unified below
-  that: split from about 1,390 px of window, so at 1440 px, and unified at 1280 px and on a phone. A
-  picked layout holds at any width, and the device keeps it.
-- **Phone**: the frame's tab bar hides. A header holds "‹" and the places as a segmented control:
-  Guide, Diff, Files and Description, and Shots when the task has screenshots, each as wide as its
-  word, on one row down to 360 px. Each place keeps its own scroll and its position in the header.
-  The guide's strip sits under the header in every place. The diff is unified, with wrapped lines.
-  The first place is Guide, unless the address names a file. Guide holds the head, the guide's
-  panel and the description's summary, or the walk, where a step draws its own lines under its
-  text. The foot holds "Read the diff, N files" or "Next file: name", and Answer. While a step is
-  open, the Diff place's foot holds "Back to step N, at line L `0`", which returns to the step's
-  line. The header's "‹" is the only way
-  back: the head drops "‹ Task".
+- **Wide screen**: the page sits on `--surface` under the top bar, in three rows and a workspace.
+  The title bar, 58 px, holds "‹ Task", `#N` and the pull request's title, the chips for the checks,
+  `+N -N` and the head sha, then the panel's tabs and one primary "Answer `A`". The tabs are Files
+  `F`, Description `D`, Guide, and Screenshots `S` with its count, each a toggle with
+  `aria-pressed`: a press opens its tab in the panel, and a press on the open tab closes it. The
+  guide's strip, 44 px, says what the guide does in a word, with "Read it" or "See why", and the
+  files viewed. Its height never changes, so the line read stays put. The workspace holds the
+  panel, when one is open, and the diff, which takes the rest of the window. The panel starts at
+  310 px and its handle, 9 px with a 3 by 36 px grip, sets it between 255 px and 52% of the window,
+  by a drag or by `←` `→` (25 px), `Home` and `End`. The device keeps the width and the last tab.
+  The panel's head names the tab, with a Close button; the end of the review drops the head, since
+  it names itself and has "‹ The diff". The diff's bar holds Split and Unified as a segmented
+  control, the file's path, and "Next file: name `]`" or "Back to step N". A key hint bar spans
+  the foot. Until the person picks a layout, the diff is split while each side, its numbers
+  included, keeps 320 px, and unified below that. A picked layout holds at any width, and the
+  device keeps it. A colleague's pull request uses the same page with Files and Description only.
+- **Phone and tablet**, below 1024 px: the frame's tab bar hides. A 46 px header holds "‹", `#N`
+  and the title. The guide's strip sits under it, and the code takes the rest: unified, with
+  wrapped lines. The foot holds the acts row, "Next file: name" or "Back to step N" and "Drafts,
+  N", only while no tab is open, then one row of the tabs and Answer, down to 360 px, where
+  Screenshots shows as its icon. A tab opens as a sheet over the code, inset 0, which keeps the
+  code's scroll; the code under it is inert. The address names the open tab in `place`, so Back
+  closes the sheet.
 - **File card**: `--surface`, a `--line` edge, `--radius-card`. Its sticky head holds the path in
   mono with its folder in `--text-3`, a tag for what the file is ("new", "deleted", "renamed, 98%
   alike", "mode", "binary", "generated", "too large"), `+N` in `--ok-text`, `-N` in `--danger-text`,
@@ -1532,10 +1549,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   `]` and `[` the next and previous file, `↓` `↑` a file's lines, and `J` `K` too until a guide is
   ready, `Shift` with them more or fewer lines. With a ready guide, `J` and `K` open the next and
   previous station, and `0` returns to the open step or to where a quiz's line moved the diff from.
-  `C` comment on the picked lines, `V` mark viewed, `D` the description, `T` the tree, `/` the
-  filter, `S` the screenshots, except while the quiz holds the focus, `A` the end of the review,
-  `Esc` the Desk. In the screenshots, `]` and `[` move between them, `F` shows the diff and `Esc`
-  goes back. In a comment, `Ctrl` `Enter` saves and `Esc` cancels.
+  `C` comment on the picked lines, `V` mark viewed, `F` the Files tab, `D` the Description tab,
+  `T` the tree, `/` the filter, `S` the Screenshots tab, except while the quiz holds the focus, `A`
+  the end of the review, `Esc` closes the panel, then the Desk. In the screenshots, `]` and `[` move
+  between them. In a comment, `Ctrl` `Enter` saves and `Esc` cancels.
   `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
   file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
   the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
@@ -1549,7 +1566,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   off too, and `G` then a letter stays the place's. A file stays viewed while both its sides and its modes stay the same.
   In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
   No key on this page answers an ask.
-- **Guide strip**: under the head, one bar per step, a dashed square for "Outside the guide" and a
+- **Guide strip**: under the title bar, one bar per step, a dashed square for "Outside the guide" and a
   square for the quiz. The open station is a 14 px outlined bar, a visited one is filled in
   `--text`. Its line says "Step 2 of 5", "5 steps, not started" or "Outside the guide, 0 of 35
   viewed". After a push it adds ", 1 changed since the guide", or ", 1 differs on screen" while the
@@ -1639,17 +1656,15 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   its file's lines, "On an older commit: abc1234 lines 40.", with the line it quoted. The tree shows
   a gold count per file and per folder, named "2 drafts". "Your drafts N" lists them under the
   description, each a button that opens it.
-- **Screenshots**: a desktop shows before and after side by side under a bar: previous and next,
-  "1 of 2: order page, 390 light", "Click the picture to pin a note.", and "Show the diff `F`". A
-  phone shows "Screenshots", Before and After as a segmented control, the picture within 52% of the
-  screen, then the bar. Each picture is a button named for its screenshot: arrows move a cross,
+- **Screenshots**: the tab shows one picture at a time under a bar: previous and next, "1 of 2:
+  order page, 390 light" and "Click the picture to pin a note.", or "Tap" on a touch screen. Before
+  and After sit in a segmented control above the picture. Each picture is a button named for its screenshot: arrows move a cross,
   `Enter` pins. A pin is a 26 px gold disc with its number. The foot says "A note on a screenshot
   goes to the agent only. GitHub does not get it."
 - **End**: `A` or Answer opens "What your answer sends", or "What your review sends" with no ask.
-  On a wide screen the end takes the Files column's width, 640 px, and the head drops the pull
-  request pin and "N of M files viewed", which the end names itself. A phone has no head there, so
-  its end shows the ask's question under its title in `--text-2`. The end's back link names where
-  it goes: "The description" on a wide screen, "The diff" on a phone. A box "To GitHub: one review
+  It opens in the panel, at least 640 px or 52% of the window, with no panel head, since it names
+  itself; on a phone it is a sheet. Its end shows the ask's question under its title in
+  `--text-2`. Its back link, "‹ The diff", closes the panel. A box "To GitHub: one review
   with N comments", or "with its summary" when only a summary goes, says "On repo#212, posted as login, the login this Priory uses." and lists them,
   each a button to its lines. A box "To the agent" lists the notes on screenshots, each with the
   number its pin shows on its screenshot. Three comments
@@ -1694,7 +1709,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   comments still reach the agent. Offline, a warning line says "You are offline. What you write
   stays in its box: save it once you are back." No button stays that does nothing.
 - **A pull request no task holds**: the page takes comments as a task's does, with no Guide and no
-  Shots place, and its draft box says "GitHub gets it as login." `A` opens "What your review
+  Screenshots tab, and its draft box says "GitHub gets it as login." `A` opens "What your review
   sends", which ends in up to three options side by side on a wide screen and stacked on a phone:
   "Approve as login" ("Approves head a1f3c9e, with 3 comments. 5 s to undo."), "Request changes as
   login" and "Comment as login". An option GitHub would not take draws no button: its why shows
@@ -2293,7 +2308,8 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
 
 ### Title bar
 
-Every page but the Desk opens with one title bar, sticky, on `--bg` with a bottom hairline. Its
+Every page but the Desk opens with one title bar, sticky, on `--bg` with a bottom hairline, or on
+`--surface` over a page on `--surface`, such as History. Its
 row holds an optional back link, `chevron-left` and the list's name in `--action-text`, then the
 page's h1 in `--type-page`, then the page's facts and controls. Work, Runbooks, History and Settings
 use it. A task page's bar holds the back link and the task's key in mono, with the title in the
@@ -2506,12 +2522,45 @@ The web view's `/menu/workflows`, named Flows: each workflow of the factory draw
 
 ### Costs panel
 
-History's Costs and Attention lenses, `/history?lens=costs` and `/history?lens=attention`: what
-the factory spent this week against last week (`/api/costs`), and what it cost the person
-(`/api/attention`). On a phone each lens shows its half. From 1024 px a lens shows both side by
-side, Costs on the left, with a hairline between them, and History's feed carries both stacked in
-its side column.
+History's Costs tab, `/history?lens=costs`, and `&machine=RUNNER` for one runner's week: what the
+factory spent this week against last week (`/api/costs`), by day, workflow and task, and what it
+cost the person (`/api/attention`, which counts every machine). It reads `by=workflow` and
+`by=task` for the machine picked, the split picked, and `by=workflow` on every machine for
+[Machine coverage](#history). A read for another machine never shows the last machine's numbers
+while it loads.
 
+- **Head**: the week's total in the display face at 44 px, 36 px on a phone, beside a 15 px
+  sentence: "This week on desktop. That is $6.25 more than last week, which cost $58.90.", or "There
+  is no last week to compare yet." in a first week. A line under them names the runners the total
+  leaves out, with `unplug`: "laptop's costs since Friday have not reached this machine.", or says
+  "Every machine's costs have reached this machine." in a factory of several runners, so the line
+  keeps its place when the costs arrive.
+- **Week chart**: a legend, "This week" as a filled arch and "Last week" as an outlined one, and
+  "US dollars a day" in mono at its right. Then a 230 px plot, on a round dollar scale of three to
+  six steps with a mono label on each line, and a column per day from Monday. A column is a button:
+  this week's bar filled in `--action`, last week's outlined in `--text-3`, both 26% of the column
+  and at most 22 px wide with arched tops. A real $0 keeps a 2 px bar. Today's value sits above its
+  bar in mono, rounded to dollars on a phone. A day after today draws last week's side only, and is
+  disabled. A day with no record draws a dashed outline the plot's height, with "No record" set
+  upright inside it, never a $0 bar. Under the plot each day's weekday and date, "today" for
+  today, in `--text-3`. Pressing a column picks it: its column and its By day row take `--raised`,
+  and the caption under the chart, on `--raised`, reads it: "Sunday 27 cost $9.27 so far, $2.17
+  more than the Sunday before. Ship the glaze filter." Picking moves nothing.
+- **Week chart, for every reader**: filled against outlined says this week against last week
+  without colour. Each column's name is its sentence, "Friday 25: $2.83 without laptop. A week
+  earlier: $9.64. 1 merge.", and the caption is a polite live region. The bars rise once, 45 ms
+  apart, as the tab first draws, never on a refresh, and stand still under reduced motion. Under
+  forced colours the filled bars and meters take `CanvasText`.
+- **By day**: the chart's text twin, an h2 and a table of the days up to today, newest first: the
+  day in mono, this week in 650, last week, and what landed, the day's first three titles and "and
+  2 more", or "Nothing landed". A day missing a runner on every machine reads "$2.83" over a caption
+  "without laptop"; on that runner's own week it reads "No record". On a phone what landed takes a
+  line of its own and the head drops its column. A first week has no Last week column.
+- **By workflow**, in the side column or after By day on a phone: one row per priced workflow,
+  costliest first, its name in mono, its cost and its share, then a full-width [meter](#meter).
+- **Costliest tasks**: the five tasks of `by=task` that cost the most, each its key in mono, its
+  title cut to one line and its cost in 650, opening Work searched for its key. A caption counts the
+  others: "31 other tasks cost $41.20."
 - **Stat tiles**: a row of equal cells in one `--radius-md` box with hairlines between them, each a
   `--text-3` caption label, a value in the display role at `--type-option`, and a caption line.
   A comparison's line is a `trending-up` or `trending-down` icon and "-31% vs last week", in
@@ -2520,23 +2569,19 @@ its side column.
 - **This week**: tiles for cost, merges and cost per merge. A cost with no priced token reads `-`,
   never `$0`. Unpriced tokens and records without tokens follow in a note: "Not in the cost." with
   each model and its tokens, and where to price them.
-- **Each day**: an inline SVG bar chart, one bar per day of both weeks, in `--text-2` this week
-  and `--tile-muted` last week. A dotted `--text-3` line labelled "this week" separates the weeks,
-  so the split never rests on color. The busiest day's cost labels the top. Under each bar sit its
-  date, with the weekday from 520 px, and its merges. Each bar has a `title` with its sentence, and
-  the chart's accessible name lists every sentence.
 - **Split**: "This week by workflow" with a Split by `select` (workflow, agent, model, machine,
   repo, lane), then a table of the value in mono, cost, tokens and notes. The first column sticks when
   the table scrolls sideways.
 - **Scores**: under the split, when the window has scores, "Scores by workflow" with the caption
   "The pass rate leaves out errors and not applicable." Then a table of the value and the scorer in
   mono, the pass rate (`pass` over `pass` and `fail`, `-` with neither), and the count of each
-  verdict. Below 600 px, and in History's side column, each row stacks: the value and scorer on line 1, then a `--text-2` caption,
+  verdict. Below 600 px each row stacks: the value and scorer on line 1, then a `--text-2` caption,
   "pass rate 79%, 11 pass, 3 fail, 1 error", which names only the verdicts it counted.
-- **Attention headline**: the person's minutes per merged pull request in `--type-count` and
-  `--text`, never `--count`, which belongs to asks; beside it "minutes of your attention per
-  merge" in the display role and a caption with the minutes, merges and acts. Below 600 px and in
-  History's side column, where the words wrap, the number sits on its own line above them.
+- **Attention headline**: "Your attention", "this week, on every machine", then the person's
+  minutes per merged pull request in `--type-count` and `--text`, never `--count`, which belongs to
+  asks; beside it "minutes of your attention per merge" in the display role and a caption with the
+  minutes, merges and acts. Below 600 px, where the words wrap, the number sits on its own line
+  above them.
 - **Ask waits**: tiles for the median and p90 wait, each with its time "while you were present",
   and the asks acted on with those still open.
 - **Where each task's time went**: one row per task, its key in mono linking to the task, its
@@ -2547,14 +2592,23 @@ its side column.
 
 | State | What shows |
 | ----- | ---------- |
-| empty | Costs: "No cost in the last two weeks. Costs appear once a model step records its tokens. Price each model in `prices.toml` in the factory folder." Attention: "No attention counted this week. Your answers, dismissals and snoozes on asks count here, and each task's time once it runs." |
-| loading | Nothing for 300 ms, then skeleton blocks on `--raised` in the panel's shape: three tiles, the chart and four lines |
-| offline | The stale strip over the last costs read, which the device keeps, under "Costs as read Nov 21, 09:14." The Split by `select` is disabled |
-| error | With no costs read, the page's error, "Could not load costs" (Empty, loading and error states). Over a read, a `--warn-text` line above the last costs read: "Could not load costs: why. Check that the daemon runs on its runner, then retry." with Retry, then "Costs as read Nov 21, 09:14." |
+| empty | "No cost in the last two weeks. Costs appear once a model step records its tokens. Price each model in `prices.toml` in the factory folder." The tiles, the split and its scores, and Your attention stay. Attention alone: "No attention counted this week. Your answers, dismissals and snoozes on asks count here, and each task's time once it runs." |
+| loading | Machine coverage on a phone, then nothing for 300 ms, then skeleton blocks on `--raised`: three tiles, the chart and four lines |
+| offline | The stale strip over the last costs read, which the device keeps for each split and machine, under "Costs as read Nov 21, 09:14." The Split by `select` is disabled |
+| error | With no costs read, the page's error, "Could not load costs" with Retry, and no number. Over a read, a `--warn-text` line above the last costs read: "Could not load costs: why. Check that the daemon runs on its runner, then retry." with Retry, then "Costs as read Nov 21, 09:14." |
+| a machine offline | Its days after its last cost say "No record" on its week, and "without laptop" on every machine's. They fill in when its costs arrive, and nothing above them moves |
 
-Opening the panel reads both reports again when the last read is over a minute old. While a
+Opening the tab reads its reports again when the last read is over a minute old. While a
 read over a minute old shows, "Costs as read" says when it was read. A comparison
 with no change shows its line without an icon.
+
+### Meter
+
+A meter shows a share or a budget: a 6 px bar, 96 px wide unless its row gives it the width,
+`--line` behind a `--text` fill, with round ends. It is a `role="meter"` with its value from 0 to
+100 and an `aria-valuetext` in words, such as "65% of this week's priced cost", and the same words
+or number sit beside it, so the bar never says it alone. By workflow in the [Costs panel](#costs-panel)
+uses it.
 
 ### Journals panel
 
@@ -2976,6 +3030,7 @@ every duration is zero, so each change below happens in place.
 | A refresh adds a row to the Desk | The row's background fades from `--action-soft` over `--dur-wash`. Only a view drawn for a second washes its new rows, so a first draw, a page change or a switch of views washes nothing. |
 | The person lifts or drops an abbot on the rail | It lifts with `--dur-2` and `--ease-out`, the abbots it passes slide aside with the same, and on the drop it settles into its place with them. With reduced motion every abbot jumps to its place. |
 | A Queue section opens | Its chevron turns 90° with `--dur-1`, and its body fades in and drops 4 px with `--dur-2`. It closes at once. |
+| The Costs tab first draws its week chart | Each bar rises from the base in 550 ms, 45 ms after the one before, and its value fades in after it. A refresh, a picked day or a day that fills in moves nothing. |
 | A count changes, the page changes, or a row leaves because someone else acted | No motion. |
 
 - A new journal entry takes the same wash. With reduced motion it keeps a small dot until the

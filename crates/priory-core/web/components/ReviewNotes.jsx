@@ -53,7 +53,7 @@ export const Composer = memo(function Composer({ title, hint, foot, label, text,
   useEffect(() => {
     const element = box.current;
     const fit = () => {
-      const scroller = element?.closest(".rvfiles, .rvplace, .rvsidescroll, .rvshotscroll");
+      const scroller = element?.closest(".rvfiles, .rvplace, .rvsidescroll, .rvpanelscroll, .rvshotscroll");
       if (!scroller || !element.isConnected) return;
       const rect = element.getBoundingClientRect();
       const delta = fitDelta({ top: rect.top, bottom: rect.bottom, above: aboveRef.current, ...room(scroller, element) });

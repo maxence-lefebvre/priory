@@ -7,7 +7,7 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. It also redraws History's costs and gives each abbot three views. This note turns
 that prototype into slices that each ship alone, and decides what the prototype left open.
 
-Status: slices 1, 2, 3 and 7 are on `main`. Slice 5 is in #1201, and slices 6 and 11 are being built.
+Status: slices 1 to 11 are on `main`.
 
 ## What is settled
 
@@ -314,7 +314,7 @@ fonts.
 
 ## Later slices
 
-Slices 1, 2, 3 and 7 are built. Each slice is one pull request that leaves every page whole, and each updates
+Slices 1 to 11 are built. Each slice is one pull request that leaves every page whole, and each updates
 DESIGN.md for what it changes. Each web slice runs its stories at 1440, 1280, 768 and 390 px, light
 and dark.
 
@@ -331,17 +331,20 @@ and dark.
    work; a swipe only moves. Proof: a story with a merge ask and another runner's ask, both absent,
    and three answers taken back in turn. An ask with a picture, a link, a plan or a text over 280
    characters leaves the Quick filter for Read, and a held answer leaves the Desk's counts.
-4. **Review.** Panel tabs on request, the code across the window, the resize handle. Proof: the
-   review stories, and #1199's width stories unchanged. This slice rebuilds `dist/diff/page.js`
-   and the small part of `app.js` that holds the route.
-5. **Stages on the server.** In #1201. The `stage` key and the rule in `priory-factory`, the
+4. **Review.** Built. Panel tabs on request, the code across the window, the resize handle, the
+   guide's strip at a fixed height, and a sheet over the code below 1024 px. The address names the
+   tab in `place`, and the device keeps the width and the last tab. Proof: `ReviewPanel.stories.jsx`
+   and the review stories. #1199's width stories keep their play functions; two of them now open
+   the Files panel first, at its widest and at 600 px, to keep the diff at the width they measure.
+   This slice rebuilds `dist/diff/page.js` and the small part of `app.js` that holds the route.
+5. **Stages on the server.** Built. The `stage` key and the rule in `priory-factory`, the
    schema, the `workflows.md` key table, `check --explain`, `draw`, and `stage` in the task list,
    the task view and `priory.task.posted`. The daemon records each step's stage in the state file
    when it starts and reloads, so every listing reads it without the factory. A changed stage posts
    each active task once. Desk items carry none: the floor reads it from the list by task. Stage
    joins the PRD's Concepts table. Proof: a test that runs the rule over the examples and expects
    18, 20, 12 and 15, which it gives.
-6. **The agent's sentence on the server.** Being built. `doing` in the task view and in
+6. **The agent's sentence on the server.** Built. `doing` in the task view and in
    `priory.task.posted`, from the transcript's last tool call and last message and from progress,
    redacted. Proof: tests per source, for the order, the 10 minute fall back, the once-a-minute
    post and the redaction.
@@ -349,17 +352,21 @@ and dark.
    to its card, the phone's runner switch, and By turn behind `m`. Proof: Busy factory stories that
    check every card in a row has the same height on a laptop and natural heights on a phone, and a
    test for the face hash.
-8. **Title bar and ladder.** Being built. The title bar for Work, History, Runbooks and Settings,
+8. **Title bar and ladder.** Built. The title bar for Work, History, Runbooks and Settings,
    and the ladder. The task page and the runbooks page draw their steps as ladders, and the task
    view gives `spent_usd`. The meter moves to slice 10, with the Costs tab it reads. Proof: stories
    of a ladder in each state, a task page and a runbook with a stopped step.
-9. **Costs on the server.** `machine` for `/api/costs`, `task` for `by`, and each day's merged
+9. **Costs on the server.** Built. `machine` for `/api/costs`, `task` for `by`, and each day's merged
    titles. Proof: tests of a day per machine, a runner whose costs arrive late, and the costliest
    tasks.
-10. **History.** Feed and Costs tabs, Machine coverage, the chart against last week, the rows by
-    day, By workflow, Costliest tasks, and the kept tiles, scores and Attention. Proof: stories with
-    an offline runner whose days draw "No record" and fill in once its costs arrive.
-11. **Abbots on the server.** Being built. Every plan issue in `/api/abbots/{id}`, each with its state and the
+10. **History.** Built. Feed and Costs tabs, Machine coverage, the chart against last week, the rows by
+    day, By workflow with the meter, Costliest tasks, and the kept tiles, scores and Attention. The
+    Asks filter gains its facets and sections. Proof: stories with an offline runner whose days draw
+    "No record" and fill in once its costs arrive, a first day, an empty day, 500 feed rows and a
+    failed read. Three facts of the prototype have no record and are left out: a feed per machine,
+    since `/api/history` takes no machine, attention per machine, which `/api/attention` refuses,
+    and a link from a costly task to its page, since `by=task` names a key and no task id.
+11. **Abbots on the server.** Built. Every plan issue in `/api/abbots/{id}`, each with its state and the
     tasks given out for it. Proof: tests of a plan with done, running, waiting and stopped issues,
     and a plan written as Markdown.
 12. **Abbots.** The directory, and Talk, Watching and Plan. Proof: stories with eight abbots, a

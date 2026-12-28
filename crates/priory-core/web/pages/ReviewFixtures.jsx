@@ -95,7 +95,11 @@ export const pickByKeys = async (canvasElement) => {
   await waitFor(() => expect(address.location.search).toContain("line=11"));
 };
 
+// The panel's tab and width a wide screen keeps, which each review story starts from.
+export const keepTab = (tab) => localStorage.setItem("priory.review.tab", tab);
 export const forget = () => {
+  localStorage.removeItem("priory.review.tab");
+  localStorage.removeItem("priory.review.panel");
   localStorage.removeItem("priory.review.acme/shop#212");
   localStorage.removeItem("priory.review.writing.acme/shop#212");
   for (const key of Object.keys(localStorage)) if (/^priory\.review\.(summary|answer|carried)\./.test(key)) localStorage.removeItem(key);

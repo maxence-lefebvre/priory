@@ -1,7 +1,7 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
-import { ago, Following, forget, HEAD, line, wait, writes } from "./ReviewFixtures.jsx";
+import { ago, Following, forget, keepTab, HEAD, line, wait, writes } from "./ReviewFixtures.jsx";
 import { ID, PULL, PULL_REVIEW, pullRoutes } from "./ReviewPullFixtures.jsx";
 
 // The end of a teammate's pull request: the person's drafts, and Approve, Request changes and
@@ -52,6 +52,7 @@ export default {
   parameters: { layout: "fullscreen", server: routes() },
   beforeEach: () => {
     forget();
+    keepTab("description");
     story.sent = null;
     story.reads = 0;
     return forget;
