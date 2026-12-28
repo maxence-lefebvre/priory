@@ -55,6 +55,11 @@ jobs:
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # TEMPORARY: twenty copies, to count the random failures on CI's own runners.
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
     steps:

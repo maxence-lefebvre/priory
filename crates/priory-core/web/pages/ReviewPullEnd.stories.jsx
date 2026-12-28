@@ -1,6 +1,7 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
+import { mark, probed } from "../.storybook/probe.js";
 import { ago, Following, forget, HEAD, line, wait, writes } from "./ReviewFixtures.jsx";
 import { ID, PULL, PULL_REVIEW, pullRoutes } from "./ReviewPullFixtures.jsx";
 
@@ -18,6 +19,12 @@ const REVIEW = { ...PULL_REVIEW, drafts: DRAFTS };
 const shut = (why) => ({ open: false, why });
 const ends = (more) => ({ ...REVIEW.ends, ...more });
 const END = `/review/${ID}?place=send`;
+// TEMPORARY: the ends and what was sent, for the probe.
+const endLook = (canvasElement, server) => ({
+  ends: [...canvasElement.querySelectorAll("button")].filter((one) => / as octocat/.test(one.getAttribute("aria-label") ?? one.textContent)).map((one) => [one.textContent.slice(0, 80), one.getAttribute("aria-disabled"), one.getAttribute("aria-busy")]),
+  sent: server?.sent.filter((one) => one.path.startsWith(BASE)).map((one) => `${one.method} ${one.path}`),
+  notes: [...canvasElement.querySelectorAll('[role="status"], [role="alert"], .warnline')].map((one) => one.textContent.slice(0, 120)),
+});
 const routes = (more = {}) => pullRoutes(PULL, { [`GET ${BASE}`]: REVIEW, ...more });
 
 // A server that holds the review it is sent for 5 s, then names what came of it, `outcome(body)`.
@@ -157,14 +164,19 @@ export const ApproveMayMerge = {
 /** An armed Approve disarms by itself, so a later tap reads GitHub again. */
 export const ArmedApproveDisarms = {
   parameters: { server: routes({ [`GET ${BASE}/merges`]: { merges: "it is in a merge queue" } }) },
-  play: async ({ canvasElement, server }) => {
+  play: probed(async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
     await wait(700);
-    await tap(await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 }));
+    const approve = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
+    mark("tap", () => endLook(canvasElement, server));
+    await tap(approve);
+    mark("tapped", () => endLook(canvasElement, server));
     await canvas.findByText("It is in a merge queue, so this may merge it at once. Then 5 s to undo.");
+    mark("armed", () => endLook(canvasElement, server));
     await waitFor(() => expect(canvas.getByRole("button", { name: /^Approve as octocat/ })).toBeVisible(), { timeout: 6000 });
+    mark("disarmed", () => endLook(canvasElement, server));
     await expect(writes(server, BASE)).toHaveLength(0);
-  },
+  }, ({ canvasElement, server }) => endLook(canvasElement, server)),
 };
 
 /** GitHub names a newer head than the diff on screen: Approve stops and says so, and the others still go. */
@@ -186,17 +198,20 @@ export const NewerHead = {
 /** A push GitHub had by the press: the server stops the approval, and the drafts stay. */
 export const PushAtThePress = {
   parameters: { server: routes({ [`GET ${BASE}/merges`]: { merges: null }, [`POST ${BASE}`]: fail(409, { error: "A push came: head c0ffee4. Show it before you approve." }) }) },
-  play: async ({ canvasElement, server }) => {
+  play: probed(async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
     await wait(700);
-    await tap(await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 }));
+    const approve = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
+    mark("tap", () => endLook(canvasElement, server));
+    await tap(approve);
+    mark("tapped", () => endLook(canvasElement, server));
     await canvas.findByText("Not sent: A push came: head c0ffee4. Show it before you approve. Your drafts stay here.");
     await expect(writes(server, BASE)).toHaveLength(1);
     await expect(canvas.getByText(/To GitHub: one review with 3 comments/)).toBeVisible();
-  },
+  }, ({ canvasElement, server }) => endLook(canvasElement, server)),
 };
 
-const givenBack = (why, shown, summary = null) => async ({ canvasElement, step }) => {
+const givenBack = (why, shown, summary = null) => probed(async ({ canvasElement, step, server }) => {
   const canvas = within(canvasElement);
   await step("the approval is held", async () => {
     await wait(700);
@@ -204,8 +219,12 @@ const givenBack = (why, shown, summary = null) => async ({ canvasElement, step }
       await userEvent.click(await canvas.findByRole("button", { name: "Add a summary" }, { timeout: 8000 }));
       await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), summary);
     }
-    await tap(await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 }));
+    const approve = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
+    mark("tap", () => endLook(canvasElement, server));
+    await tap(approve);
+    mark("tapped", () => endLook(canvasElement, server));
     await canvas.findByText(/^Approving with 3 comments/);
+    mark("held", () => endLook(canvasElement, server));
     await expect(story.sent.body.login).toBe("octocat");
   });
   await step("at the end of the hold, the review stops, says why, and its drafts are back", async () => {
@@ -216,7 +235,7 @@ const givenBack = (why, shown, summary = null) => async ({ canvasElement, step }
     await expect(canvas.getByRole("button", { name: /^Approve as octocat/ })).toBeVisible();
     if (summary) await expect(canvas.getByRole("textbox", { name: /Summary/ })).toHaveValue(summary);
   });
-};
+}, ({ canvasElement, server }) => endLook(canvasElement, server));
 const PUSHED = "A push came: head c0ffee4. Show it before you approve";
 const REFUSED = "GitHub refused the review: 422, Can not approve your own pull request";
 

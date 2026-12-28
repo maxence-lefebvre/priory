@@ -1,5 +1,6 @@
 import { expect, waitFor, within } from "storybook/test";
 import { fail, late } from "../.storybook/server.js";
+import { mark, probed } from "../.storybook/probe.js";
 import { tap } from "../.storybook/hands.js";
 import { PicturesOf } from "./Pictures.jsx";
 import { Markdown } from "./Md.jsx";
@@ -73,12 +74,14 @@ export const LateReply = {
 export const FailedReply = {
   args: { text: "![Before: 12 results on one page](.priory/before.png)", pictures: [BEFORE] },
   parameters: { server: { "/api/asks/7/pictures/0": [fail(503), () => shot(12)] } },
-  play: async ({ canvasElement }) => {
+  play: probed(async ({ canvasElement }) => {
     const page = within(canvasElement);
     await expect(await page.findByText("Could not load it: /api/asks/7/pictures/0 answered 503.")).toBeVisible();
+    mark("refused shown", () => canvasElement.querySelector("figure")?.className);
     await tap(page.getByRole("button", { name: "Retry" }));
+    mark("Retry tapped", () => canvasElement.querySelector("figure")?.className);
     await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" })).toBeVisible();
-  },
+  }, ({ canvasElement, server }) => ({ figure: canvasElement.querySelector("figure")?.innerHTML.slice(0, 300), reads: server.sent.length })),
 };
 
 /** A tap on the picture opens it large, at the zoom that fits, and Close returns the focus to Open large. */
@@ -154,21 +157,25 @@ export const Mismatch = {
 };
 
 const fetching = fail(202, { fetching: "server" });
+// TEMPORARY: the box and the reads so far, for the probe.
+const picLook = (canvasElement, server) => ({ box: canvasElement.querySelector("figure")?.innerHTML.slice(0, 160), reads: server.sent.filter((one) => one.path.startsWith(REMOTE_PATH)).length });
 
 /** After a second of fetching, the box says where the picture comes from, keeps its height, then the picture loads in place. */
 export const Fetching = {
   ...remote,
   ...desktop,
   parameters: { server: { [REMOTE_PATH]: [fetching, fetching, fetching, () => shot(12)] } },
-  play: async ({ canvasElement }) => {
+  play: probed(async ({ canvasElement, server }) => {
     const page = within(canvasElement);
     const words = page.getByText("The words under it.");
     await expect(await page.findByRole("img", { name: "Before: 12 results on one page" })).toHaveAttribute("aria-busy", "true");
+    mark("busy box found", () => picLook(canvasElement, server));
     const before = words.getBoundingClientRect().top;
     await expect(await page.findByRole("status")).toHaveTextContent("Fetching it from server");
+    mark("status found", () => picLook(canvasElement, server));
     await expect(Math.abs(words.getBoundingClientRect().top - before)).toBeLessThan(2);
     await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" }, { timeout: 12000 })).toBeVisible();
-  },
+  }, ({ canvasElement, server }) => picLook(canvasElement, server)),
 };
 
 export const AwayPhone = { ...Away, ...phone };
