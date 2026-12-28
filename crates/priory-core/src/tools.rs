@@ -36,13 +36,13 @@ mod reopens;
 mod results;
 mod says;
 mod settling;
-mod stacks;
+pub(crate) mod stacks;
 mod staging;
-mod steps;
+pub(crate) mod steps;
 mod tells;
 mod unread;
 mod waits;
-mod wakes;
+pub(crate) mod wakes;
 
 pub use acts::*;
 pub(crate) use answers::*;

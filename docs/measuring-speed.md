@@ -20,7 +20,7 @@ python3 scripts/bench/speed.py --json speed.json
 ```
 
 The first run builds two test binaries in release mode, which takes several minutes. Later runs
-take about 40 seconds at the default scale. The script prints three tables and writes the same
+take about 40 seconds at the default scale. The script prints four tables and writes the same
 numbers to `speed.json`.
 
 ## 2. Pick the size
@@ -40,6 +40,10 @@ median, the 95th percentile and the worst of those runs.
 - **log ms @ RTT**: what those log calls would cost on a Postgres log at `--rtt-ms` per round
   trip, 100 by default. The benchmark's own log is a local file, so its log calls cost nearly
   nothing. Set `--rtt-ms` to your link's round trip to price them.
+- **writes**: the last pass steps store and change 1,000 rows each of the outbox, the waits and
+  the asks in one transaction. They show what an index costs each write.
+- **table, MB, index MB**: the size on disk of the outbox, waits, asks and actions, and of their
+  indexes.
 - **group, measure**: each read a page of the web view makes, after a write and then unchanged,
   with the bytes it returns, then the waits and the commands a run's hooks and tools call.
 - **bundle file**: each file of the web view's bundle, as served and gzipped.
