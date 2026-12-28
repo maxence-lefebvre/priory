@@ -7,11 +7,11 @@ const KINDS = ["report", "answered", "snoozed", "asks", "ended", "unrouted"];
 const LENSES = ["costs", "attention"];
 export const RANGES = ["looked", "today", "week"];
 
-/** What `/history?...` shows: a filter, a lens, a report, and the range the feed counts from. */
+/** What `/history?...` shows: a filter, the Costs tab as `lens`, a report, the range the feed counts from, and the machine Costs reads. */
 export function historyAt(search) {
   const query = new URLSearchParams(search);
   const pick = (name, list) => (list.includes(query.get(name)) ? query.get(name) : null);
-  return { kind: pick("kind", KINDS), lens: pick("lens", LENSES), report: query.get("report") || null, range: pick("range", RANGES) ?? "looked" };
+  return { kind: pick("kind", KINDS), lens: pick("lens", LENSES), report: query.get("report") || null, range: pick("range", RANGES) ?? "looked", machine: query.get("machine") || null };
 }
 
 /**
