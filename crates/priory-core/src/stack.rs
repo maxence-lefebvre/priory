@@ -33,8 +33,9 @@ impl Pull {
 /// one before it. A chain that a retarget broke follows the one below it, in the order they were
 /// added.
 pub(crate) fn of(db: &Connection, task: i64) -> rusqlite::Result<Vec<Pull>> {
+    // Cached: a listing reads it once for each of thousands of tasks.
     let mut left = db
-        .prepare(
+        .prepare_cached(
             "SELECT resource, branch, base, state FROM pull_requests WHERE task = ?1
              ORDER BY created, rowid",
         )?

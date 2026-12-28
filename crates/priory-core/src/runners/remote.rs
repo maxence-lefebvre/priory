@@ -6,6 +6,82 @@ use priory_factory::factory::Factory;
 use priory_intake::intake::{self};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+/// The columns of a write sent to a mirrored ask, as its listing shows them, oldest first.
+const SUBMISSIONS: &str = "submission, verb, revision, text, sent, outcome, why, applied
+     FROM remote_submissions";
+/// The same for a comment sent to a mirrored ask's plan.
+const COMMENT_SUBMISSIONS: &str =
+    "submission, verb, revision, comment, file, first, last, body, sent, outcome, why, applied
+     FROM remote_comment_submissions";
+
+/// What a mirrored ask's listing adds to the ask: when its runner was last alive, and the writes
+/// and comments sent to it from any machine, each with its outcome.
+#[derive(Default)]
+struct Sent {
+    last_seen: Option<String>,
+    submissions: Vec<Value>,
+    comment_submissions: Vec<Value>,
+}
+
+impl Sent {
+    fn of(db: &Connection, runner: &str, ask: i64) -> rusqlite::Result<Sent> {
+        let of_ask = |columns: &str| {
+            crate::listing::rows(
+                db,
+                &format!(
+                    "SELECT {columns} WHERE runner = ?1 AND ask = ?2 ORDER BY sent, submission"
+                ),
+                params![runner, ask],
+            )
+        };
+        Ok(Sent {
+            last_seen: last_seen(db, runner)?,
+            submissions: array(of_ask(SUBMISSIONS)?),
+            comment_submissions: array(of_ask(COMMENT_SUBMISSIONS)?),
+        })
+    }
+
+    /// Every mirrored ask's, by runner and ask, from one read of each table.
+    fn all(db: &Connection) -> rusqlite::Result<BTreeMap<(String, i64), Sent>> {
+        let mut sent: BTreeMap<(String, i64), Sent> = BTreeMap::new();
+        let by_ask = |columns: &str| -> rusqlite::Result<Vec<((String, i64), Value)>> {
+            let rows = crate::listing::rows(
+                db,
+                &format!(
+                    "SELECT runner AS sent_to, ask AS sent_ask, {columns}
+                     ORDER BY runner, ask, sent, submission"
+                ),
+                [],
+            )?;
+            Ok(array(rows)
+                .into_iter()
+                .filter_map(|mut row| {
+                    let fields = row.as_object_mut()?;
+                    let runner = fields.remove("sent_to")?.as_str()?.to_owned();
+                    let ask = fields.remove("sent_ask")?.as_i64()?;
+                    Some(((runner, ask), row))
+                })
+                .collect())
+        };
+        for (key, row) in by_ask(SUBMISSIONS)? {
+            sent.entry(key).or_default().submissions.push(row);
+        }
+        for (key, row) in by_ask(COMMENT_SUBMISSIONS)? {
+            sent.entry(key).or_default().comment_submissions.push(row);
+        }
+        Ok(sent)
+    }
+}
+
+/// The rows of a `rows` read.
+fn array(rows: Value) -> Vec<Value> {
+    match rows {
+        Value::Array(rows) => rows,
+        _ => Vec::new(),
+    }
+}
 
 /// A mirrored ask as the listings show it: `<runner>:<ask>` as its id, its runner, when that
 /// runner was last seen alive, and the writes sent to it from any machine with their outcome.
@@ -14,8 +90,12 @@ pub(super) fn remote_row(
     db: &Connection,
     runner: &str,
     ask: i64,
-    mut listed: Value,
+    listed: Value,
 ) -> rusqlite::Result<Value> {
+    Ok(shown(runner, ask, listed, Sent::of(db, runner, ask)?))
+}
+
+fn shown(runner: &str, ask: i64, mut listed: Value, sent: Sent) -> Value {
     let posted = listed
         .as_object_mut()
         .and_then(|fields| fields.remove(super::pictures::POSTED));
@@ -28,26 +108,25 @@ pub(super) fn remote_row(
     }
     listed["id"] = json!(format!("{runner}:{ask}"));
     listed["runner"] = json!(runner);
-    listed["last_seen"] = json!(last_seen(db, runner)?);
-    listed["submissions"] = crate::listing::rows(
-        db,
-        "SELECT submission, verb, revision, text, sent, outcome, why, applied
-         FROM remote_submissions WHERE runner = ?1 AND ask = ?2 ORDER BY sent, submission",
-        params![runner, ask],
-    )?;
-    listed["comment_submissions"] = crate::listing::rows(
-        db,
-        "SELECT submission, verb, revision, comment, file, first, last, body, sent, outcome, why,
-                applied
-         FROM remote_comment_submissions WHERE runner = ?1 AND ask = ?2
-         ORDER BY sent, submission",
-        params![runner, ask],
-    )?;
-    Ok(listed)
+    listed["last_seen"] = json!(sent.last_seen);
+    listed["submissions"] = Value::Array(sent.submissions);
+    listed["comment_submissions"] = Value::Array(sent.comment_submissions);
+    listed
 }
 
 /// Every mirrored ask, open or closed since `since` when given, oldest first.
 pub(crate) fn remote_rows(db: &Connection, since: Option<&str>) -> rusqlite::Result<Vec<Value>> {
+    mirrored_where(db, |listed| {
+        let closed = ["answered_at", "withdrawn_at", "since"]
+            .into_iter()
+            .find_map(|field| listed[field].as_str());
+        listed["state"] == "open"
+            || since.is_none_or(|since| closed.is_some_and(|closed| closed >= since))
+    })
+}
+
+/// The mirrored asks that `shows` keeps, oldest first, with their writes read once for all.
+fn mirrored_where(db: &Connection, shows: impl Fn(&Value) -> bool) -> rusqlite::Result<Vec<Value>> {
     let mirrored = db
         .prepare("SELECT runner, ask, data FROM remote_asks ORDER BY runner, ask")?
         .query_map([], |row| {
@@ -58,19 +137,33 @@ pub(crate) fn remote_rows(db: &Connection, since: Option<&str>) -> rusqlite::Res
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let listed: Vec<(String, i64, Value)> = mirrored
+        .into_iter()
+        .filter_map(|(runner, ask, data)| {
+            let listed = serde_json::from_str::<Value>(&data).ok()?;
+            shows(&listed).then_some((runner, ask, listed))
+        })
+        .collect();
+    if listed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut sent = Sent::all(db)?;
+    let mut seen: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut rows = Vec::new();
-    for (runner, ask, data) in mirrored {
-        let Ok(listed) = serde_json::from_str::<Value>(&data) else {
-            continue;
+    for (runner, ask, listed) in listed {
+        let last_seen = match seen.get(&runner) {
+            Some(last_seen) => last_seen.clone(),
+            None => {
+                let last_seen = last_seen(db, &runner)?;
+                seen.insert(runner.clone(), last_seen.clone());
+                last_seen
+            }
         };
-        let closed = ["answered_at", "withdrawn_at", "since"]
-            .into_iter()
-            .find_map(|field| listed[field].as_str());
-        let shown = listed["state"] == "open"
-            || since.is_none_or(|since| closed.is_some_and(|closed| closed >= since));
-        if shown {
-            rows.push(remote_row(db, &runner, ask, listed)?);
-        }
+        let sent = Sent {
+            last_seen,
+            ..sent.remove(&(runner.clone(), ask)).unwrap_or_default()
+        };
+        rows.push(shown(&runner, ask, listed, sent));
     }
     rows.sort_by(|a, b| a["since"].as_str().cmp(&b["since"].as_str()));
     Ok(rows)
@@ -291,23 +384,36 @@ pub(crate) fn with_remote_tasks(
     let (Some(me), Some(list)) = (me(db)?, tasks.as_array_mut()) else {
         return Ok(());
     };
+    // Each read once for every task: one per task costs a lookup each on thousands of tasks.
+    let holds: BTreeMap<String, String> = db
+        // What the owner last published, before it reads it back from the log.
+        .prepare("SELECT key, coalesce(published, hold) FROM claims WHERE runner = ?1")?
+        .query_map([&me], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut sent: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let rows = crate::listing::rows(
+        db,
+        "SELECT key AS sent_key, submission, act, generation, text, step, sent, outcome, why, applied
+         FROM remote_task_submissions WHERE runner = ?1 ORDER BY key, sent, submission",
+        [&me],
+    )?;
+    for mut row in array(rows) {
+        let key = row
+            .as_object_mut()
+            .and_then(|fields| fields.remove("sent_key"));
+        if let Some(key) = key.as_ref().and_then(Value::as_str) {
+            sent.entry(key.to_owned()).or_default().push(row);
+        }
+    }
     for task in list.iter_mut() {
-        task["submissions"] = task_submissions(
-            db,
-            &me,
-            task["key"].as_str().unwrap_or_default(),
-            task["generation"].as_i64(),
-        )?;
-        let hold = db
-            .query_row(
-                // What the owner last published, before it reads it back from the log.
-                "SELECT coalesce(published, hold) FROM claims WHERE key = ?1 AND runner = ?2",
-                params![task["key"].as_str(), me],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
+        let key = task["key"].as_str().unwrap_or_default().to_owned();
+        let generation = task["generation"].as_i64();
+        let submissions = sent.get(&key).into_iter().flatten().filter(|row| {
+            generation.is_none_or(|generation| row["generation"].as_i64() == Some(generation))
+        });
+        task["submissions"] = Value::Array(submissions.cloned().collect());
         task["runner"] = json!(me);
-        task["hold"] = json!(hold);
+        task["hold"] = json!(holds.get(&key));
     }
     let mut remote = db
         .prepare(&format!(
@@ -470,10 +576,7 @@ pub(crate) fn remote_desk_items(db: &Connection) -> rusqlite::Result<Vec<Value>>
         return Ok(Vec::new());
     }
     let mut items = Vec::new();
-    for ask in remote_rows(db, None)? {
-        if ask["state"] != "open" {
-            continue;
-        }
+    for ask in mirrored_where(db, |listed| listed["state"] == "open")? {
         let risk = ask["risk"].as_array().cloned().unwrap_or_default();
         let key = ask["key"].as_str();
         let order = if risk.contains(&json!("irreversible")) {
@@ -590,5 +693,134 @@ mod tests {
                 ("cli:tldr", json!("Said so")),
             ]
         );
+    }
+
+    #[test]
+    fn the_asks_of_many_runners_read_at_once_list_as_each_read_alone_does() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO runner (id, name) VALUES (1, 'here');
+             INSERT INTO leases (runner, alive) VALUES ('a', 1790000000), ('b', 1790000100);",
+        )
+        .unwrap();
+        let ask = |runner: &str, ask: i64, state: &str, since: &str| {
+            let data = json!({ "id": ask, "state": state, "since": since, "question": "Q?",
+                "options": ["yes"], "answered_at": (state == "answered").then_some(since) });
+            db.execute(
+                "INSERT INTO remote_asks (runner, ask, version, data) VALUES (?1, ?2, 1, ?3)",
+                params![runner, ask, data.to_string()],
+            )
+            .unwrap();
+        };
+        ask("a", 1, "open", "2026-11-21T10:03:00Z");
+        ask("a", 2, "answered", "2026-11-21T10:01:00Z");
+        ask("b", 1, "open", "2026-11-21T10:02:00Z");
+        ask("c", 4, "open", "2026-11-21T10:00:00Z");
+        let sent = |submission: &str, runner: &str, ask: i64, at: &str| {
+            db.execute(
+                "INSERT INTO remote_submissions (submission, runner, ask, revision, verb, text, sent, outcome)
+                 VALUES (?1, ?2, ?3, 1, 'answer', 'yes', ?4, 'answered')",
+                params![submission, runner, ask, at],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO remote_comment_submissions
+                   (submission, runner, ask, revision, verb, file, first, last, body, sent)
+                 VALUES (?1 || '-c', ?2, ?3, 1, 'comment', 'plan.md', 1, 2, 'Why?', ?4)",
+                params![submission, runner, ask, at],
+            )
+            .unwrap();
+        };
+        sent("s3", "a", 1, "2026-11-21T10:05:00Z");
+        sent("s1", "a", 1, "2026-11-21T10:04:00Z");
+        sent("s2", "a", 2, "2026-11-21T10:04:00Z");
+        sent("s4", "b", 1, "2026-11-21T10:04:00Z");
+
+        let alone = |listed: &Value| {
+            let id = listed["id"].as_str().unwrap();
+            let (runner, ask) = id.split_once(':').unwrap();
+            let ask: i64 = ask.parse().unwrap();
+            let data: String = db
+                .query_row(
+                    "SELECT data FROM remote_asks WHERE runner = ?1 AND ask = ?2",
+                    params![runner, ask],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            remote_row(&db, runner, ask, serde_json::from_str(&data).unwrap()).unwrap()
+        };
+        let all = remote_rows(&db, None).unwrap();
+        let ids: Vec<_> = all.iter().map(|ask| ask["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["c:4", "a:2", "b:1", "a:1"]);
+        for listed in &all {
+            assert_eq!(*listed, alone(listed));
+        }
+        let a1 = &all[3];
+        assert_eq!(a1["last_seen"], "2026-09-21T14:13:20Z");
+        assert_eq!(a1["submissions"].as_array().unwrap().len(), 2);
+        assert_eq!(a1["submissions"][0]["submission"], "s1");
+        assert_eq!(a1["comment_submissions"][1]["submission"], "s3-c");
+        assert_eq!(all[0]["last_seen"], Value::Null);
+        assert_eq!(all[0]["submissions"], json!([]));
+
+        let open: Vec<_> = remote_desk_items(&db).unwrap();
+        let open: Vec<_> = open
+            .iter()
+            .map(|item| item["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(open, ["c:4", "b:1", "a:1"]);
+    }
+
+    #[test]
+    fn this_runners_tasks_carry_their_hold_and_the_actions_sent_at_their_generation() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO runner (id, name) VALUES (1, 'here');
+             INSERT INTO claims (key, runner, request, hold, published)
+               VALUES ('k1', 'here', 'r1', 'waiting', 'kept'), ('k2', 'here', 'r2', 'waiting', NULL),
+                      ('k1x', 'there', 'r3', 'kept', NULL);
+             INSERT INTO remote_task_submissions (submission, runner, key, generation, act, sent)
+               VALUES ('s2', 'here', 'k1', 2, 'resume', '2026-11-21T10:02:00Z'),
+                      ('s1', 'here', 'k1', 2, 'say', '2026-11-21T10:01:00Z'),
+                      ('s0', 'here', 'k1', 1, 'cancel', '2026-11-21T10:00:00Z'),
+                      ('s3', 'there', 'k2', 1, 'cancel', '2026-11-21T10:00:00Z'),
+                      ('s4', 'here', 'k2', 1, 'release', '2026-11-21T10:00:00Z');",
+        )
+        .unwrap();
+        let mut tasks = json!([
+            { "key": "k1", "generation": 2 },
+            { "key": "k2", "generation": null },
+            { "key": "k3", "generation": 1 },
+        ]);
+        let local = |tasks: &Value| -> Vec<(Value, Vec<String>)> {
+            tasks.as_array().unwrap()[..3]
+                .iter()
+                .map(|task| {
+                    let sent = task["submissions"].as_array().unwrap();
+                    let sent = sent
+                        .iter()
+                        .map(|row| row["submission"].as_str().unwrap().to_owned());
+                    (task["hold"].clone(), sent.collect())
+                })
+                .collect()
+        };
+
+        with_remote_tasks(&db, &mut tasks, None).unwrap();
+
+        assert_eq!(
+            local(&tasks),
+            [
+                (json!("kept"), vec!["s1".to_owned(), "s2".to_owned()]),
+                (json!("waiting"), vec!["s4".to_owned()]),
+                (Value::Null, vec![]),
+            ]
+        );
+        assert_eq!(
+            tasks[0]["submissions"][0],
+            json!({ "submission": "s1", "act": "say",
+            "generation": 2, "text": null, "step": null, "sent": "2026-11-21T10:01:00Z",
+            "outcome": null, "why": null, "applied": null })
+        );
+        assert_eq!(tasks[0]["runner"], "here");
     }
 }

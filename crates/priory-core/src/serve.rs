@@ -600,7 +600,9 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
                         .ok()
                         .and_then(|now| shared_key(request, now));
                     match (&db, key) {
-                        (Ok(db), Some(key)) => shared.read(db, &served, &key, request, read),
+                        (Ok(db), Some((key, kept))) => {
+                            shared.read(db, &served, (&key, kept), request, read)
+                        }
                         _ => read(),
                     }
                 }
@@ -710,3 +712,8 @@ fn web_file(request: &Request, path: &str) -> Reply {
     };
     files::reply(request, file, WEB_HEADERS)
 }
+
+// Outside `serve/`, whose files the reference tests read for the paths the server serves.
+#[cfg(test)]
+#[path = "serve_kept_tests.rs"]
+mod kept_tests;

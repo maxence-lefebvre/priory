@@ -2108,7 +2108,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .drow > .optrow, .drow > .task-acts, .drow > .sent { flex: 0 1 auto; min-width: 0; order: 0; }
 .drow > .drowgap { flex: 1; }
 .drow > .cmore { flex: none; margin: 0 0 0 auto; gap: 4px; }
-.drow > :is(.note, .acts-note, .warnline, a.ghost) { flex: 1 0 100%; order: 9; margin: 0; }
+.drow > :is(.note, .acts-note, .warnline, a.ghost, .cmd) { flex: 1 0 100%; order: 9; margin: 0; }
 .drow { flex-wrap: wrap; }
 .drow > .optrow { flex-wrap: nowrap; }
 .drow > .listbtn { padding: 0 8px 0 0; color: var(--text-2); font-weight: 500; }

@@ -594,7 +594,7 @@ export const AskNotice = memo(function AskNotice({ id }) {
  * detail): as everywhere, an answer that can be undone sends on one tap, and the daemon holds it
  * 5 s for Undo; any other arms on the first tap and sends on the second. New options take no tap for SHOWN_MS. `onAnswered` hears each answer stored. Without `notice`, the place
  * that draws the card shows the ask's notice itself, so it outlives the card. `locked` disables
- * them, an armed command option shows its command with `bound`, `pairs` sets short options two to a row,
+ * them, an armed command option shows its command with `bound`, under it or under options that stand side by side, `pairs` sets short options two to a row,
  * and `wraps` wraps a `fit` row onto more lines rather than cut it to "N options".
  */
 export const CardOptions = memo(function CardOptions({ ask, label = "Options", named = false, notice = true, locked = null, bound = "", pairs = false, fit = false, wraps = false, onSend, onAnswered }) {
@@ -625,6 +625,7 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
   const layout = fit ? ` fit${narrow ? " narrow" : ""}${wraps ? " wrap" : ""}` : pairs && paired(ask.options) ? " pair" : "";
   const more = narrow ? <button type="button" className="btn secondary allopts" data-action="options" aria-haspopup="dialog" onClick={() => setSheet(true)}>{plural(ask.options.length, "option")}</button> : null;
   const wrap = (options) => (fit ? <div className="optrow">{options}{more}</div> : options);
+  const command = armed && runsCommand(ask, armed.text) ? <CommandBlock key="cmd" ask={ask} note={bound} /> : null;
   return (
     <>
       <HeldOr ask={ask} named={named}>{wrap(<div ref={group} className={`opts card-opts${layout}`} role="group" aria-label={label} data-ask={ask.id}>{ask.options.map((option, i) => {
@@ -636,8 +637,11 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
         const note = fit ? [twice && "Tap twice", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command"].filter(Boolean).join(". ")
           : [recommended && "Recommended", approvesPlan(ask, option) && APPROVES_NOTE, runs && "Runs a command", twice && "Tap twice"].filter(Boolean).join(". ");
         const button = <AskOption key={i} option={option} index={i} recommended={recommended} filled={fit && recommended && !twice} twice={fit && twice} note={note} runs={runs} sending={pending?.text === option} armed={on} off={off || Boolean(held)} kept={fit && i === keep} hint={fit && i < 9 ? i + 1 : null} label={on ? <ArmedLabel option={option} runs={runs} at={armed.at} /> : undefined} onPress={(event) => tap(i, event)} />;
-        return on && runs ? [button, <CommandBlock key={`${i}cmd`} ask={ask} note={bound} />] : button;
+        // Always an array: a change of shape would remount the button, and drop its focus.
+        return [button, on && !layout ? command : null];
       })}</div>)}
+      {/* Options side by side leave a command no width, so it stands under them all. */}
+      {layout ? command : null}
       {sheet ? <OptionsSheet ask={ask} label={label} locked={locked} bound={bound} onSend={onSend} onAnswered={onAnswered} onClose={() => setSheet(false)} /> : null}</HeldOr>
       {away ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
       {notice ? <AskNotice id={ask.id} /> : null}
