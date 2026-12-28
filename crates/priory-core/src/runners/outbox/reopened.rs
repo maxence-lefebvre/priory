@@ -113,3 +113,35 @@ fn an_older_task_restarted_while_another_runner_holds_its_key_is_dropped_for_tha
         ("dropped".to_owned(), Some("owned by runner a".to_owned()))
     );
 }
+
+#[test]
+fn another_machines_cancel_at_the_claims_generation_reaches_the_older_task_that_holds_the_key() {
+    let mut pair = reopened("b", "kept");
+    let data = serde_json::json!({ "key": KEY, "generation": 2, "act": "cancel", "by": "cli" });
+    let cancel = crate::runners::asks::addressed(
+        priory_intake::intake::TASK_ACTED,
+        "b",
+        &format!("b:{KEY}"),
+        data,
+        None,
+    );
+
+    pair.publish(cancel, 0);
+
+    let replies: Vec<&serde_json::Value> = pair
+        .log
+        .iter()
+        .filter(|message| message.kind == priory_intake::intake::TASK_APPLIED)
+        .map(|message| &message.data)
+        .collect();
+    assert_eq!(replies.len(), 1);
+    assert_ne!(replies[0]["outcome"], "refused", "{}", replies[0]);
+    let states: Vec<String> = pair.dbs[1]
+        .prepare("SELECT state FROM tasks ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(states, ["dropped", "done"]);
+}

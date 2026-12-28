@@ -1,8 +1,8 @@
 //! Claims read from the log: which runner wins a key, takeovers and released picks.
 
 use super::{
-    Claim, Error, Hold, Owner, carried, diocese, labels, lapsed, lease, owner, refusal, send,
-    served, stamped, wins,
+    Claim, Error, HOLDER, Hold, Owner, carried, diocese, labels, lapsed, lease, owner, refusal,
+    send, served, stamped, wins,
 };
 use crate::trace::Trace;
 use herdr_bus::Message;
@@ -119,11 +119,7 @@ pub(super) fn claimed(
         None => Vec::new(),
     };
     if runner != me && left_by.as_deref() == Some(me) {
-        let newest: Option<i64> =
-            tx.query_row("SELECT max(id) FROM tasks WHERE key = ?1", [key], |row| {
-                row.get(0)
-            })?;
-        if let Some(task) = newest {
+        if let Some(task) = holder(tx, key)? {
             carried::left(tx, trace, me, key, runner, task, seq)?;
         }
     }
@@ -328,4 +324,13 @@ pub(super) fn release_picks(
         )?;
     }
     Ok(())
+}
+
+/// This runner's task of `key` that the key's claim stands for, as `HOLDER` picks it.
+pub(crate) fn holder(db: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
+    db.query_row(
+        &format!("SELECT {HOLDER} FROM (SELECT ?1 AS key) AS claims"),
+        [key],
+        |row| row.get(0),
+    )
 }
