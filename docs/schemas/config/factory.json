@@ -354,6 +354,18 @@
       },
       "type": "object"
     },
+    "Daemon": {
+      "additionalProperties": false,
+      "description": "Which parts of its passes the daemon skips while they have nothing new to read.",
+      "properties": {
+        "skip_quiet": {
+          "default": false,
+          "description": "Whether a pass skips each part, such as the repeats of the desk's items, while no table it\nread changed since it last ran and its next due time has not come. Every 30 seconds a pass\nruns every part, and logs each one that found work the passes before it skipped. False\nwhen unset.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Decision": {
       "additionalProperties": false,
       "description": "A decision model: a command that answers typed questions with probabilities, and how much of\nits answer Priory trusts.",
@@ -2018,6 +2030,14 @@
         "string",
         "null"
       ]
+    },
+    "daemon": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Daemon"
+        }
+      ],
+      "description": "Which parts of its passes the daemon skips while they have nothing new to read; each pass\nruns every part when unset."
     },
     "decisions": {
       "allOf": [

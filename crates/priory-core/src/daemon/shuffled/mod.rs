@@ -73,6 +73,57 @@ fn play_on(steps: &[Step], runner: Option<&'static str>) -> Result<(), String> {
     Ok(())
 }
 
+/// Plays `steps` on a daemon whose passes skip the quiet parts, as with `[daemon] skip_quiet`, and
+/// on one that runs every part, at the same times. Returns the first pass after which what those
+/// parts wrote differs, so a part skipped past its due time shows at the pass it was due.
+fn skipped_alike(steps: &[Step]) -> Result<(), String> {
+    let mut skipping = Shuffle::new(0);
+    skipping.skip_quiet = true;
+    let mut every = Shuffle::new(1);
+    every.now = skipping.now;
+    clock::set(Some(skipping.now));
+    for (at, step) in steps.iter().enumerate() {
+        for shuffle in [&mut skipping, &mut every] {
+            if !shuffle.apply(step).skipped {
+                shuffle.pass();
+            }
+        }
+        let (skipped, ran) = (quiet_writes(&skipping.db), quiet_writes(&every.db));
+        if skipped != ran {
+            return Err(format!(
+                "after step {at}, {step:?}, skipping wrote\n{skipped}\nand running every part wrote\n{ran}\n{}",
+                pasteable(&steps[..=at])
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What the parts a pass may skip wrote, and each task's state.
+fn quiet_writes(db: &rusqlite::Connection) -> String {
+    [
+        "SELECT kind, item, mark, count, at FROM repeats ORDER BY kind, item",
+        "SELECT kind, item, revision, state FROM push_queue ORDER BY rowid",
+        "SELECT task, status FROM summaries ORDER BY task",
+        "SELECT id, state, step FROM tasks ORDER BY id",
+    ]
+    .map(|sql| {
+        let mut statement = db.prepare(sql).expect("the rows read");
+        let columns = statement.column_count();
+        let mut rows = statement.query([]).expect("the rows read");
+        let mut text = String::new();
+        while let Some(row) = rows.next().expect("a row") {
+            for at in 0..columns {
+                let value: rusqlite::types::Value = row.get(at).expect("a value");
+                text.push_str(&format!("{value:?} "));
+            }
+            text.push('\n');
+        }
+        text
+    })
+    .join("--\n")
+}
+
 /// What a sequence reached, so a long run shows that its steps did more than nothing.
 fn reached(shuffle: &Shuffle) -> String {
     let count = |sql: &str| -> i64 {
@@ -146,6 +197,21 @@ proptest! {
         let runner = runner.then_some("a");
         if let Err(broken) = play_on(&steps, runner) {
             prop_assert!(false, "PRIORY_SHUFFLE_SEED={} on runner {runner:?}: {}", seed(), broken);
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: cases().div_ceil(2),
+        rng_seed: prop::test_runner::RngSeed::Fixed(seed()),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn skipping_the_quiet_parts_changes_nothing_a_pass_writes(steps in sequence()) {
+        if let Err(differs) = skipped_alike(&steps) {
+            prop_assert!(false, "PRIORY_SHUFFLE_SEED={}: {}", seed(), differs);
         }
     }
 }

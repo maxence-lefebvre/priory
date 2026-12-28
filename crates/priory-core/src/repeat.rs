@@ -111,6 +111,35 @@ fn begin(
 }
 
 /// Whether an item told at `at`, `count` times again already, repeats at `now`.
+/// When `tick` could act again at the earliest with no write to the state after `now`: a known
+/// item's repeat, the end of a quiet or of a snooze, or the time a stall turns an alarm, or a held
+/// prompt or a claim wait joins the desk.
+pub(crate) fn next(
+    db: &Connection,
+    every: Duration,
+    now: Timestamp,
+) -> rusqlite::Result<Option<Timestamp>> {
+    let at: Option<String> = db.query_row(
+        "SELECT min(at) FROM (
+           SELECT strftime('%Y-%m-%dT%H:%M:%SZ', at, '+' || ?1 || ' seconds') AS at FROM repeats
+             WHERE kind != 'ask' OR count = 0
+           UNION ALL SELECT until FROM quiet WHERE id = 1
+           UNION ALL SELECT until FROM snoozes WHERE back IS NULL AND ended IS NULL
+           UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%SZ', since, '+' || ?3 || ' seconds')
+             FROM stalls WHERE ended IS NULL
+           UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%SZ', since, '+30 seconds') FROM run_dialogs
+           UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%SZ', since, '+15 minutes') FROM claim_waits
+         ) WHERE at > ?2",
+        params![
+            every.as_secs() as i64,
+            now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            crate::stall::ALARM_AFTER.as_secs()
+        ],
+        |row| row.get(0),
+    )?;
+    Ok(at.and_then(|at| at.parse().ok()))
+}
+
 fn due(
     ask: bool,
     count: i64,

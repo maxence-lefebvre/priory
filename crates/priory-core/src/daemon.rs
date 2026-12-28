@@ -51,11 +51,14 @@ mod pass_costs;
 #[cfg(test)]
 mod pass_scans;
 mod pull_requests;
+#[cfg(test)]
+mod quiet_costs;
 mod reads;
 mod reconcile;
 mod serving;
 #[cfg(test)]
 mod shuffled;
+mod skips;
 mod starts;
 mod tending;
 #[cfg(test)]

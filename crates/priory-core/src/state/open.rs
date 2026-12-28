@@ -313,11 +313,25 @@ fn busy(count: i32) -> bool {
     true
 }
 
+/// Whether each statement of 2 ms or more goes to stderr, for a benchmark.
+#[cfg(test)]
+pub(crate) static SLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn profiled(event: TraceEvent<'_>) {
     let TraceEvent::Profile(statement, took) = event else {
         return;
     };
+    priory_runtime::ticks::statement();
     let sql = statement.sql();
+    #[cfg(test)]
+    if SLOW.load(std::sync::atomic::Ordering::Relaxed) && took >= Duration::from_millis(2) {
+        let short: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+        let short: String = short.chars().take(400).collect();
+        eprintln!(
+            "slow {took:.1?} in {:?}: {short}",
+            priory_runtime::ticks::phase_now()
+        );
+    }
     if sql.starts_with("COMMIT") {
         priory_runtime::ticks::waited(Wait::Commit, took);
     }

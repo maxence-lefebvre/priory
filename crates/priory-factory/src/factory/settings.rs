@@ -89,6 +89,10 @@ pub struct Settings {
     /// How the desk tells a person again about what still waits on them.
     #[serde(default)]
     pub desk: Desk,
+    /// Which parts of its passes the daemon skips while they have nothing new to read; each pass
+    /// runs every part when unset.
+    #[serde(default)]
+    pub daemon: Daemon,
     /// How the daemon answers a dialog that holds a run's prompts back; a resume from the summary
     /// and a 1 hour hold when unset.
     #[serde(default)]
@@ -375,6 +379,18 @@ pub struct Desk {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub repeat: Option<Duration>,
+}
+
+/// Which parts of its passes the daemon skips while they have nothing new to read.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Daemon {
+    /// Whether a pass skips each part, such as the repeats of the desk's items, while no table it
+    /// read changed since it last ran and its next due time has not come. Every 30 seconds a pass
+    /// runs every part, and logs each one that found work the passes before it skipped. False
+    /// when unset.
+    #[serde(default)]
+    pub skip_quiet: bool,
 }
 
 /// How the daemon answers a dialog that holds a run's prompts back.

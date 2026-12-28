@@ -155,6 +155,9 @@ pub(super) struct Shuffle {
     pub(super) runner: Option<&'static str>,
     /// The minute of its last alive message.
     said: Option<i64>,
+    /// Whether its passes skip the quiet parts, as with `[daemon] skip_quiet`, and what they read.
+    pub(super) skip_quiet: bool,
+    skips: crate::daemon::skips::Skips,
 }
 
 impl Drop for Shuffle {
@@ -237,6 +240,8 @@ impl Shuffle {
             ids: 0,
             runner,
             said: None,
+            skip_quiet: false,
+            skips: Default::default(),
         }
     }
 
@@ -1009,6 +1014,9 @@ impl Shuffle {
     /// actions of code steps and the start of each run the queue admits.
     pub(super) fn pass(&mut self) {
         self.relay();
+        let (on, now) = (self.skip_quiet, self.now);
+        self.skips.pass(on, Instant::now(), now);
+        self.quiet_parts();
         let trace = trace(&self.factory, self.runner);
         let github = &self.github;
         let head = |_: &Path, branch: &str| github.branches.get(branch).cloned();
@@ -1024,6 +1032,19 @@ impl Shuffle {
         self.perform();
         self.launch();
         self.type_prompts();
+    }
+
+    /// The parts of a pass that `[daemon] skip_quiet` skips while they have nothing new to read.
+    fn quiet_parts(&mut self) {
+        let trace = trace(&self.factory, self.runner);
+        let (every, now) = (self.factory.desk_repeat(), self.now);
+        let dir = self.dir.join("summaries");
+        let repeat = |db: &mut Connection| crate::repeat::tick(db, every, now);
+        let next = |db: &Connection| crate::repeat::next(db, every, now);
+        (self.skips.run(&mut self.db, "repeat::tick", false, repeat, next)).expect("repeats");
+        let summaries = |db: &mut Connection| summarize(db, &trace, &dir, &mut Vec::new(), None);
+        (self.skips.run(&mut self.db, "summarize", false, summaries, |_| Ok(None)))
+            .expect("summaries");
     }
 
     /// Types each queued prompt an idle run may take, as the daemon pastes it in tmux, and the

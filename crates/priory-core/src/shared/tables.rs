@@ -17,6 +17,7 @@ pub(crate) struct Used {
 
 /// Each counted table's changes, the revision and the schema's version, from one statement and so
 /// from one snapshot.
+#[derive(Clone)]
 pub(crate) struct Marks {
     pub(crate) revision: i64,
     schema: i64,
@@ -81,6 +82,24 @@ impl Marks {
             counts,
         }))
     }
+}
+
+/// The tables of `tables` that count no changes, which keep a read from standing.
+pub(crate) fn uncounted(
+    db: &Connection,
+    tables: &BTreeSet<String>,
+) -> rusqlite::Result<Vec<String>> {
+    let catalog = Catalog::read(db)?;
+    Ok(tables
+        .iter()
+        .filter(|table| {
+            table.as_str() != REVISION
+                && !catalog.views.contains(*table)
+                && !unstored(table, &catalog)
+                && !catalog.counted.contains(*table)
+        })
+        .cloned()
+        .collect())
 }
 
 /// Whether `name` holds no rows of the state: a table-valued function, or the schema itself,
@@ -161,22 +180,50 @@ pub(crate) fn recorded<T>(
     db: &Connection,
     read: impl FnOnce() -> T,
 ) -> (T, Option<BTreeSet<String>>) {
-    let seen = Arc::new(Mutex::new(BTreeSet::new()));
-    let tables = Arc::clone(&seen);
-    // SQLite asks the authorizer as it prepares, so a statement kept prepared would go unseen.
-    db.flush_prepared_statement_cache();
-    let watching = db.authorizer(Some(move |context: AuthContext<'_>| {
-        if let AuthAction::Read { table_name, .. } = context.action {
-            let mut tables = tables.lock().unwrap_or_else(PoisonError::into_inner);
-            if !tables.contains(table_name) {
-                tables.insert(table_name.to_owned());
-            }
-        }
-        Authorization::Allow
-    }));
+    let recording = Recording::start(db);
     let watched = Unwatched(db);
     let value = read();
     drop(watched);
-    let tables = std::mem::take(&mut *seen.lock().unwrap_or_else(PoisonError::into_inner));
-    (value, watching.ok().map(|()| tables))
+    (value, recording.tables())
+}
+
+/// The tables the statements on a connection read since `start`, until `finish`. Unlike
+/// `recorded`, it borrows no connection meanwhile, so the reads can write.
+pub(crate) struct Recording {
+    seen: Arc<Mutex<BTreeSet<String>>>,
+    watching: bool,
+}
+
+impl Recording {
+    pub(crate) fn start(db: &Connection) -> Recording {
+        let seen = Arc::new(Mutex::new(BTreeSet::new()));
+        let tables = Arc::clone(&seen);
+        // SQLite asks the authorizer as it prepares, so a statement kept prepared would go unseen.
+        db.flush_prepared_statement_cache();
+        let watching = db.authorizer(Some(move |context: AuthContext<'_>| {
+            if let AuthAction::Read { table_name, .. } = context.action {
+                let mut tables = tables.lock().unwrap_or_else(PoisonError::into_inner);
+                if !tables.contains(table_name) {
+                    tables.insert(table_name.to_owned());
+                }
+            }
+            Authorization::Allow
+        }));
+        Recording {
+            seen,
+            watching: watching.is_ok(),
+        }
+    }
+
+    /// Takes the authorizer off `db`, and returns the tables read, or none when it could not
+    /// watch them.
+    pub(crate) fn finish(self, db: &Connection) -> Option<BTreeSet<String>> {
+        drop(Unwatched(db));
+        self.tables()
+    }
+
+    fn tables(self) -> Option<BTreeSet<String>> {
+        let tables = std::mem::take(&mut *self.seen.lock().unwrap_or_else(PoisonError::into_inner));
+        self.watching.then_some(tables)
+    }
 }

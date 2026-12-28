@@ -26,6 +26,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `command_timeout` | duration | no | How long one `git`, `gh` or `tmux` command may run before Priory kills it; `"5m"` when unset. |
 | `consult` | table | no | Who may consult which investigator, and the bounds of one consult; no agent consults when unset. |
 | `critic` | string | no | The scorer on `result` that grades a plan no person reads: a `red`, `yellow` or `green` outcome that leads to a model or code step, of a task without `intervention = "plan"`. It can only refuse the plan. Without it, such a plan moves on unread. |
+| `daemon` | table | no | Which parts of its passes the daemon skips while they have nothing new to read; each pass runs every part when unset. |
 | `decisions` | table | no | A decision model for each decision point that names one; no decision model when unset. |
 | `desk` | table | no | How the desk tells a person again about what still waits on them. |
 | `gate` | string | no | The project's check, such as its tests: the command `priory gate` runs with `sh -c` in a task's worktree. Without it, no step can name the `gate-passed` proof. |
@@ -438,6 +439,16 @@ See [serve.md](../daemon/serve.md#repeats).
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `repeat` | duration | no | How long an unacknowledged alarm waits before it notifies again, each time, and an unacknowledged ask before its one repeat; 30 minutes when unset, and at least 1 minute. |
+<!-- /keys -->
+
+## `[daemon]`
+
+See [overview.md](../daemon/overview.md#quiet-parts-of-a-pass).
+
+<!-- keys: Daemon -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `skip_quiet` | boolean | no | Whether a pass skips each part, such as the repeats of the desk's items, while no table it read changed since it last ran and its next due time has not come. Every 30 seconds a pass runs every part, and logs each one that found work the passes before it skipped. False when unset. |
 <!-- /keys -->
 
 ## `[sessions]`

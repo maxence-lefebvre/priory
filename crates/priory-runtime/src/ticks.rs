@@ -12,6 +12,21 @@ static ON: AtomicBool = AtomicBool::new(false);
 static TICKS: Mutex<Vec<f64>> = Mutex::new(Vec::new());
 static TIMED: Mutex<Vec<Timed>> = Mutex::new(Vec::new());
 static COUNTS: Mutex<BTreeMap<Counter, u64>> = Mutex::new(BTreeMap::new());
+static PROFILING: AtomicBool = AtomicBool::new(false);
+static PROFILE: Mutex<BTreeMap<Part, Cost>> = Mutex::new(BTreeMap::new());
+
+/// A phase of the loop's ticks, and the part of it that `part` names.
+pub type Part = (&'static str, Option<&'static str>);
+
+/// What one part of the loop's ticks cost in all, while a benchmark profiles them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cost {
+    pub runs: u64,
+    pub time: Duration,
+    pub statements: u64,
+    /// The bytes the process read meanwhile, page cache hits included. Linux only.
+    pub read: u64,
+}
 
 /// A counter's series: metric `.0` under the attributes `.1`.
 pub type Counter = (&'static str, Vec<(&'static str, &'static str)>);
@@ -98,9 +113,77 @@ pub fn counts() -> BTreeMap<Counter, u64> {
         .unwrap_or_default()
 }
 
+/// Starts adding up what each part of the loop's ticks costs, for a benchmark.
+pub fn profile() {
+    PROFILING.store(true, Ordering::SeqCst);
+}
+
+/// What each part cost since the last take.
+pub fn take_profile() -> BTreeMap<Part, Cost> {
+    PROFILE
+        .lock()
+        .map(|mut profile| std::mem::take(&mut *profile))
+        .unwrap_or_default()
+}
+
+/// Counts one SQL statement the loop's thread ran, while a benchmark profiles.
+pub fn statement() {
+    if !PROFILING.load(Ordering::Relaxed) || !LOOP.get() {
+        return;
+    }
+    if let Some(tick) = tick().as_mut() {
+        tick.part.statements += 1;
+    }
+}
+
+/// Says which part of its phase the tick runs from now on, for the profile.
+pub fn part(name: &'static str) {
+    if !PROFILING.load(Ordering::Relaxed) {
+        return;
+    }
+    if let Some(tick) = tick().as_mut() {
+        let phase = tick.part.part.0;
+        tick.close_part((phase, Some(name)));
+    }
+}
+
+/// The bytes this process read through system calls, page cache hits included. Linux only.
+fn read_bytes() -> u64 {
+    std::fs::read_to_string("/proc/self/io")
+        .ok()
+        .and_then(|io| {
+            io.lines()
+                .find_map(|line| line.strip_prefix("rchar: "))?
+                .parse()
+                .ok()
+        })
+        .unwrap_or(0)
+}
+
+/// The part of a tick in progress, while a benchmark profiles.
+struct Ongoing {
+    part: Part,
+    since: Instant,
+    statements: u64,
+    read: u64,
+}
+
+impl Ongoing {
+    fn new(part: Part) -> Ongoing {
+        let profiling = PROFILING.load(Ordering::Relaxed);
+        Ongoing {
+            part,
+            since: Instant::now(),
+            statements: 0,
+            read: if profiling { read_bytes() } else { 0 },
+        }
+    }
+}
+
 /// The tick in progress, for the watchdog.
 struct Tick {
     started: Instant,
+    part: Ongoing,
     phase: (&'static str, Instant),
     /// The time of each phase so far, which a hold over several passes enters again.
     phases: BTreeMap<&'static str, Duration>,
@@ -160,8 +243,13 @@ fn tick() -> MutexGuard<'static, Option<Tick>> {
 pub fn begin() {
     LOOP.set(true);
     let now = Instant::now();
-    *tick() = Some(Tick {
+    let mut tick = tick();
+    if let Some(tick) = tick.as_mut() {
+        tick.close_part(("start", None));
+    }
+    *tick = Some(Tick {
         started: now,
+        part: Ongoing::new(("start", None)),
         phase: ("start", now),
         phases: BTreeMap::new(),
         command: None,
@@ -182,6 +270,7 @@ pub fn phase_now() -> Option<&'static str> {
 pub fn phase(name: &'static str) {
     if let Some(tick) = tick().as_mut() {
         tick.close_phase();
+        tick.close_part((name, None));
         tick.phase = (name, Instant::now());
     }
 }
@@ -190,6 +279,7 @@ pub fn phase(name: &'static str) {
 pub fn end(over: Duration) -> Option<String> {
     let mut tick = tick().take()?;
     tick.close_phase();
+    tick.close_part(("start", None));
     let took = tick.started.elapsed();
     (took >= over).then(|| {
         let longest = tick.phases.into_iter().max_by_key(|(_, time)| *time);
@@ -229,6 +319,21 @@ pub fn stuck(over: Duration) -> Option<(Instant, String)> {
 }
 
 impl Tick {
+    /// Adds the part in progress to the profile, and starts `next`.
+    fn close_part(&mut self, next: Part) {
+        let done = std::mem::replace(&mut self.part, Ongoing::new(next));
+        if !PROFILING.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Ok(mut profile) = PROFILE.lock() {
+            let cost = profile.entry(done.part).or_default();
+            cost.runs += 1;
+            cost.time += done.since.elapsed();
+            cost.statements += done.statements;
+            cost.read += self.part.read.saturating_sub(done.read);
+        }
+    }
+
     fn close_phase(&mut self) {
         let (name, since) = self.phase;
         *self.phases.entry(name).or_default() += since.elapsed();
