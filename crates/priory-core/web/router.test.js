@@ -44,6 +44,7 @@ test("the Desk lands on its first row as the person arrives, once, and a named c
   assert.equal(placeAt(arrived, { items: [], ranked: [turn(9)] }, asks), place, "a new read moves no card");
   assert.equal(placeAt({ href: "/?card=ask%3A7", state: {} }, desk, asks).replace, null);
   assert.equal(placeAt({ href: "/?list=all", state: {} }, desk, asks).replace, null);
+  assert.equal(placeAt({ href: "/?view=run", state: {} }, desk, asks).replace, null, "Quick run stays itself");
   assert.equal(placeAt({ href: "/", state: {} }, { items: [], ranked: [] }, []).replace, null, "a quiet Desk lands on no card");
 });
 
