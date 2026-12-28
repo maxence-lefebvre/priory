@@ -76,9 +76,14 @@ fn unquoted(name: &str) -> String {
         .to_lowercase()
 }
 
+/// The tables a trigger may count changes into on a write to an old table: a release that reads
+/// one only compares its counts, so one more change it counts only makes it read again.
+const COUNTS: [&str; 1] = ["table_revisions"];
+
 /// Whether trigger `name` leaves a release that knows only the tables `old` as it was: it runs
-/// after the write, raises no error, and writes only tables that release does not know. Its
-/// columns must still accept every row an old write gives them, which this does not check.
+/// after the write, raises no error, and writes only tables that release does not know, or
+/// `COUNTS`. Its columns must still accept every row an old write gives them, which this does not
+/// check.
 fn writes_only_new(db: &Connection, name: &str, old: &[String]) -> bool {
     static BEGIN: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?i)\bBEGIN\b").unwrap());
@@ -110,7 +115,9 @@ fn writes_only_new(db: &Connection, name: &str, old: &[String]) -> bool {
     AFTER.is_match(head)
         && !RAISE.is_match(body)
         && !written.is_empty()
-        && written.iter().all(|table| !old.contains(table))
+        && written
+            .iter()
+            .all(|table| !old.contains(table) || COUNTS.contains(&table.as_str()))
 }
 
 /// What SQLite checks or runs on a write to one of the tables `old`: its unique indexes,
