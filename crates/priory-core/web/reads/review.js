@@ -56,10 +56,13 @@ export const moves = (task, base, head, names) => ({
   },
 });
 
-/** The person's drafts on the task's pull request, the review in its undo and the reviews sent. */
+/**
+ * The person's drafts on the pull request, the review in its undo and the reviews sent. A pull
+ * request no task holds also says which ends GitHub takes from this login, and why not.
+ */
 export const comments = (task) => ({
   queryKey: ["review-comments", task],
-  meta: { read: (api, signal) => api(`/api/tasks/${task}/review`, signal) },
+  meta: { read: (api, signal) => api(`${apiOf(task)}/review`, signal) },
 });
 
 // An image request carries no token, so a screenshot is read as an object URL. Evidence never changes.

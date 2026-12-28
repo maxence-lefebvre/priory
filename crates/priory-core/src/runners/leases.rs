@@ -164,12 +164,19 @@ const UNREFERENCED: &str = "NOT EXISTS (SELECT 1 FROM results WHERE results.inbo
            AND NOT EXISTS (
              SELECT 1 FROM subscription_deliveries WHERE subscription_deliveries.seq = inbox.seq)";
 
-/// Deletes the noted alive and diocese heartbeats older than `BEATS_KEPT` before the newest one
-/// the tables hold, so every machine deletes the same rows, and the task posts an older release
-/// noted. Keeps a row that a foreign key references. Returns how many it deleted.
-pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
+/// Deletes at most `limit` of the noted alive and diocese heartbeats older than `BEATS_KEPT`
+/// before the newest one the tables hold, so every machine deletes the same rows, then of the task
+/// posts an older release noted. Keeps a row that a foreign key references. Returns how many it
+/// deleted: fewer than `limit` once none is left.
+pub(crate) fn prune(db: &Connection, limit: usize) -> rusqlite::Result<usize> {
     let [beats, posts] = pruning();
-    Ok(db.execute(&beats, [BEATS_KEPT.as_secs()])? + db.execute(&posts, [])?)
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let deleted = db.execute(&beats, params![BEATS_KEPT.as_secs(), limit])?;
+    let left = limit - i64::try_from(deleted).unwrap_or(i64::MAX);
+    if left == 0 {
+        return Ok(deleted);
+    }
+    Ok(deleted + db.execute(&posts, params![left])?)
 }
 
 /// The DELETEs of `prune`: heartbeats, then task posts and the wants an older build recorded as
@@ -178,13 +185,17 @@ pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
 fn pruning() -> [String; 2] {
     [
         format!(
-            "DELETE FROM inbox WHERE type IN ('{ALIVE}', '{DIOCESE_ALIVE}') AND outcome = 'noted'
+            "DELETE FROM inbox WHERE seq IN (SELECT seq FROM inbox
+           WHERE type IN ('{ALIVE}', '{DIOCESE_ALIVE}') AND outcome = 'noted'
            AND julianday(time) < julianday(
              max(coalesce((SELECT max(alive) FROM leases), 0), coalesce((SELECT last FROM diocese), 0))
                - ?1, 'unixepoch')
-           AND {UNREFERENCED}"
+           AND {UNREFERENCED} LIMIT ?2)"
         ),
-        format!("DELETE FROM inbox WHERE type IN ('{TASK_POSTED}', '{WANTED}') AND {UNREFERENCED}"),
+        format!(
+            "DELETE FROM inbox WHERE seq IN (SELECT seq FROM inbox
+           WHERE type IN ('{TASK_POSTED}', '{WANTED}') AND {UNREFERENCED} LIMIT ?1)"
+        ),
     ]
 }
 
@@ -406,11 +417,11 @@ mod tests {
         let read = liveness(&mut b.db);
         assert_eq!(beats(&b.db), 5761);
 
-        assert_eq!(prune(&b.db), Ok(2880));
+        assert_eq!(prune(&b.db, usize::MAX), Ok(2880));
 
         assert_eq!(beats(&b.db), 2881);
         assert_eq!(liveness(&mut b.db), read);
-        assert_eq!(prune(&b.db), Ok(0));
+        assert_eq!(prune(&b.db, usize::MAX), Ok(0));
     }
 
     #[test]
@@ -449,7 +460,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(prune(&b.db), Ok(1));
+        assert_eq!(prune(&b.db, usize::MAX), Ok(1));
 
         let left =
             b.db.prepare("SELECT seq FROM inbox WHERE type = ?1 ORDER BY seq")
@@ -459,6 +470,70 @@ mod tests {
                 .collect::<rusqlite::Result<Vec<_>>>()
                 .unwrap();
         assert_eq!(left, vec![result, action, seq(3000)]);
+    }
+
+    #[test]
+    fn a_bounded_prune_deletes_every_free_row_over_several_calls_and_none_referenced() {
+        let mut b = Reader::new(0);
+        for minute in (0..27).chain([3000]) {
+            b.alive("a", minute);
+        }
+        for n in 0..3 {
+            b.db.execute(
+                "INSERT INTO inbox (id, type, time, data, links, outcome)
+                   VALUES (?1, ?2, '2026-01-01T00:00:00Z', '{}', '[]', 'noted')",
+                params![format!("post-{n}"), TASK_POSTED],
+            )
+            .unwrap();
+        }
+        let seq = |minute: i64| {
+            b.db.query_row(
+                "SELECT seq FROM inbox WHERE time = ?1",
+                [at(minute).to_string()],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        let (result, action) = (seq(25), seq(26));
+        b.db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('cli:1', 'default', 'implement', 'running', 'cli', 'cli');
+             INSERT INTO runs (task, step, agent, tmux, session)
+               VALUES (1, 'implement', 'implementer', 'priory-1', 's1');",
+        )
+        .unwrap();
+        b.db.execute(
+            "INSERT INTO results (run, task, step, outcome, summary, inbox)
+               VALUES (1, 1, 'implement', 'done', 'done', ?1)",
+            [result],
+        )
+        .unwrap();
+        b.db.execute(
+            "INSERT INTO actions (task, step, action, status, inbox)
+               VALUES (1, 'implement', 'open-pr', 'done', ?1)",
+            [action],
+        )
+        .unwrap();
+        let newest = seq(3000);
+
+        let mut calls = Vec::new();
+        loop {
+            let deleted = prune(&b.db, 10).unwrap();
+            calls.push(deleted);
+            if deleted < 10 {
+                break;
+            }
+        }
+
+        assert_eq!(calls, [10, 10, 8]);
+        let left =
+            b.db.prepare("SELECT seq FROM inbox WHERE type IN (?1, ?2) ORDER BY seq")
+                .unwrap()
+                .query_map([ALIVE, TASK_POSTED], |row| row.get::<_, i64>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+        assert_eq!(left, vec![result, action, newest]);
     }
 
     #[test]

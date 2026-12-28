@@ -22,6 +22,7 @@ lists every code a write can get.
 | `POST /api/tasks/{id}/review` | | `{"ok": "..."}`: the review is sent, or held until its undo ends. See [Reviews](serve.md#reviews) |
 | `DELETE /api/tasks/{id}/review/{call}` | | `{"ok": "..."}`: the review is undone. See [Reviews](serve.md#reviews) |
 | `POST /api/tasks/{id}/review/{call}/retry` | | `{"ok": "..."}`: a copy that did not reach GitHub tries again. See [Reviews](serve.md#reviews) |
+| `POST /api/pulls/{owner}/{name}/{number}/review...` | | The same five writes for a pull request no task holds. See [A pull request's review](serve.md#a-pull-requests-review) |
 | `POST /api/snooze` | `priory snooze KIND ID (--for D \| --until T \| --clear)` | as above |
 | `POST /api/ack` | `priory ack KIND ID [--person NAME]` | as above |
 | `POST /api/request` | `priory add TEXT` | `{"key": "<task key>", "id": <task id>, "outcome": "<what it did>"}`. See [Writes](#writes) |

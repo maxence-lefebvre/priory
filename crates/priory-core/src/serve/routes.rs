@@ -200,12 +200,27 @@ pub(super) fn lane(request: &Request) -> Lane {
     }
 }
 
-/// Whether requests for the same path share one computed body: the listings, and one task's detail.
-pub(super) fn shares(request: &Request) -> bool {
+/// The key under which requests share one computed body, or none for a request that computes its
+/// own: the listings and one task's detail by path, and the abbots by path and minute of `now`,
+/// since their schedules and day's spend follow the clock.
+pub(crate) fn shared_key(request: &Request, now: jiff::Timestamp) -> Option<String> {
+    if request.method != "GET" {
+        return None;
+    }
     let path = request.path.split('?').next().unwrap_or_default();
     let detail = |rest: &str| rest.parse::<i64>().is_ok();
-    request.method == "GET"
-        && (LISTED.contains(&path) || path.strip_prefix("/api/tasks/").is_some_and(detail))
+    if LISTED.contains(&path) || path.strip_prefix("/api/tasks/").is_some_and(detail) {
+        return Some(request.path.to_owned());
+    }
+    let abbot = |id: &str| !id.contains('/') && Write::of(path).is_none();
+    if path == "/api/abbots" || path.strip_prefix("/api/abbots/").is_some_and(abbot) {
+        return Some(format!(
+            "{}@{}",
+            request.path,
+            now.as_second().div_euclid(60)
+        ));
+    }
+    None
 }
 
 pub(super) fn route(
@@ -238,7 +253,7 @@ pub(super) fn route(
             write,
             Write::AbbotOrder
                 | Write::Runbook(runbooks::Act::New)
-                | Write::Review(_, super::reviews::Act::Send)
+                | Write::Review(_, super::reviews::Act::Send | super::reviews::Act::Merges)
                 | Write::Guide(_, super::guides::Act::Start)
         )
     });
@@ -314,8 +329,10 @@ pub(super) fn route(
     if let Some(id) = path.strip_prefix("/api/abbots/") {
         return abbot(db, home, served, id);
     }
-    if let Some((task, super::reviews::Act::Send)) = super::reviews::Act::of(path) {
-        return super::reviews::read(db, home, task, query);
+    if let Some((owner, act @ (super::reviews::Act::Send | super::reviews::Act::Merges))) =
+        super::reviews::Act::of(path)
+    {
+        return super::reviews::read(db, home, &served.repos, &owner, &act, query);
     }
     let read = match path {
         "/api/batches" => return batches(db, None),

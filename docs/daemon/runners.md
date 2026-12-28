@@ -223,7 +223,7 @@ every runner agrees on which lease ended at which message.
 
 Leases live in their own table. The inbox keeps each alive and diocese heartbeat only for a day
 after the newest one, so it does not grow by thousands of rows a day. Once an hour the daemon
-deletes the older ones.
+deletes the older ones, at most 1,000 a pass, and goes on in the next pass until none is left.
 
 On Postgres, an alive, claim or held message takes the time the database stored it, so the leases
 compare one clock. On herdr-bus, each message keeps its sender's time, so a takeover compares two

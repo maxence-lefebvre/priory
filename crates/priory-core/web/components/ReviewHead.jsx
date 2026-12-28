@@ -82,8 +82,8 @@ const SHOT_HINTS = [["] [", "next, previous screenshot"], ["Enter", "pin a note"
 export const Hints = memo(function Hints({ mode, place, shots, teammate = false }) {
   // S opens the screenshots, except while the quiz holds it.
   const all = place === "shots" ? SHOT_HINTS : shots && mode !== "quiz" ? [...HINTS[mode].slice(0, -2), ["S", "screenshots"], ...HINTS[mode].slice(-2)] : HINTS[mode];
-  // A pull request no task holds takes no comment and no answer.
-  const keys = teammate ? all.filter(([key]) => key !== "C" && key !== "A") : all;
+  // A pull request no task holds has no ask: A opens its review's end.
+  const keys = teammate ? all.map(([key, words]) => (key === "A" ? [key, "your review"] : [key, words])) : all;
   return <p className="rvhints" aria-hidden="true">{keys.map(([key, words]) => <span key={key}><kbd>{key}</kbd>{words}</span>)}</p>;
 });
 
