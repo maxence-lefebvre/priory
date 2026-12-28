@@ -10,12 +10,12 @@ pub(super) fn lost(
     if run.ready || !run.resumes {
         return Ok(false);
     }
-    let screen = runtime::screen(&run.tmux).join("\n");
-    if harness_of(factory, &run.agent).lost(&screen, &run.session) {
+    let rows = runtime::last_words(&run.tmux);
+    if harness_of(factory, &run.agent).lost(&rows.join("\n"), &run.session) {
         return Ok(true);
     }
     // A transcript gone from the path the harness reported is evidence; an unread path is not.
-    if !screen.trim().is_empty() {
+    if rows.iter().any(|row| !row.starts_with("Pane is dead")) {
         return Ok(false);
     }
     Ok(
