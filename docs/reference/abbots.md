@@ -218,7 +218,7 @@ and does not end with `-compact`.
 
 - Each trigger in `triggers` gives its tasks the abbot's `lane` when the trigger names none.
 - Each such trigger gives its tasks the label `abbot=<id>`, beside its own `labels`. The label is
-  how `priory abbots` and the web view's abbot panel find the abbot's items.
+  how `priory abbots` and the web view's abbot page find the abbot's items.
 - A task with no `abbot` label shows in no abbot's lists.
 - Only an abbot's own triggers, and its workers, set the `abbot` label. `priory check` refuses it on any other
   trigger, and `priory request`, `priory add` and the web view's add refuse `--label abbot=...`.

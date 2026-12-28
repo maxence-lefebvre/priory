@@ -71,16 +71,42 @@ const WAKES = [
 /** An abbot awake with two running workers, one ended, and five wakes. */
 export const BUSY = { ...NEAR_CAP, spend: { ...NEAR_CAP.spend, today: 1.2, workers: 2 }, workers: WORKERS, wakes: WAKES };
 
+// Its plan's issues as `/api/abbots/{id}` serves them: one per state, with the tasks given out for each.
+const ISSUES = [
+  { id: "ENG-40", title: "Agree the admin shell's routes", waits: null, done: true, state: "done", on: [], tasks: [], tasks_left_out: 0 },
+  { id: "ENG-41", title: "Shell layout behind the admin flag", waits: null, done: false, state: "running", on: [], tasks: [{ id: 21, key: "cli:rollback-api", title: "Build the shell layout", workflow: "implement", state: "running", since: todayAt("09:02"), runner: null }], tasks_left_out: 0 },
+  { id: "ENG-43", title: "Approve the users grid design", waits: null, done: false, state: "your_turn", on: [], tasks: [{ id: 23, key: "cli:users-grid", title: "Design the users grid", workflow: "plan", state: "asleep", since: todayAt("09:20"), runner: null }], tasks_left_out: 2 },
+  { id: "ENG-44", title: "Migrate the audit log", waits: null, done: false, state: "stopped", on: [], tasks: [{ id: 24, key: "cli:audit-log", title: "Copy the audit rows", workflow: "implement", state: "blocked", since: todayAt("08:40"), runner: null }], tasks_left_out: 0 },
+  { id: "ENG-42", title: "Move the users table to the new grid", waits: "ENG-41 merges", done: false, state: "waiting", on: ["ENG-41"], tasks: [], tasks_left_out: 0 },
+  { id: "ENG-45", title: HOSTILE, waits: null, done: false, state: "next", on: [], tasks: [], tasks_left_out: 0 },
+];
+
 /** Three projects: one with a plan part done, one whose plan is Markdown, one with no plan yet. */
 export const PROJECTS = [
-  { key: "admin", name: "Admin redesign", goal: "The new admin shell behind a flag by January 15.", source: { linear: "admin-redesign-1a2b" }, workers: { running: 1, max: 2 }, next_wake: todayAt("09:00"), journal: "abbot-bonjour.admin", progress: { done: 3, planned: 8 }, plan_text: null, next: [
-    { id: "ENG-41", title: "Shell layout behind the admin flag", waits: "Running since 09:02" },
-    { id: "ENG-42", title: "Move the users table to the new grid", waits: "Waits on ENG-41 merging" },
-    { id: "ENG-45", title: HOSTILE, waits: null },
-  ] },
-  { key: "billing", name: "Billing export", goal: "Export invoices as CSV.", source: { label: "team=billing" }, workers: { running: 0, max: 1 }, next_wake: todayAt("08:30"), journal: "abbot-bonjour.billing", progress: null, plan_text: "First the schema, then the export job.", next: [] },
-  { key: "docs", name: "Docs site", goal: "A searchable docs site.", source: { label: "team=docs" }, workers: { running: 0, max: null }, next_wake: todayAt("09:00"), journal: "abbot-bonjour.docs", progress: null, plan_text: null, next: [] },
+  { key: "admin", name: "Admin redesign", goal: "The new admin shell behind a flag by January 15.", source: { linear: "admin-redesign-1a2b" }, workers: { running: 1, max: 2 }, next_wake: todayAt("09:00"), journal: "abbot-bonjour.admin", progress: { done: 1, planned: 6 }, plan_text: null, next: ISSUES.slice(1, 4).map(({ id, title, waits }) => ({ id, title, waits })), issues: ISSUES, issues_left_out: 0 },
+  { key: "billing", name: "Billing export", goal: "Export invoices as CSV.", source: { label: "team=billing" }, workers: { running: 0, max: 1 }, next_wake: todayAt("08:30"), journal: "abbot-bonjour.billing", progress: null, plan_text: "First the schema, then the export job.", next: [], issues: [], issues_left_out: 0 },
+  { key: "docs", name: "Docs site", goal: "A searchable docs site.", source: { label: "team=docs" }, workers: { running: 0, max: null }, next_wake: todayAt("09:00"), journal: "abbot-bonjour.docs", progress: null, plan_text: null, next: [], issues: [], issues_left_out: 0 },
 ];
 
 /** A chief of staff: an awake abbot with workers, wakes and three projects. */
 export const CHIEF = { ...BUSY, name: "Chief", description: "Runs the admin, billing and docs projects to done.", projects: PROJECTS };
+
+/** An abbot whose day cap is spent: its wakes wait for the next budget day. */
+export const CAPPED = { ...ASLEEP, state: "capped", state_since: null, state_until: null, spend: { today: 3.2, day: 3, hour: 0.2, burn: 1, rate: null, workers: 0, unpriced: false } };
+
+/** An abbot another runner runs, whose last post is two hours old. */
+export const OFFLINE = { ...BUSY, from: { runner: "desktop", at: new Date(Date.now() - 2 * 3600 * 1000).toISOString() }, workers: WORKERS.map((worker) => ({ ...worker, id: `desktop:${worker.key}` })) };
+
+const NAMES = ["Bonjour", "Lookout", "Scribe", "Keeper", "Herald", "Warden", "Tally", "Ferry"];
+
+/** Eight abbots for the directory, in factory order: their faces, and each one's panel, in every state a row says. */
+export const EIGHT = NAMES.map((name) => ({ id: name.toLowerCase(), name, avatar: null }));
+export const EIGHT_PANELS = NAMES.map((name, index) => {
+  const id = name.toLowerCase();
+  const base = { id, name, journal: `abbot-${id}`, description: null };
+  const panels = [
+    { ...CHIEF, needs: [ASK] }, { ...BUSY, needs: [] }, { ...ASLEEP, automations: [STANDUP] }, { ...PAUSED, needs: [] },
+    { ...CAPPED, automations: [STANDUP] }, { ...OFFLINE, needs: [] }, { ...ASLEEP, automations: [] }, { ...NEAR_CAP, needs: [ASK, { ...ASK, id: 5 }] },
+  ];
+  return { ...panels[index], ...base };
+});

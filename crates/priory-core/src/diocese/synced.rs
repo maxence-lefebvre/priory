@@ -72,15 +72,22 @@ fn logged(name: &str) -> (Cut, Connection) {
     (log, open(Path::new(":memory:")).unwrap())
 }
 
-/// Each grant as a line: id, session, run, revoked and deadline.
+/// Each grant as a line: id, session, run and revoked. Each log stamps its grants with its own
+/// clock, so two logs' deadlines differ by a second when one ticks between them: the line leaves
+/// the deadline out, and each one must be set and in the future.
 fn grants(db: &Connection) -> Vec<String> {
+    let now = jiff::Timestamp::now().as_second();
     db.prepare("SELECT id, session, run, revoked, deadline FROM grants ORDER BY id")
         .unwrap()
         .query_map([], |row| {
             let (id, session, run): (String, Option<String>, Option<i64>) =
                 (row.get(0)?, row.get(1)?, row.get(2)?);
-            let (revoked, deadline): (bool, i64) = (row.get(3)?, row.get(4)?);
-            Ok(format!("{id} {session:?} {run:?} {revoked} {deadline}"))
+            let (revoked, deadline): (bool, Option<i64>) = (row.get(3)?, row.get(4)?);
+            assert!(
+                deadline.is_some_and(|deadline| deadline > now),
+                "grant {id} has deadline {deadline:?}, not after {now}"
+            );
+            Ok(format!("{id} {session:?} {run:?} {revoked}"))
         })
         .unwrap()
         .collect::<rusqlite::Result<_>>()

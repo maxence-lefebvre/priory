@@ -1,5 +1,5 @@
-//! A video under way to another runner on a slow, distant link: asks posted meanwhile reach it as
-//! soon as with nothing under way, and none later than the one before, since the owner sends a few
+//! A video under way to another runner on a slow, distant link: asks posted meanwhile reach it
+//! within seconds, and none later than the one before, since the owner sends a few
 //! parts a second, after every other message, and a reader acknowledges parts together
 //! (docs/daemon/asks.md#another-runners-pictures).
 
@@ -9,6 +9,8 @@ use super::*;
 /// 20 Mbit/s each way, 120 ms away: a runner across an ocean from its log.
 const SLOW: u64 = 20_000_000 / 8;
 const DISTANT: Duration = Duration::from_millis(120);
+/// The slowest an ask may reach `b` while the video is under way.
+const SLOWEST: Duration = Duration::from_secs(10);
 /// How many of runner `a`'s asks runner `b` lists.
 fn mirrored(b: &Setup) -> usize {
     let output = b.priory(&["asks", "--json"]);
@@ -89,11 +91,11 @@ fn an_ask_reaches_a_slow_runner_as_soon_while_a_5_mb_video_is_under_way_to_it() 
     server.wait().unwrap();
 
     eprintln!("asks reached b in {quiet:?} with nothing under way, {busy:?} with a video");
-    // A pass that posts the minute's alive message and reports costs a few round trips more, so
-    // one ask in a few takes about 3 seconds longer, with a video or without.
-    let (slowest, quiet_slowest) = (busy.iter().max().unwrap(), quiet.iter().max().unwrap());
+    // Fixed, as the pass's pace moves the quiet asks. Beside a video they took at most 7.2 s in 80
+    // runs, and 39 to 48 s when the owner sent the parts before its other messages.
+    let slowest = busy.iter().max().unwrap();
     assert!(
-        *slowest < *quiet_slowest + Duration::from_secs(3),
+        *slowest < SLOWEST,
         "{busy:?} with a video under way, against {quiet:?}"
     );
     assert!(
