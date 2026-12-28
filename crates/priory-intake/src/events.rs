@@ -1820,7 +1820,7 @@ pub struct Watched {
     /// True for an open wait or hold on a pull request no active task of the runner works on, so
     /// another runner may start a task for a comment on it. Absent on any other watch.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub waits_only: Option<bool>,
+    pub only_waits: Option<bool>,
 }
 
 /// The diocese's view daemon says the log is up, once a minute. A runner's lease does not run

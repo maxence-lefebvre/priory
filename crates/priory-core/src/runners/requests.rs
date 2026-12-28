@@ -178,7 +178,7 @@ pub(crate) fn posted(tx: &Transaction, message: &Message, trace: &Trace) -> rusq
     tx.execute("DELETE FROM postings WHERE runner = ?1", [runner])?;
     let watches = message.data["watches"].as_array().into_iter().flatten();
     // A comment's request never goes to a task that only waits on the pull request.
-    let worked = watches.filter(|watch| watch["waits_only"] != true);
+    let worked = watches.filter(|watch| watch["only_waits"] != true);
     for resource in worked.filter_map(|watch| watch["resource"].as_str()) {
         tx.execute(
             "INSERT OR IGNORE INTO postings (runner, resource, time) VALUES (?1, ?2, ?3)",

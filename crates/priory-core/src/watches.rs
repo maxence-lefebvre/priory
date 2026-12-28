@@ -45,8 +45,8 @@ pub(crate) fn post(
     let watches: Vec<Watched> = (crate::state::watched(db)?.into_iter())
         .map(|watch| {
             let pull = watch.0.starts_with("github:") && watch.0.contains('#');
-            let waits_only = pull && watch.2 == 0 && !worked.contains(&watch.0);
-            (watch, false, waits_only)
+            let only_waits = pull && watch.2 == 0 && !worked.contains(&watch.0);
+            (watch, false, only_waits)
         })
         .chain(held.into_iter().map(|watch| (watch, true, false)))
         .collect();
@@ -59,13 +59,13 @@ pub(crate) fn post(
     }
     let listed: Vec<_> = watches
         .iter()
-        .map(|((resource, since, rank), runbook, waits_only)| {
+        .map(|((resource, since, rank), runbook, only_waits)| {
             let mut watch = json!({ "resource": resource, "since": since, "rank": rank });
             if *runbook {
                 watch["runbook"] = json!(true);
             }
-            if *waits_only {
-                watch["waits_only"] = json!(true);
+            if *only_waits {
+                watch["only_waits"] = json!(true);
             }
             watch
         })
