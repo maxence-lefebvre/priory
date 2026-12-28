@@ -370,6 +370,12 @@ const WATCHED: &str = "SELECT resource, since, rank FROM (
                -- The `+` drops the column's text affinity, which would keep `inbox_closed_pulls` unused.
                = +closed_subscriptions.resource)
            UNION ALL
+           -- A pull request a task done inside the reopen window waited on: feedback on it reopens
+           -- that task, so another runner leaves the feedback's request to this one.
+           SELECT 7, waits.id, waits.resource, tasks.changed, 2 FROM waits
+           JOIN tasks ON tasks.id = waits.task AND tasks.state = 'done'
+           WHERE waits.kind = 'pull_request' AND julianday('now') - julianday(tasks.changed) < ?1
+           UNION ALL
            -- A Linear pool item, whose label edits change the zone the picker reads.
            SELECT 5, pool_items.rowid, pool_items.key, pool_items.entered, 2 FROM pool_items
            WHERE pool_items.key GLOB 'linear:*'
@@ -400,7 +406,8 @@ const WATCHED: &str = "SELECT resource, since, rank FROM (
 /// was dropped, then the branch of each
 /// active task, or of a task done in the last 10 minutes whose branch no event named yet, so the
 /// intake sees a pull request its worker opened itself, then each pull request whose close ended a
-/// subscription of a task still active or done for under 8 days, then each Linear issue a pool
+/// subscription of a task still active or done for under 8 days, then each pull request a task
+/// done for under 7 days waited on, then each Linear issue a pool
 /// holds, from its entry on, then each open deploy hold's pull request until it merges and its
 /// commit in its environment after. Each comes with its rank: 0 for an open wait or hold, 1 for an active
 /// task, 2 for one that ended or a pool item, 3 for a closed pull request, whose feedback the intake
