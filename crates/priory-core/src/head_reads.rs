@@ -13,6 +13,8 @@ pub(crate) struct Head {
     pub(crate) sha: String,
     pub(crate) running: u64,
     pub(crate) names: Vec<String>,
+    /// The workflows with a run not completed at the head, when the read listed them.
+    pub(crate) workflows: Option<Vec<String>>,
 }
 
 /// The inbox type of a read of a pull request's head, which names the head it read.
@@ -57,6 +59,24 @@ pub(crate) fn read(
     Ok(None)
 }
 
+/// Makes the next read of the head `head` of `resource` list its workflow runs too.
+pub(crate) fn list_runs(tx: &Transaction, resource: &str, head: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO head_read_runs (resource, head_sha) VALUES (?1, ?2)",
+        params![resource, head],
+    )?;
+    Ok(())
+}
+
+/// Whether the read of the head `head` of `resource` lists its workflow runs too.
+pub(crate) fn lists_runs(db: &Connection, resource: &str, head: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM head_read_runs WHERE resource = ?1 AND head_sha = ?2)",
+        params![resource, head],
+        |row| row.get(0),
+    )
+}
+
 /// The reads to start now: each pull request, the red head and its check's inbox entry.
 pub(crate) fn due(db: &Connection) -> rusqlite::Result<Vec<(String, String, i64)>> {
     db.prepare(
@@ -94,16 +114,24 @@ pub(crate) fn found(
         tx.commit()?;
         return Ok(Vec::new());
     }
+    tx.execute(
+        "DELETE FROM head_read_runs WHERE resource = ?1 AND head_sha = ?2",
+        params![resource, head],
+    )?;
     let mut data = json!({ "repo": repo, "pull_request": number, "red_head": head, "red": seq });
     match found {
         Ok(Head {
             sha,
             running,
             names,
+            workflows,
         }) => {
             data["head_sha"] = json!(sha);
             data["running"] = json!(running);
             data["running_names"] = json!(names);
+            if let Some(workflows) = workflows {
+                data["running_workflows"] = json!(workflows);
+            }
         }
         Err(error) => data["error"] = json!(crate::judge::cut(&error, 500)),
     }

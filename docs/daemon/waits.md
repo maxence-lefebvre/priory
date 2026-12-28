@@ -696,10 +696,15 @@ each of them at that commit, the daemon reads the pull request's head on GitHub 
 asks anyone. It uses the read of [Red checks with no wait](#red-checks-with-no-wait), which names
 the checks still running at the head too, and only a read made after the result counts:
 
+When a red check came from a GitHub Actions workflow, the read also lists the workflow runs at the
+head that have not completed. That costs one more request, and only this read makes it. A run of
+the same workflow can still bring a red check back before GitHub lists it: a workflow's `gate` job
+that needs another job has no check until that job ends. A run of another workflow does not count.
+
 | What the read says | Effect |
 | ------------------ | ------ |
 | Nothing yet, or the read failed | the gate waits: a failed read is not known yet, never red. The rerun's own check event or `ci_timeout` decides |
-| A red check runs again at the head | the gate waits. When the rerun passes, the task goes on as at any green check |
+| A red check runs again at the head, or the workflow that made it has a run queued or running there | the gate waits. When the rerun passes, the task goes on as at any green check. `ci_timeout` ends the wait |
 | The head moved | wakes the agent with the moved-head line of [Checks that stay pending](#checks-that-stay-pending) |
 | No red check runs again | wakes the agent: `wait 3 fired: checks at abc0000 are still red, and no rerun of them is queued or running on GitHub. Fix them, or rerun them if your change cannot have caused them.` |
 
@@ -710,7 +715,7 @@ fails the same way](#a-fix-that-fails-the-same-way), counts:
 | ------- | ------ |
 | A rerun that was cancelled | decided nothing, so the agent hears once that it needs another: `wait 3 fired: the rerun of test at abc0000 was cancelled, so it decided nothing.` |
 | The second, a rerun that fails the same way | wakes the agent once more, to treat it as a real failure: `wait 3 fired: checks at abc0000 failed again after a rerun, with no new commit, as they did before. Treat it as a real failure: read the logs and fix it, or rerun it only if they show your change cannot have caused it.` |
-| The third | asks a person, named `ci-rerun-exhausted-<task>-<wait>`, with the options `try again` and `stop`. The daemon records it as [`factory.loop.stopped`](../trace-schema.md#factoryloopstopped) with the reason `ci-rerun-exhausted`. An answer ends the streak, as for a fix |
+| The third | first reads the head when a red check came from a workflow, and waits while a run of that workflow is queued or running there. Then it asks a person, named `ci-rerun-exhausted-<task>-<wait>`, with the options `try again` and `stop`. The daemon records it as [`factory.loop.stopped`](../trace-schema.md#factoryloopstopped) with the reason `ci-rerun-exhausted`. An answer ends the streak, as for a fix |
 
 Three attempts allow one rerun for a flaky check and one look into a failure that came back, and
 stop a loop of reruns that changes nothing. The question:
@@ -729,8 +734,15 @@ and judge the green checks, so the task goes on with no answer.
 
 Known limits:
 
-- A check matches a running one by name. A check whose name on GitHub's rollup differs from the
-  intake's looks not running, so the agent is woken instead of the gate waiting.
+- A check that no Actions workflow made, such as a commit status or another app's check, matches a
+  running one by name only. So does a check on a head that two pull requests share. A check whose
+  name on GitHub's rollup differs from the intake's looks not running, so the agent is woken
+  instead of the gate waiting.
+- A token that may not read Actions gets no list of runs, so the gate matches by name only. So
+  does a read stored before the list existed. The list reads the first 100 runs at the head.
+- The first red check, and the second attempt, wake the agent with no read. So a red `gate` whose
+  only failure is a cancelled job still wakes the agent once while another run of its workflow
+  goes on.
 - A failed read leaves the gate to `ci_timeout` when no check event follows.
 
 ### A red base branch
