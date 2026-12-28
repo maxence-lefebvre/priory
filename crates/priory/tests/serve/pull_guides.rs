@@ -119,7 +119,10 @@ fn posted(address: &str, path: &str, body: &str) -> Value {
     serde_json::from_str(&body).unwrap()
 }
 
-fn statuses(setup: &Setup) -> Vec<(String, Option<String>, Option<i64>, Option<String>)> {
+/// A `factory.guide.called` record: its status, repository, pull request and task.
+type Record = (String, Option<String>, Option<i64>, Option<String>);
+
+fn statuses(setup: &Setup) -> Vec<Record> {
     setup
         .db()
         .prepare(
