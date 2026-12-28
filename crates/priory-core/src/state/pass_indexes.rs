@@ -75,7 +75,8 @@ fn a_pass_reads_no_growing_table_whole_once_analyzed() {
     let mut db = Connection::open_in_memory().unwrap();
     apply(&mut db, true).unwrap();
     db.execute_batch(
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+        "PRAGMA foreign_keys = OFF;
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
          INSERT INTO outbox (task, run, text, state) SELECT i % 1000 + 1, i % 2000 + 1, 'x',
            CASE WHEN i % 50 = 0 THEN 'queued' ELSE 'confirmed' END FROM n;
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
@@ -117,7 +118,8 @@ fn the_wait_read_from_an_asks_name_is_the_wait_it_names() {
     let mut db = Connection::open_in_memory().unwrap();
     apply(&mut db, true).unwrap();
     db.execute_batch(
-        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+        "PRAGMA foreign_keys = OFF;
+         INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
            VALUES (12, 'k', 'w', 's', 'running', 't', 'e');
          INSERT INTO waits (id, task, run, kind, resource, head_sha, withdrawn, withdrawn_at,
              withdrawn_reason, daemon)
