@@ -316,11 +316,14 @@ fn apply_act(
             }
             Some(_) => {}
         }
-        let Some((task, now)) = tx
+        let Some(task) = super::holder(tx, key)? else {
+            return Ok(Err(format!("runner {me} has no task {key}")));
+        };
+        let Some(now) = tx
             .query_row(
-                "SELECT id, generation FROM tasks WHERE key = ?1 ORDER BY id DESC LIMIT 1",
-                [key],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+                "SELECT generation FROM tasks WHERE id = ?1",
+                [task],
+                |row| row.get::<_, i64>(0),
             )
             .optional()?
         else {
@@ -338,6 +341,7 @@ fn apply_act(
             hold: None,
             text: data["text"].as_str().map(str::to_owned),
             pull_request: None,
+            resume: false,
             expected: None,
             now: false,
             prompt: None,

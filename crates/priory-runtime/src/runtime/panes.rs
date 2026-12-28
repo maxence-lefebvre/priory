@@ -284,6 +284,24 @@ pub fn screen(name: &str) -> Vec<String> {
     shown(&format!("={name}:"), true)
 }
 
+/// As `screen`, with the last 50 rows of scrollback: tmux 3.8 scrolls a dead pane's last words off
+/// its screen when it draws "Pane is dead".
+pub fn last_words(name: &str) -> Vec<String> {
+    let mut capture = tmux();
+    let target = format!("={name}:");
+    capture.args(["capture-pane", "-p", "-J", "-S", "-50", "-t", &target]);
+    asked(&mut capture)
+        .map(|shown| {
+            shown
+                .lines()
+                .map(str::trim_end)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The last 30 non-empty lines on `pane`, whichever pane of its session is active: none once it is
 /// gone or the daemon was told to stop, or `Unknown` when tmux gave no answer within the loop
 /// timeout or a capture of it got no answer a short while ago.

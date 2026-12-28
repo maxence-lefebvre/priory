@@ -48,6 +48,7 @@ macro_rules! counts {
 
 mod admission;
 mod answers;
+mod checkpoint;
 mod delivery;
 mod dialogs;
 mod drained;
@@ -73,6 +74,7 @@ mod versions;
 
 pub(crate) use admission::*;
 pub(crate) use answers::*;
+pub(crate) use checkpoint::timed as checkpoints_timed;
 pub use delivery::*;
 pub(crate) use dialogs::*;
 pub(crate) use drained::*;
@@ -96,6 +98,8 @@ use schema_v261::*;
 pub(crate) use unpasted::*;
 use versions::*;
 
+#[cfg(test)]
+mod lost_session_tests;
 #[cfg(test)]
 mod move_line_tests;
 
