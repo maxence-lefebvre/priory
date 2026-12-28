@@ -98,6 +98,12 @@ about 1.9 s a start. The rest of the pass, about 1 s, is the 5 starts' tmux sess
 the same before and after. Together the adds take longer, since they share the disk, but no pass
 waits for them.
 
+Adding the worktree at its own path, instead of in a staging folder moved into place, costs no
+pass time. In 5 runs a side, taken in turns at load 8 to 17, the longest pass had a median of
+1.58 s with the staging folder and 1.72 s without it, with one run at 3.20 s. At that load
+neither side keeps every pass under 1 s: the 5 starts' tmux sessions and writes take the pass
+over it.
+
 ## The ranking
 
 1. **The messages phase on a distant log.** Each pass reads up to 100 messages and acknowledges
