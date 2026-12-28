@@ -516,6 +516,27 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn a_jailed_runs_own_socket_takes_its_own_lines_and_refuses_the_rest() {
+        let own = |line: &str| foreign(line, "s1");
+        assert_eq!(own(r#"{"session":"s1","event":"Stop"}"#), None);
+        assert_eq!(
+            own(r#"{"comment":"comment","on":"r","text":"Done","session":"s1"}"#),
+            None
+        );
+        let enveloped =
+            serde_json::json!({ "call": "c", "line": r#"{"session":"s1","event":"Stop"}"# });
+        assert_eq!(own(&enveloped.to_string()), None);
+        for refused in [
+            r#"{"session":"s2","event":"Stop"}"#,
+            r#"{"sandbox_refused":{"session":"s2","host":"a.com","port":443,"reason":"r"}}"#,
+            r#"{"act":"cancel","task":1}"#,
+            r#"{"comment":"comment","on":"r","text":"Done","session":"s2"}"#,
+        ] {
+            assert!(own(refused).is_some(), "{refused}");
+        }
+    }
+
+    #[test]
     fn a_persons_write_with_a_call_id_applies_between_two_steps_once() {
         let dir = std::env::temp_dir().join(format!("priory-enveloped-{}", std::process::id()));
         fs::create_dir_all(dir.join("workflows")).unwrap();
