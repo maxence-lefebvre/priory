@@ -52,7 +52,7 @@ fn a_pull_request_merged_before_its_first_read_says_its_head_is_in_the_base() {
     merge(&setup, &repo);
     let address = serve(&mut setup);
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     let reason = format!("head {} is already in main", &head[..12]);
     assert_eq!(diff, json!({ "state": "none", "reason": reason }));
