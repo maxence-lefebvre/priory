@@ -466,6 +466,44 @@ fn held_starts_a_commit_made_on_a_detached_head_while_the_daemon_is_down_blocks_
 }
 
 #[test]
+fn held_starts_a_folder_that_stays_while_its_task_is_held_blocks_the_task_once_released() {
+    let mut setup = Setup::new("held-hold");
+    setup.hold(HOLD);
+    setup.publish(&requested(1));
+    setup.start();
+    until_held(&setup, 1);
+    let held = setup.priory(&["hold", "1", "--reason", "later"]);
+    assert!(held.status.success(), "{held:?}");
+    setup.until("tasks", |rows| rows[0][4] == "held");
+    setup.crash();
+    let path = worktree(&setup, "1");
+    run_git(&path, &["checkout", "-q", "--detach"]);
+    fs::write(path.join("mine.txt"), "a person's work").unwrap();
+    run_git(&path, &["add", "."]);
+    let who = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+    run_git(&path, &[&who[..], &["commit", "-q", "-m", "mine"]].concat());
+    let commit = run_git(&path, &["rev-parse", "HEAD"]);
+
+    setup.start();
+    settled(&setup);
+    let released = setup.priory(&["release", "1"]);
+    assert!(released.status.success(), "{released:?}");
+
+    let tasks = setup.until("tasks", |rows| {
+        rows[0][4] != "queued" && rows[0][4] != "held"
+    });
+    setup.release(HOLD);
+    settled(&setup);
+    assert_eq!(tasks[0][4], "blocked", "{tasks:?}");
+    assert!(
+        tasks[0][7].contains("its HEAD is a commit that no other ref holds"),
+        "{tasks:?}"
+    );
+    assert!(setup.rows("runs").is_empty());
+    assert_eq!(run_git(&path, &["rev-parse", "HEAD"]), commit);
+}
+
+#[test]
 fn held_starts_a_half_made_folder_that_cannot_go_to_the_trash_blocks_its_task() {
     let mut setup = Setup::new("held-other-disk");
     setup.recipes(r#"setup = { shell = "echo ran >> $FAKE_DIR/set-up" }"#);
