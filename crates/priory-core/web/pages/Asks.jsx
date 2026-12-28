@@ -32,6 +32,7 @@ import { LinkCards } from "../components/LinkCards.jsx";
 import { reviewHref, reviewable } from "../review.js";
 import { AskSections, CommandBlock, Recommended, RiskLine, RunnerNotes, useAskTask, useGoBatch } from "../components/AskSections.jsx";
 import { Line1 } from "../components/Lists.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 
 // What the page holds beyond the reads: the answer in flight, { id, text }; the option the first tap
 // armed, { id, revision, text, at, timer }; each ask's draft, note and open write form; whether the
@@ -935,7 +936,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
     if (text && writeShown(answers.get().writing.has(ask.id), writeLock(ask, lockOf(ask, task, batchRead)), Boolean(answers.get().pending)) === "form") answer(ask, text, true);
   };
   const writeForm = shown === "form"
-    ? <form className="writeform" onSubmit={submit}><label className="sr" htmlFor="draft">Your answer</label><textarea id="draft" name="text" rows="3" ref={keepDraft} value={drafts.get(ask.id) || ""} onChange={(event) => typeDraft(ask, event.target.value)} /><button type="submit" className="btn primary" aria-disabled={pending ? "true" : undefined} aria-busy={pending ? "true" : undefined}>{pending ? <><Busy />Sending…</> : "Send"}</button></form>
+    ? <form className="writeform" onSubmit={submit}><label className="sr" htmlFor="draft">Your answer</label><textarea id="draft" name="text" rows="3" ref={keepDraft} value={drafts.get(ask.id) || ""} onKeyDown={sendKey} onChange={(event) => typeDraft(ask, event.target.value)} /><button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={pending ? "true" : undefined} aria-busy={pending ? "true" : undefined}>{pending ? <><Busy />Sending…</> : <>Send<SendKbd /></>}</button></form>
     : <button type="button" className="ghost write" aria-disabled={shown === "disabled" ? "true" : "false"} aria-describedby={choiceOnly ? "write-locked" : undefined} onClick={acting(shown === "disabled", () => startWriting(ask))}><Icon name="pencil" size="s15" />Write an answer</button>;
   const snoozeButtons = !ask.task || owner || locked === "offline" ? null
     : ask.snoozed_until

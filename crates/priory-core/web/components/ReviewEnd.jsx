@@ -12,6 +12,7 @@ import { AskOption } from "./AskOption.jsx";
 import { Countdown } from "./Countdown.jsx";
 import { Icon } from "./Icon.jsx";
 import { Rebase } from "./Rebase.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "./SendKey.jsx";
 
 const clock = () => Date.now();
 
@@ -440,8 +441,8 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
               <div className="outwrite" data-sends={text.trim() ? "" : undefined}>
                 {ending.revision != null && ending.revision !== waits.revision ? <p className="note warn" role="status">{`You wrote this answer for revision ${ending.revision}. The question changed since: read revision ${waits.revision} before you send it.`}</p> : null}
                 <label htmlFor="rvanswer">Your answer<small>{`It goes to the agent only, with ${words === "no comment" ? "your review" : `the ${words}`}. GitHub gets the comments and the summary, not this answer.`}</small></label>
-                <textarea id="rvanswer" className="field" rows={2} ref={answerField} value={text} onChange={(event) => setText(event.target.value)} />
-                <button type="button" className="btn primary" disabled={off || !text.trim()} onClick={(event) => takes(event) && choose(text.trim(), true)}>{`Send the answer${goesWith}`}</button>
+                <textarea id="rvanswer" className="field" rows={2} ref={answerField} value={text} onKeyDown={sendKey} onChange={(event) => setText(event.target.value)} />
+                <button type="button" className="btn primary" {...SEND_KEY} disabled={off || !text.trim()} onClick={(event) => takes(event) && choose(text.trim(), true)}>{`Send the answer${goesWith}`}<SendKbd /></button>
               </div>
             ) : null}
             <p className="outmore">

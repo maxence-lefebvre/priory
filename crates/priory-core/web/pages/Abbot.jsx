@@ -33,6 +33,7 @@ import { ItemRow } from "./DeskActs.jsx";
 import { JournalReader, entryIn } from "./Journals.jsx";
 import { listClass, usePlace } from "./place.js";
 import { Line1 } from "../components/Lists.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 
 export const Abbot = memo(function Abbot() {
   const { size, href = "/abbots" } = usePlace();
@@ -478,7 +479,7 @@ const Composer = memo(function Composer({ panel }) {
     sendTo(panel.id);
   };
   const onKeyDown = (event) => {
-    if (!entersSend(event, fine())) return;
+    if (sendKey(event) || !entersSend(event, fine())) return;
     event.preventDefault();
     sendTo(panel.id);
   };
@@ -487,7 +488,7 @@ const Composer = memo(function Composer({ panel }) {
       <label className="sr" htmlFor="abbot-say">{`Message ${panel.name}`}</label>
       <textarea id="abbot-say" name="text" rows="2" placeholder={`Message ${panel.name}`} enterKeyHint="enter" value={text}
         onChange={(event) => draftTo(panel.id, event.target.value)} onKeyDown={onKeyDown} />
-      <button type="submit" className="btn primary" aria-disabled={text.trim() ? undefined : "true"}>Send</button>
+      <button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={text.trim() ? undefined : "true"}>Send<SendKbd /></button>
     </form>
   );
 });

@@ -104,7 +104,7 @@ test("the empty conversation shows while its journal reads are off, with the mes
   const html = draw(t, EMPTY, [], { read: false });
   assert.match(html, /Bonjour has said nothing yet\. Write below to start\./);
   assert.match(html, /<label class="sr" for="abbot-say">Message Bonjour<\/label><textarea id="abbot-say"/);
-  assert.match(html, /<button type="submit" class="btn primary" aria-disabled="true">Send<\/button>/);
+  assert.match(html, /<button type="submit" class="btn primary" data-sendkey="" aria-keyshortcuts="Control\+Enter Meta\+Enter" aria-disabled="true">Send<kbd class="sendkbd" aria-hidden="true">Ctrl Enter<\/kbd><\/button>/);
 });
 
 test("the person's messages sit in the exchange: confirmed, sending, or failed with a retry", (t) => {
@@ -408,7 +408,7 @@ test("while the person types on a short screen, the dock folds the options to on
   const html = dock(true);
   assert.doesNotMatch(html, /data-answer/, "no option shows, so none answers");
   assert.match(html, /<button type="button" class="afold" aria-expanded="false"><span>Answer <b>Post the summary to the team channel\?<\/b><\/span>/);
-  assert.match(html, /<textarea id="abbot-say"[^>]*><\/textarea><button type="submit" class="btn primary"[^>]*>Send<\/button>/);
+  assert.match(html, /<textarea id="abbot-say"[^>]*><\/textarea><button type="submit" class="btn primary"[^>]*>Send<kbd[^>]*>Ctrl Enter<\/kbd><\/button>/);
   assert.match(dock(false), /data-answer="0"/);
 });
 

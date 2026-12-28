@@ -18,6 +18,7 @@ import { useReport, useReports, useStore, useTasks } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { listClass, usePlace } from "./place.js";
 import { LinkCards } from "../components/LinkCards.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 
 // What the page holds beyond the reads, kept from one visit to the next: each row's pick waiting
 // out its Undo, then in flight; each row's last refusal; the search text, null while it is closed; the row
@@ -244,8 +245,8 @@ const Compose = memo(function Compose({ row, open, newest, failed, remarking, re
       <label className="sr" htmlFor="report-draft">{`${verb} on this row`}</label>
       {/* Opening the field puts the caret in it; a refresh keeps the element, so the caret stays. */}
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
-      <textarea id="report-draft" name="text" rows="2" autoFocus placeholder={open.replyTo == null ? "Comment on this row" : "Reply in this thread"} value={open.text} onChange={(event) => set({ compose: { ...page.get().compose, text: event.target.value } })} />
-      <p className="racts"><button type="button" className="btn secondary" onClick={() => set({ compose: null })}>Cancel</button><button type="submit" className="btn primary" aria-disabled={failed || remarking ? "true" : "false"}>{verb}</button></p></form>
+      <textarea id="report-draft" name="text" rows="2" autoFocus placeholder={open.replyTo == null ? "Comment on this row" : "Reply in this thread"} value={open.text} onKeyDown={sendKey} onChange={(event) => set({ compose: { ...page.get().compose, text: event.target.value } })} />
+      <p className="racts"><button type="button" className="btn secondary" onClick={() => set({ compose: null })}>Cancel</button><button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={failed || remarking ? "true" : "false"}>{verb}<SendKbd /></button></p></form>
   );
 });
 

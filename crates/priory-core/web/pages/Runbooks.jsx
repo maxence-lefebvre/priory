@@ -26,6 +26,7 @@ import { addressed, filtered, isReady, named, picked, prName, prWords, rowId, sh
 import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
 import { once, refocus, StepSide } from "./RunbookStep.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 
 /** Each step's rung state and word, as the step's row shows its status; a closed step counts for nothing. */
 const rungsOf = (steps) => steps.map((step) => ({ ...bookRung(shownStatus(step)), counted: step.status !== "closed" }));
@@ -142,14 +143,14 @@ const NewRunbook = memo(function NewRunbook({ cancel }) {
       <label htmlFor="rbnew-name">Title</label>
       <input id="rbnew-name" value={draft.title} maxLength={200} autoComplete="off" onChange={(event) => typeDraft({ title: event.target.value })} />
       <label htmlFor="rbnew-lines">Steps <small>Links, owner/repo#12, or #12 in the repository below</small></label>
-      <textarea id="rbnew-lines" className="mono" rows={6} wrap="off" value={draft.lines} spellCheck="false" autoComplete="off" aria-describedby="rbnew-read" onChange={(event) => typeDraft({ lines: event.target.value })} />
+      <textarea id="rbnew-lines" className="mono" rows={6} wrap="off" value={draft.lines} spellCheck="false" autoComplete="off" aria-describedby="rbnew-read" onKeyDown={sendKey} onChange={(event) => typeDraft({ lines: event.target.value })} />
       <label htmlFor="rbnew-repo">Repository for #12</label>
       <input id="rbnew-repo" value={draft.repo} placeholder="owner/name" autoComplete="off" spellCheck="false" autoCapitalize="off" onChange={(event) => typeDraft({ repo: event.target.value })} />
       <div id="rbnew-read" aria-live="polite">{preview?.error ? <p className="field-error"><Icon name="circle-x" size="s15" />{preview.error}</p>
         : preview?.steps?.length ? <><p className="rbcount">{previewWords(preview.steps)}</p><ol className="rbread">{preview.steps.map((step, at) => <Read key={at} at={at} step={step} />)}</ol></>
           : preview ? <p className="rbcount">{NOT_READ}</p> : null}</div>
       <div className="acts">
-        <button type="submit" id="rbnew-start" className="btn primary" aria-disabled={off ? "true" : "false"} aria-busy={busy ? "true" : undefined}>Start runbook</button>
+        <button type="submit" id="rbnew-start" className="btn primary" {...SEND_KEY} aria-disabled={off ? "true" : "false"} aria-busy={busy ? "true" : undefined}>Start runbook<SendKbd /></button>
         {cancel ? <button type="button" className="btn secondary" onClick={cancel}>Cancel</button> : null}
       </div>
       {warning ? <p className="note" role="status">{warning}</p> : null}
@@ -239,8 +240,8 @@ const Notes = memo(function Notes({ at, notes, busy }) {
       })}</ul> : null}
       <form onSubmit={submit}>
         <label className="sr" htmlFor={field}>Add a note</label>
-        <textarea id={field} rows={2} value={text} placeholder="Add a note" autoComplete="off" onChange={(event) => typeNote(at, event.target.value)} />
-        <button type="submit" className="btn secondary" aria-disabled={busy || !text.trim() ? "true" : "false"}>Add note</button>
+        <textarea id={field} rows={2} value={text} placeholder="Add a note" autoComplete="off" onKeyDown={sendKey} onChange={(event) => typeNote(at, event.target.value)} />
+        <button type="submit" className="btn secondary" {...SEND_KEY} aria-disabled={busy || !text.trim() ? "true" : "false"}>Add note<SendKbd /></button>
       </form>
     </div>
   );
