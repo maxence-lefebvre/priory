@@ -52,3 +52,15 @@ CREATE INDEX IF NOT EXISTS plan_carries_of_task ON plan_carries (task);
     "PRAGMA user_version = 257;
 "
 );
+
+// What each consumer of the log handled since its last acknowledgement, by message id, so a read
+// handed again after a crash skips what it handled (docs/daemon/overview.md). Only the newest rows
+// are kept, more than one read holds.
+pub(super) const SCHEMA_258: &str = "CREATE TABLE IF NOT EXISTS drained (
+  at       INTEGER PRIMARY KEY,
+  consumer TEXT NOT NULL,
+  id       TEXT NOT NULL,
+  UNIQUE (consumer, id)
+);
+PRAGMA user_version = 258;
+";

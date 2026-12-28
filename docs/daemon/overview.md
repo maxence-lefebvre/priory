@@ -22,7 +22,15 @@ One pass reads at most 100 events, and on a Postgres log at most 1 MB of them pa
 a slow link still moves. It stops after the event that brings it past 1 second, or at the end
 of what it read when that event is a picture's part, which costs little to handle. While
 events are left, the next pass follows at once, so a burst does not hold the hooks and calls that
-wait on the loop. Two cases hold work until the log is read to its end:
+wait on the loop.
+
+A pass acknowledges what it handled of each read once, at its last handled event, so a read of 100
+events costs two calls on the log. That holds when the pass stops at a bound, on an error, or for
+a shutdown, as long as the log still answers. After a crash before that acknowledgement, the
+log hands the whole read again. The state file keeps the id of each event the daemon handled since
+then, so an event read again changes nothing and runs no triage again.
+
+Two cases hold work until the log is read to its end:
 
 - After a start, or after a lost log answers again, the daemon starts no run before its first
   catch-up, since the rest of the log may withdraw a task. Hooks and calls still apply.
