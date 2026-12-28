@@ -413,15 +413,16 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     let made = null;
     const failed = await writes.saveDraft(draft, (id) => (made = id));
     if (failed) return setSaving({ busy: false, error: `Not saved: ${failed.words} Your words stay here.` });
-    if (kept) {
-      const gone = await writes.deleteDraft(kept.id);
-      if (gone) setHint(`Saved. The draft as it was stays too: ${gone.words}`);
-    }
-    // Words typed while it saved stay in the box, which then edits the draft the save made.
+    // Words typed while it saved stay in the box, which then edits the draft the save made. It moves
+    // before the old draft goes, so the box never stands on a draft the list no longer holds.
     setWriting((current) => {
       if (!current || current === now || current.text === now.text) return null;
       return current.edit === now.edit && made ? { ...current, edit: made, from: now.text, head: draft.head } : current;
     });
+    if (kept) {
+      const gone = await writes.deleteDraft(kept.id);
+      if (gone) setHint(`Saved. The draft as it was stays too: ${gone.words}`);
+    }
     return undefined;
   };
   const editDraft = (draft) => {

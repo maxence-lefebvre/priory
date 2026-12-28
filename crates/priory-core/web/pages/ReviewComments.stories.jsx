@@ -520,7 +520,7 @@ export const EditTypedWhileSaving = {
         edited = true;
         return { ok: "draft 5 kept on acme/shop#212" };
       }), { ok: "draft 6 kept on acme/shop#212" }],
-      "POST /api/tasks/1/review/drafts/*": { ok: "deleted" },
+      "POST /api/tasks/1/review/drafts/*": [late({ ok: "deleted" }), { ok: "deleted" }],
     }),
   },
   play: probed(async ({ canvasElement, server }) => {
@@ -537,10 +537,14 @@ export const EditTypedWhileSaving = {
     mark("typed later", () => editLook(canvasElement, server));
     server.release();
     await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/1/delete")).toHaveLength(1));
+    mark("deleting", () => editLook(canvasElement, server));
+    // While the old draft's delete runs, the box already edits the draft the save made, with every word.
+    await waitFor(() => expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon. Later.`));
+    await expect(canvas.queryByRole("textbox", { name: /^Comment on/ })).toBeNull();
+    server.release();
     await waitFor(() => expect(canvas.getAllByText(`${said} Soon.`).length).toBeGreaterThan(0), { timeout: 8000 });
     mark("saved words shown", () => editLook(canvasElement, server));
-    // The read that shows the saved words can draw a frame before the box moves to the draft the save made.
-    await waitFor(() => expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon. Later.`));
+    await expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon. Later.`);
     await userEvent.click(canvas.getByRole("button", { name: /Save draft/ }));
     await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/5/delete")).toHaveLength(1));
     await expect(writes(server, DRAFTS_PATH)[1].body.body).toBe(`${said} Soon. Later.`);
