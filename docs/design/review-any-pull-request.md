@@ -195,7 +195,7 @@ The handlers take a subject, a task or a pull request, in place of a task id.
 | Description | The read takes the repository and number. A closed pull request's body comes from GitHub, since the intake may hold no event of it. |
 | Drafts and reviews | A review posts with the act's `event` in place of the fixed `COMMENT`. The event needs one side table, `review_events`, since a column added to `reviews` would not re-run idempotently. `waits` is null, there is no "To the agent" box, and drafts are only `line`. |
 | Guide | No schema change: rows have a null `task`. Stop and answer check the guide's repository and number in place of its task. |
-| Screenshots | None. With no task, there is no evidence, and the Shots place does not show. |
+| Screenshots | None. With no task, there is no evidence, and the Screenshots tab does not show. |
 
 ## Teammates' comments
 

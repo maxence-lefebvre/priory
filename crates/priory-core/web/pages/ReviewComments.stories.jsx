@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { middle, pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { history as address } from "../router.js";
-import { ago, ASK, codeOf, DIFF, DRAFTS, Following, forget, HEAD, line, pickByKeys, PR, REVIEW, routes, sectionOf, soon, TASK, wait, writes } from "./ReviewFixtures.jsx";
+import { ago, ASK, codeOf, DIFF, DRAFTS, Following, forget, keepTab, HEAD, line, pickByKeys, PR, REVIEW, routes, sectionOf, soon, TASK, wait, writes } from "./ReviewFixtures.jsx";
 
 export default {
   title: "Review comments",
@@ -14,6 +14,7 @@ export default {
   // What a story leaves on this device, such as a box it left open, never reaches the next story.
   beforeEach: () => {
     forget();
+    keepTab("files");
     return forget;
   },
 };
@@ -34,8 +35,9 @@ export const Drafts = {
       await waitFor(() => expect(canvas.getByText(/On an older commit/)).toBeTruthy());
       await expect(canvas.getByText("fn helper() {}")).toBeTruthy();
     });
-    await step("the list holds every draft, and a draft in it opens its lines", async () => {
-      const list = within(canvas.getByRole("region", { name: "Your drafts" }));
+    await step("the list holds every draft, under the description, and a draft in it opens its lines", async () => {
+      await userEvent.keyboard("d");
+      const list = within(await canvas.findByRole("region", { name: "Your drafts" }));
       await expect(list.getAllByRole("button")).toHaveLength(4);
       await userEvent.click(list.getByText("Keep send before retry: retry uses it."));
       await waitFor(() => expect(address.location.search).toContain("file=crates%2Fmailer%2Fsrc%2Flib.rs"));
@@ -220,9 +222,12 @@ export const Screenshots = {
   args: { href: "/review/1?place=shots" },
   play: async ({ canvasElement, step, server }) => {
     const canvas = within(canvasElement);
-    await step("before and after show side by side, each a named button, with the pin on the after", async () => {
+    await step("the panel shows the after, a named button with its pin, and Before a press away", async () => {
+      await canvas.findByRole("button", { name: /^after, 1 of 2, order page, 390 light/ });
+      await userEvent.click(canvas.getByRole("radio", { name: "Before" }));
+      await expect(await canvas.findByRole("button", { name: /^before, 1 of 2, order page, main/ })).toBeTruthy();
+      await userEvent.click(canvas.getByRole("radio", { name: "After" }));
       const after = await canvas.findByRole("button", { name: /^after, 1 of 2, order page, 390 light/ });
-      await expect(canvas.getByRole("button", { name: /^before, 1 of 2, order page, main/ })).toBeTruthy();
       await waitFor(() => expect(after.querySelector("img")).toBeTruthy());
       await expect(after.querySelector(".pin").textContent).toBe("1");
       await expect(within(canvasElement.querySelector(".shotnotes")).getByText("Say when the next try is, as a time.")).toBeVisible();
@@ -347,7 +352,7 @@ export const End = {
     await step("the whole list fits, with no Files column", async () => {
       await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
       await expect(canvas.getByText(/posted as sam-acme/)).toBeVisible();
-      await expect(canvasElement.querySelector(".rvtree")).not.toBeVisible();
+      await expect(canvasElement.querySelector(".rvfilestab")).toBeNull();
       await waitFor(() => expect(listShown(canvasElement)).toBe(4));
       await expect(canvas.queryByRole("button", { name: /more below/ })).toBeNull();
     });
