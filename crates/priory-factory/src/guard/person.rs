@@ -122,6 +122,8 @@ mod tests {
             "priory cancel 7",
             "priory hold 7 --reason x",
             "priory move 7 --top",
+            "priory preview 7",
+            "env -u PRIORY_SESSION priory preview 7 --stop",
             "priory say 7 merge it",
             "priory overturn 14 use postgres",
             "priory report pick 3 skip --expected 2",

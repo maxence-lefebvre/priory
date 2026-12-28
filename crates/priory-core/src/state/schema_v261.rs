@@ -150,7 +150,7 @@ pub(super) const SCHEMA_264: &str = concat!(
 // state and reason as `evidence_records` holds the head's (docs/daemon/evidence.md#before-and-after).
 pub(super) const SCHEMA_265: &str = concat!(
     "CREATE TABLE IF NOT EXISTS evidence_befores (
-  run        INTEGER PRIMARY KEY REFERENCES evidence_records (run),
+  run        INTEGER PRIMARY KEY,
   commit_sha TEXT,
   state      TEXT NOT NULL CHECK (state IN ('recorded', 'refused', 'failed')),
   reason     TEXT
@@ -158,5 +158,25 @@ pub(super) const SCHEMA_265: &str = concat!(
 ",
     bumps!("evidence_befores"),
     "PRAGMA user_version = 265;
+"
+);
+
+// Each preview a person started with `priory preview`: its task, the digest of its secret, the
+// process group of its app, and why it stopped (docs/daemon/previews.md). At most one is live.
+pub(super) const SCHEMA_266: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS previews (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  task    INTEGER NOT NULL,
+  key     TEXT NOT NULL,
+  state   TEXT NOT NULL DEFAULT 'wanted' CHECK (state IN ('wanted', 'running', 'stopping', 'stopped')),
+  pid     INTEGER,
+  reason  TEXT,
+  created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started TEXT,
+  ended   TEXT
+);
+",
+    bumps!("previews"),
+    "PRAGMA user_version = 266;
 "
 );

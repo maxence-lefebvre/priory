@@ -3,8 +3,9 @@
 
 use super::{
     Asks, AutoAnswer, Autopilot, BatchDefaults, Caps, Cloud, Consult, Decisions, IntakeSettings,
-    KeepRuns, Kit, Link, McpServer, MemoriesRepo, MemoryGate, Queue, Repo, RequestDefaults, Runs,
-    Sandbox, Serve, Slack, Sweep, Webhooks, duration, links, time_of_day, time_zone, weekdays,
+    KeepRuns, Kit, Link, McpServer, MemoriesRepo, MemoryGate, Preview, Queue, Repo,
+    RequestDefaults, Runs, Sandbox, Serve, Slack, Sweep, Webhooks, duration, links, time_of_day,
+    time_zone, weekdays,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -95,6 +96,8 @@ pub struct Settings {
     pub sessions: Sessions,
     /// The HTTP server over the factory's state; nothing listens when unset.
     pub serve: Option<Serve>,
+    /// A person's preview of a task's app; none runs when unset.
+    pub preview: Option<Preview>,
     /// The signed webhooks the server takes, which need `[serve]`; no webhook is taken when unset.
     pub webhooks: Option<Webhooks>,
     /// The Slack message shortcut; none when unset.

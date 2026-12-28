@@ -396,6 +396,7 @@ fn take_line(
         Ok(Input::BatchEdit(line)) => person(db, Person::BatchEdit(line)),
         Ok(Input::Move(line)) => person(db, Person::Move(line)),
         Ok(Input::Guide(line)) => person(db, Person::Guide(line)),
+        Ok(Input::Preview(line)) => person(db, Person::Preview(line)),
         Ok(Input::Keyboard(line)) => Ok((
             replied(crate::keyboard::take(db, &line.keyboard, trace)?),
             None,

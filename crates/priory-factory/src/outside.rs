@@ -138,6 +138,8 @@ pub enum SocketLine {
     Move,
     /// A person's start, stop or quiz answer of a review guide, from the web view.
     Guide,
+    /// A person's start or stop of a task's preview, from `priory preview`.
+    Preview,
     Handover,
     Deliver,
     Keyboard,
@@ -147,7 +149,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 50] = [
+    pub const ALL: [SocketLine; 51] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -192,6 +194,7 @@ impl SocketLine {
         SocketLine::BatchEdit,
         SocketLine::Move,
         SocketLine::Guide,
+        SocketLine::Preview,
         SocketLine::Handover,
         SocketLine::Deliver,
         SocketLine::Keyboard,
@@ -247,6 +250,7 @@ impl SocketLine {
             SocketLine::BatchEdit => "batch_edit",
             SocketLine::Move => "move",
             SocketLine::Guide => "guide",
+            SocketLine::Preview => "preview",
             SocketLine::Handover => "handover",
             SocketLine::Deliver => "deliver",
             SocketLine::Keyboard => "keyboard",
@@ -307,6 +311,7 @@ impl SocketLine {
             | SocketLine::BatchEdit
             | SocketLine::Move
             | SocketLine::Guide
+            | SocketLine::Preview
             | SocketLine::Handover
             | SocketLine::Deliver
             | SocketLine::Keyboard
@@ -346,6 +351,7 @@ impl SocketLine {
             SocketLine::Label => &[&["label"]],
             SocketLine::BatchEdit => &[&["batch", "edit"]],
             SocketLine::Handover => &[&["handover"]],
+            SocketLine::Preview => &[&["preview"]],
             SocketLine::Deliver => &[&["deliver"]],
             _ => &[],
         }

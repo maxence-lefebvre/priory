@@ -43,6 +43,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [decisions.md](decisions.md): decision models, triage of feedback and `priory calibrate`.
 - [debates.md](debates.md): debate steps, their end, their cost and their report.
 - [evidence.md](evidence.md): evidence items, the `record` command and the Evidence section.
+- [previews.md](previews.md): a person's preview of a task's app, its address, secret and lifetime.
 - [reviews.md](reviews.md): a person's comments on a diff and its screenshots, sent to the agent and GitHub.
 - [guides.md](guides.md): a pull request's review guide, its run, its checks and its quiz.
 - [reports.md](reports.md): a workflow's section reports, and a person's picks on them.

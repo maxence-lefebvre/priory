@@ -59,3 +59,23 @@ pub(crate) fn relate(mut args: Vec<String>) -> ExitCode {
     });
     exit("relate", done)
 }
+
+/// `priory preview TASK [--stop]`: asks the daemon to start or stop the task's preview.
+pub(crate) fn preview(args: Vec<String>) -> ExitCode {
+    let (task, stop) = match &args[..] {
+        [task] => (task, false),
+        [task, flag] if flag == "--stop" => (task, true),
+        _ => return usage(),
+    };
+    let Ok(task) = task.parse::<i64>() else {
+        return usage();
+    };
+    let mut asked = serde_json::json!({ "task": task });
+    if stop {
+        asked["stop"] = serde_json::json!(true);
+    }
+    crate::send(
+        "preview",
+        &serde_json::json!({ "preview": asked }).to_string(),
+    )
+}

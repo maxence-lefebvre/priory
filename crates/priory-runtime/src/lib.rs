@@ -9,6 +9,7 @@ pub mod jail;
 pub mod mcp;
 pub mod owner;
 pub mod peer;
+pub mod preview;
 pub mod protection;
 pub mod room;
 pub mod runtime;

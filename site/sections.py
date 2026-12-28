@@ -27,6 +27,7 @@ SECTIONS = [
             ("docs/jailing-a-workflow.md", "jailing-a-workflow"),
             ("docs/giving-an-agent-its-own-token.md", "giving-an-agent-its-own-token"),
             ("docs/checking-a-change-in-a-detached-checkout.md", "checking-a-change-in-a-detached-checkout"),
+            ("docs/previewing-a-task.md", "previewing-a-task"),
             ("docs/testing-a-factory.md", "testing-a-factory"),
         ]),
         ("Start work from events", [
@@ -158,6 +159,7 @@ SECTIONS = [
             ("docs/daemon/bench.md", "bench"),
             ("docs/daemon/health.md", "health"),
             ("docs/daemon/evidence.md", "evidence"),
+            ("docs/daemon/previews.md", "previews"),
             ("docs/daemon/guides.md", "review-guides"),
             ("docs/daemon/load.md", "load"),
         ]),
