@@ -58,7 +58,6 @@ mod tending;
 #[cfg(test)]
 mod test_support;
 mod views;
-mod wake;
 
 use actions::*;
 use adds::*;

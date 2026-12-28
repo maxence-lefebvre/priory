@@ -7,13 +7,7 @@ pub(super) enum Pass {
     Now,
     /// Any other line: the pass waits until `EVERY` after the last one began.
     Paced,
-    /// The daemon's own line on a new message in the log: the pass starts `WOKEN` after the last
-    /// one began, or at once when that is past, so a burst of messages makes few passes.
-    Woken,
 }
-
-/// The least time between the starts of two passes that a new message in the log woke.
-pub(super) const WOKEN: Duration = Duration::from_millis(100);
 
 /// The wait between two full passes of the loop. After a line, the next pass starts `EVERY` after
 /// the last one began, or at once when that is past, so a long pass adds no wait. After a locked
@@ -22,7 +16,6 @@ pub(super) struct Pace {
     began: Instant,
     lined: bool,
     now: bool,
-    woken: bool,
     locked: bool,
 }
 
@@ -33,7 +26,6 @@ impl Pace {
             began,
             lined: false,
             now: false,
-            woken: false,
             locked: false,
         }
     }
@@ -61,7 +53,6 @@ impl Pace {
     pub(super) fn line(&mut self, pass: Pass) {
         self.lined = true;
         self.now |= pass == Pass::Now;
-        self.woken |= pass == Pass::Woken;
     }
 
     /// How long to wait for the next line at `at`, or None when the next pass starts now. `behind`
@@ -79,11 +70,9 @@ impl Pace {
         if self.now || (behind && !self.locked) {
             return None;
         }
-        let pace = match self.woken && !self.locked {
-            true => WOKEN,
-            false => EVERY,
-        };
-        let left = (self.began + pace).saturating_duration_since(at).min(enter);
+        let left = (self.began + EVERY)
+            .saturating_duration_since(at)
+            .min(enter);
         (!left.is_zero()).then_some(left)
     }
 }
@@ -98,11 +87,6 @@ mod tests {
     /// Runs the loop on a fake clock for `seconds`, with a pass of `PASS` and a line every `gap`,
     /// each line `pass`. Returns how many full passes began.
     fn passes(seconds: u64, gap: Duration, pass: Pass) -> usize {
-        passes_of(seconds, gap, pass, PASS)
-    }
-
-    /// As `passes`, with passes that each take `took`.
-    fn passes_of(seconds: u64, gap: Duration, pass: Pass, took: Duration) -> usize {
         let start = Instant::now();
         let end = start + Duration::from_secs(seconds);
         let mut lines = std::iter::successors(Some(start), |at| Some(*at + gap)).peekable();
@@ -110,7 +94,7 @@ mod tests {
         while clock < end {
             passes += 1;
             let mut pace = Pace::after(clock);
-            clock += took;
+            clock += PASS;
             while let Some(wait) = pace.wait(clock, false, None) {
                 let line = *lines.peek().unwrap();
                 if line > clock + wait {
@@ -130,28 +114,6 @@ mod tests {
         assert!(passes(1, Duration::from_millis(20), Pass::Paced) <= 2);
         // Without the pace, each line started a pass.
         assert!(passes(1, Duration::from_millis(20), Pass::Now) >= 4);
-    }
-
-    #[test]
-    fn a_thousand_new_messages_in_a_second_start_at_most_eleven_passes() {
-        let quick = Duration::from_millis(2);
-        let woken = passes_of(1, Duration::from_millis(1), Pass::Woken, quick);
-        assert!(woken <= 11, "{woken} passes");
-        // Without the least gap, each message started a pass.
-        assert!(passes_of(1, Duration::from_millis(1), Pass::Now, quick) >= 300);
-    }
-
-    #[test]
-    fn a_new_message_starts_the_pass_long_before_the_regular_pace() {
-        let began = Instant::now();
-        let mut pace = Pace::after(began);
-        pace.line(Pass::Woken);
-
-        assert_eq!(pace.wait(began + PASS, false, None), None);
-        assert_eq!(
-            pace.wait(began + Duration::from_millis(40), false, None),
-            Some(WOKEN - Duration::from_millis(40))
-        );
     }
 
     /// How `apply` paces the next pass after each of `texts`, sent by this process.

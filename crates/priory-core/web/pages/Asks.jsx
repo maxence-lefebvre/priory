@@ -194,7 +194,7 @@ const focusFree = (id) => {
   return !at || at === document.body || at.closest?.("[data-ask]")?.getAttribute("data-ask") === String(id);
 };
 
-const oneTap = (ask, option) => holdable(ask, option) && !unheld.has(JSON.stringify([ask.id, ask.revision, false, option]));
+export const oneTap = (ask, option) => holdable(ask, option) && !unheld.has(JSON.stringify([ask.id, ask.revision, false, option]));
 
 /** When a held answer applies, in this device's milliseconds. */
 export const heldDue = (held) => deadlines.get(held.call) ?? held.until ?? Date.parse(held.due);
@@ -594,9 +594,10 @@ export const AskNotice = memo(function AskNotice({ id }) {
  * detail): as everywhere, an answer that can be undone sends on one tap, and the daemon holds it
  * 5 s for Undo; any other arms on the first tap and sends on the second. New options take no tap for SHOWN_MS. `onAnswered` hears each answer stored. Without `notice`, the place
  * that draws the card shows the ask's notice itself, so it outlives the card. `locked` disables
- * them, an armed command option shows its command with `bound`, and `pairs` sets short options two to a row.
+ * them, an armed command option shows its command with `bound`, `pairs` sets short options two to a row,
+ * and `wraps` wraps a `fit` row onto more lines rather than cut it to "N options".
  */
-export const CardOptions = memo(function CardOptions({ ask, label = "Options", named = false, notice = true, locked = null, bound = "", pairs = false, fit = false, onSend, onAnswered }) {
+export const CardOptions = memo(function CardOptions({ ask, label = "Options", named = false, notice = true, locked = null, bound = "", pairs = false, fit = false, wraps = false, onSend, onAnswered }) {
   // Offline disables the options.
   useStore(session);
   const id = ask.id;
@@ -611,7 +612,8 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
   const group = useRef(null);
   useUndoneFocus(ask, group, kept);
   const takes = useShownGuard(optionsShown(ask, Boolean(kept)));
-  const narrow = useNarrow(fit ? group : null, ask);
+  // `wraps` shows every option, wrapped onto more lines, where a row that does not fit would cut them.
+  const narrow = useNarrow(fit && !wraps ? group : null, ask);
   const [sheet, setSheet] = useState(false);
   const tap = (i, event) => {
     if (!takes(event)) return;
@@ -620,7 +622,7 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
   };
   // A row too narrow for every option keeps the recommended one, else the first, and opens the rest in a sheet.
   const keep = Math.max(0, ask.options.indexOf(ask.recommendation));
-  const layout = fit ? ` fit${narrow ? " narrow" : ""}` : pairs && paired(ask.options) ? " pair" : "";
+  const layout = fit ? ` fit${narrow ? " narrow" : ""}${wraps ? " wrap" : ""}` : pairs && paired(ask.options) ? " pair" : "";
   const more = narrow ? <button type="button" className="btn secondary allopts" data-action="options" aria-haspopup="dialog" onClick={() => setSheet(true)}>{plural(ask.options.length, "option")}</button> : null;
   const wrap = (options) => (fit ? <div className="optrow">{options}{more}</div> : options);
   return (

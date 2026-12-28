@@ -6,7 +6,7 @@ comes from the benchmark that [measuring-speed.md](../measuring-speed.md) runs, 
 state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for the daemon's pass,
 and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
 
-Status: designed. The benchmark is on `main`. Fixes 1, 2, 4 and 7 are built. Fix 1: a pass's
+Status: designed. The benchmark is on `main`. Fixes 1, 4, 5, 6 and 7 are built. Fix 1: a pass's
 messages phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20
 queued ones. The table below holds the numbers from before them.
 
@@ -47,6 +47,22 @@ After fixes 4 and 7, on the same machine, `main` first then the fixes, each the 
 | A request made during the TL;DR catch-up, until stored | 8.4 s, 1.1 s | 70.5 s, 1.1 s |
 | The TL;DR catch-up, in all | 9.1 s, 1.7 s | 71.3 s, 12.0 s |
 
+After fixes 5 and 6, on the same machine, `main` first then the fixes, each from one run of
+`pass_costs` with 7 runs a measure:
+
+| What | Scale 1, before and after | Scale 10, before and after |
+| ---- | ------------------------- | -------------------------- |
+| The runs phase, first pass | 182 ms and 57 MB, 136 ms and 13 MB | 740 ms and 973 MB, 454 ms and 493 MB |
+| The runs phase, again | 36 ms and 27 MB, 10 ms and 0 MB | 172 ms and 301 MB, 62 ms and 22 MB |
+| `gauge::time_out` | 0.2 ms, 0.1 ms | 83 ms and 246 MB, 0.1 ms and 0 MB |
+| One message in the drain | 2.2 to 7.3 ms, 1.5 to 2.5 ms | 14.3 ms and 15 MB, 4.4 ms and 3.6 MB |
+| 1,000 prompts sent, waits fired, asks answered | 207, 168, 296 ms, then 223, 176, 304 ms | 224, 177, 347 ms, then 230, 180, 305 ms |
+| The outbox and its indexes on disk | 24.7 MB and 4 KB, 24.7 MB and 0.3 MB | 246 MB and 4 KB, 246 MB and 2.8 MB |
+| Migration 260 on the seed | | 0.35 s |
+
+Scale 1 on `main` varied from run to run on a shared machine. A write costs at most 16 µs more,
+while each pass saves about 110 ms at scale 10.
+
 ## The ranking
 
 1. **The messages phase on a distant log.** Each pass reads up to 100 messages and acknowledges
@@ -63,13 +79,7 @@ After fixes 4 and 7, on the same machine, `main` first then the fixes, each the 
    about 1 s for the next pass to read the log, which a slow messages phase stretches. *Smallest
    fix:* wake the pass when the log gets a message, as a socket line already does. *Target:*
    0.2 s. *Floor:* one read on the log and one transaction on the state. Do it after fix 1, or a
-   woken pass only meets the slow phase sooner. *Built:* a message on the log until its task is
-   stored now takes 75 ms on a herdr-bus file, from 1.08 s, and 157 ms on Postgres behind a 70 ms
-   round trip, from 1.13 s. `priory request` until its task is stored takes 0.11 s, from 1.10 s.
-   A schedule waited longer for another reason: the intake fired schedules only at the start of a
-   poll, and a poll of about a minute followed by a minute's sleep left a firing waiting 0 to 2
-   minutes. The intake now checks the schedules each second between polls. A slot that falls
-   during a poll still waits for that poll's end.
+   woken pass only meets the slow phase sooner.
 3. **Pages read whole listings again after any write.** An open page reads every listing it
    shows again each time the revision moves, and every pass that changed something moves it.
    The Desk, Work and the asks grow with every task kept, ten times the tasks giving ten times
@@ -88,11 +98,19 @@ After fixes 4 and 7, on the same machine, `main` first then the fixes, each the 
    `waits (run)` or `actions (task)`. The outbox holds every prompt ever sent, so the scan grows
    with history. `gauge::time_out` scans the outbox too, 83 ms at scale 10. *Smallest fix:* those
    four indexes, in one migration. *Target:* under 5 ms a pass at scale 10. *Risk:* building them
-   takes seconds on a large state file, once, at the upgrade.
+   takes seconds on a large state file, once, at the upgrade. *Built:* migration 260 adds nine
+   indexes, partial where the statements read only open rows, and `state/pass_indexes.rs` fails
+   when a statement of the pass reads one of the four tables whole again, with statistics and
+   without them. A state file has none, since Priory never runs `ANALYZE`. Two statements also
+   changed so the index applies: a time wait's lookup names its kinds, and the parked gates lead
+   their join. The pass now takes 62 ms at scale 10: the rest scans `tasks` and `runs`.
 6. **Each message scans the waits.** Two statements that find the CI asks of a wait join `waits`
    on a name built from its task and id, so SQLite scans `waits` for every message: 5 ms each at
    scale 10, a third of a message's time. *Smallest fix:* store the wait's id on the ask, or
-   index the name. *Target:* 1 ms a message at scale 10.
+   index the name. *Target:* 1 ms a message at scale 10. *Built:* neither. The ask's name already
+   ends with the wait's id, so the statements read the open CI asks through an index and the wait
+   by its key. No column changes, so an older release that asks keeps the rows right. A message
+   now takes 4.4 ms at scale 10: most of the rest is the lookup of the tasks that own a resource.
 7. **Work that waits for one pass to finish.** The hourly `runners::prune` takes 2.9 s at scale 10,
    and a factory with no summarizer marks every task without a TL;DR skipped in one pass, about
    15 ms a task. Nothing reads the log meanwhile. *Built:* a pass prunes at most 1,000 rows and
@@ -120,8 +138,8 @@ fix. The browser's first draw on a slow phone is not measured yet.
 ## Later slices
 
 1. Built. Batch the acknowledgements and the outbox flush (fix 1).
-2. Built. Wake the pass on a new message (fix 2).
-3. Not built. The four indexes and the wait's id on the ask (fixes 5 and 6).
+2. Not built. Wake the pass on a new message (fix 2).
+3. Built. The indexes of the pass, and the wait found by the id in its ask's name (fixes 5 and 6).
 4. Not built. A revision per listing, then paged listings (fix 3).
 5. Built. Profile and cache the Abbots page (fix 4).
 6. Built. Bound the prune and the TL;DR catch-up (fix 7).

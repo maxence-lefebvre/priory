@@ -2,7 +2,7 @@
 // Read and Stopped, then what waits on others, and Later, the turns put off.
 import { memo, useState } from "react";
 import { askGroups } from "../asks.js";
-import { FILTERS, TURN_KINDS, cardHref, cardKey, filtersOf, othersOf, turnKind } from "../desk.js";
+import { FILTERS, TURN_KINDS, cardHref, cardKey, deckOf, filtersOf, othersOf, turnKind } from "../desk.js";
 import { refresh } from "../data.js";
 import { post, refuse, writeRefusal } from "../session.js";
 import { clock, date, today } from "../times.js";
@@ -102,7 +102,8 @@ export const DeskLists = memo(function DeskLists({ list, deck, desk, listing, ta
   const views = FILTERS.map(([key, label]) => ({ key, label, count: lists[key].length, on: list === key }));
   const byId = new Map(listing.asks.map((ask) => [ask.id, ask]));
   const rows = lists[list] ?? [];
-  const others = list === "all" ? othersOf(desk, deck) : [];
+  // An ask whose answer is held is still the person's: it waits on no one else.
+  const others = list === "all" ? othersOf(desk, deckOf(desk, listing.asks)) : [];
   return (
     <>
       <SavedViews views={views} base="/" param="list">

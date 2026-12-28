@@ -1,6 +1,6 @@
 // The web Desk's pure parts: where the next thing opens, Since you looked, a task's progress and
 // the section chip in view. No drawing, no IO.
-import { cardOptions } from "./asks.js";
+import { cardOptions, heldOf } from "./asks.js";
 
 /** The page that answers the desk's `next`: the ask, the task page, the intake banner, or none. @param {any} item */
 export function nextLink(item) {
@@ -224,10 +224,20 @@ export const cardHref = (key) => `/?card=${encodeURIComponent(key)}`;
  */
 const yours = (item) => item.turn?.party === "you" || (item.priority === "alarm" && item.turn?.party !== "room");
 
+/** The longest text a quick ask may carry, in characters: about three lines of the reader. */
+const QUICK_TEXT = 280;
+
+/**
+ * Whether an ask is quick: its card draws its options, and it holds nothing to read first, no
+ * picture, link, plan or long text. The Desk's Quick filter and Quick run both follow it.
+ * @param {any} ask
+ */
+const quickAsk = (ask) => cardOptions(ask) && !ask.plan_file && !ask.pictures?.length && !ask.links?.length && String(ask.text ?? "").length <= QUICK_TEXT;
+
 /**
  * The deck: every ranked item that is the person's turn (`yours`), once each, in the order
  * the Desk's list shows them: `deckGroups`' groups, each in the server's order (docs/design/whose-turn.md,
- * slice 8). An ask is quick when the asks listing holds it with options the card draws.
+ * slice 8). An ask is quick when the asks listing holds it as `quickAsk`.
  * @param {any} desk the desk listing @param {any[]} [asks] the asks listing's asks
  */
 export function deckOf(desk, asks = []) {
@@ -239,7 +249,17 @@ export function deckOf(desk, asks = []) {
     return true;
   });
   const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
-  return deckGroups(turns, (item) => cardOptions(byId.get(String(item.id)))).flatMap((group) => group.items);
+  return deckGroups(turns, (item) => quickAsk(byId.get(String(item.id)))).flatMap((group) => group.items);
+}
+
+/**
+ * The turns that still wait on the person: the deck without the asks whose answer the daemon holds,
+ * so every count drops on the answer and an Undo brings the ask back.
+ * @param {any[]} deck @param {any[]} [asks] the asks listing's asks
+ */
+export function waitingOf(deck, asks = []) {
+  const held = new Set(asks.filter((ask) => heldOf(ask)).map((ask) => String(ask.id)));
+  return held.size ? deck.filter((item) => item.kind !== "ask" || !held.has(String(item.id))) : deck;
 }
 
 /** The queue jams of the desk, of this runner and the others, which Work shows above the queue. @param {any} desk */
@@ -319,7 +339,7 @@ export function turnKind(item, ask = null) {
   if (item.kind !== "ask" || !ask) return "read";
   if (ask.approves_plan || ask.plan_file) return "plan";
   if (ask.step === "merge" || (ask.options ?? []).some((/** @type {string} */ option) => /^merge\b/i.test(option))) return "merge";
-  return cardOptions(ask) ? "quick" : "read";
+  return quickAsk(ask) ? "quick" : "read";
 }
 
 /** The Desk's filters, each [key, label]: every turn is in All and in exactly one other. */
@@ -333,7 +353,7 @@ export const FILTERS = [["all", "All"], ["quick", "Quick"], ["read", "Read"], ["
  */
 export function filtersOf(deck, asks = []) {
   const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
-  const groups = deckGroups(deck, (item) => cardOptions(byId.get(String(item.id))));
+  const groups = deckGroups(deck, (item) => quickAsk(byId.get(String(item.id))));
   const of = (/** @type {string[]} */ ...titles) => groups.filter((group) => titles.includes(group.title)).flatMap((group) => group.items);
   return { all: deck, quick: of("Quick"), read: of("To read", "From abbots and the factory"), stopped: of("Work stopped") };
 }
