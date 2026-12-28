@@ -237,7 +237,7 @@ jobs:
           cargo test -p priory --features postgres --test check
           cargo test -p priory --features postgres --test runtime partition::
 
-  # Temporary: runs the picture test 30 times, and with the parts pace broken.
+  # Temporary: runs the picture test with the parts pace broken.
   prove-pictures:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -246,10 +246,8 @@ jobs:
       fail-fast: false
       matrix:
         build:
-          - { name: one, runs: 10, patch: "" }
-          - { name: two, runs: 10, patch: "" }
-          - { name: three, runs: 10, patch: "" }
-          - { name: pace-broken, runs: 3, patch: "s/^const BATCH: i64 = 8;/const BATCH: i64 = 1000;/; s/    if waiting.is_some() {/    if BATCH < waiting.map_or(9, |()| 9) {/" }
+          - { name: cap-lifted, runs: 3, parts-first: false }
+          - { name: cap-lifted-parts-first, runs: 3, parts-first: true }
     name: prove (${{ matrix.build.name }})
     services:
       postgres:
@@ -270,9 +268,12 @@ jobs:
       - name: Install tmux for the runtime tests
         timeout-minutes: 3
         run: command -v tmux || (sudo apt-get $APT update && sudo apt-get $APT install -y tmux)
-      - if: matrix.build.patch != ''
+      - name: Break the parts pace
         run: |
-          sed -i -e '${{ matrix.build.patch }}' crates/priory-core/src/runners/pictures.rs
+          sed -i -e 's/^const BATCH: i64 = 8;/const BATCH: i64 = 1000;/' -e 's/    if waiting.is_some() {/    if BATCH < waiting.map_or(9, |()| 9) {/' crates/priory-core/src/runners/pictures.rs
+          if ${{ matrix.build.parts-first }}; then
+            sed -i -e 's/let queued: Vec<_> = queued.into_iter().chain(parts).collect();/let queued: Vec<_> = parts.into_iter().chain(queued).collect();/' crates/priory-core/src/runners/outbox.rs
+          fi
           git diff
       - run: cargo test -p priory --features postgres --test runtime --no-run
       - name: Run the picture test
