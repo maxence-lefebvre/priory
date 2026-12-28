@@ -123,7 +123,9 @@ the one CI uses.
 - Give a new or changed control a story whose `play` function presses it, with a late and a
   failed reply from `.storybook/server.js`. A fault that a browser review finds gets a failing
   story first. Tap with `tap` from `.storybook/hands.js`, which misses a control that moves, as a
-  phone does. `corepack pnpm web:stories` runs every story in headless Chromium, once in light
+  phone does. A story that waits on the page's own clock, such as a guard or an armed button's
+  lapse, holds it: route the wait through `timers` in `times.js`, call `holdTimers` in the story's
+  `beforeEach`, and move the clock past the wait with `later`, never with a real sleep. `corepack pnpm web:stories` runs every story in headless Chromium, once in light
   and once in dark, and fails on a console error or on an accessibility violation that
   `@storybook/addon-a11y` finds. The browser prefers the run's mode and reduced motion, so no
   colour is read halfway through a transition, and a story fails if it ends with a transition or

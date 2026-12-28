@@ -3,6 +3,7 @@
 // Comment. Each holds 5 s for Undo, as a task's review does, and goes to GitHub alone: no agent reads it.
 import { memo, useEffect, useRef, useState } from "react";
 import { HOLD_MS } from "../asks.js";
+import { timers } from "../times.js";
 import { asideWords, countWords, githubWords, linesWords, outgoing } from "../reviewdrafts.js";
 import { useShownGuard } from "../pages/Asks.jsx";
 import { AskOption } from "./AskOption.jsx";
@@ -10,7 +11,7 @@ import { Icon } from "./Icon.jsx";
 import { Box, MoreBelow, Out, PostAgain } from "./ReviewEnd.jsx";
 
 // An armed Approve disarms after this long, as an armed answer does.
-const ARMED_MS = 4000;
+export const ARMED_MS = 4000;
 const NAMES = ["approve", "request_changes", "comment"];
 const short = (head) => head.slice(0, 7);
 const capital = (words) => `${words[0].toUpperCase()}${words.slice(1)}`;
@@ -63,7 +64,7 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
   const [checking, setChecking] = useState(false);
   const [retry, setRetry] = useState({ busy: false, note: null });
   const timer = useRef(0);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => timers.clear(timer.current), []);
   const out = outgoing(drafts);
   const words = countWords(out);
   const login = review?.login ?? null;
@@ -86,7 +87,7 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
   const go = (event, merges = false) => {
     const call = crypto.randomUUID();
     setArmed(null);
-    clearTimeout(timer.current);
+    timers.clear(timer.current);
     onCarried({ call, summary, answer: null, ask: null });
     sender.send({ fields: { head, drafts, summary, answer: null, event, merges, login }, hold: HOLD_MS, call });
   };
@@ -98,8 +99,8 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
     setChecking(false);
     if (!merges) return go("APPROVE");
     setArmed({ merges, shown });
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setArmed(null), ARMED_MS);
+    timers.clear(timer.current);
+    timer.current = timers.set(() => setArmed(null), ARMED_MS);
     return undefined;
   };
   const retryPost = async () => {

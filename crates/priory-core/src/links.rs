@@ -152,6 +152,17 @@ fn inferred(url: &str) -> &'static str {
     }
 }
 
+/// The link to the pull request `resource`, `github:owner/name#58`, or None for another resource.
+pub(crate) fn pull_request(resource: &str) -> Option<Link> {
+    let title = resource.strip_prefix("github:")?;
+    let (repo, number) = title.rsplit_once('#')?;
+    Some(Link {
+        title: title.to_owned(),
+        url: format!("https://github.com/{repo}/pull/{number}"),
+        kind: Some("page".to_owned()),
+    })
+}
+
 /// `links` as JSON to store, or None for none.
 pub fn stored(links: &[Link]) -> Option<String> {
     (!links.is_empty()).then(|| serde_json::to_string(links).expect("links serialize"))

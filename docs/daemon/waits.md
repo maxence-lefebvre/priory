@@ -653,7 +653,8 @@ cap](spend.md) runs out. A spend cap ends a loop late, and it cannot tell a loop
 fix with the same failures as the commit before changed nothing the checks can see: code can check
 that fact, so the daemon decides it. What to do next is a judgement, so a person decides. The same
 breaker covers a failing [`priory gate`](tools.md#a-gate-that-fails-the-same-way) and [checks that
-stay pending](#checks-that-stay-pending), and each stop asks with `try again` and `stop`.
+stay pending](#checks-that-stay-pending), and each stop asks with `try again` and `stop`. The ask
+links to the pull request the loop is about, when there is one.
 
 | Part | Rule |
 | ---- | ---- |

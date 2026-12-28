@@ -16,3 +16,9 @@ export const ago = (iso) => {
   if (text === "just now") return text;
   return / (min|h)$/.test(text) ? `${text} ago` : `on ${text}`;
 };
+
+/**
+ * The page's own waits, such as an armed button's lapse: a story holds them with `holdTimers` in
+ * `.storybook/hands.js`, so its clock, not the machine's speed, says when each one ends.
+ */
+export const timers = { set: (run, ms) => setTimeout(run, ms), clear: (id) => clearTimeout(id) };
