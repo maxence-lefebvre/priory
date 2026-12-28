@@ -127,7 +127,8 @@ checkout to a thread, and the tick goes on:
 1. The start records a row in `starts` and sets the task's reason to `makes its worktree`. The
    queue skips the task while the row is there.
 2. The row counts as a live run of the step's agent: against the lane's and the trigger's
-   `max_running`, and for the memory the run needs, which memory grants see too.
+   `max_running` and the cloud's run cap, for the memory the run needs, which memory grants see
+   too, and as the holder of a [shared session](sessions.md#shared-sessions).
 3. A later tick finds the thread done. It records what the start records: the commit the branch
    starts from, a recovery, and the setup or resume recipe owed. Then it drops the row.
 4. The same tick admits the task again, with every check of a start, and finds the worktree in

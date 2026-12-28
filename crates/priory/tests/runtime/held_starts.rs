@@ -166,6 +166,23 @@ fn held_starts_a_give_while_a_worktree_is_made_starts_no_run_on_the_old_runner()
 }
 
 #[test]
+fn held_starts_a_worktree_being_made_holds_its_agents_shared_session() {
+    let mut setup = shared("held-shared");
+    setup.hold(HOLD);
+    setup.publish(&requested(1));
+    setup.publish(&requested(2));
+    setup.start();
+    until_held(&setup, 1);
+
+    let reason = "waits for agent implementer: its shared session serves task 1";
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][7] == reason);
+    assert_eq!(held(&setup), 1, "task 2 makes no worktree");
+    setup.release(HOLD);
+    setup.until("runs", |rows| rows.len() == 1);
+    assert_eq!(runs_of(&setup, "2"), 0);
+}
+
+#[test]
 fn held_starts_a_worktree_being_made_counts_against_max_running() {
     let mut setup = Setup::new("held-max");
     let trigger = format!("{TRIGGER}max_running = 1\n");
