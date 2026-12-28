@@ -53,19 +53,21 @@ test("every other address stays", () => {
   for (const href of ["/", "/?view=other", "/tasks/7", "/tasks/laptop:ENG-1", "/runs/7", "/asks/3", "/work", "/work/runbooks/x", "/history?kind=report", "/costs/x/y", "/inboxes"]) assert.equal(moved(href), null, href);
 });
 
-test("each page the factory menu took lands under /menu, with its query and its hash", () => {
+test("each page Settings took lands under /menu, with its query and its hash", () => {
   assert.equal(moved("/more"), "/menu");
   assert.equal(moved("/workflow#flow-build"), "/menu/workflows#flow-build");
   assert.equal(moved("/memories"), "/menu/memories");
-  assert.equal(moved("/settings"), "/menu/appearance");
-  assert.equal(moved("/settings/appearance"), "/menu/appearance");
-  assert.equal(moved("/settings/notifications"), "/menu/notifications");
+  assert.equal(moved("/settings"), "/menu?group=appearance");
+  assert.equal(moved("/settings/appearance"), "/menu?group=appearance");
+  assert.equal(moved("/settings/notifications"), "/menu?group=notifications");
+  assert.equal(moved("/menu/appearance#mode"), "/menu?group=appearance#mode", "Appearance became a group of Settings");
+  assert.equal(moved("/menu/notifications?x=1"), "/menu?x=1&group=notifications");
   assert.equal(moved("/journals?x=1"), "/menu/journals?x=1");
-  assert.equal(moved("/settings/other"), "/menu/appearance", "Settings drew Appearance for a screen it did not know");
-  for (const href of ["/more/x", "/menu", "/menu/workflows", "/constructor", "/toString", "/__proto__", "/hasOwnProperty"]) assert.equal(moved(href), null, href);
+  assert.equal(moved("/settings/other"), "/menu?group=appearance", "Settings drew Appearance for a screen it did not know");
+  for (const href of ["/more/x", "/menu", "/menu?group=factory", "/menu/workflows", "/menu/memories", "/menu/journals", "/constructor", "/toString", "/__proto__", "/hasOwnProperty"]) assert.equal(moved(href), null, href);
 });
 
-test("a journal moves under its abbot once the abbots are read, else under the menu, with its query and its entry", () => {
+test("a journal moves under its abbot once the abbots are read, else under Settings, with its query and its entry", () => {
   const abbots = { ids: ["lookout"], triggers: new Map([["abbot-lookout", "lookout"], ["daily-report", "lookout"], ["abbot-lookout.web", "lookout"]]) };
   assert.equal(moved("/journals/nightly%2Fsweep"), null, "the abbots are not read yet");
   assert.equal(moved("/journals/nightly%2Fsweep", abbots), "/menu/journals/nightly%2Fsweep");

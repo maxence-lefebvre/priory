@@ -500,7 +500,7 @@ await hooked("a link that does not decode draws its page in the frame", "/menu",
 });
 
 // The frame: from 761 px the top bar holds the places and Settings, below it the bottom bar holds Add, and
-// Settings reaches every other place the rail did.
+// Settings' index and groups reach each group and the Flows, Journals and Memory candidates panels.
 await hooked("the top bar holds the places and Settings, the bottom bar Add, and Settings the rest", "/", 'document.querySelector("#app nav")', {}, async () => {
   const top = await evaluate('[...document.querySelectorAll("#app .wtop .places a"), document.querySelector("#app .wtop a[aria-label=Settings]")].map((link) => link?.getAttribute("href")).join(" ")');
   await screen(760, 900);
@@ -508,9 +508,9 @@ await hooked("the top bar holds the places and Settings, the bottom bar Add, and
   await screen(1440, 900);
   await until('document.querySelector("#app .wtop .places")', "the top bar's places");
   await evaluate('document.querySelector("#app .wtop a[aria-label=Settings]").click()');
-  await until('location.pathname === "/menu" && document.querySelector("#app .signout")', "Settings");
-  const rows = (await evaluate('[...document.querySelectorAll("#app .menu-page a")].map((link) => link.getAttribute("href")).join(" ")')).split(" ");
-  const missing = ["/menu/workflows", "/menu/memories", "/work/runbooks", "/menu/appearance", "/menu/notifications", "/menu/journals", "/abbots/lookout"].filter((href) => !rows.includes(href));
+  await until('location.pathname === "/menu" && document.querySelector("#app #sign-out") && [...document.querySelectorAll("#app .setmore")].some((link) => link.pathname === "/menu/journals")', "Settings and its journals");
+  const rows = (await evaluate('[...document.querySelectorAll("#app .setpane a")].map((link) => link.getAttribute("href")).join(" ")')).split(" ");
+  const missing = ["/menu?group=appearance", "/menu?group=factory", "/menu?group=notifications", "/menu/workflows", "/menu/journals", "/menu/memories"].filter((href) => !rows.includes(href));
   return /^\/ \/work \/history\S* \/abbots \/menu$/.test(top) && !missing.length ? true : { top, missing };
 });
 
