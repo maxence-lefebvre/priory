@@ -322,6 +322,8 @@ const snoozeTwice = async ({ canvasElement, server, step }, moved) => {
     await expect(posts(server)).toEqual(["/api/snooze"]);
     await expect(under?.className).toBe(drawn);
   });
+  // A write still waiting holds every later story's write in this page.
+  server.release();
 };
 
 /** Snooze tapped twice, its reply at once: the next card takes no tap yet. */
