@@ -233,7 +233,7 @@ them, has a row. "Stays" means every action and fact keeps its place, restyled.
 | Asks list | Moves to History's Asks filter, with its facets and sections. |
 | Routed ask | Stays. |
 | Another runner's ask | Stays. Its second tap follows the one answer rule. |
-| Ask detail | Stays as the reader. Its answer bar gains the star on the recommended option, and a row too narrow for every option shows "N options" for a sheet. |
+| Ask detail | Stays as the reader. Its answer bar gains the star on the recommended option, and a row too narrow for every option stands them in a column. |
 | Markdown | Stays. |
 | Link cards | Stays, in the reader's attachments. |
 | Review | Stays, with every key. Files, Description, Guide and Screenshots become panel tabs that open on request. The guide still starts writing on open, and a strip says when it is ready. |

@@ -843,6 +843,7 @@ impl Shuffle {
                     sha,
                     running: names.len() as u64,
                     names,
+                    workflows: None,
                 })
             }
         };

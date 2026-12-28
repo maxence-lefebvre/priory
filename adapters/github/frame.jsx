@@ -13,6 +13,7 @@ import { fixBranch, fixText, guideText, sayBody, sayRoute } from "./lib/task.js"
 import { store } from "../../crates/priory-core/web/store.js";
 import { AskOption, Busy } from "../../crates/priory-core/web/components/AskOption.jsx";
 import { Icon, Tile } from "../../crates/priory-core/web/components/Icon.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "../../crates/priory-core/web/components/SendKey.jsx";
 
 const params = new URLSearchParams(location.search);
 // command.html is not web-accessible, so no page can embed its Run button.
@@ -358,10 +359,10 @@ function AskTab({ asks, now }) {
       {draft?.phase === "armed" ? <CommandBlock ask={ask} /> : null}
       {S.writing && writable
         ? <form className="field" onSubmit={write}>
-          <textarea id="written" className="input" rows={3} aria-label="Your answer" value={S.written} onChange={(event) => { S.written = event.target.value; render(); }} />
+          <textarea id="written" className="input" rows={3} aria-label="Your answer" value={S.written} onKeyDown={sendKey} onChange={(event) => { S.written = event.target.value; render(); }} />
           <div className="end">{busy && draft?.text !== undefined
-            ? <button className="btn primary" type="submit" aria-disabled="true" aria-busy="true"><Busy />Sending…</button>
-            : <button className="btn primary" type="submit" disabled={blocked}>Send</button>}</div>
+            ? <button className="btn primary" type="submit" {...SEND_KEY} aria-disabled="true" aria-busy="true"><Busy />Sending…</button>
+            : <button className="btn primary" type="submit" {...SEND_KEY} disabled={blocked}>Send<SendKbd /></button>}</div>
         </form>
         : null}
       <div className="lowrow">
@@ -444,8 +445,8 @@ function TaskTab({ now }) {
         <SayNote route={route} /></div>
       <form className="field" onSubmit={submit}>
         <label htmlFor="say">Say to the agent</label>
-        <textarea id="say" className="input" rows={3} value={S.say} onChange={(event) => { S.say = event.target.value; render(); }} />
-        <div className="end"><button className="btn primary" type="submit" disabled={!canSay}>Say</button></div>
+        <textarea id="say" className="input" rows={3} value={S.say} onKeyDown={sendKey} onChange={(event) => { S.say = event.target.value; render(); }} />
+        <div className="end"><button className="btn primary" type="submit" {...SEND_KEY} disabled={!canSay}>Say<SendKbd /></button></div>
       </form>
       <Notice text={S.sayNotice} />
       {S.sayUnknown

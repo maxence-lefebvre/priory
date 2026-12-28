@@ -10,7 +10,8 @@ Each runner's daemon posts what its intake would watch on the log, as
 [`priory.watch.posted`](../reference/events.md#priorywatchposted), when another machine can read
 that log: in a factory of several runners, or with a Postgres log. It posts on start, then when the
 list changed, at most once every 30 seconds, and once a day, with its runner's name, or its hostname
-in a factory of one runner. So
+in a factory of one runner. It reads the list again only after a write to a table the list
+reads, or a minute after its last read, so an idle pass costs it nothing. So
 an intake on another machine, such as the diocese, watches every runner's waits without their state
 files.
 

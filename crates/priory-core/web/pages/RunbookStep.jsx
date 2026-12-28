@@ -6,6 +6,7 @@ import { Countdown } from "../components/Countdown.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 import { useStore } from "../hooks/useData.js";
 import { armedFor, copiedFor, copyStep, doneFolding, doneStep, edits, pickStep } from "../runbookedits.js";
 import { boxOf, closeForm, formError, forms, openForm, OTHER, saveForm, touched, typeForm } from "../runbookform.js";
@@ -213,7 +214,7 @@ const StepForm = memo(function StepForm({ at, title, form, order, busy, close })
         {pull ? <label>Pull request <small>owner/name#12, or its link</small><input {...field("pull_request")} className="mono" spellCheck="false" autoCapitalize="off" aria-describedby="rbform-error" /></label> : null}
         <label>Title {pull ? <small>Optional: the pull request's title shows without one</small> : null}<input {...field("title")} maxLength={200} aria-describedby="rbform-error" /></label>
         {pull ? null : <>
-          <label>Command <small>Optional: the row shows it to copy</small><textarea {...field("command")} className="mono" rows={3} spellCheck="false" autoCapitalize="off" /></label>
+          <label>Command <small>Optional: the row shows it to copy</small><textarea {...field("command")} className="mono" rows={3} spellCheck="false" autoCapitalize="off" onKeyDown={sendKey} /></label>
           <label>Where it runs <small>Optional</small><input {...field("environment")} maxLength={32} spellCheck="false" autoCapitalize="off" /></label>
         </>}
         <label>Place<select {...field("place")}>
@@ -226,7 +227,7 @@ const StepForm = memo(function StepForm({ at, title, form, order, busy, close })
       </div>
       <div className="foot">
         <button type="button" className="btn secondary" onClick={close}>Cancel</button>
-        <button type="submit" className="btn primary" aria-disabled={busy ? "true" : "false"}>Save step</button>
+        <button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={busy ? "true" : "false"}>Save step<SendKbd /></button>
       </div>
     </form>
   );

@@ -26,6 +26,7 @@ import { deck, later, moveOn, putOff, putsOff, tried, useTitleFocus } from "./de
 import { TodoText, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { KindIcon } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 
 // The time a draw compares snoozes with; useMinute draws the reader again each minute.
 const now = () => Date.now();
@@ -122,8 +123,8 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
   };
   return (
     <form className="writeform" onSubmit={submit}><label className="sr" htmlFor="deck-draft">Your answer</label>
-      <textarea id="deck-draft" ref={field} rows="3" value={draft} onChange={(event) => answers.set({ ...answers.get(), drafts: new Map(answers.get().drafts).set(ask.id, event.target.value) })} />
-      <button type="submit" className="btn primary" aria-disabled={pending ? "true" : undefined} aria-busy={pending?.id === ask.id ? "true" : undefined}>{pending?.id === ask.id ? "Sending…" : "Send"}</button></form>
+      <textarea id="deck-draft" ref={field} rows="3" value={draft} onKeyDown={sendKey} onChange={(event) => answers.set({ ...answers.get(), drafts: new Map(answers.get().drafts).set(ask.id, event.target.value) })} />
+      <button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={pending ? "true" : undefined} aria-busy={pending?.id === ask.id ? "true" : undefined}>{pending?.id === ask.id ? "Sending…" : <>Send<SendKbd /></>}</button></form>
   );
 });
 

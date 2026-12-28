@@ -7,6 +7,7 @@ import { remoteActs, remoteId, remoteSent } from "../tasks.js";
 import { useStore } from "../hooks/useData.js";
 import { Icon } from "./Icon.jsx";
 import { TaskActs } from "./TaskActs.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "./SendKey.jsx";
 
 /**
  * Say to the agent of task `id`, here or on another runner, whose `generation` the write carries. A done
@@ -30,8 +31,8 @@ export const Say = memo(function Say({ id, generation, pulls, repo, label }) {
   return (
     <form className="writeform say" onSubmit={submit}>
       <label className={label ? "saylabel" : "sr"} htmlFor="say">{label ?? "Say to the agent"}</label>
-      <textarea id="say" ref={field} name="text" rows="1" placeholder="Say to the agent" value={text} onChange={(event) => draft(id, event.target.value)} />
-      <button type="submit" className="btn primary" aria-disabled={busy === id ? "true" : undefined}>Say</button>
+      <textarea id="say" ref={field} name="text" rows="1" placeholder="Say to the agent" value={text} onKeyDown={sendKey} onChange={(event) => draft(id, event.target.value)} />
+      <button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={busy === id ? "true" : undefined}>Say<SendKbd /></button>
     </form>
   );
 });
