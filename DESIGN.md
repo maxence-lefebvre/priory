@@ -30,7 +30,7 @@ Each component's rules are under [Components](#components), in this order:
 - [Turn marks](#turn-marks)
 - [State tile](#state-tile)
 - [Explorer list](#explorer-list)
-- [Desk](#desk)
+- [Desk](#desk), with [Quick run](#quick-run)
 - [Factory menu](#factory-menu)
 - [Search](#search)
 - [Memory candidates](#memory-candidates)
@@ -560,7 +560,9 @@ A filter steps through its own rows.
 - **List.** "Your turn" at `--type-page` with its count in `--text-3`, then the filters All,
   Quick, Read and Stopped as chips with their counts, and Later once something is put off. All
   holds every turn, and each turn is in one of the other three: Quick holds the asks a tap
-  answers, Read the asks and reports to read first, and Stopped the stopped work. Each row is
+  answers with nothing to read first, Read the asks and reports to read first, and Stopped the
+  stopped work. An ask is to read when it has more than 4 options, a command, a plan, a picture,
+  a link or a text over 280 characters (`quickAsk` in `desk.js`). Each row is
   56 px: the icon of the turn's kind in its colour, its title on one line, its age, then its key
   and one sentence, such as "The agent recommends staging-b", the command its answer runs, or why
   its task stopped. A stopped task's title is its task's, never its reason. The kinds are Stopped
@@ -569,7 +571,10 @@ A filter steps through its own rows.
   `--action-text`), in that order of precedence: `turnKind` in `desk.js` picks one. The open
   row is marked in `--action-soft` with a 3 px `--action` edge. From 1024 px the list is
   `clamp(325px, 27vw, 430px)` wide, and 288 px from 600 px. The Desk's place, the list's count and
-  the app icon's badge show one number: the person's turns.
+  the app icon's badge show one number: the person's turns. An ask whose answer is held leaves
+  every count and its row at once, and an Undo brings it back to its place. "Quick run", an outlined
+  button with the bolt and its count, ends the list's head and opens [Quick run](#quick-run). It
+  is absent when Quick run would take no ask.
 - **Reader bar.** The turn's key and "Task", which opens its task (`T`), "2 of 9" in `--text-3`,
   and Previous and Next turn as icon buttons named with `K` and `J`, a disabled link at either end.
 - **Reader.** The context line: the kind's name on a chip on its colour's soft ground, such as
@@ -651,6 +656,36 @@ A filter steps through its own rows.
   presses nothing for 600 ms after a sheet or the search closes. From 600 px the bar under the
   list names `J` `K` move, `1` to `9` answer and `Z` undo, and "? keys" opens the rest. It fits a
   288 px list on one line.
+
+<a id="quick-run"></a>**Quick run**, at `/?view=run`, answers short asks one after another. It
+takes the asks of the Quick filter whose every option `holdable` in `asks.js` sends on one tap
+with Undo: never a merge or another irreversible ask, another runner's ask, a review ask or an
+option that runs a command. It takes the page's whole width, with no reader beside it.
+
+- **Bar.** Desk, which goes back, "Quick run" at `--type-page` with "3 left" in `--text-3`, the
+  keys from 600 px, and Previous and Next ask as icon buttons.
+- **Rows.** One per ask, in the order the run first showed them: an ask that comes in joins the
+  end. Each holds the bolt and the ask's key, which opens it on the Desk, its title in
+  `--type-pane-question`, the agent's byline, its rationale or short text, and "Trade-off · ...".
+  The options stand at the row's right, 43 % of it at most, as the reader's dock draws them; below
+  900 px of page they go under the text. The ask in focus is framed with a 2 px `--action` edge
+  on `--bg`, and only its options show their digits and a filled recommended option. The page's
+  ground is `--surface`.
+- **An answer** sends on one press, held 5 s, and its row becomes its held strip in place, with
+  its own countdown and Undo; the focus moves to the next ask. Once it sends, the row says
+  "Answered staging-b. Sent." An Undo brings the row back.
+- **Rows that leave.** An ask answered on another device says "Answered elsewhere", with no Undo.
+  An ask whose options can no longer all be undone, by a new revision or because the daemon
+  refused the hold, says "Needs reading now" with Open it, and nothing arms on the run. A new
+  revision whose options can still be undone says "The question changed" and takes no press for
+  600 ms. An answer that did not go keeps its ask, says why, and links back to it on the Desk.
+  Offline, the options are disabled and say "Reconnect to answer."
+- **None left.** "No quick asks left." in `--type-hero`, how many asks the person answered here,
+  and Back to Desk, above the rows, so each held strip keeps its Undo.
+- **Keys and touch.** `J` and `K` move round the asks left, `1` to `9` answer the ask in focus,
+  and `Z` takes back the newest answer still held, then the one before. A digit within 600 ms of
+  a move answers nothing. A sideways swipe of more than 65 px moves to the next or previous ask
+  and never answers, also when it ends on an option.
 
 With no turn, the Desk is caught up. "You're caught up." in `--type-hero`, a line naming how many
 tasks are with agents or the world and when the person's last answer went out, then Add a task

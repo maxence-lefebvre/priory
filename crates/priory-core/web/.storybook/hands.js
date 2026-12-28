@@ -53,6 +53,12 @@ export const fling = (element, distance, ms) => {
   return chromium()?.fling(x, y, innerWidth, distance, ms);
 };
 
+/** A finger swipes `distance` px sideways from `element`'s middle, left when negative, and lifts. */
+export const swipe = (element, distance) => {
+  const { x, y } = middle(element);
+  return chromium()?.swipe(x, y, innerWidth, distance);
+};
+
 /**
  * Taps `target` `after` ms from now while the page's thread stays busy for `busy` ms, as a slow
  * phone does: the finger lands then, and the page handles the tap once it is free. Resolves once

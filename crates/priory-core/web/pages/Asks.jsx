@@ -194,7 +194,7 @@ const focusFree = (id) => {
   return !at || at === document.body || at.closest?.("[data-ask]")?.getAttribute("data-ask") === String(id);
 };
 
-const oneTap = (ask, option) => holdable(ask, option) && !unheld.has(JSON.stringify([ask.id, ask.revision, false, option]));
+export const oneTap = (ask, option) => holdable(ask, option) && !unheld.has(JSON.stringify([ask.id, ask.revision, false, option]));
 
 /** When a held answer applies, in this device's milliseconds. */
 export const heldDue = (held) => deadlines.get(held.call) ?? held.until ?? Date.parse(held.due);
