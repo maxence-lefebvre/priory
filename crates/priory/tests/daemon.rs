@@ -706,6 +706,36 @@ fn a_comment_on_a_pull_request_another_task_owns_goes_to_that_task_and_starts_no
 }
 
 #[test]
+fn a_comment_on_a_pull_request_a_task_only_waits_on_starts_its_own_task() {
+    let setup = with_my_prs("comment-waited");
+    let source = labeled(42);
+    setup.publish(&source);
+    setup.publish(&requested(&source, 42));
+    succeeded(&setup.daemon());
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO owns (task, resource) VALUES (1, 'github:owner/repo#43');
+             INSERT INTO runs (id, task, step, agent, tmux, session)
+               VALUES (1, 1, 's', 'a', 'priory-1', 's');
+             INSERT INTO waits (run, task, kind, resource)
+               VALUES (1, 1, 'pull_request', 'github:owner/repo#43');",
+        )
+        .unwrap();
+    let comment = pull_comment(43, 701);
+    setup.publish(&comment);
+    setup.publish(&comment_requested(&comment, 43));
+
+    succeeded(&setup.daemon());
+
+    assert_eq!(
+        routes(&setup)[2..],
+        [route("1", "kept"), route("2", "created")]
+    );
+    assert_eq!(setup.rows("tasks")[1][1], "github:owner/repo#43");
+}
+
+#[test]
 fn a_comment_on_a_pull_request_whose_task_was_dropped_starts_no_new_task() {
     let setup = with_my_prs("comment-dropped");
     let first = pull_comment(43, 701);

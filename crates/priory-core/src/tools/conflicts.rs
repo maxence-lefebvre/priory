@@ -166,6 +166,7 @@ pub(super) fn conflicted(
     let ask = crate::breaker::Ask {
         task,
         run: None,
+        resource: Some(resource),
         name: &name,
         question: &question,
         title: &title,
