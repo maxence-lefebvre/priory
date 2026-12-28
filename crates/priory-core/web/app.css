@@ -1708,6 +1708,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 /* History's tabs and Machine coverage, and the Costs tab (DESIGN.md, History and Costs panel). The
    page sits on the white ground; a wide page puts coverage, shares and tasks in a column beside it. */
 :is(.list, .panel):has(.hbody), :is(.list, .panel):has(.hbody) .titlebar, .scroll:has(> .hbody) { background: var(--surface); }
+.no-drawer > .list:has(.hbody) { flex: 1; }
 .htabs, .ctabs { display: flex; gap: 4px; height: auto; padding: 0; background: none; }
 .htabs button, .ctabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 11px; border-radius: var(--radius-md); font: 550 var(--type-small) var(--font-ui); color: var(--text); }
 .htabs button[aria-checked="true"], .ctabs button[aria-checked="true"] { background: var(--action-soft); color: var(--action-text); }
@@ -1718,7 +1719,9 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .haside .coverage h2 { margin-top: 18px; }
 .cgrid { padding: 0 0 32px var(--gutter); }
 .cmain > .sect { padding-inline: 0; }
-.cstack > :is(.chead, .wchart, .csect, .coverage) { margin-inline: var(--gutter); }
+.cstack > :is(.chead, .wchart, .csect, .coverage), .hfeed > .coverage { margin-inline: var(--gutter); }
+.hfeed > .coverage h2 { margin-top: 18px; }
+.hfeed > .coverage:has(.offline) { margin-top: 12px; }
 .cstack { padding-bottom: 32px; }
 .coverage h2, .csect h2 { margin: 26px 0 12px; font: 620 var(--type-hero) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; color: var(--text); }
 .coverage .cap, .coverage .offline { margin: 10px 0 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }

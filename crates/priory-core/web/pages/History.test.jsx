@@ -110,9 +110,9 @@ test("the Asks filter lists every ask by section, and its facets in the address 
   const ask = (id, state, band, rest = {}) => ({ id, state, band, risk: [], task: id, key: `ENG-${id}`, question: `Question ${id}?`, options: ["yes", "no"], since: ago(id), revision: 1, ...rest });
   const asks = [ask(1, "open", "fast"), ask(2, "answered", "fast", { answer: "yes", answered_at: ago(1) }), ask(3, "open", null), ask(4, "withdrawn", "fast")];
   const all = draw(t, { href: "/history?kind=asks", asks });
-  assert.deepEqual([...all.matchAll(/<h2 class="gh">(\w+)<span class="count">(\d+)<\/span>/g)].map(([, title, count]) => `${title} ${count}`), ["Open 2", "Answered 1", "Withdrawn 1"]);
+  assert.deepEqual([...all.matchAll(/<h2 class="gh">([\w ]+)<span class="count">(\d+)<\/span>/g)].map(([, title, count]) => `${title} ${count}`), ["Open 2", "Answered today 1", "Withdrawn 1"]);
   assert.match(all, /<div class="facets" aria-label="Facets">.*aria-label="Filter by band"/);
   const fast = draw(t, { href: "/history?kind=asks&band=none", asks });
-  assert.deepEqual([...fast.matchAll(/<h2 class="gh">(\w+)<span class="count">(\d+)<\/span>/g)].map(([, title, count]) => `${title} ${count}`), ["Open 1"]);
+  assert.deepEqual([...fast.matchAll(/<h2 class="gh">([\w ]+)<span class="count">(\d+)<\/span>/g)].map(([, title, count]) => `${title} ${count}`), ["Open 1"]);
   assert.match(fast, /<a class="facet" aria-current="true" href="\/history\?kind=asks" aria-label="Band: none\. Clear">/);
 });

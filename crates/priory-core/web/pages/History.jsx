@@ -105,7 +105,7 @@ const Feed = memo(function Feed({ range, wide, compact }) {
     : read.hasNextPage ? <button type="button" className="btn secondary hmore" onClick={() => read.fetchNextPage()}>Show older entries</button> : null;
   const failed = read.error ? <p className="note warn" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not read the history again: ${failureWords(read.error)}. This is its last read.`}</span><button type="button" className="ghost" onClick={() => read.refetch()}>Retry</button></p> : null;
   if (wide) return <div className="hgrid"><div className="hfeed">{failed}{head}{rows}{more}</div><aside className="haside" aria-label="Machine coverage"><Coverage feed foot={FOOT} /></aside></div>;
-  return <div className="hfeed">{compact ? <Coverage feed compact /> : null}{failed}{head}{rows}{more}<p className="note hfoot">{FOOT}</p></div>;
+  return <div className="hfeed"><Coverage feed compact={compact} />{failed}{head}{rows}{more}<p className="note hfoot">{FOOT}</p></div>;
 });
 
 const ReportList = memo(function ReportList() {
@@ -115,7 +115,7 @@ const ReportList = memo(function ReportList() {
   return reportItems(data, null).map((item) => <FeedRow key={itemKey(item)} item={item} />);
 });
 
-const SECTIONS = [["open", "Open"], ["snoozed", "Snoozed"], ["answered", "Answered"], ["withdrawn", "Withdrawn"]];
+const SECTIONS = [["open", "Open"], ["snoozed", "Snoozed"], ["today", "Answered today"], ["earlier", "Answered earlier"], ["withdrawn", "Withdrawn"]];
 
 // Asks (the Asks list): every ask by section, open first, with the band, risk and runner facets in the address.
 const AskList = memo(function AskList({ kind, href }) {
@@ -125,6 +125,8 @@ const AskList = memo(function AskList({ kind, href }) {
   const specs = facetsOf(data);
   const picks = kind === "asks" ? facetPicks(href, specs) : new Map();
   const groups = askGroups(filtered(data.asks, picks, specs), Date.now());
+  groups.today = groups.answered.filter((ask) => ask.answered_at && today(ask.answered_at));
+  groups.earlier = groups.answered.filter((ask) => !groups.today.includes(ask));
   const unloaded = kind === "snoozed" ? 0 : data.older.answered + (kind === "asks" ? data.older.withdrawn : 0);
   if (kind !== "asks") {
     const list = groups[kind];
@@ -160,7 +162,7 @@ const Filters = memo(function Filters({ kind }) {
 });
 
 const Tabs = memo(function Tabs({ costs }) {
-  return <Segmented className="seg htabs" options={TABS} value={costs ? "costs" : "feed"} label="History" onPick={(tab) => go(tab === "costs" ? "/history?lens=costs" : "/history")} />;
+  return <Segmented className="seg htabs" options={TABS} value={costs ? "costs" : "feed"} label="History tabs" onPick={(tab) => go(tab === "costs" ? "/history?lens=costs" : "/history")} />;
 });
 
 /**

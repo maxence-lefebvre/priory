@@ -63,6 +63,7 @@ Each component's rules are under [Components](#components), in this order:
 - [Reports panel](#reports-panel)
 - [Flows panel](#flows-panel)
 - [Costs panel](#costs-panel)
+- [Meter](#meter)
 - [Journals panel](#journals-panel)
 - [Abbot panel](#abbot-panel)
 - [Runbooks page](#runbooks-page)
@@ -883,8 +884,12 @@ the page shows everything a person needs before they tap. Its back link goes to 
 
 ### History
 
-`/history` answers "what happened since I was last here". It reads `/api/history?since=` and a
-page of older entries at a time with `before`. Its nav item and tab carry the `history` icon. A view
+`/history` has two tabs, Feed and Costs, a [Segmented](#buttons-and-inputs) control with the
+`tasks` and `costs` icons beside the title in the [title bar](#title-bar), or on a phone in the
+first row under the top bar. Feed answers "what happened since I was last here", and Costs "what
+did it cost" (the [Costs panel](#costs-panel)). Feed reads `/api/history?since=` and a page of
+older entries at a time with `before`. Its nav item and tab carry the `history` icon. The page sits
+on `--surface`. A view
 file's `inbox`, `reports` and `costs` panels draw History, once per node. A view file whose only
 such panel is `inbox` opens History on Unrouted, and its nav item goes to `/history?kind=unrouted`.
 
@@ -921,15 +926,23 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
 - **Foot**: one `--text-3` line says what the list does not hold: "Another runner's answers,
   failures and posted notes stay on that runner: only its merges, reports and journal entries reach
   here."
-- **Filters**, chips in the address: All, Reports (`?kind=report`, every dossier report), Answered,
-  Snoozed and Asks (the asks listing's groups), Ended (ended tasks), Unrouted (the
-  [unrouted events](#unrouted-events)), then the lenses Costs and Attention (`?lens=`, the
-  [Costs panel](#costs-panel)). Unrouted shows its count, the Desk's unrouted, unheard and dropped
+- **Filters**, chips in the address, on Feed only: All, Reports (`?kind=report`, every dossier
+  report), Answered, Snoozed and Asks (the [Asks list](#asks-list)), Ended (ended tasks), Unrouted
+  (the [unrouted events](#unrouted-events)). The Costs tab is `?lens=costs`, and the old
+  `?lens=attention` opens it scrolled to Your attention. Unrouted shows its count, the Desk's unrouted, unheard and dropped
   events, when it is above zero. It counts the last 24 hours, as its list holds them.
-- **Wide**: from a panel 940 px wide the feed sits beside a 320 to 420 px column with Costs and
-  Attention, and the Costs lens draws Costs and Attention side by side. The width is the panel's
-  scroller's border box, which its own scrollbar does not narrow, so a narrow panel in a view file's
-  tree stacks them and the column never comes and goes with its scrollbar.
+- **Machine coverage**, beside both tabs: an h2, then on Costs a Segmented row of "Every machine"
+  and each runner from `/api/costs` `runners`, which sets `&machine=`. A runner in `current.missing`
+  is named once, with `unplug` and "laptop is offline, last seen 2 days ago". Under them a
+  `--text-2` line: on Costs "21 to 27 December, on every machine. A machine's days fill in once
+  its costs reach this one.", on Feed the foot's sentence. A factory of one runner shows no
+  coverage. On a phone the heading is hidden, the machine row scrolls sideways in one row, and on
+  Costs the offline line is left out, since the head's gap line names the runner.
+- **Wide**: from a panel 940 px wide each tab sits beside a 270 px or wider column, at most 1,390 px
+  in all, two parts to one: the feed beside Machine coverage, and Costs beside Machine coverage, By
+  workflow and Costliest tasks. The column sticks to the top as the page scrolls. The width is the
+  panel's scroller's border box, which its own scrollbar does not narrow, so a narrow panel in a
+  view file's tree stacks them and the column never comes and goes with its scrollbar.
 - **Asks**: an ask opened from History goes back to History at the same filter, with Esc and with
   its back link, which reads "History".
 - **States**: nothing read yet draws the head, then nothing for 300 ms, then a skeleton, "Loading the
@@ -1027,9 +1040,10 @@ request number). The whole row is the touch target.
 ### Asks list
 
 History's Answered and Asks filters hold every ask, at `/history?kind=answered` and
-`/history?kind=asks`. The older `/asks` address and the Desk's older asks lists open them. Facet
-chips: Command, Lane, Band, Risk and Task, shown on a phone too, and Runner in a factory of several
-runners. Band picks the task's band, with
+`/history?kind=asks`. The older `/asks` address and the Desk's older asks lists open them. The Asks
+filter shows facet chips, Band, Risk and Runner, on a phone too, kept in the address with the
+filter, such as `/history?kind=asks&band=fast`. An ask opened from it steps through the asks they
+leave. Band picks the task's band, with
 its values in the factory's band order, then `none` for an ask with no band, such as an outside
 ask. Risk picks what answering risks, with its values in this order: `irreversible`, when the
 answer lets an irreversible step run or runs an agent's command; the task's merge risk `high`,
@@ -2293,7 +2307,8 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
 
 ### Title bar
 
-Every page but the Desk opens with one title bar, sticky, on `--bg` with a bottom hairline. Its
+Every page but the Desk opens with one title bar, sticky, on `--bg` with a bottom hairline, or on
+`--surface` over a page on `--surface`, such as History. Its
 row holds an optional back link, `chevron-left` and the list's name in `--action-text`, then the
 page's h1 in `--type-page`, then the page's facts and controls. Work, Runbooks, History and Settings
 use it. A task page's bar holds the back link and the task's key in mono, with the title in the
@@ -2506,12 +2521,45 @@ The web view's `/menu/workflows`, named Flows: each workflow of the factory draw
 
 ### Costs panel
 
-History's Costs and Attention lenses, `/history?lens=costs` and `/history?lens=attention`: what
-the factory spent this week against last week (`/api/costs`), and what it cost the person
-(`/api/attention`). On a phone each lens shows its half. From 1024 px a lens shows both side by
-side, Costs on the left, with a hairline between them, and History's feed carries both stacked in
-its side column.
+History's Costs tab, `/history?lens=costs`, and `&machine=RUNNER` for one runner's week: what the
+factory spent this week against last week (`/api/costs`), by day, workflow and task, and what it
+cost the person (`/api/attention`, which counts every machine). It reads `by=workflow` and
+`by=task` for the machine picked, the split picked, and `by=workflow` on every machine for
+[Machine coverage](#history). A read for another machine never shows the last machine's numbers
+while it loads.
 
+- **Head**: the week's total in the display face at 44 px, 36 px on a phone, beside a 15 px
+  sentence: "This week on desktop. That is $6.25 more than last week, which cost $58.90.", or "There
+  is no last week to compare yet." in a first week. A line under them names the runners the total
+  leaves out, with `unplug`: "laptop's costs since Friday have not reached this machine.", or says
+  "Every machine's costs have reached this machine." in a factory of several runners, so the line
+  keeps its place when the costs arrive.
+- **Week chart**: a legend, "This week" as a filled arch and "Last week" as an outlined one, and
+  "US dollars a day" in mono at its right. Then a 230 px plot, on a round dollar scale of three to
+  six steps with a mono label on each line, and a column per day from Monday. A column is a button:
+  this week's bar filled in `--action`, last week's outlined in `--text-3`, both 26% of the column
+  and at most 22 px wide with arched tops. A real $0 keeps a 2 px bar. Today's value sits above its
+  bar in mono, rounded to dollars on a phone. A day after today draws last week's side only, and is
+  disabled. A day with no record draws a dashed outline the plot's height, with "No record" set
+  upright inside it, never a $0 bar. Under the plot each day's weekday and date, "today" for
+  today, in `--text-3`. Pressing a column picks it: its column and its By day row take `--raised`,
+  and the caption under the chart, on `--raised`, reads it: "Sunday 27 cost $9.27 so far, $2.17
+  more than the Sunday before. Ship the glaze filter." Picking moves nothing.
+- **Week chart, for every reader**: filled against outlined says this week against last week
+  without colour. Each column's name is its sentence, "Friday 25: $2.83 without laptop. A week
+  earlier: $9.64. 1 merge.", and the caption is a polite live region. The bars rise once, 45 ms
+  apart, as the tab first draws, never on a refresh, and stand still under reduced motion. Under
+  forced colours the filled bars and meters take `CanvasText`.
+- **By day**: the chart's text twin, an h2 and a table of the days up to today, newest first: the
+  day in mono, this week in 650, last week, and what landed, the day's first three titles and "and
+  2 more", or "Nothing landed". A day missing a runner on every machine reads "$2.83" over a caption
+  "without laptop"; on that runner's own week it reads "No record". On a phone what landed takes a
+  line of its own and the head drops its column. A first week has no Last week column.
+- **By workflow**, in the side column or after By day on a phone: one row per priced workflow,
+  costliest first, its name in mono, its cost and its share, then a full-width [meter](#meter).
+- **Costliest tasks**: the five tasks of `by=task` that cost the most, each its key in mono, its
+  title cut to one line and its cost in 650, opening Work searched for its key. A caption counts the
+  others: "31 other tasks cost $41.20."
 - **Stat tiles**: a row of equal cells in one `--radius-md` box with hairlines between them, each a
   `--text-3` caption label, a value in the display role at `--type-option`, and a caption line.
   A comparison's line is a `trending-up` or `trending-down` icon and "-31% vs last week", in
@@ -2520,23 +2568,19 @@ its side column.
 - **This week**: tiles for cost, merges and cost per merge. A cost with no priced token reads `-`,
   never `$0`. Unpriced tokens and records without tokens follow in a note: "Not in the cost." with
   each model and its tokens, and where to price them.
-- **Each day**: an inline SVG bar chart, one bar per day of both weeks, in `--text-2` this week
-  and `--tile-muted` last week. A dotted `--text-3` line labelled "this week" separates the weeks,
-  so the split never rests on color. The busiest day's cost labels the top. Under each bar sit its
-  date, with the weekday from 520 px, and its merges. Each bar has a `title` with its sentence, and
-  the chart's accessible name lists every sentence.
 - **Split**: "This week by workflow" with a Split by `select` (workflow, agent, model, machine,
   repo, lane), then a table of the value in mono, cost, tokens and notes. The first column sticks when
   the table scrolls sideways.
 - **Scores**: under the split, when the window has scores, "Scores by workflow" with the caption
   "The pass rate leaves out errors and not applicable." Then a table of the value and the scorer in
   mono, the pass rate (`pass` over `pass` and `fail`, `-` with neither), and the count of each
-  verdict. Below 600 px, and in History's side column, each row stacks: the value and scorer on line 1, then a `--text-2` caption,
+  verdict. Below 600 px each row stacks: the value and scorer on line 1, then a `--text-2` caption,
   "pass rate 79%, 11 pass, 3 fail, 1 error", which names only the verdicts it counted.
-- **Attention headline**: the person's minutes per merged pull request in `--type-count` and
-  `--text`, never `--count`, which belongs to asks; beside it "minutes of your attention per
-  merge" in the display role and a caption with the minutes, merges and acts. Below 600 px and in
-  History's side column, where the words wrap, the number sits on its own line above them.
+- **Attention headline**: "Your attention", "this week, on every machine", then the person's
+  minutes per merged pull request in `--type-count` and `--text`, never `--count`, which belongs to
+  asks; beside it "minutes of your attention per merge" in the display role and a caption with the
+  minutes, merges and acts. Below 600 px, where the words wrap, the number sits on its own line
+  above them.
 - **Ask waits**: tiles for the median and p90 wait, each with its time "while you were present",
   and the asks acted on with those still open.
 - **Where each task's time went**: one row per task, its key in mono linking to the task, its
@@ -2547,14 +2591,23 @@ its side column.
 
 | State | What shows |
 | ----- | ---------- |
-| empty | Costs: "No cost in the last two weeks. Costs appear once a model step records its tokens. Price each model in `prices.toml` in the factory folder." Attention: "No attention counted this week. Your answers, dismissals and snoozes on asks count here, and each task's time once it runs." |
-| loading | Nothing for 300 ms, then skeleton blocks on `--raised` in the panel's shape: three tiles, the chart and four lines |
-| offline | The stale strip over the last costs read, which the device keeps, under "Costs as read Nov 21, 09:14." The Split by `select` is disabled |
-| error | With no costs read, the page's error, "Could not load costs" (Empty, loading and error states). Over a read, a `--warn-text` line above the last costs read: "Could not load costs: why. Check that the daemon runs on its runner, then retry." with Retry, then "Costs as read Nov 21, 09:14." |
+| empty | "No cost in the last two weeks. Costs appear once a model step records its tokens. Price each model in `prices.toml` in the factory folder." The tiles, the split and its scores, and Your attention stay. Attention alone: "No attention counted this week. Your answers, dismissals and snoozes on asks count here, and each task's time once it runs." |
+| loading | Machine coverage on a phone, then nothing for 300 ms, then skeleton blocks on `--raised`: three tiles, the chart and four lines |
+| offline | The stale strip over the last costs read, which the device keeps for each split and machine, under "Costs as read Nov 21, 09:14." The Split by `select` is disabled |
+| error | With no costs read, the page's error, "Could not load costs" with Retry, and no number. Over a read, a `--warn-text` line above the last costs read: "Could not load costs: why. Check that the daemon runs on its runner, then retry." with Retry, then "Costs as read Nov 21, 09:14." |
+| a machine offline | Its days after its last cost say "No record" on its week, and "without laptop" on every machine's. They fill in when its costs arrive, and nothing above them moves |
 
-Opening the panel reads both reports again when the last read is over a minute old. While a
+Opening the tab reads its reports again when the last read is over a minute old. While a
 read over a minute old shows, "Costs as read" says when it was read. A comparison
 with no change shows its line without an icon.
+
+### Meter
+
+A meter shows a share or a budget: a 6 px bar, 96 px wide unless its row gives it the width,
+`--line` behind a `--text` fill, with round ends. It is a `role="meter"` with its value from 0 to
+100 and an `aria-valuetext` in words, such as "65% of this week's priced cost", and the same words
+or number sit beside it, so the bar never says it alone. By workflow in the [Costs panel](#costs-panel)
+uses it.
 
 ### Journals panel
 
@@ -2976,6 +3029,7 @@ every duration is zero, so each change below happens in place.
 | A refresh adds a row to the Desk | The row's background fades from `--action-soft` over `--dur-wash`. Only a view drawn for a second washes its new rows, so a first draw, a page change or a switch of views washes nothing. |
 | The person lifts or drops an abbot on the rail | It lifts with `--dur-2` and `--ease-out`, the abbots it passes slide aside with the same, and on the drop it settles into its place with them. With reduced motion every abbot jumps to its place. |
 | A Queue section opens | Its chevron turns 90° with `--dur-1`, and its body fades in and drops 4 px with `--dur-2`. It closes at once. |
+| The Costs tab first draws its week chart | Each bar rises from the base in 550 ms, 45 ms after the one before, and its value fades in after it. A refresh, a picked day or a day that fills in moves nothing. |
 | A count changes, the page changes, or a row leaves because someone else acted | No motion. |
 
 - A new journal entry takes the same wash. With reduced motion it keeps a small dot until the
