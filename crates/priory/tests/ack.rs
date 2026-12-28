@@ -463,7 +463,7 @@ fn a_held_seen_shows_on_every_device_and_applies_once_at_its_deadline() {
     });
     let shown = item(&setup.get("/api/desk"), "failed", json!(1));
     assert_eq!(shown["acknowledged_by"], "me", "{shown:#}");
-    assert!(shown["pending_seen"].is_null(), "{shown:#}");
+    assert!(shown.get("pending_seen").is_none(), "{shown:#}");
     assert_eq!(setup.acknowledged(), 1);
     let late = setup.delete(&format!("/api/ack/{CALL}"));
     assert_eq!(late.0, 409, "{}", late.1);
@@ -503,7 +503,7 @@ fn an_undone_seen_writes_nothing_and_an_undo_before_it_arrives_refuses_it() {
     std::thread::sleep(std::time::Duration::from_millis(800));
     let shown = item(&setup.get("/api/desk"), "failed", json!(1));
     assert_eq!(shown["acknowledged_by"], Value::Null, "{shown:#}");
-    assert!(shown["pending_seen"].is_null(), "{shown:#}");
+    assert!(shown.get("pending_seen").is_none(), "{shown:#}");
     assert_eq!(setup.acknowledged(), 0);
 }
 

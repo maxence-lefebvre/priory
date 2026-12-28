@@ -372,9 +372,9 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Gives each alarm and warning of the desk `pending_seen`, a Seen that waits on it, and each `ask` item
-/// `pending_handover`, a hand-over that waits on it: `{call, person, due, left_ms}` or null, from
-/// one read, so a page opened again still shows its undo.
+/// Gives an alarm or a warning `pending_seen` while a Seen waits on it, and an `ask` item
+/// `pending_handover` while a hand-over waits on it, each `{call, person, due, left_ms}`, from one
+/// read, so a page opened again still shows its undo.
 pub(crate) fn mark(
     db: &Connection,
     items: &mut [Value],
@@ -392,6 +392,9 @@ pub(crate) fn mark(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    if waiting.is_empty() {
+        return Ok(());
+    }
     for item in items.iter_mut() {
         let id = match &item["id"] {
             Value::String(name) => name.clone(),
@@ -403,14 +406,20 @@ pub(crate) fn mark(
                 .iter()
                 .find(|([held, of, on], _)| held == act && of == kind && *on == id)
                 .map(|(_, pending)| left(pending.clone(), now))
-                .unwrap_or(Value::Null)
         };
-        if matches!(item["priority"].as_str(), Some("alarm" | "warning")) {
-            item["pending_seen"] = pending("ack", &kind);
-        }
+        let seen = match item["priority"].as_str() {
+            Some("alarm" | "warning") => pending("ack", &kind),
+            _ => None,
+        };
         // Only an ask with no name can go to a lead, so its listed id is its number.
-        if kind == "ask" {
-            item["pending_handover"] = pending("handover", "ask");
+        let handover = (kind == "ask")
+            .then(|| pending("handover", "ask"))
+            .flatten();
+        if let Some(seen) = seen {
+            item["pending_seen"] = seen;
+        }
+        if let Some(handover) = handover {
+            item["pending_handover"] = handover;
         }
     }
     Ok(())

@@ -164,24 +164,7 @@ pub(crate) struct Facts {
 /// The facts of each of `asks` that exists, by the id the desk lists: its name, else its number.
 /// A number finds any ask, and a name an open one, in one statement.
 pub(crate) fn facts(db: &Connection, asks: &[Value]) -> rusqlite::Result<HashMap<String, Facts>> {
-    let columns = format!(
-        "coalesce(asks.name, CAST(asks.id AS TEXT)), asks.revision, asks.kind,
-           asks.routed, asks.confidence, asks.task, tasks.lead, tasks.key,
-           EXISTS (SELECT 1 FROM tasks AS leading WHERE leading.trigger = ?2
-             AND leading.state NOT IN ('done', 'failed', 'dropped')
-             AND leading.key = 'priory:ask:' || asks.id || ':' || asks.revision),
-           held.answer, held.by, held.due, {OUTSIDE_FACTS}
-         FROM asks LEFT JOIN tasks ON tasks.id = asks.task
-         LEFT JOIN pending_answers AS held ON held.ask = asks.id AND held.revision = asks.revision
-           AND held.outcome IS NULL"
-    );
-    let mut statement = db.prepare_cached(&format!(
-        "SELECT {columns} WHERE asks.id IN
-           (SELECT value FROM json_each(?1) WHERE type = 'integer')
-         UNION ALL
-         SELECT {columns} WHERE asks.answer IS NULL AND asks.withdrawn IS NULL AND asks.name IN
-           (SELECT value FROM json_each(?1) WHERE type = 'text')"
-    ))?;
+    let mut statement = db.prepare_cached(&facts_sql())?;
     let ids = Value::from(asks.to_vec()).to_string();
     let rows = statement.query_map(params![ids, tools::LEAD_TRIGGER], |row| {
         let label: String = row.get(0)?;
@@ -206,6 +189,28 @@ pub(crate) fn facts(db: &Connection, asks: &[Value]) -> rusqlite::Result<HashMap
         ))
     })?;
     rows.collect()
+}
+
+/// The statement of `facts`: `?1` is the JSON array of ids, `?2` the lead trigger.
+fn facts_sql() -> String {
+    let columns = format!(
+        "coalesce(asks.name, CAST(asks.id AS TEXT)), asks.revision, asks.kind,
+           asks.routed, asks.confidence, asks.task, tasks.lead, tasks.key,
+           EXISTS (SELECT 1 FROM tasks AS leading WHERE leading.trigger = ?2
+             AND leading.state NOT IN ('done', 'failed', 'dropped')
+             AND leading.key = 'priory:ask:' || asks.id || ':' || asks.revision),
+           held.answer, held.by, held.due, {OUTSIDE_FACTS}
+         FROM asks LEFT JOIN tasks ON tasks.id = asks.task
+         LEFT JOIN pending_answers AS held ON held.ask = asks.id AND held.revision = asks.revision
+           AND held.outcome IS NULL"
+    );
+    format!(
+        "SELECT {columns} WHERE asks.id IN
+           (SELECT value FROM json_each(?1) WHERE type = 'integer')
+         UNION ALL
+         SELECT {columns} WHERE asks.answer IS NULL AND asks.withdrawn IS NULL AND asks.name IN
+           (SELECT value FROM json_each(?1) WHERE type = 'text')"
+    )
 }
 
 /// The facts of ask `id`, by its number.
@@ -289,4 +294,26 @@ pub(crate) fn desk_leads(
 pub(crate) fn remote(id: &str) -> String {
     let runner = id.split_once(':').map_or("another", |(runner, _)| runner);
     format!("ask {id} is runner {runner}'s: only that runner hands it to a lead")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_facts_of_the_desk_asks_read_each_table_by_an_index() {
+        let db = crate::state::memory();
+        let plan = crate::state::query_plan(&db, &super::facts_sql());
+        // The open holds are read once per statement, as a list, never once per ask.
+        let scans: Vec<_> = plan
+            .lines()
+            .filter(|step| step.contains("SCAN") && !step.contains("json_each"))
+            .filter(|step| !step.contains("SCAN holds USING INDEX open_holds"))
+            .collect();
+        assert!(scans.is_empty(), "{plan}");
+        let steps: Vec<_> = plan.lines().map(str::trim).collect();
+        for pair in steps.windows(2) {
+            if pair[1].contains("SCAN holds") {
+                assert!(pair[0].contains("LIST SUBQUERY"), "{plan}");
+            }
+        }
+    }
 }

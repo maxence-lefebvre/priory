@@ -95,7 +95,8 @@ pub(crate) fn outside_refusal(
 pub(crate) const OUTSIDE_FACTS: &str = "asks.kind, asks.run IS NOT NULL, coalesce(asks.step, ''),
   asks.command IS NOT NULL, coalesce(tasks.workflow, ''), asks.session,
   EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id), asks.recommendation,
-  asks.options, EXISTS (SELECT 1 FROM holds WHERE holds.ask = asks.id AND holds.released IS NULL),
+  asks.options,
+  asks.id IN (SELECT holds.ask FROM holds WHERE holds.released IS NULL AND holds.ask IS NOT NULL),
   EXISTS (SELECT 1 FROM audits WHERE audits.ask = asks.id)";
 
 /// What decides whether a session other than the person, or a lead, may decide an ask.

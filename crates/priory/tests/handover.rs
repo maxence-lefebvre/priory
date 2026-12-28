@@ -589,7 +589,11 @@ fn a_held_hand_over_shows_on_every_device_and_applies_once_at_its_deadline() {
     eventually("the held hand-over to apply", || setup.ask(1).0.is_some());
     assert_eq!(setup.outcome(CALL), Some(Some("applied".to_owned())));
     assert_eq!(setup.leads().len(), 1);
-    assert!(ask(&setup.desk(), json!(1))["pending_handover"].is_null());
+    assert!(
+        ask(&setup.desk(), json!(1))
+            .get("pending_handover")
+            .is_none()
+    );
     let late = setup.delete(&format!("/api/asks/1/handover/{CALL}"));
     assert_eq!(late.0, 409, "{}", late.1);
     assert!(

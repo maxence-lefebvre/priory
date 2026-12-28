@@ -193,7 +193,7 @@ Each item:
 | `question` | string or null | An `ask` item's question alone: its `what` ends with the options, as `priory desk` prints them. Other kinds have no `question` |
 | `routed_to` | string or null | An `ask` item's lead, which answers it in the person's place, or null. Other kinds have no `routed_to` |
 | `lead`, `lead_refusal` | string or null | Only on `/api/desk`. An `ask` item's lead, the one its task's trigger names, or null, and why a hand-over to it would be refused now, or null when it would not. The refusal is the sentence `POST /api/asks/{id}/handover` gives. Another runner's ask has a null `lead` and says only that runner hands it over. Other kinds have neither |
-| `pending_handover` | object or null | An `ask` item's held hand-over: `call`, `person`, `due` and `left_ms`, the milliseconds until it applies. See [Held Seen and hand-over](serve-writes.md#held-seen-and-hand-over) |
+| `pending_handover` | object | While a hand-over of an `ask` item is held: `call`, `person`, `due` and `left_ms`, the milliseconds until it applies. Other items have none. See [Held Seen and hand-over](serve-writes.md#held-seen-and-hand-over) |
 | `confidence`, `rationale` | string or null | An `ask` item's stated confidence and its rationale, or null, as for an open audit sample. Other kinds have neither |
 | `autopilot_left` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left an `ask` item to the person, or null. Other kinds have none |
 | `generation` | integer or null | The task's generation |
@@ -202,7 +202,7 @@ Each item:
 | `planned` | string | A `held` item whose hold is [planned](../daemon/desk.md#planned-holds): the `root` of its chain in the desk's `planned`. Such an item never ranks. Other items have none |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The item's [snooze](#snooze) |
 | `acknowledged_by`, `acknowledged_at` | string or null | Who [acknowledged](../daemon/desk.md#acknowledge) the item and when, as RFC 3339 UTC, or null while no one did since it last came back |
-| `pending_seen` | object or null | An alarm's or a warning's held Seen, as `pending_handover`. Other priorities have none |
+| `pending_seen` | object | While a Seen of an alarm or a warning is held, as `pending_handover`. Other items have none |
 | `returned` | object | An item that came back when the cause that folded it cleared: `cause` and `at`, as the desk's `returned` lists them. Other items have none |
 | `turn` | object | [Whose turn it is](#turn): an `ask` item's from its ask; a `blocked`, `failed`, `held`, `batch`, `queue`, `retired` or `worktree` item's from its task; a `report` item's `you` for the newest unread report of its source and `nobody` for an older one; any other item's from its kind. Folded items carry none |
 | `runner`, `last_seen` | | An `ask` item's runner, in a factory of several, and for another runner's ask when that runner was last alive. Another runner's ask has `<runner>:<ask>` as `id`, a null `task` and no snooze, and ranks with the local asks |
