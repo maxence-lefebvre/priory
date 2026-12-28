@@ -2,9 +2,9 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useMemo } from "react";
 import { guide } from "../reads/guide.js";
 import { comments, description, files, hunks, moves, pull, shot } from "../reads/review.js";
-import { post } from "../session.js";
+import { api, post } from "../session.js";
 import { moved } from "../steps.js";
-import { isPull } from "../review.js";
+import { apiOf, isPull } from "../review.js";
 import { usePageReads } from "./useData.js";
 
 /** The diff's files at `at`, the commits on screen, or none before they are known. */
@@ -62,7 +62,17 @@ export function useMoves(task, from, to, names) {
 export const useStepHunks = (task, at, paths, wanted) => useQuery({ ...moves(task, at?.base, at?.head, paths), enabled: usePageReads() && wanted && Boolean(at?.head) && paths.length > 0 });
 
 /** The person's drafts, held review and sent reviews on the task's pull request. */
-export const useComments = (task, wanted) => useQuery({ ...comments(task), enabled: usePageReads() && wanted, retry: false });
+export const useComments = (task, wanted) => useQuery({
+  ...comments(task),
+  enabled: usePageReads() && wanted,
+  retry: false,
+  // No task's events tell a pull request no task holds that its review reached GitHub: while one is
+  // held or posts, the page reads it again.
+  refetchInterval: (query) => (isPull(task) && posting(query.state.data) ? 2000 : false),
+});
+
+// While GitHub may have it, the post reads GitHub for it, so the page reads on until it knows.
+const posting = (read) => Boolean(read?.held) || ["due", "posting", "unsure"].includes(read?.sent?.[0]?.github?.state);
 
 /** A screenshot as an object URL. */
 export const useShot = (id) => useQuery({ ...shot(id), enabled: id != null });
@@ -89,7 +99,7 @@ const callOf = (key) => {
 export function useReviewWrites(task) {
   const cache = useQueryClient();
   return useMemo(() => {
-    const base = `/api/tasks/${task}/review`;
+    const base = `${apiOf(task)}/review`;
     const run = async (key, path, body, method) => {
       const sent = await post(path, body, method).catch(() => ({ status: 0, body: {} }));
       if (sent.status === 200 && key) calls.delete(key);
@@ -126,6 +136,8 @@ export function useReviewWrites(task) {
       send: (body) => run(null, base, body),
       undo: (call) => run(null, `${base}/${call}`, undefined, "DELETE"),
       retry: (call) => run(null, `${base}/${call}/retry`, {}),
+      /** Why an approval of a pull request no task holds may merge it at once, read fresh from GitHub, or null. */
+      merges: () => api(`${base}/merges`).then((read) => read.merges ?? null),
     };
   }, [cache, task]);
 }

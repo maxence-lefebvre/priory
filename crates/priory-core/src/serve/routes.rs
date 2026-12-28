@@ -253,7 +253,7 @@ pub(super) fn route(
             write,
             Write::AbbotOrder
                 | Write::Runbook(runbooks::Act::New)
-                | Write::Review(_, super::reviews::Act::Send)
+                | Write::Review(_, super::reviews::Act::Send | super::reviews::Act::Merges)
                 | Write::Guide(_, super::guides::Act::Start)
         )
     });
@@ -329,8 +329,10 @@ pub(super) fn route(
     if let Some(id) = path.strip_prefix("/api/abbots/") {
         return abbot(db, home, served, id);
     }
-    if let Some((task, super::reviews::Act::Send)) = super::reviews::Act::of(path) {
-        return super::reviews::read(db, home, task, query);
+    if let Some((owner, act @ (super::reviews::Act::Send | super::reviews::Act::Merges))) =
+        super::reviews::Act::of(path)
+    {
+        return super::reviews::read(db, home, &served.repos, &owner, &act, query);
     }
     let read = match path {
         "/api/batches" => return batches(db, None),

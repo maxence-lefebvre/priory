@@ -1648,6 +1648,19 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   its diff stay there. Comment in that runner's web view." A merged or closed pull request says
   comments still reach the agent. Offline, a warning line says "You are offline. What you write
   stays in its box: save it once you are back." No button stays that does nothing.
+- **A pull request no task holds**: the page takes comments as a task's does, with no Guide and no
+  Shots place, and its draft box says "GitHub gets it as login." `A` opens "What your review
+  sends", which ends in up to three options side by side on a wide screen and stacked on a phone:
+  "Approve as login" ("Approves head a1f3c9e, with 3 comments. 5 s to undo."), "Request changes as
+  login" and "Comment as login". An option GitHub would not take draws no button: its why shows
+  once below the others, such as a merged pull request's "a verdict gates nothing now". Request
+  changes and Comment with nothing written say "Write a comment or a summary first." A first tap
+  on Approve that may merge arms it: "Tap again: approve as login", "Auto-merge is on, so this
+  may merge it at once. Then 5 s to undo." A newer head stops Approve in `--warn-text`. The strip
+  says "Approving with 3 comments. Nothing goes to GitHub for 5 s.", then follows the post. A
+  review GitHub refused shows a `--danger-soft` box, "Your last review did not reach GitHub", with
+  why, above its drafts, which are back. The note under the summary links to others' comments on
+  GitHub.
 
 ### Pull request summary
 

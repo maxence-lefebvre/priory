@@ -6,17 +6,21 @@ use crate::tools::Called;
 use crate::trace::Trace;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
+pub mod acts;
 mod listed;
 mod place;
 mod post;
 mod send;
+mod subject;
 
-pub(crate) use listed::read;
+pub(crate) use listed::{read, read_pull};
 pub use post::Posts;
 pub(crate) use post::stop;
 pub(crate) use post::tick as post;
 pub use send::{Answered, Send};
-pub(crate) use send::{answered, tick, withdrawn_with};
+pub(crate) use send::{answered, pushed, tick, withdrawn_with};
+pub(crate) use subject::Subject;
+pub use subject::{Event, Pull};
 
 /// The most drafts a person keeps on one pull request.
 pub const DRAFTS: i64 = 200;
@@ -30,8 +34,11 @@ pub const REVIEW: usize = 60_000;
 pub(crate) const PERSON: &str = crate::listing::ME;
 
 const NOW_MS: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+/// A review's event, in a query of `reviews`: `COMMENT` unless `review_events` names another.
+const EVENT: &str = "coalesce((SELECT event FROM review_events WHERE review_events.call = reviews.call), 'COMMENT')";
 
-/// A review write, as the endpoints under `/api/tasks/{id}/review` send it on the socket.
+/// A review write, as the endpoints under `/api/tasks/{id}/review` and
+/// `/api/pulls/{owner}/{name}/{number}/review` send it on the socket.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Line {
@@ -42,10 +49,28 @@ pub struct Line {
 #[serde(tag = "act", rename_all = "snake_case")]
 pub enum Write {
     Draft(Draft),
-    Undraft { task: i64, draft: i64 },
+    Undraft {
+        #[serde(default)]
+        task: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull: Option<Pull>,
+        draft: i64,
+    },
     Send(send::Send),
-    Withdraw { task: i64, call: uuid::Uuid },
-    Retry { task: i64, call: uuid::Uuid },
+    Withdraw {
+        #[serde(default)]
+        task: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull: Option<Pull>,
+        call: uuid::Uuid,
+    },
+    Retry {
+        #[serde(default)]
+        task: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull: Option<Pull>,
+        call: uuid::Uuid,
+    },
 }
 
 /// A comment to keep as a draft: on lines `first` to `last` of `path` on `side` at `head`, which
@@ -55,6 +80,9 @@ pub enum Write {
 pub struct Draft {
     #[serde(default)]
     pub task: i64,
+    /// A pull request no task holds, in place of `task`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<Pull>,
     pub head: String,
     pub path: Option<String>,
     pub side: Option<String>,
@@ -215,10 +243,19 @@ pub(crate) fn apply(
     }
     let done = match &line.write.review {
         Write::Draft(draft) => keep(&tx, draft, line.call)?,
-        Write::Undraft { task, draft } => drop_draft(&tx, *task, *draft)?,
+        Write::Undraft { task, pull, draft } => match Subject::of(&tx, *task, pull.as_ref())? {
+            Ok(subject) => drop_draft(&tx, &subject, *draft)?,
+            Err(why) => Err(why),
+        },
         Write::Send(sent) => send::send(&tx, sent, line.call, trace, head)?,
-        Write::Withdraw { task, call } => send::withdraw(&tx, *task, *call)?,
-        Write::Retry { task, call } => post::retry(&tx, *task, *call)?,
+        Write::Withdraw { task, pull, call } => match Subject::of(&tx, *task, pull.as_ref())? {
+            Ok(subject) => send::withdraw(&tx, &subject, *call)?,
+            Err(why) => Err(why),
+        },
+        Write::Retry { task, pull, call } => match Subject::of(&tx, *task, pull.as_ref())? {
+            Ok(subject) => post::retry(&tx, &subject, *call)?,
+            Err(why) => Err(why),
+        },
     };
     if let Ok(reply) = &done {
         line.applied(&tx, reply)?;
@@ -227,7 +264,7 @@ pub(crate) fn apply(
     Ok(done)
 }
 
-/// Keeps `draft` on the pull request of its task, under the cap.
+/// Keeps `draft` on the pull request of its task, or on the pull request it names, under the cap.
 fn keep(
     tx: &Transaction,
     draft: &Draft,
@@ -249,19 +286,27 @@ fn keep(
             "head is the full sha of the commit the page read",
         )));
     }
-    let Some((repo, pull)) = pull_of(tx, draft.task)? else {
-        return Ok(Err(no_pull(tx, draft.task)?));
+    let subject = match Subject::of(tx, draft.task, draft.pull.as_ref())? {
+        Ok(subject) => subject,
+        Err(why) => return Ok(Err(why)),
     };
+    let (repo, pull) = (&subject.repo, subject.pull);
     if let Anchor::Shot { evidence, .. } = &anchor {
+        let Some(task) = subject.task else {
+            return Ok(Err(refused(
+                422,
+                "a pull request no task holds has no screenshots to comment on",
+            )));
+        };
         let of_task: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM evidence WHERE id = ?1 AND task = ?2)",
-            params![evidence, draft.task],
+            params![evidence, task],
             |row| row.get(0),
         )?;
         if !of_task {
             return Ok(Err(refused(
                 422,
-                format!("task {} has no evidence {evidence}", draft.task),
+                format!("task {task} has no evidence {evidence}"),
             )));
         }
     }
@@ -315,7 +360,7 @@ fn keep(
             repo,
             pull as i64,
             draft.head,
-            draft.task,
+            subject.task,
             PERSON,
             kind,
             path,
@@ -333,11 +378,13 @@ fn keep(
     Ok(Ok(format!("draft {id} kept on {repo}#{pull}")))
 }
 
-/// Deletes draft `draft` of `task`'s pull request, unless a review took it.
-fn drop_draft(tx: &Transaction, task: i64, draft: i64) -> rusqlite::Result<Result<String, String>> {
-    let Some((repo, pull)) = pull_of(tx, task)? else {
-        return Ok(Err(no_pull(tx, task)?));
-    };
+/// Deletes draft `draft` of the subject's pull request, unless a review took it.
+fn drop_draft(
+    tx: &Transaction,
+    subject: &Subject,
+    draft: i64,
+) -> rusqlite::Result<Result<String, String>> {
+    let (repo, pull) = (&subject.repo, subject.pull);
     let found: Option<Option<String>> = tx
         .query_row(
             "SELECT review FROM review_drafts WHERE id = ?1 AND repo = ?2 AND pull = ?3 AND by = ?4",

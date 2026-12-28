@@ -193,6 +193,18 @@ pub(super) fn read_github(repo: &str, number: u64, key: &str) -> Result<PullBody
     read
 }
 
+/// Stores `read`, a read of GitHub made outside the cache, such as an approval's head check, so the
+/// page's next read shows what it found.
+pub(super) fn keep(repo: &str, number: u64, read: &PullBody) {
+    let key = format!("{repo}#{number}");
+    let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
+    reads.retain(|(kept, _, _)| *kept != key);
+    reads.push((key, Instant::now(), Ok(read.clone())));
+    if reads.len() > KEPT {
+        drop(reads.remove(0));
+    }
+}
+
 /// One read of GitHub for `key`, kept for the reads after it.
 fn fetch(repo: &str, number: u64, key: &str) -> Result<PullBody, String> {
     let now = Instant::now();

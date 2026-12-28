@@ -1,7 +1,9 @@
 // The review page (DESIGN.md, Review): a task's pull request read inside Priory, or a pull request
-// no task holds, which shows no guide, comment or end. A wide screen shows the task and its description, the files as a tree and the diff side by side; a smaller one shows
-// one place at a time, each keeping its own scroll. Its address names the file and the line. The
-// person comments on lines and screenshots, and sends the comments with the answer in one act.
+// no task holds, which shows no guide and no screenshots, and ends in Approve, Request changes or
+// Comment. A wide screen shows the task and its description, the files as a tree and the diff side
+// by side; a smaller one shows one place at a time, each keeping its own scroll. Its address names
+// the file and the line. The person comments on lines and screenshots, and sends the comments with
+// the answer in one act.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Description } from "../components/Description.jsx";
 import { DiffFile } from "../components/DiffFile.jsx";
@@ -10,6 +12,7 @@ import { GuidePanel, GuideStrip, GuideWalk, startOf, stationName } from "../comp
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Quiz } from "../components/Quiz.jsx";
+import { PullEnd } from "../components/PullEnd.jsx";
 import { ReviewEnd, UndoBar, useReviewSend } from "../components/ReviewEnd.jsx";
 import { Composer, DraftCard, DraftList } from "../components/ReviewNotes.jsx";
 import { Segmented } from "../components/Segmented.jsx";
@@ -22,6 +25,7 @@ import { useTask } from "../hooks/useData.js";
 import { useOtherTab } from "../hooks/useOtherTab.js";
 import { useWidth } from "../hooks/useScreen.js";
 import { useComments, useDescription, usePull, useReviewFiles, useReviewWrites } from "../hooks/useReview.js";
+import { readKept, useReviewEnding } from "../hooks/useReviewEnding.js";
 import { useWalk } from "../hooks/useWalk.js";
 import { SPLIT_WIDTH, keepStyle, layoutOf, pushed, reviewOf, styleOf } from "../reading.js";
 import { keysOn } from "../components/KeysSheet.jsx";
@@ -32,8 +36,8 @@ import { go, replace } from "../router.js";
 import { usePlace } from "./place.js";
 
 const NO_FILES = [];
-// The keys of what a pull request no task holds does not show: comments, the end, screenshots and the guide.
-const TEAMMATE_OFF = new Set(["c", "a", "s", "z", "j", "k", "0"]);
+// The keys of what a pull request no task holds does not show: screenshots and the guide.
+const TEAMMATE_OFF = new Set(["s", "j", "k", "0"]);
 const PLACES = [["guide", "Guide"], ["diff", "Diff"], ["files", "Files"], ["description", "Description"]];
 const SHOTS_PLACE = ["shots", "Shots"];
 const NO_DRAFTS = [];
@@ -50,23 +54,6 @@ const FROM_TREE = new Set(["/", "Escape", "]", "[", "v", "V"]);
 const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
 const sideOf = (range) => ((range.endSide ?? range.side) === "deletions" ? "old" : "new");
 const writingKey = (pull) => `priory.review.writing.${pull}`;
-// The end's summary, kept per task and pull request, and its written answer, kept per task and ask
-// with the revision it was written for: a revised question keeps the words, and the end says so.
-const summaryKey = (task, pull) => `priory.review.summary.${task}.${pull}`;
-const answerKey = (task, ask) => `priory.review.answer.${task}.${ask}`;
-// What the last send carried, kept beside the summary: a send that applies while the page is away
-// still clears its words when the page comes back.
-const carriedKey = (task, pull) => `priory.review.carried.${task}.${pull}`;
-const NO_END = { summary: null, answer: null, revision: null };
-const readKept = (key) => {
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? "null");
-  } catch {
-    localStorage.removeItem(key);
-    return null;
-  }
-};
-const keep = (key, value) => (value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)));
 // Whether the served hunks show `line` on `side`, or null before they are read.
 const shows = (hunks, side, line) => (hunks ? hunks.some((hunk) => hunk.lines.some((one) => (side === "LEFT" ? one.old : one.new) === line)) : null);
 const BUSY = "Save or cancel the comment you are writing first.";
@@ -147,7 +134,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
 
   // The person's comments: drafts kept by the server, the one being written, and the send.
   const runner = String(id).includes(":") ? String(id).split(":")[0] : null;
-  const commentsRead = useComments(id, Boolean(task) && !runner && !teammate);
+  const commentsRead = useComments(id, Boolean(task) && !runner);
   const review = commentsRead.data?.state === "ready" ? commentsRead.data : null;
   const drafts = review?.drafts ?? NO_DRAFTS;
   const writes = useReviewWrites(id);
@@ -156,7 +143,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // Reads the comments and the task again, and resolves to the comments read.
   // A failed read rejects: the cache's older data never stands in for it.
   const reread = useCallback(() => Promise.all([reads.current.commentsRead.refetch({ throwOnError: true }), reads.current.taskRead.refetch()]).then(([read]) => read.data), []);
-  const sender = useReviewSend({ writes, held: review?.held ?? null, sent: review?.sent ?? null, reread });
+  const sender = useReviewSend({ writes, held: review?.held ?? null, sent: review?.sent ?? null, reread, agent: !teammate });
   const screens = useMemo(() => screensOf(task), [task]);
   const [shotAt, setShotAt] = useState(0);
   const [picked, setPicked] = useState(null);
@@ -177,8 +164,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     };
   }, []);
   // What the person is writing outlives a reload, kept on this device until it is saved or cancelled.
-  // A pull request no task holds has no comment box: words a task's page left stay stored for it.
-  const boxKey = pull && !teammate ? writingKey(pull) : null;
+  const boxKey = pull ? writingKey(pull) : null;
   useEffect(() => {
     if (!boxKey) return;
     try {
@@ -220,54 +206,15 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // the file of an open box, new or edited, which never leaves the page.
   const boxPath = writing?.kind === "line" ? writing.path : null;
   const seen = useMemo(() => (only ? entries.filter((file) => only.has(file) || file.path === boxPath) : entries), [only, entries, boxPath]);
-  // The summary and the written answer outlive the end, a visit to the diff, an Undo, a revised
-  // question and an ask that arrives, until the review that carried them applies.
-  const ask0 = openAsk(task);
-  const keyOfSummary = task && pull && !teammate ? summaryKey(id, pull) : null;
-  const keyOfAnswer = task && ask0 ? answerKey(id, ask0.id) : null;
-  const keyOfCarried = task && pull && !teammate ? carriedKey(id, pull) : null;
-  const [ending, setEndingNow] = useState(NO_END);
-  const [carried, setCarriedNow] = useState(null);
-  const readEnding = useCallback(() => {
-    const answer = keyOfAnswer ? readKept(keyOfAnswer) : null;
-    setEndingNow({ summary: keyOfSummary ? readKept(keyOfSummary) : null, answer: answer?.text ?? null, revision: answer?.revision ?? null });
-    setCarriedNow(keyOfCarried ? readKept(keyOfCarried) : null);
-  }, [keyOfSummary, keyOfAnswer, keyOfCarried]);
-  useEffect(readEnding, [readEnding]);
+  // The summary and the written answer outlive the end, until the review that carried them applies.
+  const { ending, setEnding, setCarried, readEnding, keys: endKeys } = useReviewEnding(id, pull, openAsk(task), review?.sent, { toGitHub: teammate });
   // Another tab's words replace this tab's, so the next keystroke builds on them, never over them.
-  useOtherTab([boxKey, keyOfSummary, keyOfAnswer, keyOfCarried], (key) => {
+  useOtherTab([boxKey, ...endKeys], (key) => {
     if (key !== boxKey) return readEnding();
     const value = readKept(key);
     if (value && !state.current?.writing && !state.current?.drafts) setServed(new Map(hunksOf.current));
     setWritingNow(value);
   });
-  const setCarried = useCallback((value) => {
-    if (keyOfCarried) keep(keyOfCarried, value);
-    setCarriedNow(value);
-  }, [keyOfCarried]);
-  const revisionNow = ask0?.revision ?? null;
-  const setEnding = useCallback((next) => {
-    setEndingNow((now) => {
-      const value = typeof next === "function" ? next(now) : next;
-      // An answer keeps the revision it was first written for.
-      const revision = value.answer == null ? null : value.revision ?? now.revision ?? revisionNow;
-      if (keyOfSummary) keep(keyOfSummary, value.summary);
-      if (keyOfAnswer) keep(keyOfAnswer, value.answer == null ? null : { text: value.answer, revision });
-      return { ...value, revision };
-    });
-  }, [keyOfSummary, keyOfAnswer, revisionNow]);
-  // What the last send carried. Once it applies, a field clears only while it still holds those
-  // words: an answer the send left out, an answer to another ask, or words added during the hold, stay.
-  const applied = carried != null && (review?.sent ?? []).some((one) => one.call === carried.call && one.outcome === "applied");
-  useEffect(() => {
-    if (!applied) return;
-    setEnding((now) => ({
-      ...now,
-      summary: carried.summary != null && now.summary === carried.summary ? null : now.summary,
-      answer: carried.answer != null && carried.ask === ask0?.id && now.answer === carried.answer ? null : now.answer,
-    }));
-    setCarried(null);
-  }, [applied, carried, setEnding, setCarried, ask0?.id]);
   // The hunks each file served, which C reads. While a box is open, the page draws from a copy: a
   // box whose lines they do not show sits above the file's lines. With no box, hunks that arrive
   // draw nothing again.
@@ -297,8 +244,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const [root, setRoot] = useState(null);
   const filter = useRef(null);
   const tree0 = useRef(null);
-  // A pull request no task holds has no guide, screenshots or end to show.
-  const placed = teammate && ["guide", "shots", "send"].includes(address.place) ? null : address.place;
+  // A pull request no task holds has no guide or screenshots to show.
+  const placed = teammate && ["guide", "shots"].includes(address.place) ? null : address.place;
   const place = placed ?? (address.file || wide ? "diff" : teammate ? "description" : "guide");
   // The file the address names: the one last opened when two read as its path, else the first.
   const [opened, setOpened] = useState(null);
@@ -732,7 +679,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
 
   const waits = review?.waits && ask?.id === review.waits.ask;
   const foot = writing?.kind === "shot" ? "Kept as a draft. A note on a screenshot goes to the agent only."
-    : `Kept as a draft until you send. ${waits ? "It goes with your answer, and" : "The agent gets it, and"} GitHub gets it as ${review?.login ?? "the runner's gh login"}.`;
+    : `Kept as a draft until you send. ${teammate ? "" : waits ? "It goes with your answer, and " : "The agent gets it, and "}GitHub gets it as ${review?.login ?? "the runner's gh login"}.`;
   const composer = (title, quote, above) => (
     <Composer title={title} hint={editing(writing) ? null : writing.kind === "shot" ? null : coarse() ? "Drag on the line numbers to change the lines." : "Shift and the arrows change the lines."}
       foot={foot} text={writing.text} onText={(text) => setWriting((now) => (now ? { ...now, text } : now), { typing: true })} claim={claimFocus} onSave={saveWriting}
@@ -821,7 +768,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
           seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek}
-          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner || teammate ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} />;
+          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} />;
       })}
     </>
   );
@@ -831,7 +778,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     steps={walk.ready ? walk.byFile : null} step={walked?.n ?? null} only={only} above={treeChoice} /> : fetching ? <div className="dfwait pad" aria-hidden="true"><i /><i /><i /></div> : filesState;
   const nextFile = seen[currentAt + 1] ?? null;
   const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
-  const answer = teammate ? null : <button type="button" className={`btn${ask ? " turn" : ""}`} aria-keyshortcuts="A" onClick={() => toPlace("send")}>{ask ? "Answer" : drafts.length ? "Send" : "Your review"}<kbd>A</kbd></button>;
+  const answer = <button type="button" className={`btn${ask ? " turn" : ""}`} aria-keyshortcuts="A" onClick={() => toPlace("send")}>{ask ? "Answer" : drafts.length ? "Send" : "Your review"}<kbd>A</kbd></button>;
   const nextStation = walk.station ? walk.stations[walk.stations.indexOf(walk.station) + 1] ?? null : null;
   const nextStep = nextStation ? <button type="button" className="btn primary" aria-keyshortcuts="J" onClick={() => openStation(nextStation)}><span>{`Next: ${stationName(walk, nextStation)}`}</span><kbd>J</kbd></button> : null;
   const outsideViewed = walk.outside.files.filter(viewedOf).length;
@@ -869,12 +816,13 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     </>
   );
   const readNote = commentsRead.isError ? `Could not read your drafts: ${commentsRead.error.message}. They are kept: read them again.` : cannot;
-  const end = (
-    <ReviewEnd review={review} ask={ask} drafts={drafts} ending={ending} onEnding={setEnding} onCarried={setCarried} head={at?.head} writing={Boolean(writing)} screenOf={screenOf} pr={own} sender={sender} writes={writes}
-      onOpen={openDraft} onBack={() => toPlace(wide ? null : "diff")} backTo={wide ? "description" : "diff"} readNote={readNote} top={wide ? head : null} strip={wide ? null : <UndoBar sender={sender} />} />
-  );
+  const endProps = { review, drafts, ending, onEnding: setEnding, onCarried: setCarried, head: at?.head, writing: Boolean(writing), pr: own, sender, writes, onOpen: openDraft,
+    onBack: () => toPlace(wide ? null : "diff"), backTo: wide ? "description" : "diff", readNote, top: wide ? head : null, strip: wide ? null : <UndoBar sender={sender} /> };
+  // GitHub's head, newer than the diff on screen, stops an approval as a push shown would.
+  const newer = push ?? (task.pullHead && at?.head && task.pullHead !== at.head ? { head: task.pullHead, reload: true } : null);
+  const end = teammate ? <PullEnd {...endProps} push={newer} onReread={() => commentsRead.refetch()} /> : <ReviewEnd {...endProps} ask={ask} screenOf={screenOf} />;
   const whereOf = (draft) => (draft.kind === "line" ? `${marked(draft.path.split("/").pop()).text} ${linesWords(draft)}` : `${screenOf(draft.evidence)}, a pin`);
-  const draftList = teammate ? null : <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;
+  const draftList = <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;
 
   if (wide) {
     const side = full ? null : walk.station ? guideWalk(null) : <>{panel}</>;
@@ -952,12 +900,10 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
             <div className="rvquizacts" ref={setQuizFoot} />
             {acts}
           </div>
-          {teammate ? null : (
-            <div className="rvactsrow minor">
-              <button type="button" className="ghost" onClick={() => toPlace("send")}>{`Drafts, ${drafts.length}`}</button>
-              {answer}
-            </div>
-          )}
+          <div className="rvactsrow minor">
+            <button type="button" className="ghost" onClick={() => toPlace("send")}>{`Drafts, ${drafts.length}`}</button>
+            {answer}
+          </div>
         </div>
       )}
     </div>

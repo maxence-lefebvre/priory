@@ -2379,3 +2379,11 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
   .ghost.icon { width: var(--control); height: var(--control); }
 }
 .rvactsrow:has(.rvquizacts:not(:empty)) { flex-wrap: wrap; }
+/* A pull request's three ends: side by side in the end's 640 px, stacked on a phone. */
+.pullacts { display: grid; grid-template-columns: repeat(var(--ends, 3), minmax(0, 1fr)); gap: 8px; }
+.pullacts.n1 { --ends: 1; }
+.pullacts.n2 { --ends: 2; }
+.pullacts .opt { align-items: stretch; }
+.pullacts .opt small.warn { color: var(--warn-text); }
+.review.places .pullacts { grid-template-columns: minmax(0, 1fr); }
+.outsaid { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
