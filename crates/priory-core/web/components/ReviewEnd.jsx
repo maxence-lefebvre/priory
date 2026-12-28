@@ -6,7 +6,7 @@ import { HOLD_MS, holdable, press, runsCommand } from "../asks.js";
 import { agentWords, countWords, githubWords, linesWords, outgoing, pinsOf, secondsLeft, sendBody } from "../reviewdrafts.js";
 import { marked } from "../diffs.js";
 import { appendLine } from "../rebase.js";
-import { clock as hourOf } from "../times.js";
+import { clock as hourOf, timers } from "../times.js";
 import { optionsShown, useShownGuard } from "../pages/Asks.jsx";
 import { AskOption } from "./AskOption.jsx";
 import { Countdown } from "./Countdown.jsx";
@@ -73,7 +73,7 @@ export function useReviewSend({ writes, held, sent = null, reread, agent = true 
     if (until == null) return undefined;
     // The hold ends on the server: the page reads what came of it a moment after, and says why
     // when the server refused it.
-    const timer = setTimeout(() => {
+    const timer = timers.set(() => {
       setPending(null);
       reread().then((read) => {
         const done = read?.sent?.find((one) => one.call === holding);
@@ -82,7 +82,7 @@ export function useReviewSend({ writes, held, sent = null, reread, agent = true 
         else if (done?.outcome === "applied") setNote({ tone: "ok", text: `Sent: ${sentWords(holdCount, holdAnswered, holdEvent)}.` });
       }, () => {});
     }, Math.max(until - Date.now(), 0) + 700);
-    return () => clearTimeout(timer);
+    return () => timers.clear(timer);
   }, [until, holding, holdCount, holdAnswered, holdEvent, reread, agent]);
   const followedNote = followed ? postNote(sent?.find((one) => one.call === followed.call), followed.words) : null;
   const lostHeld = lost != null && held?.call === lost.call;

@@ -7,6 +7,7 @@ import { createContext, memo, useContext, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { visible } from "../md.js";
 import { holderOf, markBroken, picture as pictureRead, unloaded } from "../reads/pictures.js";
+import { timers } from "../times.js";
 import { Icon } from "./Icon.jsx";
 import { Large } from "./Viewer.jsx";
 
@@ -61,8 +62,8 @@ function useSlow(url, read) {
   const started = holderOf(url) != null && read.isFetching ? `${read.dataUpdatedAt}:${read.errorUpdatedAt}` : null;
   useEffect(() => {
     if (started == null) return undefined;
-    const timer = setTimeout(() => setSlowFor(started), 1000);
-    return () => clearTimeout(timer);
+    const timer = timers.set(() => setSlowFor(started), 1000);
+    return () => timers.clear(timer);
   }, [started]);
   return started != null && slowFor === started;
 }
