@@ -433,11 +433,66 @@ The task's `id` stays null here, since its number is its runner's. Its row opens
 - The page adds the claim's hold, `last_seen`, generation and submissions, and the runs that runner
   posted as `priory.run.posted`.
 
-The terminal stays on its runner: its screen never crosses the log. Priory does not know where the
-owner's view is: a runner file names no address, and each `priory serve` listens on loopback by
-default. So the page says where the terminal runs. The page and the panels offer the actions of
-[Acting on another runner's task](#acting-on-another-runners-task) that the hold allows, and show
-the newest submission.
+The terminal stays on its runner unless the factory sets `[log] task_screens`, as [Another
+runner's screen](#another-runners-screen) says. Priory does not know where the owner's view is: a
+runner file names no address, and each `priory serve` listens on loopback by default. So the page
+says where the terminal runs. The page and the panels offer the actions of [Acting on another
+runner's task](#acting-on-another-runners-task) that the hold allows, and show the newest
+submission.
+
+### A task's detail on request
+
+With `[log] task_details = true`, another runner's task page also shows the parts its post leaves
+out: the queued and held prompts, the checks it left for later, its scores, its waits, its
+compactions and what it spent, with each run's CPU and memory. The [design
+note](../design/views-from-any-machine.md#a-tasks-whole-page-on-any-machine) weighs this against
+copying them on every post.
+
+1. A read of `/api/tasks/<runner>:<key>` publishes
+   [`priory.task.detail.wanted`](../reference/events.md#priorytaskdetailwanted) when this machine
+   holds no detail of the task, or one received a minute ago or more. One thread publishes the
+   wants, as [asks.md](asks.md#another-runners-pictures) says of pictures, so no read waits on the
+   log.
+2. The runner that holds the task answers another runner's daemon or a view-only machine, and only
+   a want under 2 minutes old: a want it reads late, after a cut-off, gets nothing. It reads the
+   task's newest generation and sends
+   [`priory.task.detail.sent`](../reference/events.md#priorytaskdetailsent), at most once a minute
+   for each machine. Each text is cut at 4 KB, each list keeps its newest 40, and the detail stays
+   under 64 KB, dropping the oldest prompts, then checks, scores and waits. A text that holds one
+   of the factory's secret values or a secret's shape, by the rules of [doing.md](doing.md),
+   crosses as null with `withheld` on its item.
+3. Only the machine that wanted it keeps the detail, the newest by `read`. The page shows it over
+   the post's fields, and `detail` says what it is: `kept` with `read`, `fetching` before the first
+   reply, `away` when the runner is quiet past 3 minutes, `older` when its alive message names no
+   `task-details`, or `off` without the key. A read wants nothing from a runner that is `away` or
+   `older`, so neither gets a want it cannot answer.
+
+Each runner names `task-details` in its alive message's `features` while its factory sets the key.
+An older runner never names it, so it gets no want, and its page shows the post alone. An older
+machine records each detail message it reads as an `ignored` inbox row, as it does a picture's
+want.
+
+### Another runner's screen
+
+With `[log] task_screens = true`, another runner's task page shows its live run's screen. The page
+reads `/api/runs/<runner>:<run>/screen` as it reads a local run's. That read answers with the
+screen this machine received last and `taken`, when the runner read it, and publishes
+[`priory.run.screen.wanted`](../reference/events.md#prioryrunscreenwanted) once that screen is 10
+seconds old. Until the first screen comes, it answers `503` with `Fetching the screen from
+<runner>`. It answers `404` for a run that ended, for a runner whose alive message names no
+`run-screens`, and without the key.
+
+The runner that holds the run notes each want under a minute old, and its daemon reads up to 4
+wanted screens a pass, outside any transaction, as [serve.md](serve.md) reads one: with no
+scrollback, the factory's secret values and secret shapes replaced with `[redacted]`, and no screen
+at all when a secret stays visible after redaction. It sends
+[`priory.run.screen.sent`](../reference/events.md#prioryrunscreensent) to that machine, with its
+top rows cut to keep 48 KB. A screen the same as the last one sent to that machine goes as its
+hash alone.
+
+Redaction is best effort, and the log keeps each screen it carries as it keeps every message. So
+the key is off by default, and a factory whose log must not hold screens leaves it unset. The
+machine that wanted a screen keeps only the newest of each run, for 10 minutes.
 
 ## Every runner's reports
 

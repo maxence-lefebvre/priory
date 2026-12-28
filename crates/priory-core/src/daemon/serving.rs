@@ -448,6 +448,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 locked,
                 runners::tick(&mut db, me, factory, intake::now()?, &mut alive)
             );
+            pass!(
+                locked,
+                runners::screens::answer(&mut db, me, factory, intake::now()?)
+            );
         }
         if let Some(poster) = poster.as_deref().filter(|_| !behind) {
             pass!(

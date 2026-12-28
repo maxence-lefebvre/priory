@@ -4,7 +4,9 @@ This page explains how R8.5 works: "Any machine of the factory can serve the vie
 factory's state." It keeps the part of later slice 4 that is not built and the model it depends on.
 
 Status: partly built. The first slice and later slices 1 to 3 are built, and later slice 4 is
-partly built. A task's detail page across machines is not built.
+partly built. A task's detail and a run's screen cross on request, and Search finds another
+runner's tasks. The page does not draw the screen or the detail's age yet, and Desk and History
+rows link to no other machine's view.
 
 ## The model
 
@@ -100,12 +102,12 @@ loopback.
 1. **Rows.** A Desk item, Up next, History's failed and report rows and Search open
    `/tasks/<runner>:<key>` for another runner's task. Search also matches the mirrored posts' key
    and title. They use what crosses today, so they need no key.
-2. **The task's detail, with `[serve] task_details = true`.** On a page read of another runner's
+2. **The task's detail, with `[log] task_details = true`.** On a page read of another runner's
    task, the server publishes `priory.task.detail.wanted` when its copy is a minute old or
    missing. The owner answers with `priory.task.detail.sent`, which only the machine that wanted
-   it keeps. `/api/tasks/<runner>:<key>` puts the copy on the post's fields, with `detailed`, the
-   time the owner read it. The page shows it as a local task's.
-3. **The screen, with `[serve] task_screens = true`.** The page reads
+   it keeps. `/api/tasks/<runner>:<key>` puts the copy on the post's fields, with `detail.read`,
+   the time the owner read it. The page shows it as a local task's.
+3. **The screen, with `[log] task_screens = true`.** The page reads
    `/api/runs/<runner>:<run>/screen`. Its server publishes `priory.run.screen.wanted` when its
    copy is 10 seconds old or missing, and answers with that copy and `taken`, its age. The owner
    reads the screen as its own serve does, with no scrollback, and sends `priory.run.screen.sent`.
@@ -138,19 +140,22 @@ secret values or a token's shape crosses as `withheld` and no text.
 A screen can hold a secret, and its redaction is best effort: [serve.md](../daemon/serve.md)
 hides known values and secret shapes, and misses a secret that is a plain word. So a screen
 crosses only when the factory sets `task_screens`, a choice the person makes for every machine of
-the factory, as `[serve] terminal` is for every device that holds the token. The owner sends no
-screen that redaction is not sure of, and never its scrollback. The machine that wanted it keeps
-only the newest screen of each run, and deletes it 10 minutes after the run ends. The log keeps
-each message as it keeps every other: a factory whose log must not keep screens leaves the key
-unset.
+the factory, as `[serve] terminal` is for every device that holds the token. The key sits in
+`[log]`, since it says what crosses the log, so a runner that serves no view still answers. The
+owner sends no screen that redaction is not sure of, and never its scrollback. The machine that
+wanted it keeps only the newest screen of each run, for 10 minutes. The log keeps each message as
+it keeps every other: a factory whose log must not keep screens leaves the key unset.
+
+A detail goes as one message, not in parts: at the 90th percentile it is 3 KB, and its largest
+measured, 12.5 KB, fits the 64 KB cap with room. One message needs no reassembly and no part
+that can go missing.
 
 ### Old beside new
 
 Each runner names `task-details` and `run-screens` in its alive message's `features` when its
 factory sets the key. A machine wants only from an owner that names the feature, so an older owner
 gets no want, and its page says that its release sends no detail. An older machine records each
-new message as an ignored inbox row, as it records a picture's want, and its hourly prune deletes
-them once it upgrades.
+new message as an ignored inbox row, as it records a picture's want.
 
 ## Open questions
 

@@ -50,6 +50,9 @@ pub(super) struct Served {
     /// The usage caps, for `GET /api/usage`.
     usage: BTreeMap<priory_factory::usage::PlanWindow, priory_factory::usage::UsageCap>,
     pub(super) terminal: Terminal,
+    /// Whether another runner's task page reads its detail, and its run's screen, over the log.
+    pub(super) task_details: bool,
+    pub(super) task_screens: bool,
     /// The secret values the terminal hides, read when the server starts.
     pub(super) secrets: Vec<String>,
     /// Screens being read now, kept across reloads.
@@ -115,6 +118,8 @@ impl Served {
             usage: crate::plan_usage::caps(factory),
             repos: repos(factory),
             terminal,
+            task_details: crate::runners::details::on(factory),
+            task_screens: factory.log().task_screens,
             secrets: screen::secrets(&factory.secret_envs()),
             snapshots,
             tails,
@@ -312,6 +317,9 @@ pub(super) fn route(
         .strip_prefix("/api/runs/")
         .and_then(|rest| rest.strip_suffix("/screen"))
     {
+        if let Some((runner, run)) = run.split_once(':') {
+            return super::screens::remote(db, served, runner, run, query);
+        }
         return terminal(db, served, run, query);
     }
     if let Some(id) = path.strip_prefix("/api/evidence/") {
@@ -501,7 +509,7 @@ pub(super) fn route(
             .strip_prefix("/api/tasks/")
             .is_some_and(|rest| rest.contains(':') && !rest.contains('/')) =>
         {
-            return remote_task(db, home, &path["/api/tasks/".len()..]);
+            return remote_task(db, home, served, &path["/api/tasks/".len()..]);
         }
         _ if let Some((task, "guide")) = path
             .strip_prefix("/api/tasks/")

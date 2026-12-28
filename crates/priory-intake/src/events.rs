@@ -1980,6 +1980,95 @@ pub struct PictureSent {
     pub reason: Option<String>,
 }
 
+/// A machine whose page shows another runner's task wants the parts of its page that its post
+/// leaves out, once a minute at most while the page is open. Only that runner answers, with
+/// `priory.task.detail.sent`, and only when its factory sets `[serve] task_details`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DetailWanted {
+    /// The runner that holds the task.
+    pub runner: String,
+    /// The task's key.
+    pub key: String,
+    /// The log consumer of the machine that wants it, which alone keeps the reply.
+    pub from: String,
+    /// The message's own id.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A runner sends the parts of a task's page that its post leaves out to the machine that wanted
+/// them: its queued and held prompts, its checks, its scores, its waits and what it spent. Each
+/// text is cut at 4 KB, each list keeps its newest 40, and a text that holds a secret's value or
+/// shape crosses as `withheld`. A runner that holds no task of the key sends `reason`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DetailSent {
+    /// The runner that holds the task.
+    pub runner: String,
+    /// The task's key.
+    pub key: String,
+    /// The log consumer of the machine that wanted it.
+    pub to: String,
+    /// When the runner read the task.
+    pub read: String,
+    /// The task's parts: `prompts`, `checks`, `scores`, `held_scores`, `context`, `kept_stops`,
+    /// `waits`, `usage`, `spent_usd` and `runs`, each run's id and `usage`, and `dropped`, the
+    /// count of each list's items left out. Absent with `reason`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
+    /// Why the runner sends no detail, such as `a holds no task of key cli:7`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// A machine whose page shows another runner's live run wants its screen, every 10 seconds at
+/// most while the page shows it. Only that runner answers, with `priory.run.screen.sent`, and only
+/// when its factory sets `[serve] task_screens`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenWanted {
+    /// The runner that holds the run.
+    pub runner: String,
+    /// The run's id on that runner.
+    pub run: i64,
+    /// The log consumer of the machine that wants it, which alone keeps the reply.
+    pub from: String,
+    /// The message's own id.
+    #[schemars(extend("format" = "uuid"))]
+    pub submission: String,
+}
+
+/// A runner sends a live run's screen to the machine that wanted it, with no scrollback and with
+/// its secrets hidden as its own server hides them. A screen the same as the last one it sent to
+/// that machine goes as `same` and its hash. A screen it cannot read, or whose secrets redaction
+/// cannot hide, goes as `reason`.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenSent {
+    /// The runner that holds the run.
+    pub runner: String,
+    /// The run's id on that runner.
+    pub run: i64,
+    /// The log consumer of the machine that wanted it.
+    pub to: String,
+    /// When the runner read the screen.
+    pub taken: String,
+    /// The screen's hash, as `GET /api/runs/{id}/screen` gives it. Absent with `reason`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    /// The screen: `width`, `height`, `cursor`, `lines`, `cut` and `redacted`, as
+    /// `GET /api/runs/{id}/screen` gives them. Absent with `same` and with `reason`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen: Option<serde_json::Value>,
+    /// True when the screen is the one last sent to that machine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub same: Option<bool>,
+    /// Why the runner sends no screen, such as `the run ended`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 /// A runner posts one of its tasks each time a part its page shows changes, while it is active and
 /// once more when it ends. Every other machine keeps the post with the highest `version` and serves
 /// it as `/api/tasks/<runner>:<key>`. Between those posts, a runner posts an active task's `doing`

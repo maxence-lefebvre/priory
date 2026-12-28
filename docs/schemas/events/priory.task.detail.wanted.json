@@ -1,0 +1,97 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.task.detail.wanted.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DetailWanted": {
+      "additionalProperties": false,
+      "description": "A machine whose page shows another runner's task wants the parts of its page that its post\nleaves out, once a minute at most while the page is open. Only that runner answers, with\n`priory.task.detail.sent`, and only when its factory sets `[serve] task_details`.",
+      "properties": {
+        "from": {
+          "description": "The log consumer of the machine that wants it, which alone keeps the reply.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The task's key.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that holds the task.",
+          "type": "string"
+        },
+        "submission": {
+          "description": "The message's own id.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "key",
+        "from",
+        "submission"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A machine whose page shows another runner's task wants the parts of its page that its post\nleaves out, once a minute at most while the page is open. Only that runner answers, with\n`priory.task.detail.sent`, and only when its factory sets `[serve] task_details`.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/DetailWanted"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.task.detail.wanted",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.task.detail.wanted",
+  "type": "object"
+}

@@ -1,0 +1,44 @@
+{
+  "id": "8a7b6c5d-4e3f-5a2b-9c1d-0e9f8a7b6c5d",
+  "type": "priory.task.detail.sent",
+  "subject": "desktop:github:acme/shop#212",
+  "time": "2026-12-28T10:05:00Z",
+  "data": {
+    "runner": "desktop",
+    "key": "github:acme/shop#212",
+    "to": "priory.laptop",
+    "read": "2026-12-28T10:05:00Z",
+    "detail": {
+      "prompts": [
+        {
+          "id": 41,
+          "state": "held",
+          "created": "2026-12-28T10:04:00Z",
+          "said": "Read the design note first.",
+          "text": "A person says: Read the design note first."
+        }
+      ],
+      "checks": [],
+      "scores": [],
+      "held_scores": [],
+      "context": [],
+      "kept_stops": [],
+      "waits": [],
+      "usage": {
+        "cpu_usec": 1200000,
+        "memory_peak": 524288000
+      },
+      "spent_usd": 0.42,
+      "runs": [
+        {
+          "id": 3,
+          "usage": {
+            "cpu_usec": 1200000,
+            "memory_peak": 524288000
+          }
+        }
+      ]
+    }
+  },
+  "links": []
+}

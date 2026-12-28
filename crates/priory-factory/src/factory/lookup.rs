@@ -53,6 +53,8 @@ impl Factory {
             backend: Backend::HerdrBus,
             url_env: None,
             timeout: None,
+            task_details: false,
+            task_screens: false,
         };
         self.settings
             .as_ref()
