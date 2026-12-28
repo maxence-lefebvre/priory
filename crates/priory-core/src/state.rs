@@ -97,6 +97,8 @@ pub(crate) use unpasted::*;
 use versions::*;
 
 #[cfg(test)]
+mod lost_session_tests;
+#[cfg(test)]
 mod move_line_tests;
 
 #[cfg(test)]
