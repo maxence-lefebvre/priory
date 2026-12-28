@@ -209,6 +209,28 @@ process too."#,
         flags: &[("--outside", "the hook of a person's own session")],
     },
     Command {
+        verb: "sandbox",
+        summary: "Runs the proxy or the relay of a jailed run's network",
+        usage: &[
+            "priory sandbox proxy SOCKET [--allow HOST]... -- COMMAND...",
+            "priory sandbox relay SOCKET -- COMMAND...",
+        ],
+        about: r#"Runs one end of the network of a jailed run whose sandbox sets `network`. The daemon starts both
+in the run's pane command; a person does not run them.
+
+`proxy` listens on the unix socket `SOCKET` on the host, runs `COMMAND`, the jail, and ends with
+it. It opens an HTTPS tunnel to each listed `HOST` only, and sends each host it refuses to the
+daemon once.
+
+`relay` runs inside the jail. It listens on the jail's loopback, carries each connection to the
+proxy at `SOCKET`, and runs `COMMAND` with `HTTPS_PROXY` and the other proxy variables set to it."#,
+        see: &["daemon/sandboxes.md#what-a-jailed-run-reaches"],
+        flags: &[(
+            "--allow HOST",
+            "a host of the sandbox's `network`, once each",
+        )],
+    },
+    Command {
         verb: "upgrade",
         summary: "Upgrades or rolls back priory, and helps an automatic upgrade",
         usage: &[

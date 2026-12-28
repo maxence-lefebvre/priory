@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod network;
+
 /// The jail every test's jailed workflow names. The fake `claude` writes in its folder and reads
 /// it from `FAKE_DIR`, so the sandbox names both.
 fn sandboxes(setup: &Setup) -> String {

@@ -285,6 +285,23 @@ the kept run.
 { "reason": "filter", "why": "runner desktop's filter !project=oss holds it until 18:00" }
 ```
 
+## `factory.sandbox.refused`
+
+The proxy of a jailed run whose sandbox sets `network` refused a connection, once per host and
+port for each run. Carries the task fields and `run`. See
+[sandboxes.md](daemon/sandboxes.md#what-a-jailed-run-reaches).
+
+| Field    | Required | Meaning |
+| -------- | -------- | ------- |
+| `host`   | yes      | The host the connection asked for, as the run sent it, up to 300 characters |
+| `port`   | yes      | Its port |
+| `reason` | yes      | Why the proxy refused it, such as `not in the sandbox's network list` |
+| `asker`  | no       | The command line in the jail that opened the connection, as the jail's relay read it, up to 200 characters |
+
+```json
+{ "host": "registry.npmjs.org", "port": 443, "reason": "not in the sandbox's network list", "asker": "node /usr/bin/pnpm install" }
+```
+
 ## `factory.task.reopened`
 
 Feedback on a done task's open pull request, issue, Linear issue or Slack thread, or a `priory say`

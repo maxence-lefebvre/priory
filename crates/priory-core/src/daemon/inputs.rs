@@ -241,6 +241,38 @@ impl Lines<'_> {
     }
 }
 
+/// Why a jailed run's own socket refuses `text`, sent there by run `session`: a person's write, or
+/// a line that names another run's session. The socket takes no other run's line and no person's.
+pub(crate) fn foreign(text: &str, session: &str) -> Option<String> {
+    let (_, line) = calls::parts(text);
+    if let Ok(input) = serde_json::from_str::<Input>(&line) {
+        let kind = input.line();
+        let own_comment = matches!(&input, Input::Comment(comment) if comment.session.as_deref() == Some(session));
+        let persons_tool = matches!(&input, Input::Outside(outside)
+            if OutsideTool::parse(&outside.outside.tool).is_some_and(|tool| tool.person().is_some()));
+        if (kind.sender() == lines::Sender::Person && !own_comment) || persons_tool {
+            return Some(format!(
+                "{}: only a person sends it, and this socket takes only run {session}'s lines. Priory changed nothing.",
+                kind.name()
+            ));
+        }
+    }
+    let value: serde_json::Value = serde_json::from_str(&line).ok()?;
+    let object = value.as_object()?;
+    let inner = object.values().filter_map(serde_json::Value::as_object);
+    let named = std::iter::once(object)
+        .chain(inner)
+        .filter_map(|fields| fields.get("session")?.as_str());
+    for other in named {
+        if other != session {
+            return Some(format!(
+                "the line names run {other}, and this socket takes only run {session}'s lines. Priory changed nothing."
+            ));
+        }
+    }
+    None
+}
+
 /// Whether `line` from `peer` applies. `Err` holds the reply that refuses a line only a person
 /// sends, from a run's process. `Ok` holds the session of the run that sent a comment, read from
 /// its process once here, so a run that exits before the line applies still sends it as its own.
@@ -309,6 +341,7 @@ impl Input {
             Input::Private(_) => SocketLine::Private,
             Input::Evidence(_) => SocketLine::Evidence,
             Input::Connector(_) => SocketLine::ConnectorUsed,
+            Input::SandboxRefused(_) => SocketLine::SandboxRefused,
             Input::Usage(_) => SocketLine::Usage,
             Input::Scoped(_) => SocketLine::Scoped,
             Input::News(_) => SocketLine::News,
@@ -372,6 +405,7 @@ pub(super) enum Input {
     Private(crate::private::Line),
     Evidence(crate::evidence::AddLine),
     Connector(crate::todo::ConnectorLine),
+    SandboxRefused(crate::sandbox_net::Line),
     Usage(crate::plan_usage::readings::Line),
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
@@ -456,6 +490,7 @@ pub(super) fn hold(
     home: &Path,
     lock: runtime::Lock,
 ) -> Result<runtime::Listening, Error> {
+    runtime::check_run_lines(foreign);
     let listening = runtime::listen(home, lock)?;
     if let Some(config) = factory.serve() {
         drop(std::net::TcpListener::bind(config.listen)?);

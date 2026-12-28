@@ -378,6 +378,14 @@ fn take_line(
             crate::todo::connector_used(db, &line.connector_used)?;
             Ok((replied(Ok(String::new())), None))
         }
+        Ok(Input::SandboxRefused(line)) => Ok((
+            replied(crate::sandbox_net::record(
+                db,
+                &line.sandbox_refused,
+                trace,
+            )?),
+            None,
+        )),
         Ok(Input::Usage(line)) => {
             let home = runtime::home();
             let kept = crate::plan_usage::readings::sent(db, &home, &line, jiff::Timestamp::now())?;

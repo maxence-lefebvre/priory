@@ -42,7 +42,7 @@ trusted and a path the sweep reads in `/proc` mean the same file on both sides.
 | the run's MCP configuration and system prompt files, Priory's binary, the factory's skills and memories folders | read-only |
 | the harness's program, when it lives under a hidden folder such as `~/.local/bin` | its folder read-only, and its link |
 | for a run that starts under direnv ([sessions.md](sessions.md#with-trust_worktrees)): the run's `direnv/<session>/` folder in Priory home, the person's `direnvrc` and `lib` it links to, and the `direnv` program as the harness's | read-only |
-| the daemon's socket folder | read-write |
+| the daemon's socket folder | read-write, or with `network` set, the run's [own socket folder](#the-runs-own-socket) in its place, read-only |
 | `spools/<session>/` in Priory home, the run's own spool | read-write |
 | `news/<session>/` in Priory home, where the daemon marks news for the run's hook | read-only |
 | the sandbox's `read` and `write` paths | as declared, skipped when missing |
@@ -60,7 +60,90 @@ The daemon's git runs with `core.hooksPath=/dev/null` and `core.fsmonitor=false`
 
 The pane's command is the [agents slice's](room.md#agents-slice) scope, so every jailed process stays in
 `priory-agents.slice`, then `bwrap` with these binds and `--die-with-parent`, `--new-session` and
-`--unshare-pid`, then a shell that clears the variables, then the harness. The network is shared.
+`--unshare-pid`, then a shell that clears the variables, then the harness. The network is shared,
+unless the sandbox sets `network`, as the next section says.
+
+## What a jailed run reaches
+
+A sandbox that sets [`network`](../reference/factory.md#sandboxesname) gives the jail no network of
+its own: `bwrap` adds `--unshare-net`, so the jail holds only its own loopback. Set, even empty, the
+list names the only hosts the run reaches:
+
+```toml
+[sandboxes.jail]
+kind = "bwrap"
+network = ["api.anthropic.com", "github.com", "*.githubusercontent.com"]
+```
+
+Each entry is a host name, or `*.` and a name for every name under it but not the name itself, with
+`:port` when the port is not 443. An address is refused, as is `*.` before a top-level domain.
+
+The pane's command starts `priory sandbox proxy` on the host as the jail's parent, so the jail ends
+with it. Inside, `priory sandbox relay` listens on the jail's loopback and carries each connection
+to the proxy over a unix socket. The relay sets `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and their
+lowercase forms to itself, and `NO_PROXY` empty, so every program that reads them, such as Claude
+Code, git, gh, cargo and pnpm, goes through it. For each connection the proxy:
+
+1. reads a `CONNECT host:port` request, and refuses any other, such as a plain `GET`;
+2. refuses an address in place of a name, and a name or port the list does not hold;
+3. resolves the name itself, once, and refuses it when any of its addresses is loopback, private,
+   link-local, shared, multicast, reserved or a documentation range, or an IPv6 form of one;
+4. connects to the address it checked, never to the name again;
+5. reads the client's first TLS message, and closes the tunnel when it asks for another name, for
+   none, or when a client of port 443 speaks no TLS. A client of another port that waits for its
+   server to speak first, as SSH does, gets its tunnel after a second.
+
+A refused connection gets `403 Forbidden` and a line that says why, which `curl` shows. The proxy
+sends each refused host and port to the daemon once per run, with the command line in the jail
+that opened it. The daemon writes a
+[`factory.sandbox.refused`](../trace-schema.md#factorysandboxrefused) record, and `priory task`
+shows it:
+
+```text
+sandbox refused registry.npmjs.org:443 for run 7: not in the sandbox's network list, asked by node /usr/bin/pnpm install
+```
+
+To allow it, add the host to `network`, which the daemon reloads, and resume the task.
+
+### The run's own socket
+
+A run whose sandbox sets `network` also gets a socket of its own. The daemon binds it in
+`runs/<hash>/` of its socket folder, and the jail binds that folder, read-only, in place of the
+socket folder. So the run's hooks and its `priory` MCP server find it at the daemon's socket path,
+and see no other socket. The daemon refuses a line on it that names another run's session, and any
+person's write, such as `act` or `answer`:
+
+```text
+act: only a person sends it, and this socket takes only run priory-7-a1b2's lines. Priory changed nothing.
+```
+
+A restarted daemon binds each run's socket again, and removes one five minutes after its session
+has no live run. A release before `network` refuses a factory that sets it, and keeps its last good
+factory. A run started with its own socket under such a release finds no daemon there, so its hooks
+spool, and the daemon applies them as any jailed run's spool.
+
+### The ways round, and what holds
+
+| Way round | What happens |
+| --------- | ------------ |
+| An address in place of a name, such as `https://140.82.112.3` | Refused: the proxy allows names only |
+| A listed name that resolves to a private address, or to one the second time | Refused when any address is not public. The proxy resolves once and connects to the address it checked |
+| A redirect to an unlisted host | The client's next `CONNECT` names that host, and the proxy refuses it. The proxy follows no redirect itself, since it refuses plain HTTP |
+| Another host inside an allowed tunnel | Refused when the TLS hello names it. See the limit below |
+| DNS | The jail has no route to a resolver. A program that resolves a name itself fails, and only the proxy resolves |
+| A file the run inherits | The jail starts with only the pane's terminal. The proxy's socket leads to the proxy alone |
+| Unsetting `HTTPS_PROXY`, or `NO_PROXY=*` | The program then has no route at all, so the connection fails |
+| git over SSH | Port 22 has no route, and the jail holds no key. Use an `https` remote, or list `host:22` |
+
+What the proxy cannot stop:
+
+- **What a listed host accepts.** A run can send what it reads to a listed host that stores data,
+  such as a gist or an issue on `github.com`. List only the hosts a step needs.
+- **Another name behind the same front.** TLS is not opened, so a request inside a tunnel to a listed
+  host that names another site in its HTTP `Host` header, as domain fronting does, reaches that
+  host's servers. An encrypted client hello hides the real name the same way.
+- **A listed port that is not HTTPS.** A tunnel to `host:22` carries whatever the run sends.
+- **The timing of connections.** A run can signal by when and how often it connects to a listed host.
 
 ## What a jailed run keeps
 
@@ -96,12 +179,13 @@ task, give it to another runner with `priory give`, or remove `sandbox` from the
 
 ## What the jail does not stop
 
-- **The network.** The run reaches any host. It cannot read the person's keys, but it can send out
-  what it can read: the worktree and the harness's login.
+- **The network,** unless the sandbox sets `network`. The run reaches any host. It cannot read the
+  person's keys, but it can send out what it can read: the worktree and the harness's login.
 - **The socket.** A line written to the daemon's socket by hand is a call no guard reads, as
   [guard.md](guard.md#how-a-command-is-read) says. The daemon still refuses a person's tool, such
   as `claim` or `answer`, from a jailed run's process
-  ([tools.md](tools.md#who-calls-a-persons-tool)).
+  ([tools.md](tools.md#who-calls-a-persons-tool)). A sandbox that sets `network` gives the run
+  [its own socket](#the-runs-own-socket), which also refuses another run's session.
 - **The clone.** The run can write other tasks' refs and objects in the shared clone.
 - **The harness's home.** The run can read its login and every session's transcript. A Codex run can
   write `config.toml`, which names the commands Codex runs.

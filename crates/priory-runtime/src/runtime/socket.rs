@@ -12,20 +12,44 @@ pub fn socket_in(run: Option<&Path>, home: &Path) -> PathBuf {
     let home = fs::canonicalize(home)
         .or_else(|_| std::path::absolute(home))
         .unwrap_or_else(|_| home.to_owned());
-    // FNV-1a, so a hook and a daemon of different builds agree.
-    let hash = home
-        .as_os_str()
-        .as_bytes()
-        .iter()
-        .fold(0xcbf29ce484222325u64, |hash, byte| {
-            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
-        });
-    let name = format!("{hash:016x}.sock");
+    let name = format!("{:016x}.sock", fnv(home.as_os_str().as_bytes()));
     let under_run = run.map(|run| run.join("priory").join(&name));
     // sun_path holds 108 bytes with its NUL.
     under_run
         .filter(|path| path.as_os_str().len() < 108)
         .unwrap_or_else(|| PathBuf::from(format!("/tmp/priory-{}", uid())).join(name))
+}
+
+/// FNV-1a, so a hook and a daemon of different builds agree.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+    })
+}
+
+/// The folder of a jailed run's own socket, under the daemon's socket folder. The jail binds it in
+/// place of that folder, so the run's clients find its socket at the daemon's socket path.
+pub fn run_dir(home: &Path, session: &str) -> PathBuf {
+    let socket = socket_path(home);
+    let folder = socket.parent().unwrap_or(Path::new("/"));
+    folder
+        .join(RUNS)
+        .join(format!("{:016x}", fnv(session.as_bytes())))
+}
+
+/// The folder under the socket folder that holds each jailed run's own.
+const RUNS: &str = "runs";
+
+/// Checks a line on a jailed run's socket before the daemon reads it: the reason to refuse it, given
+/// the line and the run's session.
+pub type RunCheck = fn(&str, &str) -> Option<String>;
+
+/// The check the daemon sets before it binds a run's socket.
+static RUN_CHECK: OnceLock<RunCheck> = OnceLock::new();
+
+/// Sets the check of every line on a jailed run's socket, once per process.
+pub fn check_run_lines(check: RunCheck) {
+    let _ = RUN_CHECK.set(check);
 }
 
 pub(crate) fn uid() -> u32 {
@@ -107,6 +131,22 @@ pub struct Listening {
     path: PathBuf,
 }
 
+/// The sockets of jailed runs the daemon listens on, by session, with where each lives and when
+/// it was bound.
+struct Runs {
+    sender: Sender<Line>,
+    open: Arc<Open>,
+    /// The daemon's socket's file name, which each run's socket takes in its own folder.
+    name: std::ffi::OsString,
+    bound: std::collections::BTreeMap<String, (PathBuf, Instant)>,
+}
+
+/// The daemon's jailed runs' sockets, once it listens.
+static RUNS_BOUND: Mutex<Option<Runs>> = Mutex::new(None);
+
+/// The file in a run's socket folder that names its session, so a restarted daemon binds it again.
+const SESSION_FILE: &str = "session";
+
 /// The connections of a socket that are not answered yet.
 #[derive(Default)]
 struct Open {
@@ -158,10 +198,15 @@ impl Listening {
     /// by SIGTERM. The socket's file stays, so clients are refused and wait.
     pub fn stop<E>(self, mut apply: impl FnMut(Line) -> Result<(), E>) -> Result<(), E> {
         // Tells clients a daemon restarts here, so they wait for it. A crash writes none.
-        let _ = fs::write(stopping_path(&self.path), "");
+        let runs = run_sockets();
+        for path in std::iter::once(&self.path).chain(&runs) {
+            let _ = fs::write(stopping_path(path), "");
+        }
         self.open.closing.store(true, Ordering::SeqCst);
-        // Wakes the listener.
-        let _ = UnixStream::connect(&self.path);
+        // Wakes the listeners.
+        for path in std::iter::once(&self.path).chain(&runs) {
+            let _ = UnixStream::connect(path);
+        }
         let deadline = Instant::now() + STOP;
         while self.open.left.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
             if let Ok(line) = self.lines.recv_timeout(Duration::from_millis(20)) {
@@ -218,12 +263,49 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
     let _ = fs::remove_file(stopping_path(&path));
     let (sender, lines) = mpsc::channel();
     let open = Arc::new(Open::default());
-    let (listening, opened) = (Left::new(&open), open.clone());
+    accept(listener, sender.clone(), open.clone(), None);
+    let name = path.file_name().unwrap_or_default().to_owned();
+    let runs = Runs {
+        sender,
+        open: open.clone(),
+        name,
+        bound: Default::default(),
+    };
+    let folder = path.parent().unwrap_or(Path::new("/")).join(RUNS);
+    let mut found: Vec<String> = fs::read_dir(&folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| fs::read_to_string(entry.path().join(SESSION_FILE)).ok())
+        .collect();
+    found.sort();
+    *RUNS_BOUND
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner()) = Some(runs);
+    // A run's clients outlive the daemon, so a restart binds each run's socket again.
+    for session in found {
+        if let Err(error) = bind_run(home, &session) {
+            eprintln!("priory daemon: cannot bind the socket of run {session} again: {error}");
+        }
+    }
+    Ok(Listening {
+        _lock: lock,
+        lines,
+        open,
+        path,
+    })
+}
+
+/// Takes each connection of `listener` on a thread of its own, and sends its line to the daemon
+/// with the process that sent it. A jailed run's socket names `run`, its session, and the run
+/// check answers a line it refuses there.
+fn accept(listener: UnixListener, sender: Sender<Line>, open: Arc<Open>, run: Option<String>) {
+    let listening = Left::new(&open);
     std::thread::spawn(move || {
         let _listening = listening;
         let mut closing = false;
         loop {
-            if !closing && opened.closing.load(Ordering::SeqCst) {
+            if !closing && open.closing.load(Ordering::SeqCst) {
                 // What waits in the queue is still taken.
                 closing = listener.set_nonblocking(true).is_ok();
             }
@@ -232,9 +314,13 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
                 Err(_) if closing => return,
                 Err(_) => continue,
             };
-            let left = Left::new(&opened);
+            if run.as_ref().is_some_and(|session| !bound(session)) {
+                return;
+            }
+            let left = Left::new(&open);
             // A thread each, so a line the daemon answers late holds no other connection.
             let sender = sender.clone();
+            let run = run.clone();
             std::thread::spawn(move || {
                 let _left = left;
                 // macOS hands on the listener's mode.
@@ -243,6 +329,17 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
                     return;
                 };
                 if text.is_empty() {
+                    return;
+                }
+                let refused = run.as_deref().and_then(|session| {
+                    let check = RUN_CHECK.get()?;
+                    check(&text, session)
+                });
+                if let Some(reason) = refused {
+                    let reply = serde_json::to_string(&Err::<String, _>(reason))
+                        .expect("a result serializes");
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+                    let _ = stream.write_all(format!("{reply}\n").as_bytes());
                     return;
                 }
                 let peer = crate::peer::of(&stream);
@@ -264,12 +361,97 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
             });
         }
     });
-    Ok(Listening {
-        _lock: lock,
-        lines,
-        open,
-        path,
-    })
+}
+
+/// Whether the daemon still listens on the socket of the run `session`.
+fn bound(session: &str) -> bool {
+    RUNS_BOUND
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .as_ref()
+        .is_some_and(|runs| runs.bound.contains_key(session))
+}
+
+/// Binds the socket of the jailed run `session` in its own folder, which takes only that run's
+/// lines, and returns the folder. It fails when this process does not listen as the daemon.
+pub fn bind_run(home: &Path, session: &str) -> Result<PathBuf, String> {
+    let mut guard = RUNS_BOUND
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let runs = guard
+        .as_mut()
+        .ok_or_else(|| "this process does not listen as the daemon".to_owned())?;
+    let dir = run_dir(home, session);
+    let path = dir.join(&runs.name);
+    if path.as_os_str().len() >= 108 {
+        return Err(format!(
+            "{}: over the 108-byte limit of a Unix socket: set XDG_RUNTIME_DIR to a shorter folder",
+            path.display()
+        ));
+    }
+    if runs.bound.contains_key(session) && path.exists() {
+        return Ok(dir);
+    }
+    let at = |error: std::io::Error| format!("{}: {error}", dir.display());
+    let owner = uid();
+    private_dir(dir.parent().unwrap_or(Path::new("/")), owner, None)?;
+    private_dir(&dir, owner, None)?;
+    fs::write(dir.join(SESSION_FILE), session).map_err(at)?;
+    let fresh = path.with_extension("new");
+    let _ = fs::remove_file(&fresh);
+    let listener = UnixListener::bind(&fresh).map_err(at)?;
+    fs::rename(&fresh, &path).map_err(at)?;
+    let _ = fs::remove_file(stopping_path(&path));
+    runs.bound
+        .insert(session.to_owned(), (dir.clone(), Instant::now()));
+    accept(
+        listener,
+        runs.sender.clone(),
+        runs.open.clone(),
+        Some(session.to_owned()),
+    );
+    Ok(dir)
+}
+
+/// How long a run's socket stays bound before a run list that lacks it may remove it: the run's
+/// row may not show yet.
+const RUN_GRACE: Duration = Duration::from_secs(300);
+
+/// Closes and removes the socket of each jailed run not in `live`, by session.
+pub fn keep_runs(live: &[&str]) {
+    let mut guard = RUNS_BOUND
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let Some(runs) = guard.as_mut() else {
+        return;
+    };
+    let gone: Vec<(String, PathBuf)> = runs
+        .bound
+        .iter()
+        .filter(|(session, (_, at))| !live.contains(&session.as_str()) && at.elapsed() > RUN_GRACE)
+        .map(|(session, (dir, _))| (session.clone(), dir.clone()))
+        .collect();
+    for (session, dir) in gone {
+        runs.bound.remove(&session);
+        // Wakes its listener, which then sees it is no longer bound.
+        let _ = UnixStream::connect(dir.join(&runs.name));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+/// The socket files of the jailed runs' sockets.
+fn run_sockets() -> Vec<PathBuf> {
+    RUNS_BOUND
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .as_ref()
+        .map(|runs| {
+            runs.bound
+                .values()
+                .map(|(dir, _)| dir.join(&runs.name))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The most bytes a line on the socket holds, newline included. Real lines stay under 100 KiB.

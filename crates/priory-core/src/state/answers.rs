@@ -14,6 +14,12 @@ pub(crate) fn promised(db: &Connection, factory: &Factory) -> rusqlite::Result<r
     let tree = |_, pid| priory_runtime::room::tree(pid, &mut seen);
     let promised = promised_with(db, factory, None, Grants::All, used, tree)?;
     crate::usage::keep(db, &live);
+    // A jailed run's own socket lives as long as its session has a live run.
+    let mut sessions = db.prepare_cached("SELECT session FROM runs WHERE ended IS NULL")?;
+    let sessions: Vec<String> = sessions
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    priory_runtime::runtime::keep_runs(&sessions.iter().map(String::as_str).collect::<Vec<_>>());
     Ok(promised)
 }
 

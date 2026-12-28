@@ -106,6 +106,7 @@ pub(super) fn start(
         read: sandbox.read.clone(),
         write: sandbox.write.clone(),
         env: sandbox.env.clone(),
+        network: sandbox.network.clone(),
     });
     let speaker = match &step.debate {
         Some(debate) => Some(crate::debate::speaker_of(db, admission.task, step, debate)?),

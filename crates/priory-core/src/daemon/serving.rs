@@ -109,7 +109,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     );
     let listening = match held {
         Held::Listening(listening) => listening,
-        Held::Lock(Some(lock)) => runtime::listen(&home, lock)?,
+        Held::Lock(Some(lock)) => {
+            runtime::check_run_lines(super::inputs::foreign);
+            runtime::listen(&home, lock)?
+        }
         Held::Lock(None) => return Err("the daemon runs without its lock".into()),
     };
     wake::listen(factory, &home);

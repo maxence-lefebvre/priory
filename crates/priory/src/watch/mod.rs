@@ -414,6 +414,21 @@ pub(crate) fn task_text(task: &str) -> ExitCode {
                 text(&stop["why"])
             );
         }
+        for refused in task["sandbox_refused"].as_array().into_iter().flatten() {
+            let asker = match refused["asker"].as_str() {
+                Some(asker) if !asker.is_empty() => {
+                    format!(", asked by {}", listing::visible(asker))
+                }
+                _ => String::new(),
+            };
+            println!(
+                "sandbox refused {}:{} for run {}: {}{asker}",
+                text(&refused["host"]),
+                refused["port"],
+                text(&refused["run"]),
+                text(&refused["reason"]),
+            );
+        }
         println!("\nInbox");
         for event in task["inbox"].as_array().into_iter().flatten() {
             println!(

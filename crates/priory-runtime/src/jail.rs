@@ -16,7 +16,13 @@ pub struct Jail {
     pub write: Vec<String>,
     /// The daemon's variables the run keeps, by name.
     pub env: Vec<String>,
+    /// The hosts the run reaches through the proxy, as `priory check` read them. None shares the
+    /// host's network.
+    pub network: Option<Vec<String>>,
 }
+
+/// The file name of the proxy's socket in a run's own socket folder.
+pub const PROXY_SOCKET: &str = "proxy.sock";
 
 /// Folders the jail replaces with empty ones: the person's homes and the shared temporary folders.
 const HIDDEN: [&str; 4] = ["/home", "/root", "/tmp", "/run/user"];
@@ -174,6 +180,9 @@ impl Jail {
         ]
         .map(str::to_owned)
         .into();
+        if self.network.is_some() {
+            args.insert(4, "--unshare-net".to_owned());
+        }
         for dir in HIDDEN.iter().filter(|dir| Path::new(dir).is_dir()) {
             args.extend(["--tmpfs".to_owned(), (*dir).to_owned()]);
         }
@@ -245,11 +254,16 @@ impl Jail {
             }
         }
         let socket = socket_path(launch.home);
-        binds.add(
-            socket.parent().expect("the socket has a folder"),
-            Mode::Write,
-            true,
-        );
+        let socket_folder = socket.parent().expect("the socket has a folder");
+        // A run with a network list has a socket of its own, bound last and read-only in place of
+        // the daemon's folder, so its clients find it at the daemon's socket path.
+        let own = match self.network {
+            Some(_) => Some(crate::runtime::bind_run(launch.home, launch.session)?),
+            None => {
+                binds.add(socket_folder, Mode::Write, true);
+                None
+            }
+        };
         // A file in it becomes the daemon's binary.
         crate::upgrade::private(&home)?;
         binds.add(&crate::upgrade::dir(&home), Mode::Empty, true);
@@ -270,11 +284,32 @@ impl Jail {
         }
         args.extend(binds.args());
         args.extend(link);
+        if let Some(own) = &own {
+            let (own, folder) = (
+                own.display().to_string(),
+                socket_folder.display().to_string(),
+            );
+            args.extend(["--ro-bind".to_owned(), own, folder]);
+        }
         args.extend(["--chdir".to_owned(), launch.dir.display().to_string()]);
         // The shell runs in the jail, so the variables it keeps are the pane's own.
-        let script = crate::runtime::short_list(harness, launch, &self.env);
+        let mut kept = self.env.clone();
+        if self.network.is_some() {
+            kept.extend(crate::net::relay::VARIABLES.map(str::to_owned));
+        }
+        let script = crate::runtime::short_list(harness, launch, &kept);
+        args.push("--".to_owned());
+        if self.network.is_some() {
+            let relayed = socket_folder.join(PROXY_SOCKET);
+            args.extend([
+                exe.display().to_string(),
+                "sandbox".to_owned(),
+                "relay".to_owned(),
+                relayed.display().to_string(),
+                "--".to_owned(),
+            ]);
+        }
         args.extend([
-            "--".to_owned(),
             "sh".to_owned(),
             "-c".to_owned(),
             script,
@@ -289,7 +324,22 @@ impl Jail {
             args.extend(["sh", "-c", crate::secrets::WRAPPER].map(str::to_owned));
             args.push(secrets_file(&home, launch.session).display().to_string());
         }
-        Ok(args)
+        let Some((own, network)) = own.zip(self.network.as_ref()) else {
+            return Ok(args);
+        };
+        // The proxy runs on the host, outside the jail, and the jail ends with it.
+        let mut proxy = vec![
+            exe.display().to_string(),
+            "sandbox".to_owned(),
+            "proxy".to_owned(),
+            own.join(PROXY_SOCKET).display().to_string(),
+        ];
+        for host in network {
+            proxy.extend(["--allow".to_owned(), host.clone()]);
+        }
+        proxy.push("--".to_owned());
+        proxy.extend(args);
+        Ok(proxy)
     }
 }
 

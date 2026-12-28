@@ -9,8 +9,9 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 /// The variables that point a run's programs at the relay, each set to its address. `NO_PROXY` is
-/// set empty, so no host skips the proxy, though none would get through without it.
-pub const VARIABLES: [&str; 8] = [
+/// set empty, so no host skips the proxy, though none would get through without it. Node, which
+/// Claude Code, corepack and pnpm run on, reads the others only with `NODE_USE_ENV_PROXY` set.
+pub const VARIABLES: [&str; 9] = [
     "HTTPS_PROXY",
     "https_proxy",
     "HTTP_PROXY",
@@ -19,15 +20,17 @@ pub const VARIABLES: [&str; 8] = [
     "all_proxy",
     "NO_PROXY",
     "no_proxy",
+    "NODE_USE_ENV_PROXY",
 ];
 
 /// The variables a run's programs get for the relay at `port`.
 pub fn variables(port: u16) -> Vec<(&'static str, String)> {
     VARIABLES
         .iter()
-        .map(|name| match name.eq_ignore_ascii_case("no_proxy") {
-            true => (*name, String::new()),
-            false => (*name, format!("http://127.0.0.1:{port}")),
+        .map(|name| match *name {
+            "NO_PROXY" | "no_proxy" => (*name, String::new()),
+            "NODE_USE_ENV_PROXY" => (*name, "1".to_owned()),
+            _ => (*name, format!("http://127.0.0.1:{port}")),
         })
         .collect()
 }
@@ -169,6 +172,7 @@ mod tests {
         let set = variables(3128);
         assert!(set.contains(&("HTTPS_PROXY", "http://127.0.0.1:3128".into())));
         assert!(set.contains(&("no_proxy", String::new())));
+        assert!(set.contains(&("NODE_USE_ENV_PROXY", "1".into())));
         assert_eq!(set.len(), VARIABLES.len());
     }
 }

@@ -655,6 +655,40 @@ pub(crate) fn kept_stopped(
     append(tx, trace, "factory.kept.stopped", &time, data)
 }
 
+/// Appends a `factory.sandbox.refused` record: the proxy of the jailed run `run` refused a
+/// connection to `host` on `port` for `reason`, which `asker` in the jail opened.
+pub(crate) fn sandbox_refused(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    refused: &crate::sandbox_net::Refused,
+) -> rusqlite::Result<()> {
+    let (task, workflow, step, key, time): (i64, String, String, String, String) = tx.query_row(
+        "SELECT tasks.id, tasks.workflow, runs.step, tasks.key, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.id = ?1",
+        [run],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    )?;
+    let mut data = json!({
+        "factory": trace.factory.name,
+        "factory_revision": trace.revision,
+        "workflow": workflow,
+        "task": task.to_string(),
+        "key": key,
+        "run": run.to_string(),
+        "step": step,
+        "machine": trace.machine,
+        "host": refused.host,
+        "port": refused.port,
+        "reason": refused.reason,
+        "asker": refused.asker,
+    });
+    if let Value::Object(fields) = &mut data {
+        fields.retain(|_, value| !value.is_null());
+    }
+    append(tx, trace, "factory.sandbox.refused", &time, data)
+}
+
 /// Appends a `factory.ask.auto_answered` record: the daemon answered ask `ask` of `run`, at its
 /// `revision`, with its recommended `option`, since its stated confidence met its task's level.
 #[allow(clippy::too_many_arguments)]
