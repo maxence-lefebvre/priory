@@ -157,7 +157,7 @@ const withoutRevision = (data) => {
   return rest;
 };
 
-/** The newest read of each listing, to keep on this device: its key, its data and when it was read. */
+/** The newest read of each listing, and each other kept read, such as each split of the costs, to keep on this device: its key, its data and when it was read. */
 // A held answer stays out of the saved copy: a page restored later would count down a hold long gone.
 const unheld = (data) => (Array.isArray(data?.asks) ? { ...data, asks: data.asks.map((ask) => (ask.pending ? { ...ask, pending: null } : ask)) } : data);
 
@@ -166,8 +166,9 @@ export function snapshot(cache) {
   for (const query of cache.getQueryCache().getAll()) {
     const [name] = query.queryKey;
     if (!kept(query) || query.state.data === undefined) continue;
-    const before = newest.get(name);
-    if (!before || before.state.dataUpdatedAt < query.state.dataUpdatedAt) newest.set(name, query);
+    const id = LISTINGS.includes(name) ? name : JSON.stringify(query.queryKey);
+    const before = newest.get(id);
+    if (!before || before.state.dataUpdatedAt < query.state.dataUpdatedAt) newest.set(id, query);
   }
   return { reads: [...newest.values()].map((query) => [query.queryKey, unheld(query.state.data), query.state.dataUpdatedAt]) };
 }
@@ -192,10 +193,10 @@ export function restore(cache, kept) {
   const spend = reads.find(([[name]]) => name === "spend");
   const split = spend?.[1] ? [[["costs", spend[1].costs.by], spend[1].costs, spend[2]], [["attention"], spend[1].attention, spend[2]]] : [];
   const missing = split.filter(([[name]]) => !reads.some(([key]) => key[0] === name));
-  for (const [[name, part], data, updatedAt] of [...reads.filter(([[name]]) => name !== "spend"), ...missing]) {
+  for (const [[name, part, ...more], data, updatedAt] of [...reads.filter(([[name]]) => name !== "spend"), ...missing]) {
     // A page opens on its listings' newest rows. A report files under its own task, which History's
     // `?report=` address reads, so an offline reload of it draws the copy kept.
-    const key = part === true ? [name, false] : name === "report" ? ["report", reportId(data, part)] : part === undefined ? [name] : [name, part];
+    const key = more.length ? [name, part, ...more] : part === true ? [name, false] : name === "report" ? ["report", reportId(data, part)] : part === undefined ? [name] : [name, part];
     hold(cache, { queryKey: key, meta: { kept: true } }, withoutRevision(data), { updatedAt });
     cache.invalidateQueries({ queryKey: key, exact: true, refetchType: "none" });
   }
