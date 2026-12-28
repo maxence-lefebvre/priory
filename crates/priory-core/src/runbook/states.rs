@@ -164,7 +164,7 @@ fn view_only(folder: &Folder, log: &[Message]) -> Connection {
     let mut db = crate::state::memory();
     crate::runners::name(&db, Some("v"), true).unwrap();
     for message in log {
-        crate::runners::view(&mut db, message, "v", &folder.trace(None)).unwrap();
+        crate::runners::view(&mut db, None, message, "v", &folder.trace(None)).unwrap();
     }
     db
 }
