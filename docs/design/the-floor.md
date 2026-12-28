@@ -7,7 +7,7 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. It also redraws History's costs and gives each abbot three views. This note turns
 that prototype into slices that each ship alone, and decides what the prototype left open.
 
-Status: slices 1 to 11 are on `main`.
+Status: slices 1 to 12 are on `main`.
 
 ## What is settled
 
@@ -233,7 +233,7 @@ them, has a row. "Stays" means every action and fact keeps its place, restyled.
 | Asks list | Moves to History's Asks filter, with its facets and sections. |
 | Routed ask | Stays. |
 | Another runner's ask | Stays. Its second tap follows the one answer rule. |
-| Ask detail | Stays as the reader. Its answer bar gains the star on the recommended option, and a row too narrow for every option shows "N options" for a sheet. |
+| Ask detail | Stays as the reader. Its answer bar gains the star on the recommended option, and a row too narrow for every option stands them in a column. |
 | Markdown | Stays. |
 | Link cards | Stays, in the reader's attachments. |
 | Review | Stays, with every key. Files, Description, Guide and Screenshots become panel tabs that open on request. The guide still starts writing on open, and a strip says when it is ready. |
@@ -271,7 +271,7 @@ slice or is left out. Nothing is drawn from a guess.
 | Why it wakes then | The automation's `when`, such as "Weekdays at 07:00" | Drawn as the rule's words. A cadence that changes during a rollout has no record and is left out |
 | Each thing watched and its rule | `automations`: trigger, source, `on`, `when` | Drawn |
 | A watch's latest reading | The newest of `wakes` from that trigger: its time and title | "Woke at 13:58: deploy to shop/main". A measured value against a threshold, such as "312 ms now", has no record and is left out, with its meter |
-| Wake log: time, cause, cost | `wakes`: `at`, `trigger` or `source`, `what`, `verdict`, `cost`, the newest 10 | Drawn. The `verdict` is the abbot's words, after its name |
+| Wake log: time, cause, cost | `wakes`: `at`, `trigger` or `source`, `what`, `verdict`, `cost`, the newest 10 | Drawn. `verdict` is only the outcome word, so the abbot's words, after its name, come from the `triage` entry of its journal for the same wake. With none, Priory says the outcome in muted text |
 | Wake now | None: DESIGN.md keeps no Wake now, since the server has no write | Left out. A message in Talk wakes the abbot, within its caps |
 | The plan's steps | The project's `plan` document: each issue's id, title, `waits` and `done`. The API serves only `progress` and the first 3 not done | Slice 11 serves every issue |
 | A step's state | `done` in the plan; the state of the worker task keyed by the issue id | Slice 11 joins them: done, running, your turn, stopped, waiting on `waits`, or next |
@@ -314,11 +314,11 @@ fonts.
 
 ## Later slices
 
-Slices 1 to 11 are built. Each slice is one pull request that leaves every page whole, and each updates
+Slices 1 to 12 are built. Each slice is one pull request that leaves every page whole, and each updates
 DESIGN.md for what it changes. Each web slice runs its stories at 1440, 1280, 768 and 390 px, light
 and dark.
 
-1. **Look and frame.** Cobalt in `themes.css`, the new type scale in `structure.css`, Geist in
+1. **Look and frame.** Built. Cobalt in `themes.css`, the new type scale in `structure.css`, Geist in
    `design/fonts/`, served by `serve.rs`. The top bar and the phone's bottom bar replace the rail,
    and the Desk offers Cobalt once to a person with a theme. A person sees the new look on every
    page, and their own theme if they picked one. Proof: Shell stories in every theme, a story of
@@ -369,8 +369,12 @@ and dark.
 11. **Abbots on the server.** Built. Every plan issue in `/api/abbots/{id}`, each with its state and the
     tasks given out for it. Proof: tests of a plan with done, running, waiting and stopped issues,
     and a plan written as Markdown.
-12. **Abbots.** The directory, and Talk, Watching and Plan. Proof: stories with eight abbots, a
-    project plan, an abbot with no project and an abbot with no trigger.
+12. **Abbots.** Built. The directory, and Talk, Watching and Plan. Proof: stories with eight abbots,
+    a project plan, an abbot with no project, one with no trigger, one paused, one capped, one on an
+    offline machine and a read that failed. The wake log reads each wake's sentence from the abbot's
+    `triage` journal entries, and the directory each abbot's last line from its `said` entries.
+    Five facts of the prototype have no record and are left out: Wake now, a measured value against
+    a threshold, a note under each step, a cadence that changes during a rollout, and Unread.
 13. **Settings and the rest.** One page of rows with its index: Appearance, Factory with its
     machines and autopilot, Notifications, Workflows, Journals, Memories and Sign out. Then Search's
     Commands, the state pages, and the removal of the rail and the old Work views, which knip then

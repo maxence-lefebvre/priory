@@ -35,8 +35,8 @@ It shows what the ask's page shows, its plan and command included, under the age
 and machine, and every option of the ask in one row with its digit. The recommended option is
 filled and starred when one tap sends it. An option that can be undone
 sends on one tap and waits 5 s for Undo; a command, a review ask, another runner's ask and an
-irreversible step take two taps, and say so on the option. A row too narrow for every option keeps the recommended one and
-opens the rest in a sheet. A plan approval's options wait until its plan is read. Later puts a turn
+irreversible step take two taps, and say so on the option. A row too narrow for every option
+stands them in a column, which scrolls past half the reader's height. A plan approval's options wait until its plan is read. Later puts a turn
 off for an hour. A task page's dock and an ask's own page answer the same way; only an ask with no
 options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
 GitHub shows a Markdown file. The dock is one row: the options, then Write an answer, Later and More. On a phone the
@@ -71,8 +71,8 @@ repository no factory names, as [Pull request](serve.md#pull-request) says, and 
 which.
 
 The web view's Asks panel has the saved views Open, Snoozed, Answered and All. A snoozed ask leaves
-Open and waits in Snoozed. On a phone, once the options scroll out of view, the answer bar's
-"N options" opens a sheet with every option. On a desktop, `S` snoozes the selected ask for 1 h.
+Open and waits in Snoozed. On a phone, once the ask page's options scroll out of view, its
+answer bar's "N options" opens a sheet with every option. A dock never opens one. On a desktop, `S` snoozes the selected ask for 1 h.
 A batch's go ask shows the plan as a lane graph, and each entry's menu moves or drops it before you
 answer. The desk's batch row opens the batch page, with each entry's state and when it starts.
 
@@ -179,14 +179,22 @@ leads there. It only reads. See [serve.md's Journals](serve.md#journals) and
 
 ![An abbot's journal at its documents on a phone in light mode.](../images/web-view-journal-documents-390-light.png)
 
-The web view's Abbots page is no panel of a view either, and no view file names it. `/abbots` lists
-every abbot with whose turn it is: what waits on the person, what it does, why it waits, or what it
-last did and when it wakes next. It is a tab on a phone, before Menu, and a group on the rail under the
-view's panels. Each [abbot](abbots.md) gets a page at `/abbots/<id>`: its
-conversation with the person beside its work, its journal and the triggers it watches. The work holds
-its stopped items, its projects, its workers and wakes, its caps, its journal's newest entry and its
-items closed in the last 7 days. A person writes to the abbot from the page; a row opens the ask or
-the task, as the Desk's rows do. See [serve.md's Abbots](serve.md#abbots).
+The web view's Abbots page is no panel of a view either, and no view file names it. `/abbots` is a
+directory of every abbot: its face and name, the last thing it said, today's spend against its cap,
+its next wake, its plan's step and how many of its asks wait on the person. It is a tab on a phone,
+before Menu, and a group on the rail under the view's panels. Each [abbot](abbots.md) gets a page at
+`/abbots/<id>`, beside the directory on a wide screen, with three views. Talk is the conversation
+with the person, who writes to the abbot there and answers its asks. Watching is its next wake, the
+triggers it owns with their latest reading, the log of its last wakes with each wake's cause, its
+triage's words and its cost, and its caps and journal. Plan is each project's issues as a ladder,
+with the tasks the abbot gave out under their step, the tasks no step holds and its items closed in
+the last 7 days. The address's hash picks the view: `#talk`, `#watching` or `#plan`. `#work` opens
+Plan and `#journal` the journal under Watching. A row opens the ask or the task, as the Desk's rows
+do. See [serve.md's Abbots](serve.md#abbots).
+
+![An abbot's Plan on a 1440 px screen in light mode: the directory of abbots on the left, and the abbot's project as a ladder of steps, each with its state in a word and the task given out under it.](../images/web-view-abbot-plan-1440-light.png)
+
+![An abbot's Watching on a phone in dark mode: its next wake in large type and each trigger it watches with its rule.](../images/web-view-abbot-watching-390-dark.png)
 
 The web view's Runbooks page is no panel of a view either: it sits under the factory menu and above
 Journals on the rail. It lists each going batch beside the open one, with how many of its steps are

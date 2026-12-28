@@ -1256,7 +1256,8 @@ did not show. Until then the options are disabled under a `layers` note, "Readin
   `--radius-card`: a secondary "3 options" with `chevron-up`, and the recommended option as a
   primary button with "Recommended" under its label. The recommended button answers as every
   option does: on one tap, held 5 s for Undo, when it can be undone, else on a second tap. A held
-  answer keeps the page on its ask, with its strip. "3 options" opens the answer sheet.
+  answer keeps the page on its ask, with its strip. "3 options" opens the answer sheet. Only
+  this bar has it: a dock shows every option, in a row or a column.
 - The **answer sheet** slides up over `--scrim`: "Answer ask #42" and the revision, every
   option, the command block for a command ask, and a close button. Tapping the scrim closes it.
 
@@ -2670,25 +2671,28 @@ like the task page.
 
 ### Abbot panel
 
-Abbots is a place of its own. `/abbots` lists every [abbot](docs/design/abbots.md) with whose turn
-it is, and each abbot has a page at `/abbots/ID` with its conversation, its work, its journal and
-what it watches. The page reads, and it sends what the person writes to the abbot. A row opens the
-ask or the task, as the Desk's rows do. Its pages are at most 960 px wide, like the task page,
-except an abbot's page on a wide screen, which takes the whole width.
+Abbots is a place of its own. `/abbots` is a directory of every [abbot](docs/design/abbots.md), and
+each abbot has a page at `/abbots/ID` with three views: **Talk**, **Watching** and **Plan**. The
+page reads, and it sends what the person writes to the abbot. A row opens the ask or the task, as
+the Desk's rows do. The page sits on `--surface`.
 
-- **Abbots page**: on a phone the list's top with "Abbots"; on a wide screen "Abbots" at
-  `--type-page`. One row per abbot, in the person's order: the face at 40 px, the name in `--text`
-  weight 600, "1 yours" as a tag on `--you-soft` with a `--you-line` edge and a `--you` dot when
-  items wait on the person, and the time of what the line says at the right in `--text-3`. Under
-  them, one line in `--text-2`, at most two lines tall, says whose turn it is, first match wins:
-  "Paused by its breaker until you answer its ask."; the oldest waiting item's question; "Its
-  state shows on the machine that runs it." on a view-only machine before any post; "desktop is
-  silent since 09:42. It may still run there." once another runner's post is 10 minutes old;
-  "It spent its day. Its wakes wait until 06:00."; "Awake: " and its newest wake's title;
-  "Retired. A message still wakes it."; else "Last: " and its newest wake's title, or "It has
-  not woken yet.", then "Next wake Fri 17:00." or "No schedule: a message or a trigger wakes it."
-  Its daily compaction counts as no wake. A row repeats nothing its page or its head says. 390 x 844
-  shows 10 rows without a scroll, or 8 when every line wraps; 1440 x 900 shows 11, or 9.
+- **Place**: from 600 px the directory is a column of `clamp(282px, 26vw, 390px)` on `--bg` with a
+  `--line` edge, and the open abbot fills the rest. `/abbots` opens the first abbot in the person's
+  order beside it, and its row is current: `--action-soft` with the name in `--action-text`. On a
+  phone `/abbots` is the directory alone, and `/abbots/ID` the abbot alone, with a back link.
+- **Directory**: "Abbots" at `--type-page` with "Edit order" at its right. One row per abbot, in the
+  person's order, padded 9 px by 15 px: the face at 26 px, then three lines.
+  - The first holds the name in `--text` weight 600, cut with an ellipsis, "1 ask" as a tag on
+    `--you-soft` with a `--you-line` edge and a `--you` dot when asks wait on the person, and today's
+    spend against its day cap, "$1.20 / $3.00", at the right in mono `--text-2`. Under 1024 px the
+    spend leaves the first line and stays in the third line's meter.
+  - The second is the summary of the newest `said` entry of its journal, its own words, on one line.
+    With none, "NAME has said nothing yet." in `--text-3`.
+  - The third says, in 12 px `--text-2`, its state when it is not asleep ("Paused", "Capped",
+    "Awake now", "Retired", or "desktop is silent"), then "next wake Tue 06:00" or "no trigger",
+    then "1 of 4 steps done" for its first project, and at the right a 56 px meter of today against
+    its day cap. The open row's own runner is not called silent twice.
+  - A refresh changes the words in place: no row moves under a finger or a pointer.
 - **Order**: the person's own, saved on the server for every device, so the Abbots page and the
   factory menu draw the same order. A new abbot joins at the end, in factory order.
   - On the Abbots page, a press held 150 ms and then moved lifts an abbot, with a mouse or a touch. It
@@ -2710,52 +2714,71 @@ except an abbot's page on a wide screen, which takes the whole width.
     "Done" saves. It sits at the Abbots page's head on a wide screen, under the rows beside "Hold
     and drag an abbot to move it." on a phone, and at the head of the phone menu's Abbots list.
   - A refused save puts the order back and says why in the live region.
-- **Face**: the avatar, 40 px on the page and 24 px in the factory menu, in a square with `--radius-md`.
-  The image comes through the token's fetch, since an `img` request carries no token. A missing
-  or unread avatar draws the name's first letter on `--raised`.
-- **Header**: the face, the name at `--type-page`, the description in `--text-2`, and the state
-  line. On a phone, the state line and today's spend against its day cap share one line, over
-  today's bar with no box and no note, so the head takes about 150 px before the parts. On Work and
-  Journal the description cuts to one line. While the person types on a short screen, under 600 px
-  tall as a phone is above its keyboard, the head keeps only the face and the name.
+- **Face**: the avatar, 20 px beside a message, 26 px in a row and in the factory menu, 34 px in the
+  head, in a square with `--radius-md`. The image comes through the token's fetch, since an `img`
+  request carries no token. A missing or unread avatar draws the name's pixel face from the set the
+  rail uses, so one abbot keeps one face everywhere.
+- **Head**: the face, the name at `--type-page`, and the description in 15 px `--text-2`
+  beside it on a wide screen and under it on a phone. Under them one line of vitals in 14 px: the
+  state line, ", next wake Tue 06:00" unless it is paused or capped, a 96 px meter of today against
+  its day cap with "$2.46 of $3.00 today", and on a view-only machine where its runner posted from.
+  While the person types on a short screen, under 600 px tall as a phone is above its keyboard, the
+  head keeps only the face and the name.
 - **State line**: an 8 px dot, then the state in `--text-2`, with the time it started or ends:
   "Asleep since 04:31" with a `--tile-muted` dot; "Awake since 09:12", or "Awake, thinking about
   your message" while the person's message is the newest, with a `--tile-live` dot; "Paused by
   its breaker since 03:12. Answer its ask", the link opening the breaker's ask, or "Capped until
   06:00", each with a `--tile-warn` dot; "Retired since Dec 18. A message still wakes it." A time
   today is `HH:MM`; a start on another day is its date, and an end its date and time.
-- **Parts**: a segmented control picks one. On a phone it sits under the header with Talk, Work and
-  Journal, and Talk comes first. On a wide screen the conversation fills the left, and a column
-  of 340 to 440 px on the right holds Work, Journal and Watching, Work first. The pick replaces the
-  address's hash (`#talk`, `#work`, `#journal`, `#watching`), so a reload and a second tab open
-  it, and Back leaves the page. Each option is 44 px tall. While a message failed, Talk reads
-  "Talk, not sent" with the last words in `--danger-text`, and a new failure is said in the live
-  region while another part shows. `#documents` and `#entry-ID` open the journal. It is a
-  `radiogroup` with one tab stop, the checked option. The arrow keys move the choice and the
-  focus, wrapping at the ends, and Home and End go to the first and last option.
-- **Work**: caption heads in `--text-2`. **Needs you** draws the Desk's rows for its stopped items
-  that are no ask, with their acts, and is left out when there is none; its asks are the
-  conversation's newest messages. Then its project tabs, **Workers**, **Wakes**, **Caps** (the
-  meter), **Journal, latest** (the newest entry's time and summary, and "Open the journal, N
-  entries", a link to the abbot's own journal that leaves the focus on the part switch) and **Closed this week**. On a phone, Watching follows.
-  **Workers** lists its workers, running first, then those ended in the last 24 hours, with "2
-  running" in `--text-3`: the state tile, the key in mono, "implement, running", the cost at the
-  right, and the title. **Wakes** lists its last 10 wakes, newest first: the source's icon,
-  "09:12, slack, alerts" or "08:55, your message", the triage verdict as a tag, the cost at the
-  right, and what woke it. Each row opens its task.
-  On a view-only machine, the page shows the newest status a runner posted. Under the state
-  line, "From desktop, 2 min ago" in `--type-small` and `--text-3` names that runner and the post's
-  age. Past 10 minutes it is a `.warnline` with `circle-alert`, in `--warn-text`. Before any runner
-  posted, the header has no state line and no meter, and one empty line replaces Workers and
-  Wakes: "Spend, workers and wakes show on the machine that runs this abbot."
-  **Closed this week** lists its items done or dropped in the last 7 days, newest first, at most 5,
-  with "N more" in `--text-3`.
-- **Watching** lists the triggers it owns: an icon for the source, the name in mono, a link to its
-  journal when it has one, the source, the next firing at the right, and when it fires.
-- **Journal**: the journal as the [Journals panel](#journals-panel) draws it, with a Journal menu
-  of each journal it owns that holds anything, its own first, when it owns two or more. The
-  address's `?journal=NAME` picks one, and a name it does not own opens its own. 390 x 844 shows
-  the first entry above y = 420.
+- **Views**: a segmented control with Talk, Watching and Plan, each an icon and its name, 34 px tall
+  and 44 px on a coarse pointer. The checked one is on `--action-soft` in `--action-text`. A
+  `--line` rule ends the head. The pick replaces the address's hash (`#talk`, `#watching`,
+  `#plan`), so a reload and a second tab open it, and Back leaves the page. The older `#work` opens
+  Plan, and `#journal`, `#documents` and `#entry-ID` open the journal under Watching. While a
+  message failed, Talk reads "Talk, not sent" with the last words in `--danger-text`, and a new
+  failure is said in the live region while another view shows. It is a `radiogroup` with one tab
+  stop, the checked option. The arrow keys move the choice and the focus, wrapping at the ends, and
+  Home and End go to the first and last option.
+- **Beside the view**: from 1120 px a column of 215 to 300 px at the right sums up the other views:
+  **Plan** with the project, its segments, "1 of 4 steps done" and "Step 2, waiting: TITLE", or "No
+  project, so no plan."; **Wakes next** with the time and "See what it watches"; **Journal** with
+  the newest entry and "Open the journal, N entries". Each is left out beside its own view. Below
+  1120 px the column goes, and the view holds its facts in full, at most 680 px wide.
+- **Watching**: headings at 20 px in `--text`.
+  - **Wakes next**: the time at 32 px, "in 12 minutes" or "in 3 h 5 min" within a day, and the
+    trigger that fires it with its rule, or the project whose daily wake it is. With none, "No wake
+    is set. A message in Talk or a trigger's event wakes it." The abbot's daily compaction counts as
+    no wake. The page has no Wake now: the server has no write that wakes an abbot.
+  - **Watching N**: each trigger it owns, a row with a `--line` rule: the source's icon, the name in
+    mono, a link to its journal when it has one, the source and its rule, and at the right its latest
+    reading, "Woke at 13:58: TITLE" from its newest wake, when it has one. With none, "It owns no
+    trigger yet. A message in Talk still wakes it."
+  - **Wake log**, "last N": its last 10 wakes, newest first: the time in mono, then the source's
+    icon, what woke it in weight 600 and the source in `--text-3`, then its triage's sentence after
+    its face and name, from the `triage` entry of the same wake. With no sentence, Priory says the
+    outcome in `--text-3`: "It acted.", "It wrote a note.", "It went back to sleep." or "It asked
+    you.". The cost sits at the right. Each row opens its task.
+  - **Caps**, the meter below, then **Journal** with its newest entry.
+  - On a view-only machine one line replaces the wake log and the caps: "Spend, workers and wakes
+    show on the machine that runs this abbot." Once another runner's post is 10 minutes old, the
+    head says "From desktop, 2 h ago. It may still run there." once, as a `.warnline` with
+    `circle-alert` in `--warn-text`; younger, "From desktop, 2 min ago" in `--text-3`.
+- **Journal**: under Watching, with a link back to it, the journal as the [Journals
+  panel](#journals-panel) draws it, with a Journal menu of each journal it owns that holds anything,
+  its own first, when it owns two or more. The address's `?journal=NAME` picks one, and a name it
+  does not own opens its own.
+- **States** each say themselves once, in words:
+
+  | State | What the page says |
+  | ----- | ------------------ |
+  | No abbot | "No abbots yet." and how to add one, with no directory rows |
+  | No project | Plan: "NAME has no project, so it keeps no plan." Beside the view: "No project, so no plan." |
+  | No trigger | Watching: "It owns no trigger yet." The row: "no trigger" |
+  | Paused | The head's state line links the breaker's ask; the row says "Paused" |
+  | Capped | "Capped until 06:00" in the head; the row says "Capped", its meter full |
+  | Another machine, offline | The head's one warnline; the row says "desktop is silent" |
+  | A read that failed | The page's failed state with Retry, in place of the view |
+
 - **Spend**: dollars, or a share of the week once a usage rate prices the plan (`spend.rate`), as on
   a subscription: "0.42%" in a row, "0.5% of its 2% day" on a bar.
 - **Meter**: a box on `--surface` with a `--line` edge. A bar for each cap set: "Today" against
@@ -2765,28 +2788,41 @@ except an abbot's page on a wide screen, which takes the whole width.
   day."; past `burn`, the bar is `--tile-danger` with "Over its $1.00 an hour." in
   `--danger-text`, since its breaker trips. An abbot with no cap shows "$0.84 today, $0.12 in the
   last hour. No caps set." and no bar.
-- **Project tabs**: for an abbot with `[projects]`, a row of tabs
-  with a `--line` rule under it, one per project: its name in `--text-2`, then "3/8", done of
-  planned, "no plan", or nothing for a plan in words, in `--text-3`. The picked tab's name is `--text` over a 2 px `--text`
-  edge. Each tab is at least 44 px tall, and the row scrolls sideways on a phone. It is a
-  `tablist` with one tab stop: the arrow keys move the pick and the focus, wrapping, and Home and
-  End go to the first and last. The picked project shows its goal in `--text-2`, a box in the
-  meter's style with "Progress", "3 of 8 issues done" and its bar, a `progressbar` named "3 of 8
-  issues done", and "1 of 2 workers running. Next wake at 09:00." in `--text-3`. Then "Next in
-  the plan", with "Open the journal" at the head's right, and the plan's first 3 open issues: the
-  id in mono, the title, and what it waits on in `--text-3`. A plan that is no issue list shows
-  as text. With no plan: "No plan yet. Its daily wake writes one."; with every issue done: "Every
-  planned issue is done." An abbot with no projects shows no tabs.
+- **Plan**: each project as a [ladder](#ladder), from `/api/abbots/{id}`'s `issues`.
+  - With two projects or more, a row of tabs with a `--line` rule under it: its name, then "3/8",
+    done of planned, "no plan", or nothing for a plan in words, in `--text-3`. The picked tab's name
+    is `--text` over a 2 px `--text` edge. Each tab is at least 44 px tall, and the row scrolls
+    sideways on a phone. It is a `tablist` with one tab stop: the arrow keys move the pick and the
+    focus, wrapping, and Home and End go to the first and last.
+  - The project's name at 20 px, its goal in `--text-2`, its segments with "1 of 6 steps done, step
+    2 is running", and "1 of 2 workers running. Its daily wake is at 09:00." in `--text-3`.
+  - One rung per issue, in plan order, with its id in mono and its state in a word after the title:
+    "Done", "Running", "Your turn", "Stopped", "Waiting on ENG-41" or "Next". An issue that waits on
+    something no step names keeps those words as its note. The first issue not done is the current
+    step. The tasks the abbot gave out for an issue sit under its rung: their state word, key and
+    title, each a link, then "N older tasks for this step".
+  - "N more steps the plan leaves out", a plan in words as text, or "No plan yet. Its daily wake
+    writes one." Then "Open its journal".
+  - A note links its stopped items that are no ask to the Desk: "1 of its tasks has stopped. The Desk
+    holds it, with its acts." Its asks are the conversation's newest messages.
+  - **Given out, no step** lists the tasks no issue holds, running first, then those ended in the
+    last 24 hours, with "2 running" in `--text-3`: the state tile, the key in mono, "implement,
+    running", the cost at the right, and the title. With no project it is **Given out**.
+  - **Closed this week** ends the view: its items done or dropped in the last 7 days, newest first,
+    at most 5, with "N more" in `--text-3`.
+  - An abbot with no project says "NAME has no project, so it keeps no plan. A [projects] table in
+    its file gives it one."
 - **Conversation**: the [task's thread](#task-detail) and its dock. The notes its wakes wrote
   with `note`, the `said` entries of its journal `abbot-ID`, the person's messages and its open
   asks are entries on one rail, oldest first: "NAME, task N" and the time in `--text-3` over the
   text. The abbot's entries take the hollow dot and draw as [Markdown](#markdown); a note whose
   body is an object shows its `text` or `summary` field. An open ask takes the Yours mark, "NAME
-  asks", and its question, a link to its page. The person's entries take the Yours mark too, "You",
+  asks", and its question, a link to its page. The abbot's words sit under its face and name, the
+  name in weight 600; Priory's own lines read as muted text. The person's entries take the Yours mark too, "You",
   and their text as typed on `--you-soft`, with autolinks. A message this page sent shows at once,
   marked "Sending", then "Sent, waiting for the factory to read it" until its `heard` entry
   arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.", and
-  Retry. Its stopped items that are no ask stay in Work. The page opens at the ask the address
+  Retry. Its stopped items that are no ask stay in Plan. The page opens at the ask the address
   names, else, with two open asks or more, at the one the dock answers, as a task's page does;
   else the newest entry sits over the dock, however few there are, and stays in view as the dock
   or an entry grows, unless the person scrolled up.
@@ -2795,7 +2831,7 @@ except an abbot's page on a wide screen, which takes the whole width.
   held 5 s by the server with Undo; an irreversible one, a review or a command keeps its second
   tap. It names the ask it answers as the task's dock does: with two open asks or more, and once
   its options took the place of the ask it answered first. "1 more waits: show the next" puts
-  that ask in the query, so the part keeps the hash, and shows its question; the link is 44 px
+  that ask in the query, so the view keeps the hash, and shows its question; the link is 44 px
   tall. A held Enter answers once and does not go on to press Undo.
   While the person types on a short screen, the options fold to one 44 px line, "Answer
   QUESTION" with `chevron-down`. A tap on it closes the keyboard and focuses the first option,

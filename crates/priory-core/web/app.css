@@ -1551,32 +1551,127 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 
 /* Abbot panel (DESIGN.md, Abbot panel) */
 .face { width: 24px; height: 24px; flex: none; border-radius: var(--radius-md); background: var(--raised); display: inline-flex; align-items: center; justify-content: center; font: 600 13px/1 var(--font-ui); color: var(--text-2); object-fit: cover; }
-.face.l { width: 40px; height: 40px; font-size: 20px; }
+.face.s { width: 20px; height: 20px; }
+.face.m { width: 26px; height: 26px; }
+.face.l { width: 34px; height: 34px; }
+.face.pix { background: none; border-radius: 0; }
+.face.pix .pface { width: 100%; height: 100%; }
 /* An agent's pixel face: 20 px by default; a place sets its own size. Its eyes take the ground's colour through --face-ground. */
 .pface { width: 20px; height: 20px; flex: none; }
 .pface .eyes { fill: var(--face-ground, var(--surface)); }
-.abhead { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: start; padding: var(--space-4) var(--gutter); }
-.abhead h1 { margin: 0; overflow-wrap: anywhere; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
-.aname { display: flex; flex-direction: column; gap: 2px; font: 400 var(--type-small) var(--font-ui); }
-.aname p { margin: 0; }
-/* A phone's head: the name and purpose, then one line of state and spend over today's bar. */
-.aname .clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.astrip { grid-column: 1 / -1; gap: 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
-.astrip .gl { align-items: baseline; }
-.astrip .astate { min-width: 0; }
-.acount { color: var(--count); font-weight: 600; }
+.links a .face { margin: 0 -2px; }
 .ah { display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: var(--space-6) var(--gutter) 8px; font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
-.abbot .rows > .row:last-child { border-bottom: 1px solid var(--line); }
-.abbot .row > .ico:first-child { grid-row: 1 / 3; margin-top: 2px; color: var(--text-2); }
-.astate { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.ah a { font-weight: 500; color: var(--action-text); }
+/* The place: the directory beside the open abbot, the abbot on the white ground. */
+.abbots-place { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(282px, 26vw, 390px) minmax(0, 1fr); background: var(--surface); }
+.adir { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); border-right: 1px solid var(--line); --face-ground: var(--bg); }
+.adir .ghead { padding: 20px 20px 12px; }
+.adir .ghead h1 { font: 640 var(--type-page) var(--font-display); letter-spacing: -0.02em; }
+.alist { border-top: 1px solid var(--line); }
+.ghead .acap { padding: 0; }
+.arowlink { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 15px; border-bottom: 1px solid var(--line); background: var(--bg); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.arowlink[aria-current="page"] { background: var(--action-soft); --face-ground: var(--action-soft); }
+.arowlink[aria-current="page"] .l1 b { color: var(--action-text); }
+.arowlink[data-dnd-dragging] { background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); }
+.arowlink img { -webkit-user-drag: none; }
+.arowlink > .face { margin-top: 1px; }
+.arow { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.arow .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.arow .l1 b { flex: 0 1 auto; min-width: 2.5em; font: 600 16px/22px var(--font-ui); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.abbots-place.medium .arow .aspent { display: none; }
+.arow .aspent { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px var(--font-mono); color: var(--text-2); }
+.arow .l2 { min-height: 18px; font: 400 13px/18px var(--font-ui); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arow .l3 { display: flex; align-items: center; gap: 10px; min-height: 16px; font: 500 12px/16px var(--font-ui); color: var(--text-2); }
+.arow .l3 > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arow .l3 .meter { width: 56px; }
+.tag.yours { flex: none; display: inline-flex; align-items: center; gap: 5px; background: var(--you-soft); border-color: var(--you-line); color: var(--text); }
+.tag.yours::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--you); }
+.acap { margin: 0; padding: 12px var(--gutter); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.ghead { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: 12px var(--gutter) 2px; }
+.ghead h2 { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.ghead .ghost { margin-right: -12px; }
+.links li.order { display: flex; align-items: center; min-height: var(--row-min); padding: 0 calc(var(--gutter) - 10px) 0 var(--gutter); }
+/* An abbot: its head, the three views, then the view beside a summary of the others. */
+.abbot { --aw: calc(680px + 4vw + 300px); display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface); }
+.abhead, .aviews, .abody { box-sizing: border-box; width: 100%; max-width: calc(var(--aw) + 6vw); margin-inline: auto; padding-inline: 3vw; }
+.abhead { flex: none; padding-top: 26px; }
+.aname { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.aname h1 { margin: 0; overflow-wrap: anywhere; min-width: 0; font: 640 var(--type-page) var(--font-display); letter-spacing: -0.03em; }
+.aname p { margin: 0; font: 400 15px var(--font-ui); }
+.avitals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin: 10px 0 14px; font: 400 14px var(--font-ui); color: var(--text); }
+.aspend { display: inline-flex; align-items: center; gap: 9px; }
+.astate { display: inline-flex; align-items: center; gap: 6px; }
 .astate .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tile-muted); flex: none; }
 .astate.awake .dot { background: var(--tile-live); } .astate.paused .dot, .astate.capped .dot { background: var(--tile-warn); }
-.afrom { display: inline-flex; align-items: center; gap: 6px; } .afrom.t-dim { font: 400 var(--type-small) var(--font-ui); }
 .astate a { color: var(--action-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
-/* The header's meter: a bar per cap, ochre from 80%, red once the hour passes its breaker. */
-.ameter { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.afrom { display: inline-flex; align-items: center; gap: 6px; } .afrom.t-dim { font: 400 var(--type-small) var(--font-ui); }
+.aviews.seg { flex: none; display: flex; gap: 2px; height: auto; padding-top: 0; padding-bottom: 10px; background: none; border-radius: 0; border-bottom: 1px solid var(--line); }
+.aviews.seg button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; font: 600 14px var(--font-ui); color: var(--text); }
+.aviews.seg button:first-child { margin-left: -6px; }
+@media (pointer: coarse) { .aviews.seg button { min-height: 44px; } }
+.aviews.seg button[aria-checked="true"] { background: var(--action-soft); color: var(--action-text); }
+.abody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 680px) minmax(215px, 300px); grid-template-rows: minmax(0, 1fr); justify-content: space-between; gap: 0 4vw; }
+.amain { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.aaside { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; }
+.aview { padding-bottom: 36px; }
+.abbot .th { padding-inline: 0; }
+.abbot .tdock { padding-inline: 0; }
+.abbot .e.said .who > .face { position: absolute; left: -2px; top: 0; }
+.abbot .e .who b { font-weight: 600; color: var(--tile-hold); }
+.abbot .ah { display: flex; justify-content: flex-start; align-items: baseline; gap: 10px; margin: 0; padding: 26px 0 10px; font: 640 20px/1.25 var(--font-display); letter-spacing: -0.02em; color: var(--text); }
+.abbot .ah .t-dim { font: 400 14px var(--font-ui); letter-spacing: 0; }
+.abbot .ah a { font-weight: 500; color: var(--action-text); }
+.abbot .empty { padding-inline: 0; }
+.abbot .rows > .row:last-child { border-bottom: 1px solid var(--line); }
+.abbot .row { padding-inline: 0; }
+.alatest { margin: 0; font: 400 14px var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.alatest a { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; font-weight: 600; color: var(--action-text); }
+.abrief { margin: 6px 0 8px; font: 400 14px/1.6 var(--font-ui); }
+.aback { margin: 14px 0 0; } .aback a { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; color: var(--action-text); font-weight: 600; }
+/* Watching: the next wake large, each watch with its rule and latest reading, the wake log. */
+.anext { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 0; font: 400 15px var(--font-ui); }
+.anext b { font: 640 32px/1.1 var(--font-display); letter-spacing: -0.035em; }
+.aaside .anext b { font-size: 15px; letter-spacing: 0; }
+.anext-why { margin: 6px 0 0; font: 400 14px var(--font-ui); color: var(--text-2); }
+.watch { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, auto); gap: 4px 12px; align-items: start; padding: 11px 0; border-top: 1px solid var(--line); font: 400 14px var(--font-ui); }
+.watch > .ico { margin-top: 2px; color: var(--text-3); }
+.watch > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.watch b { font-weight: 600; overflow-wrap: anywhere; } .watch b a { color: var(--action-text); }
+.watch .latest { text-align: right; font-size: 13px; color: var(--text); }
+.wakelog { list-style: none; margin: 0; padding: 0; }
+.wakelog a { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 11px 0; border-top: 1px solid var(--line); font: 400 14px var(--font-ui); color: var(--text); }
+.wakelog .wtime, .wakelog .wcost { padding-top: 2px; font: 400 12px var(--font-mono); color: var(--text-2); }
+.wbody { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wcause { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } .wcause .ico { color: var(--text-3); }
+.wcause b { font-weight: 600; overflow-wrap: anywhere; }
+.wbody .by { align-items: flex-start; color: var(--text); font-size: 14px; } .wbody .by b { color: var(--tile-hold); }
+.wsaid { min-width: 0; overflow-wrap: anywhere; }
+/* Plan: each project's ladder, its tasks under their step. */
+.aplan { display: flex; flex-direction: column; }
+.aptitle { margin: 26px 0 6px; font: 640 20px/1.25 var(--font-display); letter-spacing: -0.02em; }
+.pgoal { margin: 0 0 8px; font: 400 14px var(--font-ui); color: var(--text-2); }
+.aprog { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0; font: 400 14px var(--font-ui); color: var(--text); }
+.apline { margin: 4px 0 0; font: 400 13px var(--font-ui); }
+.aplan .ladder { margin-top: 18px; }
+.given { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 10px; min-height: 36px; font: 400 14px var(--font-ui); color: var(--text); }
+.given .sti { font-weight: 600; text-transform: capitalize; }
+.given .mono { font-size: 12px; color: var(--text-2); }
+.given .sti, .given .mono, .given > .ico { flex: none; }
+.given .gtitle { flex: 1; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.given > .ico { margin-left: auto; color: var(--text-3); }
+/* A phone wraps the title under its state and key instead of cutting it. */
+.flat .given { flex-wrap: wrap; }
+.flat .given .gtitle { flex: 1 1 60%; white-space: normal; overflow-wrap: anywhere; }
+.amore { margin: 2px 0 0; font-size: 13px; }
+.pplan { margin: 8px 0; font: 400 14px var(--font-ui); color: var(--text-2); white-space: pre-wrap; }
+.aplan-none { margin-top: 26px; }
+.ptabs { display: flex; gap: 20px; overflow-x: auto; margin-top: 18px; border-bottom: 1px solid var(--line); }
+.ptabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 2px; border-bottom: 2px solid transparent; font: 600 var(--type-small) var(--font-ui); color: var(--text-2); white-space: nowrap; }
+.ptabs button .num { font-weight: 400; color: var(--text-3); }
+.ptabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+/* Caps: a bar per cap, ochre from 80%, red once the hour passes its breaker. */
+.ameter { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .ameter p { margin: 0; grid-column: 1 / -1; }
-.wide .abhead .ameter { max-width: calc(960px - 2 * var(--gutter)); box-sizing: border-box; }
 .ameter > p:first-child { font-size: var(--type-small); color: var(--text); }
 .gauge { display: flex; flex-direction: column; gap: 6px; }
 .gauge .gl { display: flex; justify-content: space-between; gap: 8px; }
@@ -1585,54 +1680,32 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .gauge .bar span { display: block; height: 100%; background: var(--text-2); }
 .gauge.near .bar span { background: var(--tile-warn); } .gauge.near .gn { color: var(--warn-text); }
 .gauge.over .bar span { background: var(--tile-danger); } .gauge.over .gn { color: var(--danger-text); }
-.ah a { font-weight: 500; color: var(--action-text); }
-.ptabs { display: flex; gap: 20px; overflow-x: auto; margin-top: var(--space-6); padding: 0 var(--gutter); border-bottom: 1px solid var(--line); }
-.ptabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 2px; border-bottom: 2px solid transparent; font: 600 var(--type-small) var(--font-ui); color: var(--text-2); white-space: nowrap; }
-.ptabs button .num { font-weight: 400; color: var(--text-3); }
-.ptabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
-.ppanel { display: flex; flex-direction: column; }
-.pgoal { margin: 0; padding: var(--space-4) var(--gutter) var(--space-3); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
-.pmeter { margin: 0 var(--gutter); }
-.wide .pmeter { max-width: calc(960px - 2 * var(--gutter)); box-sizing: border-box; }
-.ppanel .ah { padding-top: var(--space-5); }
-.row.pnext { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-.row.pnext .l2 { grid-column: 1; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.row.pnext .l1 .parts > span:last-child { display: inline; font: 400 var(--type-body) var(--font-ui); color: var(--text); }
-.pplan { margin: 0; padding: var(--space-3) var(--gutter); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); white-space: pre-wrap; }
-.links a .face { margin: 0 -2px; }
-/* Reordering the abbots (DESIGN.md, Abbot panel): dnd-kit marks the lifted row, and the others make way. */
-/* The Abbots page (DESIGN.md, Abbot panel): one row per abbot, saying whose turn it is. */
-.abbots-page .ghead h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
-.alist { border-top: 1px solid var(--line); }
-.ghead .acap { padding: 0; }
-.arowlink { display: flex; gap: 12px; align-items: flex-start; min-height: var(--row-min); padding: 12px var(--gutter); border-bottom: 1px solid var(--line); background: var(--bg); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.arowlink[data-dnd-dragging] { background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); }
-.arowlink img { -webkit-user-drag: none; }
-.arow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.arow .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.arow .l1 b { font: 600 var(--type-body) var(--font-ui); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.arow .l2 { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.tag.yours { flex: none; display: inline-flex; align-items: center; gap: 5px; background: var(--you-soft); border-color: var(--you-line); color: var(--text); }
-.tag.yours::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--you); }
-.acap { margin: 0; padding: 12px var(--gutter); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
-.apick { flex: none; height: 44px; margin: 0 var(--gutter) 8px; }
-.alatest { margin: 0; padding: 0 var(--gutter) 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
-.alatest a { display: inline-flex; align-items: center; min-height: 44px; color: var(--action-text); }
-/* A wide screen: the conversation, with its work, journal or watches beside it. */
-.wide .abbot.two { max-width: none; }
-.abody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 440px); border-top: 1px solid var(--line); }
-.atalk, .aparts { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.atalk { border-right: 1px solid var(--line); }
-.aparts .apick { margin: 10px var(--gutter); }
-.apart { flex: 1; min-height: 0; }
 /* The options folded to one line while the person types on a short screen. */
 .afold { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); text-align: left; }
 .afold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .afold b { color: var(--text); font-weight: 600; }
-.apart > .aprojects:first-child .ptabs { margin-top: 4px; }
-/* The newest message sits over the message box, as in a chat, however few there are. */
-.wide .abbot.two .apart > * { max-width: none; }
-.aparts .ameter { margin: 0 var(--gutter); grid-template-columns: minmax(0, 1fr); }
+/* Below 1120 px the summary beside the view goes; each view holds its facts in full. */
+@media (max-width: 1120px) {
+  .abody { grid-template-columns: minmax(0, 680px); justify-content: start; }
+  .abbots-place .aaside { display: none; }
+  .abhead, .aviews, .abody { padding-inline: 24px; max-width: calc(680px + 48px); margin-inline: 0; }
+}
+/* A phone: one place at a time. Talk keeps its head and dock fixed; Watching and Plan scroll whole. */
+.flat > .abbot { flex: 1 1 auto; }
+.flat > .abbot .abhead, .flat > .abbot .aviews, .flat > .abbot .abody { padding-inline: 18px; max-width: none; }
+.flat > .abbot .abhead { padding-top: 14px; }
+/* A short screen scrolls the dock's options, and keeps the message box in sight under them. */
+.flat > .abbot .tdock > .say { position: sticky; bottom: calc(-8px - env(safe-area-inset-bottom)); z-index: 1; padding-bottom: calc(8px + env(safe-area-inset-bottom)); background: var(--surface); }
+.flat > .abbot .avitals { gap: 6px 16px; margin: 8px 0 10px; }
+.flat > .abbot:not(.v-talk) { overflow-y: auto; }
+.flat > .abbot:not(.v-talk) .abody { flex: none; grid-template-rows: auto; }
+.flat > .abbot:not(.v-talk) .aview { overflow: visible; }
+.flat > .adir { flex: 1 1 auto; border-right: 0; }
+.flat > .adir .arowlink { padding: 10px 16px; }
+@media (max-width: 599px) {
+  .watch { grid-template-columns: 20px minmax(0, 1fr); }
+  .watch .latest { grid-column: 2; text-align: left; }
+}
 .jentry[aria-current="true"] { box-shadow: inset 3px 0 0 var(--action); background: var(--action-soft); }
 .ghead { display: flex; align-items: center; justify-content: space-between; min-height: var(--control); padding: 12px var(--gutter) 2px; }
 .ghead h2 { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
