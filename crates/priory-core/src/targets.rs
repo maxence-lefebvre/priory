@@ -66,14 +66,9 @@ fn keyed(
     }
 }
 
-/// This machine's newest task of `key`.
+/// This machine's task of `key` that its claim stands for: its active one, else its newest.
 fn local(db: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
-    db.query_row(
-        "SELECT id FROM tasks WHERE key = ?1 ORDER BY id DESC LIMIT 1",
-        [key],
-        |row| row.get(0),
-    )
-    .optional()
+    crate::runners::holder(db, key)
 }
 
 /// Whether this machine's `task` is at generation `sent`, or the refusal that says where it is.
@@ -171,6 +166,25 @@ mod tests {
                 "no task has key github:owner/repo#9 on any runner, and no runner is named github"
                     .to_owned()
             )
+        );
+    }
+
+    #[test]
+    fn a_key_whose_older_task_came_back_names_that_task_not_the_newer_one_that_ended() {
+        let db = state("a", &[("cli:OSS-1", "a")], &["cli:OSS-1", "cli:OSS-1"]);
+        db.execute(
+            "UPDATE tasks SET state = 'ready', generation = 2 WHERE id = 1",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(
+            resolve(&db, runners, "cli:OSS-1").unwrap(),
+            Ok(Target::Local(1))
+        );
+        assert_eq!(
+            resolve(&db, runners, "a:cli:OSS-1").unwrap(),
+            Ok(Target::Local(1))
         );
     }
 }

@@ -115,10 +115,11 @@ pub(crate) fn own_shared(
     agent: &str,
 ) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT session FROM runs WHERE task = ?1 AND agent = ?2 AND ready = 1 AND debate IS NULL
-         AND session NOT IN (SELECT session FROM runs WHERE ended_as = 'unresumed')
-         AND session NOT IN (SELECT session FROM runs JOIN run_checkouts ON run_checkouts.run = runs.id)
-         ORDER BY id DESC LIMIT 1",
+        &unlost(
+            "SELECT session FROM runs WHERE task = ?1 AND agent = ?2 AND ready = 1 AND debate IS NULL
+             AND session NOT IN (SELECT session FROM runs JOIN run_checkouts ON run_checkouts.run = runs.id)
+             ORDER BY id DESC LIMIT 1",
+        ),
         params![task, agent],
         |row| row.get(0),
     )
@@ -135,17 +136,27 @@ pub(crate) fn resumable(
     db.query_row(
         // A session the agent once shared stays shared, so two tasks cannot both resume it, even
         // after a harness change gave the agent another shared session.
-        "SELECT session FROM runs WHERE task = ?1 AND agent = ?2 AND ready = 1 AND debate IS NULL
-         AND session NOT IN (SELECT session FROM shared_sessions)
-         AND session NOT IN (SELECT session FROM runs GROUP BY session HAVING count(DISTINCT task) > 1)
-         AND session NOT IN (SELECT session FROM runs WHERE ended_as = 'unresumed')
-         -- A detached checkout's conversation ran in a folder that is gone.
-         AND session NOT IN (SELECT session FROM runs JOIN run_checkouts ON run_checkouts.run = runs.id)
-         ORDER BY id DESC LIMIT 1",
+        &unlost(
+            "SELECT session FROM runs WHERE task = ?1 AND agent = ?2 AND ready = 1 AND debate IS NULL
+             AND session NOT IN (SELECT session FROM shared_sessions)
+             AND session NOT IN (SELECT session FROM runs GROUP BY session HAVING count(DISTINCT task) > 1)
+             -- A detached checkout's conversation ran in a folder that is gone.
+             AND session NOT IN (SELECT session FROM runs JOIN run_checkouts ON run_checkouts.run = runs.id)
+             ORDER BY id DESC LIMIT 1",
+        ),
         params![task, agent],
         |row| row.get(0),
     )
     .optional()
+}
+
+/// `latest`, a query of one session, with no row when that session was lost: an older session
+/// never stands in for it, so the next run starts a new one.
+pub(crate) fn unlost(latest: &str) -> String {
+    format!(
+        "SELECT session FROM ({latest})
+         WHERE session NOT IN (SELECT session FROM runs WHERE ended_as = 'unresumed')"
+    )
 }
 
 /// The transcript an earlier run of `session` recorded, if any.

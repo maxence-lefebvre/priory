@@ -98,7 +98,7 @@ export function shellOf(at, { size, list, layout }) {
   // A review takes the screen: the top bar stays, and a smaller screen's bottom bar goes.
   if (review) return size === "wide" ? { grid: "wide no-drawer reviewing", nav: "work", panels: [] } : { grid: `${size} no-drawer`, nav: null, panels: [] };
   const detail = Boolean(task || batch);
-  // The menu's Flows stays the Flows tab's, where a view file has one.
+  // Settings' Flows stays the Flows tab's, where a view file has one.
   const entry = detail ? "work" : menu === "workflows" && leaves(layout).includes("workflow") ? "workflow" : here;
   if (size === "compact") return { nav: ask ? null : entry, panels: ask || detail ? [] : [here] };
   const shown = ask ? list : here;

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { flipMode } from "../appearance.js";
 import { cache } from "../data.js";
 import { useDesk, useStore } from "../hooks/useData.js";
 import { usePlace } from "../pages/place.js";
@@ -46,6 +47,7 @@ export const Option = memo(function Option({ item, at, active, text, onPoint }) 
 function pick(item, q) {
   close();
   if (item.act === "keys") return openKeys();
+  if (item.act === "mode") return flipMode();
   if (item.act !== "add") return go(item.href);
   const { draft } = adding.get();
   if (!draft.text.trim()) changeAdd({ draft: { ...draft, text: q.trim() } });

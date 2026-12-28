@@ -527,3 +527,30 @@ fn held_starts_a_task_that_ended_while_the_daemon_was_down_keeps_its_reason() {
         ("dropped", "a person cancelled it")
     );
 }
+
+#[test]
+fn held_starts_a_task_revived_after_it_ended_while_its_worktree_was_made_makes_it_again() {
+    let mut setup = Setup::new("held-revived");
+    setup.recipes(r#"setup = { shell = "echo ran >> $FAKE_DIR/set-up" }"#);
+    setup.hold(HOLD);
+    setup.publish(&requested(1));
+    setup.start();
+    until_held(&setup, 1);
+    setup.crash();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute("UPDATE tasks SET state = 'dropped'", [])
+        .unwrap();
+    drop(db);
+    setup.start();
+    until_no_start_rows(&setup);
+
+    setup.priory(&["revive", "1"]);
+    until_held(&setup, 2);
+    setup.release(HOLD);
+
+    setup.until("runs", |rows| rows.len() == 1);
+    settled(&setup);
+    whole(&setup, "1");
+    let ran = fs::read_to_string(setup.dir.join("fake/set-up")).unwrap_or_default();
+    assert_eq!(ran, "ran\n", "the setup ran on the worktree made again");
+}
