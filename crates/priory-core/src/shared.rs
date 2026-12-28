@@ -29,13 +29,14 @@ type Place = Arc<Mutex<Option<Held>>>;
 pub(crate) struct Shared(Mutex<HashMap<String, Place>>);
 
 impl Shared {
-    /// The reply to `request`: the kept one when it was computed after the request arrived, or at
-    /// the revision of now and lately, else what `read` computes. Requests for one path wait for
-    /// the same computation. Only a `200` is kept.
+    /// The reply to `request`: the kept one of `key` when it was computed after the request
+    /// arrived, or at the revision of now and lately, else what `read` computes. Requests of one
+    /// key wait for the same computation. Only a `200` is kept.
     pub(crate) fn read<F: Any + Send + Sync>(
         &self,
         db: &Connection,
         factory: &Arc<F>,
+        key: &str,
         request: &Request,
         read: impl FnOnce() -> Reply,
     ) -> Reply {
@@ -49,10 +50,10 @@ impl Shared {
                             .is_some_and(|held| held.began.elapsed() < KEPT)
                     })
             });
-            if places.len() >= PATHS && !places.contains_key(request.path) {
+            if places.len() >= PATHS && !places.contains_key(key) {
                 places.clear();
             }
-            places.entry(request.path.to_owned()).or_default().clone()
+            places.entry(key.to_owned()).or_default().clone()
         };
         let mut held = place.lock().unwrap_or_else(PoisonError::into_inner);
         let began = Instant::now();
@@ -149,7 +150,7 @@ mod tests {
                     let db = state::memory();
                     let arrived = Instant::now();
                     start.wait();
-                    let reply = shared.read(&db, &factory, &request(arrived), || {
+                    let reply = shared.read(&db, &factory, "/api/asks", &request(arrived), || {
                         computed.fetch_add(1, Ordering::SeqCst);
                         std::thread::sleep(Duration::from_millis(50));
                         Reply::json(200, "{}".to_owned())
@@ -168,7 +169,7 @@ mod tests {
         let (one, other) = (Arc::new(1), Arc::new(2));
         let read = |factory: &Arc<i32>, text: &str, status: u16| {
             let reply = || Reply::json(status, text.to_owned());
-            body(&shared.read(&db, factory, &request(Instant::now()), reply))
+            body(&shared.read(&db, factory, "/api/asks", &request(Instant::now()), reply))
         };
         assert_eq!(read(&one, "failed", 500), "failed");
         assert_eq!(read(&one, "a", 200), "a");
@@ -187,10 +188,10 @@ mod tests {
         let shared = Shared::default();
         let factory = Arc::new(());
         let reply = || Reply::json(200, "{}".to_owned());
-        shared.read(&db, &factory, &request(Instant::now()), reply);
+        shared.read(&db, &factory, "/api/asks", &request(Instant::now()), reply);
         std::thread::sleep(KEPT);
         let other = Request::get("/api/desk", Instant::now());
-        shared.read(&db, &factory, &other, reply);
+        shared.read(&db, &factory, "/api/desk", &other, reply);
         let places = shared.0.lock().unwrap();
         assert_eq!(places.keys().collect::<Vec<_>>(), ["/api/desk"]);
     }

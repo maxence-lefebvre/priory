@@ -919,6 +919,7 @@ impl Setup {
     }
 }
 
+mod abbot_changes;
 mod abbots;
 mod answers;
 mod asks;

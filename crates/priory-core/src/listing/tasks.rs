@@ -16,7 +16,7 @@ pub fn tasks(
     labels: &[(String, String)],
     all: bool,
 ) -> rusqlite::Result<Value> {
-    let mut tasks = tasks_since(db, lane, grade, None, all)?;
+    let mut tasks = tasks_since(db, lane, grade, None, all, None)?;
     if let (None, None, Some(list)) = (lane, grade, tasks.as_array_mut()) {
         list.extend(crate::person_claims::task_rows(db)?);
     }
@@ -31,6 +31,76 @@ pub fn tasks(
     Ok(json!({ "tasks": tasks, "last_visit": visit(db, ME)? }))
 }
 
+/// The tasks of each value of the label `label` closed, done or dropped, since `since`: how many,
+/// and the newest `shown` as `tasks` lists them, newest first. Only those shown are built.
+pub fn closed_labelled(
+    db: &Connection,
+    label: &str,
+    since: &str,
+    shown: usize,
+) -> rusqlite::Result<BTreeMap<String, (usize, Vec<Value>)>> {
+    let mut closed: BTreeMap<String, (usize, Vec<Value>)> = BTreeMap::new();
+    let mut ids = Vec::new();
+    let mut newest = db.prepare_cached(&format!(
+        "SELECT owner, id, n, total FROM (
+           SELECT json_extract(labels, '$.{label}') AS owner, id,
+             row_number() OVER (PARTITION BY json_extract(labels, '$.{label}')
+               ORDER BY changed DESC, id DESC) AS n,
+             count(*) OVER (PARTITION BY json_extract(labels, '$.{label}')) AS total
+           FROM tasks WHERE state IN ('done', 'dropped') AND changed >= ?1
+             AND json_type(labels, '$.{label}') = 'text')
+         WHERE n <= ?2"
+    ))?;
+    let rows = newest.query_map(params![since, shown as i64], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, u32>(3)? as usize,
+        ))
+    })?;
+    for row in rows {
+        let (owner, id, n, total) = row?;
+        ids.push(id.to_string());
+        if n == 1 {
+            closed.entry(owner).or_default().0 = total;
+        }
+    }
+    let only = format!("id IN ({})", ids.join(", "));
+    let mut tasks = tasks_since(db, None, None, Some(since), true, Some(&only))?;
+    let Value::Array(mut list) = tasks.take() else {
+        return Ok(closed);
+    };
+    crate::turn::attach(db, &mut list, "id", None)?;
+    for task in list {
+        let Some(owner) = task["labels"][label].as_str().map(str::to_owned) else {
+            continue;
+        };
+        // Another runner's tasks come unfiltered and uncounted.
+        if task["id"].is_null() {
+            let ended = matches!(task["state"].as_str(), Some("done" | "dropped"));
+            if !ended || task["since"].as_str().is_none_or(|at| at < since) {
+                continue;
+            }
+            closed.entry(owner.clone()).or_default().0 += 1;
+        }
+        closed.entry(owner).or_default().1.push(task);
+    }
+    for (_, tasks) in closed.values_mut() {
+        tasks.sort_by(|a, b| {
+            let newest = |task: &Value| {
+                (
+                    task["since"].as_str().map(str::to_owned),
+                    task["id"].as_i64(),
+                )
+            };
+            newest(b).cmp(&newest(a))
+        });
+        tasks.truncate(shown);
+    }
+    Ok(closed)
+}
+
 /// The tasks still going and those that ended since `since`, or every task without it, in start
 /// order, as `tasks`, with the number of tasks left out as `older` and the person's `last_visit`.
 pub fn recent_tasks(db: &Connection, since: Option<&str>) -> rusqlite::Result<Value> {
@@ -39,7 +109,7 @@ pub fn recent_tasks(db: &Connection, since: Option<&str>) -> rusqlite::Result<Va
         [since],
         |row| row.get(0),
     )?;
-    let mut tasks = tasks_since(db, None, None, since, false)?;
+    let mut tasks = tasks_since(db, None, None, since, false, None)?;
     if let Some(list) = tasks.as_array_mut() {
         crate::turn::attach(db, list, "id", None)?;
     }
@@ -164,6 +234,7 @@ fn tasks_since(
     grade: Option<&str>,
     since: Option<&str>,
     all: bool,
+    only: Option<&str>,
 ) -> rusqlite::Result<Value> {
     let query = format!(
         "{} SELECT id, key, workflow, step, state, band, lane, reason, queue.place AS position,
@@ -174,9 +245,10 @@ fn tasks_since(
          FROM tasks LEFT JOIN queue USING (id)
          WHERE (?1 IS NULL OR lane = ?1) AND (?2 IS NULL OR grade = ?2)
            AND (?3 IS NULL OR state NOT IN ('done', 'failed', 'dropped') OR changed >= ?3)
-           AND (?4 OR {UNPARKED})
+           AND (?4 OR {UNPARKED}) AND ({})
          ORDER BY {}",
         places(),
+        only.unwrap_or("1"),
         state::START_ORDER
     );
     let mut tasks = rows(db, &query, params![lane, grade, since, all])?;
