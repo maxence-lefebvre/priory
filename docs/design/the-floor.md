@@ -7,7 +7,7 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. It also redraws History's costs and gives each abbot three views. This note turns
 that prototype into slices that each ship alone, and decides what the prototype left open.
 
-Status: slices 1, 2, 3 and 7 are on `main`. Slice 5 is in #1201, and slices 6 and 11 are being built.
+Status: slices 1, 2, 3 and 7 are on `main`. Slice 4 is built on its branch. Slice 5 is in #1201, and slices 6 and 11 are being built.
 
 ## What is settled
 
@@ -331,9 +331,12 @@ and dark.
    work; a swipe only moves. Proof: a story with a merge ask and another runner's ask, both absent,
    and three answers taken back in turn. An ask with a picture, a link, a plan or a text over 280
    characters leaves the Quick filter for Read, and a held answer leaves the Desk's counts.
-4. **Review.** Panel tabs on request, the code across the window, the resize handle. Proof: the
-   review stories, and #1199's width stories unchanged. This slice rebuilds `dist/diff/page.js`
-   and the small part of `app.js` that holds the route.
+4. **Review.** Built. Panel tabs on request, the code across the window, the resize handle, the
+   guide's strip at a fixed height, and a sheet over the code below 1024 px. The address names the
+   tab in `place`, and the device keeps the width and the last tab. Proof: `ReviewPanel.stories.jsx`
+   and the review stories. #1199's width stories keep their play functions; two of them now open
+   the Files panel first, at its widest and at 600 px, to keep the diff at the width they measure.
+   This slice rebuilds `dist/diff/page.js` and the small part of `app.js` that holds the route.
 5. **Stages on the server.** In #1201. The `stage` key and the rule in `priory-factory`, the
    schema, the `workflows.md` key table, `check --explain`, `draw`, and `stage` in the task list,
    the task view and `priory.task.posted`. The daemon records each step's stage in the state file

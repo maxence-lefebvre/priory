@@ -234,7 +234,7 @@ const StepCard = ({ step, total, ready, behind, onShow, onOpenFile, diff }) => (
 const UNCOUNTED = "Could not count the lines no step shows.";
 
 /** What no step shows: its files, its lines, and each file the guide's run did not read, and why. */
-const Outside = memo(function Outside({ walk, files, viewedOf, onOpenFile, wide }) {
+const Outside = memo(function Outside({ walk, files, viewedOf, onOpenFile }) {
   const out = walk.outside.files;
   const left = walk.outside.lines;
   const lines = (list) => list.reduce((sum, file) => sum + (file.added ?? 0) + (file.deleted ?? 0), 0);
@@ -269,14 +269,13 @@ const Outside = memo(function Outside({ walk, files, viewedOf, onOpenFile, wide 
       ) : null}
       {walk.outside.names.length ? <p className="gdnote">{`The guide also names ${walk.outside.names.length === 1 ? "a file" : `${walk.outside.names.length} files`} the diff on screen does not list: ${walk.outside.names.join(", ")}.`}</p> : null}
       {walk.read?.unlisted ? <p className="gdnote">{`${walk.read.unlisted} more files are past the diff's first 3,000, outside the guide too.`}</p> : null}
-      {wide ? <p className="gdnote">The tree beside shows only these files. Its folders are the same as everywhere.</p> : (
-        <ul className="gdfiles">{out.map((file, at) => (
-          <li key={at}><button type="button" className="gdrow" onClick={() => onOpenFile(file, null)}>
-            <span className={`gdnum${viewedOf(file) ? " done" : ""}`} aria-hidden="true">{viewedOf(file) ? <Icon name="check" size="s13" /> : null}</span>
-            <span className="gdrowt"><span className="gdrowh mono">{marked(file.path).text}</span><span className="gdrowm">{viewedOf(file) ? "viewed" : "not viewed"}</span></span>
-          </button></li>
-        ))}</ul>
-      )}
+      <ul className="gdfiles">{out.map((file, at) => (
+        <li key={at}><button type="button" className="gdrow" onClick={() => onOpenFile(file, null)}>
+          <span className={`gdnum${viewedOf(file) ? " done" : ""}`} aria-hidden="true">{viewedOf(file) ? <Icon name="check" size="s13" /> : null}</span>
+          <span className="gdrowt"><span className="gdrowh mono">{marked(file.path).text}</span><span className="gdrowm">{viewedOf(file) ? "viewed" : "not viewed"}</span></span>
+        </button></li>
+      ))}</ul>
+      {out.length ? <p className="gdnote">The Files tab lists only these files while you read them here.</p> : null}
     </section>
   );
 });
@@ -285,11 +284,11 @@ const Outside = memo(function Outside({ walk, files, viewedOf, onOpenFile, wide 
  * The walk: who wrote the guide, its steps with the one walked open, then its other stations. `quiz`
  * is the quiz station's content and `diffOf(step)` a step's lines, on a phone.
  */
-export const GuideWalk = memo(function GuideWalk({ walk, files, viewedOf, onGo, onOpenFile, wide, quiz, diffOf, onShow = null }) {
+export const GuideWalk = memo(function GuideWalk({ walk, files, viewedOf, onGo, onOpenFile, quiz, diffOf, onShow = null }) {
   const { ready, station, steps } = walk;
   if (!ready) return null;
   const by = <p className="gdby">{`${authorOf(ready)}, for commit `}<Sha sha={ready.head} />{ready.stale ? <>{", before a push to "}<Sha sha={ready.current_head} /></> : null}{". Its text is untrusted: read the lines themselves."}</p>;
-  if (station === "outside") return <div className="gdwalk">{by}<Outside walk={walk} files={files} viewedOf={viewedOf} onOpenFile={onOpenFile} wide={wide} /></div>;
+  if (station === "outside") return <div className="gdwalk">{by}<Outside walk={walk} files={files} viewedOf={viewedOf} onOpenFile={onOpenFile} /></div>;
   if (station === "quiz") return <div className="gdwalk">{quiz}</div>;
   const outLines = walk.outside.files.reduce((sum, file) => sum + (file.added ?? 0) + (file.deleted ?? 0), 0) + (walk.outside.lines ?? []).reduce((sum, one) => sum + one.count, 0);
   return (

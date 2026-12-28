@@ -1,6 +1,6 @@
 import { expect, waitFor } from "storybook/test";
 import { history as address } from "../router.js";
-import { file, Following, forget, line, REVIEW, routes, sectionOf, TASK } from "./ReviewFixtures.jsx";
+import { file, Following, forget, keepTab, line, REVIEW, routes, sectionOf, TASK } from "./ReviewFixtures.jsx";
 
 // Long lines on the review page: every line wraps in both layouts, keeps one number and its row,
 // and copies whole. Split draws while each side has 320 px, unless the person picked a layout.
@@ -130,8 +130,14 @@ export default {
   },
 };
 
-/** At 1280 px a side of a split would hold 266 px, less than 320, so the diff draws unified. */
-export const At1280 = { globals: { viewport: { value: "wide" } }, play: wraps("unified") };
+// The Files panel open at `width` px, which a wide screen holds at 52% of the window at most.
+const panel = (width) => () => {
+  keepTab("files");
+  localStorage.setItem("priory.review.panel", String(width));
+};
+
+/** At 1280 px with the panel at its widest, a side of a split would hold less than 320 px, so the diff draws unified. */
+export const At1280 = { globals: { viewport: { value: "wide" } }, beforeEach: panel(2000), play: wraps("unified") };
 
 /** At 1440 px each side has 346 px: split draws, and its long lines wrap. */
 export const At1440 = { globals: { viewport: { value: "desktop" } }, play: wraps("split") };
@@ -163,6 +169,7 @@ const topOf = (canvasElement) => {
 /** A jump lands on line 4,000 of a 5,000-line file; a scroll moves every line by its distance, and a narrower diff keeps the line at the top. */
 export const FiveThousandLines = {
   globals: { viewport: { value: "full" } },
+  beforeEach: panel(600),
   args: { href: `/review/1?file=src%2Fbig.rs&line=4000&side=new` },
   play: async ({ canvasElement, step }) => {
     const root = await waitFor(() => {

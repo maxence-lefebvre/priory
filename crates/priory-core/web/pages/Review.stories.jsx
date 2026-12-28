@@ -108,6 +108,9 @@ export default {
     localStorage.removeItem("priory.review.style");
     // A comment box another story left open would draw on this page too.
     localStorage.removeItem("priory.review.writing.acme/shop#212");
+    localStorage.removeItem("priory.review.panel");
+    // The tree's stories read with the Files tab open, as a person who opened it once does.
+    localStorage.setItem("priory.review.tab", "files");
   },
 };
 
@@ -119,7 +122,10 @@ export const Ready = {
       await canvas.findByText(/From the pull request on GitHub, fetched/);
     });
     await step("the head names the pull request of the task's own branch", async () => {
-      await expect(canvasElement.querySelector(".prpin").textContent).toContain("acme/shop#212");
+      await expect(canvasElement.querySelector(".rvtitlebar").textContent).toContain("#212");
+      await userEvent.keyboard("d");
+      await waitFor(() => expect(canvasElement.querySelector(".prpin").textContent).toContain("acme/shop#212"));
+      await userEvent.keyboard("f");
     });
     await step("the tree lists folders first, the markup in a name as text", async () => {
       await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
@@ -160,9 +166,11 @@ export const Ready = {
       await userEvent.click(canvas.getByRole("radio", { name: "Split" }));
       await expect(localStorage.getItem("priory.review.style")).toBe("split");
     });
-    await step("D opens all of the description, its sections and its fold open, and D returns", async () => {
+    await step("D opens the description, Read all of it opens its sections and its fold, and Back returns", async () => {
       canvasElement.querySelector(".rvfiles").focus?.();
-      await userEvent.click(canvas.getByRole("button", { name: /Read all of it/ }));
+      document.activeElement?.blur?.();
+      await userEvent.keyboard("d");
+      await userEvent.click(await canvas.findByRole("button", { name: /Read all of it/ }));
       await waitFor(() => expect(canvas.getByRole("button", { name: /Back to the diff/ })).toBeVisible());
       await expect(canvas.getByRole("button", { name: "Testing" })).toBeVisible();
       // The time is when GitHub last changed the pull request, not when Priory read it.
@@ -204,7 +212,7 @@ export const GitHubUnread = {
 export const LateFiles = {
   parameters: { server: routes({ "GET /api/tasks/1/files": late(FILES) }) },
   play: async ({ canvasElement, server }) => {
-    await waitFor(() => expect(canvasElement.querySelector('.rvtree [aria-busy="true"]')).not.toBeNull());
+    await waitFor(() => expect(canvasElement.querySelector('.rvfilestab [aria-busy="true"]')).not.toBeNull());
     server.release();
     await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
     await expect(reads(server, "/api/tasks/1/files")).toHaveLength(1);
@@ -233,6 +241,7 @@ export const DescriptionOutOfOrder = {
     await waitFor(() => expect(rowNames(canvasElement)).toContain("Cargo.lock"));
     await expect(canvas.queryByText(/Failed invoice emails retry/)).toBeNull();
     server.release();
+    await userEvent.keyboard("d");
     await userEvent.click(await canvas.findByRole("button", { name: "Retry" }));
     await canvas.findByText(/Failed invoice emails retry three times/);
   },
@@ -256,21 +265,28 @@ export const PushInTheMiddle = {
   },
 };
 
-/** A phone shows one place at a time, each kept: the guide first, then the files and the diff. */
+/** A phone opens on the code; each tab is a sheet over it, and a file picked in Files closes the sheet on that file. */
 export const Phone = {
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await step("the guide is the first place, with the description's summary, and the tab bar is hidden", async () => {
-      await waitFor(() => expect(canvas.getByRole("radio", { name: "Guide" })).toHaveAttribute("aria-checked", "true"));
-      await waitFor(() => expect(canvasElement.querySelector(".rvplace:not([hidden])").textContent).toContain("Failed invoice emails retry three times"));
+    await step("the code is the first place, with no sheet over it, and the tab bar is hidden", async () => {
+      await waitFor(() => expect(diffShown(canvasElement)).toBe(true));
+      await expect(canvasElement.querySelector(".rvpanel")).toBeNull();
       await expect(canvasElement.querySelector(".tabbar")).toBeNull();
     });
-    await step("a tap on Files shows the tree, and a tap on a file opens it in the diff", async () => {
-      await tap(canvas.getByRole("radio", { name: "Files" }));
+    await step("Description is a sheet over the code, and a second tap closes it", async () => {
+      await tap(canvas.getByRole("button", { name: /^Description/ }));
+      await waitFor(() => expect(canvasElement.querySelector(".rvpanel.over").textContent).toContain("Failed invoice emails retry three times"));
+      await tap(canvas.getByRole("button", { name: /^Description/ }));
+      await waitFor(() => expect(canvasElement.querySelector(".rvpanel")).toBeNull());
+    });
+    await step("a tap on Files shows the tree, folded by folder, and a tap on a file opens it in the diff", async () => {
+      await tap(canvas.getByRole("button", { name: /^Files/ }));
       await waitFor(() => expect(canvasElement.querySelector('[data-path="Cargo.lock"]')).toBeVisible());
+      await expect(canvasElement.querySelector('.rvpanel [data-path="crates/mailer/src"]')).not.toBeNull();
       await tap(canvasElement.querySelector('[data-path="crates/mailer/src/lib.rs"]'));
-      await waitFor(() => expect(canvas.getByRole("radio", { name: "Diff" })).toHaveAttribute("aria-checked", "true"));
+      await waitFor(() => expect(canvasElement.querySelector(".rvpanel")).toBeNull());
       await expect(address.location.search).toContain("file=crates%2Fmailer%2Fsrc%2Flib.rs");
     });
   },
@@ -405,7 +421,12 @@ const rowOf = (canvas, path) => canvas.querySelector(`[role="treeitem"][data-pat
 // cannot reach the top of the diff, too. Then ] walks every file in order and never bounces back.
 const lastFiles = (phone) => async ({ canvasElement }) => {
   const canvas = within(canvasElement);
-  const files = async () => phone && tap(await canvas.findByRole("radio", { name: "Files" }));
+  // Opens the Files sheet unless it is open: a second tap on its tab would close it.
+  const files = async () => {
+    if (!phone) return;
+    const tab = await canvas.findByRole("button", { name: /^Files/ });
+    if (tab.getAttribute("aria-pressed") !== "true") await tap(tab);
+  };
   await files();
   await waitFor(() => expect(rowOf(canvasElement, "Cargo.lock")).not.toBeNull());
   for (const path of ORDER.slice(2)) {
@@ -758,18 +779,20 @@ const diffShown = (canvas) => {
   return Boolean(place && !place.hidden && place.querySelector(".dfile") && place.getBoundingClientRect().height > 0);
 };
 
-/** At 390 px, the ask's link opens the description: "Read the diff" and the Diff tab each show the diff. */
+/** At 390 px, an address that names the description opens its sheet; Close and Escape each give the code back. */
 export const PhoneToTheDiff = {
   globals: { viewport: { value: "phone" } },
+  args: { href: "/review/1?place=description" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await tap(await canvas.findByRole("button", { name: /^Read the diff, 6 files/ }));
+    await waitFor(() => expect(canvasElement.querySelector(".rvpanel.over")).not.toBeNull());
+    await tap(canvas.getByRole("button", { name: "Close the panel" }));
     await waitFor(() => expect(new URLSearchParams(address.location.search).get("place")).toBe("diff"));
     await waitFor(() => expect(diffShown(canvasElement)).toBe(true));
-    await tap(canvas.getByRole("radio", { name: "Description" }));
-    await waitFor(() => expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true"));
-    await tap(canvas.getByRole("radio", { name: "Diff" }));
-    await waitFor(() => expect(canvas.getByRole("radio", { name: "Diff" })).toHaveAttribute("aria-checked", "true"));
+    await tap(canvas.getByRole("button", { name: /^Description/ }));
+    await waitFor(() => expect(canvas.getByRole("button", { name: /^Description/ })).toHaveAttribute("aria-pressed", "true"));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvasElement.querySelector(".rvpanel")).toBeNull());
     await waitFor(() => expect(diffShown(canvasElement)).toBe(true));
   },
 };
@@ -815,7 +838,7 @@ export const PhoneFilesFollow = {
   parameters: { server: manyRoutes },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await tap(await canvas.findByRole("radio", { name: "Files" }));
+    await tap(await canvas.findByRole("button", { name: /^Files/ }));
     await waitFor(() => expect(rowOf(canvasElement, STEPS[1])).not.toBeNull());
     await tap(rowOf(canvasElement, STEPS[1]));
     await waitFor(() => expect(diffShown(canvasElement)).toBe(true));
@@ -825,7 +848,7 @@ export const PhoneFilesFollow = {
     await wait(500);
     const shown = barPath(canvasElement);
     await expect(shown).not.toBe(STEPS[1]);
-    await tap(canvas.getByRole("radio", { name: "Files" }));
+    await tap(canvas.getByRole("button", { name: /^Files/ }));
     await waitFor(() => expect(canvasElement.querySelector('[role="treeitem"][aria-current="true"]')?.dataset.path).toBe(shown));
   },
 };
