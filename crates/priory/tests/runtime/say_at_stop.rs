@@ -6,13 +6,7 @@ fn a_say_sent_as_a_task_ships_is_typed_before_green_checks_end_it() {
     let setup = gated("say-green");
     setup.calls(&[serde_json::Value::Null, serde_json::Value::Null]);
     setup.hold("hold-stop");
-    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
-    setup.until("outbox", |_| {
-        setup
-            .typed()
-            .iter()
-            .any(|text| text.starts_with("A person says: Hold on."))
-    });
+    setup.say_in_turn("Hold on.");
     // The run is in its turn, so this one waits in the outbox.
     assert!(setup.priory(&["say", "1", "And this."]).status.success());
 
@@ -149,13 +143,7 @@ fn a_revived_task_reads_a_say_merged_with_a_red_check_without_the_check() {
     let setup = gated("say-red-revive");
     setup.calls(&[const { serde_json::Value::Null }; 3]);
     setup.hold("hold-stop");
-    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
-    setup.until("outbox", |_| {
-        setup
-            .typed()
-            .iter()
-            .any(|text| text.starts_with("A person says: Hold on."))
-    });
+    setup.say_in_turn("Hold on.");
     // The run is in its turn, so this say waits in the outbox, where the check and comment join it.
     assert!(
         setup
@@ -219,13 +207,7 @@ fn green_checks_held_for_a_say_end_the_task_when_its_run_times_out() {
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
     setup.gone("priory-1");
     setup.hold("hold-stop");
-    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
-    setup.until("outbox", |_| {
-        setup
-            .typed()
-            .iter()
-            .any(|text| text.starts_with("A person says: Hold on."))
-    });
+    setup.say_in_turn("Hold on.");
 
     setup.publish(&check(1, 0));
 
@@ -240,13 +222,7 @@ fn a_merge_ends_a_task_with_a_queued_say_named_in_its_reason() {
     let setup = gated("say-merged");
     setup.calls(&[const { serde_json::Value::Null }; 2]);
     setup.hold("hold-stop");
-    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
-    setup.until("outbox", |_| {
-        setup
-            .typed()
-            .iter()
-            .any(|text| text.starts_with("A person says: Hold on."))
-    });
+    setup.say_in_turn("Hold on.");
     assert!(
         setup
             .priory(&["say", "1", "And the docs."])
@@ -257,6 +233,31 @@ fn a_merge_ends_a_task_with_a_queued_say_named_in_its_reason() {
     setup.publish(&closed());
 
     let tasks = setup.until("tasks", |rows| rows[0][4] == "done");
+    assert_eq!(
+        tasks[0][7], "done with a say no run read: And the docs.",
+        "{tasks:?}"
+    );
+    setup.gone("priory-1");
+}
+
+#[test]
+fn a_merge_before_a_typed_says_submit_names_the_say_still_queued_in_its_reason() {
+    let setup = gated("say-merged-unsubmitted");
+    setup.calls(&[const { serde_json::Value::Null }; 2]);
+    setup.hold("hold-submit");
+    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
+    setup.until("outbox", |rows| with(rows, 3, "attempted") == 1);
+    assert!(
+        setup
+            .priory(&["say", "1", "And the docs."])
+            .status
+            .success()
+    );
+
+    setup.publish(&closed());
+
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "done");
+    setup.release("hold-submit");
     assert_eq!(
         tasks[0][7], "done with a say no run read: And the docs.",
         "{tasks:?}"

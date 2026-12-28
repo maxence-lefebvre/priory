@@ -316,7 +316,11 @@ fn a_parked_task_stays_parked_when_its_pull_request_reopened_before_its_adopt_re
 
     setup.publish(&polled_review(false, 802));
 
-    setup.until("inbox", |rows| rows.len() == 4);
+    // The adopt request's rows come before or after this review's, so it waits for its routing.
+    setup.until("inbox", |rows| {
+        rows.iter()
+            .any(|row| row[1] == "github.pull_request_review.submitted" && row[3] == "1")
+    });
     assert_eq!(setup.listed(&["tasks", "--all"])[0][4], "held");
 }
 
