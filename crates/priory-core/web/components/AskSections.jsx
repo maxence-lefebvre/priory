@@ -16,10 +16,11 @@ import { Section, TaskSections } from "./TaskSections.jsx";
 import { Time } from "./Text.jsx";
 
 // The argv word by word, each in its own box, so a space, a quote or an empty word shows as it is.
-export const CommandBlock = memo(function CommandBlock({ ask, note }) {
+// One that `scrolls` stands in a dock and scrolls inside itself, so a long command shows whole.
+export const CommandBlock = memo(function CommandBlock({ ask, note, scrolls = false }) {
   const { argv, target, dir } = ask.command;
   return (
-    <div className="cmd"><ol className="argv" aria-label="Command, word by word">{argv.map((word, at) => <li key={at}><code>{word}</code></li>)}</ol>
+    <div className="cmd" tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined} aria-label={scrolls ? "Command" : undefined}><ol className="argv" aria-label="Command, word by word">{argv.map((word, at) => <li key={at}><code>{word}</code></li>)}</ol>
       <small>In <span className="mono">{dir}</span>{` (${target}). ${note}`}</small></div>
   );
 });

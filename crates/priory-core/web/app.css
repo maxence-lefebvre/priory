@@ -2161,27 +2161,42 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card .dline { max-width: var(--measure); color: var(--text-2); }
 /* A new card takes no tap for SHOWN_MS, and its answers come up as that time ends. */
 .card .tdock { animation: rise var(--dur-2) var(--ease-out); }
-/* The dock stays under the thumb at a third of the screen at most, and scrolls when the options do not fit. A written answer takes what it needs. */
-.card .tdock:not(:has(.writeform)) { max-height: 33dvh; }
-/* The reader's options stand on one row; a row too narrow for them all keeps the recommended one and opens the rest in a sheet. */
+/* The dock stays under the thumb at a third of the screen at most. A written answer takes what it needs, and options cap their own column. */
+.card .tdock:not(:has(.writeform, .card-opts.fit)) { max-height: 33dvh; }
+.tdock:has(.card-opts.fit):not(:has(.writeform)) { max-height: none; }
+/* A dock's options stand on one row; a row too narrow for them all turns into a column, one option per row, which scrolls past its cap (useColumn). */
 .optrow { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
 .drawer .card-opts.fit, .card-opts.fit { flex: 0 1 auto; flex-direction: row; flex-wrap: nowrap; gap: 8px; min-width: 0; overflow: hidden; }
 .drawer .card-opts.fit > .opt, .card-opts.fit > .opt { flex: none; width: auto; min-width: 0; min-height: 44px; padding: 6px 14px; white-space: nowrap; }
 .card-opts.fit > .opt:not(.armed) > span > small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.card-opts.fit.narrow > .opt:not(.kept, .armed, .chosen) { display: none; }
-.drawer .card-opts.fit.narrow > .opt, .card-opts.fit.narrow > .opt { flex: 0 1 auto; white-space: normal; }
-.optrow > .allopts { flex: none; min-height: 44px; }
+/* The column leaves the armed ring room inside its scroll, and keeps the dock's edges where they were. */
+.drawer .card-opts.fit.column, .card-opts.fit.column { flex: 1 1 auto; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; padding: 4px; margin: -4px; }
+.drawer .card-opts.fit.column > .opt, .card-opts.fit.column > .opt { flex: none; width: 100%; white-space: normal; text-align: left; }
+.card-opts.fit.column > .opt > span > small { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.card-opts.fit.column > .opt > kbd { margin-left: auto; }
+.drow > .optrow.column { flex: 1 0 100%; }
+.drow:has(> .optrow.column) > :is(.listbtn, .drowgap, .cmore) { order: 1; }
+/* An armed option keeps the box of its first tap (KeptLabel): the ring takes the star's place, and a word that no longer fits is cut. */
+.card-opts.fit > .opt.armed { overflow: hidden; }
+.card-opts.fit > .opt.armed > .drain { margin-left: 0; }
+.card-opts.fit > .opt.armed > span { flex: 1 1 auto; }
+.card-opts.fit > .opt.armed .clip { overflow: hidden; text-overflow: ellipsis; }
+.card-opts.fit:not(.column) > .opt.armed .clip { white-space: nowrap; }
+.card-opts.fit > .opt.armed > kbd { display: none; }
 .opt > .star { flex: none; display: inline-flex; color: var(--recommended); }
 .opt > .star .ico { fill: currentColor; }
-.optsheet .opts { margin-top: 8px; flex-direction: column; }
-.optsheet .opt { flex: none; }
 .listbtn { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 /* The dock's one row (DESIGN.md, Desk): the list on a phone, the options or the acts, then Write an answer, Later and More. */
 .tdock > .drow { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .drow > .optrow, .drow > .task-acts, .drow > .sent { flex: 0 1 auto; min-width: 0; order: 0; }
 .drow > .drowgap { flex: 1; }
 .drow > .cmore { flex: none; margin: 0 0 0 auto; gap: 4px; }
-.drow > :is(.note, .acts-note, .warnline, a.ghost, .cmd) { flex: 1 0 100%; order: 9; margin: 0; }
+.drow > :is(.note, .acts-note, a.ghost) { flex: 1 0 100%; order: 9; margin: 0; }
+/* A notice comes and goes with a press: above the options, it moves none when it goes. */
+.drow > .warnline { flex: 1 0 100%; order: -2; margin: 0; }
+.tdock > .warnline { order: -1; }
+/* An armed command stands above the options: the dock grows upward, so nothing under it moves. A long one scrolls inside itself. */
+.drow > .cmd { flex: 1 0 100%; order: -1; margin: 0; max-height: 25dvh; overflow-y: auto; overscroll-behavior: contain; }
 .drow { flex-wrap: wrap; }
 .drow > .optrow { flex-wrap: nowrap; }
 .drow > .listbtn { padding: 0 8px 0 0; color: var(--text-2); font-weight: 500; }
@@ -2196,8 +2211,6 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .card .tdock .drow .task-acts { flex-wrap: nowrap; gap: 8px; }
 .card .tdock .drow .task-acts .act:not(.armed) { padding: 0 var(--space-4); box-shadow: inset 0 0 0 1px var(--control-line); background: var(--surface); color: var(--text); }
 .card .tdock .drow .task-acts .act:not(.armed):not([id$="-revive"], [id$="-cancel"]) { background: var(--action); color: var(--on-action); box-shadow: none; }
-/* Short options stand two to a row in a dock, on a task page, so the plan shows more. */
-.tdock .card-opts.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* A written answer: the keyboard takes the tab bar's room, so the question, the field and Send stay in view. */
 :root:has(.card .writeform:focus-within) .tabbar { display: none; }
 @keyframes rise { from { translate: 0 12px; opacity: 0.6; } }

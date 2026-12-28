@@ -236,10 +236,10 @@ test("an armed Cancel stays out of Steer, and an action in flight disables the a
 
 const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: at(0), question: "Which cluster?", options: ["staging", "prod"], recommendation: "staging", risk: [] };
 
-test("the dock answers the open ask: one tap for an answer it can undo, two for an irreversible one", (t) => {
+test("the dock answers the open ask, as the Desk's does: one tap for an answer it can undo, two for an irreversible one", (t) => {
   const html = dock(draw(t, {}, { asks: [OPEN] }));
-  assert.match(html, /<div class="opts card-opts pair" role="group" aria-label="Options for Which cluster\?" data-ask="4"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span class="star"><svg[^>]*>.*?<\/svg><\/span><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div>/);
-  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, risk: ["irreversible"] }] })), /<span>staging<small>Recommended\. Tap twice<\/small><\/span>.*<span>prod<small>Tap twice<\/small><\/span>/);
+  assert.match(html, /<div class="opts card-opts fit" role="group" aria-label="Options for Which cluster\?" data-ask="4"><button type="button" class="opt rec-opt   filled" data-option="0" data-answer="0"><span class="star"><svg[^>]*>.*?<\/svg><\/span><span>staging<span class="sr"> Recommended<\/span><\/span><kbd>1<\/kbd><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><kbd>2<\/kbd><\/button><\/div>/);
+  assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, risk: ["irreversible"] }] })), /<span>staging<span class="sr"> Recommended<\/span><small>Tap twice<\/small><\/span>.*<span>prod<small>Tap twice<\/small><\/span>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, review: true }] })), /<span>prod<small>Tap twice<\/small>/);
 });
 
@@ -335,7 +335,7 @@ test("a held answer shows on every tab from the ask's pending, counts down, and 
   assert.equal(answers.get().notices.get(4), "Too late to undo: prod was sent.", "an Undo too late has its own words");
   t.mock.timers.tick(3200);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, pending }] })), /<span aria-hidden="true">Sending…<\/span><\/span><button type="button" class="btn">.*Undo<\/button><\/div>/, "past its deadline Undo stays until the server says the answer applied");
-  assert.match(dock(draw(t, {}, { asks: [OPEN] })), /<p class="sr" role="status"><\/p><div class="opts card-opts pair"/, "the live region stays mounted once the answer goes");
+  assert.match(dock(draw(t, {}, { asks: [OPEN] })), /<p class="sr" role="status"><\/p><div class="optrow"><div class="opts card-opts fit"/, "the live region stays mounted once the answer goes");
 });
 
 test("a device clock running fast counts the time the server says is left from when the read arrived, and keeps Undo", (t) => {
