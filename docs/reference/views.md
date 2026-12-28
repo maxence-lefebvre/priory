@@ -35,7 +35,8 @@ It shows what the ask's page shows, its plan and command included, under the age
 and machine, and every option of the ask in one row with its digit. The recommended option is
 filled and starred when one tap sends it. An option that can be undone
 sends on one tap and waits 5 s for Undo; a command, a review ask, another runner's ask and an
-irreversible step take two taps, and say so on the option. A row too narrow for every option
+irreversible step take two taps, and say so on the option. A written answer is held 5 s for Undo
+on the same asks, and Undo puts the words back in the box; on the others it sends at once. A row too narrow for every option
 stands them in a column, which scrolls past half the reader's height. A plan approval's options wait until its plan is read. Later puts a turn
 off for an hour. A task page's dock and an ask's own page answer the same way; only an ask with no
 options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
