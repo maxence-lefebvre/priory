@@ -1,16 +1,33 @@
 // What the Journals panel shows of a journal (DESIGN.md, Journals panel). Agent text stays text:
 // nothing here builds HTML, and the panel renders each string as a text child.
+import { LIMITS, plain, treeOf } from "./md.js";
 
 /** The share of the 8 MB limit over which the bar turns ochre. */
 const NEAR = 0.8;
 
-/** An entry body's one-line summary: its "summary" string when present, else its first line. */
+/**
+ * An entry body's one-line summary: its "summary" string when present, else its first line, as the
+ * words its Markdown shows. Another body is its JSON.
+ */
 export function summary(body) {
-  if (body && typeof body === "object" && !Array.isArray(body) && typeof body.summary === "string" && body.summary.trim()) return firstLine(body.summary);
-  return firstLine(typeof body === "string" ? body : JSON.stringify(body) ?? "");
+  if (body && typeof body === "object" && !Array.isArray(body) && typeof body.summary === "string" && body.summary.trim()) return words(firstLine(body.summary));
+  return typeof body === "string" ? words(firstLine(body)) : firstLine(JSON.stringify(body) ?? "");
 }
 
 const firstLine = (text) => text.split("\n").find((line) => line.trim()) ?? "";
+// A line that parses to no words, such as a lone image, stays as written. A refresh draws the same
+// lines again, so each line's words are kept, up to WORDS_KEPT lines.
+const WORDS_KEPT = 500;
+const kept = new Map();
+const words = (line) => {
+  let said = kept.get(line);
+  if (said !== undefined) return said;
+  const tree = treeOf(line.slice(0, LIMITS.now));
+  said = (tree && plain(tree).trim()) || line;
+  if (kept.size >= WORDS_KEPT) kept.delete(kept.keys().next().value);
+  kept.set(line, said);
+  return said;
+};
 
 /** A body as the pre block shows it: Markdown text as written, any other JSON indented. */
 export const bodyText = (body) => (typeof body === "string" ? body : JSON.stringify(body, null, 2) ?? "");
@@ -59,7 +76,7 @@ export const ownerOf = (trigger, { ids, triggers }) => triggers.get(trigger) ?? 
 export const abbotJournal = (id, trigger, hash = "journal") => `/abbots/${encodeURIComponent(id)}${trigger === `abbot-${id}` ? "" : `?journal=${encodeURIComponent(trigger)}`}#${hash}`;
 
 /**
- * The address of a trigger's journal part: under its abbot, else under the factory menu, or the old
+ * The address of a trigger's journal part: under its abbot, else under Settings, or the old
  * address while `owners` are not read yet, which moves once they are.
  */
 export function journalHref(trigger, part = "entries", owners = null) {
