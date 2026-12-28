@@ -78,6 +78,9 @@ def main():
         print(f"{phase['phase']:<40}{phase['ms']:>9.1f}{phase['statements']:>8}"
               f"{'' if read is None else f'{read / 1e6:.1f}':>9}{calls or '':>11}"
               f"{phase['log_ms_at_rtt'] or '':>11}")
+    print(f"\n{'table':<12}{'MB':>9}{'index MB':>10}")
+    for size in passes.get("sizes", []):
+        print(f"{size['table']:<12}{size['bytes'] / 1e6:>9.1f}{size['index_bytes'] / 1e6:>10.1f}")
     print(f"\n{'group':<12}{'measure':<44}{'median':>9}{'p95':>9}{'worst':>9}{'bytes':>10}")
     for row in cli["measures"]:
         print(f"{row['group']:<12}{row['name']:<44}{row['median_ms']:>9.1f}{row['p95_ms']:>9.1f}"

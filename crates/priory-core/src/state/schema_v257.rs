@@ -77,3 +77,20 @@ pub(super) const SCHEMA_259: &str = "CREATE TABLE IF NOT EXISTS review_events (
 );
 PRAGMA user_version = 259;
 ";
+
+// The lookups each pass and each message makes on the outbox, waits, asks and actions
+// (docs/design/speed.md, fixes 5 and 6). Partial where the statements name the same rows.
+pub(super) const SCHEMA_260: &str =
+    "CREATE INDEX IF NOT EXISTS outbox_by_state ON outbox (state, task);
+CREATE INDEX IF NOT EXISTS outbox_by_run ON outbox (run, state);
+CREATE INDEX IF NOT EXISTS actions_by_task ON actions (task);
+CREATE INDEX IF NOT EXISTS actions_uncertain ON actions (task) WHERE status = 'uncertain';
+CREATE INDEX IF NOT EXISTS waits_by_task ON waits (task, kind);
+CREATE INDEX IF NOT EXISTS waits_open_by_run ON waits (run) WHERE fired IS NULL AND withdrawn IS NULL;
+CREATE INDEX IF NOT EXISTS waits_open_by_kind ON waits (kind)
+  WHERE fired IS NULL AND withdrawn IS NULL;
+CREATE INDEX IF NOT EXISTS asks_open_by_run ON asks (run) WHERE answer IS NULL AND withdrawn IS NULL;
+CREATE INDEX IF NOT EXISTS asks_open_by_name ON asks (name)
+  WHERE answer IS NULL AND withdrawn IS NULL;
+PRAGMA user_version = 260;
+";

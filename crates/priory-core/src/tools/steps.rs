@@ -180,7 +180,7 @@ pub(crate) fn pull_request(tx: &Connection, task: i64) -> rusqlite::Result<Optio
 }
 
 /// The query of [`pull_request`], with `?1` the task and `?2` the closed event's type.
-pub(super) fn pull_request_sql() -> String {
+pub(crate) fn pull_request_sql() -> String {
     format!(
         "SELECT resource FROM (
            SELECT resource, 5 AS rank, 0 AS at FROM pull_request_links WHERE task = ?1
