@@ -128,6 +128,7 @@ export const useAsksList = () => {
   const result = useAsks(useStore(asked));
   // A plan comment's draft goes with its ask once the list holds it closed.
   useEffect(() => keepOpen(result.data?.asks), [result.data]);
+  useEffect(() => wordsRefused(result.data?.asks), [result.data]);
   return result;
 };
 const shownId = () => where(hrefOf(history.location)).ask;
@@ -145,8 +146,14 @@ function answer(ask, text, written, run = false, hold = false) {
   return send(ask, text, written, run, hold);
 }
 
-/** Sends a written answer, as Send does: resolves to the stored reply, else to nothing. */
-export const writeAnswer = (ask, text) => answer(ask, text, true);
+/**
+ * Sends a written answer, as Send does, held 5 s for Undo where a tapped option of the ask would be:
+ * resolves to the stored reply, else to nothing.
+ */
+export const writeAnswer = (ask, text) => answer(ask, text, true, false, holdsWords(ask, text));
+
+// Words are held where a tapped option would be, unless the daemon refused a hold of them already.
+const holdsWords = (ask, text) => holdable(ask, text) && !unheld.has(JSON.stringify([ask.id, ask.revision, true, text]));
 
 /** The first tap on an option arms it; the second, within ARM_MS, sends it. */
 function arm(armed) {
@@ -173,6 +180,13 @@ const deadlines = new Map();
 const mine = store({ order: [], drawn: new Map() });
 // What the last Undo took back, for a screen reader.
 const tookBack = store("");
+// This tab's held written answers by call id: the ask, the words, how many refusals the ask had
+// then, and when to stop watching for a refusal at the deadline.
+const heldWords = new Map();
+// How long after its deadline a held answer's refusal still brings its words back.
+const REFUSAL_MS = 60_000;
+// The ask whose answer box takes the focus once it draws, with its words back in it.
+let wordsFocus = null;
 // The call whose Undo takes the focus once its strip draws: this tab's own one-tap answer.
 let focusUndo = null;
 // The ask and option that take the focus back once an Undo of this tab applies.
@@ -181,12 +195,53 @@ let focusOption = null;
 history.subscribe(() => {
   focusUndo = null;
   focusOption = null;
+  wordsFocus = null;
 });
-/** Goes to `href`, keeping the focus an Undo gives back to its option: the Desk's strip undoes on another card. */
+/** Goes to `href`, keeping the focus an Undo gives back to its option or its words: the Desk's strip undoes on another card. */
 export function goKeepingFocus(href) {
-  const kept = focusOption;
+  const kept = [focusOption, wordsFocus];
   go(href);
-  focusOption = kept;
+  [focusOption, wordsFocus] = kept;
+}
+
+/**
+ * Puts written words back in ask `id`'s box, under `notice` if one is given, with the focus in it
+ * once it draws: after an Undo, a failed send or a refusal. Words typed since are kept after them.
+ */
+function giveBack(id, text, notice) {
+  const { drafts, writing, notices } = answers.get();
+  const typed = drafts.get(id);
+  const draft = !typed?.trim() || typed.trim() === text ? text : `${text}\n\n${typed}`;
+  wordsFocus = id;
+  set({ drafts: new Map(drafts).set(id, draft), writing: new Set(writing).add(id), ...(notice ? { notices: new Map(notices).set(id, notice) } : {}) });
+}
+
+/** Gives the focus to ask `id`'s answer box, with the caret after its words, once they came back. */
+export function useWordsFocus(id) {
+  useLayoutEffect(() => {
+    if (wordsFocus !== id) return;
+    const field = document.querySelector(`textarea[data-draft="${id}"]`);
+    if (!field) return;
+    wordsFocus = null;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange?.(field.value.length, field.value.length);
+  });
+}
+
+// A held answer the daemon refused at its deadline, as a read shows it: its words come back in the box.
+function wordsRefused(asks) {
+  if (!asks || !heldWords.size) return;
+  const byId = new Map(asks.map((each) => [each.id, each]));
+  for (const [call, held] of heldWords) {
+    const now = byId.get(held.id);
+    if (!now || now.pending?.call === call) continue;
+    const refusal = (now.refused ?? []).slice(held.refusals).find((one) => one.by === "serve" && held.text.startsWith(one.answer));
+    if (refusal) {
+      heldWords.delete(call);
+      const note = refusal.revision !== now.revision ? `The question changed. Read revision ${now.revision} and answer again.` : `Not sent: ${refusal.why}.`;
+      if (now.state === "open") giveBack(held.id, held.text, note);
+    } else if (now.state !== "open" || Date.now() > held.until) heldWords.delete(call);
+  }
 }
 // The focus moves only from where the answer left it: the answered ask's own option or strip, or
 // nowhere. A person who went on to type, or to another card's options, keeps the focus.
@@ -208,6 +263,12 @@ async function send(ask, text, written, run, hold) {
   if (hold) body.hold_ms = HOLD_MS;
   const at = Date.now();
   const sent = await write(ask, `/api/asks/${encodeURIComponent(ask.id)}/answer`, body, text);
+  if (sent === null && written) {
+    // Words the daemon would not hold go at once, as they did before any hold.
+    unheld.add(key);
+    calls.delete(key);
+    return send(ask, text, written, run, false);
+  }
   if (sent === null) {
     unheld.add(key);
     set({ pending: null, notices: new Map(answers.get().notices).set(ask.id, "This answer cannot be undone. Tap it again to send it.") });
@@ -219,9 +280,12 @@ async function send(ask, text, written, run, hold) {
     focusUndo = body.call;
     const { order, drawn } = mine.get();
     mine.set({ order: [...order.filter((call) => deadlines.get(call) > at), body.call], drawn });
+    if (written) heldWords.set(body.call, { id: ask.id, text, refusals: sent.ask?.refused?.length ?? 0, until: at + HOLD_MS + REFUSAL_MS });
   }
   // A refused or lost answer keeps an open answer sheet, which shows its note.
   set(sent ? { pending: null, sheet: false } : { pending: null });
+  // A written answer that did not go keeps its words in the box, which takes the focus back from Send.
+  if (!sent && written && document.activeElement?.closest?.("form.writeform")) document.querySelector(`textarea[data-draft="${ask.id}"]`)?.focus({ preventScroll: true });
   if (!sent) return null;
   calls.delete(key);
   // A held answer stays on the ask's page with its Undo: moving on would hide it.
@@ -331,7 +395,11 @@ export async function undo(ask) {
   const { order, drawn } = mine.get();
   mine.set({ order: order.filter((call) => call !== held.call), drawn });
   tookBack.set(`Took back ${held.answer} to “${askHeading(ask)}”.`);
-  if (document.activeElement?.closest?.(".sent")) focusOption = [ask.id, held.answer];
+  // Written words go back in the box, also after a reload, when only the strip knows them.
+  const words = heldWords.get(held.call)?.text ?? (ask.options?.includes(held.answer) ? null : held.answer);
+  heldWords.delete(held.call);
+  if (words != null) giveBack(ask.id, words);
+  else if (document.activeElement?.closest?.(".sent")) focusOption = [ask.id, held.answer];
   await acceptAsk(sent.ask);
   return true;
 }
@@ -539,10 +607,14 @@ const Held = memo(function Held({ ask, held, named, onUndone }) {
   const z = lastCall(useStore(mine), now()) === held.call;
   const busy = pending?.id === ask.id ? "true" : undefined;
   return (
-    <div className="sent" data-ask={ask.id} data-call={held.call}><span><b>Answered</b>{` ${held.answer}`}{named ? <> to <q>{askHeading(ask)}</q></> : null}{". "}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
+    <div className="sent" data-ask={ask.id} data-call={held.call}><span><b>Answered</b>{` ${clipWords(held.answer)}`}{named ? <> to <q>{askHeading(ask)}</q></> : null}{". "}<span aria-hidden="true">{left > 0 ? `Sends in ${left} s.` : "Sending…"}</span></span>
       <button ref={button} type="button" className="btn" aria-disabled={busy} aria-busy={busy} aria-keyshortcuts={z ? "Z" : undefined} onKeyDown={keyOnce} onClick={() => undo(ask).then((undone) => undone && onUndone?.(ask))}><Countdown at={due - HOLD_MS} ms={HOLD_MS} />Undo{z ? <kbd>Z</kbd> : null}</button></div>
   );
 });
+
+// Long written words show their start on the strip; the live region says them all.
+const STRIP_CHARS = 120;
+const clipWords = (text) => (text.length > STRIP_CHARS ? `${text.slice(0, STRIP_CHARS - 1).trimEnd()}…` : text);
 
 // Stays mounted, so a screen reader hears a held answer arrive and go.
 const HeldNote = ({ held }) => <p className="sr" role="status">{held ? `Answered ${held.answer}. Undo before it sends.` : ""}</p>;
@@ -881,6 +953,7 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const { batch, read: batchRead, error: batchError } = useGoBatch(ask);
   usePictureFails();
   const scroll = useKeptScroll(`ask ${wide} ${compact} ${id}`);
+  useWordsFocus(ask.id);
   const pending = held?.id === ask.id ? held : null;
   const armed = armedOn(armedAny, ask);
   const owner = runnerOf(ask);
@@ -921,10 +994,10 @@ const AskBody = memo(function AskBody({ ask, id, wide, compact, list, listUrl, l
   const submit = (event) => {
     event.preventDefault();
     const text = (answers.get().drafts.get(ask.id) || "").trim();
-    if (text && writeShown(answers.get().writing.has(ask.id), writeLock(ask, lockOf(ask, task, batchRead)), Boolean(answers.get().pending)) === "form") answer(ask, text, true);
+    if (text && writeShown(answers.get().writing.has(ask.id), writeLock(ask, lockOf(ask, task, batchRead)), Boolean(answers.get().pending)) === "form") writeAnswer(ask, text);
   };
   const writeForm = shown === "form"
-    ? <form className="writeform" onSubmit={submit}><label className="sr" htmlFor="draft">Your answer</label><textarea id="draft" name="text" rows="3" ref={keepDraft} value={drafts.get(ask.id) || ""} onKeyDown={sendKey} onChange={(event) => typeDraft(ask, event.target.value)} /><button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={pending ? "true" : undefined} aria-busy={pending ? "true" : undefined}>{pending ? <><Busy />Sending…</> : <>Send<SendKbd /></>}</button></form>
+    ? <form className="writeform" onSubmit={submit}><label className="sr" htmlFor="draft">Your answer</label><textarea id="draft" name="text" rows="3" ref={keepDraft} data-draft={ask.id} value={drafts.get(ask.id) || ""} onKeyDown={sendKey} onChange={(event) => typeDraft(ask, event.target.value)} /><button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={pending ? "true" : undefined} aria-busy={pending ? "true" : undefined}>{pending ? <><Busy />Sending…</> : <>Send<SendKbd /></>}</button></form>
     : <button type="button" className="ghost write" aria-disabled={shown === "disabled" ? "true" : "false"} aria-describedby={choiceOnly ? "write-locked" : undefined} onClick={acting(shown === "disabled", () => startWriting(ask))}><Icon name="pencil" size="s15" />Write an answer</button>;
   const snoozeButtons = !ask.task || owner || locked === "offline" ? null
     : ask.snoozed_until
