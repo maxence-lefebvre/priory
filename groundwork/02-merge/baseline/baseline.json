@@ -1,0 +1,375 @@
+{
+ "window": {
+  "start": "2026-12-21T00:00:00+00:00",
+  "end": "2026-12-28T00:00:00+00:00"
+ },
+ "ci": {
+  "runs": 1335,
+  "runs_per_day": 190.7,
+  "by_kind": {
+   "pull request": 1052,
+   "main": 283
+  },
+  "conclusions": {
+   "success": 1107,
+   "cancelled": 82,
+   "failure": 146
+  },
+  "wall_minutes": {
+   "pull request": {
+    "n": 884,
+    "median": 12.5,
+    "p90": 20.5,
+    "mean": 13.6
+   },
+   "main": {
+    "n": 264,
+    "median": 10.2,
+    "p90": 15.8,
+    "mean": 11.7
+   },
+   "all": {
+    "n": 1148,
+    "median": 12.0,
+    "p90": 19.6,
+    "mean": 13.1
+   }
+  },
+  "wall_minutes_created_to_last_job": {
+   "all": {
+    "n": 1148,
+    "median": 12.0,
+    "p90": 19.6,
+    "mean": 13.1
+   },
+   "pull request": {
+    "n": 884,
+    "median": 12.5,
+    "p90": 20.5,
+    "mean": 13.6
+   },
+   "main": {
+    "n": 264,
+    "median": 10.2,
+    "p90": 15.8,
+    "mean": 11.7
+   }
+  },
+  "queue_minutes_created_to_first_job": {
+   "n": 1148,
+   "median": 0.12,
+   "p90": 1.38,
+   "mean": 0.49
+  },
+  "longest_job_wait_minutes": {
+   "n": 1148,
+   "median": 2.33,
+   "p90": 8.14,
+   "mean": 3.57
+  },
+  "job_wait_minutes_job_created_to_started": {
+   "n": 17985,
+   "median": 0.28,
+   "p90": 4.63,
+   "mean": 1.71
+  },
+  "job_minutes_per_run": {
+   "n": 1253,
+   "median": 63.8,
+   "p90": 73.2,
+   "mean": 63.4
+  },
+  "job_minutes_per_day": 11353,
+  "test_shard_share_of_job_minutes": {
+   "n": 62897,
+   "of": 79473,
+   "percent": 79.1
+  },
+  "by_day": {
+   "2026-12-21": {
+    "wall_minutes_first_attempts": {
+     "n": 30,
+     "median": 14.3,
+     "p90": 15.0,
+     "mean": 14.2
+    },
+    "job_minutes_per_run": {
+     "n": 33,
+     "median": 61.6,
+     "p90": 65.8,
+     "mean": 61.4
+    },
+    "job_wait_minutes": {
+     "n": 240,
+     "median": 0.12,
+     "p90": 0.28,
+     "mean": 0.15
+    }
+   },
+   "2026-12-22": {
+    "wall_minutes_first_attempts": {
+     "n": 85,
+     "median": 14.6,
+     "p90": 15.5,
+     "mean": 14.7
+    },
+    "job_minutes_per_run": {
+     "n": 87,
+     "median": 62.4,
+     "p90": 66.2,
+     "mean": 62.3
+    },
+    "job_wait_minutes": {
+     "n": 680,
+     "median": 0.12,
+     "p90": 0.37,
+     "mean": 0.35
+    }
+   },
+   "2026-12-23": {
+    "wall_minutes_first_attempts": {
+     "n": 191,
+     "median": 15.2,
+     "p90": 21.7,
+     "mean": 15.8
+    },
+    "job_minutes_per_run": {
+     "n": 202,
+     "median": 63.1,
+     "p90": 67.6,
+     "mean": 61.1
+    },
+    "job_wait_minutes": {
+     "n": 1917,
+     "median": 0.32,
+     "p90": 5.22,
+     "mean": 1.66
+    }
+   },
+   "2026-12-24": {
+    "wall_minutes_first_attempts": {
+     "n": 242,
+     "median": 9.6,
+     "p90": 15.2,
+     "mean": 10.5
+    },
+    "job_minutes_per_run": {
+     "n": 263,
+     "median": 57.8,
+     "p90": 61.2,
+     "mean": 57.8
+    },
+    "job_wait_minutes": {
+     "n": 4344,
+     "median": 0.28,
+     "p90": 3.83,
+     "mean": 1.31
+    }
+   },
+   "2026-12-25": {
+    "wall_minutes_first_attempts": {
+     "n": 166,
+     "median": 8.6,
+     "p90": 12.0,
+     "mean": 9.1
+    },
+    "job_minutes_per_run": {
+     "n": 180,
+     "median": 62.6,
+     "p90": 65.9,
+     "mean": 60.4
+    },
+    "job_wait_minutes": {
+     "n": 2899,
+     "median": 0.12,
+     "p90": 2.53,
+     "mean": 0.73
+    }
+   },
+   "2026-12-26": {
+    "wall_minutes_first_attempts": {
+     "n": 249,
+     "median": 12.7,
+     "p90": 32.8,
+     "mean": 16.8
+    },
+    "job_minutes_per_run": {
+     "n": 263,
+     "median": 66.6,
+     "p90": 70.5,
+     "mean": 66.6
+    },
+    "job_wait_minutes": {
+     "n": 4550,
+     "median": 1.05,
+     "p90": 9.62,
+     "mean": 3.3
+    }
+   },
+   "2026-12-27": {
+    "wall_minutes_first_attempts": {
+     "n": 185,
+     "median": 11.3,
+     "p90": 17.1,
+     "mean": 11.7
+    },
+    "job_minutes_per_run": {
+     "n": 225,
+     "median": 73.4,
+     "p90": 78.7,
+     "mean": 71.5
+    },
+    "job_wait_minutes": {
+     "n": 3355,
+     "median": 0.27,
+     "p90": 4.0,
+     "mean": 1.35
+    }
+   }
+  },
+  "runs_with_attempt_over_1": {
+   "n": 108,
+   "of": 1335,
+   "percent": 8.1
+  },
+  "reruns_that_ended_green": {
+   "n": 99,
+   "of": 108,
+   "percent": 91.7
+  },
+  "rerun_green_share_of_all_runs": {
+   "n": 99,
+   "of": 1335,
+   "percent": 7.4
+  },
+  "failed_share_of_all_runs": {
+   "n": 146,
+   "of": 1335,
+   "percent": 10.9
+  },
+  "failed_share_of_verdicts": {
+   "n": 146,
+   "of": 1253,
+   "percent": 11.7
+  },
+  "cancelled_share_of_all_runs": {
+   "n": 82,
+   "of": 1335,
+   "percent": 6.1
+  }
+ },
+ "ci_after_last_workflow_change_in_window": {
+  "commit": "7d4b9916",
+  "at": "2026-12-27T03:02:09+00:00",
+  "runs": 205,
+  "wall_minutes": {
+   "pull request": {
+    "n": 117,
+    "median": 11.7,
+    "p90": 17.6,
+    "mean": 12.1
+   },
+   "main": {
+    "n": 41,
+    "median": 10.4,
+    "p90": 12.9,
+    "mean": 10.7
+   },
+   "all": {
+    "n": 158,
+    "median": 11.3,
+    "p90": 17.3,
+    "mean": 11.7
+   }
+  },
+  "job_minutes_per_run": {
+   "n": 189,
+   "median": 74.0,
+   "p90": 79.2,
+   "mean": 72.3
+  },
+  "job_wait_minutes_job_created_to_started": {
+   "n": 2860,
+   "median": 0.25,
+   "p90": 3.9,
+   "mean": 1.33
+  }
+ },
+ "ci_yml_changes_since_window_start": [
+  "4d25b747 2026-12-28T10:16:00+01:00",
+  "18cddf11 2026-12-28T04:31:42+01:00",
+  "8739409a 2026-12-28T03:44:37+01:00",
+  "7d4b9916 2026-12-27T04:02:09+01:00",
+  "e8ea7e25 2026-12-26T20:39:28+01:00",
+  "ed14b19d 2026-12-26T12:41:26+01:00",
+  "538c141c 2026-12-25T13:04:46+01:00",
+  "9237957e 2026-12-24T20:11:50+01:00",
+  "a0fded40 2026-12-23T21:16:15+01:00"
+ ],
+ "pull_requests": {
+  "merged": 283,
+  "merged_per_day": 40.4,
+  "merged_per_day_by_date": {
+   "2026-12-21": 4,
+   "2026-12-22": 21,
+   "2026-12-23": 37,
+   "2026-12-24": 60,
+   "2026-12-25": 52,
+   "2026-12-26": 57,
+   "2026-12-27": 52
+  },
+  "merged_release": 52,
+  "pr_runs_per_merged_pr": {
+   "n": 283,
+   "median": 3.0,
+   "p90": 7.0,
+   "mean": 3.63
+  },
+  "merged_prs_with_no_ci_run_found": 0,
+  "pr_runs_in_window_over_merges_in_window": 3.72,
+  "open_to_merge_minutes": {
+   "n": 283,
+   "median": 87.8,
+   "p90": 443.0,
+   "mean": 189.1
+  },
+  "open_to_merge_minutes_without_release": {
+   "n": 231,
+   "median": 122.3,
+   "p90": 489.4,
+   "mean": 227.8
+  }
+ },
+ "history": {
+  "commits_in_window": 283,
+  "non_release_commits_in_window": 231,
+  "fix_share_window": {
+   "n": 24,
+   "of": 231,
+   "percent": 10.4
+  },
+  "fix_share_all_history": {
+   "n": 111,
+   "of": 1061,
+   "percent": 10.5
+  },
+  "wide_fix_share_window": {
+   "n": 62,
+   "of": 231,
+   "percent": 26.8
+  },
+  "wide_fix_share_all_history": {
+   "n": 248,
+   "of": 1061,
+   "percent": 23.4
+  },
+  "fix_words": {
+   "subject starts with": "(Fix|Stop|Repair|Recover|Restore|Correct|Revert)\\b",
+   "or subject contains": "\\b(fix(es|ed)?|bugs?|flak\\w*|race[sd]?|broken|wrong\\w*|stale|leak\\w*|regress\\w*|no longer|crash\\w*|stuck|hangs?|hung|lost|twice)\\b",
+   "wide (the scouts' cls.py class)": "first word in avoid bound cap carry clean clear close count don't drain end finish fix free guard handle hold keep kill never no prevent reclaim recover refuse repair require restore retry settle stop survive tolerate wait; or \\b(fix|flak|no longer|instead of|in place of|rather than|survive|race|broken|wrong|stale|leak|twice|lost)\\b"
+  },
+  "reverts_in_window": 0,
+  "reverts_all_history": 0,
+  "reverts": []
+ }
+}

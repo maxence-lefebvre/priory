@@ -1,0 +1,4 @@
+# Commands behind the baseline, run 2026-12-28 from this folder. Raw output is beside this file.
+python3 fetch.py     > fetch.log      # fills cache/ through `gh api` (REST, read only)
+python3 baseline.py  > baseline.txt   # reads cache/ and `git log origin/main`; also writes baseline.json
+# The held-out and dev sets are built by scripts in big-bets/sealed/02-merge/ (see its README.md).
