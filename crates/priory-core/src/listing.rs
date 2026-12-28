@@ -133,8 +133,9 @@ pub(crate) const UNDOABLE: &str =
              WHERE run.value = opt.value)
            AND NOT (asks.kind = 'step' AND EXISTS (SELECT 1 FROM irreversible_asks AS gate
              WHERE gate.workflow = tasks.workflow AND gate.step = asks.step
-               AND NOT EXISTS (SELECT 1 FROM json_each(gate.holds) AS held
-                 WHERE held.value = opt.value))))";
+               AND NOT EXISTS (SELECT 1 FROM undoable_options AS held
+                 WHERE held.workflow = gate.workflow AND held.step = gate.step
+                   AND held.option = opt.value))))";
 
 /// The workflow and irreversible step a step ask's answer lets run, as a JSON array, or null.
 const LETS: &str = "(SELECT json_array(gate.workflow, gate.lets) FROM irreversible_asks AS gate

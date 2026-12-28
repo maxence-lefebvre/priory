@@ -178,16 +178,20 @@ pub(crate) fn irreversible_asks(
 ) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute("DELETE FROM irreversible_asks", [])?;
+    tx.execute("DELETE FROM undoable_options", [])?;
     for (name, workflow) in workflows {
         for step in &workflow.value.steps {
             if let Some(lets) = explain::irreversible_step_after(&workflow.value, &step.id) {
-                let holds = explain::undoable_options(&workflow.value, &step.id);
-                let holds = serde_json::to_string(&holds).expect("options serialize");
                 tx.execute(
-                    "INSERT INTO irreversible_asks (workflow, step, lets, holds)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![name, step.id, lets, holds],
+                    "INSERT INTO irreversible_asks (workflow, step, lets) VALUES (?1, ?2, ?3)",
+                    params![name, step.id, lets],
                 )?;
+                for option in explain::undoable_options(&workflow.value, &step.id) {
+                    tx.execute(
+                        "INSERT INTO undoable_options (workflow, step, option) VALUES (?1, ?2, ?3)",
+                        params![name, step.id, option],
+                    )?;
+                }
             }
         }
     }

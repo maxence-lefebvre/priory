@@ -397,7 +397,7 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // pass and can run a task whose row this one left, so the row alone never lets this one remove
     // a folder: a run of the task after the row keeps it, as does any change git shows in it.
     Kind::Additive,
-    // 265 adds a column whose default holds no answer for undo.
+    // 265 adds `undoable_options`: a release before it fills none, which holds no answer for undo.
     Kind::Additive,
 ];
 
