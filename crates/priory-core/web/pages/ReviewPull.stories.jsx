@@ -3,21 +3,12 @@ import { tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { history as address } from "../router.js";
 import { useState } from "react";
-import { ago, DIFF, FILES, Following, forget, HEAD, hunks, routes as taskRoutes, wait } from "./ReviewFixtures.jsx";
+import { ago, DIFF, Following, forget, HEAD, routes as taskRoutes, wait } from "./ReviewFixtures.jsx";
+import { DESCRIPTION, ID, PULL, pullRoutes } from "./ReviewPullFixtures.jsx";
 
 // The review page of a pull request no task holds: a teammate's. It reads the pull request, its
-// files, diff and description under /api/pulls/, and shows no guide, comment or end.
-const ID = "acme/shop/212";
-const URL = "https://github.com/acme/shop/pull/212";
-const PULL = { repo: "acme/shop", number: 212, url: URL, task: null, read: "ready", title: "Retry failed invoice emails with backoff", author: "sam-teammate", state: "open", onto: "main", branch: "retry-emails", head: HEAD, updated_at: ago(2), diff: DIFF };
-const DESCRIPTION = { repo: "acme/shop", number: 212, title: PULL.title, url: URL, state: "ready", source: "github", body: "Failed invoice emails retry three times, five seconds apart.", cut: false, head: HEAD, at: ago(2) };
-const pullRoutes = (head = PULL, more = {}) => ({
-  [`GET /api/pulls/${ID}`]: head,
-  [`GET /api/pulls/${ID}/files`]: FILES,
-  [`GET /api/pulls/${ID}/diff`]: hunks,
-  [`GET /api/pulls/${ID}/description`]: DESCRIPTION,
-  ...more,
-});
+// files, diff, description and review under /api/pulls/, and shows no guide. Its end is in
+// ReviewPullEnd.stories.jsx.
 const reads = (server, path) => server.sent.filter((request) => request.method === "GET" && request.path.split("?")[0] === path);
 
 export default {
@@ -32,8 +23,8 @@ export default {
   },
 };
 
-// The page reads the pull request once, its files and description, and nothing of a task's guide,
-// drafts or review. A page left open reads nothing more.
+// The page reads the pull request once, its files, description and review, and nothing of a task's
+// guide. A page left open reads nothing more.
 const readsOnce = async ({ canvasElement, server, step }) => {
   const canvas = within(canvasElement);
   await step("the pull request, its author and its files", async () => {
@@ -42,14 +33,12 @@ const readsOnce = async ({ canvasElement, server, step }) => {
     await expect(canvas.getByText("No task holds this pull request, so there is no ask and no agent.")).toBeVisible();
     await canvas.findByText(/A push since then shows when you reload the page/);
   });
-  await step("no guide, no comment and no end, with no dead button", async () => {
-    await expect(canvas.queryByRole("button", { name: /Write a guide|Your review|Answer|Send|Drafts/ })).toBeNull();
+  await step("no guide and no answer: the end is its review's", async () => {
+    await expect(canvas.queryByRole("button", { name: /Write a guide|Answer/ })).toBeNull();
     await expect(canvas.queryByText(/No guide yet/)).toBeNull();
-    await userEvent.keyboard("c");
-    await userEvent.keyboard("a");
-    await expect(canvas.queryByRole("textbox")).toBeNull();
-    await expect(canvas.queryByText("What your review sends")).toBeNull();
-    await expect(server.sent.filter((request) => /\/(review|guide)\b/.test(request.path) && request.path.startsWith("/api/"))).toEqual([]);
+    await expect(canvas.getByRole("button", { name: /Your review/ })).toBeVisible();
+    await expect(server.sent.filter((request) => /\/guide\b/.test(request.path) || request.path.startsWith("/api/tasks"))).toEqual([]);
+    await waitFor(() => expect(reads(server, `/api/pulls/${ID}/review`)).toHaveLength(1));
   });
   await step("an idle page reads the pull request no more", async () => {
     await wait(2500);
@@ -75,7 +64,7 @@ export const ReadPhone = {
       await expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true");
       await tap(canvas.getByRole("radio", { name: "Diff" }));
       await waitFor(() => expect(address.location.search).toContain("place=diff"));
-      await expect(canvas.queryByRole("button", { name: /Drafts/ })).toBeNull();
+      await expect(canvas.getByRole("button", { name: "Drafts, 0" })).toBeVisible();
     });
   },
 };
@@ -248,8 +237,8 @@ export const HeadLags = {
 const WRITING = "priory.review.writing.acme/shop#212";
 const WORDS = { kind: "line", key: null, path: "crates/mailer/src/retry.rs", range: { side: "RIGHT", first: 10, last: 10, quote: "x" }, head: HEAD, text: "Half a comment", edit: null };
 
-/** Words a task's page left in its comment box: this page opens no box, and the words stay stored for that page. */
-export const WordsOfATaskPage = {
+/** Words left in the comment box come back with it, and its foot names GitHub alone: no agent reads them. */
+export const WordsKept = {
   beforeEach: () => {
     localStorage.setItem(WRITING, JSON.stringify(WORDS));
     return () => localStorage.removeItem(WRITING);
@@ -257,11 +246,9 @@ export const WordsOfATaskPage = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole("heading", { name: PULL.title }, { timeout: 8000 });
-    await canvas.findAllByText("lib.rs", {}, { timeout: 8000 });
-    await wait(500);
-    await expect(canvas.queryByRole("textbox")).toBeNull();
+    await waitFor(() => expect(canvas.getByRole("textbox", { name: "Comment on line 10" })).toHaveValue("Half a comment"), { timeout: 8000 });
+    await expect(canvas.getByText("Kept as a draft until you send. GitHub gets it as octocat.")).toBeVisible();
     await expect(canvas.queryByText(/The agent gets it/)).toBeNull();
-    await expect(JSON.parse(localStorage.getItem(WRITING))).toEqual(WORDS);
   },
 };
 

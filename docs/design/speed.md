@@ -6,9 +6,9 @@ comes from the benchmark that [measuring-speed.md](../measuring-speed.md) runs, 
 state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for the daemon's pass,
 and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
 
-Status: designed. The benchmark is on `main`. Fix 1 is built: a pass's messages phase now costs
-1 read and 1 acknowledgement for 100 messages, and 1 publish for 20 queued ones. The table below
-holds the numbers from before it.
+Status: designed. The benchmark is on `main`. Fixes 1, 4 and 7 are built. Fix 1: a pass's
+messages phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20
+queued ones. The table below holds the numbers from before them.
 
 ## What was measured
 
@@ -36,6 +36,17 @@ Each time is the median of 7 runs unless a row says otherwise.
 The benchmark's log is a local file. On a Postgres log each call is one or more round trips: a
 statement is a prepare and an execute, and a publish runs four statements in one transaction.
 
+After fixes 4 and 7, on the same machine, `main` first then the fixes, each the median of its runs:
+
+| What | Scale 1, before and after | Scale 10, before and after |
+| ---- | ------------------------- | -------------------------- |
+| `GET /api/abbots` after a write | 122 ms, 45 ms | 1,057 ms, 289 ms |
+| `GET /api/abbots`, unchanged | 118 ms, 0.6 ms | 1,027 ms, 1.4 ms |
+| `GET /api/abbots/a0`, after a write and unchanged | 53 ms, 34 ms and 0.5 ms | 424 ms, 198 ms and 0.7 ms |
+| `runners::prune`, the longest pass | 278 ms, 64 ms | 2,989 ms, 75 ms |
+| A request made during the TL;DR catch-up, until stored | 8.4 s, 1.1 s | 70.5 s, 1.1 s |
+| The TL;DR catch-up, in all | 9.1 s, 1.7 s | 71.3 s, 12.0 s |
+
 ## The ranking
 
 1. **The messages phase on a distant log.** Each pass reads up to 100 messages and acknowledges
@@ -60,8 +71,11 @@ statement is a prepare and an execute, and a publish runs four statements in one
    not make the Desk read its asks again. Then page `GET /api/tasks` and `GET /api/asks`.
    *Target:* the Desk under 30 ms at scale 10. *Must not break:* a page that misses a change.
 4. **The Abbots page reads without the server's cache.** It takes the same 124 ms with nothing
-   changed, ten times that at scale 10. Its cause is not profiled yet. *Smallest fix:* serve it
-   by revision as the other listings are, after a profile names the slow statement.
+   changed, ten times that at scale 10. The profile found two causes: the server kept no body of
+   it, and each abbot's panel built every task ever labelled, with their stacks and relations, to
+   show five closed ones. *Built:* the server keeps its body by revision and by the minute, since
+   its schedules and its day's spend follow the clock. The panels read one desk, one ledger and
+   the labelled tasks once, and build only the closed tasks they show.
 5. **Each pass scans the outbox, actions, asks and waits.** The runs phase joins live runs to the
    outbox, and `EXPLAIN QUERY PLAN` shows `SCAN outbox`, `SCAN asks`, `SCAN waits` and an
    automatic index on `actions`: no index covers `outbox (task, state)`, `asks (run)`,
@@ -75,7 +89,8 @@ statement is a prepare and an execute, and a publish runs four statements in one
    index the name. *Target:* 1 ms a message at scale 10.
 7. **Work that waits for one pass to finish.** The hourly `runners::prune` takes 2.9 s at scale 10,
    and a factory with no summarizer marks every task without a TL;DR skipped in one pass, about
-   15 ms a task. Nothing reads the log meanwhile. *Smallest fix:* bound each to a share of a pass.
+   15 ms a task. Nothing reads the log meanwhile. *Built:* a pass prunes at most 1,000 rows and
+   marks at most 500 tasks skipped, in one transaction, and the next pass goes on.
 
 The hooks and commands an agent runs take 2 to 50 ms, under what a person notices: they need no
 fix. The browser's first draw on a slow phone is not measured yet.
@@ -102,6 +117,6 @@ fix. The browser's first draw on a slow phone is not measured yet.
 2. Not built. Wake the pass on a new message (fix 2).
 3. Not built. The four indexes and the wait's id on the ask (fixes 5 and 6).
 4. Not built. A revision per listing, then paged listings (fix 3).
-5. Not built. Profile and cache the Abbots page (fix 4).
-6. Not built. Bound the prune and the TL;DR catch-up (fix 7).
+5. Built. Profile and cache the Abbots page (fix 4).
+6. Built. Bound the prune and the TL;DR catch-up (fix 7).
 7. Not built. The browser's first draw and a refresh at a 4 times CPU throttle, in the benchmark.

@@ -19,16 +19,38 @@ const clock = () => Date.now();
 const sentence = (why) => (why ? `${why[0].toUpperCase()}${why.slice(1)}${why.endsWith(".") ? "" : "."}` : "");
 const dropped = (status) => status === 0 || status === 504;
 
-/** "your answer and your 3 comments", "your 3 comments", or "your answer". */
-const sentWords = (count, answered) => [answered ? "your answer" : null, count === "no comment" ? null : `your ${count}`].filter(Boolean).join(" and ") || "your review";
+// What a pull request's review says it does, by its event, and what its hold says it is doing.
+const VERDICTS = { APPROVE: "your approval", REQUEST_CHANGES: "your request for changes" };
+const DOING = { APPROVE: "Approving", REQUEST_CHANGES: "Requesting changes", COMMENT: "Commenting" };
 
-const undone = (count, answered) => ({ tone: "ok", text: `Undone: ${sentWords(count, answered)}, back as ${answered && count === "no comment" ? "it was" : "they were"}.` });
+/** "your answer and your 3 comments", "your approval and your 3 comments", "your 3 comments", or "your answer". */
+const sentWords = (count, answered, event = null) => [VERDICTS[event] ?? null, answered ? "your answer" : null, count === "no comment" ? null : `your ${count}`].filter(Boolean).join(" and ") || "your review";
+
+const undone = (count, answered, event) => ({ tone: "ok", text: `Undone: ${sentWords(count, answered, event)}, back as ${(answered || VERDICTS[event]) && count === "no comment" ? "it was" : "they were"}.` });
+
+/** What the strip says of a pull request's review `done` that applied, as GitHub takes it or gives it back. */
+function postNote(done, words) {
+  if (!done) return null;
+  if (done.outcome === "refused") return { tone: "fail", text: `Not sent: ${sentence(done.why)} Your drafts and your words stay here.` };
+  switch (done.github?.state) {
+    case "posted": return { tone: "ok", text: `Posted on GitHub: ${words}.` };
+    case "failed": return { tone: "fail", text: `Not posted on GitHub: ${words}. The end says why.` };
+    case "unsure": return { tone: "warn", text: `GitHub may have ${words}. The end says what Priory does next.` };
+    default: return { tone: "ok", text: `Posting on GitHub: ${words}.` };
+  }
+}
+
+/** What the strip says while a review is held: a task's goes to its agent and GitHub, a pull request's to GitHub alone. */
+const holdWords = (pending, left, agent) => (agent
+  ? `Sending ${sentWords(pending.count, pending.answered)}. Nothing goes to the agent or GitHub for ${left} s.`
+  : `${DOING[pending.event] ?? DOING.COMMENT}${pending.count === "no comment" ? "" : ` with ${pending.count}`}. Nothing goes to GitHub for ${left} s.`);
 
 /**
- * The send and its undo for task `task`: `pending` is the review in its hold, from this device's tap
- * or from the read after a reload, and `note` what the last send or undo did.
+ * The send and its undo for task `task`, or for a pull request no task holds, whose review has no
+ * `agent`: `pending` is the review in its hold, from this device's tap or from the read after a
+ * reload, and `note` what the last send or undo did.
  */
-export function useReviewSend({ writes, held, sent = null, reread }) {
+export function useReviewSend({ writes, held, sent = null, reread, agent = true }) {
   const [pending, setPending] = useState(null);
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -38,12 +60,15 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
   // A hold this device did not start, read after a reload or from another device, shows too.
   // The call of the hold the person undid: its strip goes at once, though the read still holds it.
   const [gone, setGone] = useState(null);
-  const shown = useMemo(() => pending ?? (held && held.call !== gone ? { call: held.call, until: Date.parse(held.due), count: countWords(outgoing(held.comments ?? [])), answered: held.ask != null } : null), [pending, held, gone]);
+  // A pull request's review that applied: its note follows the post on GitHub, read by read.
+  const [followed, setFollowed] = useState(null);
+  const shown = useMemo(() => pending ?? (held && held.call !== gone ? { call: held.call, until: Date.parse(held.due), count: countWords(outgoing(held.comments ?? [])), answered: held.ask != null, event: held.event ?? null } : null), [pending, held, gone]);
   const until = shown?.until;
   const holding = shown?.call;
   // What the hold carries, for the note once it applies.
   const holdCount = shown?.count;
   const holdAnswered = shown?.answered;
+  const holdEvent = shown?.event;
   useEffect(() => {
     if (until == null) return undefined;
     // The hold ends on the server: the page reads what came of it a moment after, and says why
@@ -53,16 +78,18 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
       reread().then((read) => {
         const done = read?.sent?.find((one) => one.call === holding);
         if (done?.outcome === "refused") setNote({ tone: "fail", text: `Not sent: ${sentence(done.why)} Your drafts and your words stay here.` });
-        else if (done?.outcome === "applied") setNote({ tone: "ok", text: `Sent: ${sentWords(holdCount, holdAnswered)}.` });
+        else if (done?.outcome === "applied" && !agent) setFollowed({ call: holding, words: sentWords(holdCount, holdAnswered, holdEvent) });
+        else if (done?.outcome === "applied") setNote({ tone: "ok", text: `Sent: ${sentWords(holdCount, holdAnswered, holdEvent)}.` });
       }, () => {});
     }, Math.max(until - Date.now(), 0) + 700);
     return () => clearTimeout(timer);
-  }, [until, holding, holdCount, holdAnswered, reread]);
+  }, [until, holding, holdCount, holdAnswered, holdEvent, reread, agent]);
+  const followedNote = followed ? postNote(sent?.find((one) => one.call === followed.call), followed.words) : null;
   const lostHeld = lost != null && held?.call === lost.call;
   const lostDone = lost ? sent?.find((one) => one.call === lost.call) : null;
   let lostNote = null;
-  if (lostDone?.outcome === "applied") lostNote = lost.undo ? { tone: "fail", text: "Too late to undo: the review went out." } : { tone: "ok", text: `Sent: ${sentWords(lost.count, lost.answered)}.` };
-  else if (lostDone?.outcome === "withdrawn" && lost.undo) lostNote = undone(lost.count, lost.answered);
+  if (lostDone?.outcome === "applied") lostNote = lost.undo ? { tone: "fail", text: "Too late to undo: the review went out." } : { tone: "ok", text: `Sent: ${sentWords(lost.count, lost.answered, lost.event)}.` };
+  else if (lostDone?.outcome === "withdrawn" && lost.undo) lostNote = undone(lost.count, lost.answered, lost.event);
   else if (lostDone) lostNote = { tone: "fail", text: `Not sent: ${lostDone.outcome === "withdrawn" ? "it was undone." : sentence(lostDone.why) || "Priory refused it."} Your drafts stay here.` };
   else if (lost && !lostHeld) lostNote = { tone: "warn", text: "Not confirmed: the connection dropped before Priory answered. This page looks for the review on the server, and says what it finds." };
   // A daemon may apply the send seconds after the reply dropped: the page reads again a while.
@@ -80,17 +107,19 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
     const body = sendBody({ ...fields, call, hold });
     setNote(null);
     setLost(null);
+    setFollowed(null);
     setBusy(true);
     const count = countWords(outgoing(fields.drafts));
     const answered = Boolean(fields.answer);
-    if (hold) setPending({ call, until: clock() + hold, count, answered });
+    const event = fields.event ?? null;
+    if (hold) setPending({ call, until: clock() + hold, count, answered, event });
     const failed = await writes.send(body);
     setBusy(false);
     if (failed && dropped(failed.status)) {
       // The server may hold it, send it, or apply it seconds later: "Not confirmed" stays until a
       // read names the call.
       setPending((now) => (now?.call === call ? null : now));
-      setLost({ call, count, answered });
+      setLost({ call, count, answered, event });
       reread().catch(() => {});
       return false;
     }
@@ -101,7 +130,7 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
       return false;
     }
     if (!hold) {
-      setNote({ tone: "ok", text: `Sent: ${sentWords(count, answered)}.` });
+      setNote({ tone: "ok", text: `Sent: ${sentWords(count, answered, event)}.` });
       reread();
     }
     return true;
@@ -109,13 +138,13 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
   const undo = useCallback(async () => {
     if (!shown) return;
     const held = shown;
-    const { call, count, answered } = held;
+    const { call, count, answered, event } = held;
     setNote(null);
     setLost(null);
     setPending(null);
     setGone(call);
     const failed = await writes.undo(call);
-    if (!failed) setNote(undone(count, answered));
+    if (!failed) setNote(undone(count, answered, event));
     else if (failed.status === 409) setNote({ tone: "fail", text: "Too late to undo: the review went out." });
     else {
       // The review may still be held: the strip and its Undo stay, with the note beside them, as on
@@ -131,10 +160,10 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
       const done = read.sent?.find((one) => one.call === call);
       setPending((now) => (now?.call === call ? null : now));
       if (done?.outcome === "applied") setNote({ tone: "fail", text: "Too late to undo: the review went out." });
-      else if (done?.outcome === "withdrawn") setNote(undone(count, answered));
+      else if (done?.outcome === "withdrawn") setNote(undone(count, answered, event));
       else {
         setNote(null);
-        setLost({ call, count, answered, undo: true });
+        setLost({ call, count, answered, event, undo: true });
         return;
       }
       setGone(call);
@@ -143,8 +172,9 @@ export function useReviewSend({ writes, held, sent = null, reread }) {
   const clearNote = () => {
     setNote(null);
     setLost(null);
+    setFollowed(null);
   };
-  return { pending: shown, note: lost ? lostNote : note, busy, looking, send, undo, clearNote };
+  return { pending: shown, note: lost ? lostNote : note ?? followedNote, busy, looking, send, undo, clearNote, agent };
 }
 
 /** The strip that holds a sent review's undo, wherever the person is on the page. */
@@ -162,7 +192,7 @@ export const UndoBar = memo(function UndoBar({ sender }) {
     return (
       <div className="rvundo" role="status">
         <Countdown at={pending.until - HOLD_MS} ms={HOLD_MS} />
-        <span>{`Sending ${sentWords(pending.count, pending.answered)}. Nothing goes to the agent or GitHub for ${left} s.`}{note ? <b className="rvundonote">{` ${note.text}`}</b> : null}</span>
+        <span>{holdWords(pending, left, sender.agent)}{note ? <b className="rvundonote">{` ${note.text}`}</b> : null}</span>
         <button type="button" className="btn" aria-keyshortcuts="Z" onClick={sender.undo}>Undo<kbd>Z</kbd></button>
       </div>
     );
@@ -172,12 +202,13 @@ export const UndoBar = memo(function UndoBar({ sender }) {
 });
 
 /** One comment as the end lists it: where it is, then its text. A comment on code opens its lines. */
-const Out = memo(function Out({ draft, number = null, screen, onOpen }) {
+export const Out = memo(function Out({ draft, number = null, screen, onOpen, said = null }) {
   const where = draft.kind === "line" ? `${marked(draft.path).text} ${linesWords(draft)}` : `${screen ?? `Screenshot ${draft.evidence}`}, pin ${number}`;
   return (
     <li className="outrow" data-sends="">
       {draft.kind === "line" && onOpen ? <button type="button" className="outwhere mono" onClick={() => onOpen(draft)}>{where}</button> : <span className="outwhere mono">{where}</span>}
       <span className="outbody">{draft.body}</span>
+      {said ? <small className="outsaid">{said}</small> : null}
     </li>
   );
 });
@@ -186,7 +217,7 @@ const Out = memo(function Out({ draft, number = null, screen, onOpen }) {
  * "2 more below" at the foot of the end's list, while comments sit under the bottom of `scroller`:
  * a press scrolls to them. The options below the list stay where they are.
  */
-const MoreBelow = memo(function MoreBelow({ scroller, foot, sends }) {
+export const MoreBelow = memo(function MoreBelow({ scroller, foot, sends }) {
   const [below, setBelow] = useState(0);
   useEffect(() => {
     const element = scroller.current;
@@ -218,7 +249,7 @@ const MoreBelow = memo(function MoreBelow({ scroller, foot, sends }) {
   return <button type="button" className="rvmore" onClick={down}><Icon name="chevron-down" size="s15" />{`${below} more below`}</button>;
 });
 
-const Box = memo(function Box({ tone, icon, title, text, children }) {
+export const Box = memo(function Box({ tone, icon, title, text, children }) {
   return (
     <section className={`outbox ${tone ?? ""}`}>
       <div className="outhead"><Icon name={icon} size="s15" /><div><b>{title}</b>{text ? <p>{text}</p> : null}</div></div>
@@ -229,7 +260,7 @@ const Box = memo(function Box({ tone, icon, title, text, children }) {
 
 /** What the latest sent review did, when it left something to do: a copy that did not reach GitHub. */
 /** Post again and copy, for a review GitHub does not have. */
-const PostAgain = memo(function PostAgain({ review, onRetry, retrying }) {
+export const PostAgain = memo(function PostAgain({ review, onRetry, retrying }) {
   const lines = review.comments.filter((one) => one.kind === "line");
   const copy = () => navigator.clipboard?.writeText(lines.map((one) => `${one.path} ${linesWords(one)}\n${one.body}`).join("\n\n"));
   return (

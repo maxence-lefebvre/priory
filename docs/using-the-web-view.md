@@ -65,6 +65,13 @@ your tailnet can connect.
 
 2. On the phone, open that address and paste the token.
 
+A review goes to GitHub in your name, so the view sends one only when it can tell
+that no run sent it. Through `tailscale serve`, and on the machine itself, a send works. Through
+an `ssh -L` tunnel, the view reads as usual, but a send gets `403`: `sshd` holds the tunnel's end,
+and Priory cannot tell it from a run that hides its connection. Send it from the machine itself or
+through `tailscale serve` instead.
+[reviews.md](daemon/reviews.md#a-pull-request-no-task-holds) says what the check sees.
+
 ## 4. Install it on the phone
 
 - iPhone or iPad: tap Share, then Add to Home Screen, and open Priory from the Home Screen. iOS
