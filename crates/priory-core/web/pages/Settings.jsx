@@ -1,256 +1,272 @@
-// Settings: Appearance, with the keyboard setting, and Notifications (DESIGN.md, Settings). A phone opens them from the factory menu.
-import { BackTop } from "../components/PhonePage.jsx";
-import { memo, useEffect, useState } from "react";
-import { pick } from "../appearance.js";
+// Settings (DESIGN.md, Settings): one page of rows under an index, at /menu. A phone lists the
+// groups and opens one at a time. Flows, Journals and Memory candidates keep their full pages under it.
+import { memo, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
-import { KeysBox } from "../components/KeysSheet.jsx";
-import { Segmented } from "../components/Segmented.jsx";
+import { BackTop, PageTop } from "../components/PhonePage.jsx";
+import { GroupFailed, SecondPress, SetRow } from "../components/SetRow.jsx";
 import { TitleBar } from "../components/TitleBar.jsx";
-import { useStore } from "../hooks/useData.js";
-import { PUSH_KINDS, confirmPush, saveKinds } from "../push.js";
-import { guideOnOpen, keepGuideOnOpen } from "../review.js";
-import { KEPT_KINDS, api, post } from "../session.js";
-import { store } from "../store.js";
-import { DeskPreview } from "./Desk.jsx";
-import { listClass, usePlace } from "./place.js";
+import { autopilotView, memoryTag, plural } from "../desk.js";
+import { floorOf } from "../floor.js";
+import { searchOf } from "../frame.js";
+import { useDesk, usePageReads, useQueue, useStore, useTasks } from "../hooks/useData.js";
+import { useFlows } from "../hooks/useFlows.js";
+import { useJournals, useOwners } from "../hooks/useJournals.js";
+import { journalHref, ownerOf, summary } from "../journals.js";
+import { visible } from "../md.js";
+import { request } from "../reads/request.js";
+import { refresh } from "../data.js";
+import { session, signOut } from "../session.js";
+import { taskViews } from "../tasks.js";
+import { ago, clock } from "../times.js";
+import { AppearanceRows, modeWords, themeName } from "./Appearance.jsx";
+import { pilot, turnOff } from "./Desk.jsx";
+import { Flows } from "./Flows.jsx";
+import { Journals } from "./Journals.jsx";
+import { Memories } from "./Memories.jsx";
+import { NotFound } from "./NotFound.jsx";
+import { NotificationRows, PUSH_SHORT, checkPush, push } from "./Notifications.jsx";
+import { usePlace } from "./place.js";
 
-// Notifications on this device: its status, a request in flight, and why the last one failed, and
-// the browser's install prompt, kept until the person taps Install. `check` counts status reads, so a
-// read that a tap or a newer read overtook is dropped.
-export const push = store({ status: null, kinds: null, busy: false, error: null, check: 0, checking: false, install: null });
-const change = (part) => push.set({ ...push.get(), ...part });
-
-// The browser offers to install only once the page handles this; the Notifications screen shows it.
-if (typeof window !== "undefined") {
-  addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    change({ install: event });
-  });
-}
-
-export const Settings = memo(function Settings() {
-  const { size, section } = usePlace();
-  const compact = size === "compact";
-  const screen = section === "notifications" ? <Notifications titled={compact} /> : <Appearance titled={compact} />;
-  const top = compact ? <BackTop href="/menu" label="Menu" /> : <TitleBar title={section === "notifications" ? "Notifications" : "Appearance"} />;
-  return <div className={listClass(size, "list ")}>{top}{screen}</div>;
-});
-
-const NotificationsLink = () => (
-  <ul className="links"><li><a href="/menu/notifications"><Icon name="bell" size="s20" />Notifications<span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li></ul>
-);
-
-// Appearance
-export const THEMES = [
-  ["cobalt", "Cobalt", "The default. Ink on white, cobalt for actions and your turn, red for what stopped."],
-  ["graphite", "Graphite", "A grey ramp, ink actions and one amber for what waits on you."],
-  ["indigo", "Indigo", "Ink emphasis with an indigo action."],
-  ["ink", "Ink", "Monochrome. What needs you is printed in solid ink."],
-  ["parchment", "Parchment", "Parchment and iron-gall ink, rubric red and lapis."],
-  ["abbey", "Abbey", "Vellum, lapis and gold, rubric red."],
-  ["slate", "Slate", "Cool blue-grey grounds, one gold for your turn and crimson for what stopped."],
+/** The groups, in the index's order: each one's key in `?group=`, its name and its icon. */
+const GROUPS = [
+  ["appearance", "Appearance", "settings"],
+  ["factory", "Factory", "server"],
+  ["notifications", "Notifications", "bell"],
+  ["workflows", "Workflows", "workflow"],
+  ["journals", "Journals", "journal"],
+  ["memories", "Memories", "brain"],
+  ["signout", "Sign out", "log-out"],
 ];
-const MODES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+const groupHref = (key) => `/menu?group=${key}`;
+const PANELS = { workflows: Flows, journals: Journals, memories: Memories };
 
-
-// Space or Enter picks a theme, which is no button.
-const pickKey = (event, choose) => {
-  if (event.key !== " " && event.key !== "Enter") return;
-  event.preventDefault();
-  choose();
-};
-
-/** `titled` draws the screen's own title, where no title bar names it. */
-export const Appearance = memo(function Appearance({ titled = true }) {
-  const root = document.documentElement;
-  const [{ mode, theme }, set] = useState(() => ({ mode: root.dataset.mode, theme: root.dataset.theme }));
-  const choose = (name, value) => {
-    pick(name, value);
-    set({ mode: root.dataset.mode, theme: root.dataset.theme });
-  };
-  return (
-    <div className="scroll"><div className="screen">
-      {titled ? <h1>Appearance</h1> : null}
-      <h2 id="mode-label">Mode</h2>
-      <Segmented options={MODES} value={mode} onPick={(value) => choose("mode", value)} labelledBy="mode-label" />
-      <h2 id="theme-label">Theme</h2>
-      <div className="themes" role="radiogroup" aria-labelledby="theme-label">{THEMES.map(([key, name, line]) =>
-        <div key={key} className="theme" role="radio" tabIndex={0} aria-checked={theme === key ? "true" : "false"} aria-label={name} onClick={() => choose("theme", key)} onKeyDown={(event) => pickKey(event, () => choose("theme", key))}>
-          <div className="previews" aria-hidden="true" inert>
-            <div className="preview" data-theme={key} data-mode="light"><DeskPreview /></div>
-            <div className="preview" data-theme={key} data-mode="dark"><DeskPreview /></div></div>
-          <span className="name">{name}<span className="radio" /></span><p>{line}</p></div>)}</div>
-      <p className="note">A theme changes color and type only. Every screen keeps the same layout.</p>
-      <h2>Keyboard</h2>
-      <KeysBox className="push-kind" />
-      <h2>Review</h2>
-      <GuideBox /></div>
-      <NotificationsLink /></div>
-  );
-});
-
-/** Whether a review's guide starts as the review opens, on this device. */
-const GuideBox = memo(function GuideBox() {
-  const [on, setOn] = useState(guideOnOpen);
-  const change = (next) => {
-    keepGuideOnOpen(next);
-    setOn(next);
-  };
-  return <label className="push-kind"><input type="checkbox" checked={on} onChange={(event) => change(event.target.checked)} /><span>Start a review's guide when the review opens, on this device</span></label>;
-});
-
-// Notifications
-// iOS lets only a Home Screen web app subscribe, so Safari in a tab lacks PushManager.
-const iosTab = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
-
-const pushIo = {
-  send: (body) => post("/api/push/subscribe", body),
-  async kept() {
-    const hit = await (await caches.open("priory-push")).match(KEPT_KINDS);
-    return hit ? hit.json().catch(() => null) : null;
-  },
-  async keep(kinds) {
-    const cache = await caches.open("priory-push");
-    if (!kinds) return cache.delete(KEPT_KINDS);
-    return cache.put(KEPT_KINDS, new Response(JSON.stringify(kinds)));
-  },
-};
-
-async function pushStatus() {
-  if (!window.isSecureContext) return { status: "insecure" };
-  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-    return { status: iosTab() ? "install" : "unsupported" };
-  }
-  if (Notification.permission === "denied") return { status: "blocked" };
-  const registration = await navigator.serviceWorker.ready;
-  const subscription = await registration.pushManager.getSubscription();
-  if (!subscription) return { status: "off" };
-  // The browser keeps a subscription the daemon may have dropped or never stored: send it again.
-  // Only the daemon's refusal ends it; a dropped connection or a stopped daemon proves nothing.
-  const { status, kinds, confirmed } = await confirmPush(subscription.toJSON(), pushIo)
-    .catch(() => ({ status: 0, kinds: null, confirmed: false }));
-  if (status === 200) return { status: confirmed ? "on" : "unconfirmed", kinds };
-  if (status !== 422) return { status: "unconfirmed" };
-  await subscription.unsubscribe().catch(() => {});
-  return { status: "off" };
+/** The group an address opens: `?group=`, or a group's old path such as `/menu/appearance`. */
+function groupOf(href, menu) {
+  const named = menu ? (Object.hasOwn(PANELS, menu) ? null : menu) : new URLSearchParams(searchOf(href)).get("group");
+  return GROUPS.some(([key]) => key === named) ? named : null;
 }
 
-/** Reads this device's status once, unless a read or a tap is under way. */
-function checkPush() {
-  const { status, checking } = push.get();
-  if (status !== null || checking) return;
-  const check = push.get().check + 1;
-  change({ check, checking: true });
-  const settle = ({ status, kinds = null }) => {
-    if (check === push.get().check) change({ status, kinds, checking: false });
-  };
-  pushStatus().then(settle, () => settle({ status: "unsupported" }));
+const More = ({ href, children }) => <a className="setmore" href={href}>{children}<Icon name="chevron-right" size="s15" /></a>;
+
+// The words of a machine's state, as its band on the floor says them.
+function machineState(band) {
+  if (band.never) return "Away, never seen alive";
+  if (band.silent) return band.seen ? `Away since ${clock(band.seen)}` : "Away";
+  return band.here ? "The machine this page is served from" : "Heard from in the last 10 minutes";
 }
 
-const PUSH_NOTES = {
-  on: "On for this device.",
-  unconfirmed: "On in this browser, but the daemon did not confirm it. Check that the daemon runs, then reload the page.",
-  blocked: "Notifications are blocked for this site. Allow them in the browser's site settings, then come back.",
-  install: "On iPhone and iPad, only Priory on the Home Screen can get notifications. Tap Share, then Add to Home Screen, and open Priory from there.",
-  insecure: "Notifications need HTTPS. Open Priory at its https address, such as the one tailscale serve gives, or at localhost on this machine.",
-  unsupported: "This browser cannot get notifications from a web page.",
-};
+function machineCounts(band) {
+  const parts = [band.running ? `${band.running} running` : null, band.stopped.length ? `${band.stopped.length} stopped` : null].filter(Boolean);
+  return parts.length ? parts.join(", ") : "Nothing runs";
+}
 
-/** The checkboxes of the kinds the daemon replied with; nothing for a daemon with none. */
-export const KindBoxes = memo(function KindBoxes({ kinds, busy }) {
-  if (!kinds) return null;
-  const rows = PUSH_KINDS.filter(([kind]) => kind in kinds);
+const Machines = memo(function Machines() {
+  const tasks = useTasks();
+  const queue = useQueue();
+  if (!tasks.data) return tasks.error ? <GroupFailed what="the machines" error={tasks.error} onRetry={refresh} /> : null;
+  const rows = taskViews(tasks.data.tasks ?? []).active.map((task) => ({ task }));
+  const bands = floorOf(rows, [], queue.data?.unheard, queue.data?.runner ?? "").filter((band) => band.name !== null);
+  return bands.map((band) => (
+    <SetRow key={band.name} className={band.silent ? "setmachine away" : "setmachine"} title={<><i className="sig" aria-hidden="true" />{band.name || "This machine"}</>} line={machineState(band)}>
+      <span className="setval">{machineCounts(band)}</span>
+    </SetRow>
+  ));
+});
+
+const Autopilot = memo(function Autopilot() {
+  const desk = useDesk();
+  const off = useStore(pilot);
+  const failed = Boolean(useStore(session).failed);
+  if (!desk.data) return null;
+  const autopilot = desk.data.autopilot;
+  const view = autopilotView(autopilot, off, failed && desk.dataUpdatedAt ? new Date(desk.dataUpdatedAt).toISOString() : null, { clock, ago });
+  if (!view) return <SetRow title="Autopilot · Off" line="It answers eligible asks with their recommendation for a while, on every machine of this factory. Start it with priory autopilot on." />;
   return (
     <>
-      <fieldset className="push-kinds"><legend>Notify this device about</legend>{rows.map(([kind, name, line]) =>
-        <label key={kind} className="push-kind"><input type="checkbox" id={`push-kind-${kind}`} checked={Boolean(kinds[kind])} aria-disabled={String(busy)} onChange={(event) => chooseKind(kind, event.target.checked)} /><span><b>{name}</b><span>{line}</span></span></label>)}</fieldset>
-      {rows.some(([kind]) => kinds[kind]) ? null : <p className="note" role="status">Nothing is chosen, so this device gets no notification.</p>}
-      <p className="note">Each device keeps its own choice. A change applies at once.</p>
+      <SetRow className="setapart" title="Autopilot · On" said={<span className={view.error ? "setline t-danger" : "setline"}>{`${view.words} It runs for every machine of this factory.`}</span>}>
+        <SecondPress id="set-autopilot-off" label={view.label} again="turn autopilot off" disabled={view.busy} onPress={() => turnOff(autopilot?.window ?? off.window)} />
+      </SetRow>
+      {off.notice ? <p className="note setnote" role="status">{off.notice}</p> : null}
     </>
   );
 });
 
-const install = () => {
-  push.get().install?.prompt();
-  change({ install: null });
-};
-
-const Notifications = memo(function Notifications({ titled }) {
-  const { status, kinds, busy, error, install: offered } = useStore(push);
-  useEffect(checkPush, [status]);
-  const button = status === "on" || status === "unconfirmed"
-    ? <button type="button" className="btn secondary" aria-disabled={String(busy)} onClick={() => turnPush(false)}>Turn off notifications</button>
-    : status === "off" ? <button type="button" className="btn primary" aria-disabled={String(busy)} onClick={() => turnPush(true)}>Turn on notifications</button> : null;
+const FactoryRows = memo(function FactoryRows() {
+  const { factory } = usePlace();
+  const repos = useQuery({ ...request(), enabled: usePageReads() }).data?.repos;
+  const named = repos?.length ? ` Its repositories: ${repos.join(", ")}.` : "";
   return (
-    <div className="scroll"><div className="screen">
-      {titled ? <h1>Notifications</h1> : null}
-      <p>Get a notification on this device when something waits on you. It shows a title and opens the item. A snoozed item sends nothing.</p>
-      {PUSH_NOTES[status] ? <p className="note" role="status"><Icon name={status === "on" ? "check" : "unplug"} size="s15" /><span>{PUSH_NOTES[status]}</span></p> : null}
-      {error ? <p className="note warn" role="alert"><Icon name="unplug" size="s15" /><span>{error}</span></p> : null}
-      {status === "on" ? <KindBoxes kinds={kinds} busy={busy} /> : null}
-      {button ? <div className="push-row">{button}</div> : null}
-      {offered ? <div className="push-row"><button type="button" className="btn secondary" onClick={install}>Install Priory</button>
-        <p className="note">Installing opens Priory in its own window, so notifications reach it with no tab open.</p></div> : null}
-    </div></div>
+    <>
+      <SetRow title={factory ?? "This factory"} line={`Tasks, asks and history come from this factory, on each machine below.${named}`} />
+      <Machines />
+      <Autopilot />
+    </>
   );
 });
 
-// The VAPID key as the bytes PushManager.subscribe takes.
-const keyBytes = (base64url) => Uint8Array.from(atob(base64url.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0));
+// "3 tasks use it now", from the active tasks that name the workflow.
+const usedWords = (count) => (count ? `${plural(count, "task")} ${count === 1 ? "uses" : "use"} it now.` : "No task uses it now.");
+const flowId = (name) => `flow-${name.replace(/[^\w-]/g, "_")}`;
 
-async function turnPush(on) {
-  if (push.get().busy) return;
-  change({ busy: true, error: null, checking: false, check: push.get().check + 1 });
-  try {
-    if (on) {
-      // iOS asks only from a tap, so this is the first await after it.
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") return void change({ status: permission === "denied" ? "blocked" : "off" });
-      const { key } = await api("/api/push/key");
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
-      // A browser subscription the daemon never stored would read "On" and get nothing.
-      try {
-        const { status, body, kinds, confirmed } = await confirmPush(subscription.toJSON(), pushIo);
-        if (status !== 200) throw new Error(body.error || `the server answered ${status}`);
-        change({ kinds, status: confirmed ? "on" : "unconfirmed" });
-      } catch (error) {
-        await subscription.unsubscribe().catch(() => {});
-        throw error;
-      }
-      return;
-    }
-    const subscription = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-    if (subscription) {
-      const { status, body } = await post("/api/push/unsubscribe", { endpoint: subscription.endpoint });
-      if (status !== 200) throw new Error(body.error || `the server answered ${status}`);
-      await subscription.unsubscribe();
-    }
-    change({ status: "off" });
-  } catch (error) {
-    const verb = on ? "turn on" : "turn off";
-    const why = error instanceof TypeError ? "the connection dropped" : error.message;
-    change({ error: `Could not ${verb} notifications: ${why}. Check that the daemon runs, then try again.` });
-  } finally {
-    change({ busy: false });
-  }
+const WorkflowRows = memo(function WorkflowRows() {
+  const flows = useFlows();
+  const tasks = useTasks().data;
+  if (!flows.data) return flows.error ? <GroupFailed what="the workflows" error={flows.error} onRetry={() => flows.refetch()} /> : null;
+  const active = tasks ? taskViews(tasks.tasks ?? []).active : null;
+  const { workflows } = flows.data;
+  if (!workflows.length) return <SetRow title="No workflow yet" line="This factory has no workflows. Add one under workflows/, and each shows here with its steps." />;
+  return (
+    <>
+      {workflows.map((workflow) => (
+        <SetRow key={workflow.name} className="setflow setwide" title={<a href={`/menu/workflows#${flowId(workflow.name)}`}>{workflow.name}</a>} line={active ? usedWords(active.filter((task) => task.workflow === workflow.name).length) : null}>
+          <span className="setchain" aria-label={`Steps: ${workflow.steps.map((step) => step.id).join(", then ")}`}>{workflow.steps.map((step, at) => <span key={step.id}>{at ? <Icon name="arrow-right" size="s13" /> : null}<span className="mono">{step.id}</span></span>)}</span>
+        </SetRow>
+      ))}
+      <More href="/menu/workflows">Open the flows, drawn step by step</More>
+    </>
+  );
+});
+
+const JournalRows = memo(function JournalRows() {
+  const journals = useJournals();
+  const owners = useOwners();
+  const abbots = usePlace().factoryAbbots ?? [];
+  if (!journals.data) return journals.error ? <GroupFailed what="the journals" error={journals.error} onRetry={() => journals.refetch()} /> : null;
+  const list = journals.data.journals;
+  if (!list.length) return <SetRow title="No journal yet" line="A trigger with a [journal] table keeps one, and its runs write to it." />;
+  return (
+    <>
+      {list.map((journal) => {
+        const owner = owners ? ownerOf(journal.trigger, owners) : null;
+        const abbot = owner ? abbots.find((each) => each.id === owner) : null;
+        const said = journal.summary ? summary(journal.summary) : null;
+        return (
+          <a key={journal.trigger} className="setrow setjournal" href={journalHref(journal.trigger, "entries", owners)}>
+            <span className="setbody">
+              {abbot ? <span className="by"><Face name={abbot.name} path={abbot.avatar} /><b>{abbot.name}</b><span className="mono">{journal.trigger}</span></span> : <b className="mono">{journal.trigger}</b>}
+              {said ? <span className="setline">{said}</span> : <span className="setline t-dim">No entry yet.</span>}
+            </span>
+            <Icon name="chevron-right" size="s15" />
+          </a>
+        );
+      })}
+      <More href="/menu/journals">Open every journal</More>
+    </>
+  );
+});
+
+const MemoryRows = memo(function MemoryRows() {
+  const desk = useDesk();
+  if (!desk.data) return desk.error ? <GroupFailed what="the memory candidates" error={desk.error} onRetry={refresh} /> : null;
+  const candidates = desk.data.items.find((item) => item.kind === "memories")?.candidates ?? [];
+  if (!candidates.length) return <SetRow title="No memory candidate waits" line="Agents write them with the remember and forget tools. Each one shows here and on your Desk." />;
+  return (
+    <>
+      {candidates.map((candidate) => (
+        <SetRow key={candidate.id} className="setmemory setwide" title={<a className="mono" href="/menu/memories">{visible(candidate.name ?? "")}</a>} line={visible(candidate.description ?? "")}>
+          <span className={memoryTag(candidate).warn ? "tag t-warn" : "tag"}>{memoryTag(candidate).label}</span>
+        </SetRow>
+      ))}
+      <More href="/menu/memories">{`Review ${candidates.length === 1 ? "it" : `all ${candidates.length}`}`}</More>
+    </>
+  );
+});
+
+const SignOutRow = memo(function SignOutRow() {
+  return (
+    <SetRow className="setapart" title="Sign out of this device" line="This browser forgets its token. Every other device stays signed in.">
+      <SecondPress id="sign-out" label="Sign out" again="sign out" onPress={() => signOut(null)} />
+    </SetRow>
+  );
+});
+
+const ROWS = { appearance: AppearanceRows, factory: FactoryRows, notifications: NotificationRows, workflows: WorkflowRows, journals: JournalRows, memories: MemoryRows, signout: SignOutRow };
+const Rows = ({ group }) => {
+  const Group = ROWS[group];
+  return <Group />;
+};
+
+const Section = memo(function Section({ group, name }) {
+  return <section id={`set-${group}`} className="setgroup" aria-labelledby={`set-${group}-h`}><h2 id={`set-${group}-h`}>{name}</h2><Rows group={group} /></section>;
+});
+
+/** A wide screen: the index beside every group, scrolled to the one the address names. */
+const Wide = memo(function Wide({ group }) {
+  useEffect(() => {
+    if (group) document.getElementById(`set-${group}`)?.scrollIntoView({ block: "start" });
+  }, [group]);
+  return (
+    <div className="list page setpage">
+      <TitleBar title="Settings" />
+      <div className="scroll">
+        <div className="setpane">
+          <nav className="setindex" aria-label="Groups of settings">{GROUPS.map(([key, name]) => <a key={key} href={groupHref(key)} aria-current={key === group ? "location" : undefined}>{name}</a>)}</nav>
+          <div className="setgroups">{GROUPS.map(([key, name]) => <Section key={key} group={key} name={name} />)}</div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+// What a phone's index says under each group's name, from what is read already.
+function useLines() {
+  const desk = useDesk().data;
+  const journals = useJournals().data?.journals;
+  const flows = useFlows().data?.workflows;
+  const { status } = useStore(push);
+  // The index says this device's state in words, so it reads it as the group does.
+  useEffect(checkPush, [status]);
+  const { factory } = usePlace();
+  const root = document.documentElement.dataset;
+  const candidates = desk?.items.find((item) => item.kind === "memories")?.candidates;
+  return {
+    appearance: `${themeName(root.theme)}, ${modeWords(root.mode)}`,
+    factory: factory ? `${factory}, its machines and autopilot` : "Its machines and autopilot",
+    notifications: PUSH_SHORT[status] ?? "Reading this device…",
+    workflows: flows ? plural(flows.length, "workflow") : "Each one's steps",
+    journals: journals ? plural(journals.length, "journal") : "What each trigger keeps",
+    memories: candidates ? (candidates.length ? `${plural(candidates.length, "candidate")} waiting` : "No candidate waits") : "Candidates agents wrote",
+  };
 }
 
-// A refused save shows the choice as it was. A lost reply proves nothing, so the boxes hide until the
-// next status read.
-async function chooseKind(kind, on) {
-  if (push.get().busy) return;
-  const before = push.get().kinds;
-  change({ busy: true, error: null, kinds: { ...before, [kind]: on } });
-  try {
-    const subscription = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-    if (!subscription) throw new Error("this browser is no longer subscribed");
-    const kinds = await saveKinds(subscription.toJSON(), { [kind]: on }, before, pushIo);
-    change({ kinds, status: kinds ? "on" : "unconfirmed" });
-  } catch (error) {
-    const why = `Could not save what this device gets: ${error.message}.`;
-    change({ kinds: before, error: `${why} Check that the daemon runs, then try again.` });
-  } finally {
-    change({ busy: false });
+/** A phone's index: a row per group, then Sign out apart from them. */
+const PhoneIndex = memo(function PhoneIndex() {
+  const lines = useLines();
+  return (
+    <div className="flat">
+      <PageTop title="Settings" />
+      <div className="scroll setpage">
+        <ul className="links setphone">{GROUPS.filter(([key]) => key !== "signout").map(([key, name, icon]) => (
+          <li key={key}><a href={groupHref(key)}><Icon name={icon} size="s20" /><span className="mrow"><span className="mname">{name}</span><span className="mmeta">{lines[key]}</span></span><span className="chev"><Icon name="chevron-right" size="s15" /></span></a></li>
+        ))}</ul>
+        <div className="setgroup setphonegroup"><SignOutRow /></div>
+      </div>
+    </div>
+  );
+});
+
+/** A phone's group: its rows alone, under a back link to the index. */
+const PhoneGroup = memo(function PhoneGroup({ group }) {
+  const name = GROUPS.find(([key]) => key === group)[1];
+  return (
+    <div className="flat">
+      <BackTop href="/menu" label="Settings" />
+      <div className="scroll setpage"><section className="setgroup setphonegroup" aria-labelledby="set-group-h"><h1 id="set-group-h">{name}</h1><Rows group={group} /></section></div>
+    </div>
+  );
+});
+
+/** `/menu`, a group of it, or a full page under it: Flows, Journals or Memory candidates. */
+export const Settings = memo(function Settings() {
+  const { size, at, href } = usePlace();
+  const group = groupOf(href, at.menu);
+  if (at.menu && !group) {
+    const Panel = Object.hasOwn(PANELS, at.menu) ? PANELS[at.menu] : NotFound;
+    return <Panel />;
   }
-}
+  if (size !== "compact") return <Wide group={group} />;
+  return group ? <PhoneGroup group={group} /> : <PhoneIndex />;
+});
+

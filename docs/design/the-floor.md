@@ -7,7 +7,7 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. It also redraws History's costs and gives each abbot three views. This note turns
 that prototype into slices that each ship alone, and decides what the prototype left open.
 
-Status: slices 1 to 12 are on `main`.
+Status: slices 1 to 13 are on `main`.
 
 ## What is settled
 
@@ -375,10 +375,16 @@ and dark.
     `triage` journal entries, and the directory each abbot's last line from its `said` entries.
     Five facts of the prototype have no record and are left out: Wake now, a measured value against
     a threshold, a note under each step, a cadence that changes during a rollout, and Unread.
-13. **Settings and the rest.** One page of rows with its index: Appearance, Factory with its
-    machines and autopilot, Notifications, Workflows, Journals, Memories and Sign out. Then Search's
-    Commands, the state pages, and the removal of the rail and the old Work views, which knip then
-    confirms.
+13. **Settings and the rest.** Built. One page of rows with its index: Appearance, Factory with its
+    machines and autopilot, Notifications, Workflows, Journals, Memories and Sign out. The factory
+    menu and its sheet are gone, and the factory's name links to Settings' Factory group. Search's
+    Do group gains Switch theme. A journal's summary shows its plain words, not its Markdown. Proof:
+    stories of one machine and several, no workflow, a journal and a memory candidate waiting,
+    notifications blocked, offline, a read that failed and a second factory's name. Two facts of
+    the prototype have no record and are left out: the version, which no endpoint gives, and the
+    switch between factories, since a server serves one factory. Left for later: Switch factory in
+    Search, which waits on that switch, and the class names in `app.css` that no source names,
+    most of them built from a state at run time, which need a check by hand.
 
 Slices 5, 6, 9 and 11 rebuild no bundle, so they run beside any other slice and beside each other.
 Every other slice rebuilds `dist/app.js`, so they run one after another. Slice 7 waits for 1, 5

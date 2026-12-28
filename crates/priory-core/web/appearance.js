@@ -13,6 +13,13 @@ export function pick(name, value) {
   if (name === "mode") mode.set(value);
 }
 
+/** Flips the mode between light and dark, from what the page shows now, and keeps it on this device. */
+export function flipMode() {
+  const pinned = mode.get();
+  const dark = pinned === "dark" || (pinned !== "light" && Boolean(globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches));
+  pick("mode", dark ? "light" : "dark");
+}
+
 /** Whether the Desk offers Cobalt: a theme was picked on this device, it is not Cobalt, and the offer was never answered. */
 export function offersCobalt() {
   const theme = localStorage.getItem("priory.theme");

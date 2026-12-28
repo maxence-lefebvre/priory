@@ -278,7 +278,7 @@ closed. The person turns them on in the view's Settings on each device. The brow
 with the daemon's public key, which the daemon makes once in [Priory home](home.md#push-keys), and
 the page sends the subscription to `POST /api/push/subscribe`. Like every write, it needs the
 token, passes the Origin rule, and reaches the daemon on its socket. The page sends it again the
-first time the Notifications screen opens after a load, so a daemon that lost it, such as with a
+first time Settings' Notifications group draws after a load, so a daemon that lost it, such as with a
 new state file, gets it back.
 
 The state queues a notification in the same transaction as the change, and only while a browser

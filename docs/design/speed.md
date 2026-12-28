@@ -7,8 +7,8 @@ state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for 
 and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
 
 Status: designed. The benchmark is on `main`, the browser's side with it. Fixes 1, 2, 4, 5, 6 and
-7 are built, the server's half of fix 3, and the first part of fix 9. Fix 1: a pass's messages phase now costs 1 read and 1 acknowledgement for
-100 messages, and 1 publish for 20 queued ones. The table below holds the numbers from before them.
+7 are built, the server's half of fix 3, and the first part of fix 9. Fix 1: a pass's messages
+phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20 queued ones. The table below holds the numbers from before them.
 
 ## What was measured
 
@@ -225,6 +225,23 @@ five minutes, each with 0.8 to 2.5 s in the log. The tick log names the phase an
 command, a 0 s tmux call, so the rest of the phase is work on the state that the benchmark's seed
 does not hold. Finding it means timing each part of the phase on that daemon.
 
+On one daemon, 42 ticks of a day took over 10 s, and in them a median of 7.7 s of the messages
+phase sat in no named cost, at most 14.5 s. A profile there named `watches::post`, which reads the
+whole inbox for each task done in the last 10 minutes. Slice 10 makes the line name such a call:
+the three slowest parts of the longest phase, such as `watches 7.2s`, the drain's messages, and
+each statement of 100 ms or more by its verb and first table (see
+[home.md](../daemon/home.md#long-ticks)). 10,000 parts take 6 ms in a debug build, 0.6 µs each,
+and a pass times a few dozen.
+
+The worst COMMIT there, 8.6 s, is not a checkpoint. SQLite reports a statement's time before it
+runs the checkpoint that follows a commit, so that checkpoint was never in the COMMIT time. On a
+496 MB file on this machine's disk, at load 9, 2,000 commits of one row had a worst of 64 to 83 ms
+with the checkpoint after the commit, and 50 to 99 ms with a passive checkpoint on another
+connection each second: no difference over the noise. So the checkpoint stays where SQLite runs it,
+and the line now gives its time and the pages the commits wrote. A COMMIT of few pages that takes
+seconds waits on the sync of a busy disk; `synchronous` stays FULL, since NORMAL would lose the
+last commits on a power cut.
+
 The hooks and commands an agent runs take 2 to 50 ms, under what a person notices: they need no
 fix.
 
@@ -256,6 +273,7 @@ fix.
 7. Built. The browser's first draw and a refresh at a 4 times CPU throttle, in the benchmark.
 8. Built. Make a start's worktree and detached checkout on a thread (fix 8).
 9. Not built. Add back an action's worktree on a thread, as fix 8 does for a start's.
-10. Not built. Time each part of the messages phase in the tick log, to find the live 10 s passes.
+10. Built. Time each part of the messages phase in the tick log, its statements over 100 ms, its
+    checkpoints and the pages its commits wrote, to find the live 10 s passes.
 11. Built, the first part. Keep the page's copy off the refresh, and start the first reads in
     `boot.js` (fix 9). Not built: rows that do not draw again when only the revision moves.

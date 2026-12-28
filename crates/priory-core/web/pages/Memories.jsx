@@ -1,5 +1,6 @@
 // Memory candidates (DESIGN.md, Memory candidates): each candidate's full text, then Accept and Drop.
 import { BackTop } from "../components/PhonePage.jsx";
+import { TitleBar } from "../components/TitleBar.jsx";
 import { memo, useEffect } from "react";
 import { ARM_MS } from "../asks.js";
 import { Countdown } from "../components/Countdown.jsx";
@@ -66,14 +67,16 @@ export const Memories = memo(function Memories() {
   // An Accept armed here does not outlive the page.
   useEffect(() => disarmMemory, []);
   const n = candidates.length;
+  const compact = size === "compact";
+  const Head = compact ? "h1" : "h2";
   return (
     <div className={listClass(size, "list page")}>
-      <BackTop href="/menu" label="Menu" />
+      {compact ? <BackTop href="/menu?group=memories" label="Settings" /> : <TitleBar title="Memory candidates" back={{ href: "/menu?group=memories", label: "Settings" }} />}
       {desk ? <div className="scroll">
-        <div className="ask mhead"><h1 className="question">{plural(n, "memory candidate")}</h1>
+        <div className="ask mhead"><Head className="question">{plural(n, "memory candidate")}</Head>
           <p className="note"><Icon name="brain" size="s15" /><span>An agent wrote each one. Accept gives it to every task&apos;s runs, on every runner. Drop discards it, and the task that wrote it stops getting it.</span></p></div>
         {n ? candidates.map((candidate) => <Candidate key={candidate.id} candidate={candidate} />) : <p className="empty">No memory candidate waits. Agents write them with the remember and forget tools.</p>}
-      </div> : <><h1 className="sr">Memory candidates</h1><PageState what="memory candidates" error={error} /></>}
+      </div> : <>{compact ? <h1 className="sr">Memory candidates</h1> : null}<PageState what="memory candidates" error={error} /></>}
     </div>
   );
 });

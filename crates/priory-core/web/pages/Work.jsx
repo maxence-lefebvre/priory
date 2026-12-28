@@ -23,7 +23,7 @@ import { PageState } from "../components/PageState.jsx";
 import { PageTop } from "../components/PhonePage.jsx";
 import { MenuItem, PopMenu } from "../components/PopMenu.jsx";
 import { RemoteActs, Say } from "../components/RemoteActs.jsx";
-import { SLIDE, Settled, keepEscape, plugins, sensors } from "../components/RailAbbots.jsx";
+import { SLIDE, Settled, keepEscape, plugins, sensors } from "../components/AbbotOrder.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { TitleBar } from "../components/TitleBar.jsx";
@@ -533,7 +533,7 @@ const Head = memo(function Head({ at, meta, ended, children }) {
 });
 
 // The width a slot beside other panels needs for the board's columns and the reader. Work alone in
-// the page takes them from DESIGN.md's 1024 px wide screen, whatever room the rail leaves it.
+// the page takes them from DESIGN.md's 1024 px wide screen.
 const BOARD_PX = 1000;
 
 /**
@@ -548,9 +548,9 @@ export const Work = memo(function Work() {
   useLayoutEffect(() => {
     const node = slot.current;
     if (!node || size !== "wide") return undefined;
-    // Work fills the page when its slot takes the whole of the page's main area past the rail.
+    // Work fills the page when its slot takes the whole of the page's main area.
     const page = node.closest("main");
-    const measure = () => { const width = node.getBoundingClientRect().width; setFits(width >= BOARD_PX || width >= (page?.clientWidth ?? 0) - (page?.querySelector(":scope > .rail")?.offsetWidth ?? 0) - 1); };
+    const measure = () => { const width = node.getBoundingClientRect().width; setFits(width >= BOARD_PX || width >= (page?.clientWidth ?? 0) - 1); };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(node);
@@ -583,7 +583,7 @@ export function workKey(event) {
   const page = where(location.pathname).here === "work";
   if (page && parts(here())[1] === "runbooks") return runbooksKey(event);
   // Each entry hears every key: Work's act only while the person sees Work, with the focus in it,
-  // or on its own page with the focus outside every panel, as on the rail.
+  // or on its own page with the focus outside every panel.
   if (!work || !(work.contains(focus) || (page && !focus?.closest("main > :not(nav)")))) return false;
   const { key } = event, say = document.getElementById("say"), pick = pickedRow();
   if (key === "j" || key === "k") stepPick(key === "j" ? 1 : -1);
