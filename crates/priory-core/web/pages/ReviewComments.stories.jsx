@@ -2,7 +2,6 @@ import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { middle, pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
-import { mark, probed } from "../.storybook/probe.js";
 import { history as address } from "../router.js";
 import { ago, ASK, codeOf, DIFF, DRAFTS, Following, forget, keepTab, HEAD, line, pickByKeys, PR, REVIEW, routes, sectionOf, soon, TASK, wait, writes } from "./ReviewFixtures.jsx";
 
@@ -507,15 +506,6 @@ export const EditOutlivesDraft = {
 };
 
 let edited = false;
-// TEMPORARY: the drafts and boxes on screen, and what was sent, for the probe.
-const editLook = (canvasElement, server) => ({
-  boxes: [...canvasElement.querySelectorAll("textarea")].map((one) => [one.getAttribute("aria-label"), one.value]),
-  drafts: [...canvasElement.querySelectorAll(".draft")].map((one) => one.textContent.slice(0, 90)),
-  sent: server.sent.filter((one) => one.method !== "GET").map((one) => `${one.method} ${one.path}`),
-  reads: server.sent.filter((one) => one.path === "/api/tasks/1/review").length,
-  focus: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName,
-});
-
 /** Words typed while an edit saves stay in the box, which then edits the draft the save made. */
 export const EditTypedWhileSaving = {
   parameters: {
@@ -528,21 +518,18 @@ export const EditTypedWhileSaving = {
       "POST /api/tasks/1/review/drafts/*": [late({ ok: "deleted" }), { ok: "deleted" }],
     }),
   },
-  play: probed(async ({ canvasElement, server }) => {
+  play: async ({ canvasElement, server }) => {
     edited = false;
     const canvas = within(canvasElement);
     const said = "Read this from config/mailer.toml, as the delays are.";
     await userEvent.click(within(await cardOf(canvas, said)).getByRole("button", { name: "Edit" }));
-    mark("Edit pressed", () => editLook(canvasElement, server));
     const box = await canvas.findByRole("textbox", { name: /Edit your draft/ });
     await userEvent.type(box, " Soon.");
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await waitFor(() => expect(writes(server, DRAFTS_PATH)).toHaveLength(1));
     await userEvent.type(box, " Later.");
-    mark("typed later", () => editLook(canvasElement, server));
     server.release();
     await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/1/delete")).toHaveLength(1));
-    mark("deleting", () => editLook(canvasElement, server));
     // While the old draft's delete runs, the box already edits the draft the save made, with every word.
     await waitFor(() => expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon. Later.`));
     await expect(canvas.queryByRole("textbox", { name: /^Comment on/ })).toBeNull();
@@ -550,12 +537,11 @@ export const EditTypedWhileSaving = {
     server.release();
     // The read after the delete.
     await waitFor(() => expect(server.sent.filter((one) => one.path === "/api/tasks/1/review").length).toBeGreaterThanOrEqual(3));
-    mark("deleted", () => editLook(canvasElement, server));
     await expect(canvas.getByRole("textbox", { name: /Edit your draft/ })).toHaveValue(`${said} Soon. Later.`);
     await userEvent.click(canvas.getByRole("button", { name: /Save draft/ }));
     await waitFor(() => expect(writes(server, "/api/tasks/1/review/drafts/5/delete")).toHaveLength(1));
     await expect(writes(server, DRAFTS_PATH)[1].body.body).toBe(`${said} Soon. Later.`);
-  }, ({ canvasElement, server }) => editLook(canvasElement, server)),
+  },
 };
 
 /** A draft that arrives on the same file while the person types keeps the focus in the box. */
