@@ -480,6 +480,8 @@ fn each_queue_reason_gives_its_party() {
         ("queue position 4", Party::Room),
         ("runs its setup", Party::Agent),
         ("runs its resume", Party::Agent),
+        ("makes its worktree", Party::Room),
+        ("makes its detached checkout", Party::Room),
         (
             "runner desktop's filter !project=oss holds it until 18:00",
             Party::Room,
@@ -610,6 +612,7 @@ fn every_write_of_a_queue_reason_has_a_rule() {
         ("red_base.rs", "&reason"),       // a red base branch: scanned
         ("tools/wakes.rs", "&reason"),    // a missing workflow: scanned
         ("recipe.rs", "reason"),          // a recipe that runs: scanned
+        ("daemon/making.rs", "reason"),   // MAKES or CHECKS_OUT: scanned
         ("state/open.rs", "reason"),      // set_reason itself
         ("state/routing.rs", "reason"),   // a pre script's stop, with its own state
         ("tools/steps.rs", "reason"),     // a result's reason, with the state it moves to
@@ -673,6 +676,7 @@ fn every_queue_reason_the_start_checks_write_has_a_rule() {
         "src/connectors.rs",
         "src/suppress.rs",
         "src/recipe.rs",
+        "src/daemon/making.rs",
         "../priory-runtime/src/runtime/checkouts.rs",
     ];
     // Prefixes the code tests for, or `waits: ` before a cap's own line, which the cases above give.
@@ -693,6 +697,7 @@ fn every_queue_reason_the_start_checks_write_has_a_rule() {
         "stopped for",
         "checks its",
         "runs its",
+        "makes its",
         "runner {runner}'s filter",
     ];
     let placeholder = regex::Regex::new(r"\{[^}]*\}").unwrap();

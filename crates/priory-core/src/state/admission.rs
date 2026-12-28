@@ -245,7 +245,11 @@ pub(crate) fn admissible<'r>(
                     Ok(measured) => match room::wait(measured, share, promised, need) {
                         Some(short) => Some(short_reason(&short)),
                         // A task stopped for a head leaves the room its stop freed to that head.
-                        None if head.passes && admission.preempted.is_none() => {
+                        // A task that took a pass keeps it for the pass that starts its run, once
+                        // a thread made its worktree.
+                        None if admission.preempted.is_none()
+                            && (head.passes || passed(db, head.task, admission.task)?) =>
+                        {
                             db.execute(
                                 "INSERT OR IGNORE INTO queue_passes (head, task) VALUES (?1, ?2)",
                                 params![head.task, admission.task],
@@ -387,6 +391,15 @@ pub(crate) fn admissible<'r>(
         promised,
         waiting,
     })
+}
+
+/// Whether `task` took a pass from the head `head` in its wait.
+fn passed(db: &Connection, head: i64, task: i64) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM queue_passes WHERE head = ?1 AND task = ?2)",
+        [head, task],
+        |row| row.get(0),
+    )
 }
 
 /// The head `task`, which waits for `cause`. It ends the passes of any earlier head, and gives

@@ -335,6 +335,32 @@ pub(crate) fn fetching(clone: &Path) -> Arc<Mutex<()>> {
         .clone()
 }
 
+static SWEEPS: Mutex<std::collections::BTreeSet<PathBuf>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+fn sweeps() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<PathBuf>> {
+    SWEEPS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Marks `clone` as one the sweep fetches until it drops, so a start waits for it with that reason.
+/// A start's thread fetches the clone under the same lock, and marks nothing.
+pub(crate) struct Sweeping(PathBuf);
+
+impl Sweeping {
+    pub(crate) fn of(clone: &Path) -> Sweeping {
+        sweeps().insert(clone.to_owned());
+        Sweeping(clone.to_owned())
+    }
+}
+
+impl Drop for Sweeping {
+    fn drop(&mut self) {
+        sweeps().remove(&self.0);
+    }
+}
+
 pub(super) fn fetched(repo: &str) {
     slow().remove(repo);
 }
@@ -389,8 +415,8 @@ pub fn fetch_waits(home: &Path, repo: &str, name: &str) -> Option<String> {
     if !exists && crate::worktrees::removes_in(&clone) && branch() {
         return Some(sweep_removes(repo));
     }
-    let fetching = fetching(&clone);
-    let swept = matches!(fetching.try_lock(), Err(TryLockError::WouldBlock));
+    // A start's own thread waits for the sweep's fetch: only the pass's starts inline wait here.
+    let swept = sweeps().contains(&clone);
     let reason = if waits {
         fetch_reason(repo)
     } else if swept {

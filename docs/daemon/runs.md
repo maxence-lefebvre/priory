@@ -132,7 +132,8 @@ checkout to a thread, and the tick goes on:
    starts from, a recovery, and the setup or resume recipe owed. Then it drops the row.
 4. The same tick admits the task again, with every check of a start, and finds the worktree in
    place. A task cancelled or given away meanwhile starts nothing, and keeps its worktree as a
-   start that waits keeps it.
+   start that waits keeps it. A task that took a [pass](room.md) ahead of a head that waits for
+   room keeps that pass.
 
 A step with `checkout = "detached"` gets its run's own checkout the same way, with the reason
 `makes its detached checkout`, and its run takes the session that checkout was made for.

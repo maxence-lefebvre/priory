@@ -121,16 +121,6 @@ pub(super) fn start(
     let candidates = crate::memories::layer(db, Some(admission.task))?;
     let named = step.named_skills(&agent.value);
     let sources = crate::kit::sources(factory, kit, &candidates, named);
-    for skill in &sources.missing {
-        let held = match sources.commit {
-            Some(commit) => format!(
-                "which neither the factory nor kit commit {} holds",
-                &commit[..commit.len().min(12)]
-            ),
-            None => "which the factory does not hold, and this runner has no kit commit yet".into(),
-        };
-        eprintln!("priory daemon: agent {name} names skill {skill}, {held}");
-    }
     let repo = repo_of(factory, &admission.trigger, admission.repo.as_deref());
     let consulted = admission.trigger == crate::consult::TRIGGER;
     let (worktree, branch, head, base) = if consulted {
@@ -221,6 +211,7 @@ pub(super) fn start(
         }
         let session = uuid::Uuid::new_v4().to_string();
         let definition = definition(factory, &agent.value, &sources).to_string();
+        missing_skills(name, &sources);
         let run = state::start(
             db,
             &NewRun {
@@ -452,6 +443,7 @@ pub(super) fn start(
         },
         _ => (session, None),
     };
+    missing_skills(name, &sources);
     let run = state::start(
         db,
         &NewRun {
@@ -594,6 +586,21 @@ struct Worktree {
     path: std::path::PathBuf,
     branch: String,
     base: Option<String>,
+}
+
+/// Logs each skill agent `name` names that neither the factory nor the kit holds, once a run of it
+/// starts: a start can take several passes.
+fn missing_skills(name: &str, sources: &crate::kit::Sources) {
+    for skill in &sources.missing {
+        let held = match sources.commit {
+            Some(commit) => format!(
+                "which neither the factory nor kit commit {} holds",
+                &commit[..commit.len().min(12)]
+            ),
+            None => "which the factory does not hold, and this runner has no kit commit yet".into(),
+        };
+        eprintln!("priory daemon: agent {name} names skill {skill}, {held}");
+    }
 }
 
 /// The task's worktree, with the recipe's setup done. None while it waits, as while a thread makes

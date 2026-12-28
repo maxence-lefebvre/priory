@@ -77,6 +77,7 @@ pub fn fetch(home: &Path, repo: &str) -> Result<(), String> {
     let _fetching = fetching
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _sweeping = crate::runtime::Sweeping::of(&clone);
     as_one(|| {
         // Callers read git's messages, which `LC_ALL=C` keeps in English.
         let fetch = || {
