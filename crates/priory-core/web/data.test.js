@@ -75,3 +75,18 @@ test("a refresh is kept once the read it waited for is cancelled", async () => {
   await pause();
   assert.deepEqual(wrote, ["priory.snapshot.2"]);
 });
+
+test("the browser going offline says so at once, and coming back reads again", async () => {
+  const heard = new Map();
+  globalThis.window = { addEventListener: (name, run) => heard.set(name, run) };
+  try {
+    await load();
+  } finally {
+    delete globalThis.window;
+  }
+  session.set({ ...session.get(), failed: null });
+  heard.get("offline")();
+  assert.equal(session.get().failed, "the connection dropped");
+  assert.equal(typeof heard.get("online"), "function", "coming back reads again");
+});
+

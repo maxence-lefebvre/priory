@@ -37,6 +37,10 @@ async function open(width, height) {
       const isCss = route.request().url().endsWith(".css");
       route.fulfill({ contentType: isCss ? "text/css" : "text/javascript", body: readFileSync(join(web, isCss ? "app.css" : "dist/app.js")) });
     });
+    // The review page's diff library, at the path this bundle names.
+    await context.route(/\/diff\.[0-9a-f]+\/[a-z]+\.js$/, (route) => {
+      route.fulfill({ contentType: "text/javascript", body: readFileSync(join(web, "dist/diff", new URL(route.request().url()).pathname.split("/").pop())) });
+    });
   }
   return context;
 }

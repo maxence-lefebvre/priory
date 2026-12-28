@@ -8,7 +8,7 @@ import { asked, cache, deskShownAt, refresh } from "../data.js";
 import { autopilotView, cardHref, cardIn, cardKey, deckOf, deskBanners, filtersOf, onRoom, plural, quietWords, waitingOf } from "../desk.js";
 import { quickAsks } from "../quick.js";
 import { searchOf, where } from "../frame.js";
-import { history, hrefOf } from "../router.js";
+import { go, history, hrefOf } from "../router.js";
 import { post, refuse, session, writeRefusal } from "../session.js";
 import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
@@ -31,7 +31,7 @@ import { HeldAnswer, SHOWN_MS, TookBack, heldDue, answers, goKeepingFocus, undoL
 import { askOfItem, turnTitle } from "./DeskActs.jsx";
 import { DeskLists, listOf } from "./DeskLists.jsx";
 import { Reader } from "./DeskReader.jsx";
-import { cardOf, deck, resort, tried, useSteady, useTitleFocus } from "./deck.js";
+import { cardOf, deck, resort, stepped, tried, useSteady, useTitleFocus } from "./deck.js";
 import { usePlace } from "./place.js";
 import { QuickRun, runKey } from "./QuickRun.jsx";
 import { useRowClicks } from "../components/Lists.jsx";
@@ -427,6 +427,13 @@ export function deskKey(event) {
   if (event.repeat || (digit && Date.now() - closedAt < SHOWN_MS)) return true;
   if (name === "z") {
     undoLast();
+    return true;
+  }
+  // J and K step to the turn and hand its title the focus, whatever control the person left focused.
+  const step = ["j", "k"].includes(name) && document.querySelector(DECK_KEYS[name]);
+  if (step) {
+    stepped();
+    go(step.getAttribute("href"));
     return true;
   }
   document.querySelector(digit ? `.deck .card-opts [data-answer="${Number(event.key) - 1}"]` : DECK_KEYS[name])?.click();

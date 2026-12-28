@@ -319,3 +319,24 @@ export const AnswerThatFailsKeepsTheOptions = {
     });
   },
 };
+
+// A press of Send leaves the focus in the box, not on the Send button that the empty box disables.
+export const SendKeepsTheFocusInTheBox = {
+  args: { href: "/abbots/bonjour#talk" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { seed: seeded(FULL, SAID, { heard: HEARD }), server: { "POST /api/abbots/bonjour/say": late({ ok: "heard" }) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const box = await page.findByRole("textbox", { name: "Message Bonjour" });
+    await step("the person writes a message and presses Send", async () => {
+      await userEvent.type(box, "Move the standup to 08:00.");
+      await userEvent.click(page.getByRole("button", { name: /^Send/ }));
+    });
+    await step("the box is empty and keeps the focus for the next message", async () => {
+      await waitFor(() => expect(box).toHaveValue(""));
+      await expect(box).toHaveFocus();
+      server.release();
+    });
+  },
+};
+

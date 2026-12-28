@@ -100,7 +100,7 @@ Each component's rules are under [Components](#components), in this order:
 9. **Agent text is untrusted.** Render questions, options, summaries and terminal output as text
    or sanitized Markdown. Never as HTML.
 10. **Offline is normal.** Show the last known state with its age when the connection drops.
-   Never blank a panel.
+   Never blank a panel. The browser's `offline` event says it at once, and its `online` event reads again.
 
 ## Structure and themes
 
@@ -154,6 +154,15 @@ The view sets two attributes on `<html>`:
 - **Spacing:** a 4 px grid, `--space-1` (4 px) to `--space-8` (48 px). Lay out siblings with
   `gap`, not margins. The side gutter is `--gutter`, 16 px or the safe-area inset, and 20 px
   in the wide layout.
+- **Edges:** one rule per kind, which `scripts/demo/audit.mjs` measures on every page.
+  - Every row of a page starts at `--gutter`. A page with a centred column, such as the task
+    page or Runbooks, starts at its column's edge, and a control inside that column adds no gutter.
+  - A card's text starts `--space-3` (12 px) inside its edge, and the card takes `--radius-card`.
+  - A dock's first control starts at the text edge of the column it answers. On the Desk from
+    870 px of reader, that is the centred reading column, not the reader's edge.
+  - A field and its button stand `--space-3` apart.
+  - A link on its own line in a dock, such as "Answer with a note…", starts at the column's edge.
+  - A touch screen shows no `kbd` in a control, by one rule in `app.css`.
 - **Radii:** two sizes. `--radius-md` (6 px) for buttons, saved views, inputs, the segmented
   control, the bar's places and the terminal. `--radius-card` (10 px) for panels: banners, the
   Desk card's dock, option buttons, the answer bar's buttons, sheets and theme
@@ -726,8 +735,8 @@ The banners sit above the card and the quiet Desk:
 
 - **Banners** that say nothing starts, the pause, the intake and a spend cap reached: a `--line`
   edge on `--surface` with `--radius-card`, an icon, and the daemon's sentence. Each other banner
-  is one line in `--text-2` over a `--line` rule, its sentence cut with an ellipsis and its act at
-  its end, and several stack as lines. The intake banner has the `unplug` icon: which source fails to poll, since when and
+  is a line in `--text-2` over a `--line` rule, its sentence wrapping to two lines at most, so a
+  touch screen reads all of it, and its act at its end. Several stack as lines. The intake banner has the `unplug` icon: which source fails to poll, since when and
   why, or since when the intake has not polled. The pause banner has the `pause` icon and the
   desk's `paused` line, and one banner per day or week spend cap reached has the `hourglass` icon
   and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Also waiting says
@@ -1011,7 +1020,8 @@ with a pointer, on a phone too.
 - **The sheet** is a modal `dialog` over `--scrim`: "Add a task" in the display role and a close
   button, then the field, the chips, and the primary Add button at the bottom right. On a phone it
   slides up from the bottom edge with `--dur-3`; from 600 px it sits centered, 560 px wide. `Esc`, the
-  close button and a tap on the scrim close it, and focus returns to the Add button.
+  close button and a tap on the scrim close it, and focus returns to the Add button. Back, or any
+  change of page, closes it too and keeps the draft, so it never stays open over another page.
 - **The field** is 16 px text, "What should the factory do?" as its placeholder, with focus on open.
   `Enter` queues. A GitHub or Linear link in the text sets the repository and the key.
 - **The chips** read "Workflow implement", "Band today" and "Lane routed": the name in `--text-3`,
@@ -3122,7 +3132,9 @@ every duration is zero, so each change below happens in place.
 - Focus ring: 2 px solid `--action-text` with a 2 px offset, on every focusable element, using
   `:focus-visible`.
 - Every control works by keyboard. Desktop shortcuts: `j` and `k` move over a list's asks, never
-  over a thread's or a dock's links to one, `Enter` opens, `1` to
+  over a thread's or a dock's links to one, and step only from the open row: with none open, a
+  page's own list, such as History's, keeps them. On the Desk a step hands the next turn's title the
+  focus, and Previous and Next keep it on themselves. `Enter` opens, `1` to
   `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
   snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a

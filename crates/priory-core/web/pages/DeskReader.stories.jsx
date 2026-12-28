@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import { expect, waitFor, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
 import { later, tap } from "../.storybook/hands.js";
 import { pick } from "../appearance.js";
@@ -249,6 +249,54 @@ export const AutopilotLine = {
     const page = within(canvasElement);
     await expect(await page.findByText(/^Autopilot is on until \d\d:\d\d \(high, every lane\)\. It answered 3 and left 1\.$/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Turn off" })).toBeVisible();
+  },
+};
+
+/** On a phone the autopilot line wraps to two lines, so a touch reads all of it, and pushes the turn down one line at most. */
+export const AutopilotLineOnAPhone = {
+  ...AutopilotLine,
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const line = await within(canvasElement).findByText(/^Autopilot is on until/);
+    await expect(line.scrollHeight).toBeLessThanOrEqual(line.clientHeight + 1);
+    const height = parseFloat(getComputedStyle(line).lineHeight);
+    await expect(line.clientHeight).toBeLessThanOrEqual(2 * height + 8);
+  },
+};
+
+const ASKS = [askOf(1), askOf(2), askOf(3)];
+const steps = { args: { href: "/?card=ask:1" }, parameters: { seed: seeded({ desk: deskOf(ASKS.map(itemOf)), asks: ASKS }) } };
+
+/** At 1440 px the dock's first control starts where the turn's text does, not at the reader's edge. */
+export const DockAtTheText = {
+  ...steps,
+  globals: { viewport: { value: "desktop" } },
+  play: async ({ canvasElement }) => {
+    const title = await within(canvasElement).findByRole("heading", { level: 2, name: /^Which index should task 1/ });
+    const first = canvasElement.querySelector(".card .tdock button");
+    await waitFor(() => expect(Math.round(first.getBoundingClientRect().left)).toBe(Math.round(title.getBoundingClientRect().left)));
+  },
+};
+
+/** Next turn by keyboard keeps the focus on Next, so a second Enter steps on again; J from the top bar's Desk link hands the focus to the turn. */
+export const StepsKeepTheFocus = {
+  ...steps,
+  globals: { viewport: { value: "desktop" } },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await page.findByRole("heading", { level: 2, name: /task 1 rebuild/ });
+    await step("Enter on Next moves on and keeps the focus on Next", async () => {
+      page.getByRole("link", { name: "Next turn (J)" }).focus();
+      await userEvent.keyboard("{Enter}");
+      await page.findByRole("heading", { level: 2, name: /task 2 rebuild/ });
+      await waitFor(() => expect(page.getByRole("link", { name: "Next turn (J)" })).toHaveFocus());
+    });
+    await step("J from the top bar moves the focus to the next turn's title, so Enter acts on no link the page left focused", async () => {
+      page.getByRole("link", { name: /^Desk/ }).focus();
+      await userEvent.keyboard("j");
+      const title = await page.findByRole("heading", { level: 2, name: /task 3 rebuild/ });
+      await waitFor(() => expect(title).toHaveFocus());
+    });
   },
 };
 

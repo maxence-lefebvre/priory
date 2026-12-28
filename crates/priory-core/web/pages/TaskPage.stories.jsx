@@ -200,6 +200,19 @@ export const RunningPhoneEnd = {
 /** Your turn: the ask under the agent's face, and the dock that answers it. */
 export const YourTurn = { ...story("yours", "desktop"), play: asked(ASK) };
 export const YourTurnPhone = { ...story("yours", "phone"), play: asked(ASK) };
+/** On a touch screen the dock shows no key hints, and "Answer with a note…" starts at the options' edge. */
+export const YourTurnPhoneEdges = {
+  ...story("yours", "phone"),
+  play: async ({ canvasElement }) => {
+    const option = await within(canvasElement).findByRole("button", { name: /^Behind a flag/ });
+    const shown = [...canvasElement.querySelectorAll(".tdock kbd")].filter((key) => key.getBoundingClientRect().width > 0);
+    await expect(shown.length).toBe(0);
+    const note = within(canvasElement).getByRole("link", { name: "Answer with a note…" });
+    const range = document.createRange();
+    range.selectNodeContents(note);
+    await expect(Math.round(range.getBoundingClientRect().left)).toBe(Math.round(option.getBoundingClientRect().left));
+  },
+};
 /** A command to run: armed, it stands full width above the options, which keep their places. */
 const armsCommand = (column) => async ({ canvasElement, step }) => {
   const deploy = await within(canvasElement).findByRole("button", { name: /^deploy/ });

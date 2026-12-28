@@ -33,7 +33,7 @@ import { keysOn } from "../components/KeysSheet.jsx";
 import { isPull, ownPull, reviewHeld, reviewHref, reviewKeys } from "../review.js";
 import { EMPTY, folded, isViewed, load, save, viewed } from "../reviewed.js";
 import { asideWords, countsOf, linesWords, pinsOf, rangeOf, screenName, screensOf, selectionOf, shownAt } from "../reviewdrafts.js";
-import { go, replace } from "../router.js";
+import { go, history, replace } from "../router.js";
 import { usePlace } from "./place.js";
 
 const NO_FILES = [];
@@ -88,6 +88,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const unshown = (name) => teammate && (name === "guide" || name === "shots");
   const asked = address.place ?? (wide ? keptTab() : null);
   const place = asked && !unshown(asked) ? asked : "diff";
+  const sheetPushed = useRef(false);
   const [panelWidth, setPanelWidth] = usePanelWidth();
   const [at, setAt] = useState(null);
   useEffect(() => {
@@ -469,7 +470,19 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setWriting((now) => ({ kind: "shot", evidence: item.id, x: point.x, y: point.y, head, text: carries ? now.text : "", edit: null }));
     return undefined;
   }, [cannot, setWriting]);
-  const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
+  // On a phone a tab's sheet opens over the code as an entry of its own, so Back closes it; its Close goes back to that entry.
+  const toPlace = (next) => {
+    const href = reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next });
+    if (!wide && !tab && next !== "diff") {
+      sheetPushed.current = true;
+      return go(href);
+    }
+    if (!wide && tab && next === "diff" && sheetPushed.current) {
+      sheetPushed.current = false;
+      return history.back();
+    }
+    return replace(href);
+  };
   // A tab opens the panel on itself, or closes it when it is the one open. A wide screen keeps it for the next review.
   const pickTab = (name) => {
     const next = tab === name ? "diff" : name;

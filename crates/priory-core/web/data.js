@@ -62,6 +62,16 @@ export const revision = () => (session.get().token ? heldRevision(cache) : undef
 export const refresh = async () => Boolean(session.get().token) && refreshMounted(cache);
 export const reread = async () => Boolean(session.get().token) && moved(cache);
 
+/**
+ * The browser's word that the connection went or came back: the page says it is offline at once, not
+ * only at its next failed read, and reads again on the way back, which clears it once a read lands.
+ */
+function watchConnection(target) {
+  target?.addEventListener?.("offline", () => setFailed(failureWords(new TypeError())));
+  target?.addEventListener?.("online", () => { refresh(); });
+}
+watchConnection(globalThis.window);
+
 // Which rows and which report the page asks the server for.
 export const asked = store(params());
 export const askFor = (part) => asked.set({ ...asked.get(), ...part });
