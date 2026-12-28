@@ -66,6 +66,13 @@ export default {
       if (narrow) await seat?.touch(false);
     };
   },
+  // The checks after the story, such as the a11y one that runs next, read the page as a frame drew
+  // it. Until a frame decides which rows with `content-visibility: auto` are near the viewport,
+  // each row lays out at its placeholder size, so a check that reads the page sooner finds rows
+  // where no person sees them: a thread's last link under the dock.
+  async afterEach() {
+    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+  },
   // A failure names the step it happened in.
   async runStep(label, play, context) {
     try {
