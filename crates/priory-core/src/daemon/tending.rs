@@ -286,7 +286,7 @@ pub(super) fn tend(
     // Before admission, so a run's slow start never delays another run's Enter.
     entering.tick(db, factory)?;
     // Before admission, so a task whose worktree a thread made starts in this pass.
-    making.collect(db, trace)?;
+    making.collect(db, trace, home)?;
     // The last measurement of this tick, for the metrics.
     let mut last = None;
     // Kept tasks whose pane check got no answer: held for the rest of the tick, whatever tmux said,
@@ -334,8 +334,11 @@ pub(super) fn tend(
             }
             let repo = repo_of(trace.factory, &admission.trigger, admission.repo.as_deref())?;
             let name = worktree_name(db, trace.runner.as_deref(), admission.task).ok()?;
+            // A start that waits for a thread's first clone of its repository must not come back
+            // in this pass, or the pass would admit it again and again.
             runtime::mounted_orphan(home, repo, &name)
                 .or_else(|| runtime::fetch_waits(home, repo, &name))
+                .or_else(|| making.waits(home, repo))
         };
         let pass = state::admissible(
             db,

@@ -146,9 +146,28 @@ later step, is read inside the tick, since that takes two quick git calls.
 Git adds the worktree at its own path in `worktrees/`, as a start inside the tick did. The row in
 `starts` names that folder, and says whether the start makes the task's branch. The tick that finds
 the thread done records the worktree and drops the row in one transaction, so no run starts on a
-folder the row still names. A daemon that stops while a row is there, by a crash, a stop or an
-upgrade, removes that folder at its next start, with the branch when the start made it, and the
-task starts again, once. No run used that folder. An upgrade waits while a row is there.
+folder the row still names. An upgrade waits while a row is there.
+
+A daemon can still stop while a row is there, by a crash, a signal or a release that ran before
+it. At its next start it moves the row's folder to [the trash](sweep.md#the-trash) only when every
+one of these holds:
+
+- No run of the task started after the row was written. A release before 262 ignores the row and
+  can run the task in that folder.
+- The folder is a real folder, with no symlink on the way from `worktrees/`.
+- Git's entry in the clone names that folder, and the folder's `.git` names the entry.
+- Git's entry still carries the lock of an add under way, or `git status` shows no change, no
+  untracked file and no ignored file in it.
+
+It deletes the task's branch only when the start made it and git's log of the branch shows its
+creation alone, so the branch holds no commit of its own. Then the task starts again, once, with
+its setup. In every other case the folder stays as it is, the row goes, and the task's next start
+judges the folder as any worktree.
+
+While a process still works in the folder, as git that a killed daemon started can, or while git
+fails, the row stays. The task reads `makes its worktree again once the last daemon's git ends:`
+and the reason, and the daemon tries again every 10 seconds. After 30 tries, about 5 minutes, the
+task blocks with the reason.
 
 The checks that read the disk count a worktree being made before git writes it: at the size of the
 last worktree of its repository the daemon made, or else at twice the clone's packed objects. While
@@ -161,7 +180,9 @@ worktree. A later move of that branch is the other task's ordinary work, as for 
 
 Several threads can add worktrees of one clone at once, since git locks each new worktree's entry
 while it adds it. Their fetches take turns on the clone's fetch lock. A start of a worktree that is
-there takes no fetch lock, so a fetch that runs never holds the tick.
+there takes no fetch lock, so a fetch that runs never holds the tick. No cap limits the adds at
+once beyond `max_running` and the disk checks: 5 adds of 50,000 files at once took 12.8 s of git
+in all against 9.3 s one after another, and every run started 4.4 s sooner.
 
 ## A person's words before a result
 

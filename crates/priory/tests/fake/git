@@ -20,7 +20,7 @@
 # fails as one whose ref another fetch moved. git-lost-lock-also adds another error to that failure.
 # git-hold-worktree makes a `worktree add` run, write a line to git-worktree-held and wait until
 # git-hold-worktree is gone, then end as git did, or fail as a full disk does with git-fail-worktree.
-# git-hold-clone does the same to a `clone`, with git-clone-held.
+# git-hold-clone does the same to a `clone`, with git-clone-held and git-fail-clone.
 case " $* " in
   *" clone "*)
     if [ -e "$FAKE_DIR/git-hold-clone" ]; then
@@ -28,6 +28,7 @@ case " $* " in
       code=$?
       echo held >> "$FAKE_DIR/git-clone-held"
       while [ -e "$FAKE_DIR/git-hold-clone" ]; do sleep 0.1; done
+      if [ -e "$FAKE_DIR/git-fail-clone" ]; then echo 'fatal: the clone failed' >&2; exit 128; fi
       exit $code
     fi
     ;;

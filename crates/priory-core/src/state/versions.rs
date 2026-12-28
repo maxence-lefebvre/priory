@@ -388,8 +388,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 261 only adds `table_revisions` and the triggers that count into it, which fire on a release
     // before it too.
     Kind::Additive,
-    // 262 only adds `starts`: a release before it makes each worktree inside its pass, counts no
-    // row, and the next start of this one forgets every row.
+    // 262 only adds `starts`. A release before it ignores the table, makes each worktree inside its
+    // pass and can run a task whose row this one left, so the row alone never lets this one remove
+    // a folder: a run of the task after the row keeps it, as does any change git shows in it.
     Kind::Additive,
 ];
 

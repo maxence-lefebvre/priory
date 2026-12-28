@@ -186,8 +186,9 @@ over it.
    step's detached checkout cost the same again. *Built:* a thread makes the worktree, and the
    detached checkout, while a `starts` row counts the start against `max_running` and memory
    grants. A later pass records the worktree and drops the row in one transaction, then admits
-   the task again, with every check. Git adds it at its own path, and a stopped daemon's next
-   start removes the folder of each row left, which no run used (see
+   the task again, with every check. Git adds it at its own path. A stopped daemon's next start
+   moves a row's folder to the trash only when no run came after the row and git shows nothing in
+   the folder but the unfinished add, and keeps it otherwise (see
    [runs.md](../daemon/runs.md#making-the-worktree)). The disk checks count a worktree being
    made at its repository's last size. *Target:* every pass
    under 1 s with 5 starts. 4 runs of 5 met it on a machine at load 8. *Left:* an action that

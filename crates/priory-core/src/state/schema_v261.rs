@@ -103,9 +103,10 @@ pub(super) const SCHEMA_261: &str = concat!(
 );
 
 // Each start whose worktree or detached checkout a thread of the daemon makes, with its run's
-// agent, and for a worktree its repository, its folder and whether the thread makes a new branch:
-// it counts against `max_running` and holds its run's memory until a later pass records the
-// worktree, and a daemon that stopped meanwhile removes the folder, which no run used.
+// agent, and for a worktree its repository, its folder, whether the thread makes a new branch and
+// the task's last run when the row was written: it counts against `max_running` and holds its
+// run's memory until a later pass records the worktree. A daemon that stopped meanwhile clears the
+// folder only when no run of the task came since and git shows nothing but the unfinished add.
 pub(super) const SCHEMA_262: &str = concat!(
     "CREATE TABLE IF NOT EXISTS starts (
   task   INTEGER PRIMARY KEY,
@@ -113,6 +114,7 @@ pub(super) const SCHEMA_262: &str = concat!(
   new    INTEGER NOT NULL DEFAULT 0,
   repo   TEXT,
   folder TEXT,
+  runs   INTEGER NOT NULL DEFAULT 0,
   at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 ",

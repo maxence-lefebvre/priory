@@ -283,3 +283,142 @@ fn held_starts_two_worktrees_made_at_once_on_one_clone_both_start() {
     whole(&setup, "1");
     whole(&setup, "2");
 }
+
+/// The rows of `starts`.
+fn start_rows(setup: &Setup) -> i64 {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.query_row("SELECT COUNT(*) FROM starts", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[track_caller]
+fn until_cloning(setup: &Setup) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !setup.dir.join("fake/git-clone-held").exists() {
+        assert!(Instant::now() < deadline, "git never cloned owner/repo");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+const CLONING: &str = "waits for room: owner/repo is being cloned, so its size is not known yet";
+
+#[test]
+fn held_starts_the_pass_reads_messages_while_a_first_clone_is_held_for_two_tasks() {
+    let mut setup = Setup::new("held-clone-read");
+    setup.hold("git-hold-clone");
+    setup.publish(&requested(1));
+    setup.publish(&requested(2));
+    setup.start();
+    until_cloning(&setup);
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][7] == CLONING);
+
+    setup.publish(&requested(3));
+
+    let tasks = setup.until("tasks", |rows| rows.len() == 3);
+    assert_eq!(tasks[0][7], "makes its worktree", "{tasks:?}");
+    setup.release("git-hold-clone");
+    setup.until("runs", |rows| rows.len() == 3);
+}
+
+#[test]
+fn held_starts_a_failed_first_clone_blocks_its_task_and_the_other_makes_its_own() {
+    let mut setup = Setup::new("held-clone-fail");
+    setup.hold("git-hold-clone");
+    setup.hold("git-fail-clone");
+    setup.publish(&requested(1));
+    setup.publish(&requested(2));
+    setup.start();
+    until_cloning(&setup);
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][7] == CLONING);
+
+    setup.release("git-hold-clone");
+
+    // The fake fails only the clone it held, so the second task's own clone works.
+    setup.until("runs", |rows| with(rows, 1, "2") == 1);
+    let tasks = setup.rows("tasks");
+    assert_eq!(tasks[0][4], "blocked", "{tasks:?}");
+    assert!(
+        tasks[0][7].ends_with("fatal: the clone failed"),
+        "{tasks:?}"
+    );
+    assert_eq!(runs_of(&setup, "1"), 0);
+}
+
+#[test]
+fn held_starts_a_row_from_before_a_rollback_keeps_the_work_a_run_did_in_its_folder() {
+    let mut setup = Setup::new("held-rollback");
+    setup.publish(&requested(1));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1);
+    settled(&setup);
+    let path = worktree(&setup, "1");
+    fs::write(path.join("work.txt"), "uncommitted").unwrap();
+    setup.crash();
+    // The row a release before it left, which it ran the task after.
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "INSERT INTO starts (task, agent, new, repo, folder)
+         VALUES (1, 'implementer', 1, 'owner/repo', '1')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+
+    setup.start();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while start_rows(&setup) > 0 {
+        assert!(Instant::now() < deadline, "the row stayed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    assert_eq!(
+        fs::read_to_string(path.join("work.txt")).unwrap(),
+        "uncommitted"
+    );
+    assert_eq!(
+        run_git(&path, &["branch", "--show-current"]),
+        "priory/1\n",
+        "the branch stays"
+    );
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap_or_default();
+    assert!(
+        log.contains("keeps worktree 1 of task 1: a run used it"),
+        "{log}"
+    );
+}
+
+#[test]
+fn held_starts_git_a_stopped_daemon_left_running_keeps_the_row_until_it_ends() {
+    let mut setup = Setup::new("held-left-running");
+    setup.recipes(r#"setup = { shell = "echo ran >> $FAKE_DIR/set-up" }"#);
+    setup.hold(HOLD);
+    setup.publish(&requested(1));
+    setup.start();
+    until_held(&setup, 1);
+    setup.crash();
+    // Stands for the checkout git of the stopped daemon's add, which still writes the folder.
+    let mut git = std::process::Command::new("sleep")
+        .arg("600")
+        .current_dir(worktree(&setup, "1"))
+        .spawn()
+        .unwrap();
+
+    setup.start();
+    let reason = "makes its worktree again once the last daemon's git ends: a process runs in it";
+    let tasks = setup.until("tasks", |rows| rows[0][7].starts_with(reason));
+    git.kill().unwrap();
+    git.wait().unwrap();
+
+    assert_eq!(tasks[0][4], "queued", "{tasks:?}");
+    assert_eq!(start_rows(&setup), 1, "the row stays");
+    assert!(worktree(&setup, "1").join("README.md").exists());
+    until_held(&setup, 2);
+    setup.release(HOLD);
+    setup.until("runs", |rows| rows.len() == 1);
+    settled(&setup);
+    let ran = fs::read_to_string(setup.dir.join("fake/set-up")).unwrap_or_default();
+    assert_eq!(
+        ran, "ran\n",
+        "the setup ran once, on the worktree made again"
+    );
+}

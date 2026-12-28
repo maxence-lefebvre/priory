@@ -3,8 +3,8 @@ use super::*;
 /// The task's worktree folder `name` on `priory/<name>`, from the local branch `from` of Priory's
 /// own clone of `repo` (`owner/name`), else from its default branch. The clone has no checkout: a person trusts it and the worktrees
 /// folder once in Claude, which covers its worktrees. A worktree of that clone left on that branch
-/// by an interrupted start is reused, and the daemon clears one its stopped thread was making (see
-/// `clear_unmade`). `vouch` reads the default branch's head from GitHub outside the clone, for a base
+/// by an interrupted start is reused, and the daemon may clear one its stopped thread was making
+/// (see `worktrees::clear_unmade`). `vouch` reads the default branch's head from GitHub outside the clone, for a base
 /// that no agent chose. `keep_branches` keeps each branch that `origin`
 /// deletes in the clone. The third value says whether the folder was kept, added back, or new.
 pub fn worktree(
@@ -158,9 +158,16 @@ pub fn worktree_found(home: &Path, repo: &str, name: &str) -> bool {
 }
 
 /// Whether `priory/<name>` is a branch of Priory's clone of `repo`, so a worktree of it added now
-/// is added back on that branch rather than made new.
-pub fn branch_held(home: &Path, repo: &str, name: &str) -> bool {
-    head(&home.join("repos").join(repo), &format!("priory/{name}")).is_some()
+/// is added back on that branch rather than made new. A git error is an error, never a missing
+/// branch.
+pub fn branch_held(home: &Path, repo: &str, name: &str) -> Result<bool, String> {
+    let clone = home.join("repos").join(repo);
+    if !clone.exists() {
+        return Ok(false);
+    }
+    let branch = format!("refs/heads/priory/{name}");
+    let tip = run(git(&clone).args(["for-each-ref", "--format=%(objectname)", &branch]))?;
+    Ok(!tip.trim().is_empty())
 }
 
 /// The bytes the files of the commit checked out at `worktree` take, by git's own count, or none
@@ -173,39 +180,6 @@ pub fn tracked_bytes(worktree: &Path) -> Option<u64> {
         meta.split_whitespace().nth(3)?.parse::<u64>().ok()
     });
     Some(sizes.sum())
-}
-
-/// Removes worktree `name` of `repo` that a stopped daemon's thread was making, which no run used,
-/// and its branch when the thread made it `new`: the next start makes them again.
-pub fn clear_unmade(home: &Path, repo: &str, name: &str, new: bool) -> Result<(), String> {
-    check_repo(repo)?;
-    let clone = home.join("repos").join(repo);
-    let path = home.join("worktrees").join(repo).join(name);
-    if !clone.exists() {
-        return Ok(());
-    }
-    // The prune below would drop the entry of a worktree the sweep moved aside.
-    if crate::worktrees::removes_in(&clone) {
-        return Err(sweep_removes(repo));
-    }
-    if (path.exists() || clone.join(".git/worktrees").join(name).exists())
-        && run(git(&clone)
-            .args(["worktree", "remove", "--force", "--force"])
-            .arg(&path))
-        .is_err()
-    {
-        // An add killed midway leaves its entry locked, which a prune keeps.
-        let _ = run(git(&clone).args(["worktree", "unlock"]).arg(&path));
-        if path.exists() {
-            fs::remove_dir_all(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        }
-        run(git(&clone).args(["worktree", "prune"]))?;
-    }
-    let branch = format!("refs/heads/priory/{name}");
-    if new && head(&clone, &format!("priory/{name}")).is_some() {
-        run(git(&clone).args(["update-ref", "-d", &branch]))?;
-    }
-    Ok(())
 }
 
 /// The folder that holds each detached checkout under Priory `home`, one per live run's session.

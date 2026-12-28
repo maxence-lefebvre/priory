@@ -5,8 +5,9 @@
 //! Git adds a worktree at its own folder, as a start inside the pass did. The task's `starts` row
 //! says the folder is being made: the queue and the code steps leave the task alone while it is
 //! there, and a later pass records the worktree and drops the row in one transaction. A row a
-//! stopped daemon left names a folder no run used, so the next daemon removes it, and the task's
-//! next start makes it again.
+//! stopped daemon left is a hint, never proof: the next daemon clears its folder only when no run of
+//! the task came after the row and git shows nothing in it but the unfinished add. It keeps the
+//! folder otherwise, and the task's next start judges it as any worktree.
 
 use super::*;
 
@@ -27,6 +28,20 @@ pub(crate) const CHECKS_OUT: &str = "makes its detached checkout";
 /// start measures the disk with the clone.
 pub(crate) fn cloning(repo: &str) -> String {
     format!("waits for room: {repo} is being cloned, so its size is not known yet")
+}
+
+/// How often, and how many times, the daemon tries again to clear a worktree a stopped daemon was
+/// making: 30 tries 10 s apart, about 5 minutes, before the task blocks with why.
+const RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+const TRIES: u32 = 30;
+
+/// A row a stopped daemon left, whose worktree could not be cleared yet.
+struct Stale {
+    repo: String,
+    folder: String,
+    new: bool,
+    tries: u32,
+    next: std::time::Instant,
 }
 
 /// What a thread makes for a task's start.
@@ -77,6 +92,8 @@ pub(super) struct Making {
     checkouts: HashMap<i64, Checkout>,
     /// The bytes the files of the last worktree made of each repository take.
     sizes: HashMap<String, u64>,
+    /// The rows a stopped daemon left whose worktree a later pass tries to clear again.
+    stale: HashMap<i64, Stale>,
 }
 
 impl Making {
@@ -93,10 +110,17 @@ impl Making {
         if self.jobs.contains_key(&task) {
             return set_reason(db, task, MAKES);
         }
-        let new = !runtime::branch_held(home, plan.repo, plan.folder);
+        let new = match runtime::branch_held(home, plan.repo, plan.folder) {
+            Ok(held) => !held,
+            Err(error) => {
+                let reason = format!("cannot read the branch of its worktree: {error}");
+                self.failed.insert(task, reason);
+                return Ok(());
+            }
+        };
         db.execute(
-            "INSERT OR REPLACE INTO starts (task, agent, new, repo, folder)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT OR REPLACE INTO starts (task, agent, new, repo, folder, runs)
+             VALUES (?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(id), 0) FROM runs WHERE task = ?1))",
             rusqlite::params![task, agent, new, plan.repo, plan.folder],
         )?;
         // One thread a repository reads the size of its files, since that reads every blob.
@@ -156,7 +180,7 @@ impl Making {
     /// Whether no thread makes anything, so the daemon can stop for an upgrade without making it
     /// again.
     pub(super) fn is_empty(&self) -> bool {
-        self.jobs.is_empty()
+        self.jobs.is_empty() && self.stale.is_empty()
     }
 
     /// Why a new worktree of `repo` waits: a thread clones it, and the clone's size shows on the
@@ -218,12 +242,25 @@ impl Making {
     /// Records each worktree a thread finished, as a start that found it records it, and drops its
     /// `starts` row in the same transaction, so a stop between them leaves the row and the next
     /// daemon makes the worktree again. Keeps each checkout for the task's start. A cancel or a
-    /// give while a thread worked leaves the worktree as a start that waits leaves it.
+    /// give while a thread worked leaves the worktree as a start that waits leaves it. A row a
+    /// stopped daemon left is tried again first, when due.
     pub(super) fn collect(
         &mut self,
         db: &mut Connection,
         trace: &crate::trace::Trace,
+        home: &Path,
     ) -> Result<(), Error> {
+        let now = std::time::Instant::now();
+        let due: Vec<i64> = self
+            .stale
+            .iter()
+            .filter(|(_, stale)| stale.next <= now)
+            .map(|(task, _)| *task)
+            .collect();
+        for task in due {
+            let stale = self.stale.remove(&task).expect("listed as due");
+            self.clear(db, home, task, stale)?;
+        }
         let finished: Vec<i64> = self
             .jobs
             .iter()
@@ -287,29 +324,97 @@ impl Making {
         Ok(())
     }
 
-    /// Removes each worktree a stopped daemon's thread was making, which no run used, and forgets
-    /// its row, so the task's next start makes it again. One that cannot go blocks its task's next
-    /// start with why.
+    /// Clears each worktree a stopped daemon's thread was making, as `clear` says, so the task's
+    /// next start makes it again with its setup. A row whose task ran since it was written, as under
+    /// a release before 262, only goes: its folder holds that run's work.
     pub(super) fn recover(&mut self, db: &Connection, home: &Path) -> rusqlite::Result<()> {
-        let rows: Vec<(i64, Option<String>, Option<String>, bool)> = {
-            let mut statement = db.prepare("SELECT task, repo, folder, new FROM starts")?;
+        type Row = (i64, Option<String>, Option<String>, bool, bool);
+        let rows: Vec<Row> = {
+            let mut statement = db.prepare(
+                "SELECT task, repo, folder, new,
+                   EXISTS (SELECT 1 FROM runs WHERE runs.task = starts.task AND runs.id > starts.runs)
+                 FROM starts",
+            )?;
             statement
                 .query_map([], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
                 })?
                 .collect::<rusqlite::Result<_>>()?
         };
-        for (task, repo, folder, new) in rows {
-            if let (Some(repo), Some(folder)) = (repo, folder)
-                && let Err(error) = runtime::clear_unmade(home, &repo, &folder, new)
-            {
-                self.failed.insert(
-                    task,
-                    format!("cannot remove the worktree a stopped daemon was making: {error}"),
-                );
+        for (task, repo, folder, new, ran) in rows {
+            match (repo, folder) {
+                (Some(repo), Some(folder)) if !ran => {
+                    let next = std::time::Instant::now();
+                    let stale = Stale {
+                        repo,
+                        folder,
+                        new,
+                        tries: 0,
+                        next,
+                    };
+                    self.clear(db, home, task, stale)?;
+                }
+                (Some(_), Some(folder)) => {
+                    eprintln!(
+                        "priory daemon: keeps worktree {folder} of task {task}: a run used it after a stopped daemon began making it"
+                    );
+                    db.execute("DELETE FROM starts WHERE task = ?1", [task])?;
+                }
+                _ => {
+                    db.execute("DELETE FROM starts WHERE task = ?1", [task])?;
+                }
             }
         }
-        db.execute("DELETE FROM starts", [])?;
+        Ok(())
+    }
+
+    /// Clears the worktree of `stale`, or keeps it when git shows anything but an unfinished add,
+    /// and drops its row. While a process still works in it, or git fails, the row stays and a later
+    /// pass tries again, until the task blocks with why.
+    fn clear(
+        &mut self,
+        db: &Connection,
+        home: &Path,
+        task: i64,
+        mut stale: Stale,
+    ) -> rusqlite::Result<()> {
+        let done = |db: &Connection| db.execute("DELETE FROM starts WHERE task = ?1", [task]);
+        let (repo, folder) = (stale.repo.as_str(), stale.folder.as_str());
+        let reason = match priory_runtime::worktrees::clear_unmade(home, repo, folder, stale.new) {
+            Ok(priory_runtime::worktrees::Unmade::Cleared) => {
+                eprintln!(
+                    "priory daemon: moved worktree {folder} of task {task}, which a stopped daemon was making, to the trash"
+                );
+                return done(db).map(drop);
+            }
+            Ok(priory_runtime::worktrees::Unmade::Kept(reason)) => {
+                eprintln!(
+                    "priory daemon: keeps worktree {folder} of task {task}, which a stopped daemon was making: {reason}"
+                );
+                return done(db).map(drop);
+            }
+            Ok(priory_runtime::worktrees::Unmade::Busy(reason)) | Err(reason) => reason,
+        };
+        stale.tries += 1;
+        if stale.tries >= TRIES {
+            let reason = format!("cannot clear the worktree a stopped daemon was making: {reason}");
+            self.failed.insert(task, reason);
+            return done(db).map(drop);
+        }
+        // Git that a stopped daemon started may still write the worktree.
+        set_reason(
+            db,
+            task,
+            &format!("makes its worktree again once the last daemon's git ends: {reason}"),
+        )?;
+        stale.next = std::time::Instant::now() + RETRY;
+        self.stale.insert(task, stale);
         Ok(())
     }
 }

@@ -285,7 +285,7 @@ pub fn reclaim_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worktrees::tests::{Home, detached, sh};
+    use crate::worktrees::tests::{Home, detached, sh, with_origin};
     use crate::worktrees::{
         Found, RECLAIM, aside, detach, discard, removable, remove_checkout, retire, take,
     };
@@ -524,28 +524,6 @@ mod tests {
         assert!(!clone.join(".git/worktrees/1").exists());
     }
 
-    /// Gives the clone of `home` an origin, so a start on a new branch fetches it.
-    fn with_origin(home: &Home) {
-        let clone = home.0.join("repos/o/n");
-        let origin = home.0.join("origin.git");
-        sh(
-            &home.0,
-            &[
-                "clone",
-                "-q",
-                "--bare",
-                clone.to_str().unwrap(),
-                origin.to_str().unwrap(),
-            ],
-        );
-        sh(
-            &clone,
-            &["remote", "add", "origin", origin.to_str().unwrap()],
-        );
-        sh(&clone, &["fetch", "-q", "origin"]);
-        sh(&clone, &["remote", "set-head", "origin", "--auto"]);
-    }
-
     #[test]
     fn a_kept_worktree_starts_while_a_fetch_holds_its_clone() {
         let (home, _found) = Home::new("kept-while-fetching");
@@ -588,28 +566,6 @@ mod tests {
         assert!(
             matches!(kept, Ok((_, _, crate::runtime::Added::Kept(None)))),
             "{kept:?}"
-        );
-    }
-
-    #[test]
-    fn an_unmade_worktree_goes_with_its_new_branch_and_one_added_back_keeps_its_branch() {
-        let (home, found) = Home::new("unmade");
-        with_origin(&home);
-        let clone = home.0.join("repos/o/n");
-        crate::runtime::worktree(&home.0, "o/n", "2", None, false, false).unwrap();
-
-        crate::runtime::clear_unmade(&home.0, "o/n", "2", true).unwrap();
-        crate::runtime::clear_unmade(&home.0, "o/n", "1", false).unwrap();
-
-        assert!(!home.0.join("worktrees/o/n/2").exists());
-        assert!(!crate::runtime::branch_held(&home.0, "o/n", "2"));
-        assert!(!clone.join(".git/worktrees/2").exists());
-        assert!(!found.path.exists());
-        assert!(crate::runtime::branch_held(&home.0, "o/n", "1"));
-        let again = crate::runtime::worktree(&home.0, "o/n", "2", None, false, false);
-        assert!(
-            matches!(again, Ok((_, _, crate::runtime::Added::New(_)))),
-            "{again:?}"
         );
     }
 }
