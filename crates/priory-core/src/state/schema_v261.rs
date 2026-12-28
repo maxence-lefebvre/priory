@@ -1,6 +1,7 @@
-// A count of each table's changes that the listings kept by their tables read (docs/design/speed.md,
-// fix 3). A kept body stands while every table its read used counts the same, so each table a
-// listing reads needs these triggers: `serve/kept_tests.rs` fails when one reads a table without.
+// A count of each table's changes that the listings kept by their tables read
+// (docs/design/speed.md, fix 3). A kept body stands while every table its read used counts the
+// same, so each table a listing reads needs these triggers: `serve_kept_tests.rs` fails when one
+// reads a table without.
 pub(super) const SCHEMA_261: &str = concat!(
     "CREATE TABLE IF NOT EXISTS table_revisions (
   name  TEXT PRIMARY KEY,

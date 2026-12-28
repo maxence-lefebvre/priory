@@ -34,9 +34,6 @@ mod views;
 mod waiting;
 mod writes;
 
-#[cfg(test)]
-mod kept_tests;
-
 use abbots::*;
 use lines::*;
 use remote::*;
@@ -715,3 +712,8 @@ fn web_file(request: &Request, path: &str) -> Reply {
     };
     files::reply(request, file, WEB_HEADERS)
 }
+
+// Outside `serve/`, whose files the reference tests read for the paths the server serves.
+#[cfg(test)]
+#[path = "serve_kept_tests.rs"]
+mod kept_tests;

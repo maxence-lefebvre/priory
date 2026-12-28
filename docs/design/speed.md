@@ -6,10 +6,9 @@ comes from the benchmark that [measuring-speed.md](../measuring-speed.md) runs, 
 state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for the daemon's pass,
 and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
 
-Status: designed. The benchmark is on `main`. Fixes 1, 4, 5, 6 and 7 are built, and the server's half
-of fix 3. Fix 1: a pass's
-messages phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20
-queued ones. The table below holds the numbers from before them.
+Status: designed. The benchmark is on `main`. Fixes 1, 4, 5, 6 and 7 are built, and the
+server's half of fix 3. Fix 1: a pass's messages phase now costs 1 read and 1 acknowledgement for
+100 messages, and 1 publish for 20 queued ones. The table below holds the numbers from before them.
 
 ## What was measured
 
@@ -113,7 +112,7 @@ under 1 ms at scale 1 and about 3 ms at scale 10, the time to send its body of 2
    computes one of those listings, SQLite's authorizer names the tables its statements read. The
    body stands while their counts and the schema's version stay, in the minute its key names,
    and takes the revision of now when served. A read that uses a table without counts keeps the
-   2 s of a revision. A body with a held answer's countdown does too. `serve/kept_tests.rs` fails
+   2 s of a revision. A body with a held answer's countdown does too. `serve_kept_tests.rs` fails
    when a listing reads a table without counts, or when a write to one leaves its count still,
    and compares a kept body with a fresh one over random writes from two connections, minutes
    and schema changes. Another runner's asks and tasks now read their writes, claims and leases
