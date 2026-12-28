@@ -3,7 +3,7 @@
 // sight, also above a phone's keyboard.
 import { memo, useEffect, useRef } from "react";
 import { fitDelta } from "../reviewdrafts.js";
-import { SEND_KEY, SendKbd, sendKey } from "./SendKey.jsx";
+import { SEND_KEY, SEND_SCOPE_PROPS, SendKbd, sendKey } from "./SendKey.jsx";
 
 // The bytes a comment and a quote may hold, as the server's caps say.
 const MOST = 4096;
@@ -90,7 +90,7 @@ export const Composer = memo(function Composer({ title, hint, foot, label, text,
     if (!saving && text.trim() && !why) onSave();
   };
   return (
-    <div ref={box} className="composer" role="group" aria-label={title}>
+    <div ref={box} className="composer" role="group" aria-label={title} {...SEND_SCOPE_PROPS}>
       <p className="composerhead"><b>{title}</b>{hint ? <span>{hint}</span> : null}</p>
       <textarea ref={field} className="field" rows={3} value={text} aria-label={label ?? title}
         onChange={(event) => onText(event.target.value)}

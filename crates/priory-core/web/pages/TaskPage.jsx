@@ -222,7 +222,7 @@ export const Dock = memo(function Dock({ open, target }) {
   if (!ask) return null;
   // Every ask with options is answered here, as on the Desk's card; one with none takes written words on its page.
   const answer = ask.options?.length
-    ? <AskDock ask={ask} named={named} notice />
+    ? <AskDock ask={ask} named={named} notice fit />
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;
   return <div className="tdock" tabIndex={-1} ref={dock}>{named ? <DockFor ask={ask} open={open} /> : null}{answer}</div>;
 });

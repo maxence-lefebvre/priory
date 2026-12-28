@@ -12,7 +12,7 @@ import { AskOption } from "./AskOption.jsx";
 import { Countdown } from "./Countdown.jsx";
 import { Icon } from "./Icon.jsx";
 import { Rebase } from "./Rebase.jsx";
-import { SEND_KEY, SendKbd, sendKey } from "./SendKey.jsx";
+import { SEND_KEY, SEND_SCOPE_PROPS, SendKbd, sendKey } from "./SendKey.jsx";
 
 const clock = () => Date.now();
 
@@ -438,7 +438,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
               <Rebase pull={pr} repo={pr.repo} onPrefill={prefill} />
             ) : null}
             {text != null ? (
-              <div className="outwrite" data-sends={text.trim() ? "" : undefined}>
+              <div className="outwrite" data-sends={text.trim() ? "" : undefined} {...SEND_SCOPE_PROPS}>
                 {ending.revision != null && ending.revision !== waits.revision ? <p className="note warn" role="status">{`You wrote this answer for revision ${ending.revision}. The question changed since: read revision ${waits.revision} before you send it.`}</p> : null}
                 <label htmlFor="rvanswer">Your answer<small>{`It goes to the agent only, with ${words === "no comment" ? "your review" : `the ${words}`}. GitHub gets the comments and the summary, not this answer.`}</small></label>
                 <textarea id="rvanswer" className="field" rows={2} ref={answerField} value={text} onKeyDown={sendKey} onChange={(event) => setText(event.target.value)} />

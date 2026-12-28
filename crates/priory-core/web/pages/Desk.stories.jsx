@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
+import { dockOptions } from "../.storybook/dock.js";
 import { clickAt, holdKey, later, middle, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
@@ -332,8 +333,8 @@ export const SnoozeTwiceSnoozesOnce = { ...snoozingTwice((answer) => answer), pl
 /** Snooze tapped twice while its reply waits: what lies under the closed menu takes no tap yet. */
 export const SnoozeTwiceWhileItSendsSnoozesOnce = { ...snoozingTwice(late), play: (context) => snoozeTwice(context, false) };
 
-// An ask with five long options: on a phone its row keeps one option and "5 options", so the dock
-// stays one row of options high, and More still opens above itself, inside the screen and outside the dock.
+// An ask with five long options: on a phone they stand in a column that leaves half the reader to
+// the ask, and More, under them, still opens above itself, inside the screen and outside the dock.
 const LONG = { ...ASKS[0], id: 6, task: 6, key: "ENG-266", question: "Which way should the search tests reach a cluster?", options: ["use staging-b, which runs an older index, and rerun the two tests it fails", "skip the integration tests until staging-a is back, and say so in the pull request", "wait for staging-a, which the platform team expects back this afternoon", "start a throwaway cluster from the nightly snapshot, which takes about 20 minutes", "stop the task, and write up what the tests need from a cluster"], recommendation: null };
 const LONG_TURN = item({ kind: "ask", id: 6, task: 6, key: LONG.key, step: LONG.step, what: LONG.question, since: LONG.since, priority: "warning", turn: you("an ask waits") });
 const seededLong = (cache) => {
@@ -350,10 +351,11 @@ export const MoreUnderFiveLongOptions = {
     const more = await page.findByRole("button", { name: "More" });
     const dock = more.closest(".tdock");
     await later(600);
-    await step("the row keeps the first option and 5 options, and the dock needs no scroll", async () => {
-      await page.findByRole("button", { name: "5 options" });
+    await step("the five options stand in a column, and the dock takes half the reader at most", async () => {
+      const { group } = await dockOptions(canvasElement, 5);
+      await expect(group).toHaveClass("column");
       await expect(dock.scrollHeight).toBeLessThanOrEqual(dock.clientHeight + 1);
-      await expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(innerHeight * 0.25);
+      await expect(dock.offsetHeight).toBeLessThanOrEqual(dock.closest(".card").clientHeight / 2 + 1);
     });
     await step("a tap opens the menu above More, inside the screen", async () => {
       await tap(more);
@@ -423,10 +425,10 @@ export const CtrlEnterSendsTheAnswerOnce = {
 };
 
 // The options, the box and Send share the dock's edges, with one step of the scale between them.
-const answerEdges = (viewport) => ({
+const answerEdges = (viewport, column = false) => ({
   globals: { viewport: { value: viewport } },
-  args: { href: "/?card=ask:5" },
-  parameters: { seed: seeded(desk(TURNS)) },
+  args: { href: column ? "/?card=ask:6" : "/?card=ask:5" },
+  parameters: { seed: column ? seededLong : seeded(desk(TURNS)) },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     const field = await openAnswer(page);
@@ -441,7 +443,13 @@ const answerEdges = (viewport) => ({
     await expect(box.left - dock.getBoundingClientRect().left).toBe(parseFloat(pad.paddingLeft));
     await expect(box.top - row.bottom).toBe(12);
     await expect(send.top - box.bottom).toBe(12);
+    if (!column) return;
+    const { group, options } = await dockOptions(canvasElement, 5);
+    await expect(group).toHaveClass("column");
+    for (const option of options) await expect([option.getBoundingClientRect().left, option.getBoundingClientRect().right]).toEqual([box.left, box.right]);
   },
 });
 export const AnswerEdgesAt1440 = answerEdges("desktop");
 export const AnswerEdgesAt390 = answerEdges("phone");
+export const AnswerEdgesUnderAColumnAt1440 = answerEdges("desktop", true);
+export const AnswerEdgesUnderAColumnAt390 = answerEdges("phone", true);

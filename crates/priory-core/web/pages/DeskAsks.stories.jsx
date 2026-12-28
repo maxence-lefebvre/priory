@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
+import { armsInPlace, commandAbove, dockOptions } from "../.storybook/dock.js";
 import { later, pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
@@ -238,26 +239,78 @@ export const Command = {
   },
 };
 
-// A long command: armed, it stands full width under the row, and the options keep their size.
+// A long command: armed, it stands full width above the options, which keep their places, and it
+// scrolls inside its own block. Its three options share a row at 1440 px and stand in a column on a phone.
 const SQL = "SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS day, count(*) AS total, count(*) FILTER (WHERE is_error) AS failed FROM tool_calls WHERE created_at >= '2026-12-14' AND created_at < '2026-12-28' GROUP BY 1 ORDER BY 1";
 const LONG_ASK = ask({ step: "measure", question: "Run this count on the read-only replica?", options: ["run it", "skip the table", "wait for the next export"], recommendation: "run it", command: { argv: ["prod-sql", SQL], target: "worktree", dir: "/srv/shop", runs: ["run it"] } });
-export const LongCommand = {
-  globals: { viewport: { value: "desktop" } },
-  parameters: { seed: seeded(LONG_ASK) },
-  play: async ({ canvasElement, step }) => {
-    const run = await within(canvasElement).findByRole("button", { name: /^run it/ });
-    await later(600);
-    await step("the first tap shows the command under the options, as wide as the dock", async () => {
-      await tap(run);
-      const command = await waitFor(() => canvasElement.querySelector(".card .tdock .cmd") ?? Promise.reject(new Error("no command yet")));
-      const row = canvasElement.querySelector(".card .tdock .drow");
-      await expect(command.getBoundingClientRect().width).toBeGreaterThan(row.clientWidth - 2);
-      await expect(command.getBoundingClientRect().top).toBeGreaterThanOrEqual(run.getBoundingClientRect().bottom);
-      await expect(run.getBoundingClientRect().height).toBeLessThan(80);
+const armsCommand = (column) => async ({ canvasElement, step }) => {
+  const run = await within(canvasElement).findByRole("button", { name: /^run it/ });
+  await later(600);
+  await step(`the options stand ${column ? "in a column" : "in one row"}`, async () => {
+    await expect((await dockOptions(canvasElement, 3)).column).toBe(column);
+  });
+  await step("the first tap shows the command above the options, as wide as the dock, and moves no option", async () => {
+    await armsInPlace(canvasElement, run);
+    const command = await commandAbove(canvasElement);
+    await expect(command.getBoundingClientRect().width).toBeGreaterThan(canvasElement.querySelector(".card .tdock .drow").clientWidth - 2);
+  });
+};
+export const LongCommand = { globals: { viewport: { value: "desktop" } }, parameters: { seed: seeded(LONG_ASK) }, play: armsCommand(false) };
+export const LongCommandPhone = { ...LongCommand, globals: { viewport: { value: "phone" } }, play: armsCommand(true) };
+
+// Three long options: a row has no room for them, so they stand in a column, each whole, with its
+// digit from 600 px. Write an answer, Later and More go under them.
+const LONG_OPTIONS = ask({ step: "implement", question: "Which way for the export queue?", options: ["move the export queue to the new worker pool", "keep the old pool and add a retry budget of two", "wait for the capacity review on Monday"], recommendation: "keep the old pool and add a retry budget of two" });
+const longOptions = (keys) => async ({ canvasElement, step }) => {
+  await step("every option stands in a column, and More goes under it", async () => {
+    const { group, options } = await dockOptions(canvasElement, 3);
+    await expect(group).toHaveClass("column");
+    await expect(options[1].querySelector(".star")).toBeTruthy();
+    await expect(options.map((option) => option.querySelector("kbd")?.checkVisibility() ?? false)).toEqual([keys, keys, keys]);
+    const more = within(canvasElement).getByRole("button", { name: "More" });
+    await expect(more.getBoundingClientRect().top).toBeGreaterThanOrEqual(group.getBoundingClientRect().bottom);
+  });
+};
+export const LongOptions = { globals: { viewport: { value: "reader900" } }, parameters: { seed: seeded(LONG_OPTIONS) }, play: longOptions(true) };
+export const LongOptionsDesktop = { ...LongOptions, globals: { viewport: { value: "desktop" } } };
+export const LongOptionsPhone = { ...LongOptions, globals: { viewport: { value: "phone" } }, play: longOptions(false) };
+
+// Two short options stay in one row, beside More.
+const SHORT = ask({ step: "implement", question: "Retry the export now?", options: ["retry", "wait"], recommendation: "retry" });
+const shortOptions = async ({ canvasElement }) => {
+  const { group, column } = await dockOptions(canvasElement, 2);
+  await expect(column).toBe(false);
+  const more = within(canvasElement).getByRole("button", { name: "More" });
+  await expect(Math.abs(more.getBoundingClientRect().top + more.offsetHeight / 2 - (group.getBoundingClientRect().top + group.offsetHeight / 2))).toBeLessThan(2);
+};
+export const ShortOptions = { globals: { viewport: { value: "desktop" } }, parameters: { seed: seeded(SHORT) }, play: shortOptions };
+export const ShortOptionsPhone = { ...ShortOptions, globals: { viewport: { value: "phone" } } };
+
+// Eight options on a phone: the column stops at half the reader, cut through an option so the
+// person sees there is more, and scrolls inside the dock. A tap on an option far down answers it.
+const EIGHT = ask({ step: "deploy", question: "Which region goes first?", options: ["eu-west-1, the busiest", "eu-central-1", "us-east-1", "us-west-2", "ap-south-1", "ap-northeast-1", "sa-east-1", "every region at once"], recommendation: "eu-west-1, the busiest" });
+export const EightOptions = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(EIGHT), server: { "POST /api/asks/3/answer": heldReply(EIGHT) } },
+  play: async ({ canvasElement, server, step }) => {
+    const { group, options } = await dockOptions(canvasElement, 8);
+    await step("the column scrolls, cut through an option, and leaves half the reader to the ask", async () => {
+      await expect(group).toHaveClass("column");
+      await expect(group.scrollHeight).toBeGreaterThan(group.clientHeight);
+      const bottom = group.getBoundingClientRect().bottom;
+      const cut = options.find((option) => option.getBoundingClientRect().top < bottom && option.getBoundingClientRect().bottom > bottom);
+      await expect(cut).toBeTruthy();
+      const card = canvasElement.querySelector(".card");
+      await expect(canvasElement.querySelector(".card .tdock").offsetHeight).toBeLessThanOrEqual(card.clientHeight / 2 + 1);
+    });
+    await step("the last option scrolls into view and answers on one tap", async () => {
+      options[7].scrollIntoView({ block: "nearest" });
+      await later(600);
+      await tap(options[7]);
+      await waitFor(() => expect(posts(server).map((request) => request.body.option)).toEqual(["every region at once"]));
     });
   },
 };
-export const LongCommandPhone = { ...LongCommand, globals: { viewport: { value: "phone" } } };
 
 // A review ask with pictures and links: two taps, never held, and its links in the rail on a wide screen.
 const REVIEW_ASK = ask({ step: "review", review: true, question: "Do the new pictures look right?", text: "The panel at 390 px and 1280 px, light and dark.\n\n![The card at 390 px](https://example.com/390.png)", options: ["looks right", "change it"], recommendation: "looks right", links: [{ title: "Screenshots, light and dark", url: "https://example.com/shots" }, { title: "The approved mockup", url: "https://example.com/mockup" }] });
@@ -292,34 +345,23 @@ export const ReviewAskWide = {
   },
 };
 
-// Five options, too many for a phone's row: the row keeps the recommended one, starred, and "5 options"
-// opens them all in a sheet, whose options take no tap for 600 ms and answer as the dock's do.
+// Five options, too many for a phone's row: they stand in a column, the recommended one starred,
+// and one tap answers with the hold, as in a row.
 const FIVE = ask({ step: "implement", question: "Which staging cluster should the search tests use?", text: "The default cluster refused the connection twice.", options: ["staging-a", "staging-b", "staging-c, with the older index", "skip the integration tests", "wait an hour and ask again"], recommendation: "staging-b" });
 export const FiveOptions = {
   globals: { viewport: { value: "phone" } },
   parameters: { seed: seeded(FIVE), server: { "POST /api/asks/3/answer": heldReply(FIVE) } },
   play: async ({ canvasElement, server, step }) => {
-    const page = within(canvasElement);
-    const all = await page.findByRole("button", { name: "5 options" });
-    await step("the row keeps the recommended option, starred, and nothing in it overflows", async () => {
-      const row = canvasElement.querySelector(".card-opts.fit");
-      await expect(row).toHaveClass("narrow");
-      await expect([...row.querySelectorAll(".opt")].filter((option) => option.checkVisibility()).map((option) => option.dataset.answer)).toEqual(["1"]);
-      await expect(row.querySelector(".kept .star")).toBeTruthy();
-      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+    const { group, options } = await dockOptions(canvasElement, 5);
+    await step("every option stands in a column, the recommended one starred", async () => {
+      await expect(group).toHaveClass("column");
+      await expect(group.querySelectorAll(".star")).toHaveLength(1);
+      await expect(options[1].querySelector(".star")).toBeTruthy();
     });
-    await step("5 options opens every option in a sheet, and one tap answers with the hold", async () => {
+    await step("one tap answers with the hold", async () => {
       await later(600);
-      await tap(all);
-      const sheet = await within(document.body).findByRole("dialog", { name: /Which staging cluster/ });
-      await expect(within(sheet).getAllByRole("button", { name: /^(staging|skip|wait)/ })).toHaveLength(5);
-      await later(600);
-      const wait = within(sheet).getByRole("button", { name: /^wait an hour/ });
-      // The sheet slides up before it takes a tap.
-      await waitFor(() => expect(wait.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight));
-      await tap(wait);
+      await tap(options[4]);
       await waitFor(() => expect(posts(server).map((request) => request.body.option)).toEqual(["wait an hour and ask again"]));
-      await waitFor(() => expect(within(document.body).queryByRole("dialog")).toBeNull());
     });
   },
 };

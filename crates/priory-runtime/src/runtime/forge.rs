@@ -600,6 +600,27 @@ fn head_and_running(out: &str) -> Result<(String, u64, Vec<String>), String> {
     Ok((head, running, names))
 }
 
+/// The workflows of the Actions runs at `sha` on `repo` that have not completed, as
+/// `workflow:<id>:<event>`, giving up after `timeout`. One `gh` call, of the first 100 runs.
+pub fn running_workflows(repo: &str, sha: &str, timeout: Duration) -> Result<Vec<String>, String> {
+    let path = format!("repos/{repo}/actions/runs?head_sha={sha}&per_page=100");
+    let mut command = Command::new("gh");
+    command.args([
+        "api",
+        &path,
+        "--jq",
+        r#".workflow_runs[] | select(.status != "completed") | "workflow:\(.workflow_id):\(.event)""#,
+    ]);
+    let out = fed_raw_within(&mut command, None, timeout)
+        .map_err(|error| format!("gh api {path} {error}"))?;
+    Ok(String::from_utf8_lossy(&out)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
 /// The base branch of pull request `number` on `repo`, giving up after `timeout`.
 pub fn pull_request_base(repo: &str, number: u64, timeout: Duration) -> Result<String, String> {
     let number = number.to_string();

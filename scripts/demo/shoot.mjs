@@ -37,6 +37,8 @@ const sets = {
     ["web-view-journal-390-dark", "/journals/daily-report", 390, 844, "dark", 0],
     ["web-view-journal-documents-390-light", "/journals/daily-report/documents", 390, 844, "light", 0],
     ["web-view-journal-1440-light", "/menu/journals/weekly-retro", 1440, 900, "light", 0],
+    ["web-view-abbot-plan-1440-light", "/abbots/lookout#plan", 1440, 900, "light", 0],
+    ["web-view-abbot-watching-390-dark", "/abbots/lookout#watching", 390, 844, "dark", 0],
     ["web-view-runbooks-1440-light", "/work/runbooks/2", 1440, 900, "light", 0],
     ["web-view-runbooks-390-light", "/work/runbooks/2", 390, 844, "light", 0],
     ["web-view-runbook-keys-1280-light", "/work/runbooks/review-the-order-history", 1280, 800, "light", 0, ["j", "j"]],
