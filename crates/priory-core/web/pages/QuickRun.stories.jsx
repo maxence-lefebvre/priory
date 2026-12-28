@@ -92,6 +92,12 @@ export const Desktop = {
     await expect(page.getByText("3 left")).toBeVisible();
     await expect(current(canvasElement)).toBe("11");
     await expect(canvasElement.querySelector('.qask[data-id="11"] .opt.filled').textContent).toMatch(/Redirect/);
+    // Every option of every ask shows, wrapped or stacked, and none hides behind "N options".
+    for (const name of ["Exponential, capped at 10 min", "Every minute", "Wait for a manual retry", "Cap at 50", "No limit"]) await expect(page.getByRole("button", { name: new RegExp(`^${name}`) })).toBeVisible();
+    await expect(canvasElement.querySelector(".qrun .allopts")).toBeNull();
+    // The agent's face sits on the key's line, and its name before its words.
+    await expect(canvasElement.querySelector('.qask[data-id="11"] .qhead .pface')).toBeTruthy();
+    await expect(canvasElement.querySelector('.qask[data-id="11"] .says').textContent).toMatch(/^\S+ · I'd redirect/);
   },
 };
 export const Wide = { ...Desktop, globals: { viewport: { value: "wide" } } };
@@ -150,8 +156,8 @@ export const SwipeOnlyMoves = {
       await swipe(option, -120);
       await waitFor(() => expect(current(canvasElement)).toBe("12"));
     });
-    await step("a swipe right moves back, and nothing was sent", async () => {
-      await swipe(option, 120);
+    await step("a swipe right over the option in focus moves back, and nothing was sent", async () => {
+      await swipe(canvasElement.querySelector('.qask[aria-current="true"] .opt'), 120);
       await waitFor(() => expect(current(canvasElement)).toBe("11"));
       await expect(posts(server)).toEqual([]);
     });
@@ -206,19 +212,73 @@ export const OptionsChange = {
   },
 };
 
-/** Offline: the options take no press and say to reconnect. */
+/** Offline: the run says so and since when, the options take no press, and a press sends and holds nothing. */
 export const Offline = {
   globals: { viewport: { value: "phone" } },
-  play: async ({ canvasElement }) => {
+  beforeEach: () => () => session.set({ ...session.get(), failed: null }),
+  play: async ({ canvasElement, server }) => {
     const page = within(canvasElement);
     await page.findByRole("heading", { name: "Keep old collection links?" });
     session.set({ ...session.get(), failed: "the server did not answer" });
-    try {
-      await waitFor(() => expect(page.getAllByText("Reconnect to answer.").length).toBe(3));
-      await expect(page.getByRole("button", { name: /^Redirect/ })).toHaveAttribute("aria-disabled", "true");
-    } finally {
-      session.set({ ...session.get(), failed: null });
-    }
+    await page.findByText(/^Offline since \d\d:\d\d\.$/);
+    await expect(page.getByText(/A press sends nothing and holds nothing/)).toBeVisible();
+    await waitFor(() => expect(page.getAllByText("Reconnect to answer.").length).toBe(3));
+    const redirect = page.getByRole("button", { name: /^Redirect/ });
+    await expect(redirect).toHaveAttribute("aria-disabled", "true");
+    await later(650);
+    await tap(redirect);
+    await later(300);
+    await expect(posts(server)).toEqual([]);
+    await expect(strips(canvasElement)).toEqual([]);
+  },
+};
+
+/** No row moves on its own: a press aimed before a strip ends and another device answers lands on the same option after. */
+export const PressLandsWhereAimed = {
+  globals: { viewport: { value: "wide" } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await page.findByRole("heading", { name: "Keep old collection links?" });
+    await later(650);
+    await pressKey("1");
+    await waitFor(() => expect(strips(canvasElement)).toEqual(["11"]));
+    const aimed = () => canvasElement.querySelector('.qask[data-id="13"] [data-answer="1"]');
+    await waitFor(() => expect(aimed()).toBeTruthy());
+    const before = aimed().getBoundingClientRect();
+    await step("the strip ends and another device answers the second ask", async () => {
+      server.cache.setQueryData(keyOf("asks"), listing(ASKS.map((each) => (each.id === 11 ? { ...each, state: "answered", answer: "Redirect", answered_by: "serve" } : each.id === 12 ? { ...each, state: "answered", answer: "Every minute", answered_by: "serve" } : each))));
+      await page.findByText(/Redirect\. Sent\./);
+      await page.findByText(/Answered elsewhere/);
+    });
+    await step("the option aimed at has not moved, and the press lands on it", async () => {
+      const after = aimed().getBoundingClientRect();
+      await expect([after.top, after.left]).toEqual([before.top, before.left]);
+      const hit = canvasElement.ownerDocument.elementFromPoint(before.left + before.width / 2, before.top + before.height / 2);
+      await expect(hit?.closest("[data-answer]")).toBe(aimed());
+      await tap(hit.closest("[data-answer]"));
+      await waitFor(() => expect(posts(server).at(-1)?.path).toBe("/api/asks/13/answer"));
+      await expect(posts(server).at(-1).body).toEqual(expect.objectContaining({ option: "No limit" }));
+    });
+    await step("the person's next move gives the room back", async () => {
+      const room = canvasElement.querySelector('[data-settled="12"]').parentElement;
+      await waitFor(() => expect(room.style.minHeight).toBe(""));
+    });
+  },
+};
+
+/** On a phone the answered row turns into its strip at once, and its Undo shows no Z, as the options show no digits. */
+export const PhoneUndoHasNoKey = {
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const option = await page.findByRole("button", { name: /^Redirect/ });
+    await later(650);
+    await tap(option);
+    await waitFor(() => expect(strips(canvasElement)).toEqual(["11"]));
+    const key = canvasElement.querySelector(".qrun .sent .btn kbd");
+    if (key) await expect(key).not.toBeVisible();
+    // The person's own answer turns the row into its strip at once: it keeps no room.
+    await waitFor(() => expect(canvasElement.querySelector('[data-settled="11"]').parentElement.style.minHeight).toBe(""));
   },
 };
 

@@ -2397,25 +2397,32 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .qbar .iconbtn { color: var(--text-2); }
 .qbar .iconbtn:disabled { color: var(--text-3); opacity: 0.5; }
 .qrun > .scroll { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }
-.qask { display: flex; align-items: center; gap: 12px 20px; padding: 12px clamp(18px, 3vw, 60px); border-bottom: 1px solid var(--line); outline: 0; }
+/* Each row sits in its room, which keeps a shorter row's height until the person's next act. */
+.qroom { border-bottom: 1px solid var(--line); }
+.qask { display: flex; align-items: center; gap: 12px 20px; padding: 12px clamp(18px, 3vw, 60px); outline: 0; }
 .qask.current { background: var(--bg); box-shadow: inset 0 0 0 2px var(--action); }
 .qtext { flex: 1 1 0; min-width: 0; display: grid; gap: 4px; }
-.qhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.qhead { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.qhead > .t-warn { flex-basis: 100%; }
 .qhead > a { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; font: 400 var(--type-mono) var(--font-mono); color: var(--text-2); }
 .qask h2 { font: 600 var(--type-pane-question) var(--font-display); font-stretch: var(--display-stretch); color: var(--text); overflow-wrap: anywhere; }
-.qask .by { margin: 2px 0 0; }
 .qask .says { margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text); }
 .qask .says p { margin: 0; }
+.qask .says > .who { float: left; font-weight: 600; white-space: pre; }
 .qtrade { margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .qtrade b { font-weight: 600; color: var(--text-2); }
 .qopts { flex: 0 1 43%; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .qopts .optrow, .qopts > .opts { max-width: 100%; }
+/* Every option shows: wrapped to the right on a laptop, at the left on a tablet, stacked full width on a phone. */
+.qopts .optrow { flex-wrap: wrap; justify-content: flex-end; }
+.drawer .card-opts.fit.wrap, .card-opts.fit.wrap { flex-wrap: wrap; justify-content: flex-end; overflow: visible; }
+.drawer .card-opts.fit.wrap > .opt, .card-opts.fit.wrap > .opt { flex: 0 1 auto; white-space: normal; text-align: left; }
 .qopts .warnline { margin: 0; text-align: right; }
 .qback { font: 500 var(--type-small) var(--font-ui); color: var(--action-text); text-decoration: underline; text-underline-offset: 3px; }
 .qask:not(.current) .card-opts.fit > .opt > kbd { visibility: hidden; }
 .qask:not(.current) .card-opts.fit > .opt.filled { background: var(--action-soft); color: var(--action-text); box-shadow: inset 0 0 0 1px var(--control-line); }
 .qask:not(.current) .card-opts.fit > .opt.filled > .star { color: var(--action-text); }
-.qdone { padding: 6px clamp(18px, 3vw, 60px); border-bottom: 1px solid var(--line); }
+.qdone { padding: 6px clamp(18px, 3vw, 60px); }
 .qdone > p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: var(--control); margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .qdone > p b { font-weight: 600; color: var(--text); }
 .qdone > p q { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 12em; color: var(--text-3); }
@@ -2424,6 +2431,12 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .qdone .sent { padding: 0; background: none; color: var(--text-2); }
 .qdone .sent b { color: var(--text); }
 .qdone .sent .btn { color: var(--action-text); background: var(--action-soft); border-color: var(--control-line); }
+/* Offline: the bar says so and since when, and no option looks as if it would send. */
+.qoff { flex: none; display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px clamp(18px, 3vw, 60px); background: color-mix(in srgb, var(--tile-warn) 12%, var(--raised)); border-bottom: 1px solid var(--line); font: 400 var(--type-small) var(--font-ui); color: var(--text); }
+.qoff > .ico { flex: none; margin-top: 2px; color: var(--warn-text); }
+.qoff b { font-weight: 600; }
+.qrun.off .card-opts.fit > .opt.filled { background: var(--surface); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--control-line); }
+.qrun.off .card-opts.fit > .opt.filled > .star, .qrun.off .card-opts.fit > .opt > kbd { color: var(--text-3); }
 .qend { display: grid; justify-items: start; gap: 8px; padding: 28px clamp(18px, 3vw, 60px); border-bottom: 1px solid var(--line); }
 .qend h2 { font: var(--display-weight) var(--type-hero) var(--font-display); font-stretch: var(--display-stretch); }
 .qend p { margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
@@ -2431,6 +2444,13 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
   .qask { display: grid; padding-block: 16px; }
   .qopts { align-items: stretch; }
   .qopts .warnline { text-align: left; }
+  .qopts .optrow, .card-opts.fit.wrap { justify-content: flex-start; }
+}
+@container (max-width: 599px) {
+  .qhead > h2 { flex-basis: 100%; }
+  .qopts .optrow, .drawer .card-opts.fit.wrap, .card-opts.fit.wrap { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .drawer .card-opts.fit.wrap > .opt, .card-opts.fit.wrap > .opt { width: 100%; }
+  .qdone .sent .btn > kbd { display: none; }
 }
 .compact .qbar h1 { margin-right: auto; }
 /* A pull request's three ends: side by side in the end's 640 px, stacked on a phone. */

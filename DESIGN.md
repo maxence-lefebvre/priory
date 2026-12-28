@@ -665,21 +665,28 @@ option that runs a command. It takes the page's whole width, with no reader besi
 - **Bar.** Desk, which goes back, "Quick run" at `--type-page` with "3 left" in `--text-3`, the
   keys from 600 px, and Previous and Next ask as icon buttons.
 - **Rows.** One per ask, in the order the run first showed them: an ask that comes in joins the
-  end. Each holds the bolt and the ask's key, which opens it on the Desk, its title in
-  `--type-pane-question`, the agent's byline, its rationale or short text, and "Trade-off · ...".
-  The options stand at the row's right, 43 % of it at most, as the reader's dock draws them; below
-  900 px of page they go under the text. The ask in focus is framed with a 2 px `--action` edge
-  on `--bg`, and only its options show their digits and a filled recommended option. The page's
-  ground is `--surface`.
+  end. Its first line holds the agent's face, the ask's key, which opens it on the Desk, and its
+  title in `--type-pane-question`; on a phone the title takes its own line. Then the agent's name,
+  with its machine only when that is not this one, before its rationale or short text, and
+  "Trade-off · ...". Every option shows, as the reader's dock draws them: wrapped at the row's
+  right, 43 % of it at most; below 900 px of page at the left under the text; on a phone stacked
+  at full width. No row cuts them to "N options". The ask in focus is framed with a 2 px
+  `--action` edge on `--bg`, and only its options show their digits and a filled recommended
+  option. The page's ground is `--surface`.
 - **An answer** sends on one press, held 5 s, and its row becomes its held strip in place, with
   its own countdown and Undo; the focus moves to the next ask. Once it sends, the row says
-  "Answered staging-b. Sent." An Undo brings the row back.
+  "Answered staging-b. Sent." An Undo brings the row back. A phone's Undo shows no `Z`.
+- **Nothing moves on its own.** A row that gets shorter without the person's act (its strip ends,
+  another device answers it, its options change) keeps its height until the person's next move or
+  answer, so a press aimed before lands on the same option after.
 - **Rows that leave.** An ask answered on another device says "Answered elsewhere", with no Undo.
   An ask whose options can no longer all be undone, by a new revision or because the daemon
   refused the hold, says "Needs reading now" with Open it, and nothing arms on the run. A new
   revision whose options can still be undone says "The question changed" and takes no press for
   600 ms. An answer that did not go keeps its ask, says why, and links back to it on the Desk.
-  Offline, the options are disabled and say "Reconnect to answer."
+- **Offline.** A line under the bar says "Offline since 14:02.", why, and that a press sends and
+  holds nothing until the server answers again. The options are disabled, the recommended one is
+  no longer filled, and each says "Reconnect to answer."
 - **None left.** "No quick asks left." in `--type-hero`, how many asks the person answered here,
   and Back to Desk, above the rows, so each held strip keeps its Undo.
 - **Keys and touch.** `J` and `K` move round the asks left, `1` to `9` answer the ask in focus,

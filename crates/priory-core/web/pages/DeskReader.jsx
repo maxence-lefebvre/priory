@@ -55,7 +55,7 @@ const Context = ({ item, ask, kind }) => {
 };
 
 /** The agent whose words follow, by its face, its name and its machine: agent text never reads as Priory's own. */
-export const Byline = ({ agent, face, machine }) => <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{machine ? `Agent on ${machine}` : "Agent"}</span></p>;
+const Byline = ({ agent, face, machine }) => <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{machine ? `Agent on ${machine}` : "Agent"}</span></p>;
 
 // A stopped task: why it stopped, when, the last lines it left or its last result, and what its act does.
 const StoppedBody = memo(function StoppedBody({ item, tasks, repo, title, by }) {
