@@ -213,6 +213,11 @@ pub trait Harness {
     fn at_prompt(&self, _screen: &str) -> bool {
         false
     }
+    /// Whether `screen` shows the harness refusing to resume `session` because it has no record
+    /// of it.
+    fn lost(&self, _screen: &str, _session: &str) -> bool {
+        false
+    }
     /// Records the harness's trust in `worktree` and its `clone`, each a real path Priory owns.
     fn grant_trust(&self, worktree: &Path, clone: &Path) -> Vec<crate::trust::Grant>;
     /// Whether the harness's config still holds the trust `grant_trust` recorded.
@@ -423,6 +428,11 @@ impl Harness for ClaudeCode {
                 && pair[1].starts_with('❯')
                 && lines[at + 2..].iter().any(|line| line.starts_with("───"))
         })
+    }
+
+    /// `claude --resume` prints this and exits when it has no transcript of the session.
+    fn lost(&self, screen: &str, session: &str) -> bool {
+        screen.contains(&format!("No conversation found with session ID: {session}"))
     }
 
     /// The servers' definitions can hold tokens, which a command line would show to every process.
