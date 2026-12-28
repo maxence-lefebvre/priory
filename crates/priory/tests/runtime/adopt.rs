@@ -288,7 +288,7 @@ fn a_parked_task_waits_for_the_close_after_a_review_that_saw_its_pull_request_cl
 
     setup.publish(&polled_review(false, 801));
 
-    setup.until("inbox", |rows| rows.len() == 2);
+    routed_review(&setup);
     assert_eq!(setup.listed(&["tasks", "--all"])[0][4], "held");
 
     setup.publish(&on_alice_pull(
@@ -316,12 +316,17 @@ fn a_parked_task_stays_parked_when_its_pull_request_reopened_before_its_adopt_re
 
     setup.publish(&polled_review(false, 802));
 
-    // The adopt request's rows come before or after this review's, so it waits for its routing.
+    routed_review(&setup);
+    assert_eq!(setup.listed(&["tasks", "--all"])[0][4], "held");
+}
+
+/// Waits until a review reached task 1. The adopt request's own rows are in the inbox already, so
+/// a count of rows can pass before the review is read.
+fn routed_review(setup: &Setup) {
     setup.until("inbox", |rows| {
         rows.iter()
             .any(|row| row[1] == "github.pull_request_review.submitted" && row[3] == "1")
     });
-    assert_eq!(setup.listed(&["tasks", "--all"])[0][4], "held");
 }
 
 #[test]

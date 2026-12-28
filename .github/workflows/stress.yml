@@ -68,6 +68,7 @@ jobs:
           cargo-nextest nextest run $FROM --no-fail-fast > run.log 2>&1 || true
           grep -a 'Summary \[' run.log | sed "s/^/STRESS ${{ matrix.ref }} full: /"
           grep -a -E '^ +(FAIL|TIMEOUT|SIGSEGV|SIGABRT) \[' run.log | sed "s/^/STRESS ${{ matrix.ref }} failed: /" || true
+          grep -a -A12 'panicked at' run.log | cut -c1-600 | sed "s/^/STRESS ${{ matrix.ref }} panic: /" || true
 
   # The five tests that failed after the wake, 25 times a job beside 12 busy loops.
   named:
@@ -97,4 +98,5 @@ jobs:
             cargo-nextest nextest run $FROM --no-fail-fast -E "$NAMED" > run.log 2>&1 || true
             grep -a 'Summary \[' run.log | sed "s/^/STRESS ${{ matrix.ref }} named $i: /"
             grep -a -E '^ +(FAIL|TIMEOUT|SIGSEGV|SIGABRT) \[' run.log | sed "s/^/STRESS ${{ matrix.ref }} failed: /" || true
+            grep -a -A12 'panicked at' run.log | cut -c1-600 | sed "s/^/STRESS ${{ matrix.ref }} panic: /" || true
           done
