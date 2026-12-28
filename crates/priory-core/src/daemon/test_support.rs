@@ -38,6 +38,8 @@ pub(super) struct Counts {
     pub outbox: i64,
     /// Runs that have not ended, as a busy machine has.
     pub live: i64,
+    /// Done tasks that ended in the last 10 minutes, whose branch no event named yet.
+    pub done_lately: i64,
 }
 
 impl Counts {
@@ -51,6 +53,7 @@ impl Counts {
             inbox: 300_000 * scale,
             outbox: 6_000 * scale,
             live: 8,
+            done_lately: 2,
         }
     }
 }
@@ -58,7 +61,8 @@ impl Counts {
 /// Fills `db` with a state of `counts`: most tasks ended, one in 40 asleep on an open wait, one
 /// result per run, `live` runs not ended, 3 KB outbox messages, and an inbox over 30 days of which
 /// one row in 30 is a heartbeat. Every 15th inbox row is an action's, every 50th a wait's, so some
-/// heartbeats stay referenced.
+/// heartbeats stay referenced. Each task owns its branch, which its check runs name, and
+/// `done_lately` tasks ended in the last 10 minutes on a branch no event names.
 pub(super) fn seed(db: &Connection, counts: &Counts) {
     let Counts {
         tasks,
@@ -68,6 +72,7 @@ pub(super) fn seed(db: &Connection, counts: &Counts) {
         inbox,
         outbox,
         live,
+        done_lately,
     } = counts;
     db.execute_batch(&format!(
         "BEGIN;
@@ -86,6 +91,7 @@ pub(super) fn seed(db: &Connection, counts: &Counts) {
              'github:acme/shop#' || (i % 3000),
              strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-' || (({inbox} - i) * 2592000 / {inbox}) || ' seconds'),
              json_object('repo', 'acme/shop', 'pull_request', i % 3000, 'head_sha', hex(i),
+               'head_branch', 'branch-' || (i % 3000),
                'name', 'test (' || (i % 12) || ')', 'conclusion', 'success'),
              '[]', iif(i % 60 >= 50, 1 + i % {tasks}, NULL),
              CASE WHEN i % 60 < 2 OR i % 60 >= 50 THEN 'noted' ELSE 'ignored' END
@@ -120,6 +126,13 @@ pub(super) fn seed(db: &Connection, counts: &Counts) {
              iif(i % 5 = 0, 'queued', 'confirmed'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
            FROM n;
          UPDATE tasks SET entered = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE entered IS NULL;
+         INSERT INTO owns (task, resource) SELECT id, 'github:acme/shop@branch-' || id FROM tasks;
+         UPDATE tasks SET changed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 days');
+         UPDATE tasks SET state = 'done'
+           WHERE id IN (SELECT id FROM tasks WHERE state = 'dropped' ORDER BY id DESC LIMIT {done_lately});
+         UPDATE owns SET resource = 'github:acme/shop@unnamed-' || task
+           WHERE task IN (SELECT id FROM tasks WHERE state = 'done'
+             AND changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes'));
          UPDATE runs SET ended = NULL, ended_as = NULL
            WHERE id IN (SELECT min(id) FROM runs WHERE task % 40 = 0 GROUP BY task LIMIT {live});
          INSERT INTO leases (runner, alive) VALUES ('desk', unixepoch());

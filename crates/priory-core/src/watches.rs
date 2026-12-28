@@ -23,6 +23,16 @@ type Watched = ((String, String, u8), bool, bool);
 #[derive(Default)]
 pub(crate) struct Posted(Option<(Vec<Watched>, Instant)>);
 
+#[cfg(test)]
+impl Posted {
+    /// Moves the last posting `SETTLE` back, as a pass that long after it sees it.
+    pub(crate) fn settled(&mut self) {
+        if let Some((_, at)) = &mut self.0 {
+            *at = at.checked_sub(SETTLE).expect("the clock runs past SETTLE");
+        }
+    }
+}
+
 /// Queues this runner's watches as `priory.watch.posted` on the first call after a start, when
 /// they changed at least `SETTLE` after the last posting, and every `AGAIN`. `runners` names the
 /// runner files, which say who holds each runbook.
