@@ -377,8 +377,9 @@ impl Making {
     /// Clears the worktree of `stale` and drops its row. A folder that stays, since git shows more
     /// than an unfinished add in it or it cannot move, blocks the task's next start, so no run starts
     /// on a half-made worktree without its setup. While a process still works in it, or git fails,
-    /// the row stays and a later pass tries again, until the task blocks with why. The row of a task
-    /// that ended only goes, and only a task that waits for its start reads why it waits.
+    /// the row stays and a later pass tries again, until the task blocks with why. A task that ended
+    /// has its folder cleared too, so a revive makes it again, but its row goes whatever git says,
+    /// and only a task that waits for its start reads why it waits.
     fn clear(
         &mut self,
         db: &Connection,
@@ -393,10 +394,11 @@ impl Making {
                 row.get(0)
             })
             .optional()?;
-        let waits = matches!(state.as_deref(), Some("queued" | "ready"));
-        if matches!(state.as_deref(), None | Some("done" | "failed" | "dropped")) {
+        let Some(state) = state else {
             return done(db).map(drop);
-        }
+        };
+        let waits = matches!(state.as_str(), "queued" | "ready");
+        let ended = matches!(state.as_str(), "done" | "failed" | "dropped");
         let (repo, folder) = (stale.repo.as_str(), stale.folder.as_str());
         let path = home.join("worktrees").join(repo).join(folder);
         let reason = match priory_runtime::worktrees::clear_unmade(home, repo, folder, stale.new) {
@@ -407,6 +409,7 @@ impl Making {
                 return done(db).map(drop);
             }
             Ok(Unmade::Gone) => return done(db).map(drop),
+            _ if ended => return done(db).map(drop),
             Ok(Unmade::Kept(reason)) => {
                 eprintln!(
                     "priory daemon: keeps worktree {folder} of task {task}, which a stopped daemon was making: {reason}"

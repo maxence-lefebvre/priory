@@ -481,16 +481,31 @@ fn stages(
     })
 }
 
-pub(crate) fn draw(dir: &Path, workflow: &std::ffi::OsStr) -> ExitCode {
+/// `priory draw [DIR] WORKFLOW [--since WINDOW]`: with `--since`, each edge carries how many
+/// tasks took it in the window and the share of them judged wrong after.
+pub(crate) fn draw(dir: &Path, workflow: &str, since: Option<&str>) -> ExitCode {
     let Some(factory) = load(dir) else {
         return ExitCode::FAILURE;
     };
-    let name = workflow.to_string_lossy();
-    match factory.workflows.get(name.as_ref()) {
-        Some(workflow) => {
-            print!("{}", priory_factory::draw::mermaid(&workflow.value));
-            ExitCode::SUCCESS
-        }
-        None => exit("draw", Err(format!("unknown workflow `{name}`"))),
-    }
+    let Some(loaded) = factory.workflows.get(workflow) else {
+        return exit("draw", Err(format!("unknown workflow `{workflow}`")));
+    };
+    let Some(since) = since else {
+        print!("{}", priory_factory::draw::mermaid(&loaded.value));
+        return ExitCode::SUCCESS;
+    };
+    let rates = priory_core::state::open().and_then(|db| {
+        let start = priory_core::report::start(&db, since, "now")?;
+        priory_core::edges::rates(&db, workflow, &start).map_err(|error| error.to_string())
+    });
+    let rates = match rates {
+        Ok(rates) => rates,
+        Err(error) => return exit("draw", Err(error)),
+    };
+    let note = |step: &str, outcome: &str| {
+        let rate = rates.get(&(step.to_owned(), outcome.to_owned()));
+        Some(priory_core::edges::label(rate))
+    };
+    print!("{}", priory_factory::draw::annotated(&loaded.value, &note));
+    ExitCode::SUCCESS
 }

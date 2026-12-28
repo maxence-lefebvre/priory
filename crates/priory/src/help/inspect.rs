@@ -260,6 +260,29 @@ compares two commits of the factory on a benchmark."#,
         ],
     },
     Command {
+        verb: "improve",
+        summary: "Names a workflow's weakest step, with the runs that show it",
+        usage: &[
+            "priory improve evidence [DIR] --workflow <name> [--since <instant-or-duration>] [--task TASK] [--out FILE]",
+        ],
+        about: r#"Names the weakest step of a workflow, with the runs that show it.
+
+`evidence` prints a report in the shape `priory report put` stores: the step whose tasks were
+judged wrong most often, how sure that is, the runs that show it and what they share. With too few
+runs, or no step that stands out, it names no step and says why. `--out` writes the same evidence
+as JSON, and `--task` holds the chosen step for that improver task while it is active."#,
+        see: &["daemon/verdicts.md#the-evidence-step"],
+        flags: &[
+            ("--workflow <name>", "the workflow to read"),
+            (
+                "--since <instant-or-duration>",
+                "the window to read, 30 days by default",
+            ),
+            ("--task TASK", "the improver task the step is held for"),
+            ("--out FILE", "where to write the evidence as JSON"),
+        ],
+    },
+    Command {
         verb: "eval",
         summary: "Runs a prompt evaluation against a real model",
         usage: &["priory eval FILE --budget USD [--case NAME] [--runs N] [--model MODEL]"],
