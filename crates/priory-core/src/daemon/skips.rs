@@ -122,7 +122,7 @@ impl Skips {
         name: &'static str,
         busy: bool,
     ) -> rusqlite::Result<Option<Running>> {
-        ticks::part(name);
+        ticks::profiled_part(name);
         let changes = db.total_changes();
         if !self.on {
             return Ok(Some(Running {

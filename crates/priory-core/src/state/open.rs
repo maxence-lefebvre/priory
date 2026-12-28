@@ -321,7 +321,7 @@ fn profiled(event: TraceEvent<'_>) {
     let TraceEvent::Profile(statement, took) = event else {
         return;
     };
-    priory_runtime::ticks::statement();
+    priory_runtime::ticks::profiled_statement();
     let sql = statement.sql();
     #[cfg(test)]
     if SLOW.load(std::sync::atomic::Ordering::Relaxed) && took >= Duration::from_millis(2) {

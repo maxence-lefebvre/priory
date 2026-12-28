@@ -15,7 +15,7 @@ static COUNTS: Mutex<BTreeMap<Counter, u64>> = Mutex::new(BTreeMap::new());
 static PROFILING: AtomicBool = AtomicBool::new(false);
 static PROFILE: Mutex<BTreeMap<Part, Cost>> = Mutex::new(BTreeMap::new());
 
-/// A phase of the loop's ticks, and the part of it that `part` names.
+/// A phase of the loop's ticks, and the part of it that `profiled_part` names.
 pub type Part = (&'static str, Option<&'static str>);
 
 /// What one part of the loop's ticks cost in all, while a benchmark profiles them.
@@ -127,7 +127,7 @@ pub fn take_profile() -> BTreeMap<Part, Cost> {
 }
 
 /// Counts one SQL statement the loop's thread ran, while a benchmark profiles.
-pub fn statement() {
+pub fn profiled_statement() {
     if !PROFILING.load(Ordering::Relaxed) || !LOOP.get() {
         return;
     }
@@ -137,7 +137,7 @@ pub fn statement() {
 }
 
 /// Says which part of its phase the tick runs from now on, for the profile.
-pub fn part(name: &'static str) {
+pub fn profiled_part(name: &'static str) {
     if !PROFILING.load(Ordering::Relaxed) {
         return;
     }

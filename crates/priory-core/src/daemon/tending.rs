@@ -53,7 +53,7 @@ pub(super) fn tend(
     checked: bool,
 ) -> Result<(), Error> {
     let factory = trace.factory;
-    ticks::part("tend: live");
+    ticks::profiled_part("tend: live");
     let live = state::live(db)?;
     sweeping.forget_repairs(|id| live.iter().any(|run| run.id == id));
     for folder in ["direnv", "news", "checkouts"] {
@@ -254,56 +254,56 @@ pub(super) fn tend(
     if runtime::stopping() {
         return Ok(());
     }
-    ticks::part("tend: lift_pause");
+    ticks::profiled_part("tend: lift_pause");
     state::lift_pause(db)?;
-    ticks::part("tend: cloud::tick");
+    ticks::profiled_part("tend: cloud::tick");
     crate::cloud::tick(db, trace, kit)?;
-    ticks::part("tend: state::due");
+    ticks::profiled_part("tend: state::due");
     state::due(db, factory, &|worktree, branch| {
         runtime::kept_head(home, Path::new(worktree), branch)
     })?;
-    ticks::part("tend: late_says");
+    ticks::profiled_part("tend: late_says");
     crate::late_says::tick(db, trace)?;
-    ticks::part("tend: overlap");
+    ticks::profiled_part("tend: overlap");
     overlap::tick(db, factory, home)?;
-    ticks::part("tend: stacked::pushed");
+    ticks::profiled_part("tend: stacked::pushed");
     crate::stacked::pushed(db, trace, home)?;
-    ticks::part("tend: enter_queued");
+    ticks::profiled_part("tend: enter_queued");
     tools::enter_queued(db, factory)?;
-    ticks::part("tend: disk_due");
+    ticks::profiled_part("tend: disk_due");
     state::disk_due(db, || room::measure(home).ok().map(|room| room.disk_free))?;
-    ticks::part("tend: memory::reclaim");
+    ticks::profiled_part("tend: memory::reclaim");
     memory::reclaim(db)?;
     if !people(lines, db, trace)? {
         return Ok(());
     }
-    ticks::part("tend: perform");
+    ticks::profiled_part("tend: perform");
     perform(db, trace, home, commands)?;
-    ticks::part("tend: keyboard::sweep");
+    ticks::profiled_part("tend: keyboard::sweep");
     crate::keyboard::sweep(db, trace)?;
     let now: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |row| {
         row.get(0)
     })?;
     // Before admission, so an investigator past its deadline never starts.
-    ticks::part("tend: consult::tick");
+    ticks::profiled_part("tend: consult::tick");
     for tmux in crate::consult::tick(db, trace)? {
         runtime::kill(&tmux);
     }
     // Before the outbox types, so a run between turns is held before its next prompt.
-    ticks::part("tend: spend::tick");
+    ticks::profiled_part("tend: spend::tick");
     for tmux in crate::spend::tick(db, trace, &now, &watched)? {
         runtime::kill(&tmux);
     }
-    ticks::part("tend: plan_usage");
+    ticks::profiled_part("tend: plan_usage");
     crate::plan_usage::probe::tick(db, factory, home)?;
     let at = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
-    ticks::part("tend: abbots::caps");
+    ticks::profiled_part("tend: abbots::caps");
     crate::abbots::caps::tick(db, factory, home, at)?;
     // Before admission, so a run's slow start never delays another run's Enter.
-    ticks::part("tend: entering");
+    ticks::profiled_part("tend: entering");
     entering.tick(db, factory)?;
     // Before admission, so a task whose worktree a thread made starts in this pass.
-    ticks::part("tend: making");
+    ticks::profiled_part("tend: making");
     making.collect(db, trace, home)?;
     // The last measurement of this tick, for the metrics.
     let mut last = None;
@@ -313,7 +313,7 @@ pub(super) fn tend(
     // Tasks whose carried approval's check failed: held for the rest of the tick, so the others
     // still start.
     let faulted = std::cell::RefCell::new(std::collections::HashSet::new());
-    ticks::part("tend: admission");
+    ticks::profiled_part("tend: admission");
     let (promised, waiting) = loop {
         // Each pass reads the queue again, so an answer between two starts is one it sees.
         if !people(lines, db, trace)? {
@@ -456,7 +456,7 @@ pub(super) fn tend(
             );
         }
     };
-    ticks::part("tend: kept::due");
+    ticks::profiled_part("tend: kept::due");
     for tmux in crate::kept::due(db, trace)? {
         runtime::kill(&tmux);
     }
@@ -469,7 +469,7 @@ pub(super) fn tend(
         runtime::kill(&tmux);
     }
     // Only an idle queue gets a picked task: a pass that started nothing and stopped short of no task.
-    ticks::part("tend: keep_busy");
+    ticks::profiled_part("tend: keep_busy");
     if let Some(waiting) = waiting.as_ref().filter(|_| !runtime::stopping()) {
         let short = |agent: Option<&factory::Agent>| {
             if waiting.values().any(|count| *count > 0) {
@@ -501,7 +501,7 @@ pub(super) fn tend(
         };
         wanting.tick(db, factory, me, home, at, now)?;
     }
-    ticks::part("tend: metrics");
+    ticks::profiled_part("tend: metrics");
     if metrics::wants_room(last.is_some()) {
         let room = last.unwrap_or_else(|| room::measure(home));
         // The metric shows what runs alone promise, beside the grants' own points.
@@ -513,27 +513,27 @@ pub(super) fn tend(
         }
     }
     // A marked run idle between turns has no turn end to wait for.
-    ticks::part("tend: hold::idle");
+    ticks::profiled_part("tend: hold::idle");
     for session in crate::hold::idle(db)? {
         if let Some(tmux) = tools::hold_idle(db, trace, &session)? {
             runtime::kill(&tmux);
         }
     }
-    ticks::part("tend: unwatched");
+    ticks::profiled_part("tend: unwatched");
     for tmux in tools::unwatched(db, factory, &watched)? {
         runtime::kill(&tmux);
     }
-    ticks::part("tend: preempt");
+    ticks::profiled_part("tend: preempt");
     for session in crate::preempt::idle(db)? {
         if let Some(tmux) = tools::preempt_idle(db, trace, &session, &watched)? {
             runtime::kill(&tmux);
         }
     }
     // Enter goes on a later tick, so the agent never reads it as part of the paste.
-    ticks::part("tend: dialogs_settled");
+    ticks::profiled_part("tend: dialogs_settled");
     state::dialogs_settled(db)?;
     let mut waiting = Vec::new();
-    ticks::part("tend: outbox");
+    ticks::profiled_part("tend: outbox");
     while !runtime::stopping()
         && let Some(found) = state::next_attempt(db, &waiting)?
     {
