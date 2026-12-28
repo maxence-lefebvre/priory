@@ -91,8 +91,8 @@ fn an_ask_reaches_a_slow_runner_as_soon_while_a_5_mb_video_is_under_way_to_it() 
     server.wait().unwrap();
 
     eprintln!("asks reached b in {quiet:?} with nothing under way, {busy:?} with a video");
-    // Not from the quiet asks, which the pace of the pass moves: beside a video they took up to
-    // 7.2 s, and up to 23 s when the parts went before other messages.
+    // Fixed, as the pass's pace moves the quiet asks. Beside a video they took at most 7.2 s in 80
+    // runs, and 39 to 48 s when the owner sent the parts before its other messages.
     let slowest = busy.iter().max().unwrap();
     assert!(
         *slowest < SLOWEST,
