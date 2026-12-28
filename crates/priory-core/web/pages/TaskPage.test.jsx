@@ -14,7 +14,7 @@ const { acts, draft, pressTask, disarmTask } = await import("../acts.js");
 const { threadOf } = await import("../activity.js");
 const { client, keyOf } = await import("../queries.js");
 const { Thread } = await import("../components/Thread.jsx");
-const { Dock, Steer, TaskHead, TaskPage, Terminal, openOf } = await import("./TaskPage.jsx");
+const { Dock, Steer, TaskHead, TaskMore, TaskPage, Terminal, openOf, turnWords } = await import("./TaskPage.jsx");
 const { Place } = await import("./place.js");
 const { answers, CardOptions, pressOption, undo } = await import("./Asks.jsx");
 const { heldUntil } = await import("../asks.js");
@@ -151,12 +151,17 @@ test("the pull request's entry links its number and its title's links, and keeps
   assert.match(html, /<p class="meta">b into main, head <span class="mono">abc1234<\/span>, open<\/p>/);
 });
 
-test("the dock holds Say with its draft and the task's actions; an ended task has no Say", (t) => {
+test("Steer holds Say with its draft and the task's visible acts, Cancel waits behind the back bar's More, and an ended task has no Say", (t) => {
   t.after(() => draft(7, ""));
   draft(7, "a </textarea> draft");
   const html = dock(draw(t, {}));
   assert.match(html, /<textarea id="say" name="text" rows="1" placeholder="Say to the agent">a &lt;\/textarea&gt; draft<\/textarea>/);
-  assert.deepEqual([...html.matchAll(/id="act-7-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel"]);
+  assert.deepEqual([...html.matchAll(/id="act-7-(\w+)"/g)].map(([, act]) => act), ["resume"], "Resume stays a button; Cancel is in More");
+  const more = (task) => render(t, <TaskMore task={{ ...TASK, ...task }} />);
+  assert.match(more({}), /<button[^>]*aria-label="More" class="ghost iconbtn tbmore">/);
+  assert.match(more({ state: "running" }), /aria-label="More"/);
+  assert.equal(more({ state: "done" }), "", "a done task has nothing behind More");
+  assert.equal(more({ state: "failed" }), "", "Revive stays a button");
   assert.doesNotMatch(dock(draw(t, { state: "done" })), /id="say"/);
 });
 
@@ -218,15 +223,15 @@ test("the button puts the line after the draft, focuses Say and sends nothing, a
   assert.deepEqual(focused, ["focus", 14 + line.length, "focus", 14 + line.length]);
 });
 
-test("an armed Cancel asks for a second tap, and an action in flight disables them all", (t) => {
+test("an armed Cancel stays out of Steer, and an action in flight disables the acts there", (t) => {
   t.after(() => {
     disarmTask();
     acts.set({ ...acts.get(), busy: null });
   });
   pressTask(7, "cancel", { revision: 281 });
-  assert.match(dock(draw(t, {})), /id="act-7-cancel" class="btn secondary act armed" aria-disabled="false"><span><small>Tap again to cancel<\/small>Cancel task<\/span><svg class="drain"/);
+  assert.doesNotMatch(dock(draw(t, {})), /act-7-cancel/, "an armed Cancel confirms in More, not under Say");
   acts.set({ ...acts.get(), busy: 7 });
-  assert.equal(dock(draw(t, {})).match(/class="btn secondary act[^"]*" aria-disabled="true"/g).length, 2);
+  assert.equal(dock(draw(t, {})).match(/class="btn secondary act[^"]*" aria-disabled="true"/g).length, 1);
 });
 
 const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: at(0), question: "Which cluster?", options: ["staging", "prod"], recommendation: "staging", risk: [] };
@@ -434,7 +439,7 @@ test("another runner's task says its machine, acts through the log, answers its 
   assert.match(head(t, REMOTE), /<span>blocked<\/span><span>on laptop<\/span>/);
   assert.match(head(t, REMOTE), /<p class="note">As laptop last posted it, <time[^>]*>[^<]*<\/time>\.<\/p>/);
   assert.match(head(t, { ...REMOTE, dropped: { results: 3 } }), /\. Its older results, asks and steps are only on its runner\.<\/p>/);
-  assert.deepEqual([...html.matchAll(/id="act-laptop:linear%3AENG-262-(\w+)"/g)].map(([, act]) => act), ["resume", "cancel", "release"]);
+  assert.deepEqual([...html.matchAll(/id="act-laptop:linear%3AENG-262-(\w+)"/g)].map(([, act]) => act), ["resume"], "Cancel and Release wait behind More");
   assert.match(html, /This task runs on laptop\. An action goes there through the log/);
   assert.match(dock(html), /<span>prod<small>Tap twice<\/small><\/span>/, "its runner applies its answers, so none is held");
   assert.match(html, /<li id="terminal" class="e sect">.*This terminal runs on laptop, and its screen does not cross the log/);
@@ -497,20 +502,48 @@ function whole(t, task, size = "wide") {
 test("the page draws a back bar, the agent's words under its face and name, Steer, the workflow as a ladder, and About beside the thread", (t) => {
   const runs = [{ id: 1, step: "plan", agent: "scout", model: "claude-opus-5-5", started: at(0), ended: at(4), end: "moved", tokens: { input: 5000 } }, { id: 2, step: "implement", agent: "builder", model: "claude-opus-5-5", started: at(5), ended: null, tokens: null }];
   const html = whole(t, { state: "running", turn: { party: "agent", why: "implement, run 2" }, runs, spent_usd: 1.5, doing: { text: "I'm reading `src/app.rs`.", source: "message", time: new Date().toISOString() } });
-  assert.match(html, /<header class="titlebar titlebarback"><div class="tbrow"><a class="tback" href="\/work">.*Work<\/a><span class="tkey mono">ENG-7<\/span><\/div><\/header>/);
+  assert.match(html, /<header class="titlebar titlebarback"><div class="tbrow"><a class="tback" href="\/work">.*Work<\/a><span class="tkey mono">ENG-7<\/span><button[^>]*aria-label="More"[^>]*>.*<\/button><\/div><\/header>/);
   assert.match(html, /<h1 class="ttitle">Fix &lt;b&gt;it&lt;\/b&gt;<\/h1>/);
   assert.match(html, /<p class="by"><svg class="pface".*<b>builder<\/b><span>Agent · implement<\/span><\/p><p class="tsaid agent"><span class="sr">builder says: <\/span>I&#x27;m reading <code>src\/app.rs<\/code>\.<\/p>/, "the agent's own words sit under its face and name");
   assert.match(html, /<label class="saylabel" for="say">Steer builder · read on its next turn<\/label>/);
   assert.match(html, /<ol class="ladder" aria-label="Steps of build"><li class="rung" data-state="done">.*plan.*Done.*claude-opus-5-5<\/span> · <span>5k tokens<\/span> · <span>4m 00s.*<li class="rung" data-state="running" aria-current="step">.*implement.*Running.*<li class="rung" data-state="next">.*open-pr.*aria-label="irreversible".*Next/);
   assert.match(html, /<span class="mono">build<\/span>: 1 of 3 steps done, step 2 is running/);
-  assert.match(html, /<aside class="tside" aria-label="Terminal and facts">.*<h2 id="task-about">About this task<\/h2><dl class="about"><div><dt>Machine<\/dt><dd>This machine<\/dd><\/div><div><dt>Lane<\/dt><dd>web, now<\/dd><\/div><div><dt>Workflow<\/dt><dd>build, at implement<\/dd><\/div><div><dt>Started<\/dt>.*<dt>Spent<\/dt><dd>\$1\.50 so far<\/dd>/);
+  assert.match(html, /<aside class="tside" aria-label="Terminal and facts">.*<h2 id="task-about">About this task<\/h2><dl class="about"><div><dt>Machine<\/dt><dd>This machine<\/dd><\/div><div><dt>Lane<\/dt><dd>web, now<\/dd><\/div><div><dt>Workflow<\/dt><dd>build, at implement<\/dd><\/div><div><dt>Started<\/dt><dd><time[^>]*>on Nov 25, 12:00<\/time><\/dd><\/div>.*<dt>Spent<\/dt><dd>\$1\.50 so far<\/dd>/);
   assert.match(html, /<h2 id="task-happened">What happened<\/h2><ol class="th"/);
   assert.doesNotMatch(html, /class="tdock"/, "with no open ask, no dock");
+  assert.match(html, /<p class="ctx"><span class="tile[^>]*><i class="dot"><\/i><\/span><span>running<\/span><span class="mono">ENG-7<\/span><span>web<\/span><\/p>/, "the state line says the state once, and the running agent's turn adds nothing");
+  assert.doesNotMatch(html, /class="tturn"|An agent works/);
+});
+
+test("the state line takes what the turn adds once: a hold's or a wait's reason, never the running agent's step, an ask the page shows, or a bare done", () => {
+  assert.equal(turnWords({ state: "running", turn: { party: "agent", why: "implement, run 2, 4 min" } }), null);
+  assert.equal(turnWords({ state: "asleep", turn: { party: "you", why: "Which cluster?", on: { kind: "ask", id: 4 } } }, { id: 4 }), null);
+  assert.equal(turnWords({ state: "held", turn: { party: "world", why: "until 10:00" } }), "until 10:00");
+  assert.equal(turnWords({ state: "done", turn: { party: "nobody", why: "done" } }), null);
+  assert.equal(turnWords({ state: "done", turn: { party: "nobody", why: "done, merged #12" } }), "merged #12");
+  assert.equal(turnWords({ state: "queued", reason: "waits on #3", turn: { party: "world", why: "waits on #3" } }), null, "the reason line says it already");
+});
+
+test("a task waiting on the person shows the ask under the agent's face: its title, its text, the agent's pick and the trade-off, and the thread does not repeat it", (t) => {
+  const ask = { ...OPEN, text: "Prod has the **real** traffic.", rationale: "staging is safe", tradeoff: "Staging lags prod by a day." };
+  const cache = client({ api: async () => ({}) });
+  cache.setQueryData(["links"], []);
+  cache.setQueryData(["flows"], { workflows: [{ name: "build", steps: [{ id: "implement", agent: "builder", decides: "model" }] }] });
+  cache.setQueryData(keyOf("asks"), { asks: [ask] });
+  cache.setQueryData(["task", 7], { ...TASK, state: "asleep", turn: { party: "you", why: "Which cluster?", on: { kind: "ask", id: 4 } } });
+  t.after(() => cache.clear());
+  const html = renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ entry: {}, href: "/tasks/7", size: "compact" }}><TaskPage id={7} /></Place.Provider></QueryClientProvider>);
+  assert.match(html, /<section class="steer" aria-label="The agent"><div class="task-ask" id="ask-4"><div id="card-why">.*<section class="sect said" id="why"><p class="by">.*<b>builder<\/b>.*<\/p><h2 class="tq">Which cluster\?<\/h2><p class="says">I recommend <b>staging<\/b>\. staging is safe<\/p>.*Prod has the <strong>real<\/strong> traffic\..*<b>Trade-off\.<\/b> Staging lags prod by a day\./);
+  assert.doesNotMatch(html, /class="tsaid/, "the ask stands in for the agent's last words");
+  assert.doesNotMatch(html, /<li id="ask-4"/, "the thread does not draw the ask a second time");
+  assert.match(html, /class="tdock"/, "the dock answers it");
+  assert.match(html, /<span>asleep<\/span><span class="mono">ENG-7/, "the state line does not repeat the question");
 });
 
 test("on a phone the terminal and About follow the ladder, before the thread, under the phone's own back bar", (t) => {
-  const html = whole(t, { state: "running", runs: [] }, "compact");
-  assert.match(html, /<div class="top"><a class="back" href="\/work">/);
+  const html = whole(t, { state: "running", runs: [{ id: 2, step: "implement", started: new Date(Date.now() - 2 * 3600_000).toISOString(), ended: null }] }, "compact");
+  assert.match(html, /<div class="top"><a class="back" href="\/work">.*<\/a><span class="sp"><\/span><button[^>]*aria-label="More" class="ghost iconbtn tbmore">/, "More sits in the phone's back bar");
+  assert.match(html, /<dt>Started<\/dt><dd><time[^>]*>2 h ago<\/time>/, "an age reads as how long ago");
   assert.match(html, /<section class="tladder".*<section class="tabout".*<section class="thappened"/);
   assert.doesNotMatch(html, /class="tside"/);
 });

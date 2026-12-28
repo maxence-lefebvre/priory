@@ -350,12 +350,19 @@ await hooked("a task read that keeps failing polls no faster, says so in its pag
   await evaluate('hook.fails = ["/api/tasks/1"]; polls = 0; reads.length = 0');
   change();
   await sleep(9000);
-  const found = await evaluate('({ polls, reads: reads.length, stale: document.querySelector(".stale")?.innerText ?? null, conn: document.querySelector(".conn")?.innerText ?? null, locked: document.getElementById("act-1-cancel").getAttribute("aria-disabled"), said: [...document.querySelectorAll("#task-scroll > .tcol > .note")].map((note) => note.innerText).join() })');
-  return (found.polls <= 4 && found.reads <= 12 && !found.stale && found.conn === null && found.locked === "false" && found.said.includes("Could not read task 1 again")) ? true : found;
+  // Cancel task waits behind the back bar's More.
+  await evaluate('document.querySelector(".tbmore").click()');
+  await sleep(300);
+  const found = await evaluate('({ polls, reads: reads.length, stale: document.querySelector(".stale")?.innerText ?? null, conn: document.querySelector(".conn")?.innerText ?? null, locked: document.querySelector("[role=menuitem]")?.hasAttribute("data-disabled") ?? "no menu", said: [...document.querySelectorAll("#task-scroll > .tcol > .note")].map((note) => note.innerText).join() })');
+  await key("Escape");
+  return (found.polls <= 4 && found.reads <= 12 && !found.stale && found.conn === null && found.locked === false && found.said.includes("Could not read task 1 again")) ? true : found;
 });
-await hooked("a Cancel on a cold task page sends the revision of the task on screen", "/tasks/1", 'document.getElementById("act-1-cancel")', { cold: true, reply: refused, slow: { "/api/tasks": 8000 }, revision: { "/api/tasks/1": 4242 } }, async () => {
+await hooked("a Cancel on a cold task page sends the revision of the task on screen", "/tasks/1", 'document.querySelector(".tbmore")', { cold: true, reply: refused, slow: { "/api/tasks": 8000 }, revision: { "/api/tasks/1": 4242 } }, async () => {
+  // More stays open while Cancel arms, so its second press sends.
+  await evaluate('document.querySelector(".tbmore").click()');
+  await sleep(300);
   for (let i = 0; i < 2; i++) {
-    await evaluate('document.getElementById("act-1-cancel").click()');
+    await evaluate('document.querySelector("[role=menuitem]").click()');
     await sleep(200);
   }
   const sent = await evaluate("posts");

@@ -80,30 +80,26 @@ export const StoppedStep = {
 
 export const StoppedStepPhone = { ...StoppedStep, globals: { viewport: { value: "phone" } }, play: async ({ canvasElement }) => waitFor(() => expect(rungs(canvasElement)).toHaveLength(3)) };
 
-// The selected tab lies whole inside the strip, clear of New runbook, once the fonts have drawn.
-const inView = (canvas) => waitFor(() => whole(canvas));
-const whole = (canvas) => {
-  const strip = canvas.querySelector('[role="tablist"]').getBoundingClientRect();
-  const tab = canvas.querySelector('[role="tab"][aria-selected="true"]').getBoundingClientRect();
-  expect(tab.left).toBeGreaterThanOrEqual(strip.left - 0.5);
-  expect(tab.right).toBeLessThanOrEqual(strip.right + 0.5);
-};
-
-/** A phone opens the second runbook, then taps the third: each selected tab shows whole. */
+/** A phone lists the runbooks above the open one's steps, one a row with its count, as the prototype does; a tap opens another. */
 export const PhoneTabs = {
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement, step: part }) => {
     await waitFor(() => expect(canvasElement.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toMatch(/^Quota limits/));
-    await part("the tab the address names shows whole when the page opens", () => inView(canvasElement));
-    await part("a tapped tab shows whole once it is selected", async () => {
-      // The person swipes until the third tab peeks out 40 px, and taps the part that shows.
-      const list = canvasElement.querySelector('[role="tablist"]');
-      const third = canvasElement.querySelectorAll('[role="tab"]')[2];
-      list.scrollLeft += third.getBoundingClientRect().left - (list.getBoundingClientRect().right - 40);
-      const peek = third.getBoundingClientRect();
-      await tap({ x: peek.left + 15, y: peek.top + peek.height / 2 });
+    const tabs = () => [...canvasElement.querySelectorAll('[role="tab"]')];
+    await part("each runbook is a row of its own, whole, above the steps", async () => {
+      const boxes = tabs().map((tab) => tab.getBoundingClientRect());
+      for (const [at, box] of boxes.entries()) {
+        await expect(box.left).toBe(boxes[0].left);
+        await expect(box.right).toBeLessThanOrEqual(innerWidth);
+        if (at) await expect(box.top).toBeGreaterThanOrEqual(boxes[at - 1].bottom);
+        await expect(tabs()[at].querySelector(".rbdone .segments")).toBeVisible();
+      }
+      await expect(canvasElement.querySelector(".rbsteps").getBoundingClientRect().top).toBeGreaterThan(boxes.at(-1).bottom);
+    });
+    await part("a tapped runbook opens", async () => {
+      const third = tabs()[2].getBoundingClientRect();
+      await tap({ x: third.left + 15, y: third.top + third.height / 2 });
       await waitFor(() => expect(canvasElement.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toMatch(/^Customer onboarding/));
-      await inView(canvasElement);
     });
   },
 };

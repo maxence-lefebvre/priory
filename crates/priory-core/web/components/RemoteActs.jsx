@@ -38,8 +38,8 @@ export const Say = memo(function Say({ id, generation, pulls, repo, label }) {
 
 const TONE = { action: "t-action", warn: "t-warn", quiet: "" };
 
-/** `say` false leaves Say to the page, which draws it elsewhere. */
-export const RemoteActs = memo(function RemoteActs({ task, say = true }) {
+/** `say` false leaves Say to the page, which draws it elsewhere. `only` names the acts it draws, by default all of the task's. */
+export const RemoteActs = memo(function RemoteActs({ task, say = true, only }) {
   const id = remoteId(task);
   const armed = useStore(acts).armed;
   const sent = remoteSent(task);
@@ -49,7 +49,7 @@ export const RemoteActs = memo(function RemoteActs({ task, say = true }) {
   }, [armed, id, task.generation]);
   return (
     <>
-      <TaskActs task={id} only={remoteActs(task)} generation={task.generation} />
+      <TaskActs task={id} only={only ?? remoteActs(task)} generation={task.generation} />
       {say && task.hold === "kept" ? <Say id={id} generation={task.generation} /> : null}
       <p className="note acts-note"><Icon name="corner-down-right" size="s15" /><span>{`This task runs on ${task.runner}. An action goes there through the log, and ${task.runner} applies it when it reads it.`}{sent ? <> <span className={TONE[sent.tone]}>{`${sent.text}.`}</span></> : null}</span></p>
     </>

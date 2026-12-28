@@ -76,7 +76,7 @@ export const Runbooks = memo(function Runbooks() {
         <div className={runbooks.length ? "rbcols" : undefined}>
           {runbooks.length ? (
             <div className="rbtabs">
-              <div role="tablist" aria-label="Runbooks" aria-orientation={size === "compact" ? "horizontal" : "vertical"} ref={tablist}>
+              <div role="tablist" aria-label="Runbooks" aria-orientation="vertical" ref={tablist}>
                 {runbooks.map((runbook) => {
                   const { id: tab, title } = named(runbook);
                   const rungs = rungsOf(runbook.steps);

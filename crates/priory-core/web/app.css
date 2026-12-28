@@ -357,7 +357,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .rung:last-child { padding-bottom: 4px; }
 .rung:not(:last-child)::before { content: ""; position: absolute; left: 12px; top: 30px; bottom: 4px; border-left: 2px dotted var(--control-line); }
 .rung[data-state="done"]:not(:last-child)::before { border-left-style: solid; border-left-color: var(--text); }
-.rnode { width: 26px; height: 26px; box-sizing: border-box; border-radius: 13px 13px 4px 4px; display: grid; place-items: center; font: 500 12px/1 var(--font-mono); border: 1.5px solid var(--control-line); color: var(--text-3); background: var(--bg); }
+.rnode { width: 26px; height: 26px; box-sizing: border-box; border-radius: 13px 13px 4px 4px; display: grid; place-items: center; font: 500 12px/1 var(--font-mono); border: 1.5px solid var(--control-line); color: var(--text-3); background: var(--surface); }
 [data-state="done"] > .rnode { background: var(--text); border-color: var(--text); color: var(--bg); }
 [data-state="running"] > .rnode { border-color: var(--action-text); color: var(--action-text); background: var(--action-soft); }
 [data-state="yours"] > .rnode { background: var(--you); border-color: var(--you); color: var(--on-you); }
@@ -391,6 +391,12 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tpage .tone { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tpage .tmain { flex: 1; }
 /* A wide task page and the Runbooks page center their content, 1274 px at most, under a title bar that lines up with it. */
+/* The task page and Runbooks read on the white ground, as the Desk's reader does; the list's grey stays elsewhere. */
+/* A phone draws the page as its parts, so each part takes the ground. */
+:is(.tpage, .rbpage), :is(.tpage, .rbpage) > *, :is(.tpage, .rbpage) .e .nd::before { background: var(--surface); }
+/* The back bar's More sits at its end, before a phone's search. */
+.tbrow > .tbmore { margin-left: auto; }
+.top > .tbmore { flex: none; }
 :is(.tpage, .rbpage) > .titlebar .tbrow { max-width: calc(1274px + 2 * var(--gutter)); margin-inline: auto; }
 .tpage .tpanes { grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); }
 .tpage .tpanes .tmain { border-right: 0; }
@@ -403,13 +409,18 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .thead > * { margin: 0; }
 .ttitle { font: var(--display-weight) var(--type-task) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.4px; overflow-wrap: anywhere; }
 @media (max-width: 599px) { .ttitle { font: var(--display-weight) var(--type-question) var(--font-display); } }
-.thead .tturn, .thead .prpin, .thead > .conflict { margin: 0; }
-.thead .tturn { justify-self: start; }
+.thead .prpin, .thead > .conflict { margin: 0; }
 .thead .reason { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
 .thead > .conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font: 500 var(--type-small) var(--font-ui); color: var(--warn-text); }
 .thead > .review-link { justify-self: start; }
 .steer { display: grid; gap: 10px; }
 .steer > .by { margin: 0; }
+/* The open ask the dock answers, as the Desk's reader draws it: the face, the ask's title, then its words. */
+.task-ask #card-why { gap: 10px; }
+.task-ask #card-why > .sect { padding: 0; }
+/* What the agent does after the answer follows its words here, so nothing comes between the state line and the face. */
+.task-ask #card-why > .rec { order: 1; }
+.task-ask .tq { margin: 4px 0 0; overflow-wrap: anywhere; }
 .tsaid { margin: 0; font: 400 var(--type-read) var(--font-ui); color: var(--text); max-width: 680px; overflow-wrap: anywhere; }
 .tsaid.priory { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .steer .say { padding: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
@@ -430,6 +441,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .about dt { color: var(--text-3); }
 .about dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .tpage .tdock { border-radius: 0; box-shadow: none; }
+/* Beside the terminal, the dock lines its answers up with the column above it. */
+.tpage .tpanes .tdock { padding-left: max(var(--gutter), calc(100% - 620px - var(--gutter))); }
 .wide .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { margin-right: -8px; padding-right: 8px; }
 .wide .tdock .task-acts { flex: none; flex-wrap: nowrap; gap: 8px; }
 .wide .tdock > .task-acts:not(:empty) + .task-acts { margin-left: 0; }
@@ -1418,9 +1431,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 /* A tab never grows past the strip, so the picked one can always show whole; its title ends with an ellipsis first. */
 .rbtabs a { max-width: 100%; }
 .rbtabs a .tname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* On a phone, New runbook keeps only its icon, so the tabs get the row's width. */
-.flat .rbtabs > #rb-new { width: var(--chip); padding: 0; justify-content: center; }
-.flat .rbtabs > #rb-new span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .rbtabs a[aria-selected="true"] .num { color: var(--on-emph); }
 .rbook { display: flex; flex-direction: column; gap: 12px; padding: 16px var(--gutter) 24px; }
 .rbhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
@@ -1472,12 +1482,11 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbdone .segments { width: 66px; }
 .rbcols > .rbmain > :is(.rbook, .rbnew, .rbopening) { padding-inline: 0; }
 .rbopen .rbcols { grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 0 24px; }
+/* A phone lists the runbooks above the open one's steps, as a wide screen lists them beside. */
 .flat .rbcols { display: block; padding: 0; }
-.flat .rbcols > .rbtabs { flex-direction: row; align-items: center; padding: 8px var(--gutter) 0; }
-.flat .rbcols > .rbtabs > [role="tablist"] { flex-direction: row; gap: 6px; overflow-x: auto; }
-.flat .rbcols > .rbtabs a { display: inline-flex; padding: 0 10px; min-height: var(--chip); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-.flat .rbcols > .rbtabs a .tname { font: inherit; }
-.flat .rbdone .segments { display: none; }
+.flat .rbcols > .rbtabs { padding: 8px var(--gutter) 0; }
+.flat .rbcols > .rbtabs a { padding: 10px 12px; }
+.flat .rbhead > div:first-child { flex-basis: 160px; }
 .flat .rbcols > .rbmain > :is(.rbook, .rbnew, .rbopening) { padding-inline: var(--gutter); }
 .rbook .lstate { margin: 0; }
 /* A runbook's steps are rungs: its pull requests, command, tasks and gates under the title, the count and the menu at its end. */
@@ -2042,6 +2051,10 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .cpick > :hover, .cpick > [data-highlighted] { background: var(--action-soft); outline: 0; }
 .cpick > * { display: flex; flex: none; align-items: center; gap: 10px; min-height: var(--control); padding: 6px 12px; border-radius: var(--radius-md); text-align: left; font: 500 var(--type-small) var(--font-ui); color: var(--text); }
 .cpick > [data-disabled] { color: var(--text-3); }
+/* A task's Cancel, armed in the back bar's More: its confirm and countdown, until the second press. */
+.cpick > .armed { color: var(--danger-text); justify-content: space-between; }
+.cpick > .armed > span { display: grid; }
+.cpick > .armed small { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .cpick .num { margin-left: auto; padding-left: 12px; font-weight: 400; color: var(--text-3); }
 .cpick small { display: block; margin-top: 2px; font: 400 12px/1.3 var(--font-ui); color: var(--text-3); }
 .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }

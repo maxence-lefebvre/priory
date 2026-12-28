@@ -4,18 +4,20 @@
 // docks under the thumb.
 import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ENDED } from "../acts.js";
+import { ACTS, ENDED, acts, actsOf, pressTask } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
-import { askHeading, heldOf, openAsksOf, snoozed } from "../asks.js";
+import { ARM_MS, askHeading, heldOf, openAsksOf, snoozed } from "../asks.js";
 import { money } from "../costs.js";
 import { faceIndex, faces } from "../faces.js";
 import { agentOf, agentsOf, sentenceOf } from "../floor.js";
 import { ladderWords, taskRungs } from "../ladder.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
+import { Countdown } from "../components/Countdown.jsx";
 import { Give } from "../components/Give.jsx";
 import { PixelFace } from "../components/Face.jsx";
 import { Ladder, Segments } from "../components/Ladder.jsx";
 import { Mark, PARTY_MARK } from "../components/Mark.jsx";
+import { MenuItem, PopMenu } from "../components/PopMenu.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Rebase } from "../components/Rebase.jsx";
 import { RemoteActs, Say } from "../components/RemoteActs.jsx";
@@ -33,13 +35,14 @@ import { TerminalPane, terminalRun } from "../components/TerminalPane.jsx";
 import { backTo, visitDue, visitSince } from "../pages.js";
 import { where } from "../frame.js";
 import { history, hrefOf, replace } from "../router.js";
-import { post } from "../session.js";
+import { post, session } from "../session.js";
 import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { reviewHref, reviewable } from "../review.js";
-import { remoteId, taskLabel, workStep } from "../tasks.js";
-import { AskDock, TookBack, undoLast } from "./Asks.jsx";
+import { remoteActs, remoteId, taskLabel, workStep } from "../tasks.js";
+import { ago } from "../times.js";
+import { AskDock, AskPanel, TookBack, undoLast } from "./Asks.jsx";
 
 /** Z on a task's page undoes this tab's last held answer. */
 export function taskKey(event) {
@@ -233,38 +236,85 @@ function useSpeaker(task) {
   return { agent, face: agent ? faceOf.get(agent) ?? faceIndex(agent) : 0, workflow: flows?.workflows?.find((workflow) => workflow.name === task.workflow) ?? null };
 }
 
+// The acts that wait behind the back bar's More, as on the Desk: a red act never sits under Say.
+const BEHIND = ["cancel", "release"];
+
+/** The task's acts: its own, or another runner's, with the revision or generation each sends. */
+const actsFor = (task) => (task.id == null
+  ? { id: remoteId(task), list: remoteActs(task), sent: { generation: task.generation, body: { generation: task.generation } } }
+  : { id: task.id, list: actsOf(task.state), sent: { revision: task.revision } });
+
+const MORE = { className: "ghost iconbtn tbmore", "aria-label": "More" };
+
 /**
- * Who speaks and Steer: the agent's face and name, then its newest words, or Priory's own line in
- * its muted voice; then Say, named after the agent, and the task's actions under it.
+ * The back bar's More: Cancel task, and Release on another runner's kept task. Cancel arms on its
+ * first press and stays open with its countdown, so the second press inside the menu sends it.
  */
-export const Steer = memo(function Steer({ task, agent, face, runner }) {
+export const TaskMore = memo(function TaskMore({ task }) {
+  const { armed, busy } = useStore(acts);
+  const { failed } = useStore(session);
+  const { id, list, sent } = actsFor(task);
+  const behind = list.filter((act) => BEHIND.includes(act));
+  if (!behind.length) return null;
+  const off = busy !== null || Boolean(failed) || (task.id != null && task.revision === undefined);
+  return (
+    <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} align="end">{behind.map((act) => {
+      const on = armed?.task === id && armed.act === act;
+      return (
+        <MenuItem key={act} stay={!on && act === "cancel"} disabled={off} className={on ? "armed" : undefined} onClick={() => pressTask(id, act, sent)}>
+          {on ? <><span>{`Confirm: ${ACTS[act]}`}<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Countdown at={armed.at} /></> : ACTS[act]}
+        </MenuItem>
+      );
+    })}</PopMenu>
+  );
+});
+
+/**
+ * Who speaks and Steer: the agent's face and name, then the open ask the dock answers, as the
+ * Desk's reader draws it, else the agent's newest words, or Priory's own line in its muted voice;
+ * then Say, named after the agent, and the task's visible acts under it.
+ */
+export const Steer = memo(function Steer({ task, agent, face, runner, ask }) {
   useMinute();
-  const said = task.state === "done" ? null : sentenceOf(task, terminalRun(task));
+  const said = task.state === "done" || ask ? null : sentenceOf(task, terminalRun(task));
   const say = sayId(task);
   const remote = task.id == null;
+  const by = agent ? <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{`Agent · ${task.step}${runner ? ` · ${runner}` : ""}`}</span></p> : null;
+  const visible = actsFor(task).list.filter((act) => !BEHIND.includes(act));
   return (
     <section className="steer" aria-label="The agent">
-      {agent ? <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{`Agent · ${task.step}${runner ? ` · ${runner}` : ""}`}</span></p> : null}
+      {ask ? <div className="task-ask" id={`ask-${ask.id}`}><AskPanel ask={ask} by={<>{by}<h2 className="tq"><Linked text={askHeading(ask)} repo={ask.repo ?? task.repo} /></h2></>} /></div> : by}
       {said ? <p className={`tsaid ${said.voice}`}>{said.voice === "agent" ? <span className="sr">{`${agent ?? "The agent"} says: `}</span> : null}<Words text={said.text} />{said.at ? <>{", "}<Time iso={said.at} /></> : null}</p> : null}
       {say == null ? null : <Say id={say} generation={remote ? task.generation : undefined} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} label={`Steer ${agent ?? "the agent"} · read on its next turn`} />}
       <div className="tacts">
-        {remote ? <><RemoteActs task={task} say={false} /><Give task={task} /></> : <TaskActs task={task.id} state={task.state} revision={task.revision} />}
+        {remote ? <><RemoteActs task={task} say={false} only={visible} /><Give task={task} /></> : <TaskActs task={task.id} only={visible} revision={task.revision} />}
         <QuietRebase task={task} />
       </div>
     </section>
   );
 });
 
-// The head: the title, the state line, whose turn it is, then the pull request, its review and its conflicts.
-const Head = memo(function Head({ task, runner }) {
+/**
+ * What the turn adds to the state line, or null: nothing while an agent runs, since the byline
+ * names the step and the ladder the run, nor for an ask the page shows. Otherwise its reason, past
+ * a leading "done" or "dropped" the state word already says.
+ */
+export function turnWords(task, ask) {
   const turn = task.turn;
+  if (!turn?.why || (turn.party === "agent" && task.state === "running") || (ask && turn.on?.kind === "ask")) return null;
+  const rest = turn.why.replace(/^(done|dropped)(: |, |$)/, "").trim();
+  return rest && rest !== task.state && rest !== task.reason ? rest : null;
+}
+
+// The head: the title, the state line with what the turn adds to it, then the pull request, its review and its conflicts.
+const Head = memo(function Head({ task, runner, ask }) {
+  const words = turnWords(task, ask);
   return (
     <div className="thead" id="task">
       <h1 className="ttitle"><Linked text={taskHeading(task)} repo={task.repo} /></h1>
       <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
-      <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span>{task.state ?? task.hold}</span><span className="mono">{taskLabel(task.key)}</span>{runner ? <span>{task.id == null ? `on ${runner}` : runner}</span> : null}{task.lane ? <span>{task.lane}</span> : null}</p>
-      {turn ? <div className="tturn"><Mark kind={PARTY_MARK[turn.party]} /><TurnSentence party={turn.party} why={turn.why} /></div> : null}
-      {task.reason && task.reason !== turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
+      <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span>{task.state ?? task.hold}</span>{words ? <span><Linked text={words} repo={task.repo} /></span> : null}<span className="mono">{taskLabel(task.key)}</span>{runner ? <span>{task.id == null ? `on ${runner}` : runner}</span> : null}{task.lane ? <span>{task.lane}</span> : null}</p>
+      {task.reason && task.reason !== task.turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
       {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
       <PullPin pr={task.pull_request} />
       {reviewable(task) ? <a className="btn secondary review-link" href={reviewHref(task.id)}><Icon name="file-text" size="s15" />{`Review the diff, ${task.diff.files} ${task.diff.files === 1 ? "file" : "files"}`}</a> : null}
@@ -305,7 +355,7 @@ const About = memo(function About({ task, runner }) {
     ["Machine", runner ?? "This machine"],
     ["Lane", [task.lane || "None", task.band].filter(Boolean).join(", ")],
     ["Workflow", workStep(task) ? `${task.workflow}, at ${task.state === "done" ? "the end" : task.step}` : "None"],
-    [started ? "Started" : "Changed", (started ?? task.since) ? <Time iso={started ?? task.since} /> : "Not yet"],
+    [started ? "Started" : "Changed", (started ?? task.since) ? <Time iso={started ?? task.since} text={ago(started ?? task.since)} /> : "Not yet"],
     ...(task.spent_usd == null ? [] : [["Spent", `${money(task.spent_usd)}${ended ? "" : " so far"}`]]),
     ...(task.batch == null ? [] : [["Batch", <a key="batch" href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>]]),
     ...(task.auto_answer ? [["Answers", <span key="auto">{"its own asks at "}<b>{task.auto_answer}</b></span>]] : []),
@@ -352,13 +402,17 @@ export const TaskPage = memo(function TaskPage({ id }) {
   // at its top. With two open asks, it opens at the entry of the one the dock answers.
   const docked = !target && open.length > 1 ? `ask-${dockAsk(open, null).id}` : null;
   const scroll = useKeptScroll(href, loaded && Boolean(asksRead), target || docked || false);
+  const more = task ? <TaskMore task={task} /> : null;
   const top = size === "compact"
-    ? <BackTop href={back} label={label} />
-    : <TitleBar back={{ href: back, label }} crumb={<span className="tkey mono">{task ? taskLabel(task.key) : `Task ${id}`}</span>} kind="titlebarback" />;
+    ? <BackTop href={back} label={label}>{more}</BackTop>
+    : <TitleBar back={{ href: back, label }} crumb={<span className="tkey mono">{task ? taskLabel(task.key) : `Task ${id}`}</span>} kind="titlebarback">{more}</TitleBar>;
   if (!task) return <div className={listClass(size, "list page")}>{top}<h1 className="sr">Task {id}</h1><PageState what={`task ${id}`} error={error} shape="detail" /></div>;
   // This machine's own task names no runner, so the page reads no queue for one.
   const runner = task.runner ?? null;
   const facts = <><Terminal task={task} /><About task={task} runner={runner} /></>;
+  // The ask the dock answers shows under the agent's face; the thread keeps the others.
+  const asked = open.length ? dockAsk(open, target) : null;
+  const rest = asked ? open.filter((each) => each !== asked) : open;
   return (
     <div className={`${listClass(size, "list page")} tpage`}>
       {top}
@@ -367,14 +421,14 @@ export const TaskPage = memo(function TaskPage({ id }) {
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a done task may hold nothing to focus, so a keyboard must reach the page to scroll it */}
           <div className="scroll" id="task-scroll" ref={scroll} tabIndex={0}>
             <div className="tcol">
-              <Head task={task} runner={runner} />
+              <Head task={task} runner={runner} ask={asked} />
               {error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}
-              <Steer task={task} agent={speaker.agent} face={speaker.face} runner={task.id == null ? runner : null} />
+              <Steer task={task} agent={speaker.agent} face={speaker.face} runner={task.id == null ? runner : null} ask={asked} />
               <Workflow task={task} workflow={speaker.workflow} />
               {wide ? null : facts}
               <section className="thappened" aria-labelledby="task-happened">
                 <h2 id="task-happened">What happened</h2>
-                <Thread task={task} tasks={tasks} rows={rows} open={open} target={target} terminal={null} />
+                <Thread task={task} tasks={tasks} rows={rows} open={rest} target={target} terminal={null} />
               </section>
             </div>
           </div>

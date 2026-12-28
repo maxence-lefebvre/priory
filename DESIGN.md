@@ -2055,10 +2055,11 @@ face, and the faces differ in shape as well as colour. An abbot keeps its avatar
 ### Task detail
 
 The task page reads top to bottom: a [title bar](#title-bar) with the way back and the task's key,
-the head, the agent's own words under its face and name with Steer, the workflow as a
-[ladder](#ladder), and What happened, the thread, oldest first. The terminal and About sit beside
-them on a wide screen, and after the ladder on a phone. The dock under the page answers the open
-ask. It has no tabs, and its whole content sits in 1274 px at most, centered. The task keeps one address, `/tasks/<id>`,
+the head, the agent's own words or its open ask under its face and name with Steer, the workflow
+as a [ladder](#ladder), and What happened, the thread, oldest first. The terminal and About sit
+beside them on a wide screen, and after the ladder on a phone. The dock under the page answers the
+open ask. It has no tabs, and its whole content sits in 1274 px at most, centered, on the
+`--surface` ground the Desk's reader has; the title bar takes it too. The task keeps one address, `/tasks/<id>`,
 and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<run>` and
 `#event-<seq>` open the page at that entry, with its fold open. `#steps`, `#links`, `#inbox` and
 `#trace`, from older links, open the first result, result with links, event or run. The page goes
@@ -2068,16 +2069,21 @@ person scrolls, touches or types. With no entry named, it opens at its top.
 - The back link names the list the person came from and returns to it, view included: Desk,
   Work or History. A task page opened first goes back to Work. The batch page does the same. On a
   wide screen it sits in the title bar, beside the task's key in mono; a phone keeps its own top bar.
-- **Head**: the title, the context line, whose turn it is, the reason, the pull request and its
-  conflicts. It scrolls with the page.
-- Context line: the task's state tile and word, the task key in mono, "on laptop" for another
-  runner's task, and the lane.
+  Both bars end with **More**, a ghost icon button with `more`, the Desk's menu. It holds Cancel
+  task, and Release on another runner's kept task. Cancel's first press arms it in place, "Confirm:
+  Cancel task" in `--danger-text` with its 5 s countdown, and the menu stays open for the second
+  press. A done or failed task has no More.
+- **Head**: the title, the state line, the reason, the pull request and its conflicts. It scrolls
+  with the page.
+- State line: the task's state tile and word, what its turn adds, the task key in mono, "on
+  laptop" for another runner's task, and the lane. It says the state once. A running agent's turn
+  adds nothing, since the byline names the step and the ladder the run, and neither does a turn on
+  the ask the page shows. Any other turn adds its reason, "until 10:00", past a leading "done" or
+  "dropped" that the state word says.
 - Title in `--type-task`, `--type-question` on a phone, then the issue's title in `--type-small` and `--text-2` when the task came
   from an issue and the title does not already say it.
-- **Turn**: the task's [Mark](#mark) and its turn sentence, "Waits on you: which cluster?", on
-  `--raised` with `--radius-md`. A done task's reason drops its leading "done", which "Done:"
-  already says: "Done: acme/shop#198 merged". The task's reason follows in `--text-2` when the
-  turn does not already say it. A live run's entry gives its minutes and no age beside them.
+- The task's reason follows the state line in `--text-2` when the turn does not already say it. A
+  live run's entry gives its minutes and no age beside them.
 - **Pull request**, pinned: one bordered link to it on GitHub, with `--radius-card`: the
   `workflow` icon, `acme/shop#212` in mono and 600, its state and its checks' sum, "open, 1 check
   failing, 1 passed", and `external-link`. A failed sum turns the edge `--danger-text`.
@@ -2093,17 +2099,22 @@ person scrolls, touches or types. With no entry named, it opens at its top.
   since a say reopens it on the pull request its text names.
 - **The agent**: its pixel [face](#faces) and name, "Agent · fix", then its own latest words in
   `--type-body`, or Priory's sentence about the step when it posted none, as the floor's card says
-  it. A done task has no words. Then **Steer**: Say, labelled "Steer builder · read on its next
-  turn", and under it the task's actions as a quiet row of text buttons in `--text-2`, "Cancel task"
-  in `--danger-text`. Every act of the page sits there.
+  it. A done task has no words. While an ask waits on the person, the ask the dock answers stands
+  in for those words, drawn as the [Desk's reader](#desk) draws it: the ask's title as an h2, then
+  "I recommend **Behind a flag**." and why, the ask's text with its pictures, the trade-off, what
+  waits and the plan to approve. The thread then leaves that ask out. Then **Steer**: Say,
+  labelled "Steer builder · read on its next turn", and under it the task's other acts as a quiet
+  row of text buttons in `--text-2`: Resume on a stopped task, Revive on a failed one, Give on
+  another runner's silent task, and the quiet Rebase.
 - **Workflow**: an h2, the [ladder's](#ladder) segments and words, "build: 4 of 6 steps done, step
   5 is running", and a rung per step of the task's workflow, in the factory's order. Each rung that
   ran gives its latest run's model, tokens and time, with "2 runs" first when it ran more than once.
   A step the task came back from reads "Runs again", and the current rung notes "Back from review".
   Another runner's task draws only the step it is at, and says "laptop keeps each run's model,
   tokens and time."
-- **About this task**: Machine, Lane and band, Workflow and step, Started or Changed, "Spent $4.21
-  so far" from the task's `spent_usd`, the batch, and the level it answers its own asks at.
+- **About this task**: Machine, Lane and band, Workflow and step, Started or Changed as an age,
+  "2 h ago", "Spent $4.21 so far" from the task's `spent_usd`, the batch, and the level it answers
+  its own asks at.
 - **Thread**: a list of entries on one rail, a 1 px `--line` from each entry's 16 px mark to the
   next. An entry is its mark, a `--text-3` caption line of who or what and its time, then what it
   says. It opens with the issue and the brief, then each run, result, answered ask and event, in
@@ -2113,7 +2124,7 @@ person scrolls, touches or types. With no entry named, it opens at its top.
   mark, "Answered by a person"; auto's, autopilot's, a lead agent's and a session's take the double
   chevron. An answer with no recorded author reads "Answered". A withdrawn ask is an entry too:
   "Ask withdrawn", its question and why, so its notification lands on it.
-- The open ask's entry says what its page says before the options: "asked 3 h" and its "with
+- Another open ask's entry says what its page says before the options: "asked 3 h" and its "with
   <lead>" tag, its risk history line, the lead's note, the trade-off, what waits and "Next." with
   what the agent does after the answer.
 - **Folds**: a finished stretch folds into one entry, "Show 2 runs, 9 events, 1 answer", a ghost
@@ -2763,12 +2774,9 @@ slices: Run, the ready step on the Desk, and Every runbook.
 - **List** (`/work/runbooks/ID`): one tab per going batch and per open standalone runbook, in the
   order they started, each its title in 600 and, under it, the [ladder's](#ladder) segments and "1
   of 3 steps done". On a wide screen the list is a column of 220 to 410 px beside the runbook, its
-  tablist vertical, and the picked tab is `--action-soft` with `--action-text`. On a phone the tabs
-  are one row, `--chip` tall, on `--surface` with a `--line` edge, with the count and no segments.
-  The row scrolls sideways on a phone, and keeps the picked tab whole in view when
-  the page opens, after a pick and after a font loads. A tab is never wider than the row: a long
-  title ends with an ellipsis. On a phone New runbook shows only its `plus` icon, and keeps its name
-  for a screen reader. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
+  tablist vertical, and the picked tab is `--action-soft` with `--action-text`. A phone lists them
+  the same way, one a row, above the open runbook's steps, then New runbook. A tab is never wider
+  than the list: a long title ends with an ellipsis. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
 - **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it,
   "Updated 16:35." and the batch's key as a mono link to its batch page. A standalone
   runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
@@ -2906,7 +2914,7 @@ takes `--count`.
 | Offline | The strip under the header: "Reconnecting. Last update 2 min ago." Every row stays. |
 | Error | "Could not load the runbooks: WHY. Check that the daemon runs on its runner, then retry." with a Retry button. |
 
-![Runbooks on a phone in light mode.](docs/images/web-view-runbooks-390-light.png)
+![Runbooks on a phone in light mode: the runbooks one a row with their steps done, above the open runbook and its steps as a ladder.](docs/images/web-view-runbooks-390-light.png)
 
 ![A runbook at 1280 px in light mode, with the cursor on step 2 and the key hint bar at the foot.](docs/images/web-view-runbook-keys-1280-light.png)
 

@@ -19,10 +19,19 @@ const BASE = {
   runs: RUNS, results: RUNS.filter((each) => each.ended).map((each) => ({ run: each.id, step: each.step, outcome: "done", summary: "Measured it, then did it.", created: each.ended, links: [] })),
   asks: [], inbox: [], spent_usd: 4.21,
 };
-const ASK = { id: 41, task: 320, key: "ENG-320", state: "open", question: "Ship the PDF export behind a flag?", options: ["Behind a flag", "On for everyone"], recommendation: "Behind a flag", since: ago(3), step: "fix", run: 6, links: [] };
+const ASK = { id: 41, task: 320, key: "ENG-320", state: "open", revision: 1, question: "Ship the PDF export behind a flag?", text: "The export works for every invoice in the test shop. Two customers print invoices longer than 40 pages, and those take 9 s.", options: ["Behind a flag", "On for everyone"], recommendation: "Behind a flag", rationale: "A flag lets the two long-invoice customers try it first.", tradeoff: "The flag stays in the settings page until the next release.", since: ago(3), step: "fix", run: 6, links: [] };
+const PLAN = "# Plan: export invoices as PDF\n\n1. Stream each invoice to the PDF writer, page by page.\n2. Add a month filter to the export dialog.\n3. Keep the CSV export as it is.";
+const PLAN_ASK = { ...ASK, id: 42, step: "approve-plan", question: "Approve the plan for the PDF export?", text: "The plan streams each page, so 400 invoices export under 300 MB.", options: ["approve", "revise"], recommendation: "approve", rationale: "It keeps the CSV export as it is.", tradeoff: null, approves_plan: true };
+const MERGE_ASK = { ...ASK, id: 43, step: "open-pr", question: "Merge #279 into main?", text: "Screen readers now announce each invoice page.\n\n- 4 files, 120 lines\n- 9 checks passed", options: ["merge", "wait"], recommendation: "merge", rationale: "CI is green on the head commit, and the review step passed.", tradeoff: "A merge cannot be undone from here.", risk: ["irreversible"] };
+const SHOT = { path: ".priory/after.png", alt: "The second page of a long invoice", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/44/pictures/0?v=${"a".repeat(64)}`, reason: null };
+const PICTURE_ASK = { ...ASK, id: 44, step: "review", review: true, question: "Does the second page look right?", text: "The address now wraps under the logo.\n\n![The second page of a long invoice](.priory/after.png)", options: ["looks right", "change it"], recommendation: "looks right", rationale: "It matches the first page's margins.", tradeoff: null, pictures: [SHOT] };
+const waiting = (ask, fields = {}) => ({ ...BASE, state: "asleep", step: ask.step, turn: { party: "you", why: ask.question, since: ago(3), on: { kind: "ask", id: ask.id } }, runs: RUNS.map((each) => (each.ended ? each : { ...each, step: ask.step, ended: ago(3), end: "asked" })), asks: [ask], ...fields });
 const TASKS = {
   running: BASE,
-  yours: { ...BASE, state: "waiting", turn: { party: "you", why: "an ask waits", since: ago(3) }, runs: RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(3), end: "asked" })), asks: [ASK] },
+  yours: waiting(ASK),
+  plan: waiting(PLAN_ASK, { plan_file: { ask: 42, revision: 1, step: "plan", run: 1, files: [{ path: "/w/320/.priory/plan.md", text: PLAN, truncated: false }], comments: [] } }),
+  merge: waiting(MERGE_ASK),
+  picture: waiting(PICTURE_ASK),
   remote: { id: undefined, key: "ENG-264", runner: "laptop", hold: "kept", workflow: "triage", step: "inspect", state: "running", lane: "shop/api", tldr: "Find why checkout slows on Mondays", turn: { party: "agent", why: "inspect", since: ago(12) }, last_seen: ago(1) },
   done: { ...BASE, state: "done", step: "done", turn: null, doing: null, runs: [...RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(4), end: "moved" })), run(7, "open-pr", 3, 2)] },
 };
@@ -38,7 +47,17 @@ const seeded = (task) => (fresh) => {
   fresh.setQueryData(keyOf("tasks"), { tasks: [] });
   fresh.setQueryData(["task", routeOf(task)], task);
 };
-const SCREEN = { "/api/runs/6/screen": { run: 6, task: 320, width: 60, height: 4, cursor: null, lines: ["~/shop/ENG-320", "$ pnpm test pdf", "✓ multi-page receipt", "  2 passed · 1 running"], earlier: 0, cut: 0, redacted: 0, hash: "0000000000000000", scrollback: 0, keyboard: true } };
+// The picture an ask attaches: a page of grey blocks, as the Desk's stories draw one.
+async function shot() {
+  const canvas = new OffscreenCanvas(640, 400);
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#eef1f5";
+  pen.fillRect(0, 0, 640, 400);
+  pen.fillStyle = "#b8c2ce";
+  for (let at = 0; at < 6; at += 1) pen.fillRect(24, 24 + at * 60, at % 2 ? 400 : 592, 40);
+  return canvas.convertToBlob({ type: "image/png" });
+}
+const SCREEN = { "/api/runs/6/screen": { run: 6, task: 320, width: 60, height: 4, cursor: null, lines: ["~/shop/ENG-320", "$ pnpm test pdf", "✓ multi-page receipt", "  2 passed · 1 running"], earlier: 0, cut: 0, redacted: 0, hash: "0000000000000000", scrollback: 0, keyboard: true }, "/api/asks/44/pictures/0": () => shot() };
 
 const story = (name, viewport) => ({
   render: () => <><Framed href={`/tasks/${routeOf(TASKS[name])}`}><TaskPage id={routeOf(TASKS[name])} /></Framed><dialog id="keyboard" className="sheet" aria-label="Keyboard" /></>,
@@ -91,17 +110,29 @@ export const Running = {
       await expect([...about.querySelectorAll("dt")].map((each) => each.textContent)).toEqual(["Machine", "Lane", "Workflow", "Started", "Spent"]);
       await expect(within(about).getByText("$4.21 so far")).toBeVisible();
     });
-    await step("Tab reaches Steer and each action from the back bar, without a pointer", async () => {
+    await step("the state line says the state once: no turn pill, and the byline names the step", async () => {
+      await expect(canvasElement.querySelector(".thead .ctx").textContent).toBe("runningENG-320shop/web");
+      await expect(canvasElement.querySelector(".tturn")).toBeNull();
+      await expect(canvasElement.textContent).not.toMatch(/An agent works/);
+    });
+    await step("Tab reaches More in the back bar, then Steer, without a pointer", async () => {
       within(canvasElement.querySelector(".titlebar")).getByRole("link", { name: "Work" }).focus();
-      const say = canvasElement.querySelector("#say");
-      const acts = [...canvasElement.querySelectorAll(".tacts button")];
-      await expect(acts.length).toBeGreaterThan(0);
+      const want = [canvasElement.querySelector(".titlebar .tbmore"), canvasElement.querySelector("#say")];
       const reached = new Set();
-      for (let press = 0; press < 40 && reached.size < acts.length + 1; press += 1) {
+      for (let press = 0; press < 40 && reached.size < want.length; press += 1) {
         await userEvent.tab();
-        if (document.activeElement === say || acts.includes(document.activeElement)) reached.add(document.activeElement);
+        if (want.includes(document.activeElement)) reached.add(document.activeElement);
       }
-      await expect(reached.size).toBe(acts.length + 1);
+      await expect(reached.size).toBe(want.length);
+      await expect(canvasElement.querySelector(".tacts .act")).toBeNull();
+    });
+    await step("Cancel task waits behind More: the first press arms it in the menu, which stays open", async () => {
+      await userEvent.click(canvasElement.querySelector(".titlebar .tbmore"));
+      const menu = await within(document.body).findByRole("menu");
+      await userEvent.click(within(menu).getByRole("menuitem", { name: "Cancel task" }));
+      await expect(await within(menu).findByRole("menuitem", { name: /^Confirm: Cancel task/ })).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
     });
     await steady(canvasElement, step, 320);
   },
@@ -127,16 +158,57 @@ export const RunningPhone = {
   },
 };
 
-/** Your turn: the dock answers the open ask, and the rung says it is yours. */
-export const YourTurn = {
-  ...story("yours", "desktop"),
+/** The ask under the agent's face, as the Desk's reader draws it: its title, its words, the agent's pick and the trade-off. */
+const asked = (ask, { picture = false } = {}) => async ({ canvasElement, step }) => {
+  await waitFor(() => expect(ladder(canvasElement)).not.toBeNull());
+  const steer = within(canvasElement).getByRole("region", { name: "The agent" });
+  await step("the ask's title and text sit under the agent's face, with its pick and trade-off", async () => {
+    await expect(steer.querySelector(".by b").textContent).toBe("builder");
+    await expect(steer.querySelector(".tq").textContent).toBe(ask.question);
+    await expect(steer.querySelector(".says").textContent).toBe(`I recommend ${ask.recommendation}. ${ask.rationale}`);
+    if (ask.tradeoff) await expect(within(steer).getByText(ask.tradeoff)).toBeVisible();
+    if (picture) await expect(await within(steer).findByRole("img", { name: SHOT.alt })).toBeInTheDocument();
+  });
+  await step("Priory's words never stand as the agent's, and the thread does not repeat the ask", async () => {
+    await expect(canvasElement.querySelector(".tsaid")).toBeNull();
+    await expect(canvasElement.querySelector(`.thappened #ask-${ask.id}`)).toBeNull();
+    await expect(canvasElement.querySelector(".thead .ctx").textContent).not.toMatch(ask.question);
+  });
+  await step("the rung is yours and the dock answers it", async () => {
+    await expect(ladder(canvasElement).querySelector('[aria-current="step"] .rword').textContent).toBe("Your turn");
+    await expect(within(canvasElement.querySelector(".tdock")).getByRole("button", { name: new RegExp(ask.options[0]) })).toBeVisible();
+  });
+};
+
+/** On a phone, the page's end: the terminal and About after the ladder, then What happened. */
+export const RunningPhoneEnd = {
+  ...story("running", "phone"),
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(ladder(canvasElement)).not.toBeNull());
-    await expect(ladder(canvasElement).querySelector('[aria-current="step"] .rword').textContent).toBe("Your turn");
-    await expect(within(canvasElement.querySelector(".tdock")).getByRole("button", { name: /Behind a flag/ })).toBeVisible();
+    const scroll = canvasElement.querySelector("#task-scroll");
+    scroll.scrollTop = scroll.scrollHeight;
+    await waitFor(() => expect(canvasElement.querySelector(".thappened").getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight));
   },
 };
-export const YourTurnPhone = { ...story("yours", "phone"), play: YourTurn.play };
+
+/** Your turn: the ask under the agent's face, and the dock that answers it. */
+export const YourTurn = { ...story("yours", "desktop"), play: asked(ASK) };
+export const YourTurnPhone = { ...story("yours", "phone"), play: asked(ASK) };
+/** A plan to approve: the plan reads under the ask, as on the Desk. */
+export const PlanToApprove = {
+  ...story("plan", "desktop"),
+  play: async (context) => {
+    await asked(PLAN_ASK)(context);
+    await expect(await within(context.canvasElement.querySelector(".steer")).findByText("Stream each invoice to the PDF writer, page by page.")).toBeVisible();
+  },
+};
+export const PlanToApprovePhone = { ...story("plan", "phone"), play: PlanToApprove.play };
+/** A merge: an answer that cannot be undone, so its options take two taps. */
+export const Merge = { ...story("merge", "desktop"), play: asked(MERGE_ASK) };
+export const MergePhone = { ...story("merge", "phone"), play: asked(MERGE_ASK) };
+/** An ask with a picture: the picture shows in the agent's words. */
+export const Picture = { ...story("picture", "desktop"), play: asked(PICTURE_ASK, { picture: true }) };
+export const PicturePhone = { ...story("picture", "phone"), play: asked(PICTURE_ASK, { picture: true }) };
 
 /** Another machine's task: the step it is at, and a word that the rest stays on its runner. */
 export const Remote = {

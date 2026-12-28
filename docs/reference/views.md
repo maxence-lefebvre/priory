@@ -97,10 +97,12 @@ opens that run on its task's page.
 
 ![Work on a phone in dark mode: the machine switch, then one machine's band with its stages one under the other.](../images/web-view-work-390-dark.png)
 
-A task's page reads top to bottom: the way back and the task's key, the title and whose turn it
-is, the agent's own words under its face and name with Steer, the workflow as a ladder of steps
-with each run's model, tokens and time, and what happened. The terminal and About, with what the
-task spent so far, sit beside them on a wide screen.
+A task's page reads top to bottom: the way back, the task's key and More, which holds Cancel
+task, then the title and its state line, the agent's own words under its face and name with
+Steer, the workflow as a ladder of steps with each run's model, tokens and time, and what
+happened. While an ask waits on you, its title, text, recommendation and trade-off stand in for
+the agent's words, as on the Desk, and the dock answers it. The terminal and About, with what the
+task spent so far, sit beside them on a wide screen, and after the ladder on a phone.
 
 ![A running task's page on a 1440 px screen in light mode: "Export invoices as PDF", the agent's words and Steer, its workflow as a ladder at the implement step, and beside them the live terminal and About this task.](../images/web-view-task-1440-light.png)
 
