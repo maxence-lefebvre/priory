@@ -74,14 +74,14 @@ export const AppearanceRows = memo(function AppearanceRows() {
   };
   return (
     <>
-      <SetRow title={<span id="mode-label">Mode</span>} line={MODE_LINES[mode]} said={modeSaid ? <Said said={modeSaid} onUndo={() => undo("mode", modeSaid, dropMode)} /> : null}>
+      <SetRow className="setwide" title={<span id="mode-label">Mode</span>} line={MODE_LINES[mode]} said={modeSaid ? <Said said={modeSaid} onUndo={() => undo("mode", modeSaid, dropMode)} /> : null}>
         <Segmented options={MODES} value={mode} onPick={pickMode} labelledBy="mode-label" />
       </SetRow>
-      <SetRow title="Theme" line={`${themeName(theme)}. A theme changes colour and type only; every page keeps its layout.`} said={themeSaid ? <Said said={themeSaid} onUndo={() => undo("theme", themeSaid, dropTheme)} /> : null}>
+      <SetRow className="setwide" title="Theme" line={`${themeName(theme)}. A theme changes colour and type only; every page keeps its layout.`} said={themeSaid ? <Said said={themeSaid} onUndo={() => undo("theme", themeSaid, dropTheme)} /> : null}>
         <button type="button" className="btn secondary" aria-expanded={open ? "true" : "false"} aria-controls="theme-cards" onClick={() => themesOpen.set(!open)}>{open ? "Hide themes" : "Choose a theme"}<Icon name={open ? "chevron-up" : "chevron-down"} size="s15" /></button>
       </SetRow>
       {open ? <div id="theme-cards" className="setcards"><ThemeCards theme={theme} onPick={pickTheme} /></div> : null}
-      <SetRow title="Keyboard shortcuts" line="J and K move, a digit answers, Z undoes. On this device.">
+      <SetRow className="setwide" title="Keyboard shortcuts" line="J and K move, a digit answers, Z undoes. On this device.">
         <button type="button" className="btn secondary" onClick={openKeys}><Icon name="keyboard" size="s15" />See the keys</button>
       </SetRow>
       <KeysBox className="setrow setcheck" />

@@ -59,7 +59,7 @@ const headings = (html) => [...html.matchAll(/<h2 id="set-\w+-h">([^<]+)<\/h2>/g
 
 test("a wide Settings is one page: the index beside every group, in order, under the title bar", (t) => {
   const html = draw(t);
-  assert.match(html, /^<div class="list page setpage"><header class="titlebar"><div class="tbrow"><h1>Settings<\/h1><span class="meta">shop<\/span>/);
+  assert.match(html, /^<div class="list page setpage"><header class="titlebar"><div class="tbrow"><h1>Settings<\/h1><\/div><\/header>/, "the top bar names the factory, so the title stands alone");
   assert.deepEqual([...html.matchAll(/<a href="\/menu\?group=(\w+)">/g)].map(([, key]) => key), ["appearance", "factory", "notifications", "workflows", "journals", "memories", "signout"]);
   assert.deepEqual(headings(html), ["Appearance", "Factory", "Notifications", "Workflows", "Journals", "Memories", "Sign out"]);
   assert.match(draw(t, { href: "/menu?group=journals" }), /<a href="\/menu\?group=journals" aria-current="location">Journals<\/a>/, "the group the address names is current");
@@ -88,7 +88,7 @@ test("a journal's words sit under its abbot's face and name, as text; a waiting 
   const html = draw(t);
   assert.match(html, /<a class="setrow setjournal" href="\/abbots\/lookout#journal"><span class="setbody"><span class="by"><span class="face pix "[^>]*>.*?<\/span><b>Lookout<\/b><span class="mono">abbot-lookout<\/span><\/span><span class="setline">40 lines read<\/span>/);
   assert.match(html, /<a class="setrow setjournal" href="\/menu\/journals\/weekly-retro"><span class="setbody"><b class="mono">weekly-retro<\/b><span class="setline">Ranked 5 fixes<\/span>/);
-  assert.match(html, /<div class="setrow setmemory"><div class="setbody"><b><a class="mono" href="\/menu\/memories">release-day<\/a><\/b><span class="setline">When \*\*releases\*\* go out\.<\/span>/, "a candidate's text is shown as written, as its page shows it");
+  assert.match(html, /<div class="setrow setmemory setwide"><div class="setbody"><b><a class="mono" href="\/menu\/memories">release-day<\/a><\/b><span class="setline">When \*\*releases\*\* go out\.<\/span>/, "a candidate's text is shown as written, as its page shows it");
   assert.match(draw(t, { seed: { desk: { items: [] } } }), /<b>No memory candidate waits<\/b>/);
 });
 
@@ -96,7 +96,7 @@ test("a read that failed says so in its own group, with Retry, and the other gro
   const html = draw(t, { fails: ["flows", "tasks"] });
   assert.match(html, /<h2 id="set-workflows-h">Workflows<\/h2><p class="setrow setfail" role="alert"><svg[^>]*>.*?<\/svg><span>Could not read the workflows: the server answered 500\.<\/span><button type="button" class="ghost">Retry<\/button><\/p>/);
   assert.match(html, /<span>Could not read the machines: the server answered 500\.<\/span>/);
-  assert.match(html, /<h2 id="set-memories-h">Memories<\/h2><div class="setrow setmemory"/);
+  assert.match(html, /<h2 id="set-memories-h">Memories<\/h2><div class="setrow setmemory setwide"/);
 });
 
 test("Sign out stands apart at the end of its group, and the whole sign-out takes a second press", (t) => {
@@ -105,7 +105,7 @@ test("Sign out stands apart at the end of its group, and the whole sign-out take
 
 test("a phone lists the groups, each with what it holds, and opens one at a time under a back link", (t) => {
   const index = draw(t, { size: "compact" });
-  assert.deepEqual([...index.matchAll(/<a href="\/menu\?group=(\w+)">.*?<span class="mmeta">([^<]+)<\/span>/g)].map(([, key, line]) => `${key}: ${line}`), ["appearance: Ink, Dark", "factory: shop, its machines and autopilot", "notifications: On or off for this device", "workflows: 2 workflows", "journals: 2 journals", "memories: 1 candidate waiting"]);
+  assert.deepEqual([...index.matchAll(/<a href="\/menu\?group=(\w+)">.*?<span class="mmeta">([^<]+)<\/span>/g)].map(([, key, line]) => `${key}: ${line}`), ["appearance: Ink, Dark", "factory: shop, its machines and autopilot", "notifications: Reading this device…", "workflows: 2 workflows", "journals: 2 journals", "memories: 1 candidate waiting"]);
   assert.match(index, /<div class="setgroup setphonegroup"><div class="setrow setapart"><div class="setbody"><b>Sign out of this device/);
   const group = draw(t, { size: "compact", href: "/menu?group=factory" });
   assert.match(group, /^<div class="flat"><div class="top"><a class="back" href="\/menu">.*?Settings<\/a>.*?<h1 id="set-group-h">Factory<\/h1>/);

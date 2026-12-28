@@ -2070,7 +2070,9 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .setval { font: 420 var(--type-small) var(--font-ui); color: var(--text-2); }
 label.setrow, a.setrow { cursor: pointer; }
 a.setrow:hover { background: var(--raised); box-shadow: -12px 0 0 var(--raised), 12px 0 0 var(--raised); }
-.setcheck { gap: 12px; font: 420 var(--type-small) var(--font-ui); color: var(--text); }
+/* A checkbox row keeps its label beside the box, wrapping there, its first line level with the box. */
+.setrow.setcheck { flex-wrap: nowrap; align-items: flex-start; gap: 12px; font: 420 var(--type-small) var(--font-ui); color: var(--text); }
+.setcheck > span { flex: 1; min-width: 0; line-height: 20px; }
 .setcards { padding: 4px 0 16px; }
 .setkinds { border: 0; min-width: 0; }
 .setmachine .setbody > b .sig { width: 7px; height: 7px; border-radius: 50%; background: var(--tile-ok); }
@@ -2093,8 +2095,20 @@ a.setrow:hover { background: var(--raised); box-shadow: -12px 0 0 var(--raised),
 @media (max-width: 760px) {
   .setpane { display: block; }
   .setindex { display: none; }
-  .setrow { flex-wrap: wrap; }
-  .setctl { max-width: 100%; justify-content: flex-start; }
+}
+/* Where a row's words would get less than about 200 px, its control goes under them, at the left
+   edge: a wide control (a segmented control, a long button, a chain or a tag) below 480 px, any
+   control below 340 px. A short button stays beside two lines. */
+.setgroup { container-type: inline-size; }
+@container (max-width: 479px) {
+  .setrow.setwide { flex-direction: column; align-items: flex-start; }
+  .setwide > .setbody { align-self: stretch; }
+  .setwide > .setctl { max-width: 100%; justify-content: flex-start; }
+}
+@container (max-width: 339px) {
+  .setrow:not(.setcheck) { flex-direction: column; align-items: flex-start; }
+  .setrow:not(.setcheck) > .setbody { align-self: stretch; }
+  .setrow > .setctl { max-width: 100%; justify-content: flex-start; }
 }
 .flat .setphonegroup, .flat .setphone + .setphonegroup { padding: 0 var(--gutter) 32px; }
 

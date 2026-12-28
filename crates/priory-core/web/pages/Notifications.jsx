@@ -57,7 +57,7 @@ async function pushStatus() {
 }
 
 /** Reads this device's status once, unless a read or a tap is under way. */
-function checkPush() {
+export function checkPush() {
   const { status, checking } = push.get();
   if (status !== null || checking) return;
   const check = push.get().check + 1;
@@ -78,7 +78,7 @@ const PUSH_NOTES = {
   insecure: "Notifications need HTTPS. Open Priory at its https address, such as the one tailscale serve gives, or at localhost on this machine.",
   unsupported: "This browser cannot get notifications from a web page.",
 };
-export const PUSH_SHORT = { on: "On for this device", off: "Off for this device", unconfirmed: "Not confirmed by the daemon", blocked: "Blocked by this browser", install: "Needs the Home Screen app", insecure: "Needs HTTPS", unsupported: "Not in this browser" };
+export const PUSH_SHORT = { on: "On for this device", off: "Off for this device", unconfirmed: "On, but the daemon did not confirm it", blocked: "Blocked by this browser", install: "Not available here", insecure: "Not available here", unsupported: "Not available here" };
 const PLAIN = new Set(["on", "off"]);
 
 /** A row per kind the daemon replied with, each a checkbox; nothing for a daemon with none. */

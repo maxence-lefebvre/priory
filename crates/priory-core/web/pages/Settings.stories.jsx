@@ -98,6 +98,70 @@ export const PhoneIndex = {
 /** A group on a phone, scrolled to its end: Workflows' chains wrap under each name. */
 export const PhoneGroup = { args: { href: "/menu?group=workflows" }, globals: { viewport: { value: "phone" } } };
 
+const box = (element) => element.getBoundingClientRect();
+// Nothing on the page is wider than the screen.
+const noSideScroll = async (canvasElement) => {
+  const doc = canvasElement.ownerDocument;
+  await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth);
+  for (const scroller of doc.querySelectorAll("#storybook-root .scroll")) await expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+};
+
+/** Appearance on a phone: a checkbox's label stands beside its box, and Mode's and Theme's controls go under their words, at the left edge. */
+export const PhoneAppearance = {
+  args: { href: "/menu?group=appearance" },
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await step("the guide's label stands beside its box, its first line level with it", async () => {
+      const label = page.getByText(/Start a review's guide/);
+      const check = label.closest("label").querySelector("input");
+      await expect(box(label).left).toBeGreaterThanOrEqual(box(check).right);
+      await expect(Math.abs(box(label).top - box(check).top)).toBeLessThanOrEqual(2);
+    });
+    await step("Mode's and Theme's controls sit under their words, at the left edge", async () => {
+      for (const name of ["Mode", "Theme"]) {
+        const row = page.getByText(name, { selector: "b, b > span" }).closest(".setrow");
+        const words = box(row.querySelector(".setbody"));
+        const control = box(row.querySelector(".setctl"));
+        await expect(control.top).toBeGreaterThanOrEqual(words.bottom);
+        await expect(Math.abs(control.left - words.left)).toBeLessThanOrEqual(1);
+        await expect(words.width).toBeGreaterThanOrEqual(200);
+      }
+    });
+    await step("a short button stays beside its words", async () => {
+      await press(page.getByRole("link", { name: "Settings" }));
+      const row = (await page.findByRole("button", { name: "Sign out" })).closest(".setrow");
+      await expect(box(row.querySelector(".setctl")).top).toBeLessThan(box(row.querySelector(".setbody")).bottom);
+    });
+  },
+};
+
+/** The narrowest phone: every group draws with no sideways scroll, its controls under its words. */
+export const Narrowest = {
+  args: { href: "/menu?group=appearance" },
+  globals: { viewport: { value: "narrowest" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    for (const group of ["Appearance", "Factory", "Notifications", "Workflows", "Journals", "Memories"]) {
+      await press(page.getByRole("link", { name: "Settings" }));
+      await press(await page.findByRole("link", { name: new RegExp(`^${group}`) }));
+      await waitFor(() => expect(page.getByRole("heading", { level: 1, name: group })).toBeVisible());
+      await noSideScroll(canvasElement);
+    }
+  },
+};
+
+/** The phone's list says this device's notifications in words: blocked by the browser here. */
+export const PhoneIndexBlocked = {
+  globals: { viewport: { value: "phone" } },
+  beforeEach: pushed("blocked"),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getByRole("link", { name: /^Notifications/ })).toHaveTextContent("Blocked by this browser");
+    await noSideScroll(canvasElement);
+  },
+};
+
 /** Three machines: this one, one heard from a minute ago and a laptop away for 95 minutes. */
 export const Machines = { args: { href: "/menu?group=factory" }, parameters: { seed: seeded({ tasks: [...TASKS, ...ELSEWHERE], unheard: ["laptop"] }) } };
 

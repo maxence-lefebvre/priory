@@ -26,7 +26,7 @@ import { Flows } from "./Flows.jsx";
 import { Journals } from "./Journals.jsx";
 import { Memories } from "./Memories.jsx";
 import { NotFound } from "./NotFound.jsx";
-import { NotificationRows, PUSH_SHORT, push } from "./Notifications.jsx";
+import { NotificationRows, PUSH_SHORT, checkPush, push } from "./Notifications.jsx";
 import { usePlace } from "./place.js";
 
 /** The groups, in the index's order: each one's key in `?group=`, its name and its icon. */
@@ -120,7 +120,7 @@ const WorkflowRows = memo(function WorkflowRows() {
   return (
     <>
       {workflows.map((workflow) => (
-        <SetRow key={workflow.name} className="setflow" title={<a href={`/menu/workflows#${flowId(workflow.name)}`}>{workflow.name}</a>} line={active ? usedWords(active.filter((task) => task.workflow === workflow.name).length) : null}>
+        <SetRow key={workflow.name} className="setflow setwide" title={<a href={`/menu/workflows#${flowId(workflow.name)}`}>{workflow.name}</a>} line={active ? usedWords(active.filter((task) => task.workflow === workflow.name).length) : null}>
           <span className="setchain" aria-label={`Steps: ${workflow.steps.map((step) => step.id).join(", then ")}`}>{workflow.steps.map((step, at) => <span key={step.id}>{at ? <Icon name="arrow-right" size="s13" /> : null}<span className="mono">{step.id}</span></span>)}</span>
         </SetRow>
       ))}
@@ -165,7 +165,7 @@ const MemoryRows = memo(function MemoryRows() {
   return (
     <>
       {candidates.map((candidate) => (
-        <SetRow key={candidate.id} className="setmemory" title={<a className="mono" href="/menu/memories">{visible(candidate.name ?? "")}</a>} line={visible(candidate.description ?? "")}>
+        <SetRow key={candidate.id} className="setmemory setwide" title={<a className="mono" href="/menu/memories">{visible(candidate.name ?? "")}</a>} line={visible(candidate.description ?? "")}>
           <span className={memoryTag(candidate).warn ? "tag t-warn" : "tag"}>{memoryTag(candidate).label}</span>
         </SetRow>
       ))}
@@ -194,13 +194,12 @@ const Section = memo(function Section({ group, name }) {
 
 /** A wide screen: the index beside every group, scrolled to the one the address names. */
 const Wide = memo(function Wide({ group }) {
-  const { factory } = usePlace();
   useEffect(() => {
     if (group) document.getElementById(`set-${group}`)?.scrollIntoView({ block: "start" });
   }, [group]);
   return (
     <div className="list page setpage">
-      <TitleBar title="Settings">{factory ? <span className="meta">{factory}</span> : null}</TitleBar>
+      <TitleBar title="Settings" />
       <div className="scroll">
         <div className="setpane">
           <nav className="setindex" aria-label="Groups of settings">{GROUPS.map(([key, name]) => <a key={key} href={groupHref(key)} aria-current={key === group ? "location" : undefined}>{name}</a>)}</nav>
@@ -217,13 +216,15 @@ function useLines() {
   const journals = useJournals().data?.journals;
   const flows = useFlows().data?.workflows;
   const { status } = useStore(push);
+  // The index says this device's state in words, so it reads it as the group does.
+  useEffect(checkPush, [status]);
   const { factory } = usePlace();
   const root = document.documentElement.dataset;
   const candidates = desk?.items.find((item) => item.kind === "memories")?.candidates;
   return {
     appearance: `${themeName(root.theme)}, ${modeWords(root.mode)}`,
     factory: factory ? `${factory}, its machines and autopilot` : "Its machines and autopilot",
-    notifications: PUSH_SHORT[status] ?? "On or off for this device",
+    notifications: PUSH_SHORT[status] ?? "Reading this device…",
     workflows: flows ? plural(flows.length, "workflow") : "Each one's steps",
     journals: journals ? plural(journals.length, "journal") : "What each trigger keeps",
     memories: candidates ? (candidates.length ? `${plural(candidates.length, "candidate")} waiting` : "No candidate waits") : "Candidates agents wrote",

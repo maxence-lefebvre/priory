@@ -767,16 +767,20 @@ to [Settings](#settings), the connection, Search and Add. From 600 px the list s
 page of rows, in groups: Appearance, Factory, Notifications, Workflows, Journals, Memories and
 Sign out. `/menu?group=NAME` opens it at a group.
 
-- **Wide screen**: the [title bar](#title-bar), "Settings" with the factory's name as its meta.
+- **Wide screen**: the [title bar](#title-bar), "Settings" alone, since the top bar names the factory.
   Under it an index of the groups, 190 px wide and sticky, 150 px below 1120 px, beside the rows,
   at most 720 px wide. The index marks the address's group with `aria-current`, and an address
   with a group scrolls to it. Each group is a section with a 19 px head.
 - **Phone**: the page top, then a list with one 56 px row per group, its icon, its name and one
-  line from what is read already, such as "Slate, System" or "1 candidate waiting". Sign out
+  line from what is read already, such as "Slate, System" or "1 candidate waiting". Notifications
+  says this device's state: on, off, blocked by this browser, or not available here. Sign out
   stands under the list. A row opens its group alone, with Back to Settings over its head.
 - **Row**, at least 62 px, with a hairline above it: the setting's name in 600 weight, one line in
-  `--text-2` under it, and its control at the right end. On a phone the control wraps under the
-  words.
+  `--text-2` under it, and its control at the right end. Where the words would get less than about
+  200 px, the control goes under them, at the left edge: a segmented control, a long button, a
+  chain or a tag in a group under 480 px wide, any control under 340 px. A short button, such as
+  Sign out or Turn off, stays beside two lines. A checkbox's label stands beside its box and wraps
+  there, its first line level with the box.
 - A setting takes effect at once and says so in the row's line, a `role="status"` line with a
   check. Where a mistake costs something, the line holds Undo for 5 s. A line says "on this
   device" for a setting the browser keeps, and "every machine of this factory" for one the
