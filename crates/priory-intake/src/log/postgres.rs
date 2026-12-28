@@ -16,6 +16,8 @@ use super::{Compact, Delivery, Log, NO_ANSWER, Recent, Result, Unreachable};
 /// The Postgres client, for the tests that set up the database a log lives in.
 pub use postgres as client;
 
+pub use super::notices::listen;
+
 /// A connection to the database that holds the log, made again when the server drops it.
 pub struct Postgres {
     config: Config,
@@ -38,28 +40,13 @@ impl Postgres {
     /// the database at most `timeout`. A database it cannot reach yet is no error: a later call
     /// connects.
     pub fn connect(url: &str, timeout: Duration, restricted: bool) -> Result<Self> {
-        let mut config: Config = url.parse()?;
+        let config = config(url, timeout)?;
         let identity = {
             use std::hash::{Hash, Hasher};
             let mut hasher = std::hash::DefaultHasher::new();
             url.hash(&mut hasher);
             format!("postgres:{:x}", hasher.finish())
         };
-        // A session whose link hangs mid-transaction ends after the timeout too, so it frees the
-        // publish lock rather than stall every other publisher on the log.
-        let options = format!(
-            "{} -c statement_timeout={ms} -c idle_in_transaction_session_timeout={ms}",
-            config.get_options().unwrap_or_default(),
-            ms = timeout.as_millis()
-        );
-        config
-            .options(options.trim_start())
-            .connect_timeout(timeout)
-            .tcp_user_timeout(timeout)
-            .keepalives(true)
-            .keepalives_idle(KEEPALIVE)
-            .keepalives_interval(KEEPALIVE)
-            .keepalives_retries(3);
         let log = Postgres {
             config,
             timeout,
@@ -114,9 +101,38 @@ impl Postgres {
     }
 }
 
+/// The channel each publish notifies on, which a daemon listens to so it reads the log at once.
+pub(super) const CHANNEL: &str = "priory_log";
+
+/// Takes the publish lock and notifies `CHANNEL`, in one statement so a publish costs no more
+/// round trips. Postgres sends the notice once the transaction commits.
+const LOCK_AND_NOTIFY: &str =
+    "SELECT pg_advisory_xact_lock(hashtext('priory_log_publish')), pg_notify('priory_log', '')";
+
 /// The most bytes of messages one read carries past the first: a 4 Mbit/s link carries them in
 /// about 2 seconds, well within the default timeout of 10.
 const READ_BYTES: i64 = 1024 * 1024;
+
+/// The connection settings of `url`: each call waits on the database at most `timeout`.
+pub(super) fn config(url: &str, timeout: Duration) -> Result<Config> {
+    let mut config: Config = url.parse()?;
+    // A session whose link hangs mid-transaction ends after the timeout too, so it frees the
+    // publish lock rather than stall every other publisher on the log.
+    let options = format!(
+        "{} -c statement_timeout={ms} -c idle_in_transaction_session_timeout={ms}",
+        config.get_options().unwrap_or_default(),
+        ms = timeout.as_millis()
+    );
+    config
+        .options(options.trim_start())
+        .connect_timeout(timeout)
+        .tcp_user_timeout(timeout)
+        .keepalives(true)
+        .keepalives_idle(KEEPALIVE)
+        .keepalives_interval(KEEPALIVE)
+        .keepalives_retries(3);
+    Ok(config)
+}
 
 /// How long a quiet connection waits before TCP checks the server is there, and between checks.
 const KEEPALIVE: Duration = Duration::from_secs(10);
@@ -185,7 +201,7 @@ fn lost(error: Failure) -> Failure {
     Box::new(Unreachable(detail))
 }
 
-fn connected(config: &Config, restricted: bool) -> Result<Client, Failure> {
+pub(super) fn connected(config: &Config, restricted: bool) -> Result<Client, Failure> {
     // No native roots, such as in a bare container: plain connections still work.
     let tls = MakeRustlsConnect::with_native_certs().map_or_else(
         |_| {
@@ -229,10 +245,7 @@ impl Log for Postgres {
         self.run(move |client| {
             let mut tx = client.transaction()?;
             // One publisher at a time, so seqs commit in order and no reader skips a later commit.
-            tx.execute(
-                "SELECT pg_advisory_xact_lock(hashtext('priory_log_publish'))",
-                &[],
-            )?;
+            tx.execute(LOCK_AND_NOTIFY, &[])?;
             let inserted = tx.query_opt(
                 "INSERT INTO priory_log_messages (output, id, published, message)
                  VALUES ($1, $2, now(), $3) ON CONFLICT (output, id) DO NOTHING RETURNING seq",
@@ -263,10 +276,7 @@ impl Log for Postgres {
         // One statement, so the batch costs the round trips of one publish.
         self.run(move |client| {
             let mut tx = client.transaction()?;
-            tx.execute(
-                "SELECT pg_advisory_xact_lock(hashtext('priory_log_publish'))",
-                &[],
-            )?;
+            tx.execute(LOCK_AND_NOTIFY, &[])?;
             tx.execute(
                 "INSERT INTO priory_log_messages (output, id, published, message)
                  SELECT $1, batch.id, now(), batch.message
