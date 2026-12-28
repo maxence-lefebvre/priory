@@ -25,7 +25,7 @@ how each source behaves.
 | GitHub review requests | a `pull_request.review_requested` trigger names the reviewer; every repository | `gh api search/issues` (see [review-requests.md](review-requests.md#calls-and-cost)) |
 | Linear | the factory has a Linear trigger, or an open wait names a Linear issue | `curl` (see [linear.md](linear.md#calls-and-cost)) |
 | Slack | the factory has a Slack trigger, or an open wait names a Slack thread | `curl` (see [slack.md](slack.md#calls-and-cost)) |
-| Schedules | on every poll, for each schedule trigger that is due | no network (see [schedule.md](schedule.md)) |
+| Schedules | on every poll, and each second between polls, for each schedule trigger that is due | no network (see [schedule.md](schedule.md)) |
 
 [watches.md](watches.md) explains how open waits add to what the intake polls.
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attentionView, costTiles, dayBars, money, scoreTable, splitTable } from "./costs.js";
+import { attentionView, cellOf, costTiles, costliest, coverage, dayRows, money, scaleOf, scoreTable, shares, splitTable, weekChart, weekHead, weekSpan } from "./costs.js";
 
 test("money rounds half a cent up as written in decimal, groups thousands, and shows no cost as -", () => {
   // What Intl.NumberFormat("en", { style: "currency", currency: "USD" }) prints.
@@ -36,16 +36,75 @@ test("a week with no priced token shows no cost and no delta, never $0", () => {
   assert.deepEqual([cost.value, cost.delta, merges.delta, perMerge.value], ["-", null, null, "-"]);
 });
 
-test("each day's bar is its cost over the busiest day's, labelled with its cost and merges", () => {
-  const day = (date, cost_usd, merges) => ({ day: date, ...total(cost_usd, merges) });
-  const days = [day("2026-11-14", 2, 0), day("2026-11-15", 0, 1), day("2026-11-16", 4, 2), day("2026-11-17", null, 0)];
-  const bars = dayBars(costs(total(4), total(2), { days }));
-  assert.deepEqual(bars.map(({ weekday, date, fraction, text }) => [`${weekday} ${date}`, fraction, text]), [
-    ["Sat 14", 0.5, "Sat, Nov 14: $2.00, no merge"],
-    ["Sun 15", 0, "Sun, Nov 15: $0.00, 1 merge"],
-    ["Mon 16", 1, "Mon, Nov 16: $4.00, 2 merges"],
-    ["Tue 17", 0, "Tue, Nov 17: no priced tokens, no merge"],
+// A week from Monday 21 December, read on Sunday 27 at 14:00, with last week's days beside it.
+const day = (date, cost_usd, rest = {}) => ({ day: date, ...total(cost_usd, rest.merges ?? 0), missing: [], landed: [], landed_more: 0, ...rest });
+const week = (days, rest = {}) => costs(total(65.15, 7), total(58.9, 5), {
+  current: { since: "2026-12-21T00:00:00.000Z", since_day: "2026-12-21", until: "2026-12-27T14:00:00.000Z", ...total(65.15, 7), missing: [], ...rest.current },
+  previous: { since: "2026-12-14T00:00:00.000Z", since_day: "2026-12-14", until: "2026-12-21T00:00:00.000Z", ...total(58.9, 5), missing: [] },
+  days,
+  runners: rest.runners ?? [],
+});
+const BUSY = [
+  day("2026-12-20", 7.1), day("2026-12-16", 11.3),
+  day("2026-12-23", 14.75, { merges: 1, landed: [{ pull_request: "acme/shop#212", title: "Add gift receipt links" }] }),
+  day("2026-12-27", 9.27, { merges: 4, landed: [{ pull_request: "acme/shop#220", title: "Ship the glaze filter" }, { pull_request: "acme/shop#221", title: null }], landed_more: 2 }),
+];
+
+test("the week draws a column per day from Monday on a round scale, beside the same weekday a week earlier", () => {
+  const chart = weekChart(week(BUSY));
+  assert.deepEqual(chart.columns.map((column) => [column.short, column.date, column.nowAt, column.beforeAt]), [
+    ["Mon", "21", 0, 0], ["Tue", "22", 0, 0], ["Wed", "23", 14.75 / 15, 11.3 / 15], ["Thu", "24", 0, 0], ["Fri", "25", 0, 0], ["Sat", "26", 0, 0], ["Sun", "27", 9.27 / 15, 7.1 / 15],
   ]);
+  assert.deepEqual(chart.lines.map((line) => line.text), ["$0", "$5", "$10", "$15"]);
+  assert.equal(chart.columns[6].text, "Sunday 27: $9.27. A week earlier: $7.10. 4 merges.");
+  assert.equal(chart.caption, "Sunday 27 cost $9.27 so far, $2.17 more than the Sunday before. Ship the glaze filter, acme/shop#221, and 2 more.");
+  assert.equal(weekChart(week(BUSY), "2026-12-22").caption, "Tuesday 22 cost $0.00, the same as the Tuesday before. Nothing landed.");
+  assert.deepEqual(dayRows(chart).map((row) => [row.short, cellOf(row.now), cellOf(row.before)]).slice(0, 2), [["Sun", "$9.27", "$7.10"], ["Sat", "$0.00", "$0.00"]]);
+  assert.deepEqual(weekHead(week(BUSY), null), { total: "$65.15", line: "This week on every machine. That is $6.25 more than last week, which cost $58.90.", gap: null, short: false });
+  assert.equal(weekSpan(week(BUSY)), "21 to 27 December");
+});
+
+test("a day an offline runner's costs have not reached is no record on its machine, names it on every machine, and fills in", () => {
+  const away = (cost) => day("2026-12-25", cost, { missing: ["laptop"] });
+  const runners = [{ runner: "desktop", last_seen: "2026-12-27T13:59:00Z", last_cost: "2026-12-27T13:00:00Z" }, { runner: "laptop", last_seen: "2026-12-24T18:00:00Z", last_cost: "2026-12-24T17:00:00Z" }];
+  const every = week([away(2.83)], { current: { missing: ["laptop"] }, runners });
+  const friday = weekChart(every).columns[4];
+  assert.equal(friday.text, "Friday 25: $2.83 without laptop. A week earlier: $0.00. No merge.");
+  assert.equal(weekHead(every, null).gap, "laptop's costs since Friday have not reached this machine.");
+  assert.equal(weekHead(week([], { runners }), null).gap, "Every machine's costs have reached this machine.");
+  assert.deepEqual(coverage(every).map((runner) => [runner.name, runner.away, runner.since]), [["desktop", false, null], ["laptop", true, "Friday"]]);
+  const own = weekChart(week([away(null)], { current: { missing: ["laptop"] } }), "2026-12-25");
+  assert.equal(cellOf(own.columns[4].now), "No record");
+  assert.equal(own.columns[4].nowAt, 0);
+  assert.equal(own.caption, "Friday 25: no record. laptop's costs of the day have not reached this machine.");
+  const back = weekChart(week([day("2026-12-25", 4.1)]), "2026-12-25");
+  assert.equal(cellOf(back.columns[4].now), "$4.10");
+});
+
+test("a first week has no last week to draw or compare, and the days after today draw nothing yet", () => {
+  const first = costs(total(3), total(null), {
+    current: { since: "2026-12-21T00:00:00.000Z", since_day: "2026-12-21", until: "2026-12-21T09:00:00.000Z", ...total(3), missing: [] },
+    days: [day("2026-12-21", 3)],
+  });
+  const chart = weekChart(first);
+  assert.equal(chart.first, true);
+  assert.ok(chart.columns.every((column) => column.before === null));
+  assert.deepEqual(chart.columns.map((column) => column.future), [false, true, true, true, true, true, true]);
+  assert.equal(chart.columns[1].text, "Tuesday 22: not yet.");
+  assert.equal(chart.caption, "Monday 21 cost $3.00 so far. Nothing landed.");
+  assert.equal(dayRows(chart).length, 1);
+  assert.equal(weekHead(first, null).line, "This week on every machine. There is no last week to compare yet.");
+});
+
+test("the scale rounds the busiest day up to three to six even steps", () => {
+  assert.deepEqual([14.75, 42, 1, 0.3, 0].map(scaleOf), [{ top: 15, step: 5 }, { top: 50, step: 10 }, { top: 1, step: 0.2 }, { top: 0.3, step: 0.05 }, { top: 1, step: 1 }]);
+});
+
+test("each workflow takes its share of the priced cost, and the costliest tasks end with the others", () => {
+  const split = [{ workflow: "review", ...total(14.98) }, { workflow: "build", ...total(42.35) }, { workflow: "groom", ...total(null) }];
+  assert.deepEqual(shares(costs(total(57.33), total(0), { split })).map(({ name, cost, percent }) => [name, cost, percent]), [["build", "$42.35", "74%"], ["review", "$14.98", "26%"]]);
+  const tasks = costs(total(10), total(0), { by: "task", split: [{ task: "linear:ENG-320", title: "Export invoices as PDF", machines: ["desktop"], ...total(5.86) }], split_rest: { tasks: 18, ...total(4.14) } });
+  assert.deepEqual(costliest(tasks), { tasks: [{ key: "linear:ENG-320", title: "Export invoices as PDF", cost: "$5.86", machines: ["desktop"] }], rest: "18 other tasks cost $4.14." });
 });
 
 test("the split names its dimension and gives each value its cost, tokens and what has no cost", () => {
@@ -108,19 +167,11 @@ test("each task's wall time splits into working, waiting on you, on the world an
   assert.deepEqual(idle.parts.map((part) => part.fraction), [0, 0, 0, 0]);
 });
 
-test("a day is this week's from the local date the current window starts on", () => {
-  const day = (date) => ({ day: date, ...total(1) });
-  const window = { since: "2026-11-16T00:00:00.000Z", since_day: "2026-11-16", until: "2026-11-17T11:00:00.000Z" };
-  const bars = dayBars(costs({ ...total(1), ...window }, total(1), { days: [day("2026-11-15"), day("2026-11-16"), day("2026-11-17")] }));
-  assert.deepEqual(bars.map((bar) => bar.current), [false, true, true]);
-});
-
-test("a daemon past UTC+12 starts its week on the local date it names", () => {
-  // Kiritimati is UTC+14: Monday 00:00 local is Sunday 10:00 UTC, past the reach of a 12-hour shift.
-  const day = (date) => ({ day: date, ...total(1) });
-  const window = { since: "2026-11-15T10:00:00.000Z", since_day: "2026-11-16", until: "2026-11-17T11:00:00.000Z" };
-  const bars = dayBars(costs({ ...total(1), ...window }, total(1), { days: [day("2026-11-15"), day("2026-11-16")] }));
-  assert.deepEqual(bars.map((bar) => bar.current), [false, true]);
+test("the week starts on the local date the daemon names, however far its zone is from the browser's", () => {
+  // Kiritimati is UTC+14: Monday 00:00 local is Sunday 10:00 UTC, and this browser runs in UTC.
+  const window = { since: "2026-11-15T10:00:00.000Z", since_day: "2026-11-16", until: "2026-11-17T11:00:00.000Z", missing: [] };
+  const chart = weekChart(costs({ ...total(2), ...window }, total(1), { days: [{ day: "2026-11-09", ...total(1) }, { day: "2026-11-16", ...total(2) }] }));
+  assert.deepEqual(chart.columns.slice(0, 2).map((column) => [column.day, column.now.cost, column.before.cost, column.today]), [["2026-11-16", 2, 1, false], ["2026-11-17", 0, 0, true]]);
 });
 
 test("a task's time over a day reads in days and hours", () => {
@@ -128,13 +179,6 @@ test("a task's time over a day reads in days and hours", () => {
     wall_minutes: 6884.7, working_minutes: 0, person_wait_minutes: 5204.7, world_wait_minutes: 0, queued_minutes: 1680 };
   const [row] = attentionView(attention({ tasks: [task] })).tasks;
   assert.deepEqual([row.wall, row.parts[1].value, row.parts[3].value], ["4 d 18 h", "3 d 14 h", "1 d 4 h"]);
-});
-
-test("the week a day falls in follows the daemon's timezone, not the browser's", () => {
-  // A Paris daemon starts the week on Monday 00:00 local, Sunday 23:00 UTC; this browser runs in UTC.
-  const day = (date) => ({ day: date, ...total(1) });
-  const bars = dayBars(costs(total(1), total(1), { days: [day("2026-11-15"), day("2026-11-16")] }));
-  assert.deepEqual(bars.map((bar) => [bar.day, bar.current]), [["2026-11-15", false], ["2026-11-16", true]]);
 });
 
 test("a scorer's pass rate is pass over pass and fail, with errors and not applicable counted apart", () => {

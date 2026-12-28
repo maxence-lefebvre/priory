@@ -54,7 +54,7 @@ let onScreen = { id: null, ask: null, listUrl: "/", picks: new Map() };
 // Facets
 // Each facet's key, label, an ask's values and the order the picker offers them. An ask with no
 // band, such as an outside ask, shows under `none`, and so does an ask with no risk.
-const facetsOf = (list) => [
+export const facetsOf = (list) => [
   ["band", "Band", (ask) => [ask.band ?? "none"], () => [...(list?.bands || []), "none"]],
   ["risk", "Risk", (ask) => (ask.risk?.length ? ask.risk : ["none"]), () => ["irreversible", "high", "medium", "low", "red", "yellow", "green", "none"]],
   ["runner", "Runner", (ask) => [ask.runner ?? "none"], null, (name) => ((list?.asks ?? NONE).some((ask) => ask.runner === name && !runnerOf(ask)) ? `${name} (here)` : name)],
@@ -462,7 +462,7 @@ const Ran = memo(function Ran({ ran }) {
 });
 
 // An armed option: what the second tap does, the option, and the ring that drains over ARM_MS.
-const ArmedLabel = ({ option, runs, at }) => <><span><small>{`Tap again to ${runs ? "run" : "send"}`}</small>{`Confirm: ${option}`}<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Countdown at={at} /></>;
+const ArmedLabel = ({ option, runs, at }) => <><span><small>{`Tap again to ${runs ? "run" : "send"}`}</small>{`Confirm: ${option}`}<small>{`This press lapses in ${ARM_MS / 1000} s`}</small></span><Countdown at={at} /></>;
 
 // The loading state of the pressed option or button, on it, beside its readable label (DESIGN.md, Ask states).
 

@@ -119,17 +119,21 @@ task spent so far, sit beside them on a wide screen, and after the ladder on a p
 
 ![A running task's page on a 1440 px screen in light mode: "Export invoices as PDF", the agent's words and Steer, its workflow as a ladder at the implement step, and beside them the live terminal and About this task.](../images/web-view-task-1440-light.png)
 
-The `history` panel, History, answers what happened since you last looked at the Desk. It groups
-what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
+The `history` panel, History, has two tabs. Feed says what happened, and Costs says what it cost.
+Machine coverage sits beside both: a runner whose costs have not reached this machine is named
+once, so an offline laptop never reads as idle. The Feed answers what happened since you last
+looked at the Desk. It groups what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
 reports and journal entries, under a since line and a tally of merges, answers, failures and spend.
 An answer the machine made carries a double chevron and opens its ask. Older entries load below the
 groups, so nothing you read moves. Its filters live in the address: `?kind=report`, `answered`,
-`snoozed`, `asks`, `ended` and `unrouted`, and the lenses `?lens=costs` and `?lens=attention`.
+`snoozed`, `asks`, `ended` and `unrouted`. The Asks filter lists every ask by section, open first,
+with its band, risk and runner facets in the address too. The Costs tab is `?lens=costs`, with
+`&machine=RUNNER` for one runner's week, and `?lens=attention` opens it at Your attention.
 Another runner's answers, failures and notes stay on that runner: only its merges, reports and
 journal entries reach History. A view file's `inbox`, `reports` and `costs` panels draw History,
 and the old `/inbox`, `/reports` and `/costs` addresses, and `/tasks?view=changed`, redirect to it.
 
-![History on a 1440 px screen in light mode: the since line, the tally, then the groups Answered for you, Landed, and Reports and journals, beside the week's costs and scores.](../images/web-view-history-1440-light.png)
+![History's Feed on a 1440 px screen in light mode: the since line, the tally, then the groups Answered for you, Landed, and Reports and journals, beside Machine coverage, which names the offline desktop.](../images/web-view-history-1440-light.png)
 
 ![History on a phone in dark mode.](../images/web-view-history-390-dark.png)
 
@@ -143,17 +147,23 @@ A workflow can write a report for you, such as a morning dossier: `priory report
 last one, and `priory report list` lists the earlier ones. In the web view a report opens from its row in History, at `/history?report=<task>`, and takes its picks and row comments as
 `priory report pick` and `priory report comment` do. See [docs/daemon/reports.md](../daemon/reports.md).
 
-History's Costs lens shows what the factory spent this week against last week, each day, and
-split by workflow, agent, model, machine, repository or lane, as `priory costs` prints it. Beside it,
-Attention shows the minutes of your attention per merged pull request, how long asks waited for
-you, and where each task's time went, as `priory report attention` prints it. On a phone, the Attention lens shows that half. See [docs/daemon/trace.md](../daemon/trace.md#costs).
-Once you grade runs with `priory score`, the Costs lens adds each scorer's pass rate under the
+History's Costs tab opens on the week's total against last week, then a column per day from Monday,
+this week filled beside the same weekday a week earlier, outlined. Pick a day's column to read its
+cost and what landed. By day lists the same days as rows, so the chart reads without colour.
+Beside them, By workflow shows each workflow's share, and Costliest tasks the five tasks that cost
+the most. A day whose costs another runner has not sent yet says "No record" on that runner's week,
+and "without laptop" on every machine's, never $0, and it fills in once the costs arrive. Under
+them stay the tiles, the split by workflow, agent, model, machine, repository or lane, as
+`priory costs` prints it, and Your attention: the minutes of your attention per merged pull request,
+how long asks waited for you, and where each task's time went, as `priory report attention` prints
+it. See [docs/daemon/trace.md](../daemon/trace.md#costs).
+Once you grade runs with `priory score`, the Costs tab adds each scorer's pass rate under the
 split, and a task's page lists each run's scores under it. See
 [docs/daemon/score.md](../daemon/score.md#where-scores-show).
 
 ![The implement workflow in Flows on a phone in dark mode.](../images/web-view-flows-390-dark.png)
 
-![History's Costs lens on a 1440 px screen in light mode: this week against last week, each day's cost, the split by workflow and the scores, beside Attention.](../images/web-view-costs-1440-light.png)
+![History's Costs tab on a 1440 px screen in light mode: the week's total, the chart of Monday against the Monday before, By day, then the tiles, beside Machine coverage, By workflow and Costliest tasks.](../images/web-view-costs-1440-light.png)
 
 ![Costs on a phone in dark mode.](../images/web-view-costs-390-dark.png)
 

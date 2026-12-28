@@ -832,6 +832,8 @@ pub fn run(
                 crate::pre::finish();
                 return Ok(());
             }
+            // A firing waits a second for its slot, not the rest of the poll's minute.
+            schedule::fire(bus, &schedules, now()?, false, &mut handled)?;
             std::thread::sleep(left.min(RELOAD_EVERY));
         }
     }

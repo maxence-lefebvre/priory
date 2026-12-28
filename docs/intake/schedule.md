@@ -36,7 +36,9 @@ workflow = "support"
 
 Each poll publishes, per schedule trigger, its latest firing at or before now: the
 `schedule.fired` event, then one `factory.task.requested`. After missed slots, a restart publishes
-only the latest, once.
+only the latest, once. Between two polls the intake checks the schedules each second, so a slot
+fires within a second of its time. A slot that falls during a poll fires when that poll ends, which
+can take as long as the poll itself.
 
 With `late`, a firing is skipped once it is more than `late` past its slot. Lateness counts from
 the slot, not from the poll. A morning report with `at = "07:00"` and `late = "3h"`, on a laptop

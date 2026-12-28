@@ -133,7 +133,9 @@ while the run works, and the run reads it at the end of its turn.
 - A task that must end anyway, such as at a merge, a cancel or a close of a parked pull request,
   keeps the words queued and names the first of them in its reason: `done with a say no run read:
   TEXT`, `done with an answer no run read: Answer to ask ...`, or its own reason followed by
-  `; a say no run read: TEXT`. A reopen or a revive starts the next generation with them.
+  `; a say no run read: TEXT`. A reopen or a revive starts the next generation with them. Words
+  still queued come before a prompt that was typed but not yet submitted, since its run may have
+  read it already.
 - A say to a task that waits on a step's ask shows on that ask, so the person who answers it reads it.
   The answer leaves the say queued: when it leads to a model step, the task wakes there at once and
   its run reads the say.

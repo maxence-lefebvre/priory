@@ -50,15 +50,11 @@ fn a_merge_that_moves_a_said_run_to_another_agent_kills_its_session_and_starts_t
     setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
     setup.publish(&reviewed());
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
-    // The person's turn is still going when the pull request merges.
+    // The person's turn is still going when the pull request merges: it took its call, so the
+    // next agent's turn gets the result.
     setup.hold("hold-stop");
-    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
-    setup.until("outbox", |_| {
-        setup
-            .typed()
-            .iter()
-            .any(|text| text.starts_with("A person says: Hold on."))
-    });
+    setup.say_in_turn("Hold on.");
+    setup.calls_left(1);
     let said = fs::read_to_string(setup.dir.join("fake/pid")).unwrap();
 
     setup.publish(&closed());
@@ -94,13 +90,7 @@ fn a_merge_that_carries_a_said_run_into_the_next_step_queues_only_that_steps_end
     setup.publish(&reviewed());
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
     setup.hold("hold-stop");
-    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
-    setup.until("outbox", |_| {
-        setup
-            .typed()
-            .iter()
-            .any(|text| text.starts_with("A person says: Hold on."))
-    });
+    setup.say_in_turn("Hold on.");
     // The run is busy, so this one stays queued, with the ending of the step the task is at.
     assert!(setup.priory(&["say", "1", "And this."]).status.success());
 
@@ -134,19 +124,43 @@ fn a_merge_after_a_said_runs_silent_turn_drops_its_nudge_from_the_next_steps_pro
     setup.publish(&reviewed());
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
     setup.hold("hold-stop");
-    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
-    setup.until("outbox", |_| {
-        setup
-            .typed()
-            .iter()
-            .any(|text| text.starts_with("A person says: Hold on."))
-    });
-    // The merge waits on the log while the silent turn's Stop queues its nudge; the daemon reads
-    // the log before it types again, so the nudge is still queued when the task enters `watch`.
+    setup.say_in_turn("Hold on.");
+    // The Stop and the merge come in either order: entering `watch` drops a queued nudge, and
+    // the turn carried into `watch` is not nudged.
     setup.publish(&closed());
     setup.release("hold-stop");
 
     setup.until("tasks", |rows| rows[0][4] == "done");
+    no_nudge_in_the_watch_prompt(&setup);
+}
+
+#[test]
+fn a_merge_before_a_said_runs_submit_drops_its_nudge_from_the_next_steps_prompt() {
+    let mut setup = Setup::with_workflow("after-merge-unsubmitted-nudge", AFTER_MERGE);
+    setup.calls(&[
+        wait(on_pull_7("review")),
+        passed_at("abc0000000000000000000000000000000000000"),
+        serde_json::Value::Null,
+        json!({ "name": "result", "arguments": { "outcome": "quiet", "summary": "all quiet" } }),
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    // The say's prompt is typed in `implement`, and the task enters `watch` before its submit.
+    setup.hold("hold-submit");
+    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
+    setup.until("outbox", |rows| with(rows, 3, "attempted") == 1);
+    setup.publish(&closed());
+    setup.until("runs", |rows| rows.len() == 4 && rows[3][2] == "watch");
+    setup.release("hold-submit");
+
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    no_nudge_in_the_watch_prompt(&setup);
+}
+
+fn no_nudge_in_the_watch_prompt(setup: &Setup) {
     let typed = setup.typed();
     let watch = typed
         .iter()
@@ -165,13 +179,7 @@ fn a_merge_that_marks_a_task_done_ends_its_said_run_and_kills_its_session() {
     let setup = gated("gate-said-done");
     setup.calls(&[serde_json::Value::Null]);
     setup.hold("hold-stop");
-    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
-    setup.until("outbox", |_| {
-        setup
-            .typed()
-            .iter()
-            .any(|text| text.starts_with("A person says: Hold on."))
-    });
+    setup.say_in_turn("Hold on.");
 
     setup.publish(&closed());
     setup.until("tasks", |rows| rows[0][4] == "done");
