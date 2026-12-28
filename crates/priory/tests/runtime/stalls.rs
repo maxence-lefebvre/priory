@@ -505,7 +505,10 @@ fn two_agents_declaring_disk_cannot_both_start_when_only_one_fits() {
     let setup = two_on_disk("disk-one-fits", Some("8GB"));
 
     let reason = "waits for room: 22.0 GB of disk free, needs 8.0 GB and keeps 20.0 GB free";
-    let tasks = setup.until("tasks", |rows| rows.len() == 2 && rows[1][7] == reason);
+    // Task 1's worktree is made on a thread, and its start counts meanwhile.
+    let tasks = setup.until("tasks", |rows| {
+        rows.len() == 2 && rows[1][7] == reason && rows[0][4] == "running"
+    });
     assert_eq!([&tasks[0][4], &tasks[1][4]], ["running", "queued"]);
     // Task 2 waits only for task 1's promise to end, which is no stall.
     assert_eq!(setup.banner(), None);

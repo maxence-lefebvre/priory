@@ -77,7 +77,10 @@ fn a_task_waits_for_a_shared_agent_while_another_task_runs_it_then_starts() {
     setup.start();
 
     let reason = "waits for agent implementer: its shared session serves task 1";
-    let tasks = setup.until("tasks", |rows| rows.len() == 2 && rows[1][7] == reason);
+    // Task 1's worktree is made on a thread, and its start holds the session meanwhile.
+    let tasks = setup.until("tasks", |rows| {
+        rows.len() == 2 && rows[1][7] == reason && rows[0][4] == "running"
+    });
     assert_eq!([&tasks[0][4], &tasks[1][4]], ["running", "queued"]);
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(setup.rows("runs").len(), 1);

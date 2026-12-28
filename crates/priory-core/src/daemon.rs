@@ -44,6 +44,7 @@ mod launches;
 #[cfg(test)]
 mod locked_tests;
 mod locks;
+mod making;
 mod pacing;
 #[cfg(test)]
 mod pass_costs;

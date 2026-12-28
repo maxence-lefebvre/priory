@@ -56,7 +56,7 @@ impl Plan {
 }
 
 impl Ledger {
-    /// Reads every abbot's spend, running workers, waiting message and breaker at `now`: five queries
+    /// Reads every abbot's spend, running workers, waiting message and breaker at `now`: six queries
     /// in all.
     pub(crate) fn read(db: &Connection, plan: &Plan, now: Timestamp) -> rusqlite::Result<Ledger> {
         if plan.abbots.is_empty() {
@@ -107,6 +107,15 @@ impl Ledger {
                     }
                 }
             }
+        }
+        // A worker whose worktree a thread makes runs as soon as it is made.
+        let mut statement = db.prepare(
+            "SELECT json_extract(tasks.labels, '$.abbot') FROM starts
+             JOIN tasks ON tasks.id = starts.task
+             WHERE tasks.trigger = 'cli' AND json_extract(tasks.labels, '$.abbot') IS NOT NULL",
+        )?;
+        for abbot in statement.query_map([], |row| row.get::<_, String>(0))? {
+            running.entry(abbot?).or_default().0 += 1;
         }
         let mut breakers: BTreeMap<String, (Option<String>, String)> = BTreeMap::new();
         let mut statement = db.prepare(
@@ -406,5 +415,21 @@ mod tests {
         assert_eq!(capped.state, "capped");
         assert_eq!(capped.until, Some(stamp(next)));
         assert!(next > now, "{next}");
+    }
+
+    #[test]
+    fn a_worker_whose_worktree_is_being_made_counts_against_its_abbots_cap() {
+        let db = crate::state::memory();
+        let plan = Plan::of(&factory(json!({ "workers": 1 })));
+        task(&db, 1, "cli", "queued");
+        db.execute("INSERT INTO starts (task, agent) VALUES (1, 'a')", [])
+            .unwrap();
+
+        let ledger = Ledger::read(&db, &plan, NOW.parse().unwrap()).unwrap();
+
+        assert_eq!(
+            ledger.waits("lookout", Task::Worker).as_deref(),
+            Some("waits: abbot lookout runs 1 workers")
+        );
     }
 }

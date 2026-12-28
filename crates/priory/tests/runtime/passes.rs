@@ -59,6 +59,8 @@ fn a_head_that_waits_for_memory_lets_two_tasks_that_fit_start_first_then_holds_t
         task(&tasks, "1")[7].starts_with("waits for room: "),
         "{tasks:?}"
     );
+    // Their worktrees are made on threads, so their runs start a pass or two later.
+    setup.until("runs", |rows| rows.len() == 2);
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(started(&setup), ["2", "3"]);
     setup.memory(40);
@@ -80,6 +82,7 @@ fn a_head_that_waits_for_a_pause_in_its_wait_for_memory_gives_no_new_passes() {
     setup.until("tasks", |rows| {
         rows.len() == 4 && task(rows, "4")[7] == BEHIND
     });
+    setup.until("runs", |rows| rows.len() == 2);
     assert_eq!(started(&setup), ["2", "3"]);
 
     assert!(setup.priory(&["pause"]).status.success());

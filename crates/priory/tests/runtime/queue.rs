@@ -367,8 +367,11 @@ fn a_trigger_max_running_holds_its_new_starts() {
     setup.start();
 
     let reason = "waits for its trigger: 1 of 1 running";
-    let tasks = setup.until("tasks", |rows| rows.iter().any(|row| row[7] == reason));
-    assert_eq!(with(&tasks, 4, "running"), 1, "{tasks:?}");
+    // A start whose worktree is being made counts already, so wait for its run too.
+    let tasks = setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[7] == reason) && with(rows, 4, "running") == 1
+    });
+    assert_eq!(with(&tasks, 7, reason), 1, "{tasks:?}");
     setup.release("hold-stop");
     setup.until("tasks", |rows| with(rows, 4, "done") == 2);
 }

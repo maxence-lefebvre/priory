@@ -480,6 +480,8 @@ fn each_queue_reason_gives_its_party() {
         ("queue position 4", Party::Room),
         ("runs its setup", Party::Agent),
         ("runs its resume", Party::Agent),
+        ("makes its worktree", Party::Room),
+        ("makes its detached checkout", Party::Room),
         (
             "runner desktop's filter !project=oss holds it until 18:00",
             Party::Room,
@@ -673,6 +675,7 @@ fn every_queue_reason_the_start_checks_write_has_a_rule() {
         "src/connectors.rs",
         "src/suppress.rs",
         "src/recipe.rs",
+        "src/daemon/making.rs",
         "../priory-runtime/src/runtime/checkouts.rs",
     ];
     // Prefixes the code tests for, or `waits: ` before a cap's own line, which the cases above give.
@@ -693,6 +696,7 @@ fn every_queue_reason_the_start_checks_write_has_a_rule() {
         "stopped for",
         "checks its",
         "runs its",
+        "makes its",
         "runner {runner}'s filter",
     ];
     let placeholder = regex::Regex::new(r"\{[^}]*\}").unwrap();
