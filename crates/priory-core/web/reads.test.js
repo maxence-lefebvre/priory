@@ -13,17 +13,18 @@ import { client, hold, moved, newest, restore, snapshot } from "./queries.js";
 test("each family reads its own path", async () => {
   const paths = [];
   const cache = client({ api: async (path) => (paths.push(path), {}) });
-  for (const read of [batch("2"), batch("batch:2026-11-25-1", 3), costs("band"), attention(), flows(), inbox(), request()]) await cache.fetchQuery(read);
-  assert.deepEqual(paths, ["/api/batches/2", "/api/batches/batch:2026-11-25-1", "/api/costs?by=band", "/api/attention", "/api/flows", "/api/inbox?unrouted=1", "/api/request"]);
+  for (const read of [batch("2"), batch("batch:2026-11-25-1", 3), costs("band"), costs("task", "lap top"), attention(), flows(), inbox(), request()]) await cache.fetchQuery(read);
+  assert.deepEqual(paths, ["/api/batches/2", "/api/batches/batch:2026-11-25-1", "/api/costs?by=band", "/api/costs?by=task&machine=lap%20top", "/api/attention", "/api/flows", "/api/inbox?unrouted=1", "/api/request"]);
 });
 
 test("a batch's plan is held for one revision of its go ask", () => {
   assert.notDeepEqual(batch("batch:2026-11-25-1", 3).queryKey, batch("batch:2026-11-25-1", 4).queryKey);
 });
 
-test("a device keeps the costs, the attention and the flows, also those no page showed since it opened", () => {
+test("a device keeps each split of the costs, the attention and the flows, also those no page showed since it opened", () => {
   const cache = client({ api: async () => ({}) });
   hold(cache, costs("band"), { by: "band" });
+  hold(cache, costs("task", "laptop"), { by: "task" }, { updatedAt: Date.now() + 1 });
   hold(cache, attention(), { acts: 1 });
   hold(cache, flows(), { workflows: [] });
   hold(cache, request(), { workflows: [] });
@@ -33,7 +34,8 @@ test("a device keeps the costs, the attention and the flows, also those no page 
     next = client({ api: async () => ({}) });
     restore(next, kept);
   }
-  assert.deepEqual(next.getQueryData(costs("band").queryKey), { by: "band" });
+  assert.deepEqual(next.getQueryData(costs("band").queryKey), { by: "band" }, "every split of the costs, not only the newest");
+  assert.deepEqual(next.getQueryData(costs("task", "laptop").queryKey), { by: "task" });
   assert.deepEqual(next.getQueryData(attention().queryKey), { acts: 1 });
   assert.deepEqual(next.getQueryData(flows().queryKey), { workflows: [] });
   assert.equal(next.getQueryData(request().queryKey), undefined);
