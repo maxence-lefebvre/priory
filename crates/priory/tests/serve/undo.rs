@@ -392,7 +392,11 @@ fn an_irreversible_ask_holds_only_the_options_that_let_nothing_irreversible_run(
                  'runs', json_array('deploy')));
              UPDATE tasks SET step = 'approve-pr', state = 'asleep' WHERE id = 2;
              INSERT INTO asks (task, step, kind, revision, question, options)
-             VALUES (2, 'approve-pr', 'step', 1, 'Open it?', '[\"open\",\"wait\",\"stop\"]');",
+             VALUES (2, 'approve-pr', 'step', 1, 'Open it?', '[\"open\",\"wait\",\"stop\"]');
+             INSERT INTO asks (task, step, kind, revision, question, options, command)
+             VALUES (1, 'implement', 'agent', 1, 'Deploy now?', '[\"deploy\",\"wait\"]',
+               json_object('argv', json_array('deploy'), 'target', 'prod', 'dir', '/tmp',
+                 'runs', json_array('deploy')));",
         )
         .unwrap();
     let address = setup.start(&["daemon", &setup.factory()]);
@@ -414,6 +418,22 @@ fn an_irreversible_ask_holds_only_the_options_that_let_nothing_irreversible_run(
             refused.1
         );
     }
+    // Words that answer an option a tap arms first need its second press, which sends the option.
+    for (ask, words, option) in [
+        (3, " Open ", "open"),
+        (3, "open: after the release", "open"),
+        (4, "Deploy", "deploy"),
+    ] {
+        let path = format!("/api/asks/{ask}/answer");
+        let written = json!({ "text": words, "revision": 1 }).to_string();
+        let refused = post(&address, &path, "", &written);
+        assert_eq!(refused.0, 422, "{words}: {}", refused.1);
+        let why = format!("these words answer {option}, which cannot be undone");
+        assert!(refused.1.contains(&why), "{words}: {}", refused.1);
+    }
+    let other = json!({ "text": "Not yet: check the logs.", "revision": 1 }).to_string();
+    let sent = post(&address, "/api/asks/4/answer", "", &other);
+    assert_eq!(sent.0, 200, "{}", sent.1);
     for ask in [2, 3] {
         let call = format!("0a1b2c3d-0000-4000-8000-0000000005{ask:02}");
         let path = format!("/api/asks/{ask}/answer");

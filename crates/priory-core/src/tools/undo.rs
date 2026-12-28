@@ -242,6 +242,36 @@ fn undoable(
     }))
 }
 
+/// The option that written words `text` answer on ask `ask` when a tap on that option takes two,
+/// as it lets an irreversible step or a command run: words equal to it, case and outer spaces
+/// aside, or a step's `OPTION: NOTE`. The page sends such words as the option on a second press.
+pub(crate) fn two_taps(db: &Connection, ask: i64, text: &str) -> rusqlite::Result<Option<String>> {
+    let (irreversible, undoable) = (crate::listing::IRREVERSIBLE, crate::listing::UNDOABLE);
+    let found: Option<(String, String, String)> = db
+        .query_row(
+            &format!(
+                "SELECT asks.kind, asks.options, {undoable} FROM asks
+                 LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1 AND {irreversible}"
+            ),
+            [ask],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((kind, options, undoable)) = found else {
+        return Ok(None);
+    };
+    let options: Vec<String> = serde_json::from_str(&options).unwrap_or_default();
+    let undoable: Vec<String> = serde_json::from_str(&undoable).unwrap_or_default();
+    let noted = || {
+        let (option, note) = text.split_once(':')?;
+        let noted = kind == "step" && !options.iter().any(|known| known == text);
+        (noted && !note.trim().is_empty()).then_some(option)
+    };
+    let typed = super::approvals::option_typed(text, &options)
+        .or_else(|| noted().and_then(|option| super::approvals::option_typed(option, &options)));
+    Ok(typed.filter(|option| !undoable.contains(option)).cloned())
+}
+
 /// Whether the answer just applied in `tx` dropped the task of ask `ask`.
 fn drops(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
     tx.query_row(

@@ -180,6 +180,26 @@ export const holdable = (ask, option) =>
   !runnerOf(ask) && !ask.review && !runsCommand(ask, option) && (!ask.risk?.includes("irreversible") || (Array.isArray(ask.undoable) && ask.undoable.includes(option)));
 
 /**
+ * The option written `words` answer as the daemon reads them: words equal to an option, case and
+ * outer spaces aside, or `OPTION: NOTE`, which a step's ask reads as that option. Null for other
+ * words. @param {any} ask @param {string} words
+ */
+export function typedOption(ask, words) {
+  const options = ask.options ?? [];
+  const same = (/** @type {string} */ text) => options.find((/** @type {string} */ option) => option.toLowerCase() === text.trim().toLowerCase()) ?? null;
+  const whole = same(words);
+  const at = words.indexOf(":");
+  if (whole != null || at < 0 || !words.slice(at + 1).trim()) return whole;
+  return same(words.slice(0, at));
+}
+
+/** Whether written `words` answer an option that takes two taps, so Send takes two presses too. */
+export const twoPresses = (ask, words) => {
+  const option = typedOption(ask, words);
+  return option != null && !holdable(ask, option);
+};
+
+/**
  * Where `/asks/<id>` sends a person who arrived from outside the app, as an older notification
  * does: the ask's entry in its task's thread. An ask opened from a list, an outside ask and another
  * runner's ask keep their page, so this is null. @param {any} ask @param {{ list?: string }} entry

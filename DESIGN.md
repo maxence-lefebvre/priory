@@ -95,7 +95,9 @@ Each component's rules are under [Components](#components), in this order:
    that cannot be undone needs a second, deliberate tap: an irreversible ask's option the server
    does not list in `undoable`, a command's, a review ask's, a drop's, a cancel's, a give's and
    another runner's. A written answer is held 5 s for Undo too, wherever a tapped option of its
-   ask would be. Words to an ask whose options take two taps send on Send at once, with no hold.
+   ask would be. Words that answer an option a tap arms first, as the option itself or
+   `OPTION: NOTE`, arm on Send and go on a second press. Other words to an ask whose options
+   take two taps send on Send at once, with no hold.
    New options take no tap for 600 ms, and a key held down presses nothing.
 9. **Agent text is untrusted.** Render questions, options, summaries and terminal output as text
    or sanitized Markdown. Never as HTML.
