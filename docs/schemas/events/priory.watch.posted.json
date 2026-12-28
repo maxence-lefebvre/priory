@@ -68,6 +68,13 @@
         "since": {
           "description": "The time the intake reads it from, RFC 3339.",
           "type": "string"
+        },
+        "waits_only": {
+          "description": "True for an open wait or hold on a pull request no active task of the runner works on, so\nanother runner may start a task for a comment on it. Absent on any other watch.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
