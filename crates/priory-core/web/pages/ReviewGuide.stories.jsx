@@ -3,7 +3,6 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
 import { pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
-import { mark, probed } from "../.storybook/probe.js";
 import { history as address } from "../router.js";
 import { ReviewPage } from "./Review.jsx";
 
@@ -463,20 +462,6 @@ export const FivePlacesInARow = {
   },
 };
 
-// TEMPORARY: what the guide shows, for the probe.
-const guideLook = (canvasElement) => ({
-  search: address.location.search,
-  walk: [...canvasElement.querySelectorAll("button")].map((one) => one.textContent).filter((text) => /Walk|Continue/.test(text)),
-  headings: [...canvasElement.querySelectorAll("h1, h2, h3")].map((one) => one.textContent),
-  files: [...canvasElement.querySelectorAll(".dfile")].map((one) => [one.getAttribute("aria-label"), Math.round(one.getBoundingClientRect().top), Math.round(one.getBoundingClientRect().bottom)]),
-  box: Boolean(canvasElement.querySelector('[aria-label="Comment on lines 10 to 11"]')),
-  focus: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName,
-  said: [...canvasElement.querySelectorAll('[role="status"], [role="alert"], .warnline, .hint')].map((one) => one.textContent.slice(0, 100)),
-  walking: Boolean(canvasElement.querySelector(".gdwalk")),
-  tabs: [...canvasElement.querySelectorAll('[role="tab"]')].map((one) => [one.textContent, one.getAttribute("aria-selected")]),
-  style: localStorage.getItem("priory.review.style"),
-});
-
 // The person's review on the pull request: no drafts yet.
 const REVIEW = { state: "ready", repo: "acme/shop", pull_request: 212, head: HEAD, diff_reason: null, login: "sam-acme", drafts: [], held: null, sent: [], waits: null, caps: { drafts: 200, text: 4096, review: 60000 } };
 const WORDS = "Name the limit in the config.";
@@ -488,7 +473,7 @@ export const CommentThroughTheGuide = {
   // Walk starts from the step of the file on screen, which a split's taller wrapped rows change: one row a line.
   beforeEach: () => localStorage.setItem("priory.review.style", "unified"),
   parameters: { server: routes({ "GET /api/tasks/1/guide": READ, "GET /api/tasks/1/review": REVIEW }) },
-  play: probed(async ({ canvasElement, step }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     await canvas.findByText("Guide ready: 3 steps, quiz of 2");
     await step("lines 10 and 11 of retry.rs get an open box with words", async () => {
@@ -512,9 +497,7 @@ export const CommentThroughTheGuide = {
       }), WORDS);
     });
     await step("step 2, then step 1, which shows lines 20 to 24 of the box's file: the box and its words stay", async () => {
-      mark("before Walk", () => guideLook(canvasElement));
       await userEvent.click(canvas.getByRole("button", { name: /^Walk / }));
-      mark("after Walk", () => guideLook(canvasElement));
       await canvas.findByRole("heading", { name: "The module is public" });
       await wait(300);
       await expect(boxOf(canvas)).toHaveValue(WORDS);
@@ -537,7 +520,7 @@ export const CommentThroughTheGuide = {
       await waitFor(() => expect(address.location.search).not.toContain("place=send"));
       await waitFor(() => expect(boxOf(canvas)).toHaveValue(WORDS));
     });
-  }, ({ canvasElement }) => guideLook(canvasElement)),
+  },
 };
 
 // Two saved drafts on retry.rs, below the window of step 1, which shows lines 20 to 24.
