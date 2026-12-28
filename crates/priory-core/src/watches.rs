@@ -1,6 +1,7 @@
 //! What this runner's intake would watch, posted on the log so an intake on another machine polls
 //! for it.
 
+use crate::shared::tables::{self, Marks, Used};
 use herdr_bus::Message;
 use jiff::Timestamp;
 use priory_intake::intake::WATCH_POSTED;
@@ -14,23 +15,71 @@ use std::time::{Duration, Instant};
 const SETTLE: Duration = Duration::from_secs(30);
 /// How often an unchanged list is posted again: an intake forgets a posting 7 days old.
 const AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long computed lists stand while the tables they read count the same. Their time windows
+/// only drop entries, so a late compute costs the intake an extra poll at most.
+const RECOMPUTE: Duration = Duration::from_secs(60);
 
 /// A watched resource, the time the intake reads it from, its rank, whether only a runbook's
 /// pull request step names it, and whether it is a wait or hold on a pull request no active task works on.
 type Watched = ((String, String, u8), bool, bool);
 
-/// The watches this daemon last posted, and when.
+/// The watch list and the pull requests active tasks work on, as `state::watched` and
+/// `state::worked` give them.
+type Lists = (Vec<(String, String, u8)>, BTreeSet<String>);
+
+/// Lists as computed, with the tables they read at that time, and when.
+struct Computed {
+    lists: Lists,
+    used: Used,
+    at: Instant,
+}
+
+/// The watches this daemon last posted, and when, and the lists they came from.
 #[derive(Default)]
-pub(crate) struct Posted(Option<(Vec<Watched>, Instant)>);
+pub(crate) struct Posted {
+    last: Option<(Vec<Watched>, Instant)>,
+    computed: Option<Computed>,
+}
 
 #[cfg(test)]
 impl Posted {
     /// Moves the last posting `SETTLE` back, as a pass that long after it sees it.
     pub(crate) fn settled(&mut self) {
-        if let Some((_, at)) = &mut self.0 {
+        if let Some((_, at)) = &mut self.last {
             *at = at.checked_sub(SETTLE).expect("the clock runs past SETTLE");
         }
     }
+}
+
+/// The lists, computed again only when a table they read changed or `RECOMPUTE` passed.
+fn lists(db: &Connection, computed: &mut Option<Computed>) -> rusqlite::Result<Lists> {
+    // Read before the lists, so a write in between makes the next pass compute again.
+    let marks = Marks::read(db)?;
+    if let Some(kept) = computed
+        .as_ref()
+        .filter(|kept| kept.at.elapsed() < RECOMPUTE && marks.stand(&kept.used))
+    {
+        return Ok(kept.lists.clone());
+    }
+    let (lists, read) = tables::recorded(db, || -> rusqlite::Result<Lists> {
+        Ok((crate::state::watched(db)?, crate::state::worked(db)?))
+    });
+    let lists = lists?;
+    let used = match read {
+        Some(mut read) => {
+            // An event only drops a branch from the list, and a close that adds a pull request
+            // writes its closed subscription in the same transaction.
+            read.remove("inbox");
+            marks.used(db, &read)?
+        }
+        None => None,
+    };
+    *computed = used.map(|used| Computed {
+        lists: lists.clone(),
+        used,
+        at: Instant::now(),
+    });
+    Ok(lists)
 }
 
 /// Queues this runner's watches as `priory.watch.posted` on the first call after a start, when
@@ -44,15 +93,15 @@ pub(crate) fn post(
     posted: &mut Posted,
 ) -> rusqlite::Result<()> {
     if posted
-        .0
+        .last
         .as_ref()
         .is_some_and(|(_, at)| at.elapsed() < SETTLE)
     {
         return Ok(());
     }
     let held = crate::runbook::held::watches(db, runner, runners)?;
-    let worked = crate::state::worked(db)?;
-    let watches: Vec<Watched> = (crate::state::watched(db)?.into_iter())
+    let (watched, worked) = lists(db, &mut posted.computed)?;
+    let watches: Vec<Watched> = (watched.into_iter())
         .map(|watch| {
             let pull = watch.0.starts_with("github:") && watch.0.contains('#');
             let only_waits = pull && watch.2 == 0 && !worked.contains(&watch.0);
@@ -61,7 +110,7 @@ pub(crate) fn post(
         .chain(held.into_iter().map(|watch| (watch, true, false)))
         .collect();
     let last = posted
-        .0
+        .last
         .as_ref()
         .map(|(last, at)| (last.as_slice(), at.elapsed()));
     if !due(last, &watches) {
@@ -85,7 +134,7 @@ pub(crate) fn post(
     let message = Message::new(WATCH_POSTED, data).subject(runner).time(now);
     crate::runners::send(&tx, &message)?;
     tx.commit()?;
-    posted.0 = Some((watches, Instant::now()));
+    posted.last = Some((watches, Instant::now()));
     Ok(())
 }
 
@@ -113,6 +162,57 @@ mod tests {
         post(db, "a", &runners, Timestamp::now(), &mut posted).unwrap();
 
         assert_eq!(queued(db), 1);
+    }
+
+    thread_local! {
+        static LIST_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// How often `post` runs the watch list's query.
+    fn list_reads(db: &mut Connection, posted: &mut Posted) -> u32 {
+        fn count(event: rusqlite::trace::TraceEvent<'_>) {
+            if let rusqlite::trace::TraceEvent::Stmt(_, sql) = event
+                && sql.contains("closed_subscriptions.rowid")
+            {
+                LIST_READS.set(LIST_READS.get() + 1);
+            }
+        }
+        LIST_READS.set(0);
+        db.trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(count),
+        );
+        post(db, "a", &BTreeSet::new(), Timestamp::now(), posted).unwrap();
+        db.trace_v2(rusqlite::trace::TraceEventCodes::empty(), None);
+        LIST_READS.get()
+    }
+
+    #[test]
+    fn an_unchanged_state_is_read_once_and_a_new_wait_on_the_next_pass_past_the_settle_time() {
+        let db = &mut crate::state::memory();
+        let mut posted = Posted::default();
+        let first = list_reads(db, &mut posted);
+        posted.settled();
+        let unchanged = list_reads(db, &mut posted);
+        db.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'github:o/n#1', 'w', 's', 'asleep', 't', 's');
+             INSERT INTO waits (task, run, kind, resource) VALUES (1, 1, 'pull_request', 'github:o/n#5');",
+        )
+        .unwrap();
+        posted.settled();
+        let after_the_wait = list_reads(db, &mut posted);
+        let sent: String = db
+            .query_row(
+                "SELECT message FROM sends ORDER BY rowid DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!((first, unchanged, after_the_wait), (1, 0, 1));
+        assert!(sent.contains("github:o/n#5"), "{sent}");
     }
 
     #[test]

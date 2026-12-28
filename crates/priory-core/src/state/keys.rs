@@ -385,7 +385,8 @@ const WATCHED: &str = "SELECT resource, since, rank FROM (
            JOIN tasks ON tasks.id = owns.task
            WHERE owns.resource GLOB 'github:*@*' AND (tasks.state NOT IN ('done', 'failed', 'dropped')
              OR (tasks.state = 'done' AND julianday('now') - julianday(tasks.changed) < 10.0 / 1440
-               AND NOT EXISTS (SELECT 1 FROM inbox WHERE inbox.outcome != 'outsider' AND owns.resource =
+               -- The `+` drops the column's text affinity, which would keep `inbox_by_branch` unused.
+               AND NOT EXISTS (SELECT 1 FROM inbox WHERE inbox.outcome != 'outsider' AND +owns.resource =
                  'github:' || json_extract(inbox.data, '$.repo') || '@' || json_extract(inbox.data, '$.head_branch'))))
          ) WHERE since IS NOT NULL ORDER BY source, id";
 
@@ -694,5 +695,17 @@ mod tests {
             "without it each pass builds an index over the inbox:\n{plan}"
         );
         assert!(!plan.contains("AUTOMATIC"), "{plan}");
+    }
+
+    #[test]
+    fn a_done_tasks_branch_is_looked_up_by_the_branch_index() {
+        let db = memory();
+
+        let plan = query_plan(&db, WATCHED);
+
+        assert!(
+            plan.contains("SEARCH inbox USING INDEX inbox_by_branch"),
+            "without it each task done in the last 10 minutes reads the whole inbox:\n{plan}"
+        );
     }
 }

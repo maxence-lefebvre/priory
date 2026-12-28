@@ -9,6 +9,19 @@ use std::fs;
 /// The tables that keep a row for each event, prompt, run or ask.
 const GROWING: [&str; 4] = ["inbox", "outbox", "runs", "asks"];
 
+/// Scans left for later, each as its plan line and a piece of its statement.
+const KNOWN: [(&str, &str); 3] = [
+    // `owned` is a view built once a statement, and `watches::post` reads it only after a change.
+    (
+        "SEARCH held USING AUTOMATIC PARTIAL COVERING INDEX (task=?)",
+        "FROM owned AS held",
+    ),
+    // Only for a deployed hold that went unreadable: an index on the deploy events would end it.
+    ("SCAN failed", "FROM inbox AS failed"),
+    // Only once analyzed with an empty `run_scopes`: with no statistics it reads `run_scopes` first.
+    ("SCAN runs", "FROM run_scopes JOIN runs"),
+];
+
 /// Words that can follow a table's name in place of an alias.
 const KEYWORDS: [&str; 22] = [
     "AS",
@@ -91,7 +104,10 @@ fn scans(db: &Connection, statements: &BTreeSet<String>) -> BTreeSet<String> {
                     .rsplit(' ')
                     .next()
                     .is_some_and(|index| partial.contains(index));
-            if whole || line.contains("AUTOMATIC") {
+            let known = KNOWN
+                .iter()
+                .any(|(known, piece)| line == *known && sql.contains(piece));
+            if (whole || line.contains("AUTOMATIC")) && !known {
                 let short = sql.split_whitespace().collect::<Vec<_>>().join(" ");
                 found.insert(format!("{line} in: {short}"));
             }

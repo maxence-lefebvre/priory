@@ -114,6 +114,29 @@ fn the_upgrade_to_260_adds_the_pass_indexes_and_keeps_the_floor() {
 }
 
 #[test]
+fn the_upgrade_to_262_adds_the_branch_index_and_keeps_the_floor() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&MIGRATIONS[..261].concat()).unwrap();
+    let floor = floor_after(0, 0);
+    db.pragma_update(None, "application_id", floor).unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    let found = schema(&db).unwrap();
+    assert_eq!((found.version, found.floor), (VERSION, floor));
+    // A release of schema 261 still opens the file.
+    assert!(found.floor > 0 && found.floor <= 261);
+    let indexes: i64 = db
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name IN ('inbox_by_branch', 'runs_with_thread')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(indexes, 2);
+}
+
+#[test]
 fn the_wait_read_from_an_asks_name_is_the_wait_it_names() {
     let mut db = Connection::open_in_memory().unwrap();
     apply(&mut db, true).unwrap();
