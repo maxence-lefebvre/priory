@@ -7,7 +7,8 @@
 # the next paste's Enter lands in and is lost, as when a background task finishes; it starts with a
 # UserPromptSubmit for that task's notification),
 # silent (show its content and never report a hook, as when Claude waits on its trust dialog),
-# silent-resume (the same, only when launched with --resume, as Claude 2.1.330 on some resumes), and
+# silent-resume (the same, only when launched with --resume, as Claude 2.1.330 on some resumes),
+# missing-resume (with --resume, print Claude's line for a session it has no transcript of and exit 1),
 # die (show its content and exit before any hook, as a harness that fails to start), and
 # crash (exit before the turn's Stop).
 # input-row draws Claude's empty input row once a prompt is submitted. empty-enter.log gets one
@@ -376,6 +377,10 @@ start() {
 }
 
 printf '\e[?2004h'
+if [ -n "$resumed" ] && [ -e "$FAKE_DIR/missing-resume" ]; then
+  echo "No conversation found with session ID: $session"
+  exit 1
+fi
 if [ -e "$FAKE_DIR/die" ]; then
   cat "$FAKE_DIR/die"
   exit 1

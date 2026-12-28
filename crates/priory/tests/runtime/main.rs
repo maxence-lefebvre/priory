@@ -107,6 +107,7 @@ mod later_checks;
 mod leftovers;
 mod lessons;
 mod links;
+mod lost_sessions;
 mod mcp_plugins;
 mod mcp_servers;
 mod mcp_tools;
