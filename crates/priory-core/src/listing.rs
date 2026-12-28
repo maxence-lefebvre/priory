@@ -164,8 +164,12 @@ fn ask_order() -> String {
 }
 
 /// A desk item's priority in the desk alerts model (`docs/design/desk-alerts.md`), from its kind
-/// alone, except a stall or a jam that `stall::escalate` turns into an alarm. The desk ranks by it (see `rank`).
+/// alone, except a stall or a jam that `stall::escalate` turns into an alarm. A stall the daemon
+/// recorded as an alarm is one here too, so the Desk reads `stall_alarms`: a body kept by its
+/// tables is read again when the alarm is recorded. The desk ranks by it (see `rank`).
 const PRIORITY: &str = "CASE
+       WHEN desk.kind = 'stall' AND acks.by IS NULL
+         AND EXISTS (SELECT 1 FROM stall_alarms WHERE stall_alarms.stall = desk.id) THEN 'alarm'
        WHEN desk.kind IN ('blocked', 'failed', 'prompt', 'command', 'delivery', 'base', 'claim')
          OR desk.kind = 'report' AND (desk.what LIKE 'intake: %'
            OR desk.what LIKE 'priory: landed wrong: %' OR desk.what LIKE 'stall: %')

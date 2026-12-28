@@ -2,7 +2,7 @@ import { ARM_MS } from "../asks.js";
 import { AskOption } from "./AskOption.jsx";
 import { Countdown } from "./Countdown.jsx";
 
-const armed = (at) => <><span><small>Tap again to send</small>Confirm: use staging-b<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Countdown at={at} /></>;
+const armed = (at) => <><span><small>Tap again to send</small>Confirm: use staging-b<small>{`This press lapses in ${ARM_MS / 1000} s`}</small></span><Countdown at={at} /></>;
 
 export default {
   title: "Turn/Option",
