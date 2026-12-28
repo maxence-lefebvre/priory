@@ -266,9 +266,11 @@ pub(crate) fn signal(
                      AND id = (SELECT copy FROM outbox_resent WHERE outbox = ?1 AND merged = 0)",
                     [id],
                 )?;
+                // A prompt typed at an earlier step starts no nudgeable turn: the step's own prompt follows.
                 tx.execute(
-                    "UPDATE runs SET nudgeable = ?2 WHERE id = ?1",
-                    params![run, !nudge],
+                    "UPDATE runs SET nudgeable = ?2 AND NOT EXISTS (SELECT 1 FROM outbox_typed
+                       WHERE outbox = ?3 AND step <> runs.step) WHERE id = ?1",
+                    params![run, !nudge, id],
                 )?;
             }
         }

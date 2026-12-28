@@ -7,10 +7,12 @@ const STRUCTURE = readFileSync(new URL("../../../design/tokens/structure.css", i
 
 // Every rule that styles a page title: an h1 outside Markdown, with a font set.
 // Screen-reader titles (`h1.sr`) and detail headings (`.question`) are not page titles.
+// The review page's title bar sets its title smaller, as the floor's prototype does, so the code
+// keeps the window: `.rvtitleline` is its one exception.
 function titleRules() {
   return [...APP.matchAll(/([^{}]+)\{([^}]*)\}/g)]
     .map(([, selector, body]) => ({ selector: selector.trim(), body }))
-    .filter(({ selector, body }) => /\bh1\b/.test(selector) && !/^\.md\b/.test(selector) && /\bfont(-size)?:/.test(body));
+    .filter(({ selector, body }) => /\bh1\b/.test(selector) && !/^\.md\b/.test(selector) && !/\.rvtitleline\b/.test(selector) && /\bfont(-size)?:/.test(body));
 }
 
 test("every page title takes its size from --type-page", () => {

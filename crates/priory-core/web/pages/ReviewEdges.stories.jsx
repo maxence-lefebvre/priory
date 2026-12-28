@@ -2,7 +2,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { pressKey, tap } from "../.storybook/hands.js";
 import { history as address } from "../router.js";
 import { fail, late } from "../.storybook/server.js";
-import { ago, ASK, DRAFTS, file, FILES, Following, forget, HEAD, hunks, pickByKeys, REVIEW, routes, TASK, wait } from "./ReviewFixtures.jsx";
+import { ago, ASK, DRAFTS, file, FILES, Following, forget, keepTab, HEAD, hunks, pickByKeys, REVIEW, routes, TASK, wait } from "./ReviewFixtures.jsx";
 
 // Faults that reviews of the review page found: words a person could lose, words that misled, and
 // the end on a small phone.
@@ -26,6 +26,7 @@ export default {
   parameters: { layout: "fullscreen", server: routes() },
   beforeEach: () => {
     forget();
+    keepTab("files");
     return forget;
   },
 };

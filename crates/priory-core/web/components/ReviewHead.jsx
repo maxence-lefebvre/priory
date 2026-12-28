@@ -11,10 +11,46 @@ import { Time } from "./Text.jsx";
 
 export const openAsk = (task) => (task?.asks ?? []).find((ask) => ask.state === "open") ?? null;
 
-/** The task, its pull request and the totals of the diff on screen, `shown`: its files and its head. `total` is null while the first fetch runs, so no count shows. */
-export const Head = memo(function Head({ task, shown, viewedCount, total, back, strip = null, count = true }) {
+/** The pull request's checks, the totals of the diff on screen and its head, each said once. */
+const Ended = ({ pr }) => <span className="tag">{pr.state === "merged" ? "Merged" : "Closed"}</span>;
+const Chips = memo(function Chips({ task, shown, total, state = true }) {
   const pr = ownPull(task);
   const sum = checkSum(pr?.checks);
+  return (
+    <p className="rvchips">
+      {state && task.id == null && pr.state !== "open" ? <Ended pr={pr} /> : null}
+      {sum ? <span className={`tag ${sum.state === "failed" ? "t-danger" : sum.state === "passed" ? "t-ok" : ""}`}>{sum.head}</span> : null}
+      {total == null ? null : <span className="tag num"><span className="add">{`+${shown.added}`}</span> <span className="del">{`-${shown.deleted}`}</span></span>}
+      {shown.head ? <span className="tag mono">{shown.head.slice(0, 7)}</span> : null}
+    </p>
+  );
+});
+
+/**
+ * The review's bar: the way back, the pull request's number and title, and on a wide screen its
+ * chips and `children`, the panel's tabs and the main act. `compact` is a phone's one row.
+ */
+export const TitleRow = memo(function TitleRow({ task, shown, total, compact = false, children = null }) {
+  const pr = ownPull(task);
+  const teammate = task.id == null;
+  const back = teammate ? "/" : `/tasks/${task.id}`;
+  const title = pr?.title ?? (pr ? `${pr.repo}#${pr.number}` : taskLabel(task.key));
+  return (
+    <header className={compact ? "rvtop" : "rvtitlebar"}>
+      <a className="back" href={back} aria-label={compact ? (teammate ? "Back" : "Back to the task") : undefined}><Icon name="chevron-left" size={compact ? "s22" : "s15"} />{compact ? null : <span>{teammate ? "Back" : "Task"}</span>}</a>
+      <div className="rvtitle">
+        <div className="rvtitleline">{pr ? <span className="num">{`#${pr.number}`}</span> : null}<h1>{title}</h1></div>
+        {compact ? null : <Chips task={task} shown={shown} total={total} />}
+        {compact && teammate && pr.state !== "open" ? <p className="rvchips"><Ended pr={pr} /></p> : null}
+      </div>
+      {children}
+    </header>
+  );
+});
+
+/** The task, its pull request and the totals of the diff on screen, `shown`: its files and its head. `total` is null while the first fetch runs, so no count shows. */
+export const Head = memo(function Head({ task, shown, viewedCount, total, back, strip = null, count = true, chips = true }) {
+  const pr = ownPull(task);
   const ask = openAsk(task);
   // A teammate's pull request has no task: its address, its author and where it stands.
   const teammate = task.id == null;
@@ -23,15 +59,10 @@ export const Head = memo(function Head({ task, shown, viewedCount, total, back, 
       {teammate ? (
         <p className="ctx">{back ? <a className="back" href="/"><Icon name="chevron-left" size="s15" />Back</a> : null}<span className="mono">{`${pr.repo}#${pr.number}`}</span>{pr.author ? <span>{`by ${pr.author}`}</span> : null}</p>
       ) : <p className="ctx">{back ? <a className="back" href={`/tasks/${task.id}`}><Icon name="chevron-left" size="s15" />Task</a> : null}<span className="mono">{taskLabel(task.key)}</span><span>{task.step}</span></p>}
-      <h1 className="question">{ask?.question ?? ask?.title ?? pr?.title ?? (teammate ? `${pr.repo}#${pr.number}` : taskLabel(task.key))}</h1>
+      {ask ? <h2 className="question">{ask.question ?? ask.title}</h2> : null}
       {teammate ? <p className="rvwho">No task holds this pull request, so there is no ask and no agent.</p> : null}
       {pr ? <a className="prpin" href={pr.url} rel="noopener noreferrer" target="_blank"><Icon name="workflow" size="s15" /><span>{teammate ? "Open it on GitHub" : <><span className="mono">{`${pr.repo}#${pr.number}`}</span>{` ${pr.title ?? ""}`}</>}</span><Icon name="external-link" size="s15" /></a> : null}
-      <p className="rvchips">
-        {teammate && pr.state !== "open" ? <span className="tag">{pr.state === "merged" ? "Merged" : "Closed"}</span> : null}
-        {sum ? <span className={`tag ${sum.state === "failed" ? "t-danger" : sum.state === "passed" ? "t-ok" : ""}`}>{sum.head}</span> : null}
-        {total == null ? null : <span className="tag num"><span className="add">{`+${shown.added}`}</span> <span className="del">{`-${shown.deleted}`}</span></span>}
-        {shown.head ? <span className="tag mono">{shown.head.slice(0, 7)}</span> : null}
-      </p>
+      {chips ? <Chips task={task} shown={shown} total={total} state={false} /> : null}
       {strip ?? (count && total != null ? <p className="rvcount"><b>{`${viewedCount} of ${total}`}</b>{` ${total === 1 ? "file" : "files"} viewed`}</p> : null)}
     </div>
   );
@@ -72,18 +103,18 @@ export const Bars = memo(function Bars({ push, onShow, diff, reload = false, pul
 });
 
 const HINTS = {
-  files: [["] [", "next, previous file"], ["↓ ↑", "lines"], ["Shift ↓ ↑", "more, fewer lines"], ["C", "comment"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ["A", "answer"], ["Esc", "your turns"]],
-  guide: [["] [", "next, previous file"], ["J", "walk the guide"], ["C", "comment"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ["A", "answer"], ["Esc", "your turns"]],
-  walk: [["J K", "next, previous station"], ["0", "back to the step"], ["C", "comment"], ["V", "mark viewed"], ["D", "description"], ["T", "files"], ["A", "answer"], ["Esc", "your turns"]],
+  files: [["] [", "next, previous file"], ["↓ ↑", "lines"], ["Shift ↓ ↑", "more, fewer lines"], ["C", "comment"], ["V", "mark viewed"], ["F", "files"], ["D", "description"], ["T", "the tree"], ["A", "answer"], ["Esc", "your turns"]],
+  guide: [["] [", "next, previous file"], ["J", "walk the guide"], ["C", "comment"], ["V", "mark viewed"], ["F", "files"], ["D", "description"], ["A", "answer"], ["Esc", "your turns"]],
+  walk: [["J K", "next, previous station"], ["0", "back to the step"], ["C", "comment"], ["V", "mark viewed"], ["F", "files"], ["D", "description"], ["A", "answer"], ["Esc", "your turns"]],
   quiz: [["1 to 4", "pick, while the quiz has the focus"], ["Enter", "check"], ["S", "skip the quiz"], ["0", "back in the diff"], ["J K", "next, previous station"], ["A", "answer"], ["Esc", "your turns"]],
 };
-const SHOT_HINTS = [["] [", "next, previous screenshot"], ["Enter", "pin a note"], ["F", "show the diff"], ["A", "answer"], ["Esc", "the diff"]];
+const SHOT_HINTS = [["] [", "next, previous screenshot"], ["Enter", "pin a note"], ["S", "close the screenshots"], ["A", "answer"], ["Esc", "close the panel"]];
 
-export const Hints = memo(function Hints({ mode, place, shots, teammate = false }) {
+export const Hints = memo(function Hints({ mode, place, shots, teammate = false, open = false }) {
   // S opens the screenshots, except while the quiz holds it.
   const all = place === "shots" ? SHOT_HINTS : shots && mode !== "quiz" ? [...HINTS[mode].slice(0, -2), ["S", "screenshots"], ...HINTS[mode].slice(-2)] : HINTS[mode];
-  // A pull request no task holds has no ask: A opens its review's end.
-  const keys = teammate ? all.map(([key, words]) => (key === "A" ? [key, "your review"] : [key, words])) : all;
+  // A pull request no task holds has no ask: A opens its review's end. Esc closes an open panel first.
+  const keys = all.map(([key, words]) => (key === "A" && teammate ? [key, "your review"] : key === "Esc" && open ? [key, "close the panel"] : [key, words]));
   return <p className="rvhints" aria-hidden="true">{keys.map(([key, words]) => <span key={key}><kbd>{key}</kbd>{words}</span>)}</p>;
 });
 

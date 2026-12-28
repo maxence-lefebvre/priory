@@ -67,7 +67,8 @@ prompt Priory typed that is not a nudge itself, so a turn a person typed into th
 nudged, and a silent turn after a nudge is not nudged again: the [health check](health.md) handles
 it. A successful `wait`, `ask` or `result` clears the mark, as do `SessionStart` and `Stop`. A
 nudge still queued when the task enters another step is dropped, since the new step's prompt says
-how to end it.
+how to end it. For the same reason, a prompt typed at the old step that is submitted after the
+task entered the new one does not mark its turn nudgeable.
 
 The nudge is an outbox prompt, not the hook's `decision: block`: the outbox already confirms,
 retries and survives a restart, while the hook has no reply channel beyond `ok`.

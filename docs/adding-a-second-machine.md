@@ -177,6 +177,10 @@ this guide.
   [runners.md](daemon/runners.md#a-runner-cut-off-from-the-log) says. It catches up once the
   tunnel is back: a request it missed stays with the runner that claimed it. A hung tunnel costs
   the daemon the `[log]` `timeout` on each try, at most once a minute.
+- Each daemon holds two connections to Postgres, one of them to hear new messages at once. With
+  the two runners, the intake and `priory serve`, the server's default `max_connections` of 100
+  leaves plenty of room. A cut tunnel only costs the second daemon those notices: it reads the log
+  each second until they are back.
 - A cut longer than 30 minutes ends the second runner's lease, and its never-started tasks move.
 - This machine holds the log. While it is down, the second runner keeps its started tasks going, as
   when the tunnel closes.

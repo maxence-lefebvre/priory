@@ -49,6 +49,8 @@ median, the 95th percentile and the worst of those runs.
   agent's report), and unchanged. The Desk, `/api/asks` and `/api/tasks` are also timed 2 s
   later, past the time the server keeps other bodies. The reads see another runner's asks, as
   many as the local ones. Then come the waits and the commands a run's hooks and tools call.
+  `a message on the log until its task is stored` publishes a task request through an open
+  connection and waits for the daemon's state to hold its task.
 - **bundle file**: each file of the web view's bundle, as served and gzipped.
 
 ## 4. Compare a change
@@ -63,7 +65,19 @@ git switch my-branch && python3 scripts/bench/speed.py --json after.json
 Run each side at least 5 times, alternating, and call a gap real only when it is larger than the
 spread between one side's runs.
 
-## 5. Measure a state of your own
+## 5. Time a Postgres log at a distance
+
+With a Postgres database to spare, `--postgres URL` times the requests again on a Postgres log,
+in a schema of its own that it drops after. A proxy adds `--rtt-ms` to each round trip:
+
+```sh
+python3 scripts/bench/speed.py --rtt-ms 70 --postgres 'postgresql://user:password@127.0.0.1/db'
+```
+
+It builds the test with `--features postgres`, and adds the rows that end in
+`Postgres at 70 ms`. The URL's role must create schemas.
+
+## 6. Measure a state of your own
 
 The daemon's pass can run on a copy of a real state file. Copy it with SQLite's backup, never
 with `cp` while a daemon writes it, then run the pass on the copy:
