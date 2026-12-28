@@ -1,10 +1,16 @@
-//! `/api/tasks/{id}/guide`: the review guide of a task's pull request at its current head
-//! (`crate::guide`). A read never starts a run; `POST` does, once per head.
+//! `/api/tasks/{id}/guide` and `/api/pulls/{owner}/{name}/{number}/guide`: the review guide of a
+//! task's pull request, or of one no task holds, at its current head (`crate::guide`). A read never
+//! starts a run; `POST` does, once per head.
 
 use super::decode;
+use super::pull_reviews;
+use super::pulls;
+use super::reviews::Owner;
 use super::writes::send;
 use crate::guide::{self, format, prompt};
+use crate::reviews::Pull;
 use crate::{diff, runners};
+use priory_intake::intake::pull_body;
 use priory_runtime::http::Reply;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -14,7 +20,7 @@ use std::sync::{Mutex, PoisonError};
 
 /// A guide write: `POST .../guide` starts it, `.../guide/stop` stops it, `.../guide/answers`
 /// keeps a quiz answer.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Act {
     Start,
     Stop,
@@ -30,16 +36,75 @@ impl Act {
             _ => None,
         }
     }
+
+    /// What `path` names: a task's or a pull request's guide, and its write.
+    pub(super) fn under(path: &str) -> Option<(Owner<'_>, Act)> {
+        if let Some(rest) = path.strip_prefix("/api/pulls/") {
+            let mut parts = rest.splitn(4, '/');
+            let (owner, name, number) = (parts.next()?, parts.next()?, parts.next()?);
+            let act = Act::of(parts.next()?)?;
+            let named = &rest[..owner.len() + name.len() + number.len() + 2];
+            return Some((Owner::Pull(named), act));
+        }
+        let (task, rest) = path.strip_prefix("/api/tasks/")?.split_once('/')?;
+        Some((Owner::Task(task), Act::of(rest)?))
+    }
 }
 
-/// The diff of a local task with a pull request, at its current head.
+/// What a guide is on: a local task's own pull request, or a pull request no task holds.
+enum Subject {
+    Task(i64),
+    Pull(Pull),
+}
+
+impl Subject {
+    /// The subject `owner` names, or the reply for one this machine cannot read.
+    fn of(db: &Connection, repos: &[String], owner: &Owner) -> Result<Subject, Reply> {
+        match owner {
+            Owner::Task(task) => local(db, task).map(Subject::Task),
+            Owner::Pull(rest) => pull_reviews::subject(repos, rest).map(Subject::Pull),
+        }
+    }
+
+    /// The key one start at a time holds while it reads the diff.
+    fn key(&self) -> String {
+        match self {
+            Subject::Task(id) => format!("task {id}"),
+            Subject::Pull(pull) => format!("{}#{}", pull.repo, pull.number),
+        }
+    }
+}
+
+/// The diff of a guide's pull request, at its current head.
 struct At {
-    task: i64,
+    task: Option<i64>,
     repo: String,
     pr: i64,
     head: String,
     files: Value,
     located: diff::Located,
+    /// A pull request no task holds: its description as GitHub gave it, and whether it is closed.
+    read: Option<(String, bool)>,
+}
+
+impl At {
+    /// The description, whose block may be the guide and which the run reads.
+    fn description(&self) -> String {
+        if let Some((body, _)) = &self.read {
+            return body.clone();
+        }
+        match priory_intake::intake::pull_description(&self.repo, self.pr) {
+            Ok(description) => description,
+            Err(error) => {
+                eprintln!("priory: the guide reads no description: {error}");
+                String::new()
+            }
+        }
+    }
+
+    fn closed(&self) -> bool {
+        self.read.as_ref().is_some_and(|(_, closed)| *closed)
+    }
 }
 
 /// The local task `task` names, or the reply for a task this machine cannot read.
@@ -65,14 +130,36 @@ fn elsewhere(task: &str) -> Reply {
     }
 }
 
-/// Where task `id`'s guide is, or the `none` read that says why it has none.
-fn at(db: &Connection, home: &Path, id: i64) -> Result<Result<At, Value>, Reply> {
+/// Where the subject's guide is, or the `none` read that says why it has none. A start reads a
+/// pull request no task holds from GitHub afresh, so it writes the guide of the newest head.
+fn at(
+    db: &Connection,
+    home: &Path,
+    subject: &Subject,
+    fresh: bool,
+) -> Result<Result<At, Value>, Reply> {
     let fail = |error: rusqlite::Error| Reply::error(500, &error.to_string());
-    let located = match diff::locate(db, home, id).map_err(fail)? {
-        Some(located) => located,
-        None => return Err(Reply::error(404, "no such task")),
-    };
     let none = |reason: &Value| json!({ "state": "none", "reason": reason });
+    let (task, pull, located, read) = match subject {
+        Subject::Task(id) => {
+            let Some(located) = diff::locate(db, home, *id).map_err(fail)? else {
+                return Err(Reply::error(404, "no such task"));
+            };
+            (Some(*id), own_pull(db, *id).map_err(fail)?, located, None)
+        }
+        Subject::Pull(pull) => {
+            if fresh && let Ok(read) = pull_body::read(&pull.repo, pull.number) {
+                super::description::keep(&pull.repo, pull.number, &read);
+            }
+            let located = pulls::locate(db, home, &pull.repo, pull.number).map_err(fail)?;
+            let read = pulls::github(&pull.repo, pull.number).ok().map(|read| {
+                let closed = pull_reviews::state_of(&read) != "open";
+                (read.body.unwrap_or_default(), closed)
+            });
+            let named = (pull.repo.clone(), pull.number as i64);
+            (None, Some(named), located, read)
+        }
+    };
     let files = match diff::files(located.clone(), None, None) {
         Ok(files) => files,
         Err((status, why)) => return Err(Reply::error(status, &why)),
@@ -80,6 +167,22 @@ fn at(db: &Connection, home: &Path, id: i64) -> Result<Result<At, Value>, Reply>
     let (Ok(located), "ready") = (located, files["state"].as_str().unwrap_or_default()) else {
         return Ok(Err(none(&files["reason"])));
     };
+    let Some((repo, pr)) = pull else {
+        return Ok(Err(none(&json!("the task has no pull request"))));
+    };
+    Ok(Ok(At {
+        task,
+        repo,
+        pr,
+        head: files["head"].as_str().unwrap_or_default().to_owned(),
+        files,
+        located,
+        read,
+    }))
+}
+
+/// The repository and number of task `id`'s own pull request, the one its branch opened.
+fn own_pull(db: &Connection, id: i64) -> rusqlite::Result<Option<(String, i64)>> {
     let pull: Option<String> = db
         .query_row(
             "SELECT substr(resource, 8) FROM pull_requests JOIN tasks ON tasks.id = task
@@ -87,48 +190,69 @@ fn at(db: &Connection, home: &Path, id: i64) -> Result<Result<At, Value>, Reply>
             [id],
             |row| row.get(0),
         )
-        .optional()
-        .map_err(fail)?;
-    let Some((repo, pr)) = pull
+        .optional()?;
+    Ok(pull
         .as_deref()
         .and_then(|pull| pull.rsplit_once('#'))
-        .and_then(|(repo, pr)| Some((repo.to_owned(), pr.parse().ok()?)))
-    else {
-        return Ok(Err(none(&json!("the task has no pull request"))));
-    };
-    Ok(Ok(At {
-        task: id,
-        repo,
-        pr,
-        head: files["head"].as_str().unwrap_or_default().to_owned(),
-        files,
-        located,
-    }))
+        .and_then(|(repo, pr)| Some((repo.to_owned(), pr.parse().ok()?))))
 }
 
-/// `GET /api/tasks/{task}/guide`: the guide at the current head, else the newest, marked stale.
-pub(super) fn read(db: &Connection, home: &Path, task: &str, query: &str) -> Reply {
+/// Why a closed pull request no task holds starts no guide.
+const CLOSED: &str = "the pull request is closed, so no guide starts";
+
+/// `GET .../guide`: the guide at the current head, else the newest, marked stale. A read with no
+/// guide names the model a run would use.
+pub(super) fn read(
+    db: &Connection,
+    home: &Path,
+    repos: &[String],
+    owner: &Owner,
+    query: &str,
+    model: &str,
+) -> Reply {
     if !query.is_empty() {
         return Reply::error(400, "guide takes no parameter");
     }
-    let id = match local(db, task) {
-        Ok(id) => id,
+    let subject = match Subject::of(db, repos, owner) {
+        Ok(subject) => subject,
         Err(reply) => return reply,
     };
-    let at = match at(db, home, id) {
+    let at = match at(db, home, &subject, false) {
         Ok(Ok(at)) => at,
         Ok(Err(none)) => return Reply::json(200, none.to_string()),
         Err(reply) => return reply,
     };
     match guide::read(db, &at.repo, at.pr, &at.head) {
+        Ok(mut read) if read["state"] == "none" => {
+            read["model"] = json!(model);
+            // A closed pull request no task holds has no head to start a guide at.
+            if at.closed()
+                && let Value::Object(fields) = &mut read
+            {
+                fields.remove("head");
+                fields.insert("reason".to_owned(), json!(CLOSED));
+            }
+            Reply::json(200, read.to_string())
+        }
         Ok(read) => Reply::json(200, read.to_string()),
         Err(error) => Reply::error(500, &error.to_string()),
     }
 }
 
+/// `POST .../guide`'s body: `{"only": "block"}` stores the description's block for this head and
+/// starts no run.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Started {}
+struct Started {
+    #[serde(default)]
+    only: Option<Only>,
+}
+
+#[derive(serde::Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Only {
+    Block,
+}
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -145,30 +269,43 @@ struct Answered {
 }
 
 /// A guide write, sent to the daemon on its socket as the other writes are.
-pub(super) fn write(db: &Connection, home: &Path, task: &str, act: Act, body: &[u8]) -> Reply {
+pub(super) fn write(
+    db: &Connection,
+    home: &Path,
+    repos: &[String],
+    owner: &Owner,
+    act: Act,
+    body: &[u8],
+) -> Reply {
     let bad = |error: serde_json::Error| Reply::error(400, &error.to_string());
-    let id = match local(db, task) {
-        Ok(id) => id,
+    let subject = match Subject::of(db, repos, owner) {
+        Ok(subject) => subject,
         Err(reply) => return reply,
+    };
+    let (task, pull) = match &subject {
+        Subject::Task(id) => (*id, None),
+        Subject::Pull(pull) => (0, Some(pull.clone())),
     };
     let verb = match act {
         Act::Start => {
-            if let Err(error) = serde_json::from_slice::<Started>(body) {
-                return bad(error);
-            }
-            return start(db, home, id);
+            return match serde_json::from_slice::<Started>(body) {
+                Ok(started) => start(db, home, &subject, started.only),
+                Err(error) => bad(error),
+            };
         }
         Act::Stop => match serde_json::from_slice::<Stopped>(body) {
             Ok(stopped) => guide::Verb::Stop {
                 id: stopped.guide,
-                task: id,
+                task,
+                pull,
             },
             Err(error) => return bad(error),
         },
         Act::Answer => match serde_json::from_slice::<Answered>(body) {
             Ok(answered) => guide::Verb::Answer {
                 id: answered.guide,
-                task: id,
+                task,
+                pull,
                 question: answered.question,
                 option: answered.option,
             },
@@ -190,17 +327,18 @@ fn sent(home: &Path, verb: guide::Verb) -> Result<Result<String, String>, Reply>
 }
 
 /// Starts the guide at the current head, unless it has one that is queued, running or ready. A
-/// valid block for this head in the description is stored as it is, with no run.
-fn start(db: &Connection, home: &Path, id: i64) -> Reply {
+/// valid block for this head in the description is stored as it is, with no run. With `only`
+/// set, nothing but that block is stored.
+fn start(db: &Connection, home: &Path, subject: &Subject, only: Option<Only>) -> Reply {
     // Before any read, which can wait on a stalled fetch: starts at once hold one write worker.
-    let Some(_reading) = Reading::take(id) else {
+    let Some(_reading) = Reading::take(subject.key()) else {
         return Reply::json(
             202,
-            json!({ "state": "starting", "reason": "another start of this task's guide reads its diff" })
+            json!({ "state": "starting", "reason": "another start of this guide reads its diff" })
                 .to_string(),
         );
     };
-    let at = match at(db, home, id) {
+    let at = match at(db, home, subject, true) {
         Ok(Ok(at)) => at,
         Ok(Err(none)) => return Reply::json(409, none.to_string()),
         Err(reply) => return reply,
@@ -220,33 +358,38 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
     if taken && current["stale"] == false {
         return Reply::json(200, current.to_string());
     }
+    let description = at.description();
+    let block = format::in_description(&description)
+        .filter(|block| block_head(block).is_some_and(|head| at.head.starts_with(&head)));
+    // No block for this head: a block-only start stores nothing and reads no diff.
+    if only == Some(Only::Block) && block.is_none() {
+        return Reply::json(200, current.to_string());
+    }
     let read = diff_read(&at);
-    let description = match priory_intake::intake::pull_description(&at.repo, at.pr) {
-        Ok(description) => description,
-        Err(error) => {
-            eprintln!("priory: the guide reads no description: {error}");
-            String::new()
-        }
-    };
     let pull = format::Pull {
         repo: &at.repo,
         number: at.pr,
     };
-    let described = format::in_description(&description)
-        .filter(|block| block_head(block).is_some_and(|head| at.head.starts_with(&head)))
-        .and_then(|block| {
-            let shown = block_shown(&at, &read.shown, block);
-            match format::check(block, &pull, &at.head, Some(&shown), format::Writer::Block) {
-                Ok(checked) => Some(guide::stored(&checked)),
-                // The reason quotes the block, which its authors wrote: the log says no more.
-                Err(_) => {
-                    eprintln!("priory: guide: the description's block fails its checks: a run writes the guide");
-                    None
-                }
+    let described = block.and_then(|block| {
+        let shown = block_shown(&at, &read.shown, block);
+        match format::check(block, &pull, &at.head, Some(&shown), format::Writer::Block) {
+            Ok(checked) => Some(guide::stored(&checked)),
+            // The reason quotes the block, which its authors wrote: the log says no more.
+            Err(_) => {
+                eprintln!("priory: guide: the description's block fails its checks: a run writes the guide");
+                None
             }
-        });
+        }
+    });
     let input = match described {
         Some(_) => None,
+        None if only == Some(Only::Block) => return Reply::json(200, current.to_string()),
+        None if at.closed() => {
+            return Reply::json(
+                409,
+                json!({ "state": "none", "reason": CLOSED }).to_string(),
+            );
+        }
         // A run that reads no line of the diff could only make a guide up.
         None if !read.read_any() => {
             let first = read.shown.files.iter().find_map(|(file, seen)| match seen {
@@ -262,8 +405,8 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
             );
         }
         None => {
-            let task = match task_text(db, at.task) {
-                Ok(task) => task,
+            let task = match at.task.map(|task| task_text(db, task)).transpose() {
+                Ok(task) => task.flatten(),
                 Err(error) => return Reply::error(500, &error.to_string()),
             };
             let marker = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
@@ -277,7 +420,7 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
         repo: at.repo.clone(),
         pr: at.pr,
         head: at.head.clone(),
-        task: Some(at.task),
+        task: at.task,
         input,
         described,
     };
@@ -288,22 +431,22 @@ fn start(db: &Connection, home: &Path, id: i64) -> Reply {
     }
 }
 
-/// The tasks whose guide a start reads the diff and the description of now. One start reads a
-/// task's at a time, so starts at once take one write worker and not all of them.
-static READING: Mutex<BTreeSet<i64>> = Mutex::new(BTreeSet::new());
+/// The subjects whose guide a start reads the diff and the description of now. One start reads a
+/// subject's at a time, so starts at once take one write worker and not all of them.
+static READING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// A task whose guide one start reads, until it drops.
-struct Reading(i64);
+/// A subject whose guide one start reads, until it drops.
+struct Reading(String);
 
 impl Reading {
-    /// Takes `task`, unless another start holds it.
-    fn take(task: i64) -> Option<Reading> {
+    /// Takes `key`, unless another start holds it.
+    fn take(key: String) -> Option<Reading> {
         let taken = READING
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(task);
+            .insert(key.clone());
         // Built only when taken, once the lock is let go: a `Reading` that drops locks it again.
-        if taken { Some(Reading(task)) } else { None }
+        if taken { Some(Reading(key)) } else { None }
     }
 }
 
@@ -423,11 +566,11 @@ mod tests {
 
     #[test]
     fn one_start_reads_a_tasks_guide_at_a_time_and_lets_it_go_when_done() {
-        let first = Reading::take(7001);
-        let again = Reading::take(7001);
-        let other = Reading::take(7002);
+        let first = Reading::take("task 7001".to_owned());
+        let again = Reading::take("task 7001".to_owned());
+        let other = Reading::take("owner/repo#7001".to_owned());
         drop(first);
-        let after = Reading::take(7001);
+        let after = Reading::take("task 7001".to_owned());
 
         assert!(again.is_none(), "a second start of the task reads nothing");
         assert!(other.is_some(), "another task reads at the same time");
