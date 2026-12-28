@@ -6,8 +6,8 @@ open questions they need.
 
 Status: partly built. The first slice is built: a step's `record` command, `priory evidence`, the
 `attachments` API and the Evidence section of the pull request body, as
-[evidence.md](../daemon/evidence.md) describes. None of the later slices is built, so the web view
-does not draw the items yet.
+[evidence.md](../daemon/evidence.md) describes. Later slice 4, before and after, is built too. The
+task page does not draw the items yet: the review page shows the screenshots.
 
 Minutes of a person's attention per merged pull request is Priory's first [success
 measure](../prd.md#success-measures). Evidence must never hold a secret. Code can enforce that for
@@ -66,8 +66,9 @@ Built: [evidence.md](../daemon/evidence.md) describes it.
    approved items to a ref of the repository and links them in the body. It runs under the step's
    approval, as the rule in [Never secrets](#never-secrets) says. See open question 1 for private
    repositories.
-4. Not built. Before and after: the `record` command also runs at the task's `base_sha`, and the
-   page shows the two side by side.
+4. Built: [evidence.md](../daemon/evidence.md#before-and-after) describes it. With
+   `record_before`, the `record` command also runs at the merge-base, and the review page shows
+   the two side by side.
 5. Not built. A proof, `evidence-recorded`: a step's outcome is refused until the `record` command
    exited 0 at the head commit.
 6. Not built. Images an agent adds itself, behind a person. See open question 2.

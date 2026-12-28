@@ -65,6 +65,24 @@ why. An agent gives the same three with
 when one is wrong. The command still takes only casts, so an image's shot comes from the `record`
 command alone. A shot never changes once stored.
 
+## Before and after
+
+A step that sets [`record_before = true`](../reference/workflows.md#step-keys) beside its `record`
+command gets each picture with its before. The same job first runs the command at the merge-base
+of the result's commit and the repository's default branch, then at the commit. Each run has a
+detached worktree of its own under `PRIORY_HOME/records/`, so the task's worktree is never used,
+and both runs get the checks and the environment above. `PRIORY_SIDE` tells the command where it
+runs: `before` or `after`. Without the key, the command runs once and gets no `PRIORY_SIDE`.
+
+An item made before the change carries the merge-base as its commit. It is kept only when the run
+at the commit made an item of the same file name, and that item then replaces it, unless its own
+`.shot` file names another `replaces`. So the review page shows the two side by side. An item made
+before with no item of its name at the commit is left out, and the run before stores nothing when
+the run at the commit fails. Items made before count against the task's budget too.
+
+The result's `record` in [the task's API](../reference/serve.md#task-in-detail) then holds
+`before`: the merge-base's `commit_sha`, and the `state` and `reason` of the run there.
+
 ## A cast the agent adds
 
 An agent adds a terminal recording from its run's pane with

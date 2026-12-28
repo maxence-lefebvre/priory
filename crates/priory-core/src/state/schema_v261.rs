@@ -145,3 +145,18 @@ pub(super) const SCHEMA_264: &str = concat!(
     "PRAGMA user_version = 264;
 "
 );
+
+// How each `record` command's run before the change went: the merge-base it checked out, and its
+// state and reason as `evidence_records` holds the head's (docs/daemon/evidence.md#before-and-after).
+pub(super) const SCHEMA_265: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS evidence_befores (
+  run        INTEGER PRIMARY KEY REFERENCES evidence_records (run),
+  commit_sha TEXT,
+  state      TEXT NOT NULL CHECK (state IN ('recorded', 'refused', 'failed')),
+  reason     TEXT
+);
+",
+    bumps!("evidence_befores"),
+    "PRAGMA user_version = 265;
+"
+);

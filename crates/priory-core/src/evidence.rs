@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+mod kept;
 mod shots;
 pub use shots::Viewport;
 
@@ -505,7 +506,7 @@ struct Made {
 /// The `record` jobs running now, by run.
 #[derive(Default)]
 pub struct Records {
-    running: HashMap<i64, JoinHandle<Recorded>>,
+    running: HashMap<i64, JoinHandle<kept::Done>>,
 }
 
 /// How a `record` command ended.
@@ -578,11 +579,12 @@ pub(crate) fn tick(
         }
         let program = priory_factory::rules::recorder(&factory.dir, Path::new(&command));
         let repo = repo_of(factory, &trigger, repo.as_deref());
-        let named = factory
+        let owing = factory
             .workflows
             .get(&workflow)
-            .and_then(|workflow| workflow.value.step(&step))
-            .and_then(|step| step.secrets.as_deref());
+            .and_then(|workflow| workflow.value.step(&step));
+        let named = owing.and_then(|step| step.secrets.as_deref());
+        let before = owing.is_some_and(|step| step.record_before);
         let given = crate::secrets::resolve(factory, &format!("step {step}"), named, repo);
         let job = match (program, commit, repo, given) {
             (Err(why), ..) => Err(format!("`record`: {why}")),
@@ -598,6 +600,7 @@ pub(crate) fn tick(
                 timeout: factory.command_timeout(),
                 secrets: secrets(factory),
                 given: given.given,
+                before,
             }),
         };
         match job {
@@ -620,88 +623,11 @@ pub(crate) fn tick(
             .running
             .remove(&run)
             .expect("a finished job is running");
-        let recorded = job
-            .join()
-            .unwrap_or_else(|_| Recorded::Ended("failed", "the record job panicked".to_owned()));
-        match recorded {
-            Recorded::Ended(state, why) => ended(db, run, state, Some(&why))?,
-            Recorded::Files(files, mut left) => {
-                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let (task, commit): (i64, String) = tx.query_row(
-                    "SELECT task, commit_sha FROM evidence_records WHERE run = ?1",
-                    [run],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )?;
-                let secrets = secrets(factory);
-                let mut stored_ids = HashMap::new();
-                for made in &files {
-                    let stored = match check(&made.bytes, &made.caption, &secrets, Door::Record) {
-                        Ok(sniffed) => store(
-                            &tx,
-                            home,
-                            &Item {
-                                task,
-                                run,
-                                commit: &commit,
-                                caption: &made.caption,
-                                bytes: &made.bytes,
-                                sniffed,
-                            },
-                        )?
-                        .map(|id| (id, sniffed.kind)),
-                        Err(refused) => Err(refused),
-                    };
-                    match stored {
-                        Ok(stored) => {
-                            stored_ids.insert(made.name.as_str(), stored);
-                        }
-                        Err(refused) => left.push(format!("{}: {refused}", made.name)),
-                    }
-                }
-                for made in &files {
-                    let Some(&(id, kind)) = stored_ids.get(made.name.as_str()) else {
-                        continue;
-                    };
-                    let replaces = match &made.shot.replaces {
-                        None => Ok(None),
-                        Some(shots::Replaces::File(name)) => match stored_ids.get(name.as_str()) {
-                            Some(&(other, other_kind)) if other != id && other_kind == kind => {
-                                Ok(Some(other))
-                            }
-                            _ => Err(format!(
-                                "it replaces {name}, which is no other stored {kind}"
-                            )),
-                        },
-                        Some(shots::Replaces::Item(other)) => {
-                            match shots::not_replaced(&tx, task, kind, *other)? {
-                                Some(refused) => Err(refused),
-                                None => Ok(Some(*other)),
-                            }
-                        }
-                    };
-                    let replaces = match replaces {
-                        Ok(Some(other)) => match shots::looped(&tx, id, other)? {
-                            Some(refused) => Err(refused),
-                            None => Ok(Some(other)),
-                        },
-                        other => other,
-                    };
-                    let replaces = replaces.unwrap_or_else(|refused| {
-                        left.push(format!("{}{}: {refused}", made.name, shots::SHOT_FILE));
-                        None
-                    });
-                    let shot = shots::Shot {
-                        viewport: made.shot.viewport,
-                        scheme: made.shot.scheme.as_deref(),
-                        replaces,
-                    };
-                    shots::store(&tx, id, &shot)?;
-                }
-                tx.commit()?;
-                let why = (!left.is_empty()).then(|| left.join("; "));
-                ended(db, run, "recorded", why.as_deref())?;
-            }
-        }
+        let done = job.join().unwrap_or_else(|_| kept::Done {
+            before: None,
+            head: Recorded::Ended("failed", "the record job panicked".to_owned()),
+        });
+        kept::keep(db, factory, home, run, done)?;
     }
     Ok(())
 }
@@ -729,31 +655,59 @@ struct Job {
     secrets: Vec<Secret>,
     /// The secrets the step names, each under its `as` variable.
     given: Vec<(String, priory_runtime::secrets::Value)>,
+    /// Whether the command also runs at the merge-base, before the change.
+    before: bool,
 }
 
 impl Job {
-    /// Checks out the commit, searches its tracked files, runs the command and reads its files.
-    fn record(self) -> Recorded {
+    /// Records at the merge-base when the step asks for it, then at the commit.
+    fn record(self) -> kept::Done {
+        let before = self
+            .before
+            .then(|| match kept::merge_base(&self.clone, &self.commit) {
+                Ok(base) => {
+                    let scratch = self
+                        .scratch
+                        .with_file_name(uuid::Uuid::new_v4().to_string());
+                    kept::Before {
+                        recorded: self.at(&base, &scratch, Some("before")),
+                        commit: Some(base),
+                    }
+                }
+                Err(why) => kept::Before {
+                    commit: None,
+                    recorded: Recorded::Ended("failed", why),
+                },
+            });
+        let side = self.before.then_some("after");
+        kept::Done {
+            head: self.at(&self.commit, &self.scratch, side),
+            before,
+        }
+    }
+
+    /// Checks out `commit` at `scratch`, searches its tracked files, runs the command and reads its
+    /// files. `side` is the `PRIORY_SIDE` it gets, when the step records before the change.
+    fn at(&self, commit: &str, scratch: &Path, side: Option<&str>) -> Recorded {
         let added = git(&self.clone)
             .args(["worktree", "add", "--quiet", "--detach"])
-            .arg(&self.scratch)
-            .arg(&self.commit)
+            .arg(scratch)
+            .arg(commit)
             .output();
         let checked_out = matches!(&added, Ok(output) if output.status.success());
         let recorded = match added {
-            Ok(output) if output.status.success() => self.in_checkout(),
+            Ok(output) if output.status.success() => self.in_checkout(commit, scratch, side),
             Ok(output) => Recorded::Ended(
                 "failed",
                 format!(
-                    "cannot check out {}: {}",
-                    self.commit,
+                    "cannot check out {commit}: {}",
                     String::from_utf8_lossy(&output.stderr).trim()
                 ),
             ),
             Err(why) => Recorded::Ended("failed", format!("cannot run git: {why}")),
         };
-        if (checked_out || self.scratch.exists())
-            && let Err(why) = worktrees::remove_checkout(&self.clone, &self.scratch)
+        if (checked_out || scratch.exists())
+            && let Err(why) = worktrees::remove_checkout(&self.clone, scratch)
         {
             eprintln!(
                 "priory daemon: the record checkout of task {}: {why}",
@@ -761,7 +715,7 @@ impl Job {
             );
         }
         for extension in ["out", "home"] {
-            if let Err(why) = worktrees::remove_unmounted(&self.scratch.with_extension(extension)) {
+            if let Err(why) = worktrees::remove_unmounted(&scratch.with_extension(extension)) {
                 eprintln!(
                     "priory daemon: the record folder of task {}: {why}",
                     self.task
@@ -771,14 +725,14 @@ impl Job {
         recorded
     }
 
-    fn in_checkout(&self) -> Recorded {
-        if let Some(refused) = tracked_secret(&self.scratch, &self.secrets) {
+    fn in_checkout(&self, commit: &str, scratch: &Path, side: Option<&str>) -> Recorded {
+        if let Some(refused) = tracked_secret(scratch, &self.secrets) {
             return Recorded::Ended("refused", refused);
         }
         let (out, home, log) = (
-            self.scratch.with_extension("out"),
-            self.scratch.with_extension("home"),
-            self.scratch.with_extension("log"),
+            scratch.with_extension("out"),
+            scratch.with_extension("home"),
+            scratch.with_extension("log"),
         );
         for folder in [&out, &home] {
             if let Err(why) = std::fs::create_dir_all(folder) {
@@ -795,13 +749,14 @@ impl Job {
             .env("HOME", &home)
             .env("PRIORY_EVIDENCE", &out)
             .env("PRIORY_TASK", self.task.to_string())
-            .env("PRIORY_COMMIT", &self.commit)
+            .env("PRIORY_COMMIT", commit)
+            .envs(side.map(|side| ("PRIORY_SIDE", side)))
             .envs(
                 self.given
                     .iter()
                     .map(|(name, value)| (name, value.expose())),
             );
-        let mut running = match script::spawn_command(command, &self.scratch, &log, self.timeout) {
+        let mut running = match script::spawn_command(command, scratch, &log, self.timeout) {
             Ok(running) => running,
             Err(why) => return Recorded::Ended("failed", format!("cannot start: {why}")),
         };
@@ -979,6 +934,14 @@ pub(crate) fn attach(db: &Connection, task: i64, results: &mut Value) -> rusqlit
             .and_then(|rows| rows.first())
             .cloned()
             .unwrap_or(Value::Null);
+        let before = crate::listing::rows(
+            db,
+            "SELECT state, reason, commit_sha FROM evidence_befores WHERE run = ?1",
+            [run],
+        )?;
+        if let Some(before) = before.as_array().and_then(|rows| rows.first()) {
+            result["record"]["before"] = before.clone();
+        }
     }
     Ok(())
 }
