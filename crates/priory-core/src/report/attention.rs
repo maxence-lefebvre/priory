@@ -396,12 +396,11 @@ fn tasks(db: &Connection, window: &Window) -> rusqlite::Result<Vec<Task>> {
     Ok(tasks)
 }
 
-/// The intervals of the runs, open asks, waits and holds of each task of `ids`, read once for all:
-/// each one's kind, start and end, with no end when none is stored and no run came next.
-fn intervals(
-    db: &Connection,
-    ids: &[i64],
-) -> rusqlite::Result<BTreeMap<i64, Vec<(usize, i64, Option<i64>)>>> {
+/// An interval's kind, start and end, with no end when none is stored and no run came next.
+type Interval = (usize, i64, Option<i64>);
+
+/// The intervals of the runs, open asks, waits and holds of each task of `ids`, read once for all.
+fn intervals(db: &Connection, ids: &[i64]) -> rusqlite::Result<BTreeMap<i64, Vec<Interval>>> {
     let next_run = |task: &str, created: &str| {
         format!(
             "(SELECT min(started) FROM runs WHERE runs.task = {task}
