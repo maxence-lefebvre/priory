@@ -102,9 +102,7 @@ fn pipe(mut from: TcpStream, mut to: TcpStream, shared: &Shared) {
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
-        // Copied out, so one connection's wait holds up no other.
-        let pace = *shared.pace.lock().unwrap();
-        if let Some((rate, delay)) = pace {
+        if let Some((rate, delay)) = *shared.pace.lock().unwrap() {
             // A pause longer than the delay starts a new exchange, which crosses the distance.
             if last.elapsed() > delay {
                 std::thread::sleep(delay);

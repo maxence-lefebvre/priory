@@ -88,4 +88,12 @@ export const commands = {
     }
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   },
+  // A finger that lands at a point of the story, swipes `distance` px sideways, left when negative, and lifts.
+  async swipe(context, x, y, width, distance) {
+    const session = await cdp(context.page);
+    const at = await inPage(context, x, y, width);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    for (let step = 1; step <= 6; step += 1) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + (distance * step) / 6, y: at.y }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  },
 };
