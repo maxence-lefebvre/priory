@@ -65,8 +65,13 @@ pub(super) fn summarize(
         runtime::forget(dir, id);
     }
     let Some(model) = summary::model(trace.factory) else {
-        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        for (task, ..) in summary::due(&tx, summary::SKIPPED_A_PASS)? {
+        let due = summary::due(db, summary::SKIPPED_A_PASS)?;
+        // An idle pass takes no write lock.
+        if due.is_empty() {
+            return Ok(());
+        }
+        let tx = db.transaction()?;
+        for (task, ..) in due {
             summary::skipped(&tx, task, "no summarizer")?;
         }
         tx.commit()?;
