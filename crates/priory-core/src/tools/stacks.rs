@@ -146,6 +146,7 @@ pub(crate) fn timed_out(
         let ask = crate::breaker::Ask {
             task,
             run: None,
+            resource: Some(&resource),
             name: &name,
             question: &question,
             title: &title,
@@ -465,12 +466,13 @@ fn listed(items: &[String]) -> String {
 /// Puts `asked` about a stack to a person for `task`, as `ask_person` does.
 pub(super) fn ask_stack(tx: &Transaction, task: i64, asked: StackAsk) -> rusqlite::Result<bool> {
     let options = [format!("restack onto {}", asked.onto), "stop".to_owned()];
-    ask_person(tx, task, &asked.name, &asked.question, &options, None)
+    ask_person(tx, task, &asked.name, &asked.question, &options, None)?;
+    Ok(true)
 }
 
 /// Puts the daemon's ask `name` to a person for `task`, once by its name, and ends the task's
 /// gates: the answer wakes the agent. A dismissed or withdrawn ask of that name is asked again as
-/// its next revision.
+/// its next revision. Returns the id of the ask it put, or None when one of that name stands.
 pub(crate) fn ask_person(
     tx: &Transaction,
     task: i64,
@@ -478,23 +480,27 @@ pub(crate) fn ask_person(
     question: &str,
     options: &[String],
     title: Option<&str>,
-) -> rusqlite::Result<bool> {
+) -> rusqlite::Result<Option<i64>> {
     let options = serde_json::json!(options).to_string();
-    tx.execute(
-        "INSERT INTO asks (task, step, kind, name, question, options, title)
+    let put = tx
+        .query_row(
+            "INSERT INTO asks (task, step, kind, name, question, options, title)
          SELECT id, step, 'agent', ?2, ?3, ?4, ?5 FROM tasks WHERE id = ?1
          ON CONFLICT (name) DO UPDATE SET revision = revision + 1, withdrawn = NULL,
            withdrawn_reason = NULL, step = excluded.step, question = excluded.question,
            options = excluded.options, title = excluded.title
-         WHERE withdrawn IS NOT NULL AND answer IS NULL",
-        params![task, name, question, options, title],
-    )?;
+         WHERE withdrawn IS NOT NULL AND answer IS NULL
+         RETURNING id",
+            params![task, name, question, options, title],
+            |row| row.get(0),
+        )
+        .optional()?;
     tx.execute(
         "UPDATE waits SET withdrawn = 1, withdrawn_reason = 'asked' WHERE task = ?1 AND daemon
          AND fired IS NULL AND withdrawn IS NULL",
         [task],
     )?;
-    Ok(true)
+    Ok(put)
 }
 
 /// Fires the gate `wait` of a stack's pull request that merged: the task is done once every pull
