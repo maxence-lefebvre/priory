@@ -477,7 +477,9 @@ goes to the daemon over its socket and, in one transaction:
 2. Raises the task's generation by one.
 3. Enters the step it ended on, or `<step>`, as a move into it would (see Moving on in
    [tools.md](tools.md)): a model step makes the task `ready` with its prompt queued, a human step
-   asks again, and a code step makes it `ready`.
+   asks again, and a code step makes it `ready`. A step's new ask shows each say the task kept
+   for its next run as `While this waited: A person says: TEXT`, five at most and the rest
+   counted, and no lead answers it.
 4. At a model step, queues ahead of that prompt: `A person revived this task as generation <n>
    after it was <state>: <reason>. The asks and waits of its earlier generation are withdrawn. Check
    the worktree, then continue.`
