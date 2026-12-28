@@ -180,7 +180,8 @@ pub(crate) fn created(
 
 /// Every relation `task` is in, either side, oldest first.
 pub(crate) fn json(db: &Connection, task: i64) -> rusqlite::Result<Value> {
-    let mut statement = db.prepare(
+    // Cached: a listing reads it once for each of thousands of tasks.
+    let mut statement = db.prepare_cached(
         "SELECT task, kind, other, by, created FROM relations WHERE task = ?1 OR other = ?1
          ORDER BY created, rowid",
     )?;
