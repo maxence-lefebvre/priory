@@ -285,6 +285,8 @@ pub(super) struct HandedAsk {
 pub(super) struct ActBody {
     pub(super) text: Option<String>,
     pub(super) pull_request: Option<String>,
+    #[serde(default)]
+    pub(super) resume: bool,
     pub(super) step: Option<String>,
     pub(super) revision: Option<i64>,
     pub(super) prompt: Option<i64>,

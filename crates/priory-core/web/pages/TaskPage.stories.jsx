@@ -2,6 +2,8 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
 import { armsInPlace, commandAbove, dockOptions } from "../.storybook/dock.js";
 import { later } from "../.storybook/hands.js";
+import { late } from "../.storybook/server.js";
+import { acts } from "../acts.js";
 import { keyOf } from "../queries.js";
 import { flows } from "../reads/flows.js";
 import { TaskPage } from "./TaskPage.jsx";
@@ -29,6 +31,7 @@ const COMMAND_ASK = { ...ASK, id: 45, step: "deploy", question: "Deploy the expo
 const COLUMN_ASK = { ...COMMAND_ASK, id: 46, options: ["deploy to the staging cluster now, before the nightly export starts", "wait for the next release train on Thursday"], recommendation: "deploy to the staging cluster now, before the nightly export starts", command: { ...COMMAND_ASK.command, runs: ["deploy to the staging cluster now, before the nightly export starts"] } };
 const SHOT = { path: ".priory/after.png", alt: "The second page of a long invoice", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/44/pictures/0?v=${"a".repeat(64)}`, reason: null };
 const PICTURE_ASK = { ...ASK, id: 44, step: "review", review: true, question: "Does the second page look right?", text: "The address now wraps under the logo.\n\n![The second page of a long invoice](.priory/after.png)", options: ["looks right", "change it"], recommendation: "looks right", rationale: "It matches the first page's margins.", tradeoff: null, pictures: [SHOT] };
+const CONFLICTED = { repo: "acme/shop", number: 279, url: "https://github.com/acme/shop/pull/279", base: "main", state: "open", checks: [], conflict: { base: "main", head_sha: "a1", since: ago(30), woken: false } };
 const waiting = (ask, fields = {}) => ({ ...BASE, state: "asleep", step: ask.step, turn: { party: "you", why: ask.question, since: ago(3), on: { kind: "ask", id: ask.id } }, runs: RUNS.map((each) => (each.ended ? each : { ...each, step: ask.step, ended: ago(3), end: "asked" })), asks: [ask], ...fields });
 const TASKS = {
   running: BASE,
@@ -40,6 +43,7 @@ const TASKS = {
   column: waiting(COLUMN_ASK),
   remote: { id: undefined, key: "ENG-264", runner: "laptop", hold: "kept", workflow: "triage", step: "inspect", state: "running", lane: "shop/api", tldr: "Find why checkout slows on Mondays", turn: { party: "agent", why: "inspect", since: ago(12) }, last_seen: ago(1) },
   done: { ...BASE, state: "done", step: "done", turn: null, doing: null, runs: [...RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(4), end: "moved" })), run(7, "open-pr", 3, 2)] },
+  blocked: { ...BASE, state: "blocked", reason: "run 6 exited: claude no longer runs in tmux session priory-320", turn: { party: "you", why: "blocked", since: ago(6) }, doing: null, runs: RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(6), end: "exited" })), pull_request: CONFLICTED, pull_requests: [CONFLICTED] },
 };
 
 // Another machine's task has no id here: its address names its runner and key.
@@ -247,6 +251,24 @@ export const Remote = {
     await expect(within(canvasElement.querySelector(".about")).getByText("laptop")).toBeVisible();
   },
 };
+
+/** A blocked task whose pull request conflicts: the rebase button sends its line and resumes it, once. */
+const rebases = async ({ canvasElement, server }) => {
+  // An earlier story's act may still be in flight for the same task.
+  acts.set({ ...acts.get(), busy: null });
+  const canvas = within(canvasElement);
+  const button = await canvas.findByRole("button", { name: "Rebase and resolve conflicts" }, { timeout: 8000 });
+  await userEvent.click(button);
+  await userEvent.click(button);
+  const says = () => server.sent.filter((request) => request.method === "POST" && request.path === "/api/tasks/320/say");
+  await waitFor(() => expect(says().length).toBe(1));
+  await expect(says()[0].body).toEqual({ text: expect.stringContaining("Update #279 to the latest main"), resume: true });
+  server.release();
+  await waitFor(() => expect(acts.get().busy).toBeNull());
+};
+const BLOCKED = { ...SCREEN, "POST /api/tasks/320/say": late({ ok: "task 320 is ready" }) };
+export const BlockedRebase = { ...story("blocked", "desktop"), parameters: { ...story("blocked", "desktop").parameters, server: BLOCKED }, play: rebases };
+export const BlockedRebasePhone = { ...story("blocked", "phone"), parameters: { ...story("blocked", "phone").parameters, server: BLOCKED }, play: rebases };
 
 /** A done task: every rung done, no current step, and no agent's words. */
 export const Done = {
