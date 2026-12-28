@@ -29,6 +29,8 @@ pub(crate) enum Loop<'a> {
 pub(crate) struct Ask<'a> {
     pub task: i64,
     pub run: Option<i64>,
+    /// The pull request the loop is about, which the ask links to.
+    pub resource: Option<&'a str>,
     pub name: &'a str,
     pub question: &'a str,
     pub title: &'a str,
@@ -42,7 +44,7 @@ pub(crate) fn stop(
     stopped: Loop,
 ) -> rusqlite::Result<()> {
     let options = OPTIONS.map(str::to_owned);
-    crate::tools::ask_person(
+    let put = crate::tools::ask_person(
         tx,
         ask.task,
         ask.name,
@@ -50,6 +52,10 @@ pub(crate) fn stop(
         &options,
         Some(ask.title),
     )?;
+    if let Some(id) = put {
+        let link = ask.resource.and_then(crate::links::pull_request);
+        crate::tools::store_links(tx, id, link.as_slice())?;
+    }
     // The ask ends the streak: the fix after its answer starts a new one.
     tx.execute(
         "UPDATE red_heads SET counted = 0 WHERE task = ?1",
@@ -134,9 +140,11 @@ pub(crate) fn stuck(
         signature[0]
     );
     let title = format!("stuck: {}", signature[0]);
+    let resource = crate::tools::pull_request(tx, task)?;
     let ask = Ask {
         task,
         run: Some(run),
+        resource: resource.as_deref(),
         name: &name,
         question: &question,
         title: &title,
