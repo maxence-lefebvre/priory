@@ -110,6 +110,17 @@ that is at most 2 seconds old. A listing carries an `ETag` of its content withou
 the revision in `Priory-Revision`, so a client that sends the tag back gets `304` when only other
 rows changed.
 
+The Desk, `/api/asks` and `/api/tasks` keep their body longer, until a table their read used
+changes. While the server computes one of them, SQLite's authorizer names each table the read's
+statements use. Three triggers on each such table count its inserts, updates and deletes in
+`table_revisions`, in the same transaction as the change, so a write from any process counts,
+a command's included. The body stands while those counts and the schema's version stay the same,
+within the minute its key names, since some of what these listings show follows the clock and the
+disk. It is served with the revision of now, which the write guard checks. A read that uses a
+table without the triggers, or a body with a held answer's `left_ms` countdown, keeps the 2
+seconds above. A migration changes the schema's version, so every kept body goes, and a restart
+starts with none.
+
 The daemon also raises the revision for two changes the clock makes: a snoozed item coming back,
 and an ended task leaving the queue's `ended` list after a day. Two things still change a listing
 without a new revision: a closed ask or task leaving the default listing after 7 days, and a desk

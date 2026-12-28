@@ -56,8 +56,47 @@ const READS: &[(&str, &str)] = &[
     ("Every page", "/api/views"),
 ];
 
+/// The reads whose body the server keeps until a table they read changes.
+const BY_TABLES: [&str; 3] = ["/api/desk", "/api/asks", "/api/tasks"];
+
+/// Another runner's asks, as many as the local ones and one in 100 open, each with an answer
+/// sent to it, as a factory of several runners mirrors them. Gone once the reads are timed, so
+/// the daemon meets the state the seed made.
+fn seed_remote(db: &rusqlite::Connection, asks: i64) {
+    db.execute_batch(
+        "INSERT INTO runner (id, name) VALUES (1, 'here');
+         INSERT INTO leases (runner, alive) VALUES ('there', 1795000000);",
+    )
+    .unwrap();
+    for ask in 1..=asks {
+        let state = if ask % 100 == 1 { "open" } else { "answered" };
+        let data = json!({ "id": ask, "state": state, "since": NOW, "answered_at": NOW,
+            "question": "Which?", "options": ["yes", "no"], "risk": [] });
+        db.execute(
+            "INSERT INTO remote_asks (runner, ask, version, data) VALUES ('there', ?1, 1, ?2)",
+            rusqlite::params![ask, data.to_string()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO remote_submissions (submission, runner, ask, revision, verb, text, sent)
+             VALUES ('s' || ?1, 'there', ?1, 1, 'answer', 'yes', ?2)",
+            rusqlite::params![ask, NOW],
+        )
+        .unwrap();
+    }
+}
+
 fn runs() -> usize {
     std::env::var("SPEED_RUNS").map_or(7, |runs| runs.parse().expect("SPEED_RUNS is a number"))
+}
+
+/// What happens before a timed read.
+#[derive(Clone, Copy)]
+enum Before {
+    Related,
+    Unrelated,
+    None,
+    Later,
 }
 
 /// One measure: its runs, and what each run returned, in bytes.
@@ -302,17 +341,35 @@ fn speed() {
 
     let address = load.serve();
     let db = load.db();
+    seed_remote(&db, counts.asks);
+    let mut reported = 0;
     for (page, path) in READS {
         let (status, body) = fetch(&address, path);
         assert_eq!(status, 200, "{path}: {}", String::from_utf8_lossy(&body));
-        let timed = |changed: bool| {
+        let mut timed = |before: Before| {
             (0..runs())
                 .map(|_| {
-                    if changed {
-                        // A write moves the revision, as each of the daemon's passes that changed
-                        // something does, so the server reads the state again.
-                        db.execute("UPDATE tasks SET lane = lane WHERE id = 1", [])
+                    match before {
+                        // A write to a table every listing reads, as most of the daemon's passes
+                        // make.
+                        Before::Related => {
+                            db.execute("UPDATE tasks SET lane = lane WHERE id = 1", [])
+                                .unwrap();
+                        }
+                        // An agent's report, which moves the revision but no row the Desk, the
+                        // asks or Work show.
+                        Before::Unrelated => {
+                            reported += 1;
+                            db.execute(
+                                "INSERT OR REPLACE INTO reports (task, revision, report, put)
+                                 VALUES (1, ?1, '{}', ?2)",
+                                rusqlite::params![reported, NOW],
+                            )
                             .unwrap();
+                        }
+                        Before::None => {}
+                        // Past the 2 s that a body of the same revision stands for.
+                        Before::Later => std::thread::sleep(Duration::from_millis(2100)),
                     }
                     let started = Instant::now();
                     assert_eq!(fetch(&address, path).0, 200);
@@ -320,19 +377,27 @@ fn speed() {
                 })
                 .collect()
         };
-        measures.push(Measure {
+        let mut measure = |name: String, before: Before| Measure {
             group: page,
-            name: format!("GET {path}"),
-            took: timed(true),
+            name,
+            took: timed(before),
             bytes: Some(body.len()),
-        });
-        measures.push(Measure {
-            group: page,
-            name: format!("GET {path}, unchanged"),
-            took: timed(false),
-            bytes: Some(body.len()),
-        });
+        };
+        measures.push(measure(format!("GET {path}"), Before::Related));
+        measures.push(measure(
+            format!("GET {path}, unrelated write"),
+            Before::Unrelated,
+        ));
+        measures.push(measure(format!("GET {path}, unchanged"), Before::None));
+        if BY_TABLES.contains(path) {
+            measures.push(measure(
+                format!("GET {path}, unchanged 2 s later"),
+                Before::Later,
+            ));
+        }
     }
+    db.execute_batch("DELETE FROM remote_submissions; DELETE FROM remote_asks; DELETE FROM leases; DELETE FROM runner;")
+        .unwrap();
     drop(db);
 
     let daemon = Daemon(

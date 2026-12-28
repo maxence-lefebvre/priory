@@ -9,18 +9,51 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+pub(crate) mod tables;
+
+use tables::{Marks, Used};
+
 /// How long a body of the same revision stands: some of it follows the clock or the disk.
 const KEPT: Duration = Duration::from_secs(2);
+/// How long a body kept by its tables stands: its key names the minute, as the clock moves it.
+const MINUTE: Duration = Duration::from_secs(61);
 /// The paths with a kept body. A client may send any query, so past this they are all forgotten.
 const PATHS: usize = 64;
+/// A field that the clock moves every millisecond, so a body with one is never kept by its tables.
+const COUNTDOWN: &str = "\"left_ms\":";
+
+/// What a kept body stands on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Kept {
+    /// The revision, for `KEPT`.
+    Revision,
+    /// The tables its read used, for the minute its key names. It takes the revision of when it
+    /// is served.
+    Tables,
+}
+
+/// What a kept body was computed from.
+enum Since {
+    Revision(i64),
+    Tables(Used),
+}
 
 /// A computed body, with what it was computed from.
 struct Held {
     began: Instant,
-    revision: i64,
+    since: Since,
     /// What the factory served, which a reload replaces.
     factory: Arc<dyn Any + Send + Sync>,
     reply: Reply,
+}
+
+impl Held {
+    fn lasts(&self) -> Duration {
+        match self.since {
+            Since::Revision(_) => KEPT,
+            Since::Tables(_) => MINUTE,
+        }
+    }
 }
 
 type Place = Arc<Mutex<Option<Held>>>;
@@ -30,13 +63,13 @@ pub(crate) struct Shared(Mutex<HashMap<String, Place>>);
 
 impl Shared {
     /// The reply to `request`: the kept one of `key` when it was computed after the request
-    /// arrived, or at the revision of now and lately, else what `read` computes. Requests of one
-    /// key wait for the same computation. Only a `200` is kept.
+    /// arrived, or when what it stands on has not moved, else what `read` computes. Requests of
+    /// one key wait for the same computation. Only a `200` is kept.
     pub(crate) fn read<F: Any + Send + Sync>(
         &self,
         db: &Connection,
         factory: &Arc<F>,
-        key: &str,
+        (key, kept): (&str, Kept),
         request: &Request,
         read: impl FnOnce() -> Reply,
     ) -> Reply {
@@ -47,7 +80,7 @@ impl Shared {
                 Arc::strong_count(place) > 1
                     || place.try_lock().map_or(true, |held| {
                         held.as_ref()
-                            .is_some_and(|held| held.began.elapsed() < KEPT)
+                            .is_some_and(|held| held.began.elapsed() < held.lasts())
                     })
             });
             if places.len() >= PATHS && !places.contains_key(key) {
@@ -57,26 +90,86 @@ impl Shared {
         };
         let mut held = place.lock().unwrap_or_else(PoisonError::into_inner);
         let began = Instant::now();
-        let revision = state::revision(db).ok();
+        // Read before the body, so a write in between makes the next request read it again.
+        let marks = match kept {
+            Kept::Tables => Marks::read(db).ok(),
+            Kept::Revision => None,
+        };
+        let revision = match &marks {
+            Some(marks) => Some(marks.revision),
+            None => state::revision(db).ok(),
+        };
         let factory: Arc<dyn Any + Send + Sync> = factory.clone();
         let fresh = held.as_ref().filter(|held| {
             Arc::ptr_eq(&held.factory, &factory)
                 && (held.began >= request.arrived
-                    || (Some(held.revision) == revision && held.began.elapsed() < KEPT))
+                    || match &held.since {
+                        Since::Revision(at) => Some(*at) == revision && held.began.elapsed() < KEPT,
+                        Since::Tables(used) => {
+                            marks.as_ref().is_some_and(|marks| marks.stand(used))
+                        }
+                    })
         });
         if let Some(held) = fresh {
-            return unchanged(request, copy(&held.reply));
+            let reply = match (&held.since, revision) {
+                (Since::Tables(_), Some(revision)) => at_revision(&held.reply, revision),
+                _ => copy(&held.reply),
+            };
+            return unchanged(request, reply);
         }
-        let reply = read();
-        *held = revision
-            .filter(|_| reply.status == 200)
-            .map(|revision| Held {
-                began,
-                revision,
-                factory,
-                reply: copy(&reply),
-            });
+        let (reply, since) = match &marks {
+            Some(marks) => {
+                let (reply, tables) = tables::recorded(db, read);
+                let used = match tables {
+                    Some(tables) if reply.status == 200 && !counts_down(&reply) => {
+                        marks.used(db, &tables).ok().flatten()
+                    }
+                    _ => None,
+                };
+                (
+                    reply,
+                    used.map(Since::Tables).or(revision.map(Since::Revision)),
+                )
+            }
+            None => (read(), revision.map(Since::Revision)),
+        };
+        *held = since.filter(|_| reply.status == 200).map(|since| Held {
+            began,
+            since,
+            factory,
+            reply: copy(&reply),
+        });
         unchanged(request, reply)
+    }
+}
+
+/// Whether `reply` holds a field the clock moves every millisecond.
+fn counts_down(reply: &Reply) -> bool {
+    std::str::from_utf8(&reply.body).is_ok_and(|body| body.contains(COUNTDOWN))
+}
+
+/// A kept listing's reply at `revision`: the revision of now, since none of its rows moved.
+fn at_revision(reply: &Reply, revision: i64) -> Reply {
+    const HEAD: &[u8] = b"{\"revision\":";
+    let Some(rest) = reply.body.strip_prefix(HEAD) else {
+        return copy(reply);
+    };
+    let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let mut body = format!("{{\"revision\":{revision}").into_bytes();
+    body.extend_from_slice(&rest[digits..]);
+    let tag = reply
+        .headers
+        .lines()
+        .find(|line| line.starts_with("ETag: "));
+    let headers = match tag {
+        Some(tag) => format!("{tag}\r\nPriory-Revision: {revision}\r\n"),
+        None => format!("Priory-Revision: {revision}\r\n"),
+    };
+    Reply {
+        status: reply.status,
+        kind: reply.kind,
+        headers: headers.into(),
+        body: body.into(),
     }
 }
 
@@ -150,11 +243,17 @@ mod tests {
                     let db = state::memory();
                     let arrived = Instant::now();
                     start.wait();
-                    let reply = shared.read(&db, &factory, "/api/asks", &request(arrived), || {
-                        computed.fetch_add(1, Ordering::SeqCst);
-                        std::thread::sleep(Duration::from_millis(50));
-                        Reply::json(200, "{}".to_owned())
-                    });
+                    let reply = shared.read(
+                        &db,
+                        &factory,
+                        ("/api/asks", Kept::Revision),
+                        &request(arrived),
+                        || {
+                            computed.fetch_add(1, Ordering::SeqCst);
+                            std::thread::sleep(Duration::from_millis(50));
+                            Reply::json(200, "{}".to_owned())
+                        },
+                    );
                     assert_eq!(reply.status, 200);
                 });
             }
@@ -169,7 +268,13 @@ mod tests {
         let (one, other) = (Arc::new(1), Arc::new(2));
         let read = |factory: &Arc<i32>, text: &str, status: u16| {
             let reply = || Reply::json(status, text.to_owned());
-            body(&shared.read(&db, factory, "/api/asks", &request(Instant::now()), reply))
+            body(&shared.read(
+                &db,
+                factory,
+                ("/api/asks", Kept::Revision),
+                &request(Instant::now()),
+                reply,
+            ))
         };
         assert_eq!(read(&one, "failed", 500), "failed");
         assert_eq!(read(&one, "a", 200), "a");
@@ -188,12 +293,43 @@ mod tests {
         let shared = Shared::default();
         let factory = Arc::new(());
         let reply = || Reply::json(200, "{}".to_owned());
-        shared.read(&db, &factory, "/api/asks", &request(Instant::now()), reply);
+        shared.read(
+            &db,
+            &factory,
+            ("/api/asks", Kept::Revision),
+            &request(Instant::now()),
+            reply,
+        );
         std::thread::sleep(KEPT);
         let other = Request::get("/api/desk", Instant::now());
-        shared.read(&db, &factory, "/api/desk", &other, reply);
+        shared.read(&db, &factory, ("/api/desk", Kept::Revision), &other, reply);
         let places = shared.0.lock().unwrap();
         assert_eq!(places.keys().collect::<Vec<_>>(), ["/api/desk"]);
+    }
+
+    #[test]
+    fn a_body_kept_by_its_tables_that_counts_down_is_computed_again() {
+        let db = state::memory();
+        let shared = Shared::default();
+        let factory = Arc::new(());
+        let computed = AtomicUsize::new(0);
+        let read = |text: &'static str| {
+            let reply = || {
+                computed.fetch_add(1, Ordering::SeqCst);
+                Reply::json(200, text.to_owned())
+            };
+            let key = ("/api/asks@1", Kept::Tables);
+            body(&shared.read(&db, &factory, key, &request(Instant::now()), reply))
+        };
+        assert_eq!(read(r#"{"asks":[]}"#), r#"{"asks":[]}"#);
+        assert_eq!(read(r#"{"asks":[1]}"#), r#"{"asks":[]}"#);
+        shared.0.lock().unwrap().clear();
+        read(r#"{"asks":[{"pending":{"left_ms":5}}]}"#);
+        // It stands on the revision alone, as a body read by tables without counts does.
+        db.execute("UPDATE revision SET value = value + 1", [])
+            .unwrap();
+        assert_eq!(read(r#"{"asks":[2]}"#), r#"{"asks":[2]}"#);
+        assert_eq!(computed.load(Ordering::SeqCst), 3);
     }
 
     #[test]
