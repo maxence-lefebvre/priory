@@ -262,7 +262,7 @@ export const TaskMore = memo(function TaskMore({ task }) {
       const on = armed?.task === id && armed.act === act;
       return (
         <MenuItem key={act} stay={!on && act === "cancel"} disabled={off} className={on ? "armed" : undefined} onClick={() => pressTask(id, act, sent)}>
-          {on ? <><span>{`Confirm: ${ACTS[act]}`}<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Countdown at={armed.at} /></> : ACTS[act]}
+          {on ? <><span>{`Confirm: ${ACTS[act]}`}<small>{`This press lapses in ${ARM_MS / 1000} s`}</small></span><Countdown at={armed.at} /></> : ACTS[act]}
         </MenuItem>
       );
     })}</PopMenu>

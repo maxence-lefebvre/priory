@@ -6,10 +6,11 @@ const at = (hour, minute = 0) => new Date(2026, 11, 26, hour, minute).toISOStrin
 const answer = (ask, kind, hour) => ({ kind, at: at(hour), task: 12, key: "ENG-231", line: "Which page size?", ask, answer: "50", by: kind, why: null });
 const merge = (n, hour) => ({ kind: "merge", at: at(hour), task: n, key: `ENG-${n}`, line: `acme/shop#${n} merged`, pull_request: `acme/shop#${n}`, runner: null });
 
-test("the address names a filter, a lens, a report and a range, and ignores what it does not know", () => {
-  assert.deepEqual(historyAt(""), { kind: null, lens: null, report: null, range: "looked" });
-  assert.deepEqual(historyAt("?kind=snoozed&range=week"), { kind: "snoozed", lens: null, report: null, range: "week" });
-  assert.deepEqual(historyAt("?lens=attention&kind=nope&range=year"), { kind: null, lens: "attention", report: null, range: "looked" });
+test("the address names a filter, a lens, a report, a range and a machine, and ignores what it does not know", () => {
+  assert.deepEqual(historyAt(""), { kind: null, lens: null, report: null, range: "looked", machine: null });
+  assert.deepEqual(historyAt("?kind=snoozed&range=week"), { kind: "snoozed", lens: null, report: null, range: "week", machine: null });
+  assert.deepEqual(historyAt("?lens=attention&kind=nope&range=year"), { kind: null, lens: "attention", report: null, range: "looked", machine: null });
+  assert.equal(historyAt("?lens=costs&machine=laptop").machine, "laptop");
   assert.equal(historyAt("?report=laptop%3A4").report, "laptop:4");
 });
 

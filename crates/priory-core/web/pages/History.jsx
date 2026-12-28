@@ -1,17 +1,18 @@
-// History (DESIGN.md, History): what happened since the person was last here, in one feed, and the
-// filters and lenses that took the Reports list, Costs, Unrouted events and the Changed view.
+// History (DESIGN.md, History): two tabs. Feed says what happened since the person was last here,
+// with the filters that took the Reports list, the Asks list, Unrouted events and the Changed view.
+// Costs says what it cost. Machine coverage sits beside both.
 import { memo, useEffect } from "react";
 import { askGroups } from "../asks.js";
 import { money } from "../costs.js";
 import { asked } from "../data.js";
 import { pathOf, searchOf, where } from "../frame.js";
 import { RANGES, feed, groupNote, hiddenFailures, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "../history.js";
-import { replace } from "../router.js";
+import { go, replace } from "../router.js";
 import { failureWords } from "../session.js";
-import { taskViews } from "../tasks.js";
+import { filtered, taskViews } from "../tasks.js";
 import { clock, date, today } from "../times.js";
 import { Icon } from "../components/Icon.jsx";
-import { Line1, OlderRow, RowsList, RowsPage } from "../components/Lists.jsx";
+import { Facets, Line1, OlderRow, RowsList, RowsPage, facetPicks } from "../components/Lists.jsx";
 import { Mark } from "../components/Mark.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Segmented } from "../components/Segmented.jsx";
@@ -22,13 +23,14 @@ import { useAsks, useDesk, useReports, useStore, useTasks } from "../hooks/useDa
 import { useHistory } from "../hooks/useHistory.js";
 import { useOlder } from "../hooks/useOlder.js";
 import { useMinute, useWidth } from "../hooks/useScreen.js";
-import { AskRow } from "./Asks.jsx";
-import { CostsLens } from "./Costs.jsx";
+import { AskRow, facetsOf } from "./Asks.jsx";
+import { CostsTab, Coverage } from "./Costs.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
 import { ReportDetail } from "./Reports.jsx";
 import { usePlace } from "./place.js";
 
 const FILTERS = [[null, "All"], ["report", "Reports"], ["answered", "Answered"], ["snoozed", "Snoozed"], ["asks", "Asks"], ["ended", "Ended"], ["unrouted", "Unrouted"]];
+const TABS = [["feed", "Feed", "tasks"], ["costs", "Costs", "costs"]];
 const SPANS = [["looked", "Since I looked"], ["today", "Today"], ["week", "This week"]];
 const rangeHref = (range) => (range === "looked" ? "/history" : `/history?range=${range}`);
 const EMPTY = {
@@ -78,7 +80,7 @@ const Head = memo(function Head({ range, words, counts }) {
 // The panel width from which the feed takes a side column with Costs and Attention.
 const SIDE = 940;
 
-const Feed = memo(function Feed({ range, wide }) {
+const Feed = memo(function Feed({ range, wide, compact }) {
   const now = useMinute() * 60000;
   const since = sinceOf(range, now);
   const read = useHistory(since);
@@ -102,8 +104,8 @@ const Feed = memo(function Feed({ range, wide }) {
   const more = read.isFetchingNextPage ? <p className="empty" role="status">Loading older entries…</p>
     : read.hasNextPage ? <button type="button" className="btn secondary hmore" onClick={() => read.fetchNextPage()}>Show older entries</button> : null;
   const failed = read.error ? <p className="note warn" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not read the history again: ${failureWords(read.error)}. This is its last read.`}</span><button type="button" className="ghost" onClick={() => read.refetch()}>Retry</button></p> : null;
-  const list = <div className="hfeed">{failed}{head}{rows}{more}<p className="note hfoot">{FOOT}</p></div>;
-  return wide ? <div className="hgrid">{list}<aside className="haside" aria-label="Costs"><CostsLens aside /></aside></div> : list;
+  if (wide) return <div className="hgrid"><div className="hfeed">{failed}{head}{rows}{more}</div><aside className="haside" aria-label="Machine coverage"><Coverage feed foot={FOOT} /></aside></div>;
+  return <div className="hfeed"><Coverage feed compact={compact} />{failed}{head}{rows}{more}<p className="note hfoot">{FOOT}</p></div>;
 });
 
 const ReportList = memo(function ReportList() {
@@ -113,15 +115,28 @@ const ReportList = memo(function ReportList() {
   return reportItems(data, null).map((item) => <FeedRow key={itemKey(item)} item={item} />);
 });
 
-const AskList = memo(function AskList({ kind }) {
+const SECTIONS = [["open", "Open"], ["snoozed", "Snoozed"], ["today", "Answered today"], ["earlier", "Answered earlier"], ["withdrawn", "Withdrawn"]];
+
+// Asks (the Asks list): every ask by section, open first, with the band, risk and runner facets in the address.
+const AskList = memo(function AskList({ kind, href }) {
   const { data, error } = useAsks(useStore(asked));
   useOlder("asks", kind !== "snoozed");
   if (!data) return <PageState what="asks" error={error} />;
-  const { open, snoozed, answered, withdrawn } = askGroups(data.asks, Date.now());
-  const list = { snoozed, answered, asks: [...open, ...snoozed, ...answered, ...withdrawn] }[kind];
+  const specs = facetsOf(data);
+  const picks = kind === "asks" ? facetPicks(href, specs) : new Map();
+  const groups = askGroups(filtered(data.asks, picks, specs), Date.now());
+  groups.today = groups.answered.filter((ask) => ask.answered_at && today(ask.answered_at));
+  groups.earlier = groups.answered.filter((ask) => !groups.today.includes(ask));
   const unloaded = kind === "snoozed" ? 0 : data.older.answered + (kind === "asks" ? data.older.withdrawn : 0);
-  if (!list.length && !unloaded) return <p className="empty">{EMPTY[kind]}</p>;
-  return <>{list.map((ask) => <AskRow key={ask.id} ask={ask} />)}<OlderRow listing="asks" count={unloaded} /></>;
+  if (kind !== "asks") {
+    const list = groups[kind];
+    if (!list.length && !unloaded) return <p className="empty">{EMPTY[kind]}</p>;
+    return <>{list.map((ask) => <AskRow key={ask.id} ask={ask} />)}<OlderRow listing="asks" count={unloaded} /></>;
+  }
+  const facets = <Facets picks={picks} specs={specs} items={data.asks} at="/history?kind=asks" />;
+  const shown = SECTIONS.filter(([id]) => groups[id].length);
+  if (!shown.length && !unloaded) return <>{facets}<p className="empty">{picks.size ? "No ask matches these filters." : EMPTY.asks}</p></>;
+  return <>{facets}{shown.map(([id, title]) => <section key={id}><GroupHeader title={title} count={groups[id].length} />{groups[id].map((ask) => <AskRow key={ask.id} ask={ask} />)}</section>)}<OlderRow listing="asks" count={unloaded} /></>;
 });
 
 const Ended = memo(function Ended() {
@@ -136,15 +151,18 @@ const Ended = memo(function Ended() {
 // The Unrouted chip counts what waits for an act there, from the Desk's counts, as the Inbox's view did.
 const unroutedCount = (counts) => (counts ? (counts.unrouted ?? 0) + (counts.unheard ?? 0) + (counts.dropped ?? 0) : 0);
 
-const Filters = memo(function Filters({ kind, lens }) {
+const Filters = memo(function Filters({ kind }) {
   const waiting = unroutedCount(useDesk().data?.counts);
   const chip = (href, label, on, count = 0) => <a key={label} href={href} aria-current={on ? "true" : "false"}>{label}{count ? <span className="num">{count}</span> : null}</a>;
   return (
     <nav className="views" aria-label="Filters">
-      {FILTERS.map(([name, label]) => chip(name ? `/history?kind=${name}` : "/history", label, !lens && kind === name, name === "unrouted" ? waiting : 0))}
-      {chip("/history?lens=costs", "Costs", lens === "costs")}{chip("/history?lens=attention", "Attention", lens === "attention")}
+      {FILTERS.map(([name, label]) => chip(name ? `/history?kind=${name}` : "/history", label, kind === name, name === "unrouted" ? waiting : 0))}
     </nav>
   );
+});
+
+const Tabs = memo(function Tabs({ costs }) {
+  return <Segmented className="seg htabs" options={TABS} value={costs ? "costs" : "feed"} label="History tabs" onPick={(tab) => go(tab === "costs" ? "/history?lens=costs" : "/history")} />;
 });
 
 /**
@@ -155,17 +173,20 @@ export const History = memo(function History({ opens = null }) {
   const { size, href } = usePlace();
   const own = where(pathOf(href)).here === "history";
   const at = historyAt(own ? searchOf(href) : opens ? `?kind=${opens}` : "");
-  const { kind, lens, report, range } = at;
+  const { kind, lens, report, range, machine } = at;
   const [measured, wide] = useWidth(SIDE, size === "wide");
   // Leaving History drops the rows' pins, so the next visit draws its pages in their groups.
   useEffect(() => () => bounds.clear(), []);
   if (report) return <ReportDetail id={report} />;
-  let body = <Feed range={range} wide={wide} />;
-  if (lens) body = <CostsLens lens={lens} wide={wide} />;
+  const compact = size === "compact";
+  let body = <Feed range={range} wide={wide} compact={compact} />;
+  if (lens) body = <CostsTab machine={machine} wide={wide} compact={compact} attention={lens === "attention"} />;
   else if (kind === "unrouted") body = <UnroutedRows record />;
   else if (kind === "report") body = <ReportList />;
   else if (kind === "ended") body = <Ended />;
-  else if (kind) body = <AskList kind={kind} />;
-  const Rows = size === "compact" ? RowsPage : RowsList;
-  return <Rows label="History" href={href} views={<Filters kind={kind} lens={lens} />}><div ref={measured}>{body}</div></Rows>;
+  else if (kind) body = <AskList kind={kind} href={href} />;
+  const tabs = <Tabs costs={Boolean(lens)} />;
+  const filters = lens ? null : <Filters kind={kind} />;
+  if (compact) return <RowsPage label="History" href={href} views={<div className="hviews">{tabs}{filters}</div>}><div ref={measured} className="hbody">{body}</div></RowsPage>;
+  return <RowsList label="History" href={href} bar={tabs} views={filters}><div ref={measured} className="hbody">{body}</div></RowsList>;
 });
