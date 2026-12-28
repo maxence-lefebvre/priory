@@ -10,6 +10,7 @@ import { Icon } from "./Icon.jsx";
 import { visible } from "../md.js";
 import { Block, useParsed } from "./Md.jsx";
 import { Linked, Time } from "./Text.jsx";
+import { SEND_KEY, SendKbd, sendKey } from "./SendKey.jsx";
 
 // The focus fell to the body, as it does when the section closes for a new revision.
 const away = () => !document.activeElement || document.activeElement === document.body;
@@ -182,8 +183,8 @@ export const CommentedPart = memo(function CommentedPart({ part, plan, ask, repo
     <form className="cform" onSubmit={submit}>
       {why ? <p className="warnline" role="status">Keys wait for this comment. Send it, or cancel it to use them.</p> : null}
       <label htmlFor={`comment-${part.from}`}>{`Comment on ${range(low, high)}`}</label>
-      <textarea id={`comment-${part.from}`} rows="2" value={draft} ref={field} onFocus={track} onSelect={track} onBlur={leave} onKeyDown={(event) => { if (event.key === "Escape" && !draft.trim()) { event.preventDefault(); cancel(); } }} onChange={(event) => { keepDraft(key, { text: event.target.value }); track(event); }} />
-      <span className="cacts"><button type="button" className="ghost" onClick={cancel}>Cancel</button><button type="submit" className="btn primary" aria-disabled={busy || !draft.trim() ? "true" : "false"}>Comment</button></span>
+      <textarea id={`comment-${part.from}`} rows="2" value={draft} ref={field} onFocus={track} onSelect={track} onBlur={leave} onKeyDown={(event) => { if (sendKey(event)) return; if (event.key === "Escape" && !draft.trim()) { event.preventDefault(); cancel(); } }} onChange={(event) => { keepDraft(key, { text: event.target.value }); track(event); }} />
+      <span className="cacts"><button type="button" className="ghost" onClick={cancel}>Cancel</button><button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={busy || !draft.trim() ? "true" : "false"}>Comment<SendKbd /></button></span>
     </form>
   );
   const remarks = (comments) => comments.map((comment) => <Remark key={comment.id} comment={comment} busy={busy} onRemove={(remove) => send({ remove })} />);

@@ -3,6 +3,7 @@
 // sight, also above a phone's keyboard.
 import { memo, useEffect, useRef } from "react";
 import { fitDelta } from "../reviewdrafts.js";
+import { SEND_KEY, SEND_SCOPE_PROPS, SendKbd, sendKey } from "./SendKey.jsx";
 
 // The bytes a comment and a quote may hold, as the server's caps say.
 const MOST = 4096;
@@ -89,15 +90,13 @@ export const Composer = memo(function Composer({ title, hint, foot, label, text,
     if (!saving && text.trim() && !why) onSave();
   };
   return (
-    <div ref={box} className="composer" role="group" aria-label={title}>
+    <div ref={box} className="composer" role="group" aria-label={title} {...SEND_SCOPE_PROPS}>
       <p className="composerhead"><b>{title}</b>{hint ? <span>{hint}</span> : null}</p>
       <textarea ref={field} className="field" rows={3} value={text} aria-label={label ?? title}
         onChange={(event) => onText(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            save();
-          } else if (event.key === "Escape") {
+          if (sendKey(event)) return;
+          if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
             onCancel();
@@ -108,7 +107,7 @@ export const Composer = memo(function Composer({ title, hint, foot, label, text,
       {foot ? <p className="composerfoot">{foot}</p> : null}
       <p className="composeracts">
         <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
-        <button type="button" className="btn primary" disabled={saving || !text.trim() || Boolean(why)} onClick={save}>{saving ? "Saving" : error ? "Save again" : "Save draft"}<kbd aria-hidden="true">Ctrl Enter</kbd></button>
+        <button type="button" className="btn primary" disabled={saving || !text.trim() || Boolean(why)} {...SEND_KEY} onClick={save}>{saving ? "Saving" : error ? "Save again" : "Save draft"}<SendKbd /></button>
       </p>
     </div>
   );

@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
 import { dockOptions } from "../.storybook/dock.js";
-import { later, middle, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
+import { clickAt, holdKey, later, middle, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
@@ -323,6 +323,8 @@ const snoozeTwice = async ({ canvasElement, server, step }, moved) => {
     await expect(posts(server)).toEqual(["/api/snooze"]);
     await expect(under?.className).toBe(drawn);
   });
+  // A write still waiting holds every later story's write in this page.
+  server.release();
 };
 
 /** Snooze tapped twice, its reply at once: the next card takes no tap yet. */
@@ -369,3 +371,85 @@ export const MoreUnderFiveLongOptions = {
     });
   },
 };
+
+// The written answer's field, opened from the row on a wide screen or from More on a phone.
+async function openAnswer(page) {
+  await later(600);
+  const write = page.queryByRole("button", { name: "Write an answer" });
+  if (write) await tap(write);
+  else {
+    await tap(await page.findByRole("button", { name: "More" }));
+    await tap(within(await menuOf()).getByRole("menuitem", { name: "Write an answer" }));
+  }
+  const field = await page.findByRole("textbox", { name: "Your answer" });
+  await waitFor(() => expect(field).toHaveFocus());
+  // A tap leaves the story's frame without the browser's keys: a real click gives them to it.
+  await clickAt(field);
+  await waitFor(() => expect(field).toHaveFocus());
+  return field;
+}
+
+// Ctrl Enter presses Send: an empty box sends nothing, and a held key sends once.
+export const CtrlEnterSendsTheAnswerOnce = {
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=ask:4" },
+  parameters: { seed: seeded(desk(TURNS)), server: { "POST /api/asks/4/answer": late({ ok: "answered", ask: { ...ASKS[1], state: "answered" } }) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const field = await openAnswer(page);
+    await step("Send names its key", async () => {
+      await expect(page.getByRole("button", { name: "Send" })).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    });
+    await step("Ctrl Enter in the empty box sends nothing", async () => {
+      await holdKey("Control");
+      await holdKey("Enter");
+      await releaseKey("Enter");
+      await releaseKey("Control");
+      await later(300);
+      await expect(posts(server)).toEqual([]);
+    });
+    await step("Ctrl Enter held down sends the answer once", async () => {
+      await userEvent.type(field, "use the order id");
+      await holdKey("Control");
+      await holdKey("Enter");
+      await later(400);
+      await holdKey("Enter");
+      await holdKey("Enter");
+      await releaseKey("Enter");
+      await releaseKey("Control");
+      await waitFor(() => expect(posts(server)).toEqual(["/api/asks/4/answer"]));
+      await expect(server.sent.find((request) => request.method === "POST").body.text).toBe("use the order id");
+      server.release();
+    });
+  },
+};
+
+// The options, the box and Send share the dock's edges, with one step of the scale between them.
+const answerEdges = (viewport, column = false) => ({
+  globals: { viewport: { value: viewport } },
+  args: { href: column ? "/?card=ask:6" : "/?card=ask:5" },
+  parameters: { seed: column ? seededLong : seeded(desk(TURNS)) },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const field = await openAnswer(page);
+    const form = field.closest(".writeform");
+    const dock = form.closest(".tdock");
+    const [row, box, send] = [form.previousElementSibling, field, within(form).getByRole("button", { name: "Send" })].map((element) => element.getBoundingClientRect());
+    const pad = getComputedStyle(dock);
+    await expect(pad.paddingLeft).toBe(pad.paddingRight);
+    await expect(box.left).toBe(row.left);
+    await expect(box.right).toBe(row.right);
+    await expect(send.right).toBe(row.right);
+    await expect(box.left - dock.getBoundingClientRect().left).toBe(parseFloat(pad.paddingLeft));
+    await expect(box.top - row.bottom).toBe(12);
+    await expect(send.top - box.bottom).toBe(12);
+    if (!column) return;
+    const { group, options } = await dockOptions(canvasElement, 5);
+    await expect(group).toHaveClass("column");
+    for (const option of options) await expect([option.getBoundingClientRect().left, option.getBoundingClientRect().right]).toEqual([box.left, box.right]);
+  },
+});
+export const AnswerEdgesAt1440 = answerEdges("desktop");
+export const AnswerEdgesAt390 = answerEdges("phone");
+export const AnswerEdgesUnderAColumnAt1440 = answerEdges("desktop", true);
+export const AnswerEdgesUnderAColumnAt390 = answerEdges("phone", true);

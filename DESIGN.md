@@ -622,7 +622,9 @@ A filter steps through its own rows.
 - **The dock is one row**, or a column of options over that row: the options or the acts, then ghost buttons in `--text-2`. From 600 px
   they are Write an answer and Later, then More. On a phone the row is All, which opens the list
   as a sheet, the options, then More, which holds Write an answer and Later too. Write an answer
-  opens a field under the row whose draft stays with the ask while offline. While the
+  opens a field under the row whose draft stays with the ask while offline. The field, the options,
+  the command block and Send share the dock's left and right edges, with `--space-3` above and
+  below the field. While the
   form has the focus, Send included, the tab bar gives its room to the keyboard, and the dock keeps
   the field and Send at its end, under the question. When someone else answers the ask first, the
   words stay under its "Answered" line, in a read-only field to copy. Later
@@ -1563,7 +1565,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   `C` comment on the picked lines, `V` mark viewed, `F` the Files tab, `D` the Description tab,
   `T` the tree, `/` the filter, `S` the Screenshots tab, except while the quiz holds the focus, `A`
   the end of the review, `Esc` closes the panel, then the Desk. In the screenshots, `]` and `[` move
-  between them. In a comment, `Ctrl` `Enter` saves and `Esc` cancels.
+  between them. In a comment, `Ctrl` `Enter` saves and `Esc` cancels. In the written answer,
+  `Ctrl` `Enter` sends, as "Send the answer" does. The summary takes no send key.
   `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
   file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
   the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
@@ -3114,8 +3117,15 @@ every duration is zero, so each change below happens in place.
   the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a
   panel: `d` Desk, `a` the All asks list, `w` Work, `h` History, `b` Runbooks. `g` then `n` opens the
   next ask's card: the open ask that ranks first. With no open ask it opens the Desk. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
+- **Send key.** In a multi-line box with its own Send or Save button, `Ctrl` `Enter`, or `Cmd`
+  `Enter` on a Mac, presses that button through `sendKey` in `components/SendKey.jsx`. So it keeps
+  the button's rules: nothing while it is disabled, empty, offline or sending, the same 5 s Undo,
+  and the same second press for an answer that cannot be undone. A held key presses once, and an
+  input method's Enter presses nothing. Plain `Enter` keeps the box's own behaviour. The button
+  carries `aria-keyshortcuts` and a `kbd` "Ctrl Enter" (`⌘ Enter` on a Mac), hidden on a touch
+  screen. A box under several acts, such as a review's summary, takes no send key.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
-  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K`, Go to,
+  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K` and Send what you wrote `Ctrl Enter`, Go to,
   This list, A runbook, History and An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still
