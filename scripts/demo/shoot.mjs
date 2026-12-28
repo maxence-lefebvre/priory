@@ -41,6 +41,8 @@ const sets = {
     ["web-view-abbot-watching-390-dark", "/abbots/lookout#watching", 390, 844, "dark", 0],
     ["web-view-runbooks-1440-light", "/work/runbooks/2", 1440, 900, "light", 0],
     ["web-view-runbooks-390-light", "/work/runbooks/2", 390, 844, "light", 0],
+    ["web-view-review-teammate-1440-light", "/review/example/shop/215?place=guide", 1440, 900, "light", 0],
+    ["web-view-review-teammate-390-dark", "/review/example/shop/215?place=guide", 390, 844, "dark", 0],
     ["web-view-runbook-keys-1280-light", "/work/runbooks/review-the-order-history", 1280, 800, "light", 0, ["j", "j"]],
     ["web-view-runbook-keys-1280-dark", "/work/runbooks/review-the-order-history", 1280, 800, "dark", 0, ["j", "j", "x"]],
   ],

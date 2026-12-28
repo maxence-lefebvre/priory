@@ -65,7 +65,14 @@ The review page also opens a pull request that no task holds, such as a teammate
 address, `owner/name#12`, or `#12`, which gives one row for each repository the factory names. A
 repository the factory does not name gets a row that says so. The GitHub extension's strip adds
 "Review in Priory" on a pull request no task holds. None of these reads GitHub before the page
-opens. The page shows the files, the diff and the description, with no guide, comment or end. A
+opens. The page shows the files, the diff, the description, the guide and the end. Its guide starts
+only when you press Write a guide: the panel first names the model, about a minute and 32k tokens,
+and the five-hour usage window. A guide block in the description for this head shows as the page
+opens, with no run.
+
+![The review page of a teammate's pull request, #215, on a 1440 px screen in light mode: the title bar with Files, Description, Guide pressed, and Send; the Guide panel says No guide yet, that a guide is one run of haiku, about a minute and 32k tokens, that nothing starts until you press, and that the description holds no guide for head f512bab, above Write a guide; the split diff beside it.](../images/web-view-review-teammate-1440-light.png)
+
+![The same Guide panel on a phone in dark mode, with Files, Description, Guide and Send at the foot.](../images/web-view-review-teammate-390-dark.png) A
 pull request that is an active task's own opens that task's review instead. The server refuses a
 repository no factory names, as [Pull request](serve.md#pull-request) says, and the page says
 which.

@@ -11,7 +11,7 @@ Decided by the person:
 - Comments and pinned notes live in Priory, with the diff beside the review.
 - A guide is made lazily, when a review asks for one.
 - The quiz is a reading aid. It blocks nothing.
-- Teammates' pull requests, which no task holds, come later.
+- On a pull request no task holds, such as a teammate's, a guide starts only on a press.
 
 ## Once per head
 
@@ -41,8 +41,8 @@ reopens or waits on the task's agent. The run gets:
 
 - no tools: `--tools ''`, so it cannot read a file, run a command or reach the network;
 - no MCP server and no settings of the person's (`--strict-mcp-config --setting-sources project`);
-- no secret: the daemon's environment without the factory's own secrets and without any declared
-  secret;
+- no secret: the daemon's environment without the factory's own secrets, without any declared
+  secret, and without `GH_TOKEN`, `GITHUB_TOKEN` or their enterprise twins;
 - an empty folder of its own, `guides/<id>/` under Priory home, and no session kept;
 - no attachment: `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`.
 
@@ -127,6 +127,25 @@ trace record and no GitHub call. A new guide at the same head clears its answers
 A narrated walk through the guide's steps needs a tool that makes one. The repository has none,
 and no factory key names one yet. So every read says
 `{"state": "none", "reason": "no factory names a video tool"}`, and the page shows no button.
+
+## A pull request no task holds
+
+The [review page](../design/review-any-pull-request.md) of a teammate's pull request uses the same
+guide, under `/api/pulls/{owner}/{name}/{number}/guide`
+([serve.md](../reference/serve.md#a-pull-requests-guide)). The guide row has no task, and these
+parts differ:
+
+- Nothing starts as the page opens. The panel names the model, about a minute and 32k tokens, and
+  the five-hour usage window from [`/api/usage`](../reference/serve.md#usage), before a press.
+- A block in the description for this head shows as the page opens: the page asks the server to
+  store only the block, which starts no run.
+- A start reads the pull request from GitHub afresh, so the guide is the newest head's. A push after
+  it marks the guide `stale`, as for a task.
+- The run reads the diff and the description. Their authors are not the person's agents, so the
+  same rules hold with more reason: no tools, no credential, and the text between its markers.
+- A closed or merged pull request starts no run.
+- The `factory.guide.called` record carries the repository and number in place of the task's
+  fields, so the factory's spend caps and costs count the run.
 
 ## Another runner's task
 

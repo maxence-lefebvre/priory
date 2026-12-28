@@ -1,9 +1,10 @@
 // The review guide (DESIGN.md, Review): its strip of stations, the panel that says what it waits for,
 // and the walk through its steps and what it leaves out. Its text is a model's or the description's,
 // so it draws only through Markdown, with named blocks as their source.
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import { marked } from "../diffs.js";
-import { SMALL, authorOf } from "../guide.js";
+import { SLOW_MS, SMALL, authorOf, costWords } from "../guide.js";
+import { timers } from "../times.js";
 import { Icon } from "./Icon.jsx";
 import { Markdown } from "./Md.jsx";
 
@@ -97,6 +98,15 @@ const Others = ({ walk }) => (walk.read?.others ?? []).map((other) => (
  */
 export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commit, onWalk, kept, onKeep, onShow = null }) {
   const { read, state, ready, online, sending } = walk;
+  // A run past a guide's usual minute says so once that moment comes.
+  const started = state === "writing" && read?.started ? Date.parse(read.started) : null;
+  const [ran, setRan] = useState({ started: null, ms: 0 });
+  useEffect(() => {
+    if (started == null) return undefined;
+    const timer = timers.set(() => setRan({ started, ms: Date.now() - started }), Math.max(0, started + SLOW_MS - Date.now()));
+    return () => timers.clear(timer);
+  }, [started]);
+  const ranFor = ran.started === started ? ran.ms : 0;
   let icon = null;
   let title;
   let body = null;
@@ -117,11 +127,13 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
   } else if (state === "idle") {
     title = "No guide yet";
     const older = read?.stale && read.id ? <>{`The last guide, for commit `}<Sha sha={read.head} />{`, ${read.state === "failed" ? "failed" : "was stopped"}: ${read.reason ?? "no reason given"}. `}</> : null;
-    const why = walk.merged ? "This pull request is closed, so no guide starts by itself. A guide can still help you read it."
+    const cost = walk.teammate ? costWords(read?.model, walk.usage) : null;
+    const unblocked = walk.described === false ? <p className="gdnote">{"The description holds no guide for head "}<Sha sha={read?.current_head ?? read?.head} />{"."}</p> : null;
+    const why = walk.teammate ? cost.run : walk.merged ? "This pull request is closed, so no guide starts by itself. A guide can still help you read it."
       : lines < SMALL ? `A small change, ${lines} ${lines === 1 ? "line" : "lines"}: a guide starts on a tap.`
       : !walk.auto ? <>{"Starting a guide when a review opens is off on this device. "}<a href="/menu/appearance">Settings</a></>
       : "One starts for this commit as the review opens.";
-    body = <p>{older}{why}</p>;
+    body = <><p>{older}{why}</p>{cost?.window ? <p className="gdnote">{cost.window}</p> : null}{walk.teammate ? unblocked : null}</>;
     acts = <Write walk={walk} />;
   } else if (state === "waiting" || state === "writing") {
     icon = <span className="busy" aria-hidden="true" />;
@@ -129,6 +141,7 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
     body = (
       <>
         <p>{state === "waiting" && read.reason ? `${sentence(read.reason)}. ` : ""}{"For commit "}<Sha sha={read.head} />{read.stale ? ", before the last push" : ""}{"."}</p>
+        {ranFor >= SLOW_MS ? <p className="gdnote">{`It has run for ${Math.floor(ranFor / 60000)} min, longer than the minute a guide usually takes. It stops by itself at 10 min, and you can start it again.`}</p> : null}
       </>
     );
     acts = <Stop walk={walk} id={read.id}>{state === "writing" ? "Stop writing this one" : "Do not write this one"}</Stop>;
