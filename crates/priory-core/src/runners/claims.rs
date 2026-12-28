@@ -118,10 +118,11 @@ pub(super) fn claimed(
         Some(from) => carried::carry(tx, key, from, seq)?,
         None => Vec::new(),
     };
-    if runner != me && left_by.as_deref() == Some(me) {
-        if let Some(task) = holder(tx, key)? {
-            carried::left(tx, trace, me, key, runner, task, seq)?;
-        }
+    if runner != me
+        && left_by.as_deref() == Some(me)
+        && let Some(task) = holder(tx, key)?
+    {
+        carried::left(tx, trace, me, key, runner, task, seq)?;
     }
     tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM claim_says WHERE key = ?1", [key])?;
