@@ -44,8 +44,11 @@ median, the 95th percentile and the worst of those runs.
   the asks in one transaction. They show what an index costs each write.
 - **table, MB, index MB**: the size on disk of the outbox, waits, asks and actions, and of their
   indexes.
-- **group, measure**: each read a page of the web view makes, after a write and then unchanged,
-  with the bytes it returns, then the waits and the commands a run's hooks and tools call.
+- **group, measure**: each read a page of the web view makes, with the bytes it returns. Each read
+  is timed after a write to the tasks, which every listing reads, after an unrelated write (an
+  agent's report), and unchanged. The Desk, `/api/asks` and `/api/tasks` are also timed 2 s
+  later, past the time the server keeps other bodies. The reads see another runner's asks, as
+  many as the local ones. Then come the waits and the commands a run's hooks and tools call.
   `a message on the log until its task is stored` publishes a task request through an open
   connection and waits for the daemon's state to hold its task.
 - **bundle file**: each file of the web view's bundle, as served and gzipped.
@@ -89,5 +92,6 @@ rm /tmp/copy.db
 The pass writes to the copy and asks tmux about the copy's live runs, so keep `TMUX` unset and
 `TMUX_TMPDIR` on an empty folder. The copy holds your tasks' text: delete it when you are done.
 
-To time the Desk's read on the copy, statement by statement, run `desk_costs` as the comment at
-the top of `crates/priory-core/src/listing/desk_costs.rs` says, with `DESK_DB` on the copy.
+To time the Desk's, the asks' and the tasks' reads on the copy, statement by statement, run
+`desk_costs` as the comment at the top of `crates/priory-core/src/listing/desk_costs.rs` says,
+with `DESK_DB` on the copy.
