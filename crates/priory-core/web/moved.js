@@ -18,8 +18,9 @@ const deckList = (name, query, drop, hash) => {
   return to(path, path === "/" ? { list: value } : { kind: value }, query, path === "/" ? drop : [...drop, "list"], hash);
 };
 
-// The factory menu took these pages: More, Flows, Memories and Settings.
+// Settings took these pages: More, Flows and Memories. Appearance and Notifications became its groups.
 const MENU = { more: "/menu", workflow: "/menu/workflows", memories: "/menu/memories" };
+const GROUPS = ["appearance", "notifications"];
 // The Desk's views and the retired lists' views, by the Work group that took each.
 const DESK = { needs: "", running: "agents", queue: "room", asleep: "world", all: null };
 const TASKS = { running: "agents", blocked: "you" };
@@ -27,7 +28,7 @@ const QUEUE = { running: "agents", held: "world" };
 
 /**
  * The address `href` moved to, or null when it did not move. A journal's moves only once `owners`,
- * what the abbots own, are read: under its abbot, else under the menu.
+ * what the abbots own, are read: under its abbot, else under Settings.
  */
 export function moved(href, owners = null) {
   const { pathname, searchParams: query, hash } = new URL(href, "http://here");
@@ -43,8 +44,9 @@ export function moved(href, owners = null) {
   }
   if (rest.length) return null;
   if (Object.hasOwn(MENU, first ?? "") && !id) return to(MENU[first], {}, query, [], hash);
+  if (first === "menu" && GROUPS.includes(id)) return to("/menu", { group: id }, query, [], hash);
   // Settings drew Appearance for any screen it did not know, so its old links still land there.
-  if (first === "settings") return to(`/menu/${id === "notifications" ? "notifications" : "appearance"}`, {}, query, [], hash);
+  if (first === "settings") return to("/menu", { group: id === "notifications" ? "notifications" : "appearance" }, query, [], hash);
   const view = query.get("view");
   const work = (group) => to("/work", group ? { group } : {}, query, ["view"], hash);
   const list = query.get("list");

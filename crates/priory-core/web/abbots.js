@@ -219,7 +219,7 @@ export function fromLine(from, now, ago) {
 
 /**
  * Whose turn an abbot's row says: what waits on the person, why it waits, what it does now, or what
- * it last did and when it wakes next. `word` is the rail's short form and `at` the row's time.
+ * it last did and when it wakes next. `word` is its short form and `at` the row's time.
  */
 export function turnOf(abbot, now) {
   const needs = abbot.needs ?? [];
@@ -322,7 +322,7 @@ export const stepOf = (event) => (!event.altKey || event.ctrlKey || event.metaKe
 export const SLOP = 4;
 
 /**
- * A press on a rail abbot after `event` ("hold", or "move" by `distance` px from where it went down):
+ * A press on an abbot's row after `event` ("hold", or "move" by `distance` px from where it went down):
  * `pressed`, `armed` once held, `lifted` once armed and moved, and null once it moved too soon.
  */
 export function pressPhase(phase, event, distance = 0) {

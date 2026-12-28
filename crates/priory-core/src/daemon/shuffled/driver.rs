@@ -1041,10 +1041,15 @@ impl Shuffle {
         let dir = self.dir.join("summaries");
         let repeat = |db: &mut Connection| crate::repeat::tick(db, every, now);
         let next = |db: &Connection| crate::repeat::next(db, every, now);
-        (self.skips.run(&mut self.db, "repeat::tick", false, repeat, next)).expect("repeats");
+        (self
+            .skips
+            .run(&mut self.db, "repeat::tick", false, repeat, next))
+        .expect("repeats");
         let summaries = |db: &mut Connection| summarize(db, &trace, &dir, &mut Vec::new(), None);
-        (self.skips.run(&mut self.db, "summarize", false, summaries, |_| Ok(None)))
-            .expect("summaries");
+        (self
+            .skips
+            .run(&mut self.db, "summarize", false, summaries, |_| Ok(None)))
+        .expect("summaries");
     }
 
     /// Types each queued prompt an idle run may take, as the daemon pastes it in tmux, and the

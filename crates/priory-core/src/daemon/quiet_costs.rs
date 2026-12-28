@@ -146,7 +146,7 @@ fn report(
     own: Duration,
     children: Duration,
     read: u64,
-    profile: std::collections::BTreeMap<ticks::Part, ticks::Cost>,
+    profile: std::collections::BTreeMap<ticks::Profiled, ticks::Cost>,
 ) {
     let minute = 60.0 / window.as_secs_f64();
     let share = own.as_secs_f64() / window.as_secs_f64() * 100.0;

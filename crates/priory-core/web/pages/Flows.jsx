@@ -5,6 +5,7 @@ import { plural } from "../desk.js";
 import { KINDS, edgeStyle, historyRows, lockBadge, nodeShape, timeline, ungatedPairs } from "../flows.js";
 import { Icon } from "../components/Icon.jsx";
 import { BackTop, Panel } from "../components/PhonePage.jsx";
+import { TitleBar } from "../components/TitleBar.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { useFlows } from "../hooks/useFlows.js";
 import { listClass, usePlace } from "./place.js";
@@ -77,8 +78,8 @@ const Flow = memo(function Flow({ workflow, paths, irreversible }) {
 export const Flows = memo(function Flows() {
   const { size } = usePlace();
   const { data: flows, error, refetch } = useFlows();
-  const back = size === "compact" ? <BackTop href="/menu" label="Menu" /> : null;
-  const head = <>{back}<div className="lhead"><h1>Flows</h1></div></>;
+  const head = size === "compact" ? <><BackTop href="/menu?group=workflows" label="Settings" /><div className="lhead"><h1>Flows</h1></div></>
+    : <TitleBar title="Flows" back={{ href: "/menu?group=workflows", label: "Settings" }}>{flows ? <span className="meta">{plural(flows.workflows.length, "workflow")}</span> : null}</TitleBar>;
   let body;
   if (!flows) body = <Panel label="Flows"><PageState what="the flows" error={error} onRetry={() => refetch()} /></Panel>;
   else body = <Panel label="Flows"><div className="scroll">{flows.workflows.length ? <><Legend />{flows.workflows.map((workflow) => <Flow key={workflow.name} workflow={workflow} paths={flows.paths} irreversible={flows.irreversible} />)}</> : <p className="empty">This factory has no workflows. Add one under <code>workflows/</code>.</p>}</div></Panel>;
