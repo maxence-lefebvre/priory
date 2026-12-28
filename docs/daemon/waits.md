@@ -366,6 +366,10 @@ A task that only waits does not count as active on the pull request:
   worked on the pull request.
 - It does not hold back the claim of the pull request by its branch.
 - It does not refuse another task's wait or subscription on the pull request.
+- It does not take the task request of a
+  [comment or review trigger](routing.md#comments-on-a-pull-request-no-task-owns), which starts a
+  task of its own when no other task works on the pull request. A done task that only waited and
+  that the comment reopened does take it.
 
 Its wait still fires on what its condition names. So a task can wait for the merge of another
 task's pull request, and a review on that pull request still reopens the task that made it. The
@@ -649,7 +653,8 @@ cap](spend.md) runs out. A spend cap ends a loop late, and it cannot tell a loop
 fix with the same failures as the commit before changed nothing the checks can see: code can check
 that fact, so the daemon decides it. What to do next is a judgement, so a person decides. The same
 breaker covers a failing [`priory gate`](tools.md#a-gate-that-fails-the-same-way) and [checks that
-stay pending](#checks-that-stay-pending), and each stop asks with `try again` and `stop`.
+stay pending](#checks-that-stay-pending), and each stop asks with `try again` and `stop`. The ask
+links to the pull request the loop is about, when there is one.
 
 | Part | Rule |
 | ---- | ---- |

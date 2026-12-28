@@ -1304,7 +1304,7 @@ A **command ask** (R6.8) binds one option to a command. Its answer runs the comm
   sends the answer and runs the command.
 - While armed, the command block sits right under the armed option, in the options and in the
   sheet, or right above the answer bar when armed there: the command line, its target and
-  "Bound to revision 2". The person sees exactly what the second tap runs without scrolling.
+  "Bound to revision 2". Under options that stand side by side it takes the full width below them all. The person sees exactly what the second tap runs without scrolling.
 - After sending it shows the outcome: `running`, `done`, `failed` with the error, or `uncertain`
   in `--warn-text`: "Priory stopped while this ran. Check the target before you act on it."
 

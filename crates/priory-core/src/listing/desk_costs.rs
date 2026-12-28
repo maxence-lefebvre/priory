@@ -1,5 +1,5 @@
-//! What the desk costs on a state file, branch by branch and caller by caller. Make the state with
-//! `scripts/bench/desk.py`, then run, in a release build:
+//! What the desk, the asks and the tasks cost on a state file, branch by branch and caller by
+//! caller. Make the state with `scripts/bench/desk.py`, then run, in a release build:
 //!
 //! ```sh
 //! DESK_DB=DIR/made.db DESK_HOME=DIR/home/priory \
@@ -100,5 +100,12 @@ fn desk_costs() {
     });
     timed(&db, "aggregate::title", |db| {
         crate::aggregate::title(db, 1).unwrap();
+    });
+    let week_ago = (now - jiff::SignedDuration::from_hours(24 * 7)).to_string();
+    timed(&db, "recent_asks", |db| {
+        recent_asks(db, &[], &[], Some(&week_ago)).unwrap();
+    });
+    timed(&db, "recent_tasks", |db| {
+        recent_tasks(db, Some(&week_ago)).unwrap();
     });
 }

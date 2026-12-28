@@ -15,9 +15,9 @@ const SETTLE: Duration = Duration::from_secs(30);
 /// How often an unchanged list is posted again: an intake forgets a posting 7 days old.
 const AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// A watched resource, the time the intake reads it from, its rank, and whether only a runbook's
-/// pull request step names it.
-type Watched = ((String, String, u8), bool);
+/// A watched resource, the time the intake reads it from, its rank, whether only a runbook's
+/// pull request step names it, and whether it is a wait or hold on a pull request no active task works on.
+type Watched = ((String, String, u8), bool, bool);
 
 /// The watches this daemon last posted, and when.
 #[derive(Default)]
@@ -41,9 +41,14 @@ pub(crate) fn post(
         return Ok(());
     }
     let held = crate::runbook::held::watches(db, runner, runners)?;
+    let worked = crate::state::worked(db)?;
     let watches: Vec<Watched> = (crate::state::watched(db)?.into_iter())
-        .map(|watch| (watch, false))
-        .chain(held.into_iter().map(|watch| (watch, true)))
+        .map(|watch| {
+            let pull = watch.0.starts_with("github:") && watch.0.contains('#');
+            let only_waits = pull && watch.2 == 0 && !worked.contains(&watch.0);
+            (watch, false, only_waits)
+        })
+        .chain(held.into_iter().map(|watch| (watch, true, false)))
         .collect();
     let last = posted
         .0
@@ -54,10 +59,13 @@ pub(crate) fn post(
     }
     let listed: Vec<_> = watches
         .iter()
-        .map(|((resource, since, rank), runbook)| {
+        .map(|((resource, since, rank), runbook, only_waits)| {
             let mut watch = json!({ "resource": resource, "since": since, "rank": rank });
             if *runbook {
                 watch["runbook"] = json!(true);
+            }
+            if *only_waits {
+                watch["only_waits"] = json!(true);
             }
             watch
         })
@@ -105,6 +113,7 @@ mod tests {
                 "2026-11-26T10:00:00Z".to_owned(),
                 0,
             ),
+            false,
             false,
         )];
         let second = Duration::from_secs(1);
