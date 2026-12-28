@@ -78,7 +78,10 @@ jobs:
       - name: Install Chromium's system libraries
         if: steps.browser.outputs.cache-hit == 'true'
         run: crates/priory-core/web/node_modules/.bin/playwright install-deps chromium-headless-shell
-      - run: corepack pnpm web:stories
+      # TEMPORARY: four busy loops beside the stories, as a busy machine has.
+      - run: |
+          for hog in 1 2 3 4; do sh -c 'while :; do :; done' & done
+          corepack pnpm web:stories
 
   lint:
     runs-on: ubuntu-latest
