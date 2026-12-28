@@ -523,4 +523,93 @@ mod tests {
 
         assert!(!clone.join(".git/worktrees/1").exists());
     }
+
+    /// Gives the clone of `home` an origin, so a start on a new branch fetches it.
+    fn with_origin(home: &Home) {
+        let clone = home.0.join("repos/o/n");
+        let origin = home.0.join("origin.git");
+        sh(
+            &home.0,
+            &[
+                "clone",
+                "-q",
+                "--bare",
+                clone.to_str().unwrap(),
+                origin.to_str().unwrap(),
+            ],
+        );
+        sh(
+            &clone,
+            &["remote", "add", "origin", origin.to_str().unwrap()],
+        );
+        sh(&clone, &["fetch", "-q", "origin"]);
+        sh(&clone, &["remote", "set-head", "origin", "--auto"]);
+    }
+
+    #[test]
+    fn a_kept_worktree_starts_while_a_fetch_holds_its_clone() {
+        let (home, _found) = Home::new("kept-while-fetching");
+        let lock = crate::runtime::fetching(&home.0.join("repos/o/n"));
+        let fetch = lock.lock().unwrap();
+        let dir = home.0.clone();
+        let (sent, started) = std::sync::mpsc::channel();
+        let start = std::thread::spawn(move || {
+            let kept = crate::runtime::worktree(&dir, "o/n", "1", None, false, false);
+            sent.send(kept.map(|(_, _, added)| added)).unwrap();
+        });
+
+        let kept = started.recv_timeout(std::time::Duration::from_secs(10));
+        drop(fetch);
+        start.join().unwrap();
+
+        assert!(
+            matches!(kept, Ok(Ok(crate::runtime::Added::Kept(None)))),
+            "{kept:?}"
+        );
+    }
+
+    #[test]
+    fn a_worktree_folder_on_another_filesystem_is_made_and_kept() {
+        let (home, _found) = Home::new("other-filesystem");
+        with_origin(&home);
+        let other = PathBuf::from(format!("/dev/shm/priory-worktrees-{}", std::process::id()));
+        fs::create_dir_all(&other).unwrap();
+        fs::remove_dir_all(home.0.join("worktrees")).unwrap();
+        std::os::unix::fs::symlink(&other, home.0.join("worktrees")).unwrap();
+
+        let made = crate::runtime::worktree(&home.0, "o/n", "3", None, false, false);
+        let kept = crate::runtime::worktree(&home.0, "o/n", "3", None, false, false);
+        let _ = fs::remove_dir_all(&other);
+
+        assert!(
+            matches!(made, Ok((_, _, crate::runtime::Added::New(_)))),
+            "{made:?}"
+        );
+        assert!(
+            matches!(kept, Ok((_, _, crate::runtime::Added::Kept(None)))),
+            "{kept:?}"
+        );
+    }
+
+    #[test]
+    fn an_unmade_worktree_goes_with_its_new_branch_and_one_added_back_keeps_its_branch() {
+        let (home, found) = Home::new("unmade");
+        with_origin(&home);
+        let clone = home.0.join("repos/o/n");
+        crate::runtime::worktree(&home.0, "o/n", "2", None, false, false).unwrap();
+
+        crate::runtime::clear_unmade(&home.0, "o/n", "2", true).unwrap();
+        crate::runtime::clear_unmade(&home.0, "o/n", "1", false).unwrap();
+
+        assert!(!home.0.join("worktrees/o/n/2").exists());
+        assert!(!crate::runtime::branch_held(&home.0, "o/n", "2"));
+        assert!(!clone.join(".git/worktrees/2").exists());
+        assert!(!found.path.exists());
+        assert!(crate::runtime::branch_held(&home.0, "o/n", "1"));
+        let again = crate::runtime::worktree(&home.0, "o/n", "2", None, false, false);
+        assert!(
+            matches!(again, Ok((_, _, crate::runtime::Added::New(_)))),
+            "{again:?}"
+        );
+    }
 }

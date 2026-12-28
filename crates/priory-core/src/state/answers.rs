@@ -143,7 +143,9 @@ pub(crate) fn actionable(
     let mut statement = db.prepare(
         "SELECT id, workflow, step, trigger, branch, worktree, repo,
            EXISTS (SELECT 1 FROM staged_tasks WHERE staged_tasks.task = tasks.id) FROM tasks
-         WHERE state = 'ready' OR state = 'queued' AND NOT ?1
+         WHERE (state = 'ready' OR state = 'queued' AND NOT ?1)
+           -- A code step waits while a thread makes the worktree it would use.
+           AND NOT EXISTS (SELECT 1 FROM starts WHERE starts.task = tasks.id)
          ORDER BY id",
     )?;
     let tasks = statement.query_map([is_paused(db)?], |row| {
@@ -245,4 +247,38 @@ pub(crate) fn orphan_commands(
             Ok((row.get(0)?, pid.zip(row.get(2)?)))
         })?
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_step_waits_while_a_thread_makes_its_tasks_worktree() {
+        let dir = std::env::temp_dir().join(format!("priory-actionable-{}", std::process::id()));
+        let workflow = "start = \"open\"\n\n[[steps]]\nid = \"open\"\ndecides = \"code\"\n\
+                        action = \"open-pr\"\neffect = \"irreversible\"\nnext = { opened = \"done\" }\n";
+        for (path, text) in [
+            ("factory.toml", "name = \"demo\"\n"),
+            ("workflows/ship.toml", workflow),
+        ] {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let (factory, problems) = priory_factory::factory::load(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'ship', 'open', 'ready', 't', 's');
+             INSERT INTO starts (task, agent) VALUES (1, 'a');",
+        )
+        .unwrap();
+
+        assert!(actionable(&db, &factory.workflows).unwrap().is_empty());
+        db.execute("DELETE FROM starts", []).unwrap();
+        assert_eq!(actionable(&db, &factory.workflows).unwrap().len(), 1);
+    }
 }

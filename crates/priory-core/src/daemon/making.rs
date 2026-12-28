@@ -1,11 +1,21 @@
 //! The worktrees and detached checkouts that starts make on threads of their own, so a clone, a
 //! fetch or a checkout of a large repository never holds the daemon's pass
 //! (docs/daemon/runs.md#making-the-worktree).
+//!
+//! Git adds a worktree at its own folder, as a start inside the pass did. The task's `starts` row
+//! says the folder is being made: the queue and the code steps leave the task alone while it is
+//! there, and a later pass records the worktree and drops the row in one transaction. A row a
+//! stopped daemon left names a folder no run used, so the next daemon removes it, and the task's
+//! next start makes it again.
 
 use super::*;
 
-/// A task's worktree as a thread made it, or why it could not.
-type Made = Result<(std::path::PathBuf, String, runtime::Added), String>;
+/// A task's worktree as a thread made it, or why it could not, and the bytes its files take when
+/// the thread measured them.
+type Made = (
+    Result<(std::path::PathBuf, String, runtime::Added), String>,
+    Option<u64>,
+);
 
 /// How a task's reason reads while a thread makes its worktree.
 pub(crate) const MAKES: &str = "makes its worktree";
@@ -13,12 +23,20 @@ pub(crate) const MAKES: &str = "makes its worktree";
 /// How a task's reason reads while a thread makes its run's detached checkout.
 pub(crate) const CHECKS_OUT: &str = "makes its detached checkout";
 
+/// How a task's reason reads while a thread clones `repo`, whose size no start knows yet: the next
+/// start measures the disk with the clone.
+pub(crate) fn cloning(repo: &str) -> String {
+    format!("waits for room: {repo} is being cloned, so its size is not known yet")
+}
+
 /// What a thread makes for a task's start.
 enum Job {
-    /// The task's worktree in `repo`, for a task that stacks on another task's branch or not.
+    /// The task's worktree in `repo`, for a task that stacks on another task's branch or not. The
+    /// thread `measures` the worktree's size when no other one of `repo` does or did.
     Worktree {
         repo: String,
         stacked: bool,
+        measures: bool,
         made: std::thread::JoinHandle<Made>,
     },
     /// A detached checkout of `head` for the run whose session will be `session`.
@@ -41,32 +59,74 @@ impl Job {
 /// A detached checkout a thread made, or why it could not: its head, its run's session and folder.
 type Checkout = (String, Result<(String, std::path::PathBuf), String>);
 
+/// The worktree a start asks a thread to make: `folder` of `repo`, from the branch `from` of the
+/// task it stacks on, else the default branch, which GitHub names when `vouch`.
+pub(super) struct Plan<'a> {
+    pub(super) repo: &'a str,
+    pub(super) folder: &'a str,
+    pub(super) from: Option<&'a str>,
+    pub(super) vouch: bool,
+    pub(super) keep: bool,
+}
+
 /// What threads make, by task, and what they made that a start has not taken yet.
 #[derive(Default)]
 pub(super) struct Making {
     jobs: HashMap<i64, Job>,
     failed: HashMap<i64, String>,
     checkouts: HashMap<i64, Checkout>,
+    /// The bytes the files of the last worktree made of each repository take.
+    sizes: HashMap<String, u64>,
 }
 
 impl Making {
-    /// Makes `task`'s worktree with `make` on a thread. Its `starts` row counts the start, as a
+    /// Makes `task`'s worktree as `plan` says, on a thread. Its `starts` row counts the start, as a
     /// live run of `agent`, until a later pass picks the worktree up.
     pub(super) fn begin(
         &mut self,
         db: &Connection,
+        home: &Path,
         task: i64,
         agent: &str,
-        (repo, stacked): (&str, bool),
-        make: impl FnOnce() -> Made + Send + 'static,
+        plan: Plan,
     ) -> rusqlite::Result<()> {
-        let repo = repo.to_owned();
-        let job = move || Job::Worktree {
-            repo,
-            stacked,
-            made: std::thread::spawn(make),
+        if self.jobs.contains_key(&task) {
+            return set_reason(db, task, MAKES);
+        }
+        let new = !runtime::branch_held(home, plan.repo, plan.folder);
+        db.execute(
+            "INSERT OR REPLACE INTO starts (task, agent, new, repo, folder)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![task, agent, new, plan.repo, plan.folder],
+        )?;
+        // One thread a repository reads the size of its files, since that reads every blob.
+        let measure = !self.sizes.contains_key(plan.repo)
+            && !self.jobs.values().any(|job| {
+                matches!(job, Job::Worktree { repo, measures: true, .. } if repo == plan.repo)
+            });
+        let (home, repo, folder) = (
+            home.to_owned(),
+            plan.repo.to_owned(),
+            plan.folder.to_owned(),
+        );
+        let from = plan.from.map(str::to_owned);
+        let (vouch, keep) = (plan.vouch, plan.keep);
+        let made = std::thread::spawn(move || {
+            let made = runtime::worktree(&home, &repo, &folder, from.as_deref(), vouch, keep);
+            let bytes = match &made {
+                Ok((path, _, _)) if measure => runtime::tracked_bytes(path),
+                _ => None,
+            };
+            (made, bytes)
+        });
+        let job = Job::Worktree {
+            repo: plan.repo.to_owned(),
+            stacked: plan.from.is_some(),
+            measures: measure,
+            made,
         };
-        self.start(db, task, agent, job, MAKES)
+        self.jobs.insert(task, job);
+        set_reason(db, task, MAKES)
     }
 
     /// Makes the detached checkout of `head` for `task`'s run of `agent`, whose session will be
@@ -79,31 +139,52 @@ impl Making {
         (head, session): (&str, &str),
         make: impl FnOnce() -> Result<std::path::PathBuf, String> + Send + 'static,
     ) -> rusqlite::Result<()> {
-        let (head, session) = (head.to_owned(), session.to_owned());
-        let job = move || Job::Checkout {
-            head,
-            session,
-            made: std::thread::spawn(make),
-        };
-        self.start(db, task, agent, job, CHECKS_OUT)
-    }
-
-    fn start(
-        &mut self,
-        db: &Connection,
-        task: i64,
-        agent: &str,
-        job: impl FnOnce() -> Job,
-        reason: &str,
-    ) -> rusqlite::Result<()> {
         if let std::collections::hash_map::Entry::Vacant(vacant) = self.jobs.entry(task) {
             db.execute(
                 "INSERT OR REPLACE INTO starts (task, agent) VALUES (?1, ?2)",
                 rusqlite::params![task, agent],
             )?;
-            vacant.insert(job());
+            vacant.insert(Job::Checkout {
+                head: head.to_owned(),
+                session: session.to_owned(),
+                made: std::thread::spawn(make),
+            });
         }
-        set_reason(db, task, reason)
+        set_reason(db, task, CHECKS_OUT)
+    }
+
+    /// Whether no thread makes anything, so the daemon can stop for an upgrade without making it
+    /// again.
+    pub(super) fn is_empty(&self) -> bool {
+        self.jobs.is_empty()
+    }
+
+    /// Why a new worktree of `repo` waits: a thread clones it, and the clone's size shows on the
+    /// disk only once it is made.
+    pub(super) fn waits(&self, home: &Path, repo: &str) -> Option<String> {
+        let made = self
+            .jobs
+            .values()
+            .any(|job| matches!(job, Job::Worktree { repo: making, .. } if making == repo));
+        (made && !home.join("repos").join(repo).exists()).then(|| cloning(repo))
+    }
+
+    /// The bytes the worktrees being made will take, so the disk a start measures counts them
+    /// before git writes them: the last worktree of the repository made, else twice the clone's
+    /// packed objects, which a checkout of them takes about.
+    pub(super) fn under_way(&self, home: &Path) -> u64 {
+        self.jobs
+            .values()
+            .filter_map(|job| match job {
+                Job::Worktree { repo, .. } => Some(
+                    self.sizes
+                        .get(repo)
+                        .copied()
+                        .unwrap_or_else(|| 2 * packed(&home.join("repos").join(repo))),
+                ),
+                Job::Checkout { .. } => None,
+            })
+            .sum()
     }
 
     /// Why the last making of `task`'s worktree failed, once.
@@ -134,10 +215,10 @@ impl Making {
         )
     }
 
-    /// Records each worktree a thread finished, as a start that made it inline records it, keeps
-    /// each checkout for the task's start, and drops its `starts` row, so the task's next admission
-    /// finds them. A cancel or a give while a thread worked leaves the worktree as a start that
-    /// waits leaves it.
+    /// Records each worktree a thread finished, as a start that found it records it, and drops its
+    /// `starts` row in the same transaction, so a stop between them leaves the row and the next
+    /// daemon makes the worktree again. Keeps each checkout for the task's start. A cancel or a
+    /// give while a thread worked leaves the worktree as a start that waits leaves it.
     pub(super) fn collect(
         &mut self,
         db: &mut Connection,
@@ -150,19 +231,29 @@ impl Making {
             .map(|(task, _)| *task)
             .collect();
         for task in finished {
+            let tx = db.transaction()?;
             match self.jobs.remove(&task).expect("listed as finished") {
                 Job::Worktree {
                     repo,
                     stacked,
                     made,
-                } => match made.join().unwrap_or_else(|_| Err(PANICKED.to_owned())) {
-                    Ok((worktree, _, added)) => {
-                        found(db, trace, task, (&repo, stacked), &worktree, &added)?;
+                    ..
+                } => {
+                    let (made, bytes) = made
+                        .join()
+                        .unwrap_or_else(|_| (Err(PANICKED.to_owned()), None));
+                    if let Some(bytes) = bytes {
+                        self.sizes.insert(repo.clone(), bytes);
                     }
-                    Err(reason) => {
-                        self.failed.insert(task, reason);
+                    match made {
+                        Ok((worktree, _, added)) => {
+                            found(&tx, trace, task, (&repo, stacked), &worktree, &added)?;
+                        }
+                        Err(reason) => {
+                            self.failed.insert(task, reason);
+                        }
                     }
-                },
+                }
                 Job::Checkout {
                     head,
                     session,
@@ -173,7 +264,8 @@ impl Making {
                         .insert(task, (head, made.map(|path| (session, path))));
                 }
             }
-            db.execute("DELETE FROM starts WHERE task = ?1", [task])?;
+            tx.execute("DELETE FROM starts WHERE task = ?1", [task])?;
+            tx.commit()?;
         }
         // What no start took goes once its task left the queue: a later start makes its own.
         let gone = {
@@ -194,14 +286,57 @@ impl Making {
         }
         Ok(())
     }
+
+    /// Removes each worktree a stopped daemon's thread was making, which no run used, and forgets
+    /// its row, so the task's next start makes it again. One that cannot go blocks its task's next
+    /// start with why.
+    pub(super) fn recover(&mut self, db: &Connection, home: &Path) -> rusqlite::Result<()> {
+        let rows: Vec<(i64, Option<String>, Option<String>, bool)> = {
+            let mut statement = db.prepare("SELECT task, repo, folder, new FROM starts")?;
+            statement
+                .query_map([], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        for (task, repo, folder, new) in rows {
+            if let (Some(repo), Some(folder)) = (repo, folder)
+                && let Err(error) = runtime::clear_unmade(home, &repo, &folder, new)
+            {
+                self.failed.insert(
+                    task,
+                    format!("cannot remove the worktree a stopped daemon was making: {error}"),
+                );
+            }
+        }
+        db.execute("DELETE FROM starts", [])?;
+        Ok(())
+    }
 }
 
 const PANICKED: &str = "the thread that made it panicked";
 
+/// The bytes of the packed objects of `clone`, 0 when it has none.
+fn packed(clone: &Path) -> u64 {
+    let packs = std::fs::read_dir(clone.join(".git/objects/pack"))
+        .into_iter()
+        .flatten();
+    packs
+        .flatten()
+        .filter(|pack| {
+            pack.path()
+                .extension()
+                .is_some_and(|extension| extension == "pack")
+        })
+        .filter_map(|pack| pack.metadata().ok())
+        .map(|metadata| metadata.len())
+        .sum()
+}
+
 /// Records a worktree a start found or made: a recovery, the commit a new branch starts from, and
 /// the recipe it owes.
 pub(super) fn found(
-    db: &mut Connection,
+    tx: &rusqlite::Transaction,
     trace: &crate::trace::Trace,
     task: i64,
     (repo, stacked): (&str, bool),
@@ -210,25 +345,60 @@ pub(super) fn found(
 ) -> Result<(), Error> {
     let factory = trace.factory;
     if let runtime::Added::Kept(Some(recovery)) = added {
-        let tx = db.transaction()?;
-        crate::trace::worktree_recovered(&tx, trace, task, worktree, recovery)?;
-        tx.commit()?;
+        crate::trace::worktree_recovered(tx, trace, task, worktree, recovery)?;
     }
     let start = added.base();
-    state::set_base(db, task, start, factory.trust_worktrees())?;
+    state::set_base(tx, task, start, factory.trust_worktrees())?;
     if stacked && start.is_some() {
-        db.execute(
+        tx.execute(
             "UPDATE tasks SET parent_head = ?2 WHERE id = ?1",
             rusqlite::params![task, start],
         )?;
     }
-    crate::recipe::owe_after(db, factory, task, repo, worktree, added)?;
+    crate::recipe::owe_after(tx, factory, task, repo, worktree, added)?;
     Ok(())
 }
 
-/// Forgets the starts a stopped daemon was making: no thread makes them now, so their tasks start
-/// again.
-pub(super) fn forget_all(db: &Connection) -> rusqlite::Result<()> {
-    db.execute("DELETE FROM starts", [])?;
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A thread that makes nothing until `done` drops.
+    fn making(done: std::sync::mpsc::Receiver<()>) -> std::thread::JoinHandle<Made> {
+        std::thread::spawn(move || {
+            let _ = done.recv();
+            (Err("held".to_owned()), None)
+        })
+    }
+
+    #[test]
+    fn a_worktree_being_made_counts_on_the_disk_at_its_repositorys_last_size() {
+        let home = std::env::temp_dir().join(format!("priory-making-{}", std::process::id()));
+        let (hold, done) = std::sync::mpsc::channel();
+        let mut threads = Making::default();
+        threads.jobs.insert(
+            1,
+            Job::Worktree {
+                repo: "o/n".to_owned(),
+                stacked: false,
+                measures: true,
+                made: making(done),
+            },
+        );
+        assert_eq!(threads.under_way(&home), 0, "no clone, no size yet");
+        assert_eq!(threads.waits(&home, "o/n"), Some(cloning("o/n")));
+        assert_eq!(threads.waits(&home, "o/other"), None);
+
+        threads.sizes.insert("o/n".to_owned(), 5_000);
+        let pack = home.join("repos/o/n/.git/objects/pack");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(pack.join("p.pack"), [0; 300]).unwrap();
+
+        assert_eq!(threads.under_way(&home), 5_000);
+        threads.sizes.clear();
+        assert_eq!(threads.under_way(&home), 600, "twice the packed objects");
+        assert_eq!(threads.waits(&home, "o/n"), None, "the clone is made");
+        drop(hold);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

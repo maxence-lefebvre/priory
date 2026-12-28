@@ -102,15 +102,18 @@ pub(super) const SCHEMA_261: &str = concat!(
 "
 );
 
-// Each start whose worktree a thread of the daemon makes, with its run's agent and whether the
-// thread makes a new branch: it counts against `max_running` and holds its run's memory until a
-// later pass records the worktree, and a daemon that stopped meanwhile removes what it made.
+// Each start whose worktree or detached checkout a thread of the daemon makes, with its run's
+// agent, and for a worktree its repository, its folder and whether the thread makes a new branch:
+// it counts against `max_running` and holds its run's memory until a later pass records the
+// worktree, and a daemon that stopped meanwhile removes the folder, which no run used.
 pub(super) const SCHEMA_262: &str = concat!(
     "CREATE TABLE IF NOT EXISTS starts (
-  task  INTEGER PRIMARY KEY,
-  agent TEXT NOT NULL,
-  new   INTEGER NOT NULL DEFAULT 0,
-  at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  task   INTEGER PRIMARY KEY,
+  agent  TEXT NOT NULL,
+  new    INTEGER NOT NULL DEFAULT 0,
+  repo   TEXT,
+  folder TEXT,
+  at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 ",
     counts!("starts"),

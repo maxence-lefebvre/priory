@@ -210,10 +210,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     // resume it ends blocks its task.
     crate::recipe::orphans(&mut db, &trace, &home)?;
     // A worktree a stopped daemon's thread was making is made again by its task's next start.
-    super::making::forget_all(&db)?;
-    for error in runtime::clear_all_staged(&home) {
-        eprintln!("priory daemon: clearing a half-made worktree: {error}");
-    }
+    let mut making = super::making::Making::default();
+    making.recover(&db, &home)?;
     // An answer's command never runs twice: one a stopped daemon left running ends `uncertain`.
     for (id, group) in state::orphan_answers(&db)? {
         if let Some((pid, _)) =
@@ -266,7 +264,6 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut scripts = Vec::new();
     let mut commands = Vec::new();
     let mut recipes = crate::recipe::Running::default();
-    let mut making = super::making::Making::default();
     let mut probes = crate::connectors::Probes::default();
     let mut records = crate::evidence::Records::default();
     let mut posts = crate::reviews::Posts::default();
@@ -766,6 +763,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         ticks::phase("upgrade");
         let working = !(commands.is_empty()
             && recipes.is_empty()
+            && making.is_empty()
             && scripts.is_empty()
             && summarizing.is_empty()
             && guiding.is_none()

@@ -300,9 +300,18 @@ pub(super) fn tend(
         if !people(lines, db, trace)? {
             return Ok(());
         }
-        // Measured again after each start, since its clone and worktree take disk.
+        // Measured again after each start, since its clone and worktree take disk. A worktree a
+        // thread makes counts before git writes it.
         let measured = OnceCell::new();
-        let room = || measured.get_or_init(|| room::measure(home));
+        let under_way = making.under_way(home);
+        let room = || {
+            measured.get_or_init(|| {
+                room::measure(home).map(|mut room| {
+                    room.disk_free = room.disk_free.saturating_sub(under_way);
+                    room
+                })
+            })
+        };
         let checking = |admission: &state::Admission| {
             // A start in a tmux that gives no answer may make its session after the start
             // failed, a cloud start's among them.

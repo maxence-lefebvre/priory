@@ -1,5 +1,5 @@
 //! A start makes its task's worktree on a thread, and a later pass picks it up. Each test holds the
-//! fake git in `worktree add`, after git made the worktree in its staging folder, until it releases
+//! fake git in `worktree add`, after git made the worktree in its own folder, until it releases
 //! `git-hold-worktree`.
 
 use super::give_held::{KEY, give_to_b};
@@ -34,22 +34,6 @@ fn runs_of(setup: &Setup, task: &str) -> usize {
 
 fn worktree(setup: &Setup, task: &str) -> PathBuf {
     setup.dir.join("home/worktrees/owner/repo").join(task)
-}
-
-/// The folders a start stages its worktree in, left under Priory's home.
-fn staged(setup: &Setup) -> Vec<PathBuf> {
-    let mut left = Vec::new();
-    let mut folders = vec![setup.dir.join("home/adding")];
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
-            if entry.path().join(".git").exists() {
-                left.push(entry.path());
-            } else if entry.path().is_dir() {
-                folders.push(entry.path());
-            }
-        }
-    }
-    left
 }
 
 /// Asserts that task `task`'s worktree is whole, on its branch.
@@ -90,20 +74,20 @@ fn held_starts_the_pass_reads_messages_while_a_worktree_is_made_and_the_task_sta
 }
 
 #[test]
-fn held_starts_a_crash_while_a_worktree_is_made_leaves_no_half_worktree_and_starts_one_run() {
+fn held_starts_a_stop_after_git_made_the_worktree_makes_it_again_with_its_setup() {
     let mut setup = Setup::new("held-crash");
+    setup.recipes(r#"setup = { shell = "echo ran >> $FAKE_DIR/set-up" }"#);
     setup.hold(HOLD);
     setup.publish(&requested(1));
     setup.start();
     until_held(&setup, 1);
-    assert_eq!(
-        staged(&setup).len(),
-        1,
-        "git made the worktree in its staging folder"
+    assert!(
+        worktree(&setup, "1").join("README.md").exists(),
+        "git made the worktree in its own folder"
     );
 
+    // The daemon stops before a pass records the worktree and the setup it owes.
     setup.crash();
-    assert!(!worktree(&setup, "1").exists());
     setup.start();
     until_held(&setup, 2);
     setup.release(HOLD);
@@ -112,7 +96,44 @@ fn held_starts_a_crash_while_a_worktree_is_made_leaves_no_half_worktree_and_star
     settled(&setup);
     assert_eq!(runs_of(&setup, "1"), 1);
     whole(&setup, "1");
-    assert!(staged(&setup).is_empty(), "{:?}", staged(&setup));
+    let ran = fs::read_to_string(setup.dir.join("fake/set-up")).unwrap_or_default();
+    assert_eq!(
+        ran, "ran\n",
+        "the setup ran once, on the worktree made again"
+    );
+    let clone = setup.dir.join("home/repos/owner/repo");
+    run_git(&clone, &["worktree", "prune"]);
+    let listed = run_git(&clone, &["worktree", "list", "--porcelain"]);
+    assert!(
+        listed.contains(&format!(
+            "worktree {}\n",
+            fs::canonicalize(worktree(&setup, "1")).unwrap().display()
+        )),
+        "git's entry names the worktree's own folder: {listed}"
+    );
+}
+
+#[test]
+fn held_starts_a_start_waits_while_its_repository_is_cloned_so_the_disk_shows_the_clone() {
+    let mut setup = Setup::new("held-clone");
+    setup.hold("git-hold-clone");
+    setup.publish(&requested(1));
+    setup.publish(&requested(2));
+    setup.start();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !setup.dir.join("fake/git-clone-held").exists() {
+        assert!(Instant::now() < deadline, "git never cloned owner/repo");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let reason = "waits for room: owner/repo is being cloned, so its size is not known yet";
+    let tasks = setup.until("tasks", |rows| rows.len() == 2 && rows[1][7] == reason);
+    assert_eq!(tasks[0][7], "makes its worktree", "{tasks:?}");
+    setup.release("git-hold-clone");
+
+    setup.until("runs", |rows| rows.len() == 2);
+    whole(&setup, "1");
+    whole(&setup, "2");
 }
 
 #[test]
@@ -244,7 +265,6 @@ fn held_starts_a_failed_worktree_blocks_its_task_with_gits_words() {
         "{tasks:?}"
     );
     assert!(setup.rows("runs").is_empty());
-    assert!(!worktree(&setup, "1").exists());
 }
 
 #[test]

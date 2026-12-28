@@ -619,13 +619,16 @@ fn worktree_of(
     let factory = trace.factory;
     let folder = worktree_name(db, runner, admission.task)?;
     let base = base_branch(db, admission.task)?;
-    if base.is_some() && parent_moved(db, home, admission.task)? {
+    let found = runtime::worktree_found(home, repo, &folder);
+    // Once a thread made the worktree from the other task's branch, that commit is its base: a
+    // later move of that branch is ordinary work, as for a task that runs.
+    if base.is_some() && !found && parent_moved(db, home, admission.task)? {
         return Ok(Ok(None));
     }
     let failed = making.failure(admission.task).map(Err);
     let made = match failed {
         Some(failed) => failed,
-        None if runtime::worktree_found(home, repo, &folder) => runtime::worktree(
+        None if found => runtime::worktree(
             home,
             repo,
             &folder,
@@ -634,19 +637,27 @@ fn worktree_of(
             factory.cloud_repo(repo),
         ),
         None => {
-            let (home, made, from) = (home.to_owned(), repo.to_owned(), base.clone());
-            let (vouch, keep) = (factory.trust_worktrees(), factory.cloud_repo(repo));
-            let stacked = (repo, base.is_some());
-            making.begin(db, admission.task, agent, stacked, move || {
-                runtime::worktree(&home, &made, &folder, from.as_deref(), vouch, keep)
-            })?;
+            if let Some(reason) = making.waits(home, repo) {
+                set_reason(db, admission.task, &reason)?;
+                return Ok(Ok(None));
+            }
+            let plan = super::making::Plan {
+                repo,
+                folder: &folder,
+                from: base.as_deref(),
+                vouch: factory.trust_worktrees(),
+                keep: factory.cloud_repo(repo),
+            };
+            making.begin(db, home, admission.task, agent, plan)?;
             return Ok(Ok(None));
         }
     };
     let (worktree, branch) = match made {
         Ok((worktree, branch, added)) => {
             let stacked = (repo, base.is_some());
-            super::making::found(db, trace, admission.task, stacked, &worktree, &added)?;
+            let tx = db.transaction()?;
+            super::making::found(&tx, trace, admission.task, stacked, &worktree, &added)?;
+            tx.commit()?;
             (worktree, branch)
         }
         Err(reason) if runtime::waits(&reason) => {

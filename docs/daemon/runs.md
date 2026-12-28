@@ -143,14 +143,25 @@ A failed creation blocks the task with git's words, as a start inside the tick d
 timed out makes the task wait, as before. A worktree that is already there, the case of each
 later step, is read inside the tick, since that takes two quick git calls.
 
-Git makes a new or added-back worktree in a staging folder under `adding/`, then the thread moves
-it into place and runs `git worktree repair` (see [home.md](home.md#worktrees)). A new branch is
-made only once the checkout is whole. A daemon that stops while a thread works leaves at most a
-staging folder: at its next start it forgets every row of `starts` and removes each staging folder,
-with the branch a new one made, which no run used. The task then starts again, once.
+Git adds the worktree at its own path in `worktrees/`, as a start inside the tick did. The row in
+`starts` names that folder, and says whether the start makes the task's branch. The tick that finds
+the thread done records the worktree and drops the row in one transaction, so no run starts on a
+folder the row still names. A daemon that stops while a row is there, by a crash, a stop or an
+upgrade, removes that folder at its next start, with the branch when the start made it, and the
+task starts again, once. No run used that folder. An upgrade waits while a row is there.
+
+The checks that read the disk count a worktree being made before git writes it: at the size of the
+last worktree of its repository the daemon made, or else at twice the clone's packed objects. While
+a thread clones a repository for the first time, a start of another task in it waits with
+`waits for room: owner/repo is being cloned, so its size is not known yet`. Starts in other
+repositories go on.
+
+A task that stacks on another task's branch takes that branch's head when its thread adds the
+worktree. A later move of that branch is the other task's ordinary work, as for a task that runs.
 
 Several threads can add worktrees of one clone at once, since git locks each new worktree's entry
-while it adds it. Their fetches take turns on the clone's fetch lock.
+while it adds it. Their fetches take turns on the clone's fetch lock. A start of a worktree that is
+there takes no fetch lock, so a fetch that runs never holds the tick.
 
 ## A person's words before a result
 

@@ -612,7 +612,6 @@ fn every_write_of_a_queue_reason_has_a_rule() {
         ("red_base.rs", "&reason"),       // a red base branch: scanned
         ("tools/wakes.rs", "&reason"),    // a missing workflow: scanned
         ("recipe.rs", "reason"),          // a recipe that runs: scanned
-        ("daemon/making.rs", "reason"),   // MAKES or CHECKS_OUT: scanned
         ("state/open.rs", "reason"),      // set_reason itself
         ("state/routing.rs", "reason"),   // a pre script's stop, with its own state
         ("tools/steps.rs", "reason"),     // a result's reason, with the state it moves to
