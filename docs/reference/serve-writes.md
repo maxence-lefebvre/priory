@@ -23,7 +23,7 @@ lists every code a write can get.
 | `DELETE /api/tasks/{id}/review/{call}` | | `{"ok": "..."}`: the review is undone. See [Reviews](serve.md#reviews) |
 | `POST /api/tasks/{id}/review/{call}/retry` | | `{"ok": "..."}`: a copy that did not reach GitHub tries again. See [Reviews](serve.md#reviews) |
 | `POST /api/pulls/{owner}/{name}/{number}/review...` | | The same five writes for a pull request no task holds. See [A pull request's review](serve.md#a-pull-requests-review) |
-| `POST /api/tasks/{id}/guide`, `.../guide/stop`, `.../guide/answers` | | The guide's read, or the stop or the graded answer. See [Guide](serve.md#guide) |
+| `POST /api/tasks/{id}/guide`, `POST /api/tasks/{id}/guide/stop`, `POST /api/tasks/{id}/guide/answers` | | The guide's read, or the stop or the graded answer. See [Guide](serve.md#guide) |
 | `POST /api/pulls/{owner}/{name}/{number}/guide...` | | The same three writes for a pull request no task holds. See [A pull request's guide](serve.md#a-pull-requests-guide) |
 | `POST /api/snooze` | `priory snooze KIND ID (--for D \| --until T \| --clear)` | as above |
 | `POST /api/ack` | `priory ack KIND ID [--person NAME]` | as above |
