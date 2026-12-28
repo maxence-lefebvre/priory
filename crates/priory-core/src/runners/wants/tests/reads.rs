@@ -64,7 +64,7 @@ fn a_view_only_machine_ignores_a_want() {
         usage: |_, _| None,
     };
 
-    crate::runners::view(&mut fixture.db, &want("a", 0), "laptop", &trace).unwrap();
+    crate::runners::view(&mut fixture.db, None, &want("a", 0), "laptop", &trace).unwrap();
 
     assert_eq!(fixture.count("SELECT count(*) FROM runner_wants"), 0);
     assert_eq!(fixture.count("SELECT count(*) FROM inbox"), 0);

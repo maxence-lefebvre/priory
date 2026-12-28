@@ -164,6 +164,9 @@ impl Drop for Shuffle {
     }
 }
 
+/// The consumer the driver reads the log as.
+const CONSUMER: &str = "priory";
+
 fn trace<'a>(factory: &'a Factory, runner: Option<&str>) -> Trace<'a> {
     Trace {
         factory,
@@ -294,6 +297,12 @@ impl Shuffle {
     }
 
     fn handle(&mut self, message: herdr_bus::Message) -> Done {
+        self.handle_as(message, Some(CONSUMER))
+    }
+
+    /// Handles `message` as the drain does when `consumer` names its reader, or as one handed
+    /// again by another way, which only the inbox knows.
+    fn handle_as(&mut self, message: herdr_bus::Message, consumer: Option<&str>) -> Done {
         let seen = self
             .db
             .query_row(
@@ -305,7 +314,15 @@ impl Shuffle {
             .expect("inbox read")
             .is_some();
         let trace = trace(&self.factory, self.runner);
-        state::handle(&mut self.db, &message, &trace, None).expect("the message applies");
+        match consumer {
+            Some(consumer) => {
+                state::handle_drained(&mut self.db, consumer, &message, &trace, None)
+                    .expect("the message applies");
+            }
+            None => {
+                state::handle(&mut self.db, &message, &trace, None).expect("the message applies");
+            }
+        }
         self.delivered.push(message);
         Done {
             again: seen,
@@ -372,7 +389,25 @@ impl Shuffle {
                 else {
                     return skipped();
                 };
-                self.handle(message)
+                self.handle_as(message, None)
+            }
+            Step::Reread { count } => {
+                let count = (usize::from(count) % 4 + 1).min(self.delivered.len());
+                if count == 0 {
+                    return skipped();
+                }
+                let read = self.delivered[self.delivered.len() - count..].to_vec();
+                let trace = trace(&self.factory, self.runner);
+                for message in &read {
+                    let handled =
+                        state::handle_drained(&mut self.db, CONSUMER, message, &trace, None)
+                            .expect("the message applies");
+                    assert!(handled.is_none(), "a read handed again handles nothing");
+                }
+                Done {
+                    again: true,
+                    ..Done::default()
+                }
             }
             Step::Comment { task, pull } => {
                 self.on_pull(task, pull, |github, at| Some(github.comment(at)))

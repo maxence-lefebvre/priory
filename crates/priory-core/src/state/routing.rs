@@ -31,12 +31,41 @@ pub(crate) fn handle(
     counter: Option<&crate::embed::Counter>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let kill = match skipped_late(&tx, message, trace)? {
-        true => Vec::new(),
-        false => handle_in(&tx, message, trace, counter)?,
-    };
+    let kill = routed(&tx, message, trace, counter)?;
     tx.commit()?;
     Ok(kill)
+}
+
+/// Handles `message` as `consumer` read it from the log, as `handle` does, unless `consumer`
+/// handled it already: then it returns `None` and changes nothing.
+pub(crate) fn handle_drained(
+    db: &mut Connection,
+    consumer: &str,
+    message: &Message,
+    trace: &crate::trace::Trace,
+    counter: Option<&crate::embed::Counter>,
+) -> Result<Option<Vec<String>>, Box<dyn std::error::Error>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !super::drains(&tx, consumer, message)? {
+        return Ok(None);
+    }
+    let kill = routed(&tx, message, trace, counter)?;
+    tx.commit()?;
+    Ok(Some(kill))
+}
+
+/// Routes `message` in `tx`, or records a schedule's late request, and returns the tmux sessions
+/// to kill once it commits.
+fn routed(
+    tx: &Transaction,
+    message: &Message,
+    trace: &crate::trace::Trace,
+    counter: Option<&crate::embed::Counter>,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    match skipped_late(tx, message, trace)? {
+        true => Ok(Vec::new()),
+        false => handle_in(tx, message, trace, counter),
+    }
 }
 
 /// Records `message` in `tx` and routes it, returning the tmux sessions to kill once it commits.

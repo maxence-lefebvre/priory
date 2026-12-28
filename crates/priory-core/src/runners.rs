@@ -5,7 +5,7 @@ use herdr_bus::Message;
 use jiff::SignedDuration;
 use priory_factory::factory::Factory;
 use priory_intake::intake::{self, REPORT_POSTED, TASK_POSTED};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use uuid::Uuid;
 
 pub(crate) mod abbots;
@@ -120,11 +120,12 @@ pub(crate) fn local_consumer(db: &Connection) -> rusqlite::Result<(String, bool)
 
 /// Records `message` on a view-only machine named `viewer`: it keeps the runners' claims, holds,
 /// leases, posts, submissions and memory candidates as a runner does, and claims, routes and
-/// applies nothing. A task
-/// request of a key no runner holds is `unaccepted` until a claim wins it, and any other source
-/// event `ignored`.
+/// applies nothing. A task request of a key no runner holds is `unaccepted` until a claim wins it,
+/// and any other source event `ignored`. A message `consumer` read from the log and handled
+/// already changes nothing.
 pub(crate) fn view(
     db: &mut Connection,
+    consumer: Option<&str>,
     message: &Message,
     viewer: &str,
     trace: &Trace,
@@ -134,30 +135,41 @@ pub(crate) fn view(
         return Ok(());
     }
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if let Some(consumer) = consumer
+        && !crate::state::drains(&tx, consumer, message)?
+    {
+        return Ok(());
+    }
+    viewed(&tx, message, viewer, trace)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn viewed(tx: &Transaction, message: &Message, viewer: &str, trace: &Trace) -> Result<(), Error> {
     if message.kind == intake::WATCH_POSTED {
-        posted(&tx, message, trace)?;
-        return Ok(tx.commit()?);
+        posted(tx, message, trace)?;
+        return Ok(());
     }
     if message.kind == TASK_POSTED {
-        stories::mirror(&tx, message, trace)?;
-        return Ok(tx.commit()?);
+        stories::mirror(tx, message, trace)?;
+        return Ok(());
     }
     if message.kind == REPORT_POSTED {
-        reports::mirror(&tx, &message.data, None, trace.factory)?;
-        return Ok(tx.commit()?);
+        reports::mirror(tx, &message.data, None, trace.factory)?;
+        return Ok(());
     }
     if message.kind == intake::PICTURE_WANTED {
         let consumer = view_consumer(viewer);
-        pictures::wanted(&tx, &message.data, None, &consumer, trace.factory)?;
-        return Ok(tx.commit()?);
+        pictures::wanted(tx, &message.data, None, &consumer, trace.factory)?;
+        return Ok(());
     }
     if message.kind == intake::PICTURE_SENT {
-        pictures::received(&tx, &message.data, None, trace.factory)?;
-        return Ok(tx.commit()?);
+        pictures::received(tx, &message.data, None, trace.factory)?;
+        return Ok(());
     }
     if message.kind == intake::ABBOT_STATUS {
-        abbots::mirror(&tx, &message.data, None, trace.factory)?;
-        return Ok(tx.commit()?);
+        abbots::mirror(tx, &message.data, None, trace.factory)?;
+        return Ok(());
     }
     let seen = tx
         .query_row(
@@ -166,30 +178,30 @@ pub(crate) fn view(
             |_| Ok(()),
         )
         .optional()?;
-    if seen.is_none() {
-        let outcome = if crate::route::outsider(message) {
-            Some("outsider")
-        } else if crate::memories::handle(&tx, message)?.is_some()
-            || crate::journals::handle(&tx, message)?.is_some()
-            || crate::autopilot::handle(&tx, message, true)?.is_some()
-            || crate::person_claims::handle(&tx, message)?.is_some()
-            || crate::runbook::fold::handle(&tx, trace.factory, message)?.is_some()
-            || crate::post::heard(&tx, message, trace.factory)?
-            || handle(&tx, message, viewer, trace, None)?.is_some()
-        {
-            None
-        } else {
-            crate::state::renamed(&tx, message, crate::route::resources(message).first())?;
-            if message.kind == "linear.issue.updated" {
-                settle(&tx, viewer, trace, None)?;
-            }
-            Some("ignored")
-        };
-        if let Some(outcome) = outcome {
-            crate::state::record(&tx, message, None, outcome, None)?;
-        }
+    if seen.is_some() {
+        return Ok(());
     }
-    tx.commit()?;
+    let outcome = if crate::route::outsider(message) {
+        Some("outsider")
+    } else if crate::memories::handle(tx, message)?.is_some()
+        || crate::journals::handle(tx, message)?.is_some()
+        || crate::autopilot::handle(tx, message, true)?.is_some()
+        || crate::person_claims::handle(tx, message)?.is_some()
+        || crate::runbook::fold::handle(tx, trace.factory, message)?.is_some()
+        || crate::post::heard(tx, message, trace.factory)?
+        || handle(tx, message, viewer, trace, None)?.is_some()
+    {
+        None
+    } else {
+        crate::state::renamed(tx, message, crate::route::resources(message).first())?;
+        if message.kind == "linear.issue.updated" {
+            settle(tx, viewer, trace, None)?;
+        }
+        Some("ignored")
+    };
+    if let Some(outcome) = outcome {
+        crate::state::record(tx, message, None, outcome, None)?;
+    }
     Ok(())
 }
 

@@ -172,7 +172,7 @@ mod tests {
                 usage: |_, _| None,
             };
             if self.viewing {
-                crate::runners::view(&mut self.view, &message, "v", &trace).unwrap();
+                crate::runners::view(&mut self.view, None, &message, "v", &trace).unwrap();
             } else {
                 crate::state::handle(&mut self.view, &message, &trace, None).unwrap();
             }

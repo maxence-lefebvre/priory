@@ -6,7 +6,9 @@ comes from the benchmark that [measuring-speed.md](../measuring-speed.md) runs, 
 state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for the daemon's pass,
 and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
 
-Status: designed. The benchmark is on `main`. Fixes 4 and 7 are built.
+Status: designed. The benchmark is on `main`. Fixes 1, 4 and 7 are built. Fix 1: a pass's
+messages phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20
+queued ones. The table below holds the numbers from before them.
 
 ## What was measured
 
@@ -111,7 +113,7 @@ fix. The browser's first draw on a slow phone is not measured yet.
 
 ## Later slices
 
-1. Not built. Batch the acknowledgements and the outbox flush (fix 1).
+1. Built. Batch the acknowledgements and the outbox flush (fix 1).
 2. Not built. Wake the pass on a new message (fix 2).
 3. Not built. The four indexes and the wait's id on the ask (fixes 5 and 6).
 4. Not built. A revision per listing, then paged listings (fix 3).
