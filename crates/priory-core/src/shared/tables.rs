@@ -8,6 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// The table whose value every kept body takes at the time it is served.
 const REVISION: &str = "revision";
 
+/// The table of the counts themselves, which a counted write reads as it adds one.
+const COUNTS: &str = "table_revisions";
+
 /// The tables a kept read used, each at its count of changes before the read began.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Used {
@@ -69,7 +72,10 @@ impl Marks {
         let catalog = Catalog::read(db)?;
         let mut counts = Vec::new();
         for table in tables {
-            if table == REVISION || catalog.views.contains(table) || unstored(table, &catalog) {
+            if [REVISION, COUNTS].contains(&table.as_str())
+                || catalog.views.contains(table)
+                || unstored(table, &catalog)
+            {
                 continue;
             }
             if !catalog.counted.contains(table) {
@@ -93,7 +99,7 @@ pub(crate) fn uncounted(
     Ok(tables
         .iter()
         .filter(|table| {
-            table.as_str() != REVISION
+            ![REVISION, COUNTS].contains(&table.as_str())
                 && !catalog.views.contains(*table)
                 && !unstored(table, &catalog)
                 && !catalog.counted.contains(*table)
