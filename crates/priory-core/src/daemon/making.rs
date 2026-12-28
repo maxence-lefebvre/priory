@@ -374,9 +374,11 @@ impl Making {
         Ok(())
     }
 
-    /// Clears the worktree of `stale`, or keeps it when git shows anything but an unfinished add,
-    /// and drops its row. While a process still works in it, or git fails, the row stays and a later
-    /// pass tries again, until the task blocks with why.
+    /// Clears the worktree of `stale` and drops its row. A folder that stays, since git shows more
+    /// than an unfinished add in it or it cannot move, blocks the task's next start, so no run starts
+    /// on a half-made worktree without its setup. While a process still works in it, or git fails,
+    /// the row stays and a later pass tries again, until the task blocks with why. The row of a task
+    /// that ended only goes, and only a task that waits for its start reads why it waits.
     fn clear(
         &mut self,
         db: &Connection,
@@ -384,39 +386,63 @@ impl Making {
         task: i64,
         mut stale: Stale,
     ) -> rusqlite::Result<()> {
+        use priory_runtime::worktrees::Unmade;
         let done = |db: &Connection| db.execute("DELETE FROM starts WHERE task = ?1", [task]);
+        let state: Option<String> = db
+            .query_row("SELECT state FROM tasks WHERE id = ?1", [task], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let waits = matches!(state.as_deref(), Some("queued" | "ready"));
+        if matches!(state.as_deref(), None | Some("done" | "failed" | "dropped")) {
+            return done(db).map(drop);
+        }
         let (repo, folder) = (stale.repo.as_str(), stale.folder.as_str());
+        let path = home.join("worktrees").join(repo).join(folder);
         let reason = match priory_runtime::worktrees::clear_unmade(home, repo, folder, stale.new) {
-            Ok(priory_runtime::worktrees::Unmade::Cleared) => {
+            Ok(Unmade::Cleared) => {
                 eprintln!(
                     "priory daemon: moved worktree {folder} of task {task}, which a stopped daemon was making, to the trash"
                 );
                 return done(db).map(drop);
             }
-            Ok(priory_runtime::worktrees::Unmade::Kept(reason)) => {
+            Ok(Unmade::Gone) => return done(db).map(drop),
+            Ok(Unmade::Kept(reason)) => {
                 eprintln!(
                     "priory daemon: keeps worktree {folder} of task {task}, which a stopped daemon was making: {reason}"
                 );
+                self.failed.insert(task, half_made(&path, task, &reason));
                 return done(db).map(drop);
             }
-            Ok(priory_runtime::worktrees::Unmade::Busy(reason)) | Err(reason) => reason,
+            Ok(Unmade::Busy(reason)) | Err(reason) => reason,
         };
         stale.tries += 1;
         if stale.tries >= TRIES {
-            let reason = format!("cannot clear the worktree a stopped daemon was making: {reason}");
-            self.failed.insert(task, reason);
+            self.failed.insert(task, half_made(&path, task, &reason));
             return done(db).map(drop);
         }
-        // Git that a stopped daemon started may still write the worktree.
-        set_reason(
-            db,
-            task,
-            &format!("makes its worktree again once the last daemon's git ends: {reason}"),
-        )?;
+        if waits {
+            // Git that a stopped daemon started may still write the worktree.
+            set_reason(
+                db,
+                task,
+                &format!("makes its worktree again once the last daemon's git ends: {reason}"),
+            )?;
+        }
         stale.next = std::time::Instant::now() + RETRY;
         self.stale.insert(task, stale);
         Ok(())
     }
+}
+
+/// Why task `task` blocks on the folder `path` a stopped daemon was making, which stays for
+/// `reason`: a run on it would start with no setup.
+fn half_made(path: &Path, task: i64, reason: &str) -> String {
+    format!(
+        "the worktree {} that a stopped daemon was making stays, since {reason}. Its setup never ran: \
+         keep what you need from it, delete it, then run `priory resume {task}` to make it again",
+        path.display()
+    )
 }
 
 const PANICKED: &str = "the thread that made it panicked";

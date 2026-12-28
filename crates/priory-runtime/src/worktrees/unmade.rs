@@ -11,10 +11,12 @@ use std::path::{Path, PathBuf};
 /// What `clear_unmade` did with a worktree a stopped daemon's thread was making.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unmade {
-    /// Its folder went to the trash, and its branch too when the thread made it and the branch
-    /// still stands where git created it.
+    /// Its folder went to the trash, and its branch too when the thread made it and another ref
+    /// holds its tip.
     Cleared,
-    /// It stays as it is, for the reason given.
+    /// No folder of it is there, so nothing moved.
+    Gone,
+    /// Its folder stays as it is, for the reason given.
     Kept(String),
     /// A process still works in it: ask again later.
     Busy(String),
@@ -26,26 +28,48 @@ const ADDING: &str = "initializing";
 /// Clears worktree `name` of `repo` under `home`, which a stopped daemon's thread was making, and its
 /// branch when `new` said the thread made it. Only a real folder that git's entry in this clone
 /// names goes, while that entry is still locked by its add or the folder holds nothing but the
-/// checkout. Whatever goes moves to the trash. A git error is an error, never a missing branch.
+/// checkout, and only when a ref other than its branch holds its HEAD, or the branch stays and
+/// holds it. The branch goes only when another ref holds its tip. Whatever goes moves to the trash.
+/// A git error is an error, never a missing branch.
 pub fn clear_unmade(home: &Path, repo: &str, name: &str, new: bool) -> Result<Unmade, String> {
     check_repo(repo)?;
-    let kept = |reason: String| Ok(Unmade::Kept(reason));
+    let kept = |reason: &str| Ok(Unmade::Kept(reason.to_owned()));
     let clone = home.join("repos").join(repo);
-    if !fs::symlink_metadata(&clone).is_ok_and(|meta| meta.is_dir()) {
-        return kept("its clone is not there".to_owned());
-    }
     let path = home.join("worktrees").join(repo).join(name);
     let there = match real_folder(home, repo, name)? {
         Ok(there) => there,
-        Err(reason) => return kept(reason),
+        Err(reason) => return Ok(Unmade::Kept(reason)),
     };
+    if !fs::symlink_metadata(&clone).is_ok_and(|meta| meta.is_dir()) {
+        return if there {
+            kept("its clone is not there")
+        } else {
+            Ok(Unmade::Gone)
+        };
+    }
     let entry = entry_of(&clone, &path)?;
+    let branch = format!("refs/heads/priory/{name}");
+    let tip = tip(&clone, &branch)?;
+    // The branch goes with the folder only when the thread made it and no commit would go with it.
+    let drops = match &tip {
+        Some(tip) if new => {
+            if !held_elsewhere(&clone, tip, &branch)? {
+                return if there {
+                    kept("its branch holds a commit that no other ref holds")
+                } else {
+                    Ok(Unmade::Gone)
+                };
+            }
+            true
+        }
+        _ => false,
+    };
     if there {
         let Some(entry) = &entry else {
-            return kept("git's entry in the clone does not name it".to_owned());
+            return kept("git's entry in the clone does not name it");
         };
         if !names(&path, entry) {
-            return kept("its .git does not name git's entry in the clone".to_owned());
+            return kept("its .git does not name git's entry in the clone");
         }
         if removes_at(&path) {
             return Ok(Unmade::Busy("the sweep removes it".to_owned()));
@@ -55,6 +79,22 @@ pub fn clear_unmade(home: &Path, repo: &str, name: &str, new: bool) -> Result<Un
         }
         let adding =
             fs::read_to_string(entry.join("locked")).is_ok_and(|lock| lock.trim() == ADDING);
+        // An add writes a HEAD of zeros first, and the commit to check out once it has it.
+        let written = fs::read_to_string(entry.join("HEAD")).is_ok_and(|head| {
+            !head.trim().is_empty() && head.trim().bytes().any(|byte| byte != b'0')
+        });
+        if written || !adding {
+            let Ok(head) =
+                run(git(&path).args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))
+            else {
+                return kept("git cannot read its HEAD");
+            };
+            let head = head.trim();
+            let in_branch = !drops && tip.is_some() && contains(&clone, &branch, head)?;
+            if !in_branch && !held_elsewhere(&clone, head, &branch)? {
+                return kept("its HEAD is a commit that no other ref holds");
+            }
+        }
         if !adding {
             let changed = run(git(&path).args([
                 "status",
@@ -63,23 +103,21 @@ pub fn clear_unmade(home: &Path, repo: &str, name: &str, new: bool) -> Result<Un
                 "--ignored=matching",
             ]))?;
             if !changed.trim().is_empty() {
-                return kept("it holds changes".to_owned());
+                return kept("it holds changes");
             }
         }
-    }
-    let branch = format!("refs/heads/priory/{name}");
-    let created = if new { created(&clone, &branch)? } else { None };
-    if there && let Err(reason) = move_aside(home, &path) {
-        return kept(reason);
+        if let Err(reason) = move_aside(home, &path) {
+            return Ok(Unmade::Kept(reason));
+        }
     }
     // Its folder is gone, so the entry holds nothing a prune would keep.
-    if let Some(entry) = entry {
-        fs::remove_dir_all(&entry).map_err(|error| format!("{}: {error}", entry.display()))?;
+    if let Some(entry) = &entry {
+        fs::remove_dir_all(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
     }
-    if let Some(tip) = created {
-        run(git(&clone).args(["update-ref", "-d", &branch, &tip]))?;
+    if drops && let Some(tip) = &tip {
+        run(git(&clone).args(["update-ref", "-d", &branch, tip]))?;
     }
-    Ok(Unmade::Cleared)
+    Ok(if there { Unmade::Cleared } else { Unmade::Gone })
 }
 
 /// Whether the folder `name` of `repo` is there, reached from `worktrees/` through real folders
@@ -147,17 +185,29 @@ fn resolved(path: &Path) -> PathBuf {
     }
 }
 
-/// The commit of `branch` in `clone` when git's log of it shows only its creation, so it holds no
-/// commit of its own: the start commit the thread's add gave it. None when it is gone or moved.
-fn created(clone: &Path, branch: &str) -> Result<Option<String>, String> {
+/// The commit of `branch` in `clone`, or none when it is not there.
+fn tip(clone: &Path, branch: &str) -> Result<Option<String>, String> {
     let tip = run(git(clone).args(["for-each-ref", "--format=%(objectname)", branch]))?;
-    let tip = tip.trim();
-    if tip.is_empty() {
-        return Ok(None);
-    }
-    let logged = run(git(clone).args(["reflog", "show", "--format=%H", branch]))?;
-    let logged: Vec<&str> = logged.lines().collect();
-    Ok((logged == [tip]).then(|| tip.to_owned()))
+    Ok(Some(tip.trim().to_owned()).filter(|tip| !tip.is_empty()))
+}
+
+/// Whether a ref of `clone` other than `branch` holds the commit `commit`.
+fn held_elsewhere(clone: &Path, commit: &str, branch: &str) -> Result<bool, String> {
+    let holding =
+        run(git(clone).args(["for-each-ref", "--format=%(refname)", "--contains", commit]))?;
+    Ok(holding.lines().any(|held| held != branch))
+}
+
+/// Whether `branch` of `clone` holds the commit `commit`.
+fn contains(clone: &Path, branch: &str, commit: &str) -> Result<bool, String> {
+    let holding = run(git(clone).args([
+        "for-each-ref",
+        "--format=%(refname)",
+        "--contains",
+        commit,
+        branch,
+    ]))?;
+    Ok(!holding.trim().is_empty())
 }
 
 #[cfg(test)]
@@ -211,16 +261,121 @@ mod tests {
         assert!(branch(&home, "2"));
     }
 
+    /// Commits `file` in the worktree at `path`, and returns the commit.
+    fn commit(path: &Path, file: &str) -> String {
+        fs::write(path.join(file), "x").unwrap();
+        sh(path, &["add", "."]);
+        sh(path, &["commit", "-q", "-m", file]);
+        run(git(path).args(["rev-parse", "HEAD"]))
+            .unwrap()
+            .trim()
+            .to_owned()
+    }
+
+    /// Whether `commit` is in the clone of `home`.
+    fn kept_commit(home: &Home, commit: &str) -> bool {
+        let clone = home.0.join("repos/o/n");
+        run(git(&clone).args(["cat-file", "-e", commit])).is_ok()
+    }
+
+    const OWN_COMMIT: &str = "its branch holds a commit that no other ref holds";
+    const HEAD_COMMIT: &str = "its HEAD is a commit that no other ref holds";
+
     #[test]
-    fn a_new_branch_with_a_commit_of_its_own_stays() {
+    fn a_new_branch_with_a_commit_of_its_own_keeps_the_folder_and_the_branch() {
         let (home, path) = made("unmade-commit", "2");
-        fs::write(path.join("w"), "x").unwrap();
-        sh(&path, &["add", "."]);
-        sh(&path, &["commit", "-q", "-m", "work"]);
+        commit(&path, "w");
+
+        let kept = clear_unmade(&home.0, "o/n", "2", true);
+
+        assert_eq!(kept, Ok(Unmade::Kept(OWN_COMMIT.to_owned())));
+        assert!(path.join("w").exists() && branch(&home, "2"));
+    }
+
+    #[test]
+    fn a_commit_on_a_detached_head_keeps_the_folder() {
+        let (home, path) = made("unmade-detached", "2");
+        sh(&path, &["checkout", "-q", "--detach"]);
+        let made = commit(&path, "w");
+
+        let kept = clear_unmade(&home.0, "o/n", "2", true);
+
+        assert_eq!(kept, Ok(Unmade::Kept(HEAD_COMMIT.to_owned())));
+        assert!(path.exists() && kept_commit(&home, &made));
+    }
+
+    #[test]
+    fn a_branch_deleted_and_made_again_on_a_commit_keeps_the_folder() {
+        let (home, path) = made("unmade-again", "2");
+        sh(&path, &["checkout", "-q", "--detach"]);
+        commit(&path, "w");
+        sh(&path, &["branch", "-D", "priory/2"]);
+        sh(&path, &["switch", "-q", "-c", "priory/2"]);
+
+        let kept = clear_unmade(&home.0, "o/n", "2", true);
+
+        assert_eq!(kept, Ok(Unmade::Kept(OWN_COMMIT.to_owned())));
+        assert!(path.join("w").exists() && branch(&home, "2"));
+    }
+
+    #[test]
+    fn a_branch_whose_log_was_removed_or_expired_keeps_its_commit() {
+        for expire in [false, true] {
+            let (home, path) = made(&format!("unmade-log-{expire}"), "2");
+            let clone = home.0.join("repos/o/n");
+            commit(&path, "w");
+            if expire {
+                sh(&clone, &["reflog", "expire", "--expire=now", "--all"]);
+            } else {
+                fs::remove_file(clone.join(".git/logs/refs/heads/priory/2")).unwrap();
+            }
+
+            let kept = clear_unmade(&home.0, "o/n", "2", true);
+
+            assert_eq!(kept, Ok(Unmade::Kept(OWN_COMMIT.to_owned())), "{expire}");
+            assert!(path.join("w").exists() && branch(&home, "2"));
+        }
+    }
+
+    #[test]
+    fn an_add_under_way_whose_head_holds_a_commit_of_its_own_stays() {
+        let (home, path) = made("unmade-locked-commit", "2");
+        sh(&path, &["checkout", "-q", "--detach"]);
+        let made = commit(&path, "w");
+        let entry = home.0.join("repos/o/n/.git/worktrees/2");
+        fs::write(entry.join("locked"), "initializing\n").unwrap();
+
+        let kept = clear_unmade(&home.0, "o/n", "2", true);
+
+        assert_eq!(kept, Ok(Unmade::Kept(HEAD_COMMIT.to_owned())));
+        assert!(path.join("w").exists() && kept_commit(&home, &made));
+    }
+
+    #[test]
+    fn an_add_under_way_that_wrote_no_head_yet_goes() {
+        let (home, path) = made("unmade-no-head", "2");
+        let entry = home.0.join("repos/o/n/.git/worktrees/2");
+        fs::write(entry.join("locked"), "initializing\n").unwrap();
+        fs::write(entry.join("HEAD"), format!("{}\n", "0".repeat(40))).unwrap();
 
         assert_eq!(clear_unmade(&home.0, "o/n", "2", true), Ok(Unmade::Cleared));
 
-        assert!(branch(&home, "2"), "the commit stays on its branch");
+        assert!(!path.exists() && !branch(&home, "2"));
+    }
+
+    #[test]
+    fn a_head_git_cannot_read_keeps_the_folder() {
+        let (home, path) = made("unmade-bad-head", "2");
+        let entry = home.0.join("repos/o/n/.git/worktrees/2");
+        fs::write(entry.join("HEAD"), "junk\n").unwrap();
+
+        let kept = clear_unmade(&home.0, "o/n", "2", true);
+
+        assert_eq!(
+            kept,
+            Ok(Unmade::Kept("git cannot read its HEAD".to_owned()))
+        );
+        assert!(path.join(".gitignore").exists());
     }
 
     #[test]

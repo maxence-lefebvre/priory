@@ -422,3 +422,108 @@ fn held_starts_git_a_stopped_daemon_left_running_keeps_the_row_until_it_ends() {
         "the setup ran once, on the worktree made again"
     );
 }
+
+/// Waits until no row of `starts` is left.
+#[track_caller]
+fn until_no_start_rows(setup: &Setup) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while start_rows(setup) > 0 {
+        assert!(Instant::now() < deadline, "the row stayed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn held_starts_a_commit_made_on_a_detached_head_while_the_daemon_is_down_blocks_its_task() {
+    let mut setup = Setup::new("held-detached");
+    setup.hold(HOLD);
+    setup.publish(&requested(1));
+    setup.start();
+    until_held(&setup, 1);
+    setup.crash();
+    let path = worktree(&setup, "1");
+    run_git(&path, &["checkout", "-q", "--detach"]);
+    fs::write(path.join("mine.txt"), "a person's work").unwrap();
+    run_git(&path, &["add", "."]);
+    let who = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+    run_git(&path, &[&who[..], &["commit", "-q", "-m", "mine"]].concat());
+    let commit = run_git(&path, &["rev-parse", "HEAD"]);
+
+    setup.start();
+
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "blocked");
+    assert!(
+        tasks[0][7].contains("its HEAD is a commit that no other ref holds")
+            && tasks[0][7].contains("priory resume 1"),
+        "{tasks:?}"
+    );
+    assert_eq!(run_git(&path, &["rev-parse", "HEAD"]), commit);
+    assert!(path.join("mine.txt").exists());
+    setup.release(HOLD);
+    settled(&setup);
+    assert!(setup.rows("runs").is_empty());
+    assert_eq!(held(&setup), 1, "no start made it again");
+}
+
+#[test]
+fn held_starts_a_half_made_folder_that_cannot_go_to_the_trash_blocks_its_task() {
+    let mut setup = Setup::new("held-other-disk");
+    setup.recipes(r#"setup = { shell = "echo ran >> $FAKE_DIR/set-up" }"#);
+    let other = PathBuf::from(format!("/dev/shm/priory-held-{}", std::process::id()));
+    fs::create_dir_all(&other).unwrap();
+    fs::create_dir_all(setup.dir.join("home")).unwrap();
+    std::os::unix::fs::symlink(&other, setup.dir.join("home/worktrees")).unwrap();
+    setup.hold(HOLD);
+    setup.publish(&requested(1));
+    setup.start();
+    until_held(&setup, 1);
+    setup.crash();
+    setup.release(HOLD);
+
+    setup.start();
+
+    let tasks = setup.until("tasks", |rows| rows[0][4] == "blocked");
+    settled(&setup);
+    let _ = fs::remove_dir_all(&other);
+    assert!(
+        tasks[0][7].contains("could not be removed or moved aside"),
+        "{tasks:?}"
+    );
+    assert!(setup.rows("runs").is_empty());
+    assert!(!setup.dir.join("fake/set-up").exists());
+}
+
+#[test]
+fn held_starts_a_task_that_ended_while_the_daemon_was_down_keeps_its_reason() {
+    let mut setup = Setup::new("held-ended");
+    setup.hold(HOLD);
+    setup.publish(&requested(1));
+    setup.start();
+    until_held(&setup, 1);
+    setup.crash();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "UPDATE tasks SET state = 'dropped', reason = 'a person cancelled it'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    // Stands for the checkout git of the stopped daemon's add, which still writes the folder.
+    let mut git = harness::command("sleep")
+        .arg("600")
+        .current_dir(worktree(&setup, "1"))
+        .spawn()
+        .unwrap();
+
+    setup.start();
+    until_no_start_rows(&setup);
+    let tasks = setup.rows("tasks");
+    git.kill().unwrap();
+    git.wait().unwrap();
+    setup.release(HOLD);
+
+    assert_eq!(
+        (tasks[0][4].as_str(), tasks[0][7].as_str()),
+        ("dropped", "a person cancelled it")
+    );
+}

@@ -158,16 +158,24 @@ one of these holds:
 - Git's entry in the clone names that folder, and the folder's `.git` names the entry.
 - Git's entry still carries the lock of an add under way, or `git status` shows no change, no
   untracked file and no ignored file in it.
+- A ref other than the task's branch holds the commit of the folder's HEAD, or the branch stays
+  and holds it. A commit made on a detached HEAD therefore keeps the folder. A HEAD git cannot
+  read keeps it too, unless the lock shows that the add never wrote one.
 
-It deletes the task's branch only when the start made it and git's log of the branch shows its
-creation alone, so the branch holds no commit of its own. Then the task starts again, once, with
-its setup. In every other case the folder stays as it is, the row goes, and the task's next start
-judges the folder as any worktree.
+It deletes the task's branch only when the start made it and another ref holds the branch's tip.
+A branch with a commit of its own keeps the folder and the branch. Then the task starts again,
+once, with its setup.
+
+In every other case the folder stays as it is, and so does a folder whose move to the trash fails.
+No setup ran in it, so the task blocks with the folder's path and why it stays, in place of
+starting on it. Keep what you need from it, delete it, then run `priory resume TASK` to make it
+again. A row whose task ran since only goes: that run used the folder.
 
 While a process still works in the folder, as git that a killed daemon started can, or while git
-fails, the row stays. The task reads `makes its worktree again once the last daemon's git ends:`
-and the reason, and the daemon tries again every 10 seconds. After 30 tries, about 5 minutes, the
-task blocks with the reason.
+fails, the row stays. A task that waits for its start reads
+`makes its worktree again once the last daemon's git ends:` and the reason, and the daemon tries
+again every 10 seconds. After 30 tries, about 5 minutes, the task blocks the same way. The row of a
+task that ended meanwhile only goes, and the task keeps its own reason.
 
 The checks that read the disk count a worktree being made before git writes it: at the size of the
 last worktree of its repository the daemon made, or else at twice the clone's packed objects. While
