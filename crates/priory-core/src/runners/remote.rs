@@ -43,17 +43,22 @@ impl Sent {
         })
     }
 
-    /// Every mirrored ask's, by runner and ask, from one read of each table.
-    fn all(db: &Connection) -> rusqlite::Result<BTreeMap<(String, i64), Sent>> {
+    /// The writes of each mirrored ask of `asks`, by runner and ask, from one read of each table.
+    fn of_asks(
+        db: &Connection,
+        asks: &[(String, i64)],
+    ) -> rusqlite::Result<BTreeMap<(String, i64), Sent>> {
         let mut sent: BTreeMap<(String, i64), Sent> = BTreeMap::new();
+        let asks = json!(asks).to_string();
         let by_ask = |columns: &str| -> rusqlite::Result<Vec<((String, i64), Value)>> {
             let rows = crate::listing::rows(
                 db,
                 &format!(
                     "SELECT runner AS sent_to, ask AS sent_ask, {columns}
+                     WHERE (runner, ask) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?1))
                      ORDER BY runner, ask, sent, submission"
                 ),
-                [],
+                [&asks],
             )?;
             Ok(array(rows)
                 .into_iter()
@@ -147,7 +152,11 @@ fn mirrored_where(db: &Connection, shows: impl Fn(&Value) -> bool) -> rusqlite::
     if listed.is_empty() {
         return Ok(Vec::new());
     }
-    let mut sent = Sent::all(db)?;
+    let asks: Vec<(String, i64)> = listed
+        .iter()
+        .map(|(runner, ask, _)| (runner.clone(), *ask))
+        .collect();
+    let mut sent = Sent::of_asks(db, &asks)?;
     let mut seen: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut rows = Vec::new();
     for (runner, ask, listed) in listed {

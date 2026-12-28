@@ -84,6 +84,25 @@ The scale 1 numbers after a related write varied from run to run on a loaded mac
 are the best of 3 alternating runs of `pass_costs`. An unchanged read with nothing new stays
 under 1 ms at scale 1 and about 3 ms at scale 10, the time to send its body of 2 to 4 MB.
 
+After the Desk's facts were read once for all, on the same machine at a load of 8 to 20, `main`
+first then the change, at scale 10. The CPU rows are the best of 5 runs of `desk_costs` on a copy
+of the seed, in three alternating rounds; the reads are the medians of three alternating rounds
+of `speed`, each the median of 5 runs:
+
+| What | Before | After |
+| ---- | ------ | ----- |
+| `listing::desk`, on a CPU | 195 to 346 ms | 154 to 242 ms |
+| `attention`, on a CPU | 149 to 199 ms | 55 to 57 ms |
+| `recent_tasks`, on a CPU | 252 to 333 ms | 225 to 290 ms |
+| `GET /api/desk` after a write | 662 ms, best 244 ms | 463 ms, best 188 ms |
+| `GET /api/attention` after a write | 589 ms, best 314 ms | 235 ms, best 144 ms |
+
+Every answer stayed the same, byte for byte without its revision, at scale 1 and 10. The Desk's
+statements now take about 50 ms of its 155 ms on a CPU. The rest is the work on its 2,000 JSON
+items in Rust: the turns about 25 ms, the ranking and its copies about 15 ms, and turning rows
+into objects about 10 ms. Reaching 30 ms needs fewer items built for each read, which paged
+listings bring.
+
 After fix 8, on the same machine, `main` first then the fix, each the median of 5 runs of
 `start_speed`: 5 tasks start at once on a repository of 50,000 files.
 
@@ -241,8 +260,9 @@ fix. The browser's first draw on a slow phone is not measured yet.
 1. Built. Batch the acknowledgements and the outbox flush (fix 1).
 2. Built. Wake the pass on a new message (fix 2).
 3. Built. The indexes of the pass, and the wait found by the id in its ask's name (fixes 5 and 6).
-4. Built, the server's half. A revision per listing (fix 3). Not built: paged listings, and a page
-   that reads only the listings whose tables moved.
+4. Built, the server's half. A revision per listing (fix 3), and the Desk's, attention's and
+   the tasks' facts read once for all their items. Not built: paged listings, and a page that
+   reads only the listings whose tables moved.
 5. Built. Profile and cache the Abbots page (fix 4).
 6. Built. Bound the prune and the TL;DR catch-up (fix 7).
 7. Not built. The browser's first draw and a refresh at a 4 times CPU throttle, in the benchmark.
