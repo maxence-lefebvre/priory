@@ -1468,26 +1468,29 @@ The review page, at `/review/<task>`, reads a task's pull request: its diff, its
 its description. The task's page, the Desk's card and the ask's detail open it with a secondary "Review
 the diff, N files". `docs/design/review-page.md` holds its plan and its measures.
 
-- **Wide screen**: three columns sit under the top bar. The first is 376 px: a
-  context line ("‹ Task", the key, the step), the open ask's question in the question role, the
-  pull request pin, chips for the checks, `+N -N` and the head sha, then the guide's strip and the
-  guide's panel (below). The description's summary follows. Its foot holds a primary "Next file: name `]`" and, while an
-  ask is open, a secondary "Answer `A`", which opens the ask's own options. The tree takes 264 px
-  on `--surface`. The diff takes the rest: a bar with Split and Unified as a segmented control and
-  the file's path, then each file as a card. A key hint bar spans the foot. Until the person picks a
-  layout, the diff is split while each side, its numbers included, keeps 320 px, and unified below
-  that: split from about 1,390 px of window, so at 1440 px, and unified at 1280 px and on a phone. A
-  picked layout holds at any width, and the device keeps it.
-- **Phone**: the frame's tab bar hides. A header holds "‹" and the places as a segmented control:
-  Guide, Diff, Files and Description, and Shots when the task has screenshots, each as wide as its
-  word, on one row down to 360 px. Each place keeps its own scroll and its position in the header.
-  The guide's strip sits under the header in every place. The diff is unified, with wrapped lines.
-  The first place is Guide, unless the address names a file. Guide holds the head, the guide's
-  panel and the description's summary, or the walk, where a step draws its own lines under its
-  text. The foot holds "Read the diff, N files" or "Next file: name", and Answer. While a step is
-  open, the Diff place's foot holds "Back to step N, at line L `0`", which returns to the step's
-  line. The header's "‹" is the only way
-  back: the head drops "‹ Task".
+- **Wide screen**: the page sits on `--surface` under the top bar, in three rows and a workspace.
+  The title bar, 58 px, holds "‹ Task", `#N` and the pull request's title, the chips for the checks,
+  `+N -N` and the head sha, then the panel's tabs and one primary "Answer `A`". The tabs are Files
+  `F`, Description `D`, Guide, and Screenshots `S` with its count, each a toggle with
+  `aria-pressed`: a press opens its tab in the panel, and a press on the open tab closes it. The
+  guide's strip, 44 px, says what the guide does in a word, with "Read it" or "See why", and the
+  files viewed. Its height never changes, so the line read stays put. The workspace holds the
+  panel, when one is open, and the diff, which takes the rest of the window. The panel starts at
+  310 px and its handle, 9 px with a 3 by 36 px grip, sets it between 255 px and 52% of the window,
+  by a drag or by `←` `→` (25 px), `Home` and `End`. The device keeps the width and the last tab.
+  The panel's head names the tab, with a Close button; the end of the review drops the head, since
+  it names itself and has "‹ The diff". The diff's bar holds Split and Unified as a segmented
+  control, the file's path, and "Next file: name `]`" or "Back to step N". A key hint bar spans
+  the foot. Until the person picks a layout, the diff is split while each side, its numbers
+  included, keeps 320 px, and unified below that. A picked layout holds at any width, and the
+  device keeps it. A colleague's pull request uses the same page with Files and Description only.
+- **Phone and tablet**, below 1024 px: the frame's tab bar hides. A 46 px header holds "‹", `#N`
+  and the title. The guide's strip sits under it, and the code takes the rest: unified, with
+  wrapped lines. The foot holds the acts row, "Next file: name" or "Back to step N" and "Drafts,
+  N", only while no tab is open, then one row of the tabs and Answer, down to 360 px, where
+  Screenshots shows as its icon. A tab opens as a sheet over the code, inset 0, which keeps the
+  code's scroll; the code under it is inert. The address names the open tab in `place`, so Back
+  closes the sheet.
 - **File card**: `--surface`, a `--line` edge, `--radius-card`. Its sticky head holds the path in
   mono with its folder in `--text-3`, a tag for what the file is ("new", "deleted", "renamed, 98%
   alike", "mode", "binary", "generated", "too large"), `+N` in `--ok-text`, `-N` in `--danger-text`,
@@ -1546,10 +1549,10 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   `]` and `[` the next and previous file, `↓` `↑` a file's lines, and `J` `K` too until a guide is
   ready, `Shift` with them more or fewer lines. With a ready guide, `J` and `K` open the next and
   previous station, and `0` returns to the open step or to where a quiz's line moved the diff from.
-  `C` comment on the picked lines, `V` mark viewed, `D` the description, `T` the tree, `/` the
-  filter, `S` the screenshots, except while the quiz holds the focus, `A` the end of the review,
-  `Esc` the Desk. In the screenshots, `]` and `[` move between them, `F` shows the diff and `Esc`
-  goes back. In a comment, `Ctrl` `Enter` saves and `Esc` cancels.
+  `C` comment on the picked lines, `V` mark viewed, `F` the Files tab, `D` the Description tab,
+  `T` the tree, `/` the filter, `S` the Screenshots tab, except while the quiz holds the focus, `A`
+  the end of the review, `Esc` closes the panel, then the Desk. In the screenshots, `]` and `[` move
+  between them. In a comment, `Ctrl` `Enter` saves and `Esc` cancels.
   `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
   file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
   the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
@@ -1563,7 +1566,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   off too, and `G` then a letter stays the place's. A file stays viewed while both its sides and its modes stay the same.
   In the tree, `→` unfolds then enters, `←` folds then climbs, `Shift` `←` folds all, `Enter` opens.
   No key on this page answers an ask.
-- **Guide strip**: under the head, one bar per step, a dashed square for "Outside the guide" and a
+- **Guide strip**: under the title bar, one bar per step, a dashed square for "Outside the guide" and a
   square for the quiz. The open station is a 14 px outlined bar, a visited one is filled in
   `--text`. Its line says "Step 2 of 5", "5 steps, not started" or "Outside the guide, 0 of 35
   viewed". After a push it adds ", 1 changed since the guide", or ", 1 differs on screen" while the
@@ -1653,17 +1656,15 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   its file's lines, "On an older commit: abc1234 lines 40.", with the line it quoted. The tree shows
   a gold count per file and per folder, named "2 drafts". "Your drafts N" lists them under the
   description, each a button that opens it.
-- **Screenshots**: a desktop shows before and after side by side under a bar: previous and next,
-  "1 of 2: order page, 390 light", "Click the picture to pin a note.", and "Show the diff `F`". A
-  phone shows "Screenshots", Before and After as a segmented control, the picture within 52% of the
-  screen, then the bar. Each picture is a button named for its screenshot: arrows move a cross,
+- **Screenshots**: the tab shows one picture at a time under a bar: previous and next, "1 of 2:
+  order page, 390 light" and "Click the picture to pin a note.", or "Tap" on a touch screen. Before
+  and After sit in a segmented control above the picture. Each picture is a button named for its screenshot: arrows move a cross,
   `Enter` pins. A pin is a 26 px gold disc with its number. The foot says "A note on a screenshot
   goes to the agent only. GitHub does not get it."
 - **End**: `A` or Answer opens "What your answer sends", or "What your review sends" with no ask.
-  On a wide screen the end takes the Files column's width, 640 px, and the head drops the pull
-  request pin and "N of M files viewed", which the end names itself. A phone has no head there, so
-  its end shows the ask's question under its title in `--text-2`. The end's back link names where
-  it goes: "The description" on a wide screen, "The diff" on a phone. A box "To GitHub: one review
+  It opens in the panel, at least 640 px or 52% of the window, with no panel head, since it names
+  itself; on a phone it is a sheet. Its end shows the ask's question under its title in
+  `--text-2`. Its back link, "‹ The diff", closes the panel. A box "To GitHub: one review
   with N comments", or "with its summary" when only a summary goes, says "On repo#212, posted as login, the login this Priory uses." and lists them,
   each a button to its lines. A box "To the agent" lists the notes on screenshots, each with the
   number its pin shows on its screenshot. Three comments
@@ -1708,7 +1709,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   comments still reach the agent. Offline, a warning line says "You are offline. What you write
   stays in its box: save it once you are back." No button stays that does nothing.
 - **A pull request no task holds**: the page takes comments as a task's does, with no Guide and no
-  Shots place, and its draft box says "GitHub gets it as login." `A` opens "What your review
+  Screenshots tab, and its draft box says "GitHub gets it as login." `A` opens "What your review
   sends", which ends in up to three options side by side on a wide screen and stacked on a phone:
   "Approve as login" ("Approves head a1f3c9e, with 3 comments. 5 s to undo."), "Request changes as
   login" and "Comment as login". An option GitHub would not take draws no button: its why shows

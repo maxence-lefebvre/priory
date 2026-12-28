@@ -3,7 +3,7 @@ import { tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { history as address } from "../router.js";
 import { useState } from "react";
-import { ago, DIFF, Following, forget, HEAD, routes as taskRoutes, wait } from "./ReviewFixtures.jsx";
+import { ago, DIFF, Following, forget, keepTab, HEAD, routes as taskRoutes, wait } from "./ReviewFixtures.jsx";
 import { DESCRIPTION, ID, PULL, pullRoutes } from "./ReviewPullFixtures.jsx";
 
 // The review page of a pull request no task holds: a teammate's. It reads the pull request, its
@@ -19,6 +19,7 @@ export default {
   parameters: { layout: "fullscreen", server: pullRoutes() },
   beforeEach: () => {
     forget();
+    keepTab("description");
     return forget;
   },
 };
@@ -58,13 +59,15 @@ export const ReadPhone = {
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await step("the description first, then the diff", async () => {
+    await step("the code first, with no Guide tab, and the description a tap away", async () => {
       await canvas.findByRole("heading", { name: PULL.title }, { timeout: 8000 });
-      await expect(canvas.queryByRole("radio", { name: "Guide" })).toBeNull();
-      await expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true");
-      await tap(canvas.getByRole("radio", { name: "Diff" }));
-      await waitFor(() => expect(address.location.search).toContain("place=diff"));
+      await expect(canvas.queryByRole("button", { name: /^Guide/ })).toBeNull();
       await expect(canvas.getByRole("button", { name: "Drafts, 0" })).toBeVisible();
+      await tap(canvas.getByRole("button", { name: /^Description/ }));
+      await waitFor(() => expect(address.location.search).toContain("place=description"));
+      await canvas.findByText(/by sam-teammate/);
+      await tap(canvas.getByRole("button", { name: /^Description/ }));
+      await waitFor(() => expect(address.location.search).toContain("place=diff"));
     });
   },
 };
@@ -176,18 +179,19 @@ export const FirstFetch = {
   },
 };
 
-/** The first fetch on a phone: the description shows at once, and stays the place when the diff comes. */
+/** The first fetch on a phone: the description's sheet shows at once, and stays open when the diff comes. */
 export const FirstFetchPhone = {
   globals: { viewport: { value: "phone" } },
+  args: { href: `/review/${ID}?place=description`, id: ID },
   parameters: { server: pullRoutes([{ ...PULL, diff: { state: "busy", reason: "fetching the diff from GitHub" } }, PULL]) },
   play: async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
     await canvas.findByText(/Failed invoice emails retry/, {}, { timeout: 8000 });
     await expect(canvas.getByRole("heading", { name: PULL.title })).toBeVisible();
-    await expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true");
+    await expect(canvas.getByRole("button", { name: /^Description/ })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(reads(server, `/api/pulls/${ID}`)).toHaveLength(2), { timeout: 8000 });
     await wait(500);
-    await expect(canvas.getByRole("radio", { name: "Description" })).toHaveAttribute("aria-checked", "true");
+    await expect(canvas.getByRole("button", { name: /^Description/ })).toHaveAttribute("aria-pressed", "true");
     await expect(canvas.getByText(/Failed invoice emails retry/)).toBeVisible();
   },
 };

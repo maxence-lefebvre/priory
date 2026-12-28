@@ -47,6 +47,19 @@ reader fills the screen, and its row is All, which opens the list, the options a
 
 ![The same card on a phone in light mode: 6 of 6, the question and its table, and one row of All, the options and More.](../images/web-view-desk-390-light.png)
 
+The review page, at `/review/<task>`, gives the code the window. Its title bar holds the pull
+request's number, title and checks, the tabs Files `F`, Description `D`, Guide and Screenshots
+`S`, and Answer `A`. A tab opens in a panel beside the diff, and a press on the open tab, Close or
+`Esc` closes it. The panel starts at 310 px. Its handle resizes it, from 255 px to 52% of the
+window, by a drag or by the arrow keys, 25 px a press. The device keeps the width and the last tab,
+and the address names the open tab in `place`. A strip under the title bar says when the guide is
+being written, ready or failed, and never moves the code. Below 1024 px a tab opens as a sheet over
+the code, and the tabs and Answer sit in one row at the foot.
+
+![The review page on a 1440 px screen in light mode: the title bar with #212, its checks, the tabs with Files pressed, and Answer; the guide's strip, ready; the Files panel with 40 files grouped by folder; and the split diff beside it.](../images/web-view-review-1440-light.png)
+
+![The same review on a phone in dark mode: the title, the guide's strip, the unified diff, and at the foot Next file and Drafts, then Files, Description, Guide, the screenshots' icon and Answer.](../images/web-view-review-390-dark.png)
+
 The review page also opens a pull request that no task holds, such as a teammate's, at
 `/review/<owner>/<name>/<number>`. Ctrl K offers "Review owner/name#12" for a pasted pull request
 address, `owner/name#12`, or `#12`, which gives one row for each repository the factory names. A
