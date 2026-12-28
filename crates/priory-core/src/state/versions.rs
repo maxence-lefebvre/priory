@@ -34,7 +34,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_234, SCHEMA_235, SCHEMA_236, SCHEMA_237, SCHEMA_238, SCHEMA_239, SCHEMA_240, SCHEMA_241,
     SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245, SCHEMA_246, SCHEMA_247, SCHEMA_248, SCHEMA_249,
     SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254, SCHEMA_255, SCHEMA_256, SCHEMA_257,
-    SCHEMA_258,
+    SCHEMA_258, SCHEMA_259,
 ];
 
 /// What a migration does to the releases before it.
@@ -377,7 +377,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 257 only adds the tables of a plan approved before its task: a release before it carries no
     // approval over, so the approval step asks as before, and leaves the rows.
     Kind::Additive,
-    // 258 only adds `review_events`: a release before it posts every review as a comment, and one
+    // 258 only adds `drained`: a release before it acknowledges each message alone, as before,
+    // and leaves the rows.
+    Kind::Additive,
+    // 259 only adds `review_events`: a release before it posts every review as a comment, and one
     // on a pull request no task holds not at all.
     Kind::Additive,
 ];

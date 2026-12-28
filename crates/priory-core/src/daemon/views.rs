@@ -165,6 +165,6 @@ fn view_drain(
 ) -> Result<bool, Error> {
     some(bus, consumer, true, &mut |delivery| {
         let message = runners::clocked(delivery.message.clone(), delivery.logged);
-        runners::view(db, &message, viewer, trace)
+        runners::view(db, Some(consumer), &message, viewer, trace)
     })
 }

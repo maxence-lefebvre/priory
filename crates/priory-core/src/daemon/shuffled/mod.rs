@@ -32,7 +32,10 @@ fn play_on(steps: &[Step], runner: Option<&'static str>) -> Result<(), String> {
     let mut applied = BTreeMap::new();
     let (mut skipped, mut released_asleep) = (0, 0);
     for (at, step) in steps.iter().enumerate() {
-        let digested = matches!(step, Step::Restart | Step::Upgrade | Step::Again { .. });
+        let digested = matches!(
+            step,
+            Step::Restart | Step::Upgrade | Step::Again { .. } | Step::Reread { .. }
+        );
         let before = rules::before(&shuffle, digested);
         let done = shuffle.apply(step);
         released_asleep += usize::from(rules::released_asleep(&before, &done));
@@ -40,7 +43,9 @@ fn play_on(steps: &[Step], runner: Option<&'static str>) -> Result<(), String> {
         let broken = rules::timeout_withdrawn(&shuffle.db, &before);
         let unchanged = match step {
             Step::Restart | Step::Upgrade => Some(rules::digest(&shuffle.db)),
-            Step::Again { .. } if done.again => Some(rules::digest(&shuffle.db)),
+            Step::Again { .. } | Step::Reread { .. } if done.again => {
+                Some(rules::digest(&shuffle.db))
+            }
             _ => None,
         };
         match done.skipped {
@@ -143,6 +148,14 @@ proptest! {
             prop_assert!(false, "PRIORY_SHUFFLE_SEED={} on runner {runner:?}: {}", seed(), broken);
         }
     }
+}
+
+#[test]
+fn a_read_handed_again_after_a_crash_changes_nothing_on_a_runner() {
+    let mut steps = vec![Step::Request { issue: 0 }];
+    steps.extend(result_answered(1));
+    steps.extend([Step::Merge { task: 0, pull: 0 }, Step::Reread { count: 3 }]);
+    assert_eq!(play_on(&steps, Some("a")), Ok(()));
 }
 
 #[test]

@@ -266,7 +266,7 @@ no review, applies no held review and posts nothing to GitHub. A held review's a
 `pending_answers`, which such a release applies or undoes alone. A release after it then sends the
 review's comments late when that answer applied, and turns them back into drafts otherwise.
 
-Version 258 only adds `review_events`. A release before it posts every review as a comment, and
+Version 259 only adds `review_events`. A release before it posts every review as a comment, and
 one on a pull request no task holds not at all.
 
 Reviews and drafts stay in the state file: nothing prunes them yet.

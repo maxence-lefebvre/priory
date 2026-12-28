@@ -82,7 +82,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 &mut posted,
             )?;
         }
-        runners::flush(&db, &*bus)?;
+        runners::flush_all(&db, &*bus)?;
         crate::held::tick(&mut db, &trace, intake::now()?)?;
         crate::report::attention::notice(&db, factory, &intake::now()?.to_string())?;
         match state::waiting(&db)? {

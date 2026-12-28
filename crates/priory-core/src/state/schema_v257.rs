@@ -53,15 +53,27 @@ CREATE INDEX IF NOT EXISTS plan_carries_of_task ON plan_carries (task);
 "
 );
 
+// What each consumer of the log handled since its last acknowledgement, by message id, so a read
+// handed again after a crash skips what it handled (docs/daemon/overview.md). Only the newest rows
+// are kept, more than one read holds.
+pub(super) const SCHEMA_258: &str = "CREATE TABLE IF NOT EXISTS drained (
+  at       INTEGER PRIMARY KEY,
+  consumer TEXT NOT NULL,
+  id       TEXT NOT NULL,
+  UNIQUE (consumer, id)
+);
+PRAGMA user_version = 258;
+";
+
 // What each review of a pull request no task holds sends, and what the post checks again: its
 // event, the login the page showed, and whether the person took a second tap for an approval that
 // may merge. A task's review has no row, and is a comment. A side table, unlike ADD COLUMN, runs
 // again on a file the upgrade tests set back.
-pub(super) const SCHEMA_258: &str = "CREATE TABLE IF NOT EXISTS review_events (
+pub(super) const SCHEMA_259: &str = "CREATE TABLE IF NOT EXISTS review_events (
   call   TEXT PRIMARY KEY,
   event  TEXT NOT NULL CHECK (event IN ('COMMENT', 'APPROVE', 'REQUEST_CHANGES')),
   login  TEXT,
   merges INTEGER NOT NULL DEFAULT 0
 );
-PRAGMA user_version = 258;
+PRAGMA user_version = 259;
 ";
