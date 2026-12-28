@@ -44,8 +44,8 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `retired` | the task | `its worktree was removed to free disk; it resurrects from <branch> when its wait fires` | it retired |
 | `worktree` | the worktree's path | why it stays, then its size (see [sweep.md](sweep.md)). Also each folder or file in the trash: see [The trash](sweep.md#the-trash) | `-` |
 
-It lists only asks and prompts of active tasks, and no prompt whose run ended after the task moved
-on. Then come the `queue` rows in start order, then one `worktree` row per worktree the sweep keeps
+It lists only asks and prompts of active tasks. It lists no prompt whose run ended after the task
+moved on, unless the prompt holds a person's `say` that neither it nor its copy confirmed. Then come the `queue` rows in start order, then one `worktree` row per worktree the sweep keeps
 and per folder in the trash. `priory asks` prints every open ask. Both leave snoozed items out,
 unless you pass `--all` (see [Snooze](#snooze)).
 

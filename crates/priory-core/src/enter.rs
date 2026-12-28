@@ -276,7 +276,7 @@ impl Entering {
             match (delivery, pasted.stage) {
                 (Delivery::Settled, _) => continue,
                 (Delivery::Ended, _) => {
-                    uncertain(db, &pasted, ENDED)?;
+                    ended(db, factory, &pasted)?;
                     continue;
                 }
                 (Delivery::Busy, _) => pasted.moved(pasted.stage),
@@ -369,6 +369,30 @@ fn lost(db: &Connection, factory: &Factory, pasted: &Pasted) -> rusqlite::Result
         ),
     }
     Ok(true)
+}
+
+/// Marks the prompt `uncertain` as its run ended before a submit, and queues a copy of a person's
+/// say for its active task's next run, unless the step it was typed at is irreversible. The desk
+/// shows the say until it or its copy is confirmed.
+fn ended(db: &Connection, factory: &Factory, pasted: &Pasted) -> rusqlite::Result<()> {
+    let said: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM says JOIN outbox ON outbox.id = says.outbox
+           JOIN tasks ON tasks.id = outbox.task
+           WHERE says.outbox = ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped'))",
+        [pasted.outbox],
+        |row| row.get(0),
+    )?;
+    if said
+        && !irreversible(db, factory, pasted.outbox)?
+        && let Some(copy) = state::resend(db, pasted.outbox)?
+    {
+        eprintln!(
+            "priory daemon: prompt {} is uncertain: {ENDED}; queued it again as prompt {copy}",
+            pasted.outbox
+        );
+        return Ok(());
+    }
+    uncertain(db, pasted, ENDED)
 }
 
 /// Why a prompt is `uncertain` once tmux's silence outlasted `runtime::silence_limit`.
@@ -484,6 +508,35 @@ mod tests {
 
         assert_eq!(state(&db, 1), "uncertain");
         assert!(entering.due().is_none());
+    }
+
+    #[test]
+    fn a_persons_say_whose_run_ends_before_its_submit_gets_a_copy_for_the_next_run() {
+        let (db, mut entering) = pasted_into_a_gone_session("A person says: push.", false);
+        db.execute_batch(
+            "INSERT INTO says (outbox, said) VALUES (1, 'A person says: push.');
+             INSERT INTO outbox_typed (outbox, step) VALUES (1, 'implement');",
+        )
+        .unwrap();
+
+        end_run(&db);
+        due(&mut entering);
+        entering.tick(&db, &Factory::default()).unwrap();
+
+        assert_eq!(state(&db, 1), "uncertain");
+        let copy: (String, String) = db
+            .query_row(
+                "SELECT outbox.state, says.said FROM outbox_resent
+                 JOIN outbox ON outbox.id = outbox_resent.copy JOIN says ON says.outbox = outbox.id
+                 WHERE outbox_resent.outbox = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            copy,
+            ("queued".to_owned(), "A person says: push.".to_owned())
+        );
     }
 
     #[test]

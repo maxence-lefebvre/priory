@@ -280,6 +280,25 @@ pub(crate) fn desk_items() -> String {
 const UNPARKED: &str = "NOT EXISTS (SELECT 1 FROM holds AS parked WHERE parked.task = tasks.id
   AND parked.kind = 'parked' AND parked.released IS NULL)";
 
+/// Whether the desk shows an `uncertain` prompt, over `outbox` joined to its `tasks` and `runs`: a
+/// person's say until it or a copy of it is confirmed, since no one knows whether a run read it.
+/// Any other prompt leaves once its copy was queued, or once its run ended and its task moved on
+/// or confirmed a later prompt.
+macro_rules! uncertain_shown {
+    () => {
+        "outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
+           AND CASE WHEN EXISTS (SELECT 1 FROM says WHERE says.outbox = outbox.id)
+             THEN NOT EXISTS (SELECT 1 FROM outbox_resent
+               JOIN outbox AS copy ON copy.id = outbox_resent.copy
+               WHERE outbox_resent.outbox = outbox.id AND copy.state = 'confirmed')
+             ELSE outbox.id NOT IN (SELECT outbox FROM outbox_resent)
+               AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
+                 OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
+                   AND later.id > outbox.id AND later.state = 'confirmed'))) END"
+    };
+}
+pub(crate) use uncertain_shown;
+
 /// Why autopilot left the open ask at its current revision, or null.
 macro_rules! autopilot_left {
     () => {
@@ -323,11 +342,9 @@ const DESK: &str = concat!(
                  'a prompt was typed but never confirmed: ' || outbox.text
                FROM outbox JOIN tasks ON tasks.id = outbox.task
                LEFT JOIN runs ON runs.id = outbox.run
-               WHERE outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
-                 AND outbox.id NOT IN (SELECT outbox FROM outbox_resent)
-                 AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
-                   OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
-                     AND later.id > outbox.id AND later.state = 'confirmed')))
+               WHERE ",
+    uncertain_shown!(),
+    "
                UNION ALL
                SELECT 0, run_dialogs.since, 'prompt', min(outbox.id), runs.task, tasks.lane,
                  iif(run_dialogs.unread, 'tmux cannot read the agent''s pane, so no prompt is typed: ',
