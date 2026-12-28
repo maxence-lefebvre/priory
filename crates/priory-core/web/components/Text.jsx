@@ -13,6 +13,9 @@ export const Linked = memo(function Linked({ text, repo = null }) {
   return spanNodes(autolink(String(text ?? ""), useLinks(), repo));
 });
 
+/** A sentence's `code` spans, as the tool template writes them. */
+export const Words = ({ text }) => String(text ?? "").split(/`([^`]+)`/).map((part, at) => (at % 2 ? <code key={at}>{part}</code> : part));
+
 export const Time = memo(function Time({ iso, text }) {
   useMinute();
   return <time dateTime={iso} title={iso ? new Date(iso).toString() : ""}>{text ?? age(iso)}</time>;

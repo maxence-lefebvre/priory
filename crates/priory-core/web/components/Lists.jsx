@@ -5,6 +5,7 @@ import { go, selecting } from "../router.js";
 import { loadOlder } from "../data.js";
 import { Icon } from "./Icon.jsx";
 import { PageTop, Panel } from "./PhonePage.jsx";
+import { TitleBar } from "./TitleBar.jsx";
 import { MenuLink, PopMenu } from "./PopMenu.jsx";
 
 /** A row's line 1: `age` keeps the first line's right end, and each part that does not fit moves whole to the next line. */
@@ -95,7 +96,7 @@ function useScroller(href) {
 /** A list panel of rows under its title, beside other panels. */
 export function RowsList({ label, href, views, children }) {
   const scroller = useScroller(href);
-  return <div className="list" role="region" aria-label={label}><div className="lhead"><h1>{label}</h1></div>{views}<div className="scroll" ref={scroller}>{children}</div></div>;
+  return <div className="list" role="region" aria-label={label}><TitleBar title={label} />{views}<div className="scroll" ref={scroller}>{children}</div></div>;
 }
 
 /** The same list alone on a phone. */

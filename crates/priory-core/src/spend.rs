@@ -214,8 +214,13 @@ const OPEN_TOKENS: &str = "coalesce(json_extract(tasks.tokens, '$.input'), 0),
   coalesce(json_extract(tasks.tokens, '$.cache_read'), 0),
   coalesce(json_extract(tasks.tokens, '$.cache_write'), 0)";
 
+/// What `task` spent so far, in dollars rounded to 4 places: the task view's `spent_usd`.
+pub fn spent_usd(db: &Connection, book: &Book, task: i64) -> rusqlite::Result<f64> {
+    Ok((spent_by_task(db, book, task)? * 10_000.0).round() / 10_000.0)
+}
+
 /// What `task` spent: its recorded steps and calls, and the tokens of the step it is at.
-fn spent_by_task(db: &Connection, book: &Book, task: i64) -> rusqlite::Result<f64> {
+pub(crate) fn spent_by_task(db: &Connection, book: &Book, task: i64) -> rusqlite::Result<f64> {
     Ok(spent_by_tasks(db, book, &[task])?
         .get(&task)
         .copied()
