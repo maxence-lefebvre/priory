@@ -45,7 +45,7 @@ const MENU_TITLES = { workflows: "Flows", memories: "Memory candidates", appeara
  */
 export function pageTitle(path, data) {
   const all = parts(path);
-  // A journal under the factory menu is titled as on its own page.
+  // A journal under Settings is titled as on its own page.
   const [first, id] = all[0] === "menu" && all[1] === "journals" ? all.slice(1) : all;
   const number = /^\d+$/.test(id || "");
   let name = "Page not found";

@@ -53,17 +53,15 @@ test("the wide button names the search and its key, and the phone's is an icon w
   assert.match(renderToStaticMarkup(<SearchButton compact />), /^<button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"/);
 });
 
-test("Ctrl K over the menu or the shortcuts closes that sheet and opens the search, and over the Add sheet does nothing", (t) => {
+test("Ctrl K over the shortcuts closes that sheet and opens the search, and over the Add sheet does nothing", (t) => {
   const opened = [];
   const dialog = { open: false, showModal: () => opened.push("search"), dispatchEvent() {} };
-  const open = { id: "menu", close: () => opened.push(`${open.id} closed`) };
+  const open = { id: "shortcuts", close: () => opened.push(`${open.id} closed`) };
   t.mock.method(document, "getElementById", (id) => (id === "search" ? dialog : null));
   t.mock.method(document, "querySelector", () => open);
   const press = () => chord({ key: "k", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
   press();
-  open.id = "shortcuts";
-  press();
   open.id = "add";
   press();
-  assert.deepEqual(opened, ["menu closed", "search", "shortcuts closed", "search"]);
+  assert.deepEqual(opened, ["shortcuts closed", "search"]);
 });

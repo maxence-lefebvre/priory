@@ -1,6 +1,7 @@
 // Journals (DESIGN.md, Journals panel): what each trigger's runs keep between them, read-only. A
 // journal's string bodies render as agent markdown, through Markdown; summaries stay text.
 import { BackTop } from "../components/PhonePage.jsx";
+import { TitleBar } from "../components/TitleBar.jsx";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
@@ -63,10 +64,11 @@ const List = memo(function List({ size, owners }) {
   const read = useJournals();
   const listed = read.data?.journals ?? [];
   const n = listed.length;
+  const meta = read.data ? <span className="meta">{`${n} ${n === 1 ? "trigger" : "triggers"}`}</span> : null;
   return (
     <>
-      {size === "compact" ? <Back href="/menu" label="Menu" /> : null}
-      <div className="jhead"><h1>Journals</h1>{read.data ? <span className="meta">{`${n} ${n === 1 ? "trigger" : "triggers"}`}</span> : null}</div>
+      {size === "compact" ? <><Back href="/menu?group=journals" label="Settings" /><div className="jhead"><h1>Journals</h1>{meta}</div></>
+        : <TitleBar title="Journals" back={{ href: "/menu?group=journals", label: "Settings" }}>{meta}</TitleBar>}
       <div className="scroll">
         <p className="cap jcap">What each automation keeps between its runs. Runs write here; you read.</p>
         <Status read={read} what="the journals" />
@@ -79,7 +81,7 @@ const List = memo(function List({ size, owners }) {
 
 const Row = memo(function Row({ journal, owners }) {
   const use = usage(journal.bytes, journal.limit);
-  const last = journal.summary ?? "No entries yet";
+  const last = journal.summary ? summary(journal.summary) : "No entries yet";
   return (
     <li><a href={journalHref(journal.trigger, "entries", owners)}>
       <Icon name="journal" size="s20" />
@@ -93,17 +95,18 @@ const Row = memo(function Row({ journal, owners }) {
 });
 
 const Journal = memo(function Journal({ trigger, part, target, owners }) {
+  const compact = usePlace().size === "compact";
   return (
     <>
-      <Back href="/menu/journals" label="Journals" />
-      <div className="jhead"><h1 className="mono">{trigger}</h1></div>
+      {compact ? <><Back href="/menu/journals" label="Journals" /><div className="jhead"><h1 className="mono">{trigger}</h1></div></>
+        : <TitleBar back={{ href: "/menu/journals", label: "Journals" }} crumb={<h1 className="tkey mono">{trigger}</h1>} kind="titlebarback" />}
       <div className="scroll" data-journal=""><JournalReader trigger={trigger} documents={part === "documents"} target={target} owners={owners} /></div>
     </>
   );
 });
 
 /**
- * A journal's usage, its entries and its documents, in the scroll box around it: the menu's page or
+ * A journal's usage, its entries and its documents, in the scroll box around it: Settings' page or
  * its abbot's. It arrives at its documents with `documents`, or at the entry `target`. `owners` is
  * what the abbots own, as its page read it, for the links to the journals it reads.
  */
