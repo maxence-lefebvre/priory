@@ -113,6 +113,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory score`](#priory-score) | Grades a task's runs with the factory's scorers |
 | [`priory calibrate`](#priory-calibrate) | Measures a decision model against labeled cases |
 | [`priory bench`](#priory-bench) | Captures, replays and compares benchmark cases |
+| [`priory improve`](#priory-improve) | Names a workflow's weakest step, with the runs that show it |
 | [`priory eval`](#priory-eval) | Runs a prompt evaluation against a real model |
 | [`priory evidence`](#priory-evidence) | Adds or prints a run's evidence |
 
@@ -220,11 +221,17 @@ See [Skills, instructions and memories: Checking against a kit](../daemon/skills
 
 ### `priory draw`
 
-- `priory draw [DIR] WORKFLOW`
+- `priory draw [DIR] WORKFLOW [--since <instant-or-duration>]`
 
 Prints the workflow `WORKFLOW` of the factory in `DIR` as a Mermaid flowchart, with each stage's steps in a subgraph: Plan, Build, Review and Land, in that order, each only when it has a step.
 
-See [Workflows: Stages](workflows.md#stages).
+With `--since`, each edge also says how many tasks took it in the window, and the share of them that a later label judged wrong.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--since <instant-or-duration>` | Labels each edge with its tasks and wrong share since then |
+
+See [Workflows: Stages](workflows.md#stages) and [Comment verdicts, edge rates and the weakest step: Edge rates](../daemon/verdicts.md#edge-rates).
 
 ### `priory links`
 
@@ -1289,8 +1296,11 @@ See [Failure patterns](../daemon/patterns.md).
 ### `priory label`
 
 - `priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)`
+- `priory label [DIR] TASK commented-wrong --clear`
 
 Marks a task's work wrong for the risk report, or withdraws the mark.
+
+`commented-wrong --clear` withdraws the verdicts that a person's review comments gave the task.
 
 | Flag | Meaning |
 | ---- | ------- |
@@ -1298,7 +1308,7 @@ Marks a task's work wrong for the risk report, or withdraws the mark.
 | `--happened DATE` | When it went wrong |
 | `--clear` | Withdraws the mark |
 
-See [Marks](label.md).
+See [Marks](label.md) and [Comment verdicts, edge rates and the weakest step](../daemon/verdicts.md).
 
 ### `priory runs`
 
@@ -1491,6 +1501,23 @@ Captures, replays and compares benchmark cases.
 | `--post OWNER/NAME#N` | Posts the result on this pull request |
 
 See [Benchmark cases](../daemon/bench.md).
+
+### `priory improve`
+
+- `priory improve evidence [DIR] --workflow <name> [--since <instant-or-duration>] [--task TASK] [--out FILE]`
+
+Names the weakest step of a workflow, with the runs that show it.
+
+`evidence` prints a report in the shape `priory report put` stores: the step whose tasks were judged wrong most often, how sure that is, the runs that show it and what they share. With too few runs, or no step that stands out, it names no step and says why. `--out` writes the same evidence as JSON, and `--task` holds the chosen step for that improver task while it is active.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--workflow <name>` | The workflow to read |
+| `--since <instant-or-duration>` | The window to read, 30 days by default |
+| `--task TASK` | The improver task the step is held for |
+| `--out FILE` | Where to write the evidence as JSON |
+
+See [Comment verdicts, edge rates and the weakest step: The evidence step](../daemon/verdicts.md#the-evidence-step).
 
 ### `priory eval`
 

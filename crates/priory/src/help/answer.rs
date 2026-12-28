@@ -171,9 +171,14 @@ of the pattern's tasks as a benchmark case."#,
     Command {
         verb: "label",
         summary: "Marks a task's work wrong",
-        usage: &["priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)"],
-        about: r#"Marks a task's work wrong for the risk report, or withdraws the mark."#,
-        see: &["reference/label.md"],
+        usage: &[
+            "priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)",
+            "priory label [DIR] TASK commented-wrong --clear",
+        ],
+        about: r#"Marks a task's work wrong for the risk report, or withdraws the mark.
+
+`commented-wrong --clear` withdraws the verdicts that a person's review comments gave the task."#,
+        see: &["reference/label.md", "daemon/verdicts.md"],
         flags: &[
             ("--evidence URL", "what shows it was wrong"),
             ("--happened DATE", "when it went wrong"),

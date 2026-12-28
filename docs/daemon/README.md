@@ -61,6 +61,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [spend.md](spend.md): spend caps and usage caps on the Claude plan.
 - [score.md](score.md): `priory score`, scorers, gates and calibrating a judge.
 - [patterns.md](patterns.md): failure patterns and what a person does with them.
+- [verdicts.md](verdicts.md): comment verdicts, edge rates and the evidence on a workflow's weakest step.
 - [bench.md](bench.md): benchmark cases, replay and comparing two factory commits.
 - [load.md](load.md): the load test and the limits it measured.
 

@@ -1161,7 +1161,7 @@ pub(crate) fn held(
 /// The label of a `held` scorer's record.
 pub(crate) const SCORED: &str = "scored";
 
-fn labeled_with(
+pub(crate) fn labeled_with(
     tx: &Transaction,
     trace: &Trace,
     task: i64,

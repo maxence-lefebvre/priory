@@ -4,6 +4,7 @@ use crate::state;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Params};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 /// The rows of `query` as JSON objects keyed by column name.
 pub(crate) fn rows(db: &Connection, query: &str, params: impl Params) -> rusqlite::Result<Value> {
@@ -29,6 +30,26 @@ pub(crate) fn rows(db: &Connection, query: &str, params: impl Params) -> rusqlit
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Value::Array(rows))
+}
+
+/// The rows of `query` for `ids`, a JSON array it reads as `?1`, by each row's `id` column as JSON
+/// text. The first row of an id wins.
+pub(crate) fn by_id(
+    db: &Connection,
+    query: &str,
+    ids: &[Value],
+) -> rusqlite::Result<BTreeMap<String, Value>> {
+    let mut by_id = BTreeMap::new();
+    if ids.is_empty() {
+        return Ok(by_id);
+    }
+    let Value::Array(rows) = rows(db, query, [Value::from(ids).to_string()])? else {
+        return Ok(by_id);
+    };
+    for row in rows {
+        by_id.entry(row["id"].to_string()).or_insert(row);
+    }
+    Ok(by_id)
 }
 
 /// Prints `columns` of each row tab-separated after a header: `-` for null, and each cell as

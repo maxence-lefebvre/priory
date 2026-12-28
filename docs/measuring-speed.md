@@ -69,6 +69,19 @@ git switch my-branch && python3 scripts/bench/speed.py --json after.json
 Run each side at least 5 times, alternating, and call a gap real only when it is larger than the
 spread between one side's runs.
 
+A change that should only make a read faster must leave its answer the same. Run the `speed` test
+once on each side with `SPEED_DUMP` set to a folder of its own, then compare the two folders:
+
+```sh
+git switch main && SPEED_DUMP=before cargo test -p priory --release --test speed -- --ignored --exact speed
+git switch my-branch && SPEED_DUMP=after cargo test -p priory --release --test speed -- --ignored --exact speed
+python3 scripts/bench/same-answers.py before after
+```
+
+The test writes each read's first answer on the seed, without its revision. The script prints
+`same` for each read, or each JSON path that differs, and exits 1 on a difference. Name a field
+your change drops on purpose with `--drop`, such as `--drop api_desk:items.*.generation`.
+
 ## 5. Time a Postgres log at a distance
 
 With a Postgres database to spare, `--postgres URL` times the requests again on a Postgres log,

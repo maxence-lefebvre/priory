@@ -214,7 +214,7 @@ fn a_commit_not_on_github_yet_is_named_and_the_pushed_head_shows() {
     let local = repo.commit(&repo.worktree, &[("later.txt", b"local\n")], "later");
     let address = serve(&mut setup);
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     assert_eq!((&diff["head"], &diff["files"]), (&json!(pushed), &json!(5)));
     let sentence = format!(
@@ -291,7 +291,7 @@ fn the_clones_config_runs_nothing_and_points_the_fetch_nowhere_else() {
     );
     let address = setup.listen(serving(&setup));
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     assert_eq!(
         (&diff["head"], &diff["files"]),

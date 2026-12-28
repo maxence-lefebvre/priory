@@ -268,3 +268,63 @@ next = { daemon = "done", process = "stop" }
         outcome.stdout
     );
 }
+
+#[test]
+fn since_labels_each_edge_with_its_tasks_and_wrong_share() {
+    let dir = factory("since", IMPLEMENT);
+    let db = dir.join("priory.db");
+    let output = harness::priory()
+        .env("PRIORY_DB", &db)
+        .args(["tasks", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let ended = |id: &str, task: u8, step: &str, outcome: &str| {
+        format!(
+            "INSERT INTO trace (id, type, time, event) VALUES ('{id}', 'factory.step.ended',
+             strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), '{{\"data\":{{\"task\":\"{task}\",\"workflow\":\"implement\",\"step\":\"{step}\",\"outcome\":\"{outcome}\"}}}}');"
+        )
+    };
+    let labeled = |id: &str, task: u8, label: &str| {
+        format!(
+            "INSERT INTO trace (id, type, time, event) VALUES ('{id}', 'factory.step.labeled',
+             strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), '{{\"data\":{{\"task\":\"{task}\",\"label\":\"{label}\"}}}}');"
+        )
+    };
+    let sql = [
+        ended("a", 1, "plan", "green"),
+        ended("b", 2, "plan", "green"),
+        ended("c", 3, "plan", "red"),
+        labeled("d", 1, "commented-wrong"),
+        labeled("e", 2, "approved-clean"),
+    ]
+    .concat();
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(&sql)
+        .unwrap();
+
+    let output = harness::priory()
+        .env("PRIORY_DB", &db)
+        .arg("draw")
+        .arg(&dir)
+        .args(["implement", "--since", "30 days"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+
+    assert!(output.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("n0 -->|\"green<br/>2 tasks, 50% wrong\"| n2\n"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("n0 -->|\"red<br/>1 task, 0% wrong\"| n1\n"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("n0 -->|\"yellow<br/>no task\"| n2\n"),
+        "{stdout}"
+    );
+    assert_eq!(draw(&dir, "implement").stdout, EXPECTED);
+}
