@@ -174,8 +174,9 @@ again. A row whose task ran since only goes: that run used the folder.
 While a process still works in the folder, as git that a killed daemon started can, or while git
 fails, the row stays. A task that waits for its start reads
 `makes its worktree again once the last daemon's git ends:` and the reason, and the daemon tries
-again every 10 seconds. After 30 tries, about 5 minutes, the task blocks the same way. The row of a
-task that ended meanwhile only goes, and the task keeps its own reason.
+again every 10 seconds. After 30 tries, about 5 minutes, the task blocks the same way. A task that
+ended meanwhile keeps its own reason. Its folder goes to the trash under the same rules, so a revive
+makes the worktree again with its setup. Its row goes even when the folder stays.
 
 The checks that read the disk count a worktree being made before git writes it: at the size of the
 last worktree of its repository the daemon made, or else at twice the clone's packed objects. While

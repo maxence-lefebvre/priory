@@ -29,14 +29,22 @@ pub(super) fn drain_some(
     probe: bool,
     between: &mut dyn FnMut(&mut Connection) -> Result<(), Error>,
 ) -> Result<bool, Error> {
+    let mut handled = ticks::part("drain").counting("messages");
     some(bus, consumer, probe, &mut |delivery| {
-        between(db)?;
+        {
+            let _part = ticks::part("people");
+            between(db)?;
+        }
+        handled.add();
         // A read handed again after a crash: the model's triage and the route ran already.
         if state::drained(db, consumer, &delivery.message)? {
             return Ok(());
         }
         let mut message = runners::clocked(delivery.message.clone(), delivery.logged);
-        crate::decision::triage(db, trace, &mut message)?;
+        {
+            let _part = ticks::part("triage");
+            crate::decision::triage(db, trace, &mut message)?;
+        }
         let ended = state::handle_drained(db, consumer, &message, trace, counter)?;
         ended
             .into_iter()

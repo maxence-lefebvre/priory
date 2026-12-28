@@ -4,7 +4,7 @@ import DeskMeta, { Busy, All } from "./Desk.stories.jsx";
 import WorkMeta, { ByTurn } from "./Work.stories.jsx";
 import HistoryMeta, { Night } from "./History.stories.jsx";
 import AbbotMeta, { Plan as AbbotWork } from "./Abbot.stories.jsx";
-import MenuMeta, { Page as MenuPage } from "./Menu.stories.jsx";
+import SettingsMeta, { OneMachine } from "./Settings.stories.jsx";
 
 // The frame around each place, in each theme, at a laptop's 1440 px and a phone's 390 px.
 // `web:stories` runs every story light and dark.
@@ -43,9 +43,9 @@ export const History = inFrame(HistoryMeta, Night, "cobalt", "desktop");
 export const HistoryPhone = inFrame(HistoryMeta, Night, "cobalt", "phone");
 export const Abbot = inFrame(AbbotMeta, AbbotWork, "cobalt", "desktop");
 export const AbbotPhone = inFrame(AbbotMeta, AbbotWork, "cobalt", "phone");
-/** Settings: Flows, Memories, Runbooks, Appearance, Notifications, Journals, each abbot and Sign out. */
-export const Settings = inFrame(MenuMeta, MenuPage, "cobalt", "desktop");
-export const SettingsPhone = inFrame(MenuMeta, MenuPage, "cobalt", "phone");
+/** Settings: the index beside Appearance, Factory, Notifications, Workflows, Journals, Memories and Sign out. */
+export const Settings = inFrame(SettingsMeta, OneMachine, "cobalt", "desktop", { play: undefined });
+export const SettingsPhone = inFrame(SettingsMeta, OneMachine, "cobalt", "phone", { play: undefined });
 
 // At 760 px the places sit in the bottom bar with Add; at 761 px they move to the top bar.
 const navAt = (bottom) => async ({ canvasElement }) => {

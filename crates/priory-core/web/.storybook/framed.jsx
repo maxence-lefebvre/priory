@@ -10,8 +10,8 @@ import { Place } from "../pages/place.js";
 import { keyOf } from "../queries.js";
 import { abbotOrder, avatar } from "../reads/abbots.js";
 
-// The abbots draw in the order the story seeds, as the app sorts them.
-export const Framed = ({ href, abbots: factory, children }) => {
+// The abbots draw in the order the story seeds, as the app sorts them. `name` is the factory's.
+export const Framed = ({ href, abbots: factory, name = "shop", children }) => {
   const abbots = useOrderedAbbots(factory);
   // The Desk's badge counts the seeded deck, as the app's does; a story that seeds none shows 1.
   // The read stays off, so a refresh never waits for a desk the story's server does not serve.
@@ -22,11 +22,11 @@ export const Framed = ({ href, abbots: factory, children }) => {
   const at = useMemo(() => where(href), [href]);
   const shell = shellOf(at, { size, list: "desk", layout: SHIPPED_LAYOUT });
   const here = href.split("/")[2];
-  const place = { href, at, size, shell, entry: {}, section: here, layout: SHIPPED_LAYOUT, abbots, factoryAbbots: factory, factory: "shop", trail: { list: "desk", listUrl: "/" } };
+  const place = { href, at, size, shell, entry: {}, section: here, layout: SHIPPED_LAYOUT, abbots, factoryAbbots: factory, factory: name, trail: { list: "desk", listUrl: "/" } };
   return (
     <div id="app">
       <Place.Provider value={place}>
-        <Frame shell={shell} size={size} factory="shop" tab={Boolean(factory?.length)} layout={SHIPPED_LAYOUT} open={desk ? waitingOf(deckOf(desk), asks).length : 1} bottom={bottom} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
+        <Frame shell={shell} size={size} factory={name} tab={Boolean(factory?.length)} layout={SHIPPED_LAYOUT} open={desk ? waitingOf(deckOf(desk), asks).length : 1} bottom={bottom} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
       </Place.Provider>
     </div>
   );

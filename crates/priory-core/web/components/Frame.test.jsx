@@ -21,7 +21,7 @@ const BRAND = '<header class="wtop"><span class="brand"><svg class="mark"[^]*?</
 
 test("from 761 px the top bar holds the factory, the places, Search, Add, the mode and Settings, then the page", (t) => {
   const html = frame(t, "/", "wide");
-  assert.match(html, new RegExp(`^${BRAND}<button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog"><span>shop</span><svg[^]*?</svg></button><nav class="places" aria-label="Places">`));
+  assert.match(html, new RegExp(`^${BRAND}<a class="fac" href="/menu\\?group=factory">shop</a><nav class="places" aria-label="Places">`));
   assert.match(html, /<\/nav><span class="sp"><\/span><button type="button" class="srchbtn"[^]*?<span>Search or run<\/span><kbd>Ctrl K<\/kbd><\/button><button type="button" class="add" data-action="add-open" aria-keyshortcuts="N" aria-haspopup="dialog">[^]*?<span>Add task<\/span><\/button><button type="button" class="iconbtn" data-action="mode" aria-label="Use dark mode"[^]*?<\/button><a class="iconbtn" href="\/menu" aria-label="Settings" title="Settings" aria-current="false">[^]*?<\/a><\/header><main class="wide"><p><\/p><\/main>$/);
   assert.match(html, /<span class="badge num" aria-label="2 turns yours">2<\/span>/);
   assert.deepEqual(places(html), ["/ page", "/work false", "/history?kind=unrouted false"], "a view file's inbox opens History on Unrouted, and Tasks, Runs and Queue draw Work once");
@@ -46,7 +46,7 @@ test("a phone draws the page, then Desk, Work, Add in the middle, History and Ab
 
 test("from 600 to 760 px the top bar keeps the factory and Search, and the places sit in the bottom bar", (t) => {
   const html = frame(t, "/history", "medium", 3, true);
-  assert.match(html, new RegExp(`^${BRAND}<button type="button" class="fac"[^]*?</button><span class="sp"></span>`));
+  assert.match(html, new RegExp(`^${BRAND}<a class="fac"[^]*?</a><span class="sp"></span>`));
   assert.ok(!html.includes('class="places"'));
   assert.match(html, /<\/main><nav class="tabbar" aria-label="Places">/);
   assert.deepEqual(places(html), ["/ false", "/work false", "/history?kind=unrouted page"]);
@@ -59,7 +59,7 @@ test("an ask takes the phone's whole screen", (t) => {
 
 test("before the views and the desk are read, the frame draws the shipped places with no factory and no count", (t) => {
   const wide = draw(t, <Frame shell={shellOf(where("/history"), { size: "wide", list: "desk", layout: SHIPPED_LAYOUT })} size="wide" layout={SHIPPED_LAYOUT} bottom={false} onRetry={() => {}}><p /></Frame>);
-  assert.match(wide, new RegExp(`^${BRAND}<button type="button" class="fac" data-action="menu-open" aria-haspopup="dialog"><span>Menu</span>`));
+  assert.match(wide, new RegExp(`^${BRAND}<a class="fac" href="/menu\\?group=factory">Factory</a>`));
   assert.deepEqual(places(wide), ["/ false", "/work false", "/history page"], "Flows is a row of Settings");
   assert.ok(!wide.includes("badge"));
   const phone = draw(t, <Frame shell={shellOf(where("/menu/workflows"), { size: "compact", list: "desk", layout: SHIPPED_LAYOUT })} size="compact" layout={SHIPPED_LAYOUT} onRetry={() => {}}><p /></Frame>);
@@ -78,7 +78,7 @@ test("a lost connection says reconnecting beside the factory; a live one says no
   assert.ok(!frame(t, "/", "wide").includes('class="conn'));
   t.after(() => setFailed(null));
   setFailed("the connection dropped");
-  assert.match(frame(t, "/", "wide"), /<button type="button" class="fac"[^]*?<\/button><span class="conn off">reconnecting<\/span><nav class="places"/);
+  assert.match(frame(t, "/", "wide"), /<a class="fac"[^]*?<\/a><span class="conn off">reconnecting<\/span><nav class="places"/);
 });
 
 test("a failed read over data on screen shows the strip, with a Retry", (t) => {

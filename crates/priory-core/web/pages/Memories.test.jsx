@@ -31,8 +31,8 @@ function draw(t, candidates, size = "wide", { pending = false, error = null } = 
 
 test("each candidate shows its text escaped, its tag, its writer and its actions", (t) => {
   const html = draw(t, [CANDIDATE]);
-  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/menu">/);
-  assert.match(html, /<h1 class="question">1 memory candidate<\/h1>/);
+  assert.match(html, /^<div class="list page"><header class="titlebar"><div class="tbrow"><a class="tback" href="\/menu\?group=memories">.*?Settings<\/a><h1>Memory candidates<\/h1>/);
+  assert.match(html, /<h2 class="question">1 memory candidate<\/h2>/);
   assert.match(html, /<section class="sect mem" aria-label="release-day"><div class="sh"><span class="tile wait sm" role="img" aria-label="memories">/);
   assert.match(html, /<span class="tag t-warn">replaces a memory runs get<\/span>/);
   assert.match(html, /<p class="desc">When &lt;b&gt;releases&lt;\/b&gt; go out\.<\/p>/);
@@ -69,13 +69,13 @@ test("no candidate says how agents write them, and a phone's page has no box", (
 
 test("while the desk loads the page draws its head and no empty text", (t) => {
   const html = draw(t, null, "wide", { pending: true });
-  assert.match(html, /^<div class="list page"><div class="top"><a class="back" href="\/menu">.*<\/a><\/div><h1 class="sr">Memory candidates<\/h1><\/div>$/);
+  assert.match(html, /^<div class="list page"><header class="titlebar">.*?<h1>Memory candidates<\/h1><\/div><\/header><\/div>$/);
   assert.doesNotMatch(html, /No memory candidate waits/);
 });
 
 test("a desk that failed to load names the memory candidates with a Retry, not the empty text", (t) => {
   const html = draw(t, null, "wide", { error: Object.assign(new Error("/api/desk answered 503"), { path: "/api/desk", status: 503 }) });
-  assert.match(html, /<h1 class="sr">Memory candidates<\/h1><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load memory candidates<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/desk, 503\.<\/p><\/div><\/div>$/);
+  assert.match(html, /<\/header><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load memory candidates<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/desk, 503\.<\/p><\/div><\/div>$/);
   assert.doesNotMatch(html, /No memory candidate waits/);
 });
 
