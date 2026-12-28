@@ -2,6 +2,7 @@ use super::Window;
 use priory_factory::factory::Factory;
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// A gap between two of the person's acts this long or longer counts as away.
 const AWAY_MS: i64 = 2 * 60 * 60 * 1000;
@@ -99,24 +100,35 @@ fn weight(db: &Connection, task: i64) -> rusqlite::Result<i64> {
 
 /// The tasks that ended in the window, by trigger.
 fn noops(db: &Connection, tasks: &[Task]) -> rusqlite::Result<Vec<Noop>> {
-    let mut by: std::collections::BTreeMap<&str, Noop> = std::collections::BTreeMap::new();
-    for task in tasks
+    let ended: Vec<&Task> = tasks
         .iter()
         .filter(|task| ["done", "failed", "dropped"].contains(&task.state.as_str()))
-    {
-        let (asked, wrote) = crate::intent::attention(db, task.id)?;
-        // The task's latest intent score, which counts when it is calibrated and found a no-op case.
-        let should: bool = db.query_row(
-            "SELECT coalesce((SELECT json_extract(event, '$.data.noop_case') IS NOT NULL
-                 AND coalesce(json_extract(event, '$.data.calibrated'), 0) = 1
-               FROM trace WHERE type = 'factory.run.scored'
-               AND json_extract(event, '$.data.kind') = 'intent'
-               AND json_extract(event, '$.data.task') = ?1
-               AND json_extract(event, '$.data.evaluated') = 1
-               ORDER BY seq DESC LIMIT 1), 0)",
-            [task.id.to_string()],
-            |row| row.get(0),
-        )?;
+        .collect();
+    // Whether each task asked and wrote, as `intent::attention` reads them, and whether its latest
+    // intent score is calibrated and found a no-op case.
+    let mut statement = db.prepare(
+        "SELECT ended.value,
+           EXISTS (SELECT 1 FROM asks WHERE task = ended.value),
+           EXISTS (SELECT 1 FROM results WHERE task = ended.value AND commit_sha IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM pull_requests WHERE task = ended.value),
+           coalesce((SELECT json_extract(event, '$.data.noop_case') IS NOT NULL
+               AND coalesce(json_extract(event, '$.data.calibrated'), 0) = 1
+             FROM trace WHERE type = 'factory.run.scored'
+             AND json_extract(event, '$.data.kind') = 'intent'
+             AND json_extract(event, '$.data.task') = CAST(ended.value AS TEXT)
+             AND json_extract(event, '$.data.evaluated') = 1
+             ORDER BY seq DESC LIMIT 1), 0)
+         FROM json_each(?1) AS ended",
+    )?;
+    let ids = json!(ended.iter().map(|task| task.id).collect::<Vec<_>>()).to_string();
+    let facts: BTreeMap<i64, (bool, bool, bool)> = statement
+        .query_map([ids], |row| {
+            Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut by: BTreeMap<&str, Noop> = BTreeMap::new();
+    for task in ended {
+        let (asked, wrote, should) = facts[&task.id];
         let row = by.entry(&task.trigger).or_insert_with(|| Noop {
             trigger: task.trigger.clone(),
             ended: 0,
@@ -336,33 +348,6 @@ fn waits(db: &Connection, window: &Window, key: &str) -> rusqlite::Result<Vec<Wa
 /// open asks, waits and holds. An interval with no stored end ends at the task's next run, else at
 /// the task's end.
 fn tasks(db: &Connection, window: &Window) -> rusqlite::Result<Vec<Task>> {
-    let next_run = |created: &str| {
-        format!(
-            "(SELECT min(started) FROM runs WHERE runs.task = ?1
-              AND julianday(runs.started) > julianday({created}))"
-        )
-    };
-    let mut intervals = db.prepare(&format!(
-        "SELECT kind, {from}, {to} FROM (
-           SELECT {WORKING} AS kind, started AS start, ended AS end FROM runs WHERE task = ?1
-           UNION ALL SELECT {PERSON}, revision.created, coalesce(revision.answered,
-             (SELECT min(created) FROM ask_withdrawals WHERE ask_withdrawals.ask = revision.ask
-               AND ask_withdrawals.revision = revision.revision),
-             (SELECT min(later.created) FROM ask_revisions AS later
-               WHERE later.ask = revision.ask AND later.revision > revision.revision),
-             {ask_run})
-             FROM ask_revisions AS revision JOIN asks ON asks.id = revision.ask
-             WHERE asks.task = ?1
-           UNION ALL SELECT {WORLD}, created, coalesce(fired, {wait_run}, CASE WHEN withdrawn
-             IS NOT NULL THEN (SELECT ended FROM runs WHERE runs.id = waits.run) END)
-             FROM waits WHERE task = ?1
-           UNION ALL SELECT CASE kind WHEN 'person' THEN {PERSON} ELSE {WORLD} END, created,
-             released FROM holds WHERE task = ?1)",
-        from = ms("start"),
-        to = ms("end"),
-        ask_run = next_run("revision.created"),
-        wait_run = next_run("waits.created"),
-    ))?;
     let mut statement = db.prepare(&format!(
         "SELECT id, key, workflow, lane, state, created, ended, {since}, {until}, trigger FROM (
            SELECT *, CASE WHEN state IN ('done', 'failed', 'dropped') THEN coalesce((SELECT max(ended)
@@ -393,23 +378,75 @@ fn tasks(db: &Connection, window: &Window) -> rusqlite::Result<Vec<Task>> {
             row.get::<_, i64>(8)?,
         ))
     })?;
+    let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    let ids: Vec<i64> = rows.iter().map(|(task, ..)| task.id).collect();
+    let mut intervals = intervals(db, &ids)?;
     let mut tasks = Vec::new();
-    for row in rows {
-        let (mut task, since, until) = row?;
-        let spans = intervals
-            .query_map([task.id], |row| {
-                Ok((
-                    row.get::<_, i64>(0)? as usize,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, Option<i64>>(2)?.unwrap_or(until),
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (mut task, since, until) in rows {
+        let spans: Vec<_> = intervals
+            .remove(&task.id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(kind, from, to)| (kind, from, to.unwrap_or(until)))
+            .collect();
         task.wall = (until - since).max(0);
         task.split = split(since, until, &spans);
         tasks.push(task);
     }
     Ok(tasks)
+}
+
+/// The intervals of the runs, open asks, waits and holds of each task of `ids`, read once for all:
+/// each one's kind, start and end, with no end when none is stored and no run came next.
+fn intervals(
+    db: &Connection,
+    ids: &[i64],
+) -> rusqlite::Result<BTreeMap<i64, Vec<(usize, i64, Option<i64>)>>> {
+    let next_run = |task: &str, created: &str| {
+        format!(
+            "(SELECT min(started) FROM runs WHERE runs.task = {task}
+              AND julianday(runs.started) > julianday({created}))"
+        )
+    };
+    let mut statement = db.prepare(&format!(
+        "WITH wanted AS (SELECT value AS task FROM json_each(?1))
+         SELECT task, kind, {from}, {to} FROM (
+           SELECT task, {WORKING} AS kind, started AS start, ended AS end FROM runs
+             WHERE task IN wanted
+           UNION ALL SELECT asks.task, {PERSON}, revision.created, coalesce(revision.answered,
+             (SELECT min(created) FROM ask_withdrawals WHERE ask_withdrawals.ask = revision.ask
+               AND ask_withdrawals.revision = revision.revision),
+             (SELECT min(later.created) FROM ask_revisions AS later
+               WHERE later.ask = revision.ask AND later.revision > revision.revision),
+             {ask_run})
+             FROM ask_revisions AS revision JOIN asks ON asks.id = revision.ask
+             WHERE asks.task IN wanted
+           UNION ALL SELECT task, {WORLD}, created, coalesce(fired, {wait_run}, CASE WHEN withdrawn
+             IS NOT NULL THEN (SELECT ended FROM runs WHERE runs.id = waits.run) END)
+             FROM waits WHERE task IN wanted
+           UNION ALL SELECT task, CASE kind WHEN 'person' THEN {PERSON} ELSE {WORLD} END, created,
+             released FROM holds WHERE task IN wanted)",
+        from = ms("start"),
+        to = ms("end"),
+        ask_run = next_run("asks.task", "revision.created"),
+        wait_run = next_run("waits.task", "waits.created"),
+    ))?;
+    let mut intervals: BTreeMap<i64, Vec<_>> = BTreeMap::new();
+    let rows = statement.query_map([json!(ids).to_string()], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            (
+                row.get::<_, i64>(1)? as usize,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+            ),
+        ))
+    })?;
+    for row in rows {
+        let (task, interval) = row?;
+        intervals.entry(task).or_default().push(interval);
+    }
+    Ok(intervals)
 }
 
 /// The time from `since` to `until` that each kind of interval in `spans` covers, the kind of

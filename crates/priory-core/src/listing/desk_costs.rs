@@ -6,8 +6,9 @@
 //!   cargo test -p priory-core --release --lib desk_costs -- --ignored --nocapture
 //! ```
 //!
-//! It opens the file read-only, prints the best of 3 times of each branch of the desk's union and
-//! of each caller, and each caller's statements that took 2 ms or more.
+//! It opens the file read-only, prints the best of 3 times of each branch of the desk's union, the
+//! best of 5 of each caller in wall and CPU time, and each caller's statements that took 2 ms or
+//! more. `PRIORY_NOW` sets the time it reads at, as the speed benchmark's seed needs.
 
 use super::*;
 use jiff::Timestamp;
@@ -37,18 +38,31 @@ fn profiled(event: TraceEvent<'_>) {
     }
 }
 
-/// The best of 3 runs of `read`, then the statements of the last run over 2 ms.
+/// The time this thread has run on a CPU, which a loaded machine stretches less than wall time.
+fn cpu() -> Duration {
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
+    let nanos = stat
+        .split_whitespace()
+        .next()
+        .and_then(|ns| ns.parse().ok());
+    Duration::from_nanos(nanos.unwrap_or(0))
+}
+
+/// The best of 5 runs of `read`, in wall and CPU time, then the statements of one more, traced,
+/// run over 2 ms.
 fn timed(db: &Connection, name: &str, read: impl Fn(&Connection)) {
-    let mut best = Duration::MAX;
-    for _ in 0..3 {
-        PROFILED.with_borrow_mut(BTreeMap::clear);
-        db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(profiled));
-        let started = Instant::now();
+    let (mut best, mut best_cpu) = (Duration::MAX, Duration::MAX);
+    for _ in 0..5 {
+        let (started, on_cpu) = (Instant::now(), cpu());
         read(db);
         best = best.min(started.elapsed());
-        db.trace_v2(TraceEventCodes::empty(), None);
+        best_cpu = best_cpu.min(cpu() - on_cpu);
     }
-    println!("== {name}: {best:.1?}");
+    PROFILED.with_borrow_mut(BTreeMap::clear);
+    db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(profiled));
+    read(db);
+    db.trace_v2(TraceEventCodes::empty(), None);
+    println!("== {name}: {best:.1?}, {best_cpu:.1?} on a CPU");
     let mut slow: Vec<_> = PROFILED.with_borrow(|profiled| {
         profiled
             .iter()
@@ -68,7 +82,7 @@ fn desk_costs() {
     let path = std::env::var("DESK_DB").expect("DESK_DB names the state file");
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let home = std::path::PathBuf::from(std::env::var("DESK_HOME").expect("DESK_HOME is set"));
-    let now = Timestamp::now();
+    let now = priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now());
     for (number, branch) in DESK.split("UNION ALL").enumerate() {
         let head: String = branch
             .split_whitespace()
@@ -97,6 +111,10 @@ fn desk_costs() {
     });
     timed(&db, "next", |db| {
         next(db, now).unwrap();
+    });
+    let window = crate::report::window(&db, None, &now.to_string()).unwrap();
+    timed(&db, "attention", |db| {
+        crate::report::attention::attention(db, &window, "lane").unwrap();
     });
     timed(&db, "aggregate::title", |db| {
         crate::aggregate::title(db, 1).unwrap();
