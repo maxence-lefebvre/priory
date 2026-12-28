@@ -238,6 +238,27 @@ export const Command = {
   },
 };
 
+// A long command: armed, it stands full width under the row, and the options keep their size.
+const SQL = "SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS day, count(*) AS total, count(*) FILTER (WHERE is_error) AS failed FROM tool_calls WHERE created_at >= '2026-12-14' AND created_at < '2026-12-28' GROUP BY 1 ORDER BY 1";
+const LONG_ASK = ask({ step: "measure", question: "Run this count on the read-only replica?", options: ["run it", "skip the table", "wait for the next export"], recommendation: "run it", command: { argv: ["prod-sql", SQL], target: "worktree", dir: "/srv/shop", runs: ["run it"] } });
+export const LongCommand = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { seed: seeded(LONG_ASK) },
+  play: async ({ canvasElement, step }) => {
+    const run = await within(canvasElement).findByRole("button", { name: /^run it/ });
+    await later(600);
+    await step("the first tap shows the command under the options, as wide as the dock", async () => {
+      await tap(run);
+      const command = await waitFor(() => canvasElement.querySelector(".card .tdock .cmd") ?? Promise.reject(new Error("no command yet")));
+      const row = canvasElement.querySelector(".card .tdock .drow");
+      await expect(command.getBoundingClientRect().width).toBeGreaterThan(row.clientWidth - 2);
+      await expect(command.getBoundingClientRect().top).toBeGreaterThanOrEqual(run.getBoundingClientRect().bottom);
+      await expect(run.getBoundingClientRect().height).toBeLessThan(80);
+    });
+  },
+};
+export const LongCommandPhone = { ...LongCommand, globals: { viewport: { value: "phone" } } };
+
 // A review ask with pictures and links: two taps, never held, and its links in the rail on a wide screen.
 const REVIEW_ASK = ask({ step: "review", review: true, question: "Do the new pictures look right?", text: "The panel at 390 px and 1280 px, light and dark.\n\n![The card at 390 px](https://example.com/390.png)", options: ["looks right", "change it"], recommendation: "looks right", links: [{ title: "Screenshots, light and dark", url: "https://example.com/shots" }, { title: "The approved mockup", url: "https://example.com/mockup" }] });
 const reviewTwice = async ({ canvasElement, server, step }) => {
