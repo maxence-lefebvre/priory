@@ -112,12 +112,25 @@ pub(super) const SCHEMA_262: &str = "CREATE TABLE IF NOT EXISTS head_read_runs (
 PRAGMA user_version = 262;
 ";
 
+// The watch list looks up each recently done task's branch in the inbox, and `watches::post`
+// keeps the list while the tables it read count the same. The cloud sweep reads each task's last
+// cloud run. The queries repeat the expressions.
+pub(super) const SCHEMA_263: &str = concat!(
+    "CREATE INDEX IF NOT EXISTS inbox_by_branch ON inbox ('github:' || json_extract(data, '$.repo')
+  || '@' || json_extract(data, '$.head_branch')) WHERE json_extract(data, '$.head_branch') IS NOT NULL;
+CREATE INDEX IF NOT EXISTS runs_with_thread ON runs (task, id) WHERE thread IS NOT NULL;
+",
+    counts!("closed_subscriptions", "pool_items", "pull_request_links"),
+    "PRAGMA user_version = 263;
+"
+);
+
 // Each start whose worktree or detached checkout a thread of the daemon makes, with its run's
 // agent, and for a worktree its repository, its folder, whether the thread makes a new branch and
 // the task's last run when the row was written: it counts against `max_running` and holds its
 // run's memory until a later pass records the worktree. A daemon that stopped meanwhile clears the
 // folder only when no run of the task came since and git shows nothing but the unfinished add.
-pub(super) const SCHEMA_263: &str = concat!(
+pub(super) const SCHEMA_264: &str = concat!(
     "CREATE TABLE IF NOT EXISTS starts (
   task   INTEGER PRIMARY KEY,
   agent  TEXT NOT NULL,
@@ -129,6 +142,6 @@ pub(super) const SCHEMA_263: &str = concat!(
 );
 ",
     counts!("starts"),
-    "PRAGMA user_version = 263;
+    "PRAGMA user_version = 264;
 "
 );

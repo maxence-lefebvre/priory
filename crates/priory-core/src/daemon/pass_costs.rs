@@ -22,7 +22,7 @@ use priory_intake::log::{Delivery, Recent};
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::json;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
@@ -32,6 +32,13 @@ thread_local! {
     static PROFILED: RefCell<BTreeMap<String, (u32, Duration, u64)>> = RefCell::default();
     /// The bytes read when the last statement started.
     static READ: RefCell<Option<u64>> = const { RefCell::new(None) };
+    /// Every statement's SQL since the last `ran`.
+    static RAN: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+}
+
+/// Every statement's SQL that a phase ran since the last call.
+pub(super) fn ran() -> BTreeSet<String> {
+    RAN.take()
 }
 
 fn profiled(event: TraceEvent<'_>) {
@@ -41,6 +48,7 @@ fn profiled(event: TraceEvent<'_>) {
     }
     if let TraceEvent::Profile(statement, took) = event {
         let sql = statement.sql().to_string();
+        RAN.with_borrow_mut(|ran| ran.insert(sql.clone()));
         let now = read_bytes();
         let read =
             READ.with_borrow(|started| now.zip(*started).map_or(0, |(now, started)| now - started));
@@ -134,7 +142,7 @@ impl Log for Counted<'_> {
 }
 
 /// What one step of the pass cost.
-struct Phase {
+pub(super) struct Phase {
     name: String,
     took: Duration,
     statements: u32,
@@ -268,15 +276,33 @@ fn pass_costs() {
     fs::write(dir.join("workflows/w.toml"), workflow(&["a"])).unwrap();
     let factory = priory_factory::rules::validated(&dir).unwrap();
     let (mut db, path, seeded) = state(&dir);
+    let mut phases = pass(&mut db, &path, &dir, &factory);
+    phases.extend(writes(&mut db));
+    println!(
+        "speed {}",
+        json!({
+            "bench": "pass",
+            "seeded": seeded,
+            "phases": phases.iter().map(Phase::json).collect::<Vec<_>>(),
+            "sizes": sizes(&db),
+        })
+    );
+    drop(db);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The pass's database steps on `db`, the state at `path`, with the factory of `dir`, each timed
+/// as a phase.
+pub(super) fn pass(db: &mut Connection, path: &Path, dir: &Path, factory: &Factory) -> Vec<Phase> {
     let trace = Trace {
-        factory: &factory,
+        factory,
         revision: None,
         machine: None,
         runner: None,
         usage: |_, _| None,
     };
-    let share = Share::of(&factory, None);
-    let kit = crate::kit::Fetchers::new(&db, &factory, &dir).unwrap();
+    let share = Share::of(factory, None);
+    let kit = crate::kit::Fetchers::new(db, factory, dir).unwrap();
     let (_sender, socket) = channel();
     let mut lines = Lines {
         socket: &socket,
@@ -287,7 +313,7 @@ fn pass_costs() {
     let now = intake::now().unwrap();
     let mut phases = Vec::new();
 
-    phases.push(timed(&mut db, "runners::prune", |db| {
+    phases.push(timed(db, "runners::prune", |db| {
         runners::prune(db, PRUNED_A_PASS).unwrap();
     }));
     let mut tend_once = |db: &mut Connection| {
@@ -295,7 +321,7 @@ fn pass_costs() {
             db,
             &trace,
             &share,
-            &dir,
+            dir,
             &[],
             &Ok(()),
             &mut Vec::new(),
@@ -314,10 +340,10 @@ fn pass_costs() {
         )
         .unwrap();
     };
-    phases.push(timed(&mut db, "tend (the runs phase)", &mut tend_once));
-    phases.push(timed(&mut db, "tend again", &mut tend_once));
+    phases.push(timed(db, "tend (the runs phase)", &mut tend_once));
+    phases.push(timed(db, "tend again", &mut tend_once));
     // As the web server, a hook or a command does between two passes of the live daemon.
-    state::open_at(&path)
+    state::open_at(path)
         .unwrap()
         .execute(
             "UPDATE tasks SET changed = changed WHERE id = (SELECT max(id) FROM tasks)",
@@ -325,47 +351,45 @@ fn pass_costs() {
         )
         .unwrap();
     phases.push(timed(
-        &mut db,
+        db,
         "tend after another process wrote",
         &mut tend_once,
     ));
-    phases.push(timed(&mut db, "autopilot::tick", |db| {
+    phases.push(timed(db, "autopilot::tick", |db| {
         crate::autopilot::tick(db, &trace, &head).unwrap();
     }));
-    phases.push(timed(&mut db, "tools::heard_all", |db| {
+    phases.push(timed(db, "tools::heard_all", |db| {
         tools::heard_all(db, &trace).unwrap();
     }));
-    phases.push(timed(&mut db, "gauge::time_out", |db| {
+    phases.push(timed(db, "gauge::time_out", |db| {
         crate::gauge::time_out(db, &trace).unwrap();
     }));
-    phases.push(timed(&mut db, "snooze::tick", |db| {
+    phases.push(timed(db, "snooze::tick", |db| {
         snooze::tick(db, &trace).unwrap();
     }));
-    phases.push(timed(&mut db, "held::tick", |db| {
+    phases.push(timed(db, "held::tick", |db| {
         crate::held::tick(db, &trace, now).unwrap();
     }));
-    phases.push(timed(&mut db, "report::attention::notice", |db| {
-        crate::report::attention::notice(db, &factory, &now.to_string()).unwrap();
+    phases.push(timed(db, "report::attention::notice", |db| {
+        crate::report::attention::notice(db, factory, &now.to_string()).unwrap();
     }));
-    phases.push(timed(&mut db, "routing a check run", |db| {
+    let runners = BTreeSet::new();
+    let mut posted = crate::watches::Posted::default();
+    phases.push(timed(db, "watches::post", |db| {
+        crate::watches::post(db, "desk", &runners, now, &mut posted).unwrap();
+    }));
+    posted.settled();
+    phases.push(timed(db, "watches::post, unchanged", |db| {
+        crate::watches::post(db, "desk", &runners, now, &mut posted).unwrap();
+    }));
+    phases.push(timed(db, "routing a check run", |db| {
         let message = check_run(0);
         let tx = db.transaction().unwrap();
         state::handle_in(&tx, &message, &trace, None).unwrap();
         tx.commit().unwrap();
     }));
-    phases.extend(messages(&mut db, &trace, &dir));
-    phases.extend(writes(&mut db));
-    println!(
-        "speed {}",
-        json!({
-            "bench": "pass",
-            "seeded": seeded,
-            "phases": phases.iter().map(Phase::json).collect::<Vec<_>>(),
-            "sizes": sizes(&db),
-        })
-    );
-    drop(db);
-    fs::remove_dir_all(&dir).unwrap();
+    phases.extend(messages(db, &trace, dir));
+    phases
 }
 
 /// The rows written per transaction in each phase of `writes`, so the indexes' cost shows over the

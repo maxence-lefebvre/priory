@@ -48,6 +48,8 @@ mod making;
 mod pacing;
 #[cfg(test)]
 mod pass_costs;
+#[cfg(test)]
+mod pass_scans;
 mod pull_requests;
 mod reads;
 mod reconcile;
