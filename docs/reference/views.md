@@ -35,8 +35,8 @@ It shows what the ask's page shows, its plan and command included, under the age
 and machine, and every option of the ask in one row with its digit. The recommended option is
 filled and starred when one tap sends it. An option that can be undone
 sends on one tap and waits 5 s for Undo; a command, a review ask, another runner's ask and an
-irreversible step take two taps, and say so on the option. A row too narrow for every option keeps the recommended one and
-opens the rest in a sheet. A plan approval's options wait until its plan is read. Later puts a turn
+irreversible step take two taps, and say so on the option. A row too narrow for every option
+stands them in a column, which scrolls past half the reader's height. A plan approval's options wait until its plan is read. Later puts a turn
 off for an hour. A task page's dock and an ask's own page answer the same way; only an ask with no
 options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
 GitHub shows a Markdown file. The dock is one row: the options, then Write an answer, Later and More. On a phone the
@@ -71,8 +71,8 @@ repository no factory names, as [Pull request](serve.md#pull-request) says, and 
 which.
 
 The web view's Asks panel has the saved views Open, Snoozed, Answered and All. A snoozed ask leaves
-Open and waits in Snoozed. On a phone, once the options scroll out of view, the answer bar's
-"N options" opens a sheet with every option. On a desktop, `S` snoozes the selected ask for 1 h.
+Open and waits in Snoozed. On a phone, once the ask page's options scroll out of view, its
+answer bar's "N options" opens a sheet with every option. A dock never opens one. On a desktop, `S` snoozes the selected ask for 1 h.
 A batch's go ask shows the plan as a lane graph, and each entry's menu moves or drops it before you
 answer. The desk's batch row opens the batch page, with each entry's state and when it starts.
 

@@ -607,19 +607,24 @@ A filter steps through its own rows.
   after it, at the end of the scroll. The dock at the bottom holds the answer: every ask shows all
   its options, which answer as [Principle 8](#principles) says. A plan approval's options wait for
   its plan, and the comments on the plan go with the answer. A command's option shows its command
-  once armed. The options stand in one row, each with its digit from 600 px of reader. The
+  once armed, above the options. The options stand in one row, each with its digit from 600 px of reader. The
   recommended one is filled in `--action` with its star when one tap sends it. One that takes two
-  taps stays outlined, its star in `--recommended`, and says "Tap twice" before the first tap. A
-  row too narrow for them all keeps the recommended option, else the first, and "5 options", which
-  opens every option in a sheet. The sheet's options answer as the dock's do, and digits press them.
+  taps stays outlined, its star in `--recommended`, and says "Tap twice" before the first tap. When
+  they do not fit in one row, they stand in a column, one per row at full width, in the agent's
+  order, each with its star, its note and its digit, and Write an answer, Later and More go in the
+  row under them. The column takes the dock to half the reader's height at most. Past that, as
+  with eight options on a phone, it scrolls inside the dock and stops halfway through an option,
+  so the person sees there is more. No dock cuts its options to "N options" or opens them in a sheet.
   A stopped task shows Resume, a filled button on every width, or Revive, outlined since it takes
   two taps; Cancel task waits behind More and shows in the row once armed there. A to-do shows
   Done, a report Read, a held task Release, the memory candidates Review, and the unrouted card the
   acts of [Unrouted events](#unrouted-events).
-- **The dock is one row**: the options or the acts, then ghost buttons in `--text-2`. From 600 px
+- **The dock is one row**, or a column of options over that row: the options or the acts, then ghost buttons in `--text-2`. From 600 px
   they are Write an answer and Later, then More. On a phone the row is All, which opens the list
   as a sheet, the options, then More, which holds Write an answer and Later too. Write an answer
-  opens a field under the row whose draft stays with the ask while offline. While the
+  opens a field under the row whose draft stays with the ask while offline. The field, the options,
+  the command block and Send share the dock's left and right edges, with `--space-3` above and
+  below the field. While the
   form has the focus, Send included, the tab bar gives its room to the keyboard, and the dock keeps
   the field and Send at its end, under the question. When someone else answers the ask first, the
   words stay under its "Answered" line, in a read-only field to copy. Later
@@ -1253,7 +1258,8 @@ did not show. Until then the options are disabled under a `layers` note, "Readin
   `--radius-card`: a secondary "3 options" with `chevron-up`, and the recommended option as a
   primary button with "Recommended" under its label. The recommended button answers as every
   option does: on one tap, held 5 s for Undo, when it can be undone, else on a second tap. A held
-  answer keeps the page on its ask, with its strip. "3 options" opens the answer sheet.
+  answer keeps the page on its ask, with its strip. "3 options" opens the answer sheet. Only
+  this bar has it: a dock shows every option, in a row or a column.
 - The **answer sheet** slides up over `--scrim`: "Answer ask #42" and the revision, every
   option, the command block for a command ask, and a close button. Tapping the scrim closes it.
 
@@ -1270,7 +1276,11 @@ otherwise.
   answer that can be undone goes out on one tap, held 5 s for Undo. Only an irreversible ask's
   option, a command's, a review ask's and another runner's arm first. The first tap arms it: it turns solid `--emph` with a 3 px
   `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "This press lapses in 4 s", and a
-  24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. Under reduced
+  24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. In a dock the
+  armed option keeps the size it had before the tap: its words stay the option's, "Tap again to
+  send" takes its note's line, the ring takes its star's place, and "Confirm" and the lapse are
+  said to a screen reader. A notice such as "Could not send" stands above the options, so it moves
+  none when it goes. Under reduced
   motion it stays full. The other options dim their text to `--text-3`. A second tap on it within the 4 s sends at
   once, with no undo bar. A second tap within 250 ms of the first does nothing, so an accidental
   double tap cannot send. A held key does not repeat into a send. A tap on another option moves the arm there. After the 4 s the option
@@ -1302,9 +1312,12 @@ A **command ask** (R6.8) binds one option to a command. Its answer runs the comm
   target folder, the revision it is bound to, and "Runs at most once."
 - It arms on the first tap as every option does, but reads "Tap again to run". The second tap
   sends the answer and runs the command.
-- While armed, the command block sits right under the armed option, in the options and in the
-  sheet, or right above the answer bar when armed there: the command line, its target and
-  "Bound to revision 2". Under options that stand side by side it takes the full width below them all. The person sees exactly what the second tap runs without scrolling.
+- While armed, the command block sits right under the armed option on the ask's page and in the
+  answer sheet, or right above the answer bar when armed there: the command line, its target and
+  "Bound to revision 2". In a dock, at the screen's foot, it takes the full width above the options,
+  in a row or a column: the dock grows upward, so no option moves under the finger. A long command
+  scrolls inside its block, at most a quarter of the screen high. The person sees exactly what the
+  second tap runs before it.
 - After sending it shows the outcome: `running`, `done`, `failed` with the error, or `uncertain`
   in `--warn-text`: "Priory stopped while this ran. Check the target before you act on it."
 
@@ -1552,7 +1565,8 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   `C` comment on the picked lines, `V` mark viewed, `F` the Files tab, `D` the Description tab,
   `T` the tree, `/` the filter, `S` the Screenshots tab, except while the quiz holds the focus, `A`
   the end of the review, `Esc` closes the panel, then the Desk. In the screenshots, `]` and `[` move
-  between them. In a comment, `Ctrl` `Enter` saves and `Esc` cancels.
+  between them. In a comment, `Ctrl` `Enter` saves and `Esc` cancels. In the written answer,
+  `Ctrl` `Enter` sends, as "Send the answer" does. The summary takes no send key.
   `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
   file, read at the moment of the press. A click, `]`, `[`, the tree or the address chooses a file:
   the page aligns it to the top of the diff, or as near as the end of the diff lets it. The choice
@@ -2156,7 +2170,7 @@ person scrolls, touches or types. With no entry named, it opens at its top.
 - **Dock**: under the page, on `--bar` with a top hairline, only while an ask is open. It answers
   the open ask the address names, else one whose answer is held, else the oldest not snoozed. For an
   ask with options, the [next thing](#desk) card's dock: every option, a plan approval's locked
-  until its plan is read, short ones two to a row, then "Answer with a note…". For an ask with no options, a primary
+  until its plan is read, in one row or a column by the same rule, then "Answer with a note…". For an ask with no options, a primary
   "Answer: " and its heading, to the ask page. With more than one
   open ask, a line in `--type-small` and `--text-2` first names the ask it answers, "Answering
   **Which cluster?**", and leads to the next, "1 more waits: show the next", which puts that ask in
@@ -3103,8 +3117,15 @@ every duration is zero, so each change below happens in place.
   the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a
   panel: `d` Desk, `a` the All asks list, `w` Work, `h` History, `b` Runbooks. `g` then `n` opens the
   next ask's card: the open ask that ranks first. With no open ask it opens the Desk. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
+- **Send key.** In a multi-line box with its own Send or Save button, `Ctrl` `Enter`, or `Cmd`
+  `Enter` on a Mac, presses that button through `sendKey` in `components/SendKey.jsx`. So it keeps
+  the button's rules: nothing while it is disabled, empty, offline or sending, the same 5 s Undo,
+  and the same second press for an answer that cannot be undone. A held key presses once, and an
+  input method's Enter presses nothing. Plain `Enter` keeps the box's own behaviour. The button
+  carries `aria-keyshortcuts` and a `kbd` "Ctrl Enter" (`⌘ Enter` on a Mac), hidden on a touch
+  screen. A box under several acts, such as a review's summary, takes no send key.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
-  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K`, Go to,
+  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K` and Send what you wrote `Ctrl Enter`, Go to,
   This list, A runbook, History and An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still
