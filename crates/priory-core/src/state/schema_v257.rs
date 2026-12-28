@@ -94,13 +94,3 @@ CREATE INDEX IF NOT EXISTS asks_open_by_name ON asks (name)
   WHERE answer IS NULL AND withdrawn IS NULL;
 PRAGMA user_version = 260;
 ";
-
-// Each start whose worktree a thread of the daemon makes, with its run's agent: it counts against
-// `max_running` and holds its run's memory until a later pass picks the worktree up.
-pub(super) const SCHEMA_261: &str = "CREATE TABLE IF NOT EXISTS starts (
-  task  INTEGER PRIMARY KEY,
-  agent TEXT NOT NULL,
-  at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-);
-PRAGMA user_version = 261;
-";

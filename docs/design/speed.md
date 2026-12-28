@@ -6,9 +6,9 @@ comes from the benchmark that [measuring-speed.md](../measuring-speed.md) runs, 
 state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for the daemon's pass,
 and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
 
-Status: designed. The benchmark is on `main`. Fixes 1, 2, 4, 5, 6 and 7 are built. Fix 1: a pass's
-messages phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20
-queued ones. The table below holds the numbers from before them.
+Status: designed. The benchmark is on `main`. Fixes 1, 2, 4, 5, 6 and 7 are built, and the
+server's half of fix 3. Fix 1: a pass's messages phase now costs 1 read and 1 acknowledgement for
+100 messages, and 1 publish for 20 queued ones. The table below holds the numbers from before them.
 
 ## What was measured
 
@@ -63,6 +63,27 @@ After fixes 5 and 6, on the same machine, `main` first then the fixes, each from
 Scale 1 on `main` varied from run to run on a shared machine. A write costs at most 16 µs more,
 while each pass saves about 110 ms at scale 10.
 
+After the server's half of fix 3, on the same machine, `main` first then the fix, each the median
+of 7 runs, with another runner's asks seeded as many as the local ones. "Related" follows a write
+to the tasks, "unrelated" an agent's report, and "2 s later" a read past the 2 s a body of the
+same revision stands:
+
+| What | Scale 1, before and after | Scale 10, before and after |
+| ---- | ------------------------- | -------------------------- |
+| `GET /api/desk`, related | 43 ms, 31 to 59 ms | 332 ms, 229 ms |
+| `GET /api/desk`, unrelated | 40 ms, 0.8 to 1.4 ms | 330 ms, 3.4 ms |
+| `GET /api/desk`, 2 s later | 41 ms, 1.2 ms | 324 ms, 3.5 ms |
+| `GET /api/asks`, related | 42 ms, 30 to 32 ms | 385 ms, 277 ms |
+| `GET /api/asks`, unrelated | 42 ms, 1.3 ms | 386 ms, 5.8 ms |
+| `GET /api/tasks`, related | 56 ms, 35 to 56 ms | 456 ms, 250 ms |
+| `GET /api/tasks`, unrelated | 50 ms, 1.4 ms | 459 ms, 3.2 ms |
+| 1,000 prompts sent, waits fired, asks answered | 220, 172, 302 ms, then 286, 220, 393 ms | 224, 176, 326 ms, then 285, 231, 403 ms |
+| Opening the state file | 5.0 ms, 6.6 ms | the same |
+
+The scale 1 numbers after a related write varied from run to run on a loaded machine. The writes
+are the best of 3 alternating runs of `pass_costs`. An unchanged read with nothing new stays
+under 1 ms at scale 1 and about 3 ms at scale 10, the time to send its body of 2 to 4 MB.
+
 After fix 8, on the same machine, `main` first then the fix, each the median of 5 runs of
 `start_speed`: 5 tasks start at once on a repository of 50,000 files.
 
@@ -106,6 +127,25 @@ waits for them.
    the time and the bytes. *Smallest fix:* a revision per listing, so a write to the outbox does
    not make the Desk read its asks again. Then page `GET /api/tasks` and `GET /api/asks`.
    *Target:* the Desk under 30 ms at scale 10. *Must not break:* a page that misses a change.
+   *Built, the server's half:* migration 261 counts each insert, update and delete of the 88
+   tables that the Desk, the asks and the tasks read in `table_revisions`. While the server
+   computes one of those listings, SQLite's authorizer names the tables its statements read. The
+   body stands while their counts and the schema's version stay, in the minute its key names,
+   and is served at the revision of now while they stand. A read that uses a table without counts keeps the
+   2 s of a revision. A body with a held answer's countdown does too. `serve_kept_tests.rs` fails
+   when a listing reads a table without counts, or when a write to one leaves its count still,
+   and compares a kept body with a fresh one over random writes from two connections, minutes
+   and schema changes. Another runner's asks and tasks now read their writes, claims and leases
+   once for the listing, not once for each item.
+   *Why tables, and not rows:* a count per table needs no list of what a listing reads to stay
+   right, since the authorizer finds it on every computation. A write to a table a listing reads
+   moves it, even when the row is one it does not show, so it reads too often rather than miss a
+   change. The Desk reads the outbox, the inbox, the runs and the trace, which most passes write,
+   so on a busy machine it is mostly read again: 229 ms at scale 10. The asks and Work gain more.
+   *What it does not do:* a value that follows the clock or the disk with no write, such as a
+   dialog's 30 seconds, a claim's 15 minutes or a worktree, shows up to 2 minutes late on an open
+   page, as `docs/daemon/serve.md` lists. Each counted row costs a trigger: a write costs 20 to
+   45 µs more a statement, and each opening of the state file 1.6 ms more.
 4. **The Abbots page reads without the server's cache.** It takes the same 124 ms with nothing
    changed, ten times that at scale 10. The profile found two causes: the server kept no body of
    it, and each abbot's panel built every task ever labelled, with their stacks and relations, to
@@ -175,7 +215,8 @@ fix. The browser's first draw on a slow phone is not measured yet.
 1. Built. Batch the acknowledgements and the outbox flush (fix 1).
 2. Built. Wake the pass on a new message (fix 2).
 3. Built. The indexes of the pass, and the wait found by the id in its ask's name (fixes 5 and 6).
-4. Not built. A revision per listing, then paged listings (fix 3).
+4. Built, the server's half. A revision per listing (fix 3). Not built: paged listings, and a page
+   that reads only the listings whose tables moved.
 5. Built. Profile and cache the Abbots page (fix 4).
 6. Built. Bound the prune and the TL;DR catch-up (fix 7).
 7. Not built. The browser's first draw and a refresh at a 4 times CPU throttle, in the benchmark.

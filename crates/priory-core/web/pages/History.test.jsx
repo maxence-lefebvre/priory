@@ -24,13 +24,14 @@ const ITEMS = [
 ];
 const page = (items, more = false, failures = []) => ({ since: ago(120), visit: ago(120), failures, failed: failures.length, items, more, next: more ? "c1" : null, spend: { usd: 6.12, caps: [] }, revision: 1 });
 
-function draw(t, { href = "/history", pages = [page(ITEMS)], size = "medium", reports = [], error, desk, opens } = {}) {
+function draw(t, { href = "/history", pages = [page(ITEMS)], size = "medium", reports = [], error, desk, opens, asks } = {}) {
   const cache = client({ api: () => new Promise(() => {}) });
   t.after(() => cache.clear());
   if (pages) cache.setQueryData(history(null).queryKey, { pages, pageParams: pages.map((_, at) => (at ? { before: `c${at}` } : null)) });
   if (error) cache.getQueryCache().build(cache, { queryKey: history(null).queryKey }).setState({ status: "error", error: new Error(error) });
   if (desk) cache.setQueryData(keyOf("desk"), desk);
   cache.setQueryData(keyOf("reports"), reports);
+  if (asks) cache.setQueryData(keyOf("asks"), { asks, bands: ["fast"], older: { answered: 0, withdrawn: 0 } });
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href, at: { here: "history" } }}><History opens={opens} /></Place.Provider></QueryClientProvider>);
 }
 
@@ -65,7 +66,7 @@ test("an older page's rows go under the groups, with a button for the next", (t)
 
 test("nothing since the visit says what shows here; a read not answered yet draws nothing for 300 ms", (t) => {
   assert.match(draw(t, { pages: [page([])] }), /<p class="empty">Nothing happened for you since \d\d:\d\d[^.]*\. Merges, answers made for you, failures, reports and journal entries show here\.<\/p>/);
-  assert.match(draw(t, { pages: null }), /<div class="scroll"><div><div class="hfeed"><header class="hhead"><div><h2>Since I looked<\/h2><\/div><div class="seg" role="radiogroup" aria-label="Count from">.*<\/header><\/div><\/div><\/div><\/div>$/, "the head, then nothing for 300 ms");
+  assert.match(draw(t, { pages: null }), /<div class="scroll"><div class="hbody"><div class="hfeed"><header class="hhead"><div><h2>Since I looked<\/h2><\/div><div class="seg" role="radiogroup" aria-label="Count from">.*<\/header><\/div><\/div><\/div><\/div>$/, "the head, then nothing for 300 ms");
 });
 
 test("a range whose first read fails keeps its head and its range control around the error", (t) => {
@@ -94,11 +95,24 @@ test("a view file's inbox panel beside another page opens on Unrouted", (t) => {
   assert.doesNotMatch(html, /hhead/);
 });
 
-test("each filter and lens lives in the address and marks its chip", (t) => {
+test("each filter lives in the address and marks its chip, and a lens opens the Costs tab without them", (t) => {
   const chips = (href) => [...draw(t, { href }).matchAll(/<a href="([^"]+)" aria-current="true">/g)].map(([, link]) => link);
+  const tab = (href) => draw(t, { href }).match(/<button type="button" role="radio" aria-checked="true" tabindex="0"><svg[^>]*>.*?<\/svg>(\w+)<\/button>/)[1];
   assert.deepEqual(chips("/history"), ["/history"]);
   assert.deepEqual(chips("/history?kind=snoozed"), ["/history?kind=snoozed"]);
-  assert.deepEqual(chips("/history?lens=attention"), ["/history?lens=attention"]);
+  assert.deepEqual([tab("/history"), tab("/history?kind=asks"), tab("/history?lens=costs"), tab("/history?lens=attention")], ["Feed", "Feed", "Costs", "Costs"]);
+  assert.deepEqual(chips("/history?lens=attention"), [], "Costs has no filter chips");
   assert.match(draw(t, { href: "/history?kind=report", reports: [{ task: 21, date: "2026-12-25", greeting: "Good morning", put: ago(60), runner: "laptop" }] }), /<div class="row hrow" data-href="\/history\?report=21"><svg class="ico s15".*<a href="\/history\?report=21">Good morning<\/a>.*<span>on laptop<\/span>/);
   assert.match(draw(t, { href: "/history?report=21" }), /<h1>Report<\/h1>/);
+});
+
+test("the Asks filter lists every ask by section, and its facets in the address narrow them", (t) => {
+  const ask = (id, state, band, rest = {}) => ({ id, state, band, risk: [], task: id, key: `ENG-${id}`, question: `Question ${id}?`, options: ["yes", "no"], since: ago(id), revision: 1, ...rest });
+  const asks = [ask(1, "open", "fast"), ask(2, "answered", "fast", { answer: "yes", answered_at: ago(1) }), ask(3, "open", null), ask(4, "withdrawn", "fast")];
+  const all = draw(t, { href: "/history?kind=asks", asks });
+  assert.deepEqual([...all.matchAll(/<h2 class="gh">([\w ]+)<span class="count">(\d+)<\/span>/g)].map(([, title, count]) => `${title} ${count}`), ["Open 2", "Answered today 1", "Withdrawn 1"]);
+  assert.match(all, /<div class="facets" aria-label="Facets">.*aria-label="Filter by band"/);
+  const fast = draw(t, { href: "/history?kind=asks&band=none", asks });
+  assert.deepEqual([...fast.matchAll(/<h2 class="gh">([\w ]+)<span class="count">(\d+)<\/span>/g)].map(([, title, count]) => `${title} ${count}`), ["Open 1"]);
+  assert.match(fast, /<a class="facet" aria-current="true" href="\/history\?kind=asks" aria-label="Band: none\. Clear">/);
 });
