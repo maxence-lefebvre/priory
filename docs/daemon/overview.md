@@ -18,6 +18,14 @@ It reads the output `factory.intake` of the event log, herdr-bus by default or P
 in the inbox and routes it to a task ([routing.md](routing.md)). Without `--once`, it reads new
 events every second and starts runs ([runs.md](runs.md)).
 
+A new event also starts a pass at once, at most one every 100 ms, so a burst of 1,000 events costs
+about 10 passes. On a Postgres log each publish notifies a connection the daemon holds for it. On a
+herdr-bus log a thread checks the file every 100 ms for a new event. A notice can be lost, such as
+behind a connection pooler that drops them, so the pass each second still reads the log. When the
+Postgres connection fails, the daemon logs `the log's notices are off: <why>` once, tries again
+after 2 seconds and then at most once a minute, and logs `the log's notices are back` when it
+returns. `--once` holds no such connection.
+
 One pass reads at most 100 events, and on a Postgres log at most 1 MB of them past the first, so
 a slow link still moves. It stops after the event that brings it past 1 second, or at the end
 of what it read when that event is a picture's part, which costs little to handle. While
@@ -40,9 +48,10 @@ Two cases hold work until the log is read to its end:
 Between two passes the daemon applies each line on its socket, a hook, a call or a person's write,
 and answers it at once. A line starts the next pass no sooner than 1 second after the last pass
 began, so a busy minute of hooks costs about one pass a second. A pass that took longer starts the
-next one at the first line. Five things start a pass without that wait: a person's line, including
+next one at the first line. Six things start a pass without that wait: a person's line, including
 an answer, dismiss or claim through the outside tools, a turn's `Stop` hook, a line that ends a run
-and so frees room, a pasted prompt's Enter that is due, and events left in the log.
+and so frees room, a pasted prompt's Enter that is due, events left in the log, and a new event,
+100 ms after the last pass began.
 A pass that meets a locked state file keeps that pace for its next try
 ([home.md](home.md#socket-spool-and-lock)).
 
