@@ -97,6 +97,40 @@ export const BlockOnOpen = {
   },
 };
 
+/** A block for another head shows nothing, and the panel says why before any press. */
+export const BlockForAnotherHead = {
+  parameters: {
+    server: pullRoutes(PULL, {
+      [`GET /api/pulls/${ID}/description`]: { ...DESCRIPTION, body: `Why.\n\n<!-- priory-guide -->\n\`\`\`json\n${JSON.stringify({ ...BLOCK, head: "0ld0ld0" })}\n\`\`\`\n<!-- /priory-guide -->\n` },
+      [`POST ${GUIDE}`]: { ...NO_GUIDE, block: "another_head" },
+    }),
+  },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await opened(canvas);
+    await expect(await canvas.findByText("The description's guide is for another head, so it does not show.")).toBeVisible();
+    await expect(canvas.queryByText(/The description holds no guide/)).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Write a guide" })).toBeEnabled();
+    await expect(posts(server).map((request) => request.body)).toEqual([{ only: "block" }]);
+  },
+};
+
+/** A description GitHub did not give says nothing of a block: the panel claims none, and posts nothing. */
+export const DescriptionUnread = {
+  parameters: {
+    server: pullRoutes(PULL, {
+      [`GET /api/pulls/${ID}/description`]: { ...DESCRIPTION, state: "failed", reason: "GitHub did not answer with the description", body: null },
+    }),
+  },
+  play: async ({ canvasElement, server }) => {
+    const canvas = within(canvasElement);
+    await opened(canvas);
+    await canvas.findByText("A guide is one run of haiku, about a minute and 32k tokens. Nothing starts until you press.");
+    await expect(canvas.queryByText(/The description holds no guide/)).toBeNull();
+    await expect(posts(server)).toEqual([]);
+  },
+};
+
 /** A page opened again while the guide runs reads it back as written, and starts nothing. */
 export const ReloadWhileWriting = {
   parameters: { server: pullRoutes(PULL, { [`GET ${GUIDE}`]: RUNNING }) },

@@ -854,11 +854,14 @@ A pull request no task holds has the same four endpoints under
 checks of [Pull request](#pull-request). They differ from a task's in these ways:
 
 - A start reads the pull request from GitHub afresh, so it writes the guide of the newest head. The
-  run reads the diff and the description only: there is no task's request or result.
+  run reads the diff and the description only: there is no task's request or result. When GitHub
+  does not answer, a start answers `503` with `state` `none` and `reason`
+  `GitHub did not answer. Try again in a minute.`, and starts nothing.
 - Body `{"only": "block"}` stores the description's [block](../adapters/github.md#the-review-guide-block)
   for this head when it passes the checks, and starts no run. Without a block that passes, it answers
-  the read above and changes nothing. The page sends it once as it opens, when the description
-  holds a block.
+  the read above and changes nothing. That reply adds `block`: `another_head` when the block names
+  another head, and `refused` when it fails the checks. The page sends it once as it opens, when
+  the description holds a block.
 - A closed or merged pull request starts no run: a start answers `409` with `state` `none` and
   `reason` `the pull request is closed, so no guide starts`. The read with no guide gives the same
   `reason`, with no `head`.

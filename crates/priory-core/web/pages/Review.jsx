@@ -111,8 +111,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     deleted: files.reduce((sum, one) => sum + (one.deleted ?? 0), 0),
   }), [at, files]);
   const description = useDescription(id, Boolean(task));
-  // Whether a pull request's description holds a guide block, which shows on open: null until read.
-  const described = !teammate || description.isPending ? null : String(description.data?.body ?? "").includes("<!-- priory-guide -->");
+  // Whether a pull request's description holds a guide block, which shows on open: null until it
+  // reads, and while it does not, since an unread description says nothing of a block.
+  const described = !teammate || description.data?.state !== "ready" ? null : String(description.data.body ?? "").includes("<!-- priory-guide -->");
   const walk = useWalk(id, { at, files: listed ? files : null, lines: shown.added + shown.deleted, pull: own, wanted: Boolean(own && at), described });
   const [kept, setKept] = useState(false);
   const [treeShows, setTreeShows] = useState("all");

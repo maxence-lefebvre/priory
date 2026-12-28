@@ -41,8 +41,9 @@ reopens or waits on the task's agent. The run gets:
 
 - no tools: `--tools ''`, so it cannot read a file, run a command or reach the network;
 - no MCP server and no settings of the person's (`--strict-mcp-config --setting-sources project`);
-- no secret: the daemon's environment without the factory's own secrets, without any declared
-  secret, and without `GH_TOKEN`, `GITHUB_TOKEN` or their enterprise twins;
+- no declared secret: the daemon's environment without the factory's own secrets, without any
+  declared secret, and without `GH_TOKEN`, `GITHUB_TOKEN` or their enterprise twins. Other
+  variables of the daemon's environment stay, though the run has no tool to read them;
 - an empty folder of its own, `guides/<id>/` under Priory home, and no session kept;
 - no attachment: `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`.
 
@@ -139,13 +140,21 @@ parts differ:
   the five-hour usage window from [`/api/usage`](../reference/serve.md#usage), before a press.
 - A block in the description for this head shows as the page opens: the page asks the server to
   store only the block, which starts no run.
-- A start reads the pull request from GitHub afresh, so the guide is the newest head's. A push after
-  it marks the guide `stale`, as for a task.
+- A start reads the pull request from GitHub afresh, so the guide is the newest head's. When GitHub
+  does not answer, the start runs nothing, since it would read an older head and no description.
+  A push after the start marks the guide `stale`, as for a task.
+- A block that fails its checks, or that marking its hidden characters as `\u{...}` takes over
+  32 KiB, shows nothing, and the panel says so. A press then starts a run. A press also replaces a
+  stored guide that no longer reads.
 - The run reads the diff and the description. Their authors are not the person's agents, so the
   same rules hold with more reason: no tools, no credential, and the text between its markers.
 - A closed or merged pull request starts no run.
 - The `factory.guide.called` record carries the repository and number in place of the task's
-  fields, so the factory's spend caps and costs count the run.
+  fields, so the factory's spend caps and costs count the run, and `priory costs --by repo` puts it
+  under its repository.
+- A task that takes the pull request over, as `priory adopt` and its first run do, holds the guides
+  its pull page started. Its page stops and answers them, and a start from the pull page leaves
+  them with no task again.
 
 ## Another runner's task
 

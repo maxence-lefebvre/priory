@@ -141,7 +141,7 @@ pub(super) fn locate(
 }
 
 /// What a person reads when GitHub did not answer the read of `repo#number` with `error`.
-fn why_unread(repo: &str, number: u64, error: &str) -> String {
+pub(super) fn why_unread(repo: &str, number: u64, error: &str) -> String {
     match pull_body::unread(error) {
         Unread::Missing => match pull_body::repo_readable(repo) {
             Ok(true) => {

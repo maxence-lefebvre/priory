@@ -1,6 +1,6 @@
 //! The review guide of a pull request no task holds, such as a teammate's: started on a press,
-//! written by a run with no tools and no credential, and stopped or answered by its repository and
-//! number (docs/daemon/guides.md, "A pull request no task holds").
+//! written by a run with no tools, no declared secret and no GitHub token, and stopped or answered
+//! by its repository and number (docs/daemon/guides.md, "A pull request no task holds").
 
 use super::diffs::{Repo, git};
 use super::*;
@@ -42,7 +42,8 @@ fn push_feature(repo: &Repo) {
 }
 
 /// The daemon, serving and running guides, with GitHub's address served by the test's
-/// repositories, on an idle machine, with credentials in its environment that a run must not get.
+/// repositories, on an idle machine, with credentials in its environment that a run must not get,
+/// and a variable no factory declares, which a run keeps.
 fn daemon(setup: &mut Setup) -> String {
     let proc = setup.dir.join("proc");
     fs::create_dir_all(proc.join("sys/kernel")).unwrap();
@@ -59,6 +60,7 @@ fn daemon(setup: &mut Setup) -> String {
         .env("GH_TOKEN", "probe-gh")
         .env("GITHUB_TOKEN", "probe-github")
         .env("PROBE_SECRET", "probe-declared")
+        .env("PROBE_UNDECLARED", "probe-undeclared")
         .env("GIT_CONFIG_COUNT", "1")
         .env(
             "GIT_CONFIG_KEY_0",
@@ -140,7 +142,8 @@ fn statuses(setup: &Setup) -> Vec<Record> {
 }
 
 #[test]
-fn a_teammates_guide_starts_on_a_press_in_a_run_with_no_tools_no_secret_and_no_gh_token() {
+fn a_teammates_guide_runs_on_a_press_with_no_tools_declared_secret_or_gh_token_but_keeps_other_variables()
+ {
     let (mut setup, repo, _) = teammates("pull-guide-start");
     // Text in the diff and the description that orders the run about: at worst a wrong guide.
     repo.commit(
@@ -198,6 +201,9 @@ fn a_teammates_guide_starts_on_a_press_in_a_run_with_no_tools_no_secret_and_no_g
     for name in ["GH_TOKEN", "GITHUB_TOKEN", "PROBE_SECRET", "TEST_TOKEN"] {
         assert!(!env.lines().any(|line| line == name), "{name}: {env}");
     }
+    // The scrub unsets what the factory declares and the GitHub tokens: the run has no tool to
+    // read the rest, but it is there.
+    assert!(env.lines().any(|line| line == "PROBE_UNDECLARED"), "{env}");
     let pwd = fs::read_to_string(setup.dir.join("fake/guide-pwd")).unwrap();
     assert!(pwd.trim().ends_with("/guides/1"), "{pwd}");
     assert_eq!(
@@ -357,4 +363,141 @@ fn a_block_shows_with_no_run_a_push_makes_it_older_and_a_closed_or_unknown_one_s
     );
     assert_eq!(calls(&setup), 0, "no run at all");
     assert!(statuses(&setup).is_empty());
+}
+
+/// A block whose texts each hold as many zero-width spaces as stay under 500 characters once
+/// stored as `\u{200b}`: under the 32 KiB limit as written, and over it once stored.
+fn marked_over(head: &str) -> String {
+    let hidden = |n: usize| format!("{n}{}", "\u{200b}".repeat(62));
+    let steps: Vec<Value> = (0..8)
+        .map(|n| {
+            json!({ "title": hidden(n), "file": "a.txt", "lines": "9-11", "text": hidden(n),
+                "more": vec![json!({ "file": "a.txt", "lines": "9-11" }); 4] })
+        })
+        .collect();
+    let questions: Vec<Value> = (0..4)
+        .map(|n| {
+            json!({ "id": hidden(n), "question": hidden(n), "why": hidden(n), "right": 1,
+                "options": (0..6).map(hidden).collect::<Vec<_>>(), "cite": "a.txt:10" })
+        })
+        .collect();
+    let map: Vec<String> = (0..4).map(hidden).collect();
+    let block = json!({ "version": 1, "head": &head[..12], "map": map, "steps": steps,
+        "quiz": { "questions": questions } });
+    format!("<!-- priory-guide -->\n```json\n{block}\n```\n<!-- /priory-guide -->\n")
+}
+
+#[test]
+fn a_block_over_the_limit_once_marked_falls_to_a_run_and_a_press_replaces_a_ready_guide_that_does_not_read()
+ {
+    let (mut setup, _repo, head) = teammates("pull-guide-marked");
+    pull(&setup, &head, "open", &marked_over(&head));
+    // A guide an older daemon stored ready, which no longer reads.
+    let unread = json!({ "guide": { "version": 1, "head": head,
+        "steps": [{ "title": "x".repeat(40_000), "file": "a.txt", "lines": "9-11" }] } });
+    setup
+        .db()
+        .execute(
+            "INSERT INTO guides (repo, pr, head, source, state, guide, ended)
+             VALUES ('owner/repo', 12, ?1, 'description', 'ready', ?2, '2026-11-17T11:00:00Z')",
+            [&head, &unread.to_string()],
+        )
+        .unwrap();
+    answers(&setup, &guide());
+    let address = daemon(&mut setup);
+
+    let before = api(&address, GUIDE);
+    let described = posted(&address, GUIDE, r#"{"only": "block"}"#);
+    let ran_before = calls(&setup);
+    posted(&address, GUIDE, "{}");
+    let read = ended(&address);
+
+    assert_eq!(before["state"], "failed", "{before}");
+    assert!(
+        before["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("the stored guide does not read"),
+        "{before}"
+    );
+    assert_eq!(described["block"], "refused", "{described}");
+    assert_eq!(ran_before, 0, "a block-only start runs nothing");
+    assert_eq!(
+        (&read["state"], &read["source"], &read["id"]),
+        (&json!("ready"), &json!("run"), &before["id"]),
+        "the press replaced the guide that did not read: {read}"
+    );
+    assert_eq!(calls(&setup), 1);
+}
+
+#[test]
+fn a_press_while_github_does_not_answer_starts_nothing() {
+    let (mut setup, _repo, _) = teammates("pull-guide-away");
+    let address = daemon(&mut setup);
+    let read = api(&address, GUIDE);
+    fs::remove_file(setup.dir.join("fake/pull")).unwrap();
+    fs::write(setup.dir.join("fake/pull-fail"), "").unwrap();
+
+    let (status, body) = post(&address, GUIDE, "", "{}");
+
+    assert_eq!(read["state"], "none", "{read}");
+    assert_eq!(status, 503, "{body}");
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        body["reason"],
+        "GitHub did not answer. Try again in a minute."
+    );
+    assert_eq!(api(&address, GUIDE)["state"], "none");
+    assert_eq!(calls(&setup), 0);
+}
+
+#[test]
+fn a_task_that_takes_the_pull_request_over_stops_and_answers_the_guide_its_pull_page_started() {
+    let (mut setup, _repo, _) = teammates("pull-guide-taken");
+    let hold = setup.dir.join("fake/hold");
+    fs::write(&hold, "").unwrap();
+    fs::write(
+        setup.dir.join("fake/handler-probe"),
+        "while [ -e \"$FAKE_DIR/hold\" ]; do sleep 0.1; done\n",
+    )
+    .unwrap();
+    let address = daemon(&mut setup);
+    let running = posted(&address, GUIDE, "{}");
+    eventually("the run starts", || {
+        api(&address, GUIDE)["state"] == "running"
+    });
+    let named = json!({ "guide": running["id"] }).to_string();
+    let not_yet = post(&address, "/api/tasks/1/guide/stop", "", &named);
+
+    // Task 1 takes pull request #12 over, as its claim records it.
+    setup
+        .db()
+        .execute(
+            "UPDATE pull_requests SET resource = 'github:owner/repo#12' WHERE task = 1",
+            [],
+        )
+        .unwrap();
+    let shown = api(&address, "/api/tasks/1/guide");
+    let stopped = posted(&address, "/api/tasks/1/guide/stop", &named);
+    fs::remove_file(&hold).unwrap();
+    // Started again from the pull page, the guide has no task again.
+    answers(&setup, &guide());
+    posted(&address, GUIDE, "{}");
+    ended(&address);
+    let answer = json!({ "guide": running["id"], "question": "1", "option": 1 }).to_string();
+    let right = posted(&address, "/api/tasks/1/guide/answers", &answer);
+
+    assert_eq!(not_yet.0, 409, "{not_yet:?}");
+    assert_eq!(shown["id"], running["id"], "{shown}");
+    assert_eq!(stopped["state"], "stopped", "{stopped}");
+    assert_eq!(right["right"], true, "{right}");
+    let task: Option<i64> = setup
+        .db()
+        .query_row(
+            "SELECT task FROM guides WHERE id = ?1",
+            [running["id"].as_i64()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(task, None);
 }

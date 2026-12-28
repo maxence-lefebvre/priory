@@ -148,8 +148,22 @@ fn at(
             (Some(*id), own_pull(db, *id).map_err(fail)?, located, None)
         }
         Subject::Pull(pull) => {
-            if fresh && let Ok(read) = pull_body::read(&pull.repo, pull.number) {
-                super::description::keep(&pull.repo, pull.number, &read);
+            // A start reads GitHub afresh, for the newest head, description and state. With no
+            // answer, it would spend a run on an older head and an empty description.
+            if fresh {
+                match pull_body::read(&pull.repo, pull.number) {
+                    Ok(read) => super::description::keep(&pull.repo, pull.number, &read),
+                    Err(error) => {
+                        let why = match pull_body::unread(&error) {
+                            pull_body::Unread::Away => AWAY.to_owned(),
+                            _ => pulls::why_unread(&pull.repo, pull.number, &error),
+                        };
+                        return Err(Reply::json(
+                            503,
+                            json!({ "state": "none", "reason": why }).to_string(),
+                        ));
+                    }
+                }
             }
             let located = pulls::locate(db, home, &pull.repo, pull.number).map_err(fail)?;
             let read = pulls::github(&pull.repo, pull.number).ok().map(|read| {
@@ -196,6 +210,9 @@ fn own_pull(db: &Connection, id: i64) -> rusqlite::Result<Option<(String, i64)>>
         .and_then(|pull| pull.rsplit_once('#'))
         .and_then(|(repo, pr)| Some((repo.to_owned(), pr.parse().ok()?))))
 }
+
+/// Why a start found GitHub away, which leaves the guide as it was.
+const AWAY: &str = "GitHub did not answer. Try again in a minute.";
 
 /// Why a closed pull request no task holds starts no guide.
 const CLOSED: &str = "the pull request is closed, so no guide starts";
@@ -283,7 +300,16 @@ pub(super) fn write(
         Err(reply) => return reply,
     };
     let (task, pull) = match &subject {
-        Subject::Task(id) => (*id, None),
+        Subject::Task(id) => match own_pull(db, *id) {
+            Ok(own) => (
+                *id,
+                own.map(|(repo, number)| Pull {
+                    repo,
+                    number: number as u64,
+                }),
+            ),
+            Err(error) => return Reply::error(500, &error.to_string()),
+        },
         Subject::Pull(pull) => (0, Some(pull.clone())),
     };
     let verb = match act {
@@ -359,11 +385,21 @@ fn start(db: &Connection, home: &Path, subject: &Subject, only: Option<Only>) ->
         return Reply::json(200, current.to_string());
     }
     let description = at.description();
-    let block = format::in_description(&description)
-        .filter(|block| block_head(block).is_some_and(|head| at.head.starts_with(&head)));
+    let written = format::in_description(&description);
+    let block =
+        written.filter(|block| block_head(block).is_some_and(|head| at.head.starts_with(&head)));
+    // A block-only start that stores nothing says why the block does not show.
+    let unshown = |why: &str| {
+        let mut current = current.clone();
+        current["block"] = json!(why);
+        Reply::json(200, current.to_string())
+    };
     // No block for this head: a block-only start stores nothing and reads no diff.
     if only == Some(Only::Block) && block.is_none() {
-        return Reply::json(200, current.to_string());
+        return match written {
+            Some(_) => unshown("another_head"),
+            None => Reply::json(200, current.to_string()),
+        };
     }
     let read = diff_read(&at);
     let pull = format::Pull {
@@ -383,7 +419,7 @@ fn start(db: &Connection, home: &Path, subject: &Subject, only: Option<Only>) ->
     });
     let input = match described {
         Some(_) => None,
-        None if only == Some(Only::Block) => return Reply::json(200, current.to_string()),
+        None if only == Some(Only::Block) => return unshown("refused"),
         None if at.closed() => {
             return Reply::json(
                 409,

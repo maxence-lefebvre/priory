@@ -128,7 +128,9 @@ export const GuidePanel = memo(function GuidePanel({ walk, current, lines, commi
     title = "No guide yet";
     const older = read?.stale && read.id ? <>{`The last guide, for commit `}<Sha sha={read.head} />{`, ${read.state === "failed" ? "failed" : "was stopped"}: ${read.reason ?? "no reason given"}. `}</> : null;
     const cost = walk.teammate ? costWords(read?.model, walk.usage) : null;
-    const unblocked = walk.described === false ? <p className="gdnote">{"The description holds no guide for head "}<Sha sha={read?.current_head ?? read?.head} />{"."}</p> : null;
+    const unblocked = read?.block === "another_head" ? <p className="gdnote">{"The description's guide is for another head, so it does not show."}</p>
+      : read?.block === "refused" ? <p className="gdnote">{"The description's guide fails its checks against the diff, so it does not show."}</p>
+      : walk.described === false ? <p className="gdnote">{"The description holds no guide for head "}<Sha sha={read?.current_head ?? read?.head} />{"."}</p> : null;
     const why = walk.teammate ? cost.run : walk.merged ? "This pull request is closed, so no guide starts by itself. A guide can still help you read it."
       : lines < SMALL ? `A small change, ${lines} ${lines === 1 ? "line" : "lines"}: a guide starts on a tap.`
       : !walk.auto ? <>{"Starting a guide when a review opens is off on this device. "}<a href="/menu/appearance">Settings</a></>
