@@ -1,20 +1,120 @@
-// The abbot panel's view model (DESIGN.md, Abbot panel): its parts, whose turn it is, each
-// automation's line, and the conversation built from its journal notes and asks.
+// The abbot panel's view model (DESIGN.md, Abbot panel): its views, whose turn it is, when it
+// wakes, its plan as rungs, and the conversation built from its journal notes and asks.
 import { money } from "./costs.js";
 import { clock, date, today } from "./times.js";
 
-/** The parts of an abbot's page: a phone switches among Talk, Work and Journal, a wide screen's side among Work, Journal and Watching. */
-export const PHONE_TABS = [["talk", "Talk"], ["work", "Work"], ["journal", "Journal"]];
-export const SIDE_TABS = [["work", "Work"], ["journal", "Journal"], ["watching", "Watching"]];
+/** An abbot's three views, each `[name, words, icon]`. */
+export const VIEWS = [["talk", "Talk", "message-text"], ["watching", "Watching", "clock"], ["plan", "Plan", "clipboard-list"]];
 
-/** The part an address's `hash` opens: an entry or the documents open the journal, and each screen has its own first part. */
-export function tabOf(hash, wide) {
+/**
+ * The view an address's `hash` opens, and whether it opens the journal under Watching. The older
+ * parts still land: `#work` on Plan, and `#journal`, `#documents` or `#entry-ID` on the journal.
+ */
+export function viewOf(hash) {
   const name = String(hash ?? "").replace(/^#/, "");
-  if (name === "journal" || name === "documents" || name.startsWith("entry-")) return "journal";
-  if (name === "work") return "work";
-  if (name === "watching") return wide ? "watching" : "work";
-  return wide ? "work" : "talk";
+  if (name === "journal" || name === "documents" || name.startsWith("entry-")) return { view: "watching", journal: true };
+  if (name === "watching") return { view: "watching", journal: false };
+  if (name === "plan" || name === "work") return { view: "plan", journal: false };
+  return { view: "talk", journal: false };
 }
+
+// The daily compaction of its journal, or of a project's, fires as a trigger, but it is no wake a person waits for.
+const compacts = (panel, trigger) => trigger.startsWith(panel.journal) && trigger.endsWith("-compact");
+
+/**
+ * When it wakes next and what fires it: the earliest of its triggers' `next` and its projects'
+ * `next_wake`, `{ at, trigger, when }` for a trigger or `{ at, project }` for a project, else null.
+ */
+export function nextWake(panel) {
+  const triggers = (panel.automations ?? []).filter((each) => each.next && !compacts(panel, each.trigger)).map((each) => ({ at: each.next, trigger: each.trigger, when: each.when }));
+  const projects = (panel.projects ?? []).filter((each) => each.next_wake).map((each) => ({ at: each.next_wake, project: each.name }));
+  return [...triggers, ...projects].sort((a, b) => moment(a.at) - moment(b.at))[0] ?? null;
+}
+
+/** "in 12 minutes" or "in 3 h 5 min" until `iso`, within a day, else null. */
+export function untilWords(iso, now) {
+  const minutes = Math.round((moment(iso) - now) / 60000);
+  if (!iso || minutes < 0 || minutes >= 24 * 60) return null;
+  if (minutes < 1) return "in less than a minute";
+  if (minutes < 60) return `in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  return `in ${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+}
+
+/** A trigger's latest reading: when its newest wake among `wakes` came and what woke it, else null. */
+export function latestReading(automation, wakes) {
+  const wake = (wakes ?? []).find((each) => each.trigger === automation.trigger);
+  if (!wake) return null;
+  const what = String(wake.what || taskLabelOf(wake.key)).replace(/\.$/, "");
+  return `Woke ${today(wake.at) ? "at" : "on"} ${shortTime(wake.at)}: ${what}`;
+}
+
+const taskLabelOf = (key) => String(key ?? "").replace(/^[a-z]+:/, "");
+
+/** What a wake's triage decided, in Priory's words, when the triage left no sentence. */
+export const OUTCOMES = { act: "It acted.", note: "It took a note.", ignore: "It let it go.", ask: "It asked you." };
+
+/**
+ * The triage's sentence for each wake, by wake id, from the journal's `triage` entries. Only this
+ * machine's wakes join: another runner's wake id is `<runner>:<key>`, which no entry names.
+ */
+export function triageSaid(entries) {
+  const said = new Map();
+  for (const entry of entries ?? []) {
+    const body = entry.body && typeof entry.body === "object" ? entry.body : null;
+    if (body?.wake != null && typeof body.summary === "string" && body.summary.trim() && !said.has(body.wake)) said.set(body.wake, body.summary.trim());
+  }
+  return said;
+}
+
+const RUNG = { done: ["done", "Done"], running: ["running", "Running"], your_turn: ["yours", "Your turn"], stopped: ["stopped", "Stopped"], waiting: ["waiting", "Waiting"], next: ["next", "Next"] };
+
+/**
+ * A plan's issues as the ladder's rungs: each one's state in words, "Waiting on ENG-6" for an issue
+ * it names, and the tasks given out for it. The first issue not done is the current rung.
+ */
+export function planRungs(issues) {
+  const first = issues.findIndex((issue) => issue.state !== "done");
+  return issues.map((issue, index) => {
+    const [state, word] = RUNG[issue.state] ?? RUNG.next;
+    const on = state === "waiting" && issue.on?.length ? `Waiting on ${issue.on.join(", ")}` : word;
+    const note = state === "waiting" && !issue.on?.length && issue.waits ? issue.waits : null;
+    return { id: `${issue.id ?? ""}#${index}`, title: issue.title || issue.id || "Untitled issue", state, word: on, facts: issue.id ? [issue.id] : [], note, lock: false, current: index === first, tasks: issue.tasks ?? [], more: issue.tasks_left_out ?? 0 };
+  });
+}
+
+/** The workers that no issue of `projects` lists, so each task an abbot gave out shows once. */
+export function unplaced(workers, projects) {
+  const placed = new Set((projects ?? []).flatMap((project) => (project.issues ?? []).flatMap((issue) => (issue.tasks ?? []).map((task) => String(task.id)))));
+  return (workers ?? []).filter((worker) => !placed.has(String(worker.id)));
+}
+
+/** Today's spend against its day cap, for the meter: `{ share, words }`, else null with no day cap. */
+export function dayMeter(spend) {
+  if (!spend || spend.day == null) return null;
+  const sum = (dollars) => amount(dollars, spend.rate);
+  return { share: spend.day > 0 ? spend.today / spend.day : 1, words: `${sum(spend.today)} of ${sum(spend.day)} today`, short: `${sum(spend.today)} / ${sum(spend.day)}` };
+}
+
+/**
+ * The directory row's third line: its state in a word when that matters, when it wakes next and how
+ * far its plan has come, each said once.
+ */
+export function directoryLine(panel, now) {
+  const turn = turnOf(panel, now);
+  const word = { paused: "Paused", capped: "Capped", awake: "Awake now", retired: "Retired", silent: `${panel.from?.runner} is silent`, elsewhere: null, asleep: null }[turn.word] ?? null;
+  const wake = nextWake(panel);
+  const next = wake ? `next wake ${nextLabel(wake.at)}` : (panel.automations ?? []).some((each) => !compacts(panel, each.trigger)) ? null : "no trigger";
+  const plans = (panel.projects ?? []).map((project) => project.progress).filter(Boolean);
+  const done = plans.reduce((sum, plan) => sum + plan.done, 0);
+  const planned = plans.reduce((sum, plan) => sum + plan.planned, 0);
+  const plan = planned ? `${done} of ${planned} steps done` : null;
+  const line = [word, next, plan].filter(Boolean).join(", ");
+  // A machine's name keeps its own case.
+  return turn.word === "silent" ? line : line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+/** How many of its open items are asks. */
+export const askCount = (panel) => (panel.needs ?? []).filter((item) => item.kind === "ask").length;
 
 /** "16:00" today, else "Mon 09:00". */
 export function nextLabel(iso) {
@@ -125,7 +225,7 @@ export function turnOf(abbot, now) {
   const needs = abbot.needs ?? [];
   const wake = abbot.wakes?.[0];
   // Its daily compaction is no wake.
-  const next = (abbot.automations ?? []).filter((each) => each.trigger !== `${abbot.journal}-compact`).map((each) => each.next).filter(Boolean).sort()[0];
+  const next = (abbot.automations ?? []).filter((each) => !compacts(abbot, each.trigger)).map((each) => each.next).filter(Boolean).sort()[0];
   if (abbot.state === "paused") return { word: "paused", words: "Paused by its breaker until you answer its ask.", at: abbot.state_since };
   if (needs.length) return { word: `${needs.length} yours`, yours: needs.length, words: withoutOptions(needs[0].what), at: needs[0].since };
   if (abbot.state == null) return { word: "elsewhere", words: "Its state shows on the machine that runs it." };
@@ -231,13 +331,11 @@ export function pressPhase(phase, event, distance = 0) {
   return phase === "armed" ? "lifted" : null;
 }
 
-/** A project tab's count, progress bar and status line, from `GET /api/abbots/{id}`'s `projects`. */
+/** A project's facts beside its plan: its workers against their cap, its next daily wake, and what a missing plan says. */
 export function projectView(project) {
-  const plan = project.progress;
-  const progress = plan ? { ...plan, percent: plan.planned ? Math.round((plan.done / plan.planned) * 100) : 0, name: `${plan.done} of ${plan.planned} issues done` } : null;
   const { running, max } = project.workers ?? {};
   const workers = running == null ? null : max == null ? `${running} ${running === 1 ? "worker" : "workers"} running.` : `${running} of ${max} workers running.`;
-  const wake = project.next_wake ? `Next wake at ${clock(project.next_wake)}.` : null;
-  const empty = plan ? (project.next.length ? null : "Every planned issue is done.") : project.plan_text ? null : "No plan yet. Its daily wake writes one.";
-  return { count: plan ? `${plan.done}/${plan.planned}` : project.plan_text ? null : "no plan", progress, line: [workers, wake].filter(Boolean).join(" "), empty };
+  const wake = project.next_wake ? `Its daily wake is at ${clock(project.next_wake)}.` : null;
+  const empty = project.progress || project.plan_text ? null : "No plan yet. Its daily wake writes one.";
+  return { line: [workers, wake].filter(Boolean).join(" "), empty };
 }
