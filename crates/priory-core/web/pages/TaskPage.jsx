@@ -364,7 +364,8 @@ export const TaskPage = memo(function TaskPage({ id }) {
       {top}
       <div className={wide ? "tpanes" : "tone"}>
         <div className="tmain">
-          <div className="scroll" id="task-scroll" ref={scroll}>
+          {/* A done task may hold nothing to focus, so the page scrolls from the keyboard itself. */}
+          <div className="scroll" id="task-scroll" ref={scroll} tabIndex={0}>
             <div className="tcol">
               <Head task={task} runner={runner} />
               {error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}

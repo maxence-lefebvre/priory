@@ -527,8 +527,7 @@ pub(super) fn route(
                 let Some(mut task) = listing::task(db, id)? else {
                     return Ok(None);
                 };
-                let spent = crate::spend::spent_by_task(db, &served.book, id)?;
-                task["spent_usd"] = serde_json::json!((spent * 10_000.0).round() / 10_000.0);
+                task["spent_usd"] = crate::spend::spent_usd(db, &served.book, id)?.into();
                 Ok(Some(task))
             })
             .and_then(|task| crate::diff::attach(db, home, id, task)),
