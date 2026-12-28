@@ -8,9 +8,11 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 /// The label a person's mark writes.
 pub const MARKED_WRONG: &str = "marked-wrong";
+/// The label a person's review comment writes when it says the work was wrong.
+pub const COMMENTED_WRONG: &str = "commented-wrong";
 
-/// The evidence of each mark of `task` that no clear withdrew, oldest first.
-pub(crate) fn marks(db: &Connection, task: &str) -> rusqlite::Result<Vec<String>> {
+/// The evidence of each `label` record of `task` that no clear withdrew, oldest first.
+pub(crate) fn marks(db: &Connection, task: &str, label: &str) -> rusqlite::Result<Vec<String>> {
     db.prepare(
         "SELECT json_extract(event, '$.data.evidence') FROM trace
          WHERE type = 'factory.step.labeled' AND json_extract(event, '$.data.task') = ?1
@@ -20,7 +22,7 @@ pub(crate) fn marks(db: &Connection, task: &str) -> rusqlite::Result<Vec<String>
            AND json_extract(event, '$.data.label') = ?2), 0)
          ORDER BY seq",
     )?
-    .query_map([task, MARKED_WRONG], |row| row.get(0))?
+    .query_map([task, label], |row| row.get(0))?
     .collect()
 }
 
@@ -102,11 +104,13 @@ pub fn mark(
     Ok(format!("task {task} marked wrong: {evidence}"))
 }
 
-/// Withdraws every mark of `task` that no clear withdrew yet.
+/// Withdraws every `label` record of `task` that no clear withdrew yet: `marked-wrong` or
+/// `commented-wrong`.
 pub fn clear(
     db: &mut Connection,
     factory: &Factory,
     task: i64,
+    label: &str,
     now: Timestamp,
 ) -> Result<String, String> {
     let error = |error: rusqlite::Error| error.to_string();
@@ -114,12 +118,19 @@ pub fn clear(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
-    if marks(&tx, &task.to_string()).map_err(error)?.is_empty() {
-        return Err(format!("task {task} is not marked wrong"));
+    let said = match label {
+        COMMENTED_WRONG => "commented wrong",
+        _ => "marked wrong",
+    };
+    if marks(&tx, &task.to_string(), label)
+        .map_err(error)?
+        .is_empty()
+    {
+        return Err(format!("task {task} is not {said}"));
     }
-    trace::unlabeled(&tx, &trace(factory), task, MARKED_WRONG, &now.to_string()).map_err(error)?;
+    trace::unlabeled(&tx, &trace(factory), task, label, &now.to_string()).map_err(error)?;
     tx.commit().map_err(error)?;
-    Ok(format!("task {task} is no longer marked wrong"))
+    Ok(format!("task {task} is no longer {said}"))
 }
 
 /// `POST /api/tasks/{id}/label` on the daemon's socket: `{"label": {"task", "evidence", "happened",
@@ -155,6 +166,6 @@ pub fn apply(
             request.happened.as_deref(),
             now,
         ),
-        None => clear(db, factory, request.task, now),
+        None => clear(db, factory, request.task, MARKED_WRONG, now),
     }
 }
