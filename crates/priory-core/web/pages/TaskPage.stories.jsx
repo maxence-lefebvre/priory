@@ -1,5 +1,6 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
+import { later, tap } from "../.storybook/hands.js";
 import { keyOf } from "../queries.js";
 import { flows } from "../reads/flows.js";
 import { TaskPage } from "./TaskPage.jsx";
@@ -23,6 +24,8 @@ const ASK = { id: 41, task: 320, key: "ENG-320", state: "open", revision: 1, que
 const PLAN = "# Plan: export invoices as PDF\n\n1. Stream each invoice to the PDF writer, page by page.\n2. Add a month filter to the export dialog.\n3. Keep the CSV export as it is.";
 const PLAN_ASK = { ...ASK, id: 42, step: "approve-plan", question: "Approve the plan for the PDF export?", text: "The plan streams each page, so 400 invoices export under 300 MB.", options: ["approve", "revise"], recommendation: "approve", rationale: "It keeps the CSV export as it is.", tradeoff: null, approves_plan: true };
 const MERGE_ASK = { ...ASK, id: 43, step: "open-pr", question: "Merge #279 into main?", text: "Screen readers now announce each invoice page.\n\n- 4 files, 120 lines\n- 9 checks passed", options: ["merge", "wait"], recommendation: "merge", rationale: "CI is green on the head commit, and the review step passed.", tradeoff: "A merge cannot be undone from here.", risk: ["irreversible"] };
+const COMMAND_ASK = { ...ASK, id: 45, step: "deploy", question: "Deploy the export to staging?", options: ["deploy", "wait"], recommendation: "deploy", command: { argv: ["./deploy", "staging", "--service", "invoice-export"], target: "worktree", dir: "/srv/shop", runs: ["deploy"] } };
+const COLUMN_ASK = { ...COMMAND_ASK, id: 46, options: ["deploy to the staging cluster now", "wait for the next release"], recommendation: "deploy to the staging cluster now", command: { ...COMMAND_ASK.command, runs: ["deploy to the staging cluster now"] } };
 const SHOT = { path: ".priory/after.png", alt: "The second page of a long invoice", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/44/pictures/0?v=${"a".repeat(64)}`, reason: null };
 const PICTURE_ASK = { ...ASK, id: 44, step: "review", review: true, question: "Does the second page look right?", text: "The address now wraps under the logo.\n\n![The second page of a long invoice](.priory/after.png)", options: ["looks right", "change it"], recommendation: "looks right", rationale: "It matches the first page's margins.", tradeoff: null, pictures: [SHOT] };
 const waiting = (ask, fields = {}) => ({ ...BASE, state: "asleep", step: ask.step, turn: { party: "you", why: ask.question, since: ago(3), on: { kind: "ask", id: ask.id } }, runs: RUNS.map((each) => (each.ended ? each : { ...each, step: ask.step, ended: ago(3), end: "asked" })), asks: [ask], ...fields });
@@ -32,6 +35,8 @@ const TASKS = {
   plan: waiting(PLAN_ASK, { plan_file: { ask: 42, revision: 1, step: "plan", run: 1, files: [{ path: "/w/320/.priory/plan.md", text: PLAN, truncated: false }], comments: [] } }),
   merge: waiting(MERGE_ASK),
   picture: waiting(PICTURE_ASK),
+  command: waiting(COMMAND_ASK),
+  column: waiting(COLUMN_ASK),
   remote: { id: undefined, key: "ENG-264", runner: "laptop", hold: "kept", workflow: "triage", step: "inspect", state: "running", lane: "shop/api", tldr: "Find why checkout slows on Mondays", turn: { party: "agent", why: "inspect", since: ago(12) }, last_seen: ago(1) },
   done: { ...BASE, state: "done", step: "done", turn: null, doing: null, runs: [...RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(4), end: "moved" })), run(7, "open-pr", 3, 2)] },
 };
@@ -194,6 +199,37 @@ export const RunningPhoneEnd = {
 /** Your turn: the ask under the agent's face, and the dock that answers it. */
 export const YourTurn = { ...story("yours", "desktop"), play: asked(ASK) };
 export const YourTurnPhone = { ...story("yours", "phone"), play: asked(ASK) };
+/** A command to run: armed, it stands full width under the paired options, which stay side by side. */
+export const CommandArmed = {
+  ...story("command", "phone"),
+  play: async ({ canvasElement, step }) => {
+    const deploy = await within(canvasElement).findByRole("button", { name: /^deploy/ });
+    await later(600);
+    await step("the first tap shows the command under both options", async () => {
+      await tap(deploy);
+      const command = await waitFor(() => canvasElement.querySelector(".tdock .cmd") ?? Promise.reject(new Error("no command yet")));
+      const options = canvasElement.querySelector(".tdock .card-opts");
+      const wait = within(options).getByRole("button", { name: /^wait/ });
+      await expect(command.getBoundingClientRect().width).toBeGreaterThan(options.clientWidth - 2);
+      await expect(wait.getBoundingClientRect().top).toBe(deploy.getBoundingClientRect().top);
+      await expect(command.getBoundingClientRect().top).toBeGreaterThanOrEqual(wait.getBoundingClientRect().bottom);
+    });
+  },
+};
+/** In a column, the command stands right under the armed option, which keeps the focus for the second press. */
+export const CommandColumn = {
+  ...story("column", "phone"),
+  play: async ({ canvasElement, step }) => {
+    const deploy = await within(canvasElement).findByRole("button", { name: /^deploy/ });
+    await later(600);
+    await step("the first tap keeps the focus on the option, with the command next to it", async () => {
+      deploy.focus();
+      await tap(deploy);
+      await waitFor(() => expect(canvasElement.querySelector('.tdock [data-answer="0"] + .cmd')).not.toBeNull());
+      await expect(canvasElement.querySelector('.tdock [data-answer="0"]')).toHaveFocus();
+    });
+  },
+};
 /** A plan to approve: the plan reads under the ask, as on the Desk. */
 export const PlanToApprove = {
   ...story("plan", "desktop"),

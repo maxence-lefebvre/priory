@@ -106,7 +106,8 @@ it. A task that owns the key only through a wait does not, and the request creat
 A [comment or review trigger](../reference/triggers.md#comments-and-reviews) requests a task for
 each comment it matches. The request joins a task that already has the comment, as `coalesced`: the
 task the comment's own event reached, kept, woke or reopened, else any active task that owns the
-pull request. When the pull request's newest task failed or was dropped, the request is `ignored`,
+pull request. It never joins a task that [only waits](waits.md#a-wait-claims-no-work) on the pull
+request, unless the comment reopened it. When the pull request's newest task failed or was dropped, the request is `ignored`,
 and `priory revive` brings that task back. Otherwise it creates a task keyed by the pull request,
 which subscribes to it. So a second comment goes to that task, and the trigger's second request
 is `coalesced` on it. A `priory request --key github:owner/name#42` keys and subscribes its task the

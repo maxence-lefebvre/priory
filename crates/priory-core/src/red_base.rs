@@ -237,6 +237,7 @@ pub(crate) fn timed_out(
         let ask = crate::breaker::Ask {
             task,
             run: None,
+            resource: Some(&resource),
             name: &name,
             question: &question,
             title: &title,

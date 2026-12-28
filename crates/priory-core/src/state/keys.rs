@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 /// The events a task's subscription to its own key carries: what people say, edit, close and take
 /// out of a view. Checks,
@@ -486,7 +487,8 @@ pub(crate) fn keyed(tx: &Transaction, key: Option<&String>) -> rusqlite::Result<
 }
 
 /// The tasks a comment trigger's task request joins: the one its source event reached, kept or
-/// reopened, then every active task that owns its pull request.
+/// reopened, then every active task that owns its pull request. A task that only waits on the pull
+/// request is none of them, unless the event reopened it.
 pub(super) fn joined(
     tx: &Transaction,
     message: &Message,
@@ -494,12 +496,30 @@ pub(super) fn joined(
 ) -> rusqlite::Result<Vec<Task>> {
     let reached = tx
         .query_row(
-            "SELECT task FROM inbox WHERE id = ?1 AND task IS NOT NULL",
+            "SELECT task, outcome = 'reopened' FROM inbox WHERE id = ?1 AND task IS NOT NULL",
             [message.data["source"].as_str()],
-            |row| Ok(Task { id: row.get(0)? }),
+            |row| Ok((Task { id: row.get(0)? }, row.get(1)?)),
         )
         .optional()?;
-    Ok(reached.into_iter().chain(owners(tx, resources)?).collect())
+    let owners = owners(tx, resources)?.into_iter().map(|task| (task, false));
+    let mut joined = Vec::new();
+    for (task, reopened) in reached.into_iter().chain(owners) {
+        if reopened || !only_waits(tx, task.id, resources)? {
+            joined.push(task);
+        }
+    }
+    Ok(joined)
+}
+
+/// The pull requests and issues an active task works on, more than by waiting for a merge.
+pub(crate) fn worked(db: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+    db.prepare(&format!(
+        "SELECT DISTINCT held.resource FROM owned AS held JOIN tasks ON tasks.id = held.task
+         WHERE tasks.state NOT IN ('done', 'failed', 'dropped')
+         AND held.resource GLOB 'github:*#*' AND NOT {WAITS_ONLY}"
+    ))?
+    .query_map([], |row| row.get(0))?
+    .collect()
 }
 
 /// Whether a comment's task request `message` joins a task here: the one its comment reached, an

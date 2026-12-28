@@ -338,7 +338,11 @@ fn with_why(mut described: [Option<String>; 4], why: Option<String>) -> [Option<
 }
 
 /// Stores `links` as ask `id`'s, in place of the ones it had.
-fn store_links(tx: &Transaction, id: i64, links: &[crate::links::Link]) -> rusqlite::Result<()> {
+pub(crate) fn store_links(
+    tx: &Transaction,
+    id: i64,
+    links: &[crate::links::Link],
+) -> rusqlite::Result<()> {
     tx.execute("DELETE FROM ask_links WHERE ask = ?1", [id])?;
     if let Some(links) = crate::links::stored(links) {
         tx.execute(
