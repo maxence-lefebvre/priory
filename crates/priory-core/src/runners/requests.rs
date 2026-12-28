@@ -166,7 +166,7 @@ pub(super) fn requested(
 }
 
 /// Keeps the newest watch posting of another runner of the factory, which names the pull requests
-/// and branches its tasks own. A view-only machine keeps every runner's.
+/// and branches its tasks work on. A view-only machine keeps every runner's.
 pub(crate) fn posted(tx: &Transaction, message: &Message, trace: &Trace) -> rusqlite::Result<()> {
     let Some(runner) = message.data["runner"].as_str().filter(|runner| {
         trace.factory.runners.len() > 1
@@ -176,8 +176,10 @@ pub(crate) fn posted(tx: &Transaction, message: &Message, trace: &Trace) -> rusq
         return Ok(());
     };
     tx.execute("DELETE FROM postings WHERE runner = ?1", [runner])?;
-    let resources = message.data["watches"].as_array().into_iter().flatten();
-    for resource in resources.filter_map(|watch| watch["resource"].as_str()) {
+    let watches = message.data["watches"].as_array().into_iter().flatten();
+    // A comment's request never goes to a task that only waits on the pull request.
+    let worked = watches.filter(|watch| watch["only_waits"] != true);
+    for resource in worked.filter_map(|watch| watch["resource"].as_str()) {
         tx.execute(
             "INSERT OR IGNORE INTO postings (runner, resource, time) VALUES (?1, ?2, ?3)",
             params![runner, resource, message.time.to_string()],

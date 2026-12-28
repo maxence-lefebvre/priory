@@ -289,7 +289,7 @@ fn judge(
         if state == "done" {
             crate::tools::reopen_red(tx, trace, task, seq, &resource, None)?;
         }
-        stop(tx, factory, task, (&before, head), &failures)?;
+        stop(tx, factory, task, &resource, (&before, head), &failures)?;
         record(tx, task, (&resource, head), &failures, seq, true)?;
         return Ok((state == "done").then_some(task));
     }
@@ -522,12 +522,13 @@ fn repeated(
     }))
 }
 
-/// Asks a person instead of telling `task` again of `failures`, which failed at `at.1` as at the
-/// head `at.0` before it.
+/// Asks a person instead of telling `task` again of `failures`, which failed on `resource` at
+/// `at.1` as at the head `at.0` before it.
 fn stop(
     tx: &Transaction,
     factory: &Factory,
     task: i64,
+    resource: &str,
     at: (&str, &str),
     failures: &[String],
 ) -> rusqlite::Result<()> {
@@ -546,6 +547,7 @@ fn stop(
     let ask = crate::breaker::Ask {
         task,
         run: None,
+        resource: Some(resource),
         name: &name,
         question: &question,
         title: &title,

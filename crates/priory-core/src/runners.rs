@@ -459,20 +459,7 @@ mod tests {
                 [PULL_REQUEST],
             )
             .unwrap();
-        let mut posted = crate::watches::Posted::default();
-        crate::watches::post(
-            &mut pair.dbs[1],
-            "b",
-            &std::collections::BTreeSet::new(),
-            Timestamp::now(),
-            &mut posted,
-        )
-        .unwrap();
-        let published = Published::default();
-        flush(&pair.dbs[1], &published).unwrap();
-        for message in published.0.into_inner() {
-            pair.publish(message, 0);
-        }
+        post_watches(&mut pair, 1);
 
         // `a` reads the comment first, as it would claim first.
         pair.comment(0);
@@ -494,6 +481,59 @@ mod tests {
             )
             .unwrap();
         assert_eq!(claims, 0);
+    }
+
+    /// Posts runner `index`'s watches on the log.
+    fn post_watches(pair: &mut Pair, index: usize) {
+        crate::watches::post(
+            &mut pair.dbs[index],
+            RUNNERS[index],
+            &std::collections::BTreeSet::new(),
+            Timestamp::now(),
+            &mut crate::watches::Posted::default(),
+        )
+        .unwrap();
+        let published = Published::default();
+        flush(&pair.dbs[index], &published).unwrap();
+        for message in published.0.into_inner() {
+            pair.publish(message, index);
+        }
+    }
+
+    /// The tasks a comment on pull request #3 starts, `a` reading it first, while a task of each
+    /// runner in `waiting` has an open wait of `kind` on it.
+    fn started_beside_waits(kind: &str, waiting: &[usize]) -> i64 {
+        let mut pair = Pair::new();
+        for &index in waiting {
+            let key = format!("cli:{index}");
+            pair.request(&key, "cli", "", index);
+            pair.dbs[index]
+                .execute_batch(&format!(
+                    "INSERT INTO owns (task, resource) SELECT id, '{PULL_REQUEST}' FROM tasks WHERE key = '{key}';
+                     INSERT INTO runs (id, task, step, agent, tmux, session)
+                       SELECT 1, id, 's', 'a', 'priory-1', 's' FROM tasks WHERE key = '{key}';
+                     INSERT INTO waits (run, task, kind, resource)
+                       SELECT 1, id, '{kind}', '{PULL_REQUEST}' FROM tasks WHERE key = '{key}';"
+                ))
+                .unwrap();
+        }
+        for &index in waiting {
+            post_watches(&mut pair, index);
+        }
+
+        pair.comment(0);
+
+        pair.keyed(PULL_REQUEST).iter().sum()
+    }
+
+    #[test]
+    fn a_comment_starts_one_task_when_tasks_on_both_runners_only_wait_for_the_merge() {
+        assert_eq!(started_beside_waits("pull_request", &[0, 1]), 1);
+    }
+
+    #[test]
+    fn a_comment_starts_no_task_when_a_task_on_another_runner_waits_on_the_checks() {
+        assert_eq!(started_beside_waits("checks", &[1]), 0);
     }
 
     #[test]

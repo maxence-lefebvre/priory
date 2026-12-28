@@ -47,6 +47,13 @@
       "additionalProperties": false,
       "description": "One resource a runner watches.",
       "properties": {
+        "only_waits": {
+          "description": "True for an open wait or hold on a pull request no active task of the runner works on, so\nanother runner may start a task for a comment on it. Absent on any other watch.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "rank": {
           "description": "Which the intake reads first when a source limits its reads: 0 for an open wait or hold, 1\nfor an active task, 2 for a task that ended, 3 for a pull request a task owned that closed in\nthe last 7 days, whose reviews and comments the intake still reads.",
           "format": "uint8",

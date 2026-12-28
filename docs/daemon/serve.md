@@ -110,6 +110,37 @@ that is at most 2 seconds old. A listing carries an `ETag` of its content withou
 the revision in `Priory-Revision`, so a client that sends the tag back gets `304` when only other
 rows changed.
 
+The Desk, `/api/asks` and `/api/tasks` keep their body longer, until a table their read used
+changes. While the server computes one of them, SQLite's authorizer names each table the read's
+statements use. Three triggers on each such table count its inserts, updates and deletes in
+`table_revisions`, in the same transaction as the change, so a write from any process counts,
+a command's included. The body stands while those counts and the schema's version stay the same,
+within the minute its key names, since some of what these listings show follows the clock and the
+disk. It is served with the revision of now, which the write guard checks. A read that uses a
+table without the triggers, or a body with a held answer's `left_ms` countdown, keeps the 2
+seconds above. A migration changes the schema's version, so every kept body goes, and a restart
+starts with none. A body that a request waited for while another computed it keeps the revision
+it was read at when its tables moved since, so the page reads again and the write guard refuses
+an act sent with that revision.
+
+A value that follows the clock or the disk can stay old on an open page past its minute. The page
+reads again only when the revision moves, or once a minute while it is shown, and a kept body of
+the same minute answers both. So an open page can show it up to 2 minutes late, or until the next
+revision move after its minute, whichever comes first. These values follow the clock or the disk
+with no write of their own:
+
+- a prompt held back by a dialog, which the Desk lists after 30 seconds;
+- a claim that has not come back from the log, an alarm after 15 minutes;
+- another runner whose lease lapsed;
+- the age a stall's or a jam's line shows, and an ask's risk estimate;
+- a closed ask or task leaving the default listing after 7 days;
+- a desk item for a worktree, which follows the disk.
+
+Every other change the clock makes comes with a write to a table these listings read, so it shows
+at once: a stall turning an alarm writes `stall_alarms`, a jam's alarm `jams`, a snooze's end
+`snoozes`, a hold's or a wait's time the task's rows, a pause's end `pause_ends`, and a held
+answer coming due `pending_answers`.
+
 The daemon also raises the revision for two changes the clock makes: a snoozed item coming back,
 and an ended task leaving the queue's `ended` list after a day. Two things still change a listing
 without a new revision: a closed ask or task leaving the default listing after 7 days, and a desk

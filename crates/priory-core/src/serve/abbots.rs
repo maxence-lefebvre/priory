@@ -226,7 +226,7 @@ mod tests {
         let read = |now: Timestamp| -> Value {
             let request = Request::get("/api/abbots/lookout", Instant::now());
             let key = shared_key(&request, now).unwrap();
-            let reply = shared.read(&db, &factory, &key, &request, || {
+            let reply = shared.read(&db, &factory, (&key.0, key.1), &request, || {
                 let body = abbots.show(&db, std::path::Path::new("/nonexistent"), "lookout", now);
                 crate::shared::tagged(body.unwrap().unwrap())
             });
