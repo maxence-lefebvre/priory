@@ -30,7 +30,7 @@ Each component's rules are under [Components](#components), in this order:
 - [Turn marks](#turn-marks)
 - [State tile](#state-tile)
 - [Explorer list](#explorer-list)
-- [Desk](#desk)
+- [Desk](#desk), with [Quick run](#quick-run)
 - [Factory menu](#factory-menu)
 - [Search](#search)
 - [Memory candidates](#memory-candidates)
@@ -55,6 +55,8 @@ Each component's rules are under [Components](#components), in this order:
 - [Faces](#faces)
 - [Task detail](#task-detail)
 - [Batch page and lane graph](#batch-page-and-lane-graph)
+- [Title bar](#title-bar)
+- [Ladder](#ladder)
 - [Panel chrome](#panel-chrome)
 - [Terminal pane](#terminal-pane)
 - [Reports and tables](#reports-and-tables)
@@ -560,7 +562,9 @@ A filter steps through its own rows.
 - **List.** "Your turn" at `--type-page` with its count in `--text-3`, then the filters All,
   Quick, Read and Stopped as chips with their counts, and Later once something is put off. All
   holds every turn, and each turn is in one of the other three: Quick holds the asks a tap
-  answers, Read the asks and reports to read first, and Stopped the stopped work. Each row is
+  answers with nothing to read first, Read the asks and reports to read first, and Stopped the
+  stopped work. An ask is to read when it has more than 4 options, a command, a plan, a picture,
+  a link or a text over 280 characters (`quickAsk` in `desk.js`). Each row is
   56 px: the icon of the turn's kind in its colour, its title on one line, its age, then its key
   and one sentence, such as "The agent recommends staging-b", the command its answer runs, or why
   its task stopped. A stopped task's title is its task's, never its reason. The kinds are Stopped
@@ -569,7 +573,10 @@ A filter steps through its own rows.
   `--action-text`), in that order of precedence: `turnKind` in `desk.js` picks one. The open
   row is marked in `--action-soft` with a 3 px `--action` edge. From 1024 px the list is
   `clamp(325px, 27vw, 430px)` wide, and 288 px from 600 px. The Desk's place, the list's count and
-  the app icon's badge show one number: the person's turns.
+  the app icon's badge show one number: the person's turns. An ask whose answer is held leaves
+  every count and its row at once, and an Undo brings it back to its place. "Quick run", an outlined
+  button with the bolt and its count, ends the list's head and opens [Quick run](#quick-run). It
+  is absent when Quick run would take no ask.
 - **Reader bar.** The turn's key and "Task", which opens its task (`T`), "2 of 9" in `--text-3`,
   and Previous and Next turn as icon buttons named with `K` and `J`, a disabled link at either end.
 - **Reader.** The context line: the kind's name on a chip on its colour's soft ground, such as
@@ -651,6 +658,44 @@ A filter steps through its own rows.
   presses nothing for 600 ms after a sheet or the search closes. From 600 px the bar under the
   list names `J` `K` move, `1` to `9` answer and `Z` undo, and "? keys" opens the rest. It fits a
   288 px list on one line.
+
+<a id="quick-run"></a>**Quick run**, at `/?view=run`, answers short asks one after another. It
+takes the asks of the Quick filter whose every option `holdable` in `asks.js` sends on one tap
+with Undo: never a merge or another irreversible ask, another runner's ask, a review ask or an
+option that runs a command. It takes the page's whole width, with no reader beside it.
+
+- **Bar.** Desk, which goes back, "Quick run" at `--type-page` with "3 left" in `--text-3`, the
+  keys from 600 px, and Previous and Next ask as icon buttons.
+- **Rows.** One per ask, in the order the run first showed them: an ask that comes in joins the
+  end. Its first line holds the agent's face, the ask's key, which opens it on the Desk, and its
+  title in `--type-pane-question`; on a phone the title takes its own line. Then the agent's name,
+  with its machine only when that is not this one, before its rationale or short text, and
+  "Trade-off · ...". Every option shows, as the reader's dock draws them: wrapped at the row's
+  right, 43 % of it at most; below 900 px of page at the left under the text; on a phone stacked
+  at full width. No row cuts them to "N options". The ask in focus is framed with a 2 px
+  `--action` edge on `--bg`, and only its options show their digits and a filled recommended
+  option. The page's ground is `--surface`.
+- **An answer** sends on one press, held 5 s, and its row becomes its held strip in place, with
+  its own countdown and Undo; the focus moves to the next ask. Once it sends, the row says
+  "Answered staging-b. Sent." An Undo brings the row back. A phone's Undo shows no `Z`.
+- **Nothing moves on its own.** A row that gets shorter without the person's act (its strip ends,
+  another device answers it, its options change) keeps its height until the person's next move or
+  answer, so a press aimed before lands on the same option after.
+- **Rows that leave.** An ask answered on another device says "Answered elsewhere", with no Undo.
+  An ask whose options can no longer all be undone, by a new revision or because the daemon
+  refused the hold, says "Needs reading now" with Open it, and nothing arms on the run. A new
+  revision whose options can still be undone says "The question changed" and takes no press for
+  600 ms. An answer that did not go keeps its ask, says why, and links back to it on the Desk.
+- **Offline.** The app's own line says it reconnects and when the last update came. The options
+  are disabled, the recommended one is no longer filled, and only the ask in focus says
+  "Reconnect to answer." A press sends and holds nothing.
+- **None left.** "No quick asks left." in `--type-hero`, how many asks the person answered here,
+  and Back to Desk, above the rows, so each held strip keeps its Undo.
+- **Keys and touch.** `J` and `K` move round the asks left, `1` to `9` answer the ask in focus,
+  and `Z` takes back the newest answer still held, then the one before. No digit and no tap
+  answers for 600 ms after the rows move: a move, an answer, `Z`, or an answer's strip that lands
+  with a slow reply. A second tap of a double tap so lands on nothing. A sideways swipe of more than 65 px moves to the next or previous ask
+  and never answers, also when it ends on an option.
 
 With no turn, the Desk is caught up. "You're caught up." in `--type-hero`, a line naming how many
 tasks are with agents or the world and when the person's last answer went out, then Add a task
@@ -1896,8 +1941,9 @@ it is. It replaces the Tasks, Runs, Queue and Terminal pages. A view file's `tas
   turn (`tasks`), each segment as wide as its name and icon need, a Runbooks link, the search box
   and the facet chips State, Lane, Workflow and Runner. The search and the chips share a row:
   beside the title at 1440 px, under it at 1280 px. On a phone the head is one row under the top
-  bar: the control, which fills what is left, Runbooks, and one search button that opens the search
-  and the chips under the head and counts what filters the list. The counts leave the phone. The view lives in the
+  bar: the control, which fills what is left, Runbooks, and one filter button, `list-filter`
+  labelled "Filter tasks", that opens the search and the chips under the head and counts what
+  filters the list. It never shows a second search icon beside the top bar's. The counts leave the phone. The view lives in the
   address as `?view=turn`; the floor has none. The facets and `?q=` live there too, and a letter
   typed replaces the address, so Back leaves Work. `?group=` opens By turn at a group: `agents`,
   `room`, `world` or `you`. The older `?view=machine` opens the floor, and `?view=lane` By turn.
@@ -2008,28 +2054,36 @@ face, and the faces differ in shape as well as colour. An abbot keeps its avatar
 
 ### Task detail
 
-The task page is one thread: what happened to the task, oldest first, with whose turn it is above
-it and the open turn docked under it. It has no tabs. The task keeps one address, `/tasks/<id>`,
+The task page reads top to bottom: a [title bar](#title-bar) with the way back and the task's key,
+the head, the agent's own words or its open ask under its face and name with Steer, the workflow
+as a [ladder](#ladder), and What happened, the thread, oldest first. The terminal and About sit
+beside them on a wide screen, and after the ladder on a phone. The dock under the page answers the
+open ask. It has no tabs, and its whole content sits in 1274 px at most, centered, on the
+`--surface` ground the Desk's reader has; the title bar takes it too. The task keeps one address, `/tasks/<id>`,
 and each entry has an id, so `/tasks/<task>#run-<id>`, `#ask-<id>`, `#result-<run>` and
 `#event-<seq>` open the page at that entry, with its fold open. `#steps`, `#links`, `#inbox` and
 `#trace`, from older links, open the first result, result with links, event or run. The page goes
-there once the task and its asks are read, with the entry under the head that stays in view, and
-keeps it there while late parts draw, until the person scrolls, touches or types.
+there once the task and its asks are read, and keeps it there while late parts draw, until the
+person scrolls, touches or types. With no entry named, it opens at its top.
 
 - The back link names the list the person came from and returns to it, view included: Desk,
-  Work or History. A task page opened first goes back to Work. The batch page does the same.
-- **Head**: the context line, the title, and then the part that stays in view: whose turn it is, the
-  pull request and the stage rail. On a wide screen the whole head stays; on a phone the title
-  scrolls away with the thread, and its turn, pull request and rail stay.
-- Context line: task key in mono, the task's state tile and word, workflow, lane, band, and
-  "batch 4" linking to the batch page when the task is a batch's entry or planning task. It ends
-  with "Answers asks itself at **high**" when the task has an `auto_answer` level.
-- Title in `--type-task`, then the issue's title in `--type-small` and `--text-2` when the task came
+  Work or History. A task page opened first goes back to Work. The batch page does the same. On a
+  wide screen it sits in the title bar, beside the task's key in mono; a phone keeps its own top bar.
+  Both bars end with **More**, a ghost icon button with `more`, the Desk's menu. It holds Cancel
+  task, and Release on another runner's kept task. Cancel's first press arms it in place, "Confirm:
+  Cancel task" in `--danger-text` with its 5 s countdown, and the menu stays open for the second
+  press. A done or failed task has no More.
+- **Head**: the title, the state line, the reason, the pull request and its conflicts. It scrolls
+  with the page.
+- State line: the task's state tile and word, what its turn adds, the task key in mono, "on
+  laptop" for another runner's task, and the lane. It says the state once. A running agent's turn
+  adds nothing, since the byline names the step and the ladder the run, and neither does a turn on
+  the ask the page shows. Any other turn adds its reason, "until 10:00", past a leading "done" or
+  "dropped" that the state word says.
+- Title in `--type-task`, `--type-question` on a phone, then the issue's title in `--type-small` and `--text-2` when the task came
   from an issue and the title does not already say it.
-- **Turn**: the task's [Mark](#mark) and its turn sentence, "Waits on you: which cluster?", on
-  `--raised` with `--radius-md`. A done task's reason drops its leading "done", which "Done:"
-  already says: "Done: acme/shop#198 merged". The task's reason follows in `--text-2` when the
-  turn does not already say it. A live run's entry gives its minutes and no age beside them.
+- The task's reason follows the state line in `--text-2` when the turn does not already say it. A
+  live run's entry gives its minutes and no age beside them.
 - **Pull request**, pinned: one bordered link to it on GitHub, with `--radius-card`: the
   `workflow` icon, `acme/shop#212` in mono and 600, its state and its checks' sum, "open, 1 check
   failing, 1 passed", and `external-link`. A failed sum turns the edge `--danger-text`.
@@ -2043,11 +2097,24 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   quiet acts. With several open pull requests each has its own, named "Rebase #213 and resolve
   conflicts". It shows only where Say does: a done task keeps Say while a pull request is open,
   since a say reopens it on the pull request its text names.
-- **Stage rail**: one cell per step of the task's workflow, in equal columns, each a 3 px top line
-  over its name in 12 px. A done step's line is `--text`, the current step's is its turn's colour
-  with its name in 600 and `aria-current="step"`, and a later step's is `--line`. An irreversible
-  step has `lock` in `--danger-text` before its name. A finished task did every step. A task at no
-  known step, as another runner may post it, draws no rail.
+- **The agent**: its pixel [face](#faces) and name, "Agent · fix", then its own latest words in
+  `--type-body`, or Priory's sentence about the step when it posted none, as the floor's card says
+  it. A done task has no words. While an ask waits on the person, the ask the dock answers stands
+  in for those words, drawn as the [Desk's reader](#desk) draws it: the ask's title as an h2, then
+  "I recommend **Behind a flag**." and why, the ask's text with its pictures, the trade-off, what
+  waits and the plan to approve. The thread then leaves that ask out. Then **Steer**: Say,
+  labelled "Steer builder · read on its next turn", and under it the task's other acts as a quiet
+  row of text buttons in `--text-2`: Resume on a stopped task, Revive on a failed one, Give on
+  another runner's silent task, and the quiet Rebase.
+- **Workflow**: an h2, the [ladder's](#ladder) segments and words, "build: 4 of 6 steps done, step
+  5 is running", and a rung per step of the task's workflow, in the factory's order. Each rung that
+  ran gives its latest run's model, tokens and time, with "2 runs" first when it ran more than once.
+  A step the task came back from reads "Runs again", and the current rung notes "Back from review".
+  Another runner's task draws only the step it is at, and says "laptop keeps each run's model,
+  tokens and time."
+- **About this task**: Machine, Lane and band, Workflow and step, Started or Changed as an age,
+  "2 h ago", "Spent $4.21 so far" from the task's `spent_usd`, the batch, and the level it answers
+  its own asks at.
 - **Thread**: a list of entries on one rail, a 1 px `--line` from each entry's 16 px mark to the
   next. An entry is its mark, a `--text-3` caption line of who or what and its time, then what it
   says. It opens with the issue and the brief, then each run, result, answered ask and event, in
@@ -2057,7 +2124,7 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   mark, "Answered by a person"; auto's, autopilot's, a lead agent's and a session's take the double
   chevron. An answer with no recorded author reads "Answered". A withdrawn ask is an entry too:
   "Ask withdrawn", its question and why, so its notification lands on it.
-- The open ask's entry says what its page says before the options: "asked 3 h" and its "with
+- Another open ask's entry says what its page says before the options: "asked 3 h" and its "with
   <lead>" tag, its risk history line, the lead's note, the trade-off, what waits and "Next." with
   what the agent does after the answer.
 - **Folds**: a finished stretch folds into one entry, "Show 2 runs, 9 events, 1 answer", a ghost
@@ -2071,7 +2138,7 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   than one open ask, at the entry of the ask the dock answers, else at its end, where the open turn
   is. The thread's scroll padding is the sticky head's height, so any scroll to an entry clears it. New entries join at the end and a fold opens in place, so nothing moves
   what the person reads.
-- **Dock**: under the thread, on `--bar` with a top hairline, the open turn's controls. It answers
+- **Dock**: under the page, on `--bar` with a top hairline, only while an ask is open. It answers
   the open ask the address names, else one whose answer is held, else the oldest not snoozed. For an
   ask with options, the [next thing](#desk) card's dock: every option, a plan approval's locked
   until its plan is read, short ones two to a row, then "Answer with a note…". For an ask with no options, a primary
@@ -2081,14 +2148,8 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   the address. The line names the ask too once its options took another ask's place, and new
   options in the dock, or a new revision of the same ask's, ignore taps for 0.5 s, so a late tap
   meant for the options before answers nothing. An abbot's dock shares the rule for an ask of up to
-  4 options with no command and no plan to read. A
-  `--line` hairline sets the answer apart from the task's own say field and acts below it. The say
-  field grows with its text up to 40dvh, then scrolls inside, and shrinks again after the send. As
-  the dock grows, a thread read to its end keeps its newest entry above it. On a phone the say field
-  fills its row, and under it the acts are a quiet row of text buttons in
-  `--text-2`, "Cancel task" in `--danger-text`, as in the drawing. On a wide screen the say field,
-  Say and the acts share one row, the acts as `.btn secondary` and "Cancel task" with a
-  `--danger-text` edge.
+  4 options with no command and no plan to read. The say field, in Steer, grows with its text up to
+  40dvh, then scrolls inside, and shrinks again after the send.
 - **One tap** answers an ask when its answer can be undone: the option sends with a 5 s hold on the
   server ([whose-turn.md](docs/design/whose-turn.md#undo)). A `.sent` strip replaces the options:
   on `--emph` in `--on-emph`, "Answered stop. Sends in 4 s." and an Undo button whose ring counts
@@ -2110,9 +2171,9 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   undone. Tap it again to send it." and the option arms.
 - A page that holds only its error or its loading skeleton fills the screen, so the tab bar stays at
   the bottom.
-- **Panes**: on a wide screen with a live terminal here, the thread and its dock fill the left, and
-  the terminal fills a right pane of at least 320 px, 44 % of the page. Otherwise the terminal is an
-  entry of the thread.
+- **Panes**: on a wide screen the page and its dock fill the left half, and the terminal and About
+  fill the right half, at least 320 px, each scrolling on its own. On a phone and a tablet the
+  terminal and About follow the ladder, before What happened.
 - A **carried approval** is an entry with Priory's own mark, the double chevron: Priory passed the
   step, and the person answered earlier. It reads "Priory passed approve-plan" and its time, then
   one line that links the earlier ask: "Plan approved in ask 893 on 26 Dec, unchanged". When the
@@ -2132,7 +2193,7 @@ keeps it there while late parts draw, until the person scrolls, touches or types
   adds Autopilot: why it could answer.
   Its caption reads "Until the agent gets it, priory answer replaces it. After that, tell the
   agent.", or for a plan "To change course, cancel the task, then revive it at the plan's step."
-- **Actions**, in the dock: Resume and Cancel task for a blocked task, Revive for a failed or
+- **Actions**, under Steer: Resume and Cancel task for a blocked task, Revive for a failed or
   dropped one, Cancel task for any other active task. Cancel task and Revive arm on the first tap, as a
   command option does: the button turns `--emph`, reads "Tap again to cancel" over its verb, and a
   ring counts 4 s down. The second tap sends. After it, a `--text-2` note says the verb and the
@@ -2229,6 +2290,35 @@ The **lane graph** draws a plan, in the batch page and in a go ask.
 | ----- | ---------- |
 | loading | "Loading batch 4…" |
 | error | "Could not load batch 4: ..." and `priory batch show 4` |
+
+### Title bar
+
+Every page but the Desk opens with one title bar, sticky, on `--bg` with a bottom hairline. Its
+row holds an optional back link, `chevron-left` and the list's name in `--action-text`, then the
+page's h1 in `--type-page`, then the page's facts and controls. Work, Runbooks, History and Settings
+use it. A task page's bar holds the back link and the task's key in mono, with the title in the
+page under it. On a phone the top bar names the page, so Work's bar holds only its views and its
+filter button, `list-filter`, labelled "Filter tasks", the page's only filter beside the top bar's
+search.
+
+### Ladder
+
+One ladder draws a task's workflow and a runbook's steps: an ordered list of rungs, its label
+"Steps of build", and `aria-current="step"` on the current rung.
+
+- A rung is a 26 px node, an arch with `13px 13px 4px 4px` corners, then the step's title in 570
+  15 px, its state word, and its facts in mono at its right; on a phone the facts take a line of
+  their own, each fact unbroken. A note and the step's own lines sit under its title.
+- A done node is `--text` with `check`, and the line to the next rung is solid. Every other line is
+  dotted. Running is `play`, your turn `hand` on `--action`, stopped `octagon-alert` in
+  `--danger-text`, held `pause`, waiting `hourglass` in `--warn-text`, skipped `minus` and dropped
+  `x`. A next step shows its number.
+- Each state has a word, so colour never says it alone: Done, Running, Your turn, Stopped, Held,
+  Waiting, Next, Skipped, Dropped, or the task's or step's own status, such as "Failed" or
+  "Capacity failing".
+- The segments, one 22 px bar per rung in its state's colour, and the words, "1 of 3 steps done,
+  step 2 has stopped", sum the ladder up. The segments are hidden from screen readers.
+- A refresh moves no rung: the rungs keep their order and size, and only words change.
 
 ### Panel chrome
 
@@ -2679,15 +2769,16 @@ and stores nothing. It lives under the factory menu on a phone and above Journal
 slices: Run, the ready step on the Desk, and Every runbook.
 
 - **Title line**: "Runbooks", then "2 runbooks, 7 steps left, 2 ready" in `--text-3`. A step left is neither done, merged, dropped nor closed.
-- **Tabs** (`/work/runbooks/ID`): one per going batch and per open standalone runbook, in the order they
-  started, each its title and "5 to do" in
-  `--text-3`, `--chip` tall, on `--surface` with a `--line` edge. The picked tab is `--emph` with
-  `--on-emph` text. The row scrolls sideways on a phone, and keeps the picked tab whole in view when
-  the page opens, after a pick and after a font loads. A tab is never wider than the row: a long
-  title ends with an ellipsis. On a phone New runbook shows only its `plus` icon, and keeps its name
-  for a screen reader. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
-- **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it, "2 of
-  7 done, updated 16:35." and the batch's key as a mono link to its batch page. A standalone
+- **Title bar**: the page's [title bar](#title-bar), with the way back to Work on a wide screen.
+  The list and the runbook sit in 1274 px at most, centered.
+- **List** (`/work/runbooks/ID`): one tab per going batch and per open standalone runbook, in the
+  order they started, each its title in 600 and, under it, the [ladder's](#ladder) segments and "1
+  of 3 steps done". On a wide screen the list is a column of 220 to 410 px beside the runbook, its
+  tablist vertical, and the picked tab is `--action-soft` with `--action-text`. A phone lists them
+  the same way, one a row, above the open runbook's steps, then New runbook. A tab is never wider
+  than the list: a long title ends with an ellipsis. `/work/runbooks` picks the first. `/runbooks` and `/runbooks/ID`, from older links, move there.
+- **Header**: the batch's title, 17 px semibold, with "batch 4" in mono `--text-3`. Under it,
+  "Updated 16:35." and the batch's key as a mono link to its batch page. A standalone
   runbook's header has its key, such as `runbook:invoice-review`, in place of "batch 4", and "Opened
   by ana." and its issue in mono in place of the batch's key. Its tab is at `/work/runbooks/SLUG`.
   When an agent's task opened it, the line reads "Opened by ana through task cli:review.", the
@@ -2696,32 +2787,33 @@ slices: Run, the ready step on the Desk, and Every runbook.
   opens the task page with Say focused (`/tasks/ID#say`). Once the task ended it opens Add with
   "About runbook:SLUG: " in its field. A runbook a person opened, or whose task this machine does
   not hold, has no Talk.
-- **Progress bar**: 6 px, `--text-2` on `--raised`, a `progressbar` named "2 of 7 done".
+- **Progress**: the ladder's segments and words, "2 of 7 steps done, step 3 is your turn", a
+  `progressbar` named by the words.
 - **Filter**: a 16 px search box, `--control` tall, "Filter by title, task or pull request". It
   keeps the steps whose title, a task's title or key, or a pull request's name or title holds the
   query, in this runbook only.
-- **Steps**: numbered rows, `--line` between them. Each row is its number in `--text-3`, a status
-  pill, the title, then its pull requests bottom first, "shop#212 approved, 3/3", the name a mono
+- **Steps**: a [ladder](#ladder), one rung per step. Each rung is its node, the title, its status
+  as the rung's word, then under the title its pull requests bottom first, "shop#212 approved, 3/3", the name a mono
   link to GitHub, and its tasks' keys in mono `--text-3`, each a link to its task page. A
   trailing "2 PRs", or "no PR yet" on a stack step, sits in `--text-2`. A pull request step
-  shows its one pull request the same way, with no count. On a phone the title leads, with the pill
-  and the count under it.
-- **Status pill**: a 15 px icon and the status, 13 px, with a `--line` edge. The status comes from
-  the lowest open pull request, as the [pull request summary](#pull-request-summary) reads it.
+  shows its one pull request the same way, with no count. The count and the step's menu end the
+  rung's first line.
+- **Status**: the rung's word is the status, capitalized. The status comes from the lowest open
+  pull request, as the [pull request summary](#pull-request-summary) reads it, and gives the rung
+  its state.
 
-| Status | Text | Icon |
-| ------ | ---- | ---- |
-| merged, done | `--ok-text` | `check` |
-| ready to review, ready to merge | `--count` | `clock` |
-| CI running, in progress | `--action-text` | `circle-dot` |
-| changes requested | `--warn-text` | `circle-alert` |
-| waits on step 4 | `--warn-text` | `lock` |
-| lint failing, failed | `--danger-text` | `circle-x` |
-| to do, not seen yet, closed | `--text-3` | `circle-dashed` |
-| dropped | `--text-3` | `x` |
+| Status | Rung state |
+| ------ | ---------- |
+| merged, done | done |
+| ready to review, ready to merge | your turn |
+| CI running, in progress | running |
+| changes requested, waits on step 4 | waiting |
+| lint failing, failed | stopped |
+| to do, not seen yet, closed | next |
+| dropped | dropped |
 
-A ready step waits on the person, so its row has a 2 px `--count` edge at its start and its pill a
-`--count` edge. Nothing else on the page takes `--count`.
+A ready step waits on the person, so its node has a 2 px `--count` ring. Nothing else on the page
+takes `--count`.
 
 - **New runbook**: a `.btn secondary` after the tabs opens the form in place of the runbook. On
   the empty page the form is the page. "Start a runbook", one line on how a list reads, then
@@ -2732,17 +2824,16 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
   list reads at least one step and refuses none. The form ends with the CLI line.
 - **Header actions**: Talk, then **Add step** and, on a standalone runbook, **Close runbook**, each
   a `.btn secondary` that wraps under the line on a phone. Close arms first: "Tap again to close"
-  with the drain. Once every step counted is done or merged, the line reads "All 19 done." and
-  Close runbook is the primary. A closed runbook leaves the tabs as the person presses, and the
+  with the drain. Once every step counted is done or merged, the progress reads "All 19 steps done"
+  and Close runbook is the primary. A closed runbook leaves the tabs as the person presses, and the
   page goes to `/work/runbooks`.
 - **Command row**: a step with a command shows it under its title in mono on `--raised`, and where
   it runs as a `.tag`.
-- **Gate row**: a gate is a row of its own before the step it holds, with `lock`: "Step 5 waits on
-  step 4, Backfill invoice numbers", in `--warn-text` while it holds and `--text-3` once it is
-  met. An operational step to do behind a gate that holds shows "waits on step 4", as a pull
+- **Gate line**: a gate is a line in the rung of the step it holds, with `lock`: "Waits on step 4,
+  Backfill invoice numbers", in `--warn-text` while it holds and `--text-3` once it is met. An operational step to do behind a gate that holds shows "waits on step 4", as a pull
   request step does.
 - **Step panel**: a row's title is a button that opens its step. On a wide screen the step takes a
-  340 px panel on `--surface` at the page's right, from the title line down, and its row takes
+  340 px panel on `--surface` at the page's right, from the title line down, and its rung takes
   `--action-soft`. On a phone it is a sheet over `--scrim`. The panel holds "Step 4 of 20" in
   `--text-3`, the title in the display role, the pill and where it runs, the pull request, the
   command in a mono block with Copy and Edit, what it waits on and what waits on it with `lock`,
@@ -2823,7 +2914,7 @@ A ready step waits on the person, so its row has a 2 px `--count` edge at its st
 | Offline | The strip under the header: "Reconnecting. Last update 2 min ago." Every row stays. |
 | Error | "Could not load the runbooks: WHY. Check that the daemon runs on its runner, then retry." with a Retry button. |
 
-![Runbooks on a phone in light mode.](docs/images/web-view-runbooks-390-light.png)
+![Runbooks on a phone in light mode: the runbooks one a row with their steps done, above the open runbook and its steps as a ladder.](docs/images/web-view-runbooks-390-light.png)
 
 ![A runbook at 1280 px in light mode, with the cursor on step 2 and the key hint bar at the foot.](docs/images/web-view-runbook-keys-1280-light.png)
 

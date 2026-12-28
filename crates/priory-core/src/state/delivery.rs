@@ -342,7 +342,7 @@ pub(crate) fn next_attempt(db: &Connection, waiting: &[i64]) -> rusqlite::Result
 }
 
 /// The queued prompts that idle live runs may take, as `next_attempt` and `attempt` read them.
-fn candidates() -> String {
+pub(super) fn candidates() -> String {
     format!(
         "SELECT outbox.id, runs.id, runs.tmux, runs.session, outbox.text, outbox.compact,
        runs.harness IS 'claude-code', runs.turn FROM runs

@@ -7,7 +7,7 @@ one band per machine and one column per stage, and the Desk reads one case or an
 short questions. It also redraws History's costs and gives each abbot three views. This note turns
 that prototype into slices that each ship alone, and decides what the prototype left open.
 
-Status: designed. No slice is on `main`. Slice 5 is in #1201, and slices 1, 6 and 11 are being built.
+Status: slices 1, 2, 3 and 7 are on `main`. Slice 5 is in #1201, and slices 6 and 11 are being built.
 
 ## What is settled
 
@@ -314,7 +314,7 @@ fonts.
 
 ## Later slices
 
-Slices 1 and 2 are built. Each slice is one pull request that leaves every page whole, and each updates
+Slices 1, 2, 3 and 7 are built. Each slice is one pull request that leaves every page whole, and each updates
 DESIGN.md for what it changes. Each web slice runs its stories at 1440, 1280, 768 and 390 px, light
 and dark.
 
@@ -326,10 +326,11 @@ and dark.
 2. **Desk.** Built. 56 px rows, the four filters and Later, the reader with its 680 px measure and side
    facts, the dock with the star and the options sheet. Proof: Desk stories, including a row too
    narrow for its options, and the `Undo.test.jsx` walk.
-3. **Quick run.** A page from the Desk that lists asks whose every option `holdable` allows, on
+3. **Quick run.** Built. A page from the Desk that lists asks whose every option `holdable` allows, on
    this runner, with no command. Each answer keeps its own 5 s strip; `J`, `K`, digits and `Z`
    work; a swipe only moves. Proof: a story with a merge ask and another runner's ask, both absent,
-   and three answers taken back in turn.
+   and three answers taken back in turn. An ask with a picture, a link, a plan or a text over 280
+   characters leaves the Quick filter for Read, and a held answer leaves the Desk's counts.
 4. **Review.** Panel tabs on request, the code across the window, the resize handle. Proof: the
    review stories, and #1199's width stories unchanged. This slice rebuilds `dist/diff/page.js`
    and the small part of `app.js` that holds the route.
@@ -344,13 +345,14 @@ and dark.
    `priory.task.posted`, from the transcript's last tool call and last message and from progress,
    redacted. Proof: tests per source, for the order, the 10 minute fall back, the once-a-minute
    post and the redaction.
-7. **The floor.** Being built. Bands, columns, cards of one height, faces, folds, the stopped count that jumps
+7. **The floor.** Built. Bands, columns, cards of one height, faces, folds, the stopped count that jumps
    to its card, the phone's runner switch, and By turn behind `m`. Proof: Busy factory stories that
    check every card in a row has the same height on a laptop and natural heights on a phone, and a
    test for the face hash.
-8. **Title bar and ladder.** The title bar for Work, History, Runbooks and Settings, the ladder and
-   the meter. The task page and the runbooks page draw their steps as ladders. Proof: stories of a
-   ladder in each state, a task page and a runbook with a stopped step.
+8. **Title bar and ladder.** Being built. The title bar for Work, History, Runbooks and Settings,
+   and the ladder. The task page and the runbooks page draw their steps as ladders, and the task
+   view gives `spent_usd`. The meter moves to slice 10, with the Costs tab it reads. Proof: stories
+   of a ladder in each state, a task page and a runbook with a stopped step.
 9. **Costs on the server.** `machine` for `/api/costs`, `task` for `by`, and each day's merged
    titles. Proof: tests of a day per machine, a runner whose costs arrive late, and the costliest
    tasks.

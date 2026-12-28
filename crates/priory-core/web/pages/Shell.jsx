@@ -16,7 +16,7 @@ import { pageTitle } from "../pages.js";
 import { placeAt, replace } from "../router.js";
 import { session, signIn } from "../session.js";
 import { asked, refresh } from "../data.js";
-import { deckOf, firstAsk } from "../desk.js";
+import { deckOf, firstAsk, waitingOf } from "../desk.js";
 import { taskLabel } from "../tasks.js";
 import { Icon } from "../components/Icon.jsx";
 import { moved } from "../moved.js";
@@ -95,8 +95,8 @@ const Signed = memo(function Signed() {
   }, [place.href, owners]);
   const factory = views?.factory;
   const value = useMemo(() => ({ href: place.href, entry: place.entry, trail: place.trail, at, size, shell, section, layout, abbots, factoryAbbots: views?.abbots, factory }), [place, at, size, shell, section, layout, abbots, views?.abbots, factory]);
-  // One number on the tab, the Desk's place, the deck's head and the app's icon: the person's turns.
-  const open = desk ? deckOf(desk).length : undefined;
+  // One number on the tab, the Desk's place, the deck's head and the app's icon: the person's turns, a held answer's ask left out.
+  const open = desk ? waitingOf(deckOf(desk), asks).length : undefined;
   useEffect(() => {
     if (open === undefined || !("setAppBadge" in navigator)) return;
     (open ? navigator.setAppBadge(open) : navigator.clearAppBadge()).catch(() => {});

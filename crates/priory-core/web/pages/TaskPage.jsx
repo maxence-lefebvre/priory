@@ -1,35 +1,48 @@
-// The task page (DESIGN.md, Task detail): one thread, oldest first, under a pinned head that says whose
-// turn it is, with the pull request and the workflow's stages, and over a docked bar for the open turn.
+// The task page (DESIGN.md, Task detail): under a back bar, the title and whose turn it is, the agent's
+// words under its face and name, Steer, and the workflow as a ladder, then the thread of what
+// happened. A wide screen keeps the terminal and the About list beside them; the open ask's answer
+// docks under the thumb.
 import { BackTop } from "../components/PhonePage.jsx";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ENDED } from "../acts.js";
+import { ACTS, ENDED, acts, actsOf, pressTask } from "../acts.js";
 import { targetOf, threadOf } from "../activity.js";
-import { askHeading, heldOf, openAsksOf, snoozed } from "../asks.js";
+import { ARM_MS, askHeading, heldOf, openAsksOf, snoozed } from "../asks.js";
+import { money } from "../costs.js";
+import { faceIndex, faces } from "../faces.js";
+import { agentOf, agentsOf, sentenceOf } from "../floor.js";
+import { ladderWords, taskRungs } from "../ladder.js";
 import { Icon, StateWord, Tile } from "../components/Icon.jsx";
+import { Countdown } from "../components/Countdown.jsx";
 import { Give } from "../components/Give.jsx";
+import { PixelFace } from "../components/Face.jsx";
+import { Ladder, Segments } from "../components/Ladder.jsx";
 import { Mark, PARTY_MARK } from "../components/Mark.jsx";
+import { MenuItem, PopMenu } from "../components/PopMenu.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Rebase } from "../components/Rebase.jsx";
 import { RemoteActs, Say } from "../components/RemoteActs.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { IssueTitle, Section } from "../components/TaskSections.jsx";
 import { Thread } from "../components/Thread.jsx";
-import { Linked, Time } from "../components/Text.jsx";
+import { TitleBar } from "../components/TitleBar.jsx";
+import { Linked, Time, Words } from "../components/Text.jsx";
 import { TurnSentence } from "../components/Turn.jsx";
 import { useAsks, useStore, useTask, useTasks } from "../hooks/useData.js";
 import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
+import { useMinute } from "../hooks/useScreen.js";
 import { TerminalPane, terminalRun } from "../components/TerminalPane.jsx";
 import { backTo, visitDue, visitSince } from "../pages.js";
 import { where } from "../frame.js";
 import { history, hrefOf, replace } from "../router.js";
-import { post } from "../session.js";
+import { post, session } from "../session.js";
 import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { reviewHref, reviewable } from "../review.js";
-import { remoteId, taskLabel, workStep } from "../tasks.js";
-import { AskDock, TookBack, undoLast } from "./Asks.jsx";
+import { remoteActs, remoteId, taskLabel, workStep } from "../tasks.js";
+import { ago } from "../times.js";
+import { AskDock, AskPanel, TookBack, undoLast } from "./Asks.jsx";
 
 /** Z on a task's page undoes this tab's last held answer. */
 export function taskKey(event) {
@@ -118,8 +131,7 @@ const Stages = memo(function Stages({ task }) {
   );
 });
 
-// The head: the context line and the title, then whose turn it is, the pull request and the stages,
-// which stay in view. A phone scrolls the title away with the thread.
+// Work's reader head: the context line and the title, then whose turn it is, the pull request and the stages.
 export const TaskHead = memo(function TaskHead({ task }) {
   const turn = task.turn;
   return (
@@ -186,11 +198,13 @@ export const DockFor = memo(function DockFor({ ask, open, to = (next) => `#ask-$
   );
 });
 
-// The open turn, docked under the thumb: the open ask's answer, then Say and the task's actions.
-export const Dock = memo(function Dock({ task, open, target }) {
+
+// The open ask's answer, docked under the thumb. Say and the task's actions sit in Steer, so the
+// answer is the one main action while an ask waits.
+export const Dock = memo(function Dock({ open, target }) {
   // Once the dock answered one ask, any other it moves to is named.
   const { ask, named } = useDocked(open, target);
-  // As the dock grows, such as Say with a long draft, a thread read to its end keeps that end above it.
+  // As the dock grows, a thread read to its end keeps that end above it.
   const dock = useRef(null);
   useEffect(() => {
     const box = dock.current;
@@ -205,16 +219,152 @@ export const Dock = memo(function Dock({ task, open, target }) {
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
+  if (!ask) return null;
   // Every ask with options is answered here, as on the Desk's card; one with none takes written words on its page.
-  const answer = !ask ? null : ask.options?.length
+  const answer = ask.options?.length
     ? <AskDock ask={ask} named={named} notice />
     : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>;
+  return <div className="tdock" tabIndex={-1} ref={dock}>{named ? <DockFor ask={ask} open={open} /> : null}{answer}</div>;
+});
+
+/** The agent of the step the task is at, and its face as the floor draws it. */
+function useSpeaker(task) {
+  const flows = useFlows().data;
+  const agents = useMemo(() => agentsOf(flows), [flows]);
+  const faceOf = useMemo(() => faces(agents.values()), [agents]);
+  const agent = agentOf(agents, task);
+  return { agent, face: agent ? faceOf.get(agent) ?? faceIndex(agent) : 0, workflow: flows?.workflows?.find((workflow) => workflow.name === task.workflow) ?? null };
+}
+
+// The acts that wait behind the back bar's More, as on the Desk: a red act never sits under Say.
+const BEHIND = ["cancel", "release"];
+
+/** The task's acts: its own, or another runner's, with the revision or generation each sends. */
+const actsFor = (task) => (task.id == null
+  ? { id: remoteId(task), list: remoteActs(task), sent: { generation: task.generation, body: { generation: task.generation } } }
+  : { id: task.id, list: actsOf(task.state), sent: { revision: task.revision } });
+
+const MORE = { className: "ghost iconbtn tbmore", "aria-label": "More" };
+
+/**
+ * The back bar's More: Cancel task, and Release on another runner's kept task. Cancel arms on its
+ * first press and stays open with its countdown, so the second press inside the menu sends it.
+ */
+export const TaskMore = memo(function TaskMore({ task }) {
+  const { armed, busy } = useStore(acts);
+  const { failed } = useStore(session);
+  const { id, list, sent } = actsFor(task);
+  const behind = list.filter((act) => BEHIND.includes(act));
+  if (!behind.length) return null;
+  const off = busy !== null || Boolean(failed) || (task.id != null && task.revision === undefined);
   return (
-    <div className="tdock" tabIndex={-1} ref={dock}>
-      {named ? <DockFor ask={ask} open={open} /> : null}{answer}<TookBack />
-      {task.id == null ? <><RemoteActs task={task} /><Give task={task} /></> : <>{sayId(task) == null ? null : <Say id={task.id} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} />}<TaskActs task={task.id} state={task.state} revision={task.revision} /></>}
-      <QuietRebase task={task} />
+    <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} align="end">{behind.map((act) => {
+      const on = armed?.task === id && armed.act === act;
+      return (
+        <MenuItem key={act} stay={!on && act === "cancel"} disabled={off} className={on ? "armed" : undefined} onClick={() => pressTask(id, act, sent)}>
+          {on ? <><span>{`Confirm: ${ACTS[act]}`}<small>{`Cancels in ${ARM_MS / 1000} s`}</small></span><Countdown at={armed.at} /></> : ACTS[act]}
+        </MenuItem>
+      );
+    })}</PopMenu>
+  );
+});
+
+/**
+ * Who speaks and Steer: the agent's face and name, then the open ask the dock answers, as the
+ * Desk's reader draws it, else the agent's newest words, or Priory's own line in its muted voice;
+ * then Say, named after the agent, and the task's visible acts under it.
+ */
+export const Steer = memo(function Steer({ task, agent, face, runner, ask }) {
+  useMinute();
+  const said = task.state === "done" || ask ? null : sentenceOf(task, terminalRun(task));
+  const say = sayId(task);
+  const remote = task.id == null;
+  const by = agent ? <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{`Agent · ${task.step}${runner ? ` · ${runner}` : ""}`}</span></p> : null;
+  const visible = actsFor(task).list.filter((act) => !BEHIND.includes(act));
+  return (
+    <section className="steer" aria-label="The agent">
+      {ask ? <div className="task-ask" id={`ask-${ask.id}`}><AskPanel ask={ask} by={<>{by}<h2 className="tq"><Linked text={askHeading(ask)} repo={ask.repo ?? task.repo} /></h2></>} /></div> : by}
+      {said ? <p className={`tsaid ${said.voice}`}>{said.voice === "agent" ? <span className="sr">{`${agent ?? "The agent"} says: `}</span> : null}<Words text={said.text} />{said.at ? <>{", "}<Time iso={said.at} /></> : null}</p> : null}
+      {say == null ? null : <Say id={say} generation={remote ? task.generation : undefined} pulls={task.state === "done" ? openPulls(task) : undefined} repo={task.repo} label={`Steer ${agent ?? "the agent"} · read on its next turn`} />}
+      <div className="tacts">
+        {remote ? <><RemoteActs task={task} say={false} only={visible} /><Give task={task} /></> : <TaskActs task={task.id} only={visible} revision={task.revision} />}
+        <QuietRebase task={task} />
+      </div>
+    </section>
+  );
+});
+
+/**
+ * What the turn adds to the state line, or null: nothing while an agent runs, since the byline
+ * names the step and the ladder the run, nor for an ask the page shows. Otherwise its reason, past
+ * a leading "done" or "dropped" the state word already says.
+ */
+export function turnWords(task, ask) {
+  const turn = task.turn;
+  if (!turn?.why || (turn.party === "agent" && task.state === "running") || (ask && turn.on?.kind === "ask")) return null;
+  const rest = turn.why.replace(/^(done|dropped)(: |, |$)/, "").trim();
+  return rest && rest !== task.state && rest !== task.reason ? rest : null;
+}
+
+// The head: the title, the state line with what the turn adds to it, then the pull request, its review and its conflicts.
+const Head = memo(function Head({ task, runner, ask }) {
+  const words = turnWords(task, ask);
+  return (
+    <div className="thead" id="task">
+      <h1 className="ttitle"><Linked text={taskHeading(task)} repo={task.repo} /></h1>
+      <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
+      <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span>{task.state ?? task.hold}</span>{words ? <span><Linked text={words} repo={task.repo} /></span> : null}<span className="mono">{taskLabel(task.key)}</span>{runner ? <span>{task.id == null ? `on ${runner}` : runner}</span> : null}{task.lane ? <span>{task.lane}</span> : null}</p>
+      {task.reason && task.reason !== task.turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
+      {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
+      <PullPin pr={task.pull_request} />
+      {reviewable(task) ? <a className="btn secondary review-link" href={reviewHref(task.id)}><Icon name="file-text" size="s15" />{`Review the diff, ${task.diff.files} ${task.diff.files === 1 ? "file" : "files"}`}</a> : null}
+      <Conflicts task={task} />
     </div>
+  );
+});
+
+// The rungs of the last draw while they say the same, so a refresh that changed nothing on the
+// ladder redraws none of its rungs.
+function useSameRungs(rungs) {
+  const text = JSON.stringify(rungs);
+  return useMemo(() => JSON.parse(text), [text]);
+}
+
+/** The workflow as a ladder: a rung per step, with each step's latest run's model, tokens and time. */
+const Workflow = memo(function Workflow({ task, workflow }) {
+  useMinute();
+  const rungs = useSameRungs(taskRungs(task, workflow).rungs);
+  if (!rungs.length) return null;
+  const { words } = ladderWords(rungs);
+  const remote = task.id == null;
+  return (
+    <section className="tladder" aria-labelledby="task-steps">
+      <h2 id="task-steps">Workflow</h2>
+      <p className="lstate"><Segments rungs={rungs} /><span>{task.workflow ? <><span className="mono">{task.workflow}</span>{": "}</> : null}{words}</span></p>
+      <Ladder label={`Steps of ${task.workflow ?? "the task"}`} rungs={rungs} />
+      {remote ? <p className="note">{`${task.runner} keeps each run's model, tokens and time. This page shows what it posted.`}</p> : null}
+    </section>
+  );
+});
+
+/** About this task: where it runs, its lane, its workflow and step, its age and what it spent so far. */
+const About = memo(function About({ task, runner }) {
+  const started = task.runs?.find((run) => run.started)?.started;
+  const ended = ENDED.includes(task.state);
+  const rows = [
+    ["Machine", runner ?? "This machine"],
+    ["Lane", [task.lane || "None", task.band].filter(Boolean).join(", ")],
+    ["Workflow", workStep(task) ? `${task.workflow}, at ${task.state === "done" ? "the end" : task.step}` : "None"],
+    [started ? "Started" : "Changed", (started ?? task.since) ? <Time iso={started ?? task.since} text={ago(started ?? task.since)} /> : "Not yet"],
+    ...(task.spent_usd == null ? [] : [["Spent", `${money(task.spent_usd)}${ended ? "" : " so far"}`]]),
+    ...(task.batch == null ? [] : [["Batch", <a key="batch" href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>]]),
+    ...(task.auto_answer ? [["Answers", <span key="auto">{"its own asks at "}<b>{task.auto_answer}</b></span>]] : []),
+  ];
+  return (
+    <section className="tabout" aria-labelledby="task-about">
+      <h2 id="task-about">About this task</h2>
+      <dl className="about">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    </section>
   );
 });
 
@@ -222,7 +372,7 @@ const NONE = [];
 
 export const TaskPage = memo(function TaskPage({ id }) {
   const { entry, href, size } = usePlace();
-  const wide = size !== "compact";
+  const wide = size === "wide";
   // Opening the page reads the task again, so its visit follows what the person sees.
   const { data: task, error, dataUpdatedAt } = useTask(id, { refetchOnMount: "always" });
   const visible = useStore(shown);
@@ -233,6 +383,7 @@ export const TaskPage = memo(function TaskPage({ id }) {
   const loaded = Boolean(task);
   const rows = useMemo(() => (task ? threadOf(task) : NONE), [task]);
   const open = task ? openOf(asks, task) : NONE;
+  const speaker = useSpeaker(task ?? {});
   // A link may name an entry, or a section of the tabbed page that came before; it exists once the task is read.
   const hash = /#(.*)/.exec(href)?.[1];
   const target = hash ? targetOf(hash, rows, open) : null;
@@ -248,24 +399,44 @@ export const TaskPage = memo(function TaskPage({ id }) {
     if (due) post("/api/seen", { at: new Date().toISOString(), task: Number(id) }).catch(() => {});
   }, [due, id]);
   // With no place kept, the page opens at the entry its address names once both reads are in, else
-  // at its end: the open turn, else the newest entry.
-  // With two open asks, the end shows the newer one's text: open at the entry of the one the dock answers.
+  // at its top. With two open asks, it opens at the entry of the one the dock answers.
   const docked = !target && open.length > 1 ? `ask-${dockAsk(open, null).id}` : null;
-  const scroll = useKeptScroll(href, loaded && Boolean(asksRead), target || docked || true);
-  const top = <BackTop href={back} label={label} />;
+  const scroll = useKeptScroll(href, loaded && Boolean(asksRead), target || docked || false);
+  const more = task ? <TaskMore task={task} /> : null;
+  const top = size === "compact"
+    ? <BackTop href={back} label={label}>{more}</BackTop>
+    : <TitleBar back={{ href: back, label }} crumb={<span className="tkey mono">{task ? taskLabel(task.key) : `Task ${id}`}</span>} kind="titlebarback">{more}</TitleBar>;
   if (!task) return <div className={listClass(size, "list page")}>{top}<h1 className="sr">Task {id}</h1><PageState what={`task ${id}`} error={error} shape="detail" /></div>;
-  // A wide screen shows the live terminal in a pane beside the thread; a phone, as the thread's entry.
-  const pane = wide && task.id != null && terminalRun(task);
-  const main = (
-    <>
-      {wide ? <div className="pinned taskhead"><TaskHead task={task} /></div> : null}
-      <div className="scroll" id="task-scroll" ref={scroll}>
-        {wide ? null : <TaskHead task={task} />}
-        {error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}
-        <Thread task={task} tasks={tasks} rows={rows} open={open} target={target} terminal={pane ? null : <Terminal task={task} />} />
+  // This machine's own task names no runner, so the page reads no queue for one.
+  const runner = task.runner ?? null;
+  const facts = <><Terminal task={task} /><About task={task} runner={runner} /></>;
+  // The ask the dock answers shows under the agent's face; the thread keeps the others.
+  const asked = open.length ? dockAsk(open, target) : null;
+  const rest = asked ? open.filter((each) => each !== asked) : open;
+  return (
+    <div className={`${listClass(size, "list page")} tpage`}>
+      {top}
+      <div className={wide ? "tpanes" : "tone"}>
+        <div className="tmain">
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a done task may hold nothing to focus, so a keyboard must reach the page to scroll it */}
+          <div className="scroll" id="task-scroll" ref={scroll} tabIndex={0}>
+            <div className="tcol">
+              <Head task={task} runner={runner} ask={asked} />
+              {error ? <p className="note" role="status">{`Could not read task ${id} again: ${error.message}. This is its last read.`}</p> : null}
+              <Steer task={task} agent={speaker.agent} face={speaker.face} runner={task.id == null ? runner : null} ask={asked} />
+              <Workflow task={task} workflow={speaker.workflow} />
+              {wide ? null : facts}
+              <section className="thappened" aria-labelledby="task-happened">
+                <h2 id="task-happened">What happened</h2>
+                <Thread task={task} tasks={tasks} rows={rows} open={rest} target={target} terminal={null} />
+              </section>
+            </div>
+          </div>
+          <Dock key={task.id ?? task.key} open={open} target={target} />
+          <TookBack />
+        </div>
+        {wide ? <aside className="tside" aria-label="Terminal and facts">{facts}</aside> : null}
       </div>
-      <Dock key={task.id ?? task.key} task={task} open={open} target={target} />
-    </>
+    </div>
   );
-  return <div className={listClass(size, "list page")}>{top}{pane ? <div className="tpanes"><div className="tmain">{main}</div><aside className="tside" aria-label="Terminal"><Terminal task={task} /></aside></div> : main}</div>;
 });

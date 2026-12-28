@@ -29,6 +29,8 @@ export function where(href) {
     // A task's review by its number, or a pull request's that no task holds by owner/name/number.
     review: here === "review" ? (number && !rest.length ? Number(number) : pullOf([id, ...rest].join("/"))) : null,
     menu: here === "menu" ? decoded(id ?? "") : null,
+    // Quick run takes the Desk's whole width, with no reader beside it.
+    run: here === "desk" && new URLSearchParams(searchOf(href)).get("view") === "run",
   };
 }
 
@@ -92,7 +94,7 @@ const UTILITY = ["history", "menu", "journals", "abbots"];
  * list panels it draws.
  */
 export function shellOf(at, { size, list, layout }) {
-  const { here, ask, task, batch, menu, review } = at;
+  const { here, ask, task, batch, menu, review, run } = at;
   // A review takes the screen: the top bar stays, and a smaller screen's bottom bar goes.
   if (review) return size === "wide" ? { grid: "wide no-drawer reviewing", nav: "work", panels: [] } : { grid: `${size} no-drawer`, nav: null, panels: [] };
   const detail = Boolean(task || batch);
@@ -102,7 +104,7 @@ export function shellOf(at, { size, list, layout }) {
   const shown = ask ? list : here;
   const nav = detail || menu != null ? entry : shown;
   if (detail || UTILITY.includes(here) || !PANELS[shown]) return { grid: `${size} no-drawer`, nav, panels: [] };
-  if (OWN_PAGE.includes(shown)) return { grid: `${size} no-drawer`, nav, panels: [shown] };
+  if (OWN_PAGE.includes(shown) || run) return { grid: `${size} no-drawer`, nav, panels: [shown] };
   if (size === "medium") return { grid: "medium", nav, panels: [shown] };
   return { grid: "wide", nav, panels: plain(layout) ? [shown] : shownPanels(layout, shown) };
 }
@@ -148,14 +150,14 @@ export function step(trail, href, entry) {
 }
 
 /**
- * The card the Desk lands on as the person arrives at `href` with no card or list named, else
+ * The card the Desk lands on as the person arrives at `href` with no card, list or view named, else
  * null, in the list's order when `asks` holds the asks listing. It lands once: a redraw, a new
  * read or a new turn never moves the card (whose-turn.md, slice 8).
  */
 export function arrive(desk, href, asks = []) {
   if (where(href).here !== "desk") return null;
   const query = new URLSearchParams(searchOf(href));
-  return query.has("card") || query.has("list") ? null : landing(desk, asks);
+  return query.has("card") || query.has("list") || query.has("view") ? null : landing(desk, asks);
 }
 
 /** What a new history entry for `href` holds. */

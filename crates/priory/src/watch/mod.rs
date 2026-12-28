@@ -5,7 +5,9 @@ pub(super) mod lists;
 
 use crate::answer::ask_id;
 use crate::{exit, send, usage};
-use priory_core::{ack, autopilot, embed, listing, post, runners, search, snooze, state, todo};
+use priory_core::{
+    ack, autopilot, embed, listing, post, runners, search, snooze, spend, state, todo,
+};
 use priory_factory::plural;
 use priory_intake::intake;
 use priory_runtime::runtime;
@@ -484,9 +486,18 @@ pub(crate) fn task_json(task: &str) -> ExitCode {
                 return Ok(());
             }
         };
-        match listing::revised(&db, "task", |db| listing::task(db, id))
-            .and_then(|task| priory_core::diff::attach(&db, &runtime::home(), id, task))
-            .map_err(|error| error.to_string())?
+        // Priced as serve prices it, from the factory PRIORY_FACTORY names, else from no prices.
+        let factory = priory_factory::factory::named_folder(None).and_then(|dir| crate::load(&dir));
+        let book = spend::Book::new(&factory.unwrap_or_default());
+        match listing::revised(&db, "task", |db| {
+            let Some(mut task) = listing::task(db, id)? else {
+                return Ok(None);
+            };
+            task["spent_usd"] = spend::spent_usd(db, &book, id)?.into();
+            Ok(Some(task))
+        })
+        .and_then(|task| priory_core::diff::attach(&db, &runtime::home(), id, task))
+        .map_err(|error| error.to_string())?
         {
             Some(task) => {
                 state::emit(&task.to_string());

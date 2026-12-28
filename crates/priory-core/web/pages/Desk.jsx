@@ -5,7 +5,8 @@ import { memo, useEffect, useRef, useState } from "react";
 import { answerCobalt, offersCobalt } from "../appearance.js";
 import { askHeading, heldOf } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
-import { autopilotView, cardHref, cardIn, cardKey, deckOf, deskBanners, filtersOf, onRoom, plural, quietWords } from "../desk.js";
+import { autopilotView, cardHref, cardIn, cardKey, deckOf, deskBanners, filtersOf, onRoom, plural, quietWords, waitingOf } from "../desk.js";
+import { quickAsks } from "../quick.js";
 import { searchOf, where } from "../frame.js";
 import { history, hrefOf } from "../router.js";
 import { post, refuse, session, writeRefusal } from "../session.js";
@@ -32,6 +33,7 @@ import { DeskLists, listOf } from "./DeskLists.jsx";
 import { Reader } from "./DeskReader.jsx";
 import { cardOf, deck, resort, tried, useSteady, useTitleFocus } from "./deck.js";
 import { usePlace } from "./place.js";
+import { QuickRun, runKey } from "./QuickRun.jsx";
 import { useRowClicks } from "../components/Lists.jsx";
 
 /** How long after a key or pointer input a look still has a person behind it. */
@@ -90,6 +92,9 @@ function useDeskData() {
   if (results.some((result) => !result.data)) return { results };
   return { results, data: { desk: desk.data, listing: asks.data, queue: queue.data, tasks: tasks.data.tasks } };
 }
+
+/** The person's turns in the deck's order, without the asks whose answer is held. */
+const waitingIn = (data) => waitingOf(deckOf(data.desk, data.listing.asks), data.listing.asks);
 
 // The Work groups the caught-up page opens: what runs, the room of the queue, and what waits on the world.
 const WORK = { running: "/work?group=agents", queue: "/work?group=room", asleep: "/work?group=world" };
@@ -228,7 +233,7 @@ const TurnsSheet = memo(function TurnsSheet({ data, list, current, onClose }) {
   useEffect(() => {
     if (cardOf(searchOf(href)) !== cardOf(searchOf(opened.current))) dialog.current?.close();
   }, [href]);
-  const steady = useSteady(deckOf(data.desk, data.listing.asks));
+  const steady = useSteady(waitingIn(data));
   return (
     <dialog ref={dialog} className="sheet turnsheet" aria-labelledby="turns-title" onClose={onClose}>
       <div className="shead"><h2 id="turns-title">Your turn<small className="num">{steady.deck.length}</small></h2><button type="button" className="iconbtn" aria-label="Close" onClick={() => dialog.current.close()}><Icon name="x" size="s20" /></button></div>
@@ -242,7 +247,7 @@ const Deck = memo(function Deck({ data, phone }) {
   const { href } = usePlace();
   const search = searchOf(href);
   const list = listOf(search);
-  const steady = useSteady(deckOf(data.desk, data.listing.asks));
+  const steady = useSteady(waitingIn(data));
   const lists = filtersOf(steady.deck, data.listing.asks);
   const steps = stepsOf(lists, list);
   const key = cardOf(search) ?? "";
@@ -253,6 +258,8 @@ const Deck = memo(function Deck({ data, phone }) {
   if (shown.item) kept.set(key, shown.item);
   const byId = new Map(data.listing.asks.map((ask) => [String(ask.id), ask]));
   const item = shown.item ?? kept.get(key) ?? listedItem(key, byId);
+  // A held answer takes its ask out of the turns, but not out of the reader showing it, with its Undo.
+  const heldHere = item?.kind === "ask" && Boolean(heldOf(byId.get(String(item.id)) ?? {}));
   const askOf = (each) => (each?.kind === "ask" ? byId.get(String(each.id)) ?? askOfItem(each, shown.gone ? "gone" : "open") : null);
   const { said } = useStore(deck);
   const { notices } = useStore(answers);
@@ -285,7 +292,7 @@ const Deck = memo(function Deck({ data, phone }) {
       {lost.map((each) => <p key={each.id} className="note warn lost" role="alert"><Icon name="circle-x" size="s15" /><span>{`Your answer to “${askHeading(each)}” did not go: ${notices.get(each.id)}`}</span><a href={cardHref(`ask:${each.id}`)}>Back to it</a></p>)}
       {quiet ? <Quiet data={data} waiting={steady.deck.length ? steady.deck : null} phone={phone} /> : <>
         <NewTurns fresh={fresh} title={fresh.length ? turnTitle(fresh[0], askOf(fresh[0]), data.tasks) : ""} />
-        <Reader key={key} item={item} ask={askOf(item)} data={data} order={order} place={place} next={shown.next && cardKey(shown.next) !== key ? shown.next : null} gone={shown.gone} phone={phone} list={list} onList={phone ? () => setSheet(true) : undefined} />
+        <Reader key={key} item={item} ask={askOf(item)} data={data} order={order} place={place} next={shown.next && cardKey(shown.next) !== key ? shown.next : null} gone={shown.gone && !heldHere} phone={phone} list={list} onList={phone ? () => setSheet(true) : undefined} />
       </>}
       {sheet ? <TurnsSheet data={data} list={list} current={key} onClose={() => setSheet(false)} /> : null}
     </div>
@@ -321,14 +328,21 @@ const ListBody = memo(function ListBody({ data, list, phone }) {
   const { at } = usePlace();
   const scroll = useKeptScroll(`desk ${phone} ${useListSearch()}`);
   useRowClicks(scroll);
-  const steady = useSteady(deckOf(data.desk, data.listing.asks));
+  const steady = useSteady(waitingIn(data));
   const current = cardOf(useListSearch());
   return (
     <div className="scroll" ref={scroll}>
-      {phone ? <h1 className="lhero" tabIndex={-1}>Your turn<span className="num">{steady.deck.length}</span></h1> : null}
+      {phone ? <div className="lrow"><h1 className="lhero" tabIndex={-1}>Your turn<span className="num">{steady.deck.length}</span></h1><QuickRunLink data={data} /></div> : null}
       <DeskLists list={list} deck={steady.deck} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={at.ask} />
     </div>
   );
+});
+
+/** Quick run's door at the head of the list, with how many asks it takes; absent when it takes none. */
+const QuickRunLink = memo(function QuickRunLink({ data }) {
+  const count = quickAsks(waitingIn(data), data.listing.asks).length;
+  if (!count) return null;
+  return <a className="btn secondary qlink" href="/?view=run" title="Answer the asks whose every option can be undone, one press each"><Icon name="zap" size="s15" />Quick run<span className="num">{count}</span></a>;
 });
 
 // A new visit to the Desk takes the server's order again.
@@ -341,9 +355,11 @@ export const DeskList = memo(function DeskList() {
   useKeptFocus(part);
   useResort();
   const list = listOf(useListSearch()) ?? "all";
-  const count = read.data ? deckOf(read.data.desk, read.data.listing.asks).length : null;
+  const { at } = usePlace();
+  if (at.run) return read.data ? <QuickRun data={read.data} phone={false} /> : <PageState what="the desk" error={readError(read.results)} desk />;
+  const count = read.data ? waitingIn(read.data).length : null;
   return (
-    <div className="list desklist" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Your turn{count === null ? null : <span className="num">{count}</span>}</h1></div><CobaltOffer />
+    <div className="list desklist" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Your turn{count === null ? null : <span className="num">{count}</span>}</h1>{read.data ? <QuickRunLink data={read.data} /> : null}</div><CobaltOffer />
       {read.data ? <><ListBody data={read.data} list={list} phone={false} /><DeckKeys /></> : <PageState what="the desk" error={readError(read.results)} desk />}</div>
   );
 });
@@ -362,7 +378,9 @@ export const DeskPage = memo(function DeskPage() {
   const read = useDeskData();
   const search = useListSearch();
   const list = cardOf(search) === null ? listOf(search) : null;
+  const { at } = usePlace();
   useResort();
+  if (at.run) return <div className="flat"><DeskTop /><div className="panel" role="region" aria-label="Desk">{read.data ? <QuickRun data={read.data} phone /> : <PageState what="the desk" error={readError(read.results)} desk />}</div></div>;
   return (
     <div className="flat"><DeskTop /><CobaltOffer />
       <div className="panel" role="region" aria-label="Desk">{read.data ? (list ? <ListBody data={read.data} list={list} phone /> : <Deck data={read.data} phone />) : <PageState what="the desk" error={readError(read.results)} desk />}</div></div>
@@ -392,8 +410,9 @@ const PAGE_KEYS = { PageDown: 1, PageUp: -1, " ": 1 };
  * walk the list.
  */
 export function deskKey(event) {
-  const { here, ask } = where(hrefOf(history.location));
+  const { here, ask, run } = where(hrefOf(history.location));
   if (here !== "desk" || ask) return false;
+  if (run) return runKey(event);
   const page = PAGE_KEYS[event.key];
   const card = document.querySelector(".deck .card > .scroll");
   if (page && card && !event.target?.closest?.("button, a, summary")) {

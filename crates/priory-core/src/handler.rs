@@ -39,9 +39,8 @@ pub(crate) struct Quiet {
     pub calls: i64,
 }
 
-pub(crate) fn quiet(db: &Connection) -> rusqlite::Result<Vec<Quiet>> {
-    let mut statement = db.prepare(
-        "SELECT runs.id, runs.tmux, runs.session, unixepoch('now') - unixepoch(coalesce(runs.signaled, runs.started)),
+/// The live runs that are ready, unprompted and wait on no ask, wait or grading.
+pub(crate) const QUIET: &str = "SELECT runs.id, runs.tmux, runs.session, unixepoch('now') - unixepoch(coalesce(runs.signaled, runs.started)),
          unixepoch('now') - unixepoch(last.called),
          iif(runs.signaled IS NULL OR runs.signaled < last.called, last.screen, NULL),
          (SELECT count(*) FROM handlers WHERE run = runs.id)
@@ -53,8 +52,10 @@ pub(crate) fn quiet(db: &Connection) -> rusqlite::Result<Vec<Quiet>> {
          AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id AND waits.fired IS NULL
            AND waits.withdrawn IS NULL)
          AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
-         ORDER BY runs.id",
-    )?;
+         ORDER BY runs.id";
+
+pub(crate) fn quiet(db: &Connection) -> rusqlite::Result<Vec<Quiet>> {
+    let mut statement = db.prepare(QUIET)?;
     statement
         .query_map([], |row| {
             Ok(Quiet {

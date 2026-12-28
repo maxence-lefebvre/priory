@@ -14,12 +14,12 @@ export const PageTop = memo(function PageTop({ title }) {
 
 /**
  * A page's top with a back link to `href`, named `label`, or with its `title`. On a phone it holds
- * the search's button too, as the wide top bar does.
+ * the search's button too, as the wide top bar does. `children`, such as a task's More, sit before it.
  */
-export const BackTop = memo(function BackTop({ href, label, title }) {
+export const BackTop = memo(function BackTop({ href, label, title, children }) {
   const compact = usePlace()?.size === "compact";
   const lead = href ? <a className="back" href={href}><Icon name="chevron-left" size="s22" />{label}</a> : <h1>{title}</h1>;
-  return <div className="top">{lead}{compact ? <><span className="sp" /><SearchButton compact /></> : null}</div>;
+  return <div className="top">{lead}{compact ? <><span className="sp" />{children}<SearchButton compact /></> : children}</div>;
 });
 
 /** `kind` is a class beside `panel`, such as Reports' own. `rest` holds a data attribute app.css matches. */

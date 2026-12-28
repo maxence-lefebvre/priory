@@ -50,7 +50,7 @@ test("a panel with only a page says it comes later, the retired ones draw Histor
   const row = draw("/", { layout: placed({ row: [{ panel: "workflow" }, { panel: "costs" }, { panel: "reports" }] }) });
   assert.ok(row.startsWith(`<div class="tree tree-row">${later("Flows")}<div class="list" role="region" aria-label="History">`), row);
   assert.equal(row.match(/aria-label="History"/g).length, 1);
-  assert.match(draw("/work"), /^<div class="flat"><div class="work wide-board"><div class="whead"><h1>Work<\/h1>/, "Work loads in its own place, under its title");
+  assert.match(draw("/work"), /^<div class="flat"><div class="work wide-board"><header class="titlebar whead"><div class="tbrow"><h1>Work<\/h1>/, "Work loads in its own place, under its title");
   assert.equal(draw("/"), DESK + DRAWER);
   assert.equal(draw("/asks/4", { size: "compact" }), '<div class="flat"><h1 class="sr">Ask #4</h1></div>');
 });

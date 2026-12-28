@@ -264,18 +264,20 @@ pub(crate) fn after(
     crate::trace::terminal(tx, trace, "factory.context.compacted", run, fields)
 }
 
+/// The live runs whose gauge `/compact` no hook ended within 5 minutes.
+pub(crate) const LATE_COMPACTS: &str =
+    "SELECT outbox.run FROM outbox JOIN runs ON runs.id = outbox.run
+             JOIN gauge_compactions AS gauge ON gauge.outbox = outbox.id
+             WHERE outbox.compact = 1 AND outbox.state IN ('attempted', 'uncertain')
+             AND runs.ended IS NULL
+             AND julianday(outbox.attempted) < julianday('now', '-300 seconds')";
+
 /// Ends each gauge `/compact` typed into a live run that no hook ended within 5 minutes, as its end
 /// would, so the prompts held behind it go out, and records it as timed out.
 pub(crate) fn time_out(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
     crate::state::read_first(db, |tx| {
         let late: Vec<i64> = tx
-            .prepare(
-                "SELECT outbox.run FROM outbox JOIN runs ON runs.id = outbox.run
-             JOIN gauge_compactions AS gauge ON gauge.outbox = outbox.id
-             WHERE outbox.compact = 1 AND outbox.state IN ('attempted', 'uncertain')
-             AND runs.ended IS NULL
-             AND julianday(outbox.attempted) < julianday('now', '-300 seconds')",
-            )?
+            .prepare(LATE_COMPACTS)?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         for run in late {

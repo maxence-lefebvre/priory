@@ -11,7 +11,8 @@
 //! and set `TMUX_TMPDIR` to an empty folder: the runs phase asks tmux about the live runs.
 //!
 //! The messages phase drains a log of `3 * DRAIN` check runs and flushes 20 queued held
-//! messages, and counts each call on the log. The last line, `speed {...}`, is the JSON that
+//! messages, and counts each call on the log. The writes phase stores and changes 1,000 rows of
+//! each table the pass's indexes cover, and the JSON gives each one's size on disk. The last line, `speed {...}`, is the JSON that
 //! `scripts/bench/speed.py` reads.
 
 use super::test_support::{Counts, seed, workflow};
@@ -352,16 +353,81 @@ fn pass_costs() {
         tx.commit().unwrap();
     }));
     phases.extend(messages(&mut db, &trace, &dir));
+    phases.extend(writes(&mut db));
     println!(
         "speed {}",
         json!({
             "bench": "pass",
             "seeded": seeded,
             "phases": phases.iter().map(Phase::json).collect::<Vec<_>>(),
+            "sizes": sizes(&db),
         })
     );
     drop(db);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The rows written per transaction in each phase of `writes`, so the indexes' cost shows over the
+/// commit's.
+const WRITES: usize = 1000;
+
+/// Each kind of row the pass's indexes cover, written as the daemon writes it, `WRITES` times.
+fn writes(db: &mut Connection) -> Vec<Phase> {
+    let steps = [
+        (
+            "writes: 1,000 prompts sent",
+            "INSERT INTO outbox (task, run, text) SELECT min(id), (SELECT min(id) FROM runs), 'x'
+               FROM tasks;
+             UPDATE outbox SET state = 'attempted' WHERE id = last_insert_rowid();
+             UPDATE outbox SET state = 'confirmed' WHERE id = last_insert_rowid();",
+        ),
+        (
+            "writes: 1,000 waits fired",
+            "INSERT INTO waits (task, run, kind, until) SELECT min(id), (SELECT min(id) FROM runs),
+               'time', '2026-01-01T00:00:00Z' FROM tasks;
+             UPDATE waits SET fired = 'x' WHERE id = last_insert_rowid();",
+        ),
+        (
+            "writes: 1,000 asks answered",
+            "INSERT INTO asks (task, run, step, kind, question, options)
+               SELECT min(id), (SELECT min(id) FROM runs), 's', 'agent', 'q', '[]' FROM tasks;
+             UPDATE asks SET answer = 'a' WHERE id = last_insert_rowid();",
+        ),
+    ];
+    steps
+        .iter()
+        .map(|(name, sql)| {
+            timed(db, name, |db| {
+                let tx = db.transaction().unwrap();
+                for _ in 0..WRITES {
+                    tx.execute_batch(sql).unwrap();
+                }
+                tx.commit().unwrap();
+            })
+        })
+        .collect()
+}
+
+/// The bytes on disk of each table the pass's indexes cover, and of its indexes.
+fn sizes(db: &Connection) -> serde_json::Value {
+    let mut statement = db
+        .prepare(
+            "SELECT schema.tbl_name, sum(stat.pgsize) FILTER (WHERE schema.type = 'table'),
+               coalesce(sum(stat.pgsize) FILTER (WHERE schema.type = 'index'), 0)
+             FROM dbstat AS stat JOIN sqlite_schema AS schema ON schema.name = stat.name
+             WHERE schema.tbl_name IN ('outbox', 'waits', 'asks', 'actions')
+             GROUP BY schema.tbl_name ORDER BY schema.tbl_name",
+        )
+        .unwrap();
+    let rows = statement
+        .query_map([], |row| {
+            Ok(
+                json!({ "table": row.get::<_, String>(0)?, "bytes": row.get::<_, i64>(1)?,
+                "index_bytes": row.get::<_, i64>(2)? }),
+            )
+        })
+        .unwrap();
+    serde_json::Value::Array(rows.collect::<Result<_, _>>().unwrap())
 }
 
 fn check_run(at: usize) -> Message {

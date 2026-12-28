@@ -5,6 +5,7 @@ import { pick } from "../appearance.js";
 import { Icon } from "../components/Icon.jsx";
 import { KeysBox } from "../components/KeysSheet.jsx";
 import { Segmented } from "../components/Segmented.jsx";
+import { TitleBar } from "../components/TitleBar.jsx";
 import { useStore } from "../hooks/useData.js";
 import { PUSH_KINDS, confirmPush, saveKinds } from "../push.js";
 import { guideOnOpen, keepGuideOnOpen } from "../review.js";
@@ -29,9 +30,10 @@ if (typeof window !== "undefined") {
 
 export const Settings = memo(function Settings() {
   const { size, section } = usePlace();
-  const screen = section === "notifications" ? <Notifications /> : <Appearance />;
-  const back = size === "compact" ? <BackTop href="/menu" label="Menu" /> : null;
-  return <div className={listClass(size, "list ")}>{back}{screen}</div>;
+  const compact = size === "compact";
+  const screen = section === "notifications" ? <Notifications titled={compact} /> : <Appearance titled={compact} />;
+  const top = compact ? <BackTop href="/menu" label="Menu" /> : <TitleBar title={section === "notifications" ? "Notifications" : "Appearance"} />;
+  return <div className={listClass(size, "list ")}>{top}{screen}</div>;
 });
 
 const NotificationsLink = () => (
@@ -58,7 +60,8 @@ const pickKey = (event, choose) => {
   choose();
 };
 
-export const Appearance = memo(function Appearance() {
+/** `titled` draws the screen's own title, where no title bar names it. */
+export const Appearance = memo(function Appearance({ titled = true }) {
   const root = document.documentElement;
   const [{ mode, theme }, set] = useState(() => ({ mode: root.dataset.mode, theme: root.dataset.theme }));
   const choose = (name, value) => {
@@ -67,7 +70,7 @@ export const Appearance = memo(function Appearance() {
   };
   return (
     <div className="scroll"><div className="screen">
-      <h1>Appearance</h1>
+      {titled ? <h1>Appearance</h1> : null}
       <h2 id="mode-label">Mode</h2>
       <Segmented options={MODES} value={mode} onPick={(value) => choose("mode", value)} labelledBy="mode-label" />
       <h2 id="theme-label">Theme</h2>
@@ -172,7 +175,7 @@ const install = () => {
   change({ install: null });
 };
 
-const Notifications = memo(function Notifications() {
+const Notifications = memo(function Notifications({ titled }) {
   const { status, kinds, busy, error, install: offered } = useStore(push);
   useEffect(checkPush, [status]);
   const button = status === "on" || status === "unconfirmed"
@@ -180,7 +183,7 @@ const Notifications = memo(function Notifications() {
     : status === "off" ? <button type="button" className="btn primary" aria-disabled={String(busy)} onClick={() => turnPush(true)}>Turn on notifications</button> : null;
   return (
     <div className="scroll"><div className="screen">
-      <h1>Notifications</h1>
+      {titled ? <h1>Notifications</h1> : null}
       <p>Get a notification on this device when something waits on you. It shows a title and opens the item. A snoozed item sends nothing.</p>
       {PUSH_NOTES[status] ? <p className="note" role="status"><Icon name={status === "on" ? "check" : "unplug"} size="s15" /><span>{PUSH_NOTES[status]}</span></p> : null}
       {error ? <p className="note warn" role="alert"><Icon name="unplug" size="s15" /><span>{error}</span></p> : null}

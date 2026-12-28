@@ -9,7 +9,9 @@ const shell = (href, size = "wide", list = "desk", node = layout) => shellOf(whe
 const parts = (href, size = "wide", list = "desk", node = layout) => partsOf(where(href), shell(href, size, list, node), { size, layout: node });
 
 test("an address leads to its page, and to the ask, task, batch or review it opens", () => {
-  assert.deepEqual(where("/"), { here: "desk", ask: null, task: null, batch: null, menu: null, review: null });
+  assert.deepEqual(where("/"), { here: "desk", ask: null, task: null, batch: null, menu: null, review: null, run: false });
+  assert.equal(where("/?view=run").run, true);
+  assert.equal(where("/work?view=run").run, false);
   assert.equal(where("/menu/journals/nightly%2Fsweep").menu, "journals");
   assert.deepEqual(where("/index.html?x=1").here, "desk");
   assert.equal(where("/asks/desk-1%3A42").ask, "desk-1:42");
@@ -28,6 +30,8 @@ test("each page fills the shell with its own part, beside a drawer where the scr
   assert.deepEqual(parts("/"), { main: list("desk"), drawer: true });
   assert.deepEqual(parts("/", "medium"), { main: list("desk"), drawer: true });
   assert.deepEqual(parts("/", "compact"), { main: { kind: "page", name: "desk" }, drawer: false });
+  for (const size of ["wide", "medium"]) assert.deepEqual(parts("/?view=run", size), { main: list("desk"), drawer: false }, "Quick run takes the Desk's width");
+  assert.deepEqual(parts("/?view=run", "compact"), { main: { kind: "page", name: "desk" }, drawer: false });
   assert.deepEqual(parts("/work"), { main: list("work"), drawer: false });
   assert.deepEqual(parts("/work/runbooks/4"), { main: list("work"), drawer: false });
   assert.deepEqual(parts("/history?kind=unrouted"), { main: { kind: "page", name: "history" }, drawer: false });

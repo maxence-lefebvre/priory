@@ -1536,6 +1536,22 @@ fn nudge(
 /// open, once per such run, off the tick: each branch its runs pushed to, and each
 /// `claude/priory-<task>-*` branch, that the task's branch on `origin` holds goes, and the others
 /// are kept and named on the task.
+/// The tasks whose `open-pr` ran, with the last cloud run of `?1` that ended since their last sweep.
+pub(crate) const SWEEPS_DUE: &str = "WITH last AS (SELECT task, max(id) AS run FROM runs
+               WHERE harness = ?1 AND thread IS NOT NULL GROUP BY task)
+             SELECT tasks.id, last.run, tasks.worktree, tasks.branch FROM last
+             JOIN tasks ON tasks.id = last.task
+             WHERE tasks.worktree IS NOT NULL AND tasks.branch IS NOT NULL
+               AND EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id
+                 AND actions.pull_request IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM runs AS live WHERE live.task = tasks.id
+                 AND live.ended IS NULL AND live.harness = ?1)
+               AND last.run > coalesce((SELECT run FROM cloud_sweeps WHERE task = tasks.id), 0)
+               AND (NOT EXISTS (SELECT 1 FROM results WHERE results.run = last.run
+                   AND results.commit_sha IS NOT NULL)
+                 OR EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id
+                   AND actions.pull_request IS NOT NULL AND actions.result >= last.run))";
+
 fn sweep(db: &mut Connection) -> Result<(), Error> {
     let done = {
         let mut sweeping = SWEEPING.lock().expect("no sweep panics");
@@ -1591,22 +1607,7 @@ fn sweep(db: &mut Connection) -> Result<(), Error> {
     // pushed waits until an `open-pr` after its result published the push, so a feedback push
     // that waits on its approval keeps its branch until the pull request holds it.
     let due: Vec<(i64, i64, String, String)> = db
-        .prepare(
-            "WITH last AS (SELECT task, max(id) AS run FROM runs
-               WHERE harness = ?1 AND thread IS NOT NULL GROUP BY task)
-             SELECT tasks.id, last.run, tasks.worktree, tasks.branch FROM last
-             JOIN tasks ON tasks.id = last.task
-             WHERE tasks.worktree IS NOT NULL AND tasks.branch IS NOT NULL
-               AND EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id
-                 AND actions.pull_request IS NOT NULL)
-               AND NOT EXISTS (SELECT 1 FROM runs AS live WHERE live.task = tasks.id
-                 AND live.ended IS NULL AND live.harness = ?1)
-               AND last.run > coalesce((SELECT run FROM cloud_sweeps WHERE task = tasks.id), 0)
-               AND (NOT EXISTS (SELECT 1 FROM results WHERE results.run = last.run
-                   AND results.commit_sha IS NOT NULL)
-                 OR EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id
-                   AND actions.pull_request IS NOT NULL AND actions.result >= last.run))",
-        )?
+        .prepare(SWEEPS_DUE)?
         .query_map([HARNESS], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?
