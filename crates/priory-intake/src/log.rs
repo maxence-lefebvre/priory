@@ -7,7 +7,6 @@ use std::collections::HashSet;
 pub mod compact;
 #[cfg(feature = "postgres")]
 pub mod copy;
-mod notices;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 pub mod sql;
@@ -180,27 +179,6 @@ pub fn open(log: &EventLog) -> Result<Box<dyn Log>> {
         Backend::Postgres => open_postgres(log)?,
     };
     Ok(Box::new(timed::Timed(opened)))
-}
-
-/// Calls `wake` on a thread of its own soon after the log `log` names gets a message from another
-/// connection: a Postgres log notifies a connection of its own, and a herdr-bus file is checked
-/// every 100 ms. A notice can be lost, so the caller still reads the log on its own.
-pub fn listen(log: &EventLog, wake: impl Fn() + Send + 'static) -> Result<()> {
-    match log.backend {
-        Backend::HerdrBus => notices::watch_file(Bus::default_path()?, wake),
-        Backend::Postgres => listen_postgres(log, wake)?,
-    }
-    Ok(())
-}
-
-#[cfg(feature = "postgres")]
-fn listen_postgres(log: &EventLog, wake: impl Fn() + Send + 'static) -> Result<()> {
-    notices::listen(&url(log)?, log.timeout(), wake)
-}
-
-#[cfg(not(feature = "postgres"))]
-fn listen_postgres(_log: &EventLog, _wake: impl Fn() + Send + 'static) -> Result<()> {
-    Err(NO_POSTGRES.into())
 }
 
 #[cfg(feature = "postgres")]

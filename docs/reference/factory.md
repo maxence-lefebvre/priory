@@ -339,13 +339,6 @@ Priory creates the tables `priory_log_messages` and `priory_log_cursors` on firs
 TLS when the server offers it and the machine's root certificates trust it; add `sslmode=require`
 to the URL to refuse a plain connection.
 
-Each daemon holds two connections to a Postgres log: one for its calls, and one that listens on the
-channel `priory_log`, which every publish notifies. Count both against the server's
-`max_connections`, 100 by default, with one more for each intake and `priory serve`. Every
-factory on the database shares the channel, so a publish in another schema starts one extra pass.
-A pooler in transaction mode drops the notices: the daemon then reads the log each second, as
-[overview.md](../daemon/overview.md) says.
-
 A client whose environment sets `PRIORY_LOG_RESTRICTED=1` skips creating the tables, since a
 restricted role may not create them. Set it for a process that connects as the intake's role.
 
