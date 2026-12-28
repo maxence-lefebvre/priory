@@ -555,6 +555,8 @@ mod tests {
         phase("messages");
         statement("SELECT inbox".to_owned(), Duration::from_millis(60));
         statement("SELECT inbox".to_owned(), Duration::from_millis(60));
+        // So the messages phase, and not the tick's start, is the longest.
+        std::thread::sleep(Duration::from_millis(20));
         let said = end(Duration::ZERO).unwrap();
         assert!(said.contains("(SELECT inbox 0.1s in 2 runs)"), "{said}");
     }
