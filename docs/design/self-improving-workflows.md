@@ -6,9 +6,23 @@ tasks, and merges it. It starts with the factory that builds Priory itself. It b
 holds what exists, the model, the rails for an automatic merge, the failure modes, the open
 questions with a recommendation for each, and the slices.
 
-Status: designed, not built. No improver slice and no graph engineering slice is on main. The
-failure patterns, benchmarks and scorers it builds on are, as [patterns.md](../daemon/patterns.md)
-and [bench.md](../daemon/bench.md) describe.
+Status: slices 1 to 3 are on main, as [verdicts.md](../daemon/verdicts.md) explains: comment
+verdicts, edge rates on `priory draw`, and the evidence step. Graph engineering slice 1 is the same
+edge rates. The later slices are not built. The failure patterns, benchmarks and scorers it builds
+on are, as [patterns.md](../daemon/patterns.md) and [bench.md](../daemon/bench.md) describe.
+
+Where the built slices differ from this note:
+
+- Comment verdicts need `[patterns] comments = true`, so a factory that sets no new key sees no
+  change.
+- A comment with no `commit` judges the step whose result named its pull request's head. When no
+  result named the commit, it judges the last step that named one before the comment, not an
+  ancestor that git would find.
+- A `persons-call` is a verdict when the first result after the person's answer names another
+  commit than the comment's.
+- The evidence step is a `run` code step that calls `priory improve evidence`, not a new built-in
+  action, so a runner without it fails the step rather than blocking the task. It reports the
+  step's labels, edges and patterns. Lessons, cost and time to merge are not in it yet.
 
 Two ideas shape it.
 
@@ -505,13 +519,13 @@ These slices are a separate proposal. No improver slice depends on them, and eac
 
 Smallest first. Each is useful alone.
 
-1. **Comment verdicts.** Not built. Code: the `commented-wrong` label, its attribution, `find`
+1. **Comment verdicts.** Built. Code: the `commented-wrong` label, its attribution, `find`
    reading it, and `priory label --clear` for it. Tests: each row of the class table, attribution by
    `commit`, the author filter, a withdrawn verdict. Rollback: revert the commit; the records stay
    and nothing reads them.
-2. **Edge rates on `priory draw`.** Not built. Code only. Tests: counts and wrong shares on a
+2. **Edge rates on `priory draw`.** Built. Code only. Tests: counts and wrong shares on a
    fixture trace. Rollback: revert.
-3. **The evidence step.** Not built. Code: `improver-evidence`. Factory files: the trigger, a
+3. **The evidence step.** Built. Code: `improver-evidence`. Factory files: the trigger, a
    workflow that stops after `evidence` and posts it as a report. Tests: pattern choice, one
    improver per step, no R10.6 number in the file. Rollback: delete the trigger.
 4. **The proposal, merged by a person.** Not built. Factory files: the `improver` agent and its

@@ -4,6 +4,11 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 pub fn mermaid(workflow: &Workflow) -> String {
+    annotated(workflow, &|_, _| None)
+}
+
+/// As `mermaid`, with `note(step, outcome)` under each edge's outcome when it gives one.
+pub fn annotated(workflow: &Workflow, note: &dyn Fn(&str, &str) -> Option<String>) -> String {
     let node = |id: &str| match workflow.steps.iter().position(|step| step.id == id) {
         Some(index) => format!("n{index}"),
         None => id.to_owned(),
@@ -48,12 +53,11 @@ pub fn mermaid(workflow: &Workflow) -> String {
     ];
     for (index, step) in workflow.steps.iter().enumerate() {
         for (outcome, target) in &step.next {
-            let _ = writeln!(
-                out,
-                "    n{index} -->|\"{}\"| {}",
-                label(outcome),
-                node(target)
-            );
+            let text = match note(&step.id, outcome) {
+                Some(note) => format!("{}<br/>{}", label(outcome), label(&note)),
+                None => label(outcome),
+            };
+            let _ = writeln!(out, "    n{index} -->|\"{text}\"| {}", node(target));
             if let Some((_, _, indices)) =
                 styled.iter_mut().find(|(by, ..)| *by == step.by(outcome))
             {

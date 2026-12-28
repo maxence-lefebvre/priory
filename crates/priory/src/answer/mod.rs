@@ -371,7 +371,8 @@ pub(crate) fn ask_id(ask: &str) -> Result<i64, String> {
 }
 
 /// `priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)`: a person marks a
-/// task wrong, or clears the mark. It reads the factory for the records' name and revision.
+/// task wrong, or clears the mark. `priory label [DIR] TASK commented-wrong --clear` withdraws the
+/// verdicts of its comments. It reads the factory for the records' name and revision.
 pub(crate) fn label(args: Vec<String>) -> ExitCode {
     let (mut evidence, mut happened, mut clear) = (None, None, false);
     let mut words = Vec::new();
@@ -391,9 +392,14 @@ pub(crate) fn label(args: Vec<String>) -> ExitCode {
             _ => words.push(arg),
         }
     }
-    let (dir, task) = match &words[..] {
-        [task, kind] if kind == "wrong" => (None, task),
-        [dir, task, kind] if kind == "wrong" => (Some(dir.as_str()), task),
+    let (dir, task, kind) = match &words[..] {
+        [task, kind] => (None, task, kind.as_str()),
+        [dir, task, kind] => (Some(dir.as_str()), task, kind.as_str()),
+        _ => return usage(),
+    };
+    let label = match kind {
+        "wrong" => label::MARKED_WRONG,
+        label::COMMENTED_WRONG if clear => label::COMMENTED_WRONG,
         _ => return usage(),
     };
     let Ok(task) = task.parse() else {
@@ -411,7 +417,7 @@ pub(crate) fn label(args: Vec<String>) -> ExitCode {
             Some(evidence) => {
                 label::mark(&mut db, &factory, task, evidence, happened.as_deref(), now)?
             }
-            None => label::clear(&mut db, &factory, task, now)?,
+            None => label::clear(&mut db, &factory, task, label, now)?,
         };
         println!("{text}");
         Ok(())
