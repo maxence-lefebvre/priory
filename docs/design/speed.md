@@ -6,7 +6,7 @@ comes from the benchmark that [measuring-speed.md](../measuring-speed.md) runs, 
 state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for the daemon's pass,
 and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
 
-Status: designed. The benchmark is on `main`. Fixes 1, 4, 5, 6 and 7 are built. Fix 1: a pass's
+Status: designed. The benchmark is on `main`. Fixes 1, 2, 4, 5, 6 and 7 are built. Fix 1: a pass's
 messages phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20
 queued ones. The table below holds the numbers from before them.
 
@@ -93,7 +93,13 @@ waits for them.
    about 1 s for the next pass to read the log, which a slow messages phase stretches. *Smallest
    fix:* wake the pass when the log gets a message, as a socket line already does. *Target:*
    0.2 s. *Floor:* one read on the log and one transaction on the state. Do it after fix 1, or a
-   woken pass only meets the slow phase sooner.
+   woken pass only meets the slow phase sooner. *Built:* a message on the log until its task is
+   stored now takes 75 ms on a herdr-bus file, from 1.08 s, and 157 ms on Postgres behind a 70 ms
+   round trip, from 1.13 s. `priory request` until its task is stored takes 0.11 s, from 1.10 s.
+   A schedule waited longer for another reason: the intake fired schedules only at the start of a
+   poll, and a poll of about a minute followed by a minute's sleep left a firing waiting 0 to 2
+   minutes. The intake now checks the schedules each second between polls. A slot that falls
+   during a poll still waits for that poll's end.
 3. **Pages read whole listings again after any write.** An open page reads every listing it
    shows again each time the revision moves, and every pass that changed something moves it.
    The Desk, Work and the asks grow with every task kept, ten times the tasks giving ten times
@@ -167,7 +173,7 @@ fix. The browser's first draw on a slow phone is not measured yet.
 ## Later slices
 
 1. Built. Batch the acknowledgements and the outbox flush (fix 1).
-2. Not built. Wake the pass on a new message (fix 2).
+2. Built. Wake the pass on a new message (fix 2).
 3. Built. The indexes of the pass, and the wait found by the id in its ask's name (fixes 5 and 6).
 4. Not built. A revision per listing, then paged listings (fix 3).
 5. Built. Profile and cache the Abbots page (fix 4).

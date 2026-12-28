@@ -508,6 +508,17 @@ impl Setup {
         }
     }
 
+    /// Says `text` to task 1, then waits for its prompt's `UserPromptSubmit`, so the turn it
+    /// starts is under way. The fake writes its typed text before that hook.
+    pub(crate) fn say_in_turn(&self, text: &str) {
+        assert!(self.priory(&["say", "1", text]).status.success());
+        let said = format!("A person says: {text}");
+        self.until("outbox", |rows| {
+            rows.iter()
+                .any(|row| row[3] == "confirmed" && row[4].starts_with(&said))
+        });
+    }
+
     /// The prompts the fake `claude` received, in order.
     pub(crate) fn typed(&self) -> Vec<String> {
         fs::read_to_string(self.dir.join("fake/typed.log"))

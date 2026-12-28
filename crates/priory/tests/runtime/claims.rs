@@ -50,6 +50,8 @@ fn a_request_the_owner_served_after_a_reopen_starts_no_second_task_once_the_wind
     let ended = server.priory(&["cancel", "1"]);
     assert!(ended.status.success(), "{ended:?}");
     held(&server, "ended", 2);
+    // The server takes any request, so it stops before the desktop's markers of #2 and #3.
+    server.crash();
     desktop.crash();
     desktop.publish(&oss(2));
     desktop.start_with(exe, &[("PRIORY_NOW", EVENING)]);

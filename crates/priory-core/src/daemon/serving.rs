@@ -112,6 +112,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         Held::Lock(Some(lock)) => runtime::listen(&home, lock)?,
         Held::Lock(None) => return Err("the daemon runs without its lock".into()),
     };
+    wake::listen(factory, &home);
     sweep::move_back(&home);
     let headers = otlp::header_file(factory, &home, "otlp-headers")?;
     let server = match factory.serve() {
@@ -317,6 +318,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     'pass: loop {
         // Lines apply at once; the next whole tick waits for its pace, or a pasted prompt's Enter.
         if let Some(mut pace) = next.take().filter(|_| !runtime::stopping()) {
+            if wake::take_seen() {
+                pace.line(Pass::Woken);
+            }
             let trace = live.trace(&trace);
             while let Some(wait) = pace.wait(Instant::now(), behind, entering.due()) {
                 if !pace.takes_lines() {

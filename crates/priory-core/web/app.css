@@ -2140,8 +2140,49 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 
 
 /* The review page (DESIGN.md, Review). */
-.review { min-height: 0; flex: 1; display: flex; flex-direction: column; background: var(--bg); }
-.review.wide3 { display: grid; grid-template-columns: 376px 264px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.review { min-height: 0; flex: 1; display: flex; flex-direction: column; background: var(--surface); }
+/* A wide screen: the bar, the strip, then the code across the window, with the panel beside it once asked for. */
+.review.floor { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.rvtitlebar { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 6px var(--gutter) 6px 12px; border-bottom: 1px solid var(--line); }
+.rvtitlebar .back { flex: none; display: inline-flex; align-items: center; gap: 2px; height: var(--control-fine); padding: 0 8px 0 4px; border-radius: var(--radius-md); color: var(--text-2); font: 500 var(--type-small) var(--font-ui); }
+.rvtitlebar .back:hover { background: var(--raised); }
+.rvtitle { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.rvtitleline { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.rvtitleline h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 17px/22px var(--font-ui); letter-spacing: -0.02em; color: var(--text); }
+.rvtitleline .num { flex: none; font: 500 15px/22px var(--font-ui); color: var(--text-3); }
+.rvtitlebar .rvchips { gap: 6px; }
+.rvtitlebar .rvchips .tag { font: 500 12px/18px var(--font-ui); padding: 0 6px; }
+.rvtabs { flex: none; display: flex; gap: 2px; }
+.rvtab { display: inline-flex; align-items: center; gap: 6px; height: var(--control-fine); padding: 0 10px; border-radius: var(--radius-md); font: 500 14px/1 var(--font-ui); color: var(--text); white-space: nowrap; }
+.rvtab:hover { background: var(--raised); }
+.rvtab[aria-pressed="true"] { background: var(--action-soft); color: var(--action-text); }
+.rvtab .c { font-weight: 400; color: var(--text-3); }
+.rvtab kbd { margin-left: 2px; }
+.rvanswer { flex: none; }
+.rvanswer kbd { background: transparent; color: inherit; border-color: currentColor; }
+.rvwork { position: relative; min-height: 0; display: flex; }
+.review.floor .rvdiff { flex: 1; min-width: 0; }
+.rvpanel { position: relative; flex: none; width: min(var(--rvpanel, 310px), 52vw); min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--surface); }
+.rvpanel.ending { width: max(min(var(--rvpanel, 310px), 52vw), min(640px, 52vw)); }
+.rvpanelhead { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 52px; padding: 0 6px 0 var(--gutter); border-bottom: 1px solid var(--line); }
+.rvpanelhead h2 { font: 600 17px/22px var(--font-ui); color: var(--text); }
+.rvpanelscroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.rvpanel.ending .rvpanelscroll { display: flex; flex-direction: column; overflow: hidden; }
+.rvpanel.ending .rvend { flex: 1; min-height: 0; overflow-y: auto; }
+.rvpanel .ftlist { overflow: visible; }
+.rvpanel .rvhead { border-bottom: 1px solid var(--line); }
+.rvpanelfoot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bar); }
+.rvpanelfoot .btn.primary { flex: 1 0 auto; min-width: 0; justify-content: space-between; }
+.rvpanelfoot .btn.primary > span { overflow: hidden; text-overflow: ellipsis; }
+.rvpanelfoot .btn kbd { background: transparent; color: inherit; border-color: currentColor; }
+.rvhandle { position: absolute; z-index: 2; top: 0; bottom: 0; right: -5px; width: 9px; cursor: col-resize; touch-action: none; }
+.rvhandle::after { content: ""; position: absolute; top: calc(50% - 18px); left: 3px; width: 3px; height: 36px; border-radius: 3px; background: var(--control-line); }
+.rvhandle:hover::after, .rvhandle:focus-visible::after { background: var(--action); }
+.rvhandle:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+/* A phone: the panel is a sheet over the code, under the bar. */
+.rvpanel.over { position: absolute; z-index: 3; inset: 0; width: auto; border-right: 0; box-shadow: 0 -6px 24px rgb(0 0 0 / 0.14); }
+.rvpanel.over .rvpanelhead { height: 48px; }
+.rvnext, .rvback { margin-left: auto; }
 .review .pad { padding: 12px var(--gutter); }
 .rvside { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .rvsidescroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
@@ -2163,7 +2204,6 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .add { color: var(--ok-text); }
 .del { color: var(--danger-text); }
 .rvacts { flex: none; display: flex; gap: 8px; padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bar); }
-.review.wide3 .rvacts:has(.rvquizacts:not(:empty)) { flex-wrap: wrap; }
 .rvquizacts { display: contents; }
 .rvacts:has(.rvquizacts:not(:empty)) .btn.primary { flex: 1 0 auto; }
 .rvacts .btn.primary { flex: 1; min-width: 0; justify-content: space-between; }
@@ -2241,12 +2281,18 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .rvsections .tag { font: 500 13px/1 var(--font-ui); min-height: 32px; padding: 0 10px; color: var(--text); background: var(--surface); }
 .rvfold { padding-top: 8px; border-top: 1px dashed var(--control-line); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .md .mdcode { display: inline; padding: 0; border: 0; background: none; color: var(--action-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; }
-.review.places .rvtop { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 2px; border-bottom: 1px solid var(--line); background: var(--bar); }
-.review.places .rvtop .back { width: var(--control); height: var(--control); display: grid; place-items: center; color: var(--text); }
-.review.places .rvtop .seg { flex: 1; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); }
-.review.places .rvtop .seg button { padding: 0 6px; }
+.review.places .rvtop { flex: none; display: flex; align-items: center; gap: 2px; min-height: 46px; padding: 0 8px 0 2px; border-bottom: 1px solid var(--line); }
+.review.places .rvtop .back { flex: none; width: var(--control); height: var(--control); display: grid; place-items: center; color: var(--text); }
+.review.places .rvtop .rvtitleline h1 { font-size: 15px; }
+.review.places .rvtop .rvtitleline .num { font-size: 14px; }
+.review.places .rvwork { flex: 1; flex-direction: column; }
+.rvnav { align-items: center; justify-content: space-between; }
+.rvnav .rvtabs { flex: 1; min-width: 0; overflow-x: auto; }
+.rvnav .rvtab { height: var(--control); padding: 0 7px; font-size: 13px; }
+.rvnav .rvtabs { gap: 0; }
+.rvactsrow.rvnav > .btn.rvanswer { flex: none; }
+.rvnav kbd { display: none; }
 .rvshots .seg { grid-template-columns: 1fr 1fr; }
-.shothead { font: 600 20px/26px var(--font-ui); }
 .review.places .rvplace { padding-bottom: 24px; }
 .review.places .rvplace > .dfile, .review.places .rvplace > .note { margin: 10px 8px; }
 .review.places .rvplace[hidden] { display: none; }
@@ -2349,8 +2395,18 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .qzdone li + li { border-top: 1px solid var(--line); }
 .qzdone li > .ico { margin-top: 2px; color: var(--ok-text); }
 .qzdone li.no > .ico { color: var(--danger-text); }
-.rvstrip { flex: none; background: var(--bar); }
-.rvstrip .gdstrip { padding-top: 8px; padding-bottom: 8px; }
+/* The strip keeps one height from the first draw: what the guide says never moves the code under it. */
+.rvstrip { flex: none; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 var(--gutter); overflow: hidden; border-bottom: 1px solid var(--line); background: var(--bar); }
+.rvstrip .gdstrip { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; }
+.rvstrip .gdsegs { flex: 1; min-width: 0; }
+.rvstrip .rvcount { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+.rvguidesay { flex: none; display: inline-flex; }
+.rvguideword { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rvguideword b { font-weight: 600; color: var(--text); }
+.rvguideword .ghost { height: var(--control-fine); padding: 0 8px; }
+.review.places .rvstrip { height: 52px; padding: 0 8px 0 12px; }
+.review.places .rvstrip .gdstrip { display: grid; gap: 4px; }
+.review.places .rvstrip .rvcount { max-width: none; }
 .rvbar .rvback { margin-left: auto; height: var(--control-fine); padding: 0 12px; font-size: 14px; }
 .rvmoved { flex: none; display: flex; gap: 12px; align-items: center; margin: 8px var(--gutter) 0; padding: 8px 8px 8px 14px; border-radius: var(--radius-card); background: var(--text); color: var(--bg); font: 400 var(--type-small) var(--font-ui); }
 .rvmoved > span { flex: 1; }
@@ -2404,7 +2460,7 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .rvundo.ok { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
 .rvundo.warn { background: var(--surface); color: var(--warn-text); border: 1px solid var(--line); }
 .rvundonote { display: block; font-weight: 500; }
-.review.wide3 .rvundo { bottom: 52px; }
+.review.floor .rvundo { bottom: 52px; }
 .btn.turn { box-shadow: inset 0 0 0 1px var(--you-line); background: var(--you-soft); }
 .draftlist { padding: 12px var(--gutter) 20px; display: grid; gap: 8px; border-top: 1px solid var(--line); }
 .draftlist ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
@@ -2414,13 +2470,12 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .draftrow > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .draftrow:hover { background: var(--raised); }
 .rvshotscroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.rvshots { display: grid; gap: 12px; padding: 12px var(--gutter) 40vh; align-content: start; }
+.rvshots { display: grid; gap: 12px; padding: 12px var(--gutter) 24px; align-content: start; }
 .shotbar { display: flex; align-items: center; gap: 8px; }
 .shotname { flex: 1; min-width: 0; font: 400 var(--type-small) var(--font-ui); }
 .shotname span { display: block; color: var(--text-3); font-size: var(--type-caption); }
 .ghost.icon { width: var(--control-fine); height: var(--control-fine); display: grid; place-items: center; padding: 0; border: 1px solid var(--control-line); border-radius: var(--radius-md); }
 .shotpair { display: grid; gap: 16px; }
-.shotpair.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .shotlabel { font: 600 var(--type-small) var(--font-ui); margin-bottom: 6px; }
 .shot { margin: 0; display: grid; gap: 6px; }
 .shotpic { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; cursor: crosshair; }
@@ -2454,14 +2509,12 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .outwhere { justify-self: start; padding: 0; border: 0; background: none; font: 400 12.5px/18px var(--font-mono); color: var(--text-2); text-align: left; overflow-wrap: anywhere; }
 button.outwhere { cursor: pointer; text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
 .outbody { white-space: pre-wrap; overflow-wrap: anywhere; }
-.review.wide3.ending { grid-template-columns: 640px minmax(0, 1fr); }
-.review.wide3.ending .rvtree { display: none; }
 /* The end names the pull request and the files viewed itself: the head keeps the question and the chips. */
-.review.wide3.ending .rvhead :is(.prpin, .rvcount) { display: none; }
-.review.wide3.ending .rvend { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.review.wide3.ending .rvend > * { grid-column: 1 / -1; }
-.review.wide3.ending .rvend > .rvendback + h2 { grid-column: 1; }
-.review.wide3.ending .rvend > .rvendback:has(+ h2) { grid-column: 2; grid-row: 2; align-self: center; }
+.rvpanel.ending .rvhead :is(.prpin, .rvcount) { display: none; }
+.review.floor .rvpanel.ending .rvend { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.review.floor .rvpanel.ending .rvend > * { grid-column: 1 / -1; }
+.review.floor .rvpanel.ending .rvend > .rvendback + h2 { grid-column: 1; grid-row: 1; }
+.review.floor .rvpanel.ending .rvend > .rvendback:has(+ h2) { grid-column: 2; grid-row: 1; align-self: center; }
 .rvendback { justify-self: start; display: inline-flex; align-items: center; gap: 2px; padding-left: 0; }
 .outsummary { display: grid; gap: 4px; font: 500 var(--type-small) var(--font-ui); }
 .outsummary small, .outwrite small { display: block; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
@@ -2472,7 +2525,7 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .outsummary textarea { width: 100%; resize: vertical; font: 400 16px/22px var(--font-ui); padding: 8px 12px; }
 .rvendacts { flex-direction: column; align-items: stretch; gap: 6px; max-height: 50%; overflow-y: auto; }
 .rvendacts > * { flex-shrink: 0; }
-.review.places .rvendplace > .rvundo { position: static; translate: none; flex: none; margin: 6px auto; }
+.rvpanel.over.ending .rvpanelscroll > .rvundo { position: static; translate: none; flex: none; margin: 6px auto; }
 .rvendacts .opt { padding-block: 8px; }
 .outmore { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .outmore .ghost { min-height: var(--control-fine); height: auto; }
@@ -2486,8 +2539,6 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .outacts .btn, .rvacts .outacts .btn.primary { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
 .outacts .btn:not(.primary) { box-shadow: inset 0 0 0 1px var(--control-line); }
 .rvsent { display: grid; gap: 12px; }
-.review.places .rvendplace { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
-.review.places .rvendplace .rvend { flex: 1; overflow-y: auto; }
 .review.places .rvacts { flex-direction: column; gap: 4px; }
 .rvactsrow { display: flex; gap: 8px; }
 .rvactsrow > .btn.primary { flex: 1; min-width: 0; justify-content: space-between; }

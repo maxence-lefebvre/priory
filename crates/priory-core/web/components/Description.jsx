@@ -64,7 +64,7 @@ export const Description = memo(function Description({ read, order, onOpen, summ
   const jump = (at) => {
     const heading = box.current?.querySelectorAll(".md :is(h3, h4, h5, h6)")[at];
     // Only the description's own column scrolls: the frame around it never moves.
-    const scroller = heading?.closest(".rvsidescroll, .rvplace");
+    const scroller = heading?.closest(".rvsidescroll, .rvpanelscroll, .rvplace");
     if (scroller) scroller.scrollTop += heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
     heading?.setAttribute("tabindex", "-1");
     heading?.focus({ preventScroll: true });
