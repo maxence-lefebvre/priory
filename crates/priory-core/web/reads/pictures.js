@@ -2,16 +2,16 @@
 // and the pictures that failed, which lock the ask's answer until the person sees they did.
 import { session } from "../session.js";
 import { store } from "../store.js";
-import { ago } from "../times.js";
+import { ago, timers } from "../times.js";
 
 // The waits between reads of another runner's picture while this machine fetches it: a minute in
 // all, counted again from each read that finds more of its parts.
 const WAITS = [1000, 2000, 4000, 8000, 15000, 30000];
 
 const sleep = (ms, signal) => new Promise((done, fail) => {
-  const timer = setTimeout(done, ms);
+  const timer = timers.set(done, ms);
   signal?.addEventListener("abort", () => {
-    clearTimeout(timer);
+    timers.clear(timer);
     fail(signal.reason);
   }, { once: true });
 });

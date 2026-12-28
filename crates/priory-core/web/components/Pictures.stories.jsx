@@ -1,12 +1,12 @@
 import { expect, waitFor, within } from "storybook/test";
 import { fail, late } from "../.storybook/server.js";
 import { mark, probed } from "../.storybook/probe.js";
-import { tap } from "../.storybook/hands.js";
+import { holdTimers, later, tap, waitsHeld } from "../.storybook/hands.js";
 import { PicturesOf } from "./Pictures.jsx";
 import { Markdown } from "./Md.jsx";
 
-// A screenshot the story draws: a grid of `count` result rows, so before and after differ at a glance.
-async function shot(count) {
+// A screenshot the stories draw: a grid of `count` result rows, so before and after differ at a glance.
+async function draw(count) {
   const canvas = new OffscreenCanvas(640, 400);
   const pen = canvas.getContext("2d");
   pen.fillStyle = "#f4f6f8";
@@ -16,6 +16,11 @@ async function shot(count) {
   for (let at = 0; at < count; at += 1) pen.fillRect(16 + (at % side) * (608 / side), 16 + Math.floor(at / side) * (368 / Math.ceil(count / side)), 608 / side - 8, 368 / Math.ceil(count / side) - 8);
   return canvas.convertToBlob({ type: "image/png" });
 }
+
+// Each screenshot is drawn once, before the first story renders, so a reply serves bytes at once:
+// encoding a PNG takes over a second on a busy machine, longer than a story waits for the picture.
+const drawn = new Map();
+const shot = (count) => drawn.get(count);
 
 const picture = (n, path, alt, more = {}) => ({ path, alt, kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/7/pictures/${n}?v=${String(n).repeat(64)}`, reason: null, ...more });
 const BEFORE = picture(0, ".priory/before.png", "Before: 12 results on one page");
@@ -34,6 +39,9 @@ const PLAN = [
 export default {
   title: "Pictures",
   args: { text: PLAN, pictures: [BEFORE, AFTER, WALK, SVG], strict: true },
+  loaders: [async () => {
+    for (const count of [12, 24]) if (!drawn.has(count)) drawn.set(count, await draw(count));
+  }],
   render: ({ text, pictures, strict }) => <div style={{ maxWidth: 960, padding: 16, background: "var(--bg)", containerType: "inline-size" }}><PicturesOf pictures={pictures}><Markdown text={text} strict={strict} /></PicturesOf></div>,
 };
 
@@ -42,8 +50,8 @@ export const Plan = {
   parameters: { server: { "/api/asks/7/pictures/0": () => shot(12), "/api/asks/7/pictures/1": () => shot(24) } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await page.findByRole("img", { name: "Before: 12 results on one page" });
-    await expect(await page.findByRole("img", { name: "After: 24 results, with Next" })).toBeVisible();
+    await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" })).toBeVisible();
+    await expect(await page.findByRole("button", { name: "Open large: After: 24 results, with Next" })).toBeVisible();
     await expect(page.getByText("Not shown: an SVG or HTML file is refused: it can carry script.")).toBeVisible();
     await expect(page.getByRole("button", { name: /^Play video Paging forward through three pages 2 min 6 s, 5.0 MB Loads when you play it$/ })).toBeVisible();
     await expect(canvasElement.querySelector("video")).toBeNull();
@@ -165,17 +173,26 @@ export const Fetching = {
   ...remote,
   ...desktop,
   parameters: { server: { [REMOTE_PATH]: [fetching, fetching, fetching, () => shot(12)] } },
+  // The story moves the clock: the box's second and the reads' waits end when it says.
+  beforeEach: holdTimers,
   play: probed(async ({ canvasElement, server }) => {
     const page = within(canvasElement);
     const words = page.getByText("The words under it.");
     await expect(await page.findByRole("img", { name: "Before: 12 results on one page" })).toHaveAttribute("aria-busy", "true");
     mark("busy box found", () => picLook(canvasElement, server));
     const before = words.getBoundingClientRect().top;
+    await expect(page.queryByRole("status")).toBeNull();
+    await later(1000);
     await expect(await page.findByRole("status")).toHaveTextContent("Fetching it from server");
     mark("status found", () => picLook(canvasElement, server));
     await expect(Math.abs(words.getBoundingClientRect().top - before)).toBeLessThan(2);
-    await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" }, { timeout: 12000 })).toBeVisible();
-  }, ({ canvasElement, server }) => picLook(canvasElement, server)),
+    // The server says it still fetches three times, and the reads wait 1, 2 and 4 s between them.
+    for (const ms of [1000, 2000, 4000]) {
+      await waitFor(() => expect(waitsHeld()).toBe(1));
+      await later(ms);
+    }
+    await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" })).toBeVisible();
+  }, ({ canvasElement, server }) => ({ ...picLook(canvasElement, server), held: waitsHeld() })),
 };
 
 export const AwayPhone = { ...Away, ...phone };

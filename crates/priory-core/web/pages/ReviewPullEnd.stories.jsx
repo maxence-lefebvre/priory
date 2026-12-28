@@ -1,9 +1,12 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
-import { pressKey, tap } from "../.storybook/hands.js";
+import { holdTimers, later, pressKey, tap, waitsHeld } from "../.storybook/hands.js";
+import { HOLD_MS } from "../asks.js";
+import { SHOWN_MS } from "./Asks.jsx";
 import { fail, late } from "../.storybook/server.js";
 import { mark, probed } from "../.storybook/probe.js";
 import { ago, Following, forget, HEAD, line, wait, writes } from "./ReviewFixtures.jsx";
 import { ID, PULL, PULL_REVIEW, pullRoutes } from "./ReviewPullFixtures.jsx";
+import { ARMED_MS } from "../components/PullEnd.jsx";
 
 // The end of a teammate's pull request: the person's drafts, and Approve, Request changes and
 // Comment, each in their own name, held 5 s for Undo. Approve reads GitHub at the press, and one
@@ -25,6 +28,12 @@ const endLook = (canvasElement, server) => ({
   sent: server?.sent.filter((one) => one.path.startsWith(BASE)).map((one) => `${one.method} ${one.path}`),
   notes: [...canvasElement.querySelectorAll('[role="status"], [role="alert"], .warnline')].map((one) => one.textContent.slice(0, 120)),
 });
+// The clock passes the ends' guard, which takes no tap for SHOWN_MS after the frame that drew them.
+// Two frames first, so the guard's own frame, which its effect asks for after the draw, comes before.
+const pastGuard = async () => {
+  for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+  await later(SHOWN_MS);
+};
 const routes = (more = {}) => pullRoutes(PULL, { [`GET ${BASE}`]: REVIEW, ...more });
 
 // A server that holds the review it is sent for 5 s, then names what came of it, `outcome(body)`.
@@ -57,8 +66,10 @@ export default {
   args: { href: END },
   globals: { viewport: { value: "desktop" } },
   parameters: { layout: "fullscreen", server: routes() },
+  // The stories hold the page's waits, the hold's end and an armed Approve's lapse, and move the clock past them.
   beforeEach: () => {
     forget();
+    holdTimers();
     story.sent = null;
     story.reads = 0;
     return forget;
@@ -111,7 +122,7 @@ const sendsHeld = (name, event, holds) => async ({ canvasElement, server, step }
   const canvas = within(canvasElement);
   await step(`${name} reads the gates, then sends ${event}, held 5 s`, async () => {
     const button = await canvas.findByRole("button", { name: new RegExp(`^${name} as octocat`) }, { timeout: 8000 });
-    await wait(700);
+    await pastGuard();
     await tap(button);
     await waitFor(() => expect(writes(server, BASE)).toHaveLength(1));
     await expect(writes(server, BASE)[0].body).toMatchObject({ head: HEAD, drafts: [1, 2, 3], hold_ms: 5000, event });
@@ -143,7 +154,7 @@ export const ApproveMayMerge = {
     const canvas = within(canvasElement);
     await step("the first tap reads GitHub, and sends nothing while it reads", async () => {
       const button = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
-      await wait(700);
+      await pastGuard();
       await tap(button);
       await waitFor(() => expect(server.sent.filter((one) => one.path === `${BASE}/merges`)).toHaveLength(1));
       await expect(button).toHaveAttribute("aria-busy", "true");
@@ -166,14 +177,16 @@ export const ArmedApproveDisarms = {
   parameters: { server: routes({ [`GET ${BASE}/merges`]: { merges: "it is in a merge queue" } }) },
   play: probed(async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
-    await wait(700);
     const approve = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
+    await pastGuard();
     mark("tap", () => endLook(canvasElement, server));
     await tap(approve);
     mark("tapped", () => endLook(canvasElement, server));
     await canvas.findByText("It is in a merge queue, so this may merge it at once. Then 5 s to undo.");
     mark("armed", () => endLook(canvasElement, server));
-    await waitFor(() => expect(canvas.getByRole("button", { name: /^Approve as octocat/ })).toBeVisible(), { timeout: 6000 });
+    await waitFor(() => expect(waitsHeld()).toBe(1));
+    await later(ARMED_MS);
+    await waitFor(() => expect(canvas.getByRole("button", { name: /^Approve as octocat/ })).toBeVisible());
     mark("disarmed", () => endLook(canvasElement, server));
     await expect(writes(server, BASE)).toHaveLength(0);
   }, ({ canvasElement, server }) => endLook(canvasElement, server)),
@@ -187,7 +200,7 @@ export const NewerHead = {
     const approve = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
     await expect(approve).toHaveTextContent("GitHub has a newer head, c0ffee4. Reload the page and read it before you approve.");
     await expect(approve).toHaveAttribute("aria-disabled", "true");
-    await wait(700);
+    await pastGuard();
     await tap(approve);
     await wait(300);
     await expect(server.sent.filter((one) => one.path.startsWith(BASE) && one.method === "POST")).toHaveLength(0);
@@ -200,8 +213,8 @@ export const PushAtThePress = {
   parameters: { server: routes({ [`GET ${BASE}/merges`]: { merges: null }, [`POST ${BASE}`]: fail(409, { error: "A push came: head c0ffee4. Show it before you approve." }) }) },
   play: probed(async ({ canvasElement, server }) => {
     const canvas = within(canvasElement);
-    await wait(700);
     const approve = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
+    await pastGuard();
     mark("tap", () => endLook(canvasElement, server));
     await tap(approve);
     mark("tapped", () => endLook(canvasElement, server));
@@ -214,18 +227,23 @@ export const PushAtThePress = {
 const givenBack = (why, shown, summary = null) => probed(async ({ canvasElement, step, server }) => {
   const canvas = within(canvasElement);
   await step("the approval is held", async () => {
-    await wait(700);
     if (summary) {
       await userEvent.click(await canvas.findByRole("button", { name: "Add a summary" }, { timeout: 8000 }));
       await userEvent.type(canvas.getByRole("textbox", { name: /Summary/ }), summary);
     }
     const approve = await canvas.findByRole("button", { name: /^Approve as octocat/ }, { timeout: 8000 });
+    await pastGuard();
     mark("tap", () => endLook(canvasElement, server));
     await tap(approve);
     mark("tapped", () => endLook(canvasElement, server));
     await canvas.findByText(/^Approving with 3 comments/);
     mark("held", () => endLook(canvasElement, server));
     await expect(story.sent.body.login).toBe("octocat");
+  });
+  // The page sets its wait for the hold's end once the hold draws, then reads what came of it 700 ms after.
+  await step("the hold ends", async () => {
+    await waitFor(() => expect(waitsHeld()).toBe(1));
+    await later(HOLD_MS + 700);
   });
   await step("at the end of the hold, the review stops, says why, and its drafts are back", async () => {
     await canvas.findByText(`Not sent: ${why}. Your drafts and your words stay here.`, {}, { timeout: 9000 });
