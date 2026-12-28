@@ -237,56 +237,6 @@ jobs:
           cargo test -p priory --features postgres --test check
           cargo test -p priory --features postgres --test runtime partition::
 
-  # Temporary: runs the picture test with the parts pace broken.
-  prove-pictures:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        build:
-          - { name: cap-lifted, runs: 3, parts-first: false }
-          - { name: cap-lifted-parts-first, runs: 3, parts-first: true }
-    name: prove (${{ matrix.build.name }})
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: priory
-          POSTGRES_PASSWORD: priory
-          POSTGRES_DB: priory
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the pinned toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install tmux for the runtime tests
-        timeout-minutes: 3
-        run: command -v tmux || (sudo apt-get $APT update && sudo apt-get $APT install -y tmux)
-      - name: Break the parts pace
-        run: |
-          sed -i -e 's/^const BATCH: i64 = 8;/const BATCH: i64 = 1000;/' -e 's/    if waiting.is_some() {/    if BATCH < waiting.map_or(9, |()| 9) {/' crates/priory-core/src/runners/pictures.rs
-          if ${{ matrix.build.parts-first }}; then
-            sed -i -e 's/let queued: Vec<_> = queued.into_iter().chain(parts).collect();/let queued: Vec<_> = parts.into_iter().chain(queued).collect();/' crates/priory-core/src/runners/outbox.rs
-          fi
-          git diff
-      - run: cargo test -p priory --features postgres --test runtime --no-run
-      - name: Run the picture test
-        env:
-          PRIORY_TEST_POSTGRES_URL: postgresql://priory:priory@127.0.0.1:5432/priory?sslmode=disable
-        run: |
-          failed=0
-          for run in $(seq ${{ matrix.build.runs }}); do
-            cargo test -p priory --features postgres --test runtime partition::pictures::an_ask_reaches -- --nocapture > out.txt 2>&1 || failed=$((failed + 1))
-            grep -E "with a video|asks fall behind|test result" out.txt
-          done
-          echo "prove: ${{ matrix.build.name }} failed $failed of ${{ matrix.build.runs }}"
-
   # A live run across an upgrade from main's build to this branch plus an additive migration,
   # and a rollback to main's build.
   live-upgrade:
