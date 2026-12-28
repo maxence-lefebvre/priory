@@ -1,11 +1,11 @@
 // What the page reads once the revision moves, sorted. A wide Desk opens its first ask, of task 3.
-// The Desk is a deck of the person's turns: its table, its rows and its capsule are gone, and so are
-// their checks.
+// The Desk is a list of the person's turns beside a reader: its table, its rows and its capsule are
+// gone, and so are their checks.
 export const reads = [
   ["/", "/api/asks /api/desk /api/queue /api/tasks /api/tasks/3"],
 ];
 
-const POS = 'document.querySelector(".deck .dhead .pos")?.textContent';
+const POS = 'document.querySelector(".deck .rbar .pos")?.textContent';
 const CARD = 'document.querySelector(".deck .card")';
 const OPTION = 'document.querySelector(\'.deck .card-opts [data-answer="0"]\')';
 const STRIP = 'document.querySelector(".deck .sent")';
@@ -52,7 +52,7 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
     await sleep(settle);
   };
   await screen(1440, 900);
-  await hooked("the Desk's deck opens at its first turn, J and K step through the turns, and a refresh keeps the card drawn", "/", POS, {}, async () => {
+  await hooked("the Desk's reader opens at its first turn, J and K step through the turns, and a refresh keeps the turn drawn", "/", POS, {}, async () => {
     await sleep(1500);
     const first = await evaluate(POS);
     const title = await evaluate('document.getElementById("card-q").textContent');
@@ -68,7 +68,7 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
     await until(`${POS} === ${JSON.stringify(first)}`, "K to show the first turn again");
     return /^1 of \d/.test(first) && /^2 of /.test(second) && moved && kept ? true : { first, second, moved, kept };
   });
-  await hooked("a one-tap answer on the Desk's card shows Undo, a refresh keeps its strip, and Undo withdraws that answer", "/?card=ask%3A4", OPTION, {}, async () => {
+  await hooked("a one-tap answer in the Desk's reader shows Undo, a refresh keeps its strip, and Undo withdraws that answer", "/?card=ask%3A4", OPTION, {}, async () => {
     await sleep(1500);
     await evaluate(HOLD);
     await evaluate(`${OPTION}.click()`);

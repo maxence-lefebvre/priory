@@ -8,6 +8,7 @@ import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
 import { history as address } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage } from "./Desk.jsx";
+import { seedFlows } from "../.storybook/factory.js";
 
 // The Desk over seeded reads, whose reads never answer: a deck of turns with a stopped task first,
 // one where only an alarm waits, and a quiet one. A phone draws the card alone, a wide screen the
@@ -28,19 +29,28 @@ const TURNS = [
 const OTHERS = [item({ kind: "held", id: 9, task: 9, key: "ENG-260", step: "merge", what: "held: until the release on Tuesday", turn: { party: "world", why: "held" } })];
 const desk = (ranked) => ({ revision: 4, counts: { asleep: 2 }, items: [...ranked, ...OTHERS], ranked: [...ranked, ...OTHERS], next: null });
 const QUEUE = {
+  runner: "desktop",
   running: [{ run: 108, id: 108, task: 40, key: "ENG-240", title: "Export invoices as PDF", band: "later", step: "implement", agent: "claude", runner: "workstation", started: ago(7) }],
   waiting: [], asleep: [],
   up_next: [{ kind: "queued", task: 41, key: "ENG-239", why: "first in the queue", at: ago(0) }],
 };
-const TASKS = [{ id: 7, key: "ENG-227", state: "blocked", repo: "acme/shop", reason: "The default cluster refused the connection twice" }, { id: 40, key: "ENG-240", state: "running" }];
+const TASKS = [{ id: 7, key: "ENG-227", title: "Index product tags in the search service", state: "blocked", repo: "acme/shop", reason: "The default cluster refused the connection twice" }, { id: 40, key: "ENG-240", state: "running" }];
+// Each turn's task as its page reads it: the run whose agent signs the reader's words.
+const READS = [
+  { id: 7, key: "ENG-227", title: "Index product tags in the search service", state: "blocked", repo: "acme/shop", runs: [{ id: 71, step: "implement", agent: "builder" }] },
+  { id: 3, key: "ENG-224", title: "Run the search tests on staging", state: "asked", repo: "acme/shop", runs: [{ id: 31, step: "implement", agent: "builder" }] },
+  { id: 4, key: "ENG-231", title: "Page the order history", state: "asked", repo: "acme/shop", runs: [{ id: 41, step: "implement", agent: "scout" }] },
+];
 
 const seeded = (read) => (cache) => {
+  seedFlows(cache);
   cache.setQueryData(keyOf("links"), []);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), read);
   cache.setQueryData(keyOf("asks"), { asks: ASKS, bands: [], older: { answered: 0, withdrawn: 0 } });
   cache.setQueryData(keyOf("queue"), QUEUE);
   cache.setQueryData(keyOf("tasks"), { tasks: TASKS, older: 0 });
+  for (const read of READS) cache.setQueryData(["task", read.id], read);
   cache.setQueryData(history(null).queryKey, { pages: [{ since: Date.now() - 9 * 3600_000, items: [], failures: [], more: false, next: null, revision: 1 }], pageParams: [null] });
 };
 
@@ -79,7 +89,7 @@ export const Fire = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, a
 export const Command = { parameters: { seed: seeded(desk(TURNS)) }, args: { href: "/?card=ask:5" } };
 
 /** Every turn, grouped, then what waits on others. */
-export const All = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, args: { href: "/?list=yours" } };
+export const All = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, args: { href: "/?list=all" } };
 
 /** Nothing waits on the person. */
 export const Quiet = { parameters: { seed: seeded(desk([])) }, args: { href: "/?card=" } };
@@ -156,6 +166,9 @@ export const DoneTwiceOnABusyPhoneMarksOne = {
   },
 };
 
+// The card's More, a menu in a portal on the page.
+const menuOf = () => within(document.body).findByRole("menu");
+
 // With the keyboard up, a press on Send takes the focus from the field. The tab bar must stay
 // hidden for the whole form, or it comes back, moves Send, and the tap misses.
 export const SendTakesTheFirstTapAboveTheKeyboard = {
@@ -164,10 +177,11 @@ export const SendTakesTheFirstTapAboveTheKeyboard = {
   parameters: { seed: seeded(desk(TURNS)), server: { "POST /api/asks/4/answer": (request) => ({ ok: "answered", ask: { ...ASKS[1], state: "answered", answer: request.body.text } }) } },
   play: async ({ canvasElement, server, step }) => {
     const page = within(canvasElement);
-    const write = await page.findByRole("button", { name: "Write an answer" });
+    const more = await page.findByRole("button", { name: "More" });
     await later(600);
-    await step("Write an answer opens the field, and the words go in", async () => {
-      await tap(write);
+    await step("Write an answer, behind More on a phone, opens the field, and the words go in", async () => {
+      await tap(more);
+      await tap(within(await menuOf()).getByRole("menuitem", { name: "Write an answer" }));
       const field = await page.findByRole("textbox");
       await waitFor(() => expect(field).toHaveFocus());
       await userEvent.type(field, "use the order id");
@@ -180,15 +194,16 @@ export const SendTakesTheFirstTapAboveTheKeyboard = {
   },
 };
 
-// The card's More is a menu: a tap opens it above its button, inside the screen, arrow keys walk
+// The card's More is a menu, which holds Write an answer and Later on a phone: a tap opens it above its button, inside the screen, arrow keys walk
 // its acts, Esc and a tap outside close it and give the focus back, and a tap outside presses nothing.
-const menuOf = () => within(document.body).findByRole("menu");
 const closed = () => waitFor(() => expect(within(document.body).queryByRole("menu")).toBeNull());
 const inside = (element) => {
   const box = element.getBoundingClientRect();
   return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
 };
-const moreStory = (viewport) => ({
+// A phone's More also holds Write an answer and Later, which a wide reader shows in its row.
+const PHONE_MORE = ["Write an answer", "Later, back in 1 h"];
+const moreStory = (viewport, phone = true) => ({
   globals: { viewport: { value: viewport } },
   args: { href: "/?card=ask:3" },
   parameters: {
@@ -206,7 +221,7 @@ const moreStory = (viewport) => ({
       await tap(more);
       const menu = await menuOf();
       await expect(more).toHaveAttribute("aria-expanded", "true");
-      await expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Snooze until tomorrow 09:00", "Dismiss", "Open ask 3: its history and a note"]);
+      await expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([...(phone ? PHONE_MORE : []), "Snooze until tomorrow 09:00", "Dismiss", "Open ask 3: its history and a note"]);
       await waitFor(() => expect(inside(menu)).toBe(true));
       await expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(more.getBoundingClientRect().top);
     });
@@ -224,7 +239,9 @@ const moreStory = (viewport) => ({
       await waitFor(() => expect(items[1]).toHaveFocus());
       await userEvent.keyboard("{ArrowDown}");
       await waitFor(() => expect(items[2]).toHaveFocus());
-      await expect(items[2]).toHaveAttribute("href", "/asks/3");
+      await userEvent.keyboard("{End}");
+      await waitFor(() => expect(items.at(-1)).toHaveFocus());
+      await expect(items.at(-1)).toHaveAttribute("href", "/asks/3");
       await userEvent.keyboard("{Escape}");
       await closed();
     });
@@ -260,7 +277,7 @@ export const MoreIsAMenu = moreStory("phone");
 export const MoreIsAMenuAboveTheKeyboard = moreStory("keyboard");
 
 /** More on a wide screen, where the card is the drawer beside the list. */
-export const MoreIsAMenuWide = moreStory("wide");
+export const MoreIsAMenuWide = moreStory("wide", false);
 
 // A double tap on one of More's acts: the menu closes on the first tap, so the second lands on what
 // lay under it. That tap presses nothing, whether the deck moved on to the next card or still waits
@@ -299,8 +316,6 @@ const snoozeTwice = async ({ canvasElement, server, step }, moved) => {
     stopClock();
     await wait(250);
     const under = document.elementFromPoint(point.x, point.y)?.closest("button");
-    // While the reply waits, the tap lands on one of this card's options.
-    if (!moved) await expect(under).toHaveAttribute("data-answer");
     const drawn = under?.className;
     await tap(point);
     await wait(100);
@@ -312,12 +327,11 @@ const snoozeTwice = async ({ canvasElement, server, step }, moved) => {
 /** Snooze tapped twice, its reply at once: the next card takes no tap yet. */
 export const SnoozeTwiceSnoozesOnce = { ...snoozingTwice((answer) => answer), play: (context) => snoozeTwice(context, true) };
 
-/** Snooze tapped twice while its reply waits: the card's options under the closed menu take no tap yet. */
+/** Snooze tapped twice while its reply waits: what lies under the closed menu takes no tap yet. */
 export const SnoozeTwiceWhileItSendsSnoozesOnce = { ...snoozingTwice(late), play: (context) => snoozeTwice(context, false) };
 
-// An ask with five long options: on a phone its dock scrolls, and More sits at the dock's end. The
-// menu still opens above More, inside the screen and outside the dock's clip, and follows More as
-// the dock scrolls.
+// An ask with five long options: on a phone its row keeps one option and "5 options", so the dock
+// stays one row of options high, and More still opens above itself, inside the screen and outside the dock.
 const LONG = { ...ASKS[0], id: 6, task: 6, key: "ENG-266", question: "Which way should the search tests reach a cluster?", options: ["use staging-b, which runs an older index, and rerun the two tests it fails", "skip the integration tests until staging-a is back, and say so in the pull request", "wait for staging-a, which the platform team expects back this afternoon", "start a throwaway cluster from the nightly snapshot, which takes about 20 minutes", "stop the task, and write up what the tests need from a cluster"], recommendation: null };
 const LONG_TURN = item({ kind: "ask", id: 6, task: 6, key: LONG.key, step: LONG.step, what: LONG.question, since: LONG.since, priority: "warning", turn: you("an ask waits") });
 const seededLong = (cache) => {
@@ -325,7 +339,7 @@ const seededLong = (cache) => {
   cache.setQueryData(keyOf("asks"), { asks: [LONG, ...ASKS], bands: [], older: { answered: 0, withdrawn: 0 } });
 };
 
-export const MoreInADockThatScrolls = {
+export const MoreUnderFiveLongOptions = {
   globals: { viewport: { value: "phone" } },
   args: { href: "/?card=ask:6" },
   parameters: { seed: seededLong },
@@ -334,10 +348,10 @@ export const MoreInADockThatScrolls = {
     const more = await page.findByRole("button", { name: "More" });
     const dock = more.closest(".tdock");
     await later(600);
-    await step("the dock scrolls, and More is at its end", async () => {
-      await waitFor(() => expect(dock.scrollHeight).toBeGreaterThan(dock.clientHeight));
-      dock.scrollTop = dock.scrollHeight;
-      await waitFor(() => expect(more.getBoundingClientRect().bottom).toBeLessThanOrEqual(dock.getBoundingClientRect().bottom));
+    await step("the row keeps the first option and 5 options, and the dock needs no scroll", async () => {
+      await page.findByRole("button", { name: "5 options" });
+      await expect(dock.scrollHeight).toBeLessThanOrEqual(dock.clientHeight + 1);
+      await expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(innerHeight * 0.25);
     });
     await step("a tap opens the menu above More, inside the screen", async () => {
       await tap(more);
@@ -345,13 +359,6 @@ export const MoreInADockThatScrolls = {
       await waitFor(() => expect(inside(menu)).toBe(true));
       await expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(more.getBoundingClientRect().top);
       await expect(dock.contains(menu)).toBe(false);
-    });
-    await step("the menu follows More as the dock scrolls", async () => {
-      const before = more.getBoundingClientRect().top;
-      dock.scrollTop = dock.scrollHeight - dock.clientHeight - 40;
-      await waitFor(() => expect(more.getBoundingClientRect().top).toBeGreaterThan(before + 30));
-      const menu = await menuOf();
-      await waitFor(() => expect(Math.abs(menu.getBoundingClientRect().bottom + 4 - more.getBoundingClientRect().top)).toBeLessThan(2));
     });
     await step("Esc closes it and gives the focus back to More", async () => {
       await userEvent.keyboard("{Escape}");

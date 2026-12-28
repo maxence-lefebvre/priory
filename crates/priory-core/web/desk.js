@@ -272,17 +272,70 @@ export function deckGroups(deck, quick) {
 }
 
 /**
- * The card the deck shows for `key`: its place in the deck, the turns before it that were not
- * there when the person came to it, and the turn after it. A key the deck no longer lists is
- * `gone`: the card stays until the person moves on.
- * @param {any[]} deck @param {string} key @param {Set<string> | null} known the keys listed when the card was first drawn
+ * The card the deck shows for `key`: its place in the deck and the turns either side. A key the deck
+ * no longer lists is `gone`: the card stays until the person moves on.
+ * @param {any[]} deck @param {string} key
  */
-export function cardIn(deck, key, known) {
+export function cardIn(deck, key) {
   const at = deck.findIndex((item) => cardKey(item) === key);
-  const before = at < 0 ? [] : deck.slice(0, at);
-  const fresh = known ? before.filter((item) => !known.has(cardKey(item))) : [];
   const after = at < 0 ? deck[0] ?? null : deck[at + 1] ?? null;
-  return { at, item: deck[at] ?? null, gone: at < 0, fresh, next: after, previous: at > 0 ? deck[at - 1] : null };
+  return { at, item: deck[at] ?? null, gone: at < 0, next: after, previous: at > 0 ? deck[at - 1] : null };
+}
+
+/**
+ * The deck in the order the person first saw it (DESIGN.md, Desk): the turns of `seen` still in it,
+ * then the turns that came in since, as `fresh`. A new turn never moves a row the person reads.
+ * @param {any[]} deck in the server's order @param {string[] | null} seen the keys the person saw, null for none yet
+ */
+export function steadied(deck, seen) {
+  if (!seen) return { deck, fresh: [] };
+  const byKey = new Map(deck.map((item) => [cardKey(item), item]));
+  const known = new Set(seen);
+  const fresh = deck.filter((item) => !known.has(cardKey(item)));
+  return { deck: [...seen.filter((key) => byKey.has(key)).map((key) => byKey.get(key)), ...fresh], fresh };
+}
+
+/**
+ * Each kind of turn (DESIGN.md, Desk): its name, its icon and the colour role its icon and chip take.
+ * A row shows the icon, and the reader opens with the name on a chip tinted in that colour.
+ */
+export const TURN_KINDS = {
+  stopped: { name: "Stopped", icon: "octagon-alert", role: "danger", waits: "Needs help" },
+  plan: { name: "Plan", icon: "clipboard-list", role: "agent", waits: "Approval requested" },
+  merge: { name: "Merge", icon: "git-merge", role: "ok", waits: "Waiting for you" },
+  quick: { name: "Quick", icon: "zap", role: "warn", waits: "Waiting for you" },
+  todo: { name: "To-do", icon: "square-check", role: "muted", waits: "Due" },
+  read: { name: "Read", icon: "file-text", role: "action", waits: "Waiting for you" },
+};
+
+/**
+ * The kind of turn `item` is, a key of TURN_KINDS: stopped work first, then a to-do, then an ask
+ * that approves a plan, merges, or that the dock answers in a tap. Everything else is read.
+ * @param {any} item a desk item @param {any} [ask] its ask from the asks listing
+ */
+export function turnKind(item, ask = null) {
+  if (item.priority === "alarm") return "stopped";
+  if (item.kind === "todo") return "todo";
+  if (item.kind !== "ask" || !ask) return "read";
+  if (ask.approves_plan || ask.plan_file) return "plan";
+  if (ask.step === "merge" || (ask.options ?? []).some((/** @type {string} */ option) => /^merge\b/i.test(option))) return "merge";
+  return cardOptions(ask) ? "quick" : "read";
+}
+
+/** The Desk's filters, each [key, label]: every turn is in All and in exactly one other. */
+export const FILTERS = [["all", "All"], ["quick", "Quick"], ["read", "Read"], ["stopped", "Stopped"]];
+
+/**
+ * The turns of each filter, in the deck's order: Stopped is the work stopped, Quick the asks whose
+ * options the dock draws, and Read every other turn, asks to read and what abbots and the factory sent.
+ * @param {any[]} deck @param {any[]} [asks] the asks listing's asks
+ * @returns {Record<string, any[]>}
+ */
+export function filtersOf(deck, asks = []) {
+  const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
+  const groups = deckGroups(deck, (item) => cardOptions(byId.get(String(item.id))));
+  const of = (/** @type {string[]} */ ...titles) => groups.filter((group) => titles.includes(group.title)).flatMap((group) => group.items);
+  return { all: deck, quick: of("Quick"), read: of("To read", "From abbots and the factory"), stopped: of("Work stopped") };
 }
 
 /**
@@ -344,4 +397,15 @@ export function quietWords(tasks, asks) {
     .sort()
     .at(-1) ?? null;
   return { elsewhere: elsewhere ? `${plural(elsewhere, "task is", "tasks are")} with agents or the world.` : null, last };
+}
+
+/**
+ * The agent whose words a turn shows, from its task's runs: the run that asked, else the newest run
+ * at its step, else null when the task view is not read or names none.
+ * @param {any} task `/api/tasks/<id>` @param {number | null} run @param {string | null} step
+ */
+export function agentOf(task, run, step) {
+  const runs = task?.runs ?? [];
+  const found = (run != null ? runs.find((/** @type {any} */ each) => each.id === run) : null) ?? runs.findLast((/** @type {any} */ each) => !step || each.step === step);
+  return found?.agent ?? null;
 }

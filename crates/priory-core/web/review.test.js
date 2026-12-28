@@ -108,7 +108,7 @@ test("the page's keys follow the setting that turns single keys off, and G then 
   const a = key("a");
   assert.equal(reviewHeld(a), false, "the A after G is the place's");
   shortcut(a, place);
-  assert.deepEqual(went, ["/?list=asks"]);
+  assert.deepEqual(went, ["/history?kind=asks"]);
   assert.equal(reviewHeld(a), false, "the page's own listener, asking after the chord ended, agrees");
   assert.equal(reviewHeld(key("a")), true, "the next A is the page's");
   reviewKeys.press = null;

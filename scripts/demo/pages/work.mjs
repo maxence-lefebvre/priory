@@ -104,8 +104,8 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
       return after === before || { before, after };
     });
   }
-  // The Desk's Yours list draws turns, whose rows open a card on the Desk.
-  await hooked("J on the Desk's Yours list opens the first turn's card", "/?list=yours", 'document.querySelector("#app .list [href^=\'/?card=\']")', {}, async () => {
+  // The Desk's All list draws turns, whose rows open the turn in the reader.
+  await hooked("J on the Desk's All list opens the first turn", "/?list=all", 'document.querySelector("#app .list [href^=\'/?card=\']")', {}, async () => {
     await sleep(1000);
     const first = await evaluate('document.querySelector("#app .list [href^=\'/?card=\']").getAttribute("href")');
     await evaluate("document.activeElement?.blur()");
