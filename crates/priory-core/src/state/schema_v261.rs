@@ -102,15 +102,25 @@ pub(super) const SCHEMA_261: &str = concat!(
 "
 );
 
+// Each head read that lists the workflow runs not completed at its head too: one that `same_head`
+// asked for at a red check an Actions workflow made (docs/daemon/waits.md#a-rerun-at-the-same-commit).
+pub(super) const SCHEMA_262: &str = "CREATE TABLE IF NOT EXISTS head_read_runs (
+  resource TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  PRIMARY KEY (resource, head_sha)
+) WITHOUT ROWID;
+PRAGMA user_version = 262;
+";
+
 // The watch list looks up each recently done task's branch in the inbox, and `watches::post`
 // keeps the list while the tables it read count the same. The cloud sweep reads each task's last
 // cloud run. The queries repeat the expressions.
-pub(super) const SCHEMA_262: &str = concat!(
+pub(super) const SCHEMA_263: &str = concat!(
     "CREATE INDEX IF NOT EXISTS inbox_by_branch ON inbox ('github:' || json_extract(data, '$.repo')
   || '@' || json_extract(data, '$.head_branch')) WHERE json_extract(data, '$.head_branch') IS NOT NULL;
 CREATE INDEX IF NOT EXISTS runs_with_thread ON runs (task, id) WHERE thread IS NOT NULL;
 ",
     counts!("closed_subscriptions", "pool_items", "pull_request_links"),
-    "PRAGMA user_version = 262;
+    "PRAGMA user_version = 263;
 "
 );
