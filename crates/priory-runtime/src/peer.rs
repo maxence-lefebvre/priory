@@ -390,7 +390,12 @@ fn refusal_in(
                 "the daemon cannot read process {pid}"
             )));
         }
-        return run_marker_of(proc, pid, own.pid, slices).map(Refused::Run);
+        let marker = run_marker_of(proc, pid, own.pid, slices);
+        // A holder that exited during the reads left nothing to read, which looks like a person's.
+        if !holds(proc, pid, socket.inode) {
+            return Some(gone());
+        }
+        return marker.map(Refused::Run);
     }
     if socket.uid != own.uid {
         return None;
@@ -419,13 +424,18 @@ fn tcp_socket(proc: &Path, client: SocketAddr, server: SocketAddr) -> Option<Soc
 
 /// The process in `proc` that holds socket `inode`.
 fn holder(proc: &Path, inode: u64) -> Option<u32> {
-    let link = PathBuf::from(format!("socket:[{inode}]"));
     fs::read_dir(proc).ok()?.flatten().find_map(|entry| {
         let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
-        let fds = fs::read_dir(entry.path().join("fd")).ok()?;
+        holds(proc, pid, inode).then_some(pid)
+    })
+}
+
+/// Whether process `pid` in `proc` holds socket `inode`.
+fn holds(proc: &Path, pid: u32, inode: u64) -> bool {
+    let link = PathBuf::from(format!("socket:[{inode}]"));
+    fs::read_dir(proc.join(pid.to_string()).join("fd")).is_ok_and(|fds| {
         fds.flatten()
             .any(|fd| fs::read_link(fd.path()).is_ok_and(|to| to == link))
-            .then_some(pid)
     })
 }
 
