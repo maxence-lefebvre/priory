@@ -29,6 +29,42 @@ const CLOSED_SHOWN: usize = 5;
 /// The desk items that need a person: open asks and stopped tasks.
 const NEEDS: [&str; 4] = ["ask", "blocked", "failed", "prompt"];
 
+/// What every abbot's panel reads from the state: one desk, one ledger, each labelled task's
+/// abbot, and the labelled tasks closed in `CLOSED_FOR`.
+struct Read {
+    desk: Value,
+    ledger: caps::Ledger,
+    owners: BTreeMap<i64, String>,
+    closed: BTreeMap<String, (usize, Vec<Value>)>,
+}
+
+impl Read {
+    fn of(
+        db: &Connection,
+        home: &Path,
+        plan: &caps::Plan,
+        now: Timestamp,
+    ) -> rusqlite::Result<Read> {
+        let since = (now - CLOSED_FOR).to_string();
+        Ok(Read {
+            desk: crate::listing::desk(db, home, false, now)?,
+            ledger: caps::Ledger::read(db, plan, now)?,
+            owners: owners(db)?,
+            closed: crate::listing::closed_labelled(db, LABEL, &since, CLOSED_SHOWN)?,
+        })
+    }
+}
+
+/// The abbot of each task that carries the abbot label.
+fn owners(db: &Connection) -> rusqlite::Result<BTreeMap<i64, String>> {
+    db.prepare_cached(&format!(
+        "SELECT id, json_extract(labels, '$.{LABEL}') FROM tasks
+         WHERE json_extract(labels, '$.{LABEL}') IS NOT NULL"
+    ))?
+    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .collect()
+}
+
 /// One abbot as its file names it, with its triggers.
 pub struct Abbot {
     name: String,
@@ -92,12 +128,7 @@ impl Abbots {
     /// How many items of `desk` wait on the person for each abbot, by id, as its panel's `needs`
     /// counts them: what the rail shows, read with the desk and not with every panel.
     pub fn waiting(&self, db: &Connection, desk: &Value) -> rusqlite::Result<Value> {
-        let mut owned = db.prepare("SELECT id, json_extract(labels, ?1) FROM tasks WHERE json_extract(labels, ?1) IS NOT NULL")?;
-        let owners: BTreeMap<i64, String> = owned
-            .query_map([format!("$.\"{LABEL}\"")], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        let owners = owners(db)?;
         let mut counts: BTreeMap<&str, u64> = self.0.keys().map(|id| (id.as_str(), 0)).collect();
         for item in desk["items"].as_array().into_iter().flatten() {
             if !NEEDS.contains(&item["kind"].as_str().unwrap_or_default()) {
@@ -119,12 +150,11 @@ impl Abbots {
         home: &Path,
         now: Timestamp,
     ) -> rusqlite::Result<Vec<Value>> {
-        let desk = crate::listing::desk(db, home, false, now)?;
-        let ledger = caps::Ledger::read(db, &self.2, now)?;
+        let read = Read::of(db, home, &self.2, now)?;
         let mut listed = Vec::new();
         for id in self.0.keys() {
             listed.push(
-                self.read(db, &desk, &ledger, (id, false), now)?
+                self.read(db, &read, (id, false), now)?
                     .expect("the id is listed"),
             );
         }
@@ -142,9 +172,8 @@ impl Abbots {
         if !self.0.contains_key(id) {
             return Ok(None);
         }
-        let desk = crate::listing::desk(db, home, false, now)?;
-        let ledger = caps::Ledger::read(db, &self.2, now)?;
-        self.read(db, &desk, &ledger, (id, true), now)
+        let read = Read::of(db, home, &self.2, now)?;
+        self.read(db, &read, (id, true), now)
     }
 
     /// Each abbot's id and name.
@@ -169,21 +198,21 @@ impl Abbots {
     fn read(
         &self,
         db: &Connection,
-        desk: &Value,
-        ledger: &caps::Ledger,
+        read: &Read,
         (id, issues): (&str, bool),
         now: Timestamp,
     ) -> rusqlite::Result<Option<Value>> {
         let Some(abbot) = self.0.get(id) else {
             return Ok(None);
         };
-        let tasks = crate::listing::tasks(db, None, None, &[(LABEL.into(), id.into())], true)?;
-        let tasks = tasks["tasks"].as_array().cloned().unwrap_or_default();
-        let ids: Vec<i64> = tasks
+        let ledger = &read.ledger;
+        let ids: std::collections::BTreeSet<i64> = read
+            .owners
             .iter()
-            .filter_map(|task| task["id"].as_i64())
+            .filter(|(_, owner)| owner.as_str() == id)
+            .map(|(task, _)| *task)
             .collect();
-        let mut needs: Vec<Value> = desk["items"]
+        let mut needs: Vec<Value> = read.desk["items"]
             .as_array()
             .into_iter()
             .flatten()
@@ -196,19 +225,7 @@ impl Abbots {
             .cloned()
             .collect();
         needs.sort_by(|a, b| a["since"].as_str().cmp(&b["since"].as_str()));
-        let since = (now - CLOSED_FOR).to_string();
-        let mut closed: Vec<Value> = tasks
-            .into_iter()
-            .filter(|task| matches!(task["state"].as_str(), Some("done" | "dropped")))
-            .filter(|task| {
-                task["since"]
-                    .as_str()
-                    .is_some_and(|at| at >= since.as_str())
-            })
-            .collect();
-        closed.sort_by(|a, b| b["since"].as_str().cmp(&a["since"].as_str()));
-        let closed_count = closed.len();
-        closed.truncate(CLOSED_SHOWN);
+        let (closed_count, closed) = read.closed.get(id).cloned().unwrap_or_default();
         let paused = crate::state::pause_banner(db)?.is_some();
         let mut automations = Vec::new();
         for (name, trigger) in &abbot.triggers {

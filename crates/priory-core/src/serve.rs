@@ -596,8 +596,11 @@ pub fn start(factory: &Factory, listen: SocketAddr) -> Result<Server, String> {
                 }
                 _ => {
                     let read = || route(&db, &home, &served, web, request);
-                    match (&db, shares(request)) {
-                        (Ok(db), true) => shared.read(db, &served, request, read),
+                    let key = priory_intake::intake::now()
+                        .ok()
+                        .and_then(|now| shared_key(request, now));
+                    match (&db, key) {
+                        (Ok(db), Some(key)) => shared.read(db, &served, &key, request, read),
                         _ => read(),
                     }
                 }

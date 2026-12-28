@@ -92,6 +92,9 @@ const FORGET: Duration = Duration::from_secs(60);
 /// How often the daemon deletes old heartbeats from the inbox.
 const BEATS_PRUNED: Duration = Duration::from_secs(3600);
 
+/// The most inbox rows one pass prunes, about 60 ms on a laptop: the rest waits for the next pass.
+const PRUNED_A_PASS: usize = 1_000;
+
 /// How long a sweep script may run when it sets no `timeout`.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(300);
 

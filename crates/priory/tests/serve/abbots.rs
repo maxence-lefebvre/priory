@@ -13,7 +13,7 @@ const BONJOUR: &str = "name = \"Bonjour\"\navatar = \"abbots/bonjour.svg\"\nagen
 const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><script>alert(1)</script></svg>\n";
 
 /// The serve factory with the abbot Bonjour, which owns the `standup` schedule.
-fn with_abbot(name: &str) -> Setup {
+pub(super) fn with_abbot(name: &str) -> Setup {
     let setup = Setup::new(name, SERVE);
     let factory = setup.dir.join("factory");
     for (path, content) in [

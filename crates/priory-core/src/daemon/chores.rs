@@ -65,9 +65,16 @@ pub(super) fn summarize(
         runtime::forget(dir, id);
     }
     let Some(model) = summary::model(trace.factory) else {
-        for (task, ..) in summary::due(db, usize::MAX >> 1)? {
-            summary::skipped(db, task, "no summarizer")?;
+        let due = summary::due(db, summary::SKIPPED_A_PASS)?;
+        // An idle pass takes no write lock.
+        if due.is_empty() {
+            return Ok(());
         }
+        let tx = db.transaction()?;
+        for (task, ..) in due {
+            summary::skipped(&tx, task, "no summarizer")?;
+        }
+        tx.commit()?;
         return Ok(());
     };
     for (task, title, request) in summary::due(db, summary::CALLS.saturating_sub(calls.len()))? {
@@ -467,4 +474,54 @@ fn start_script(
 /// Where sweep script `id` writes its output.
 pub(super) fn log_of(home: &Path, id: i64) -> std::path::PathBuf {
     home.join("sweeps").join(format!("{id}.log"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_a_summarizer_a_backlog_is_marked_skipped_a_batch_a_pass() {
+        let factory = Factory::default();
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let mut db = state::memory();
+        let batch = summary::SKIPPED_A_PASS as i64;
+        let tasks = 2 * batch + 7;
+        db.execute(
+            "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source, pre_title)
+               SELECT i, 'cli:t' || i, 'w', 's', 'done', 'cli', 'e' || i, 'title ' || i FROM n",
+            [tasks],
+        )
+        .unwrap();
+        let skipped = |db: &Connection| -> i64 {
+            db.query_row(
+                "SELECT count(*) FROM summaries WHERE status = 'no summarizer'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+
+        let mut passes = Vec::new();
+        for _ in 0..4 {
+            summarize(
+                &mut db,
+                &trace,
+                Path::new("/nonexistent"),
+                &mut Vec::new(),
+                None,
+            )
+            .unwrap();
+            passes.push(skipped(&db));
+        }
+
+        assert_eq!(passes, [batch, 2 * batch, tasks, tasks]);
+    }
 }

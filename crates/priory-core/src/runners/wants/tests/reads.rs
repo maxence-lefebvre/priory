@@ -96,7 +96,7 @@ fn an_older_build_routes_a_want_to_no_task() {
     assert_eq!(stored, (WANTED.to_owned(), "ignored".to_owned()));
 
     // Once the machine upgrades, its prune deletes what the older build kept.
-    crate::runners::prune(&fixture.db).unwrap();
+    crate::runners::prune(&fixture.db, usize::MAX).unwrap();
     assert_eq!(fixture.count("SELECT count(*) FROM inbox"), 0);
 }
 
