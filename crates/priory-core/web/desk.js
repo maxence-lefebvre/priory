@@ -154,7 +154,7 @@ export function deskBanners(desk, ago) {
  * @param {any} autopilot the desk's `autopilot` @param {{ untold?: string | null, readAt?: string | null }} state
  * @param {{ clock: (iso: string) => string, ago: (iso: string) => string }} times
  */
-export function autopilotWords(autopilot, { untold = null, readAt = null }, { clock, ago }) {
+function autopilotWords(autopilot, { untold = null, readAt = null }, { clock, ago }) {
   if (untold !== null) return `Autopilot is off here, and no other runner was told: ${untold.replace(/\.$/, "")}.`;
   const scope = `${autopilot.level}, ${autopilot.lanes.length ? autopilot.lanes.join(", ") : "every lane"}`;
   if (readAt) return `Autopilot was on ${ago(readAt)}, until ${clock(autopilot.until)} (${scope}).`;

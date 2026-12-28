@@ -21,7 +21,7 @@ import { useStore, useTask } from "../hooks/useData.js";
 import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { AskDock, AskNotice, AskPanel, HeldAnswer, answers, dismiss, snooze, useShownGuard, writeAnswer } from "./Asks.jsx";
+import { AskDock, AskNotice, AskPanel, HeldAnswer, answers, dismiss, snooze, useShownGuard, useWordsFocus, writeAnswer } from "./Asks.jsx";
 import { deck, later, moveOn, putOff, putsOff, tried, useTitleFocus } from "./deck.js";
 import { TodoText, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { KindIcon } from "./DeskLists.jsx";
@@ -93,6 +93,7 @@ const ItemBody = memo(function ItemBody({ item, tasks, title, by }) {
 const WriteForm = memo(function WriteForm({ ask, onSent }) {
   const { drafts, pending } = useStore(answers);
   const field = useRef(null);
+  useWordsFocus(ask.id);
   // The field and Send stay in view at the dock's end, also as the keyboard opens and shrinks it.
   useEffect(() => {
     const input = field.current;
@@ -117,13 +118,14 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
     tried.set(String(ask.id), ask);
     writeAnswer(ask, text).then((stored) => {
       if (!stored) return;
-      tried.delete(String(ask.id));
+      // Held words stay tried: a refusal at their deadline shows on the turn the person moved to.
+      if (!heldOf(stored.ask ?? {})) tried.delete(String(ask.id));
       onSent();
     });
   };
   return (
     <form className="writeform" onSubmit={submit}><label className="sr" htmlFor="deck-draft">Your answer</label>
-      <textarea id="deck-draft" ref={field} rows="3" value={draft} onKeyDown={sendKey} onChange={(event) => answers.set({ ...answers.get(), drafts: new Map(answers.get().drafts).set(ask.id, event.target.value) })} />
+      <textarea id="deck-draft" ref={field} data-draft={ask.id} rows="3" value={draft} onKeyDown={sendKey} onChange={(event) => answers.set({ ...answers.get(), drafts: new Map(answers.get().drafts).set(ask.id, event.target.value) })} />
       <button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={pending ? "true" : undefined} aria-busy={pending?.id === ask.id ? "true" : undefined}>{pending?.id === ask.id ? "Sending…" : <>Send<SendKbd /></>}</button></form>
   );
 });
@@ -227,7 +229,10 @@ export const Reader = memo(function Reader({ item, ask, data, order, place, next
   useMinute();
   const { desk, tasks } = data;
   const key = cardKey(item);
-  const [writing, setWriting] = useState(false);
+  const [opened, setWriting] = useState(false);
+  // Words given back to the ask, by an Undo, a failed send or a refusal, keep its box open.
+  const kept = useStore(answers).writing;
+  const writing = opened || (ask != null && kept.has(ask.id));
   // A new turn takes no tap and no key for SHOWN_MS: a double tap's second tap, or a key pressed
   // for the turn before, presses nothing in its dock. The dock takes the early tap itself.
   const takes = useShownGuard(key);
