@@ -3,7 +3,7 @@ import { tap } from "../.storybook/hands.js";
 import DeskMeta, { Busy, All } from "./Desk.stories.jsx";
 import WorkMeta, { ByTurn } from "./Work.stories.jsx";
 import HistoryMeta, { Night } from "./History.stories.jsx";
-import AbbotMeta, { Work as AbbotWork } from "./Abbot.stories.jsx";
+import AbbotMeta, { Plan as AbbotWork } from "./Abbot.stories.jsx";
 import MenuMeta, { Page as MenuPage } from "./Menu.stories.jsx";
 
 // The frame around each place, in each theme, at a laptop's 1440 px and a phone's 390 px.

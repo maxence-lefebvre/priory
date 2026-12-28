@@ -1,12 +1,12 @@
-import { expect, waitFor, within } from "storybook/test";
-import { Framed, seedAvatar } from "../.storybook/framed.jsx";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import { Framed, seedAvatar, seedOrder } from "../.storybook/framed.jsx";
 import { holdKey, later, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
 import { abbot, abbotList } from "../reads/abbots.js";
 import { journalEntries, journals } from "../reads/journals.js";
-import { ASK, ASLEEP, AVATAR_SVG, BUSY, CHIEF, EMPTY, PROJECTS, FULL, HEARD, LISTED, NEAR_CAP, PAUSED, RAIL, SAID, VIEW_ONLY } from "./abbot-fixtures.js";
+import { ASK, ASLEEP, AVATAR_SVG, BUSY, CAPPED, CHIEF, EIGHT, EIGHT_PANELS, EMPTY, PROJECTS, FULL, HEARD, LISTED, NEAR_CAP, OFFLINE, PAUSED, RAIL, SAID, STANDUP, VIEW_ONLY } from "./abbot-fixtures.js";
 import { Abbot } from "./Abbot.jsx";
 
 const AVATAR = RAIL[0].avatar;
@@ -21,6 +21,9 @@ const seeded = (panel, said, { heard = [], sent = [] } = {}) => (cache) => {
   seedAvatar(cache, AVATAR, AVATAR_SVG);
 };
 
+const PHONE = { viewport: { value: "phone" } };
+const listing = (asks) => ({ asks, bands: [], older: { answered: 0, withdrawn: 0 } });
+
 const SENDING = { key: "sent-1", text: "Move the standup to 08:00 on Fridays.", at: "2026-12-18T06:20:00Z", state: "sending" };
 
 export default {
@@ -30,11 +33,7 @@ export default {
   parameters: { layout: "fullscreen" },
 };
 
-export const Work = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded(FULL, SAID) } };
-
-export const WorkNothingNeeded = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded(EMPTY, []) } };
-
-export const Conversation = { args: { href: "/abbots/bonjour#talk" }, parameters: { seed: seeded(FULL, SAID, { heard: HEARD }) } };
+export const Talk = { args: { href: "/abbots/bonjour#talk" }, parameters: { seed: seeded(FULL, SAID, { heard: HEARD }) } };
 
 export const ConversationEmpty = { args: { href: "/abbots/bonjour#talk" }, parameters: { seed: seeded(EMPTY, []) } };
 
@@ -44,31 +43,128 @@ export const FailedSend = { args: { href: "/abbots/bonjour#talk" }, parameters: 
 
 export const Thinking = { args: { href: "/abbots/bonjour#talk" }, parameters: { seed: seeded({ ...FULL, state: "awake" }, SAID, { heard: HEARD }) } };
 
-export const Paused = { args: { href: "/abbots/bonjour#talk" }, parameters: { seed: seeded({ ...FULL, state: "paused", breaker: { ask: 4, task: 1 } }, SAID, { heard: HEARD }) } };
+// With the keyboard open, the newest message and the box both stay in sight.
+export const TalkWithTheKeyboardOpen = {
+  args: { href: "/abbots/bonjour#talk" },
+  globals: { viewport: { value: "keyboard" } },
+  parameters: { seed: seeded(EMPTY, SAID, { heard: HEARD }) },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await step("a tap in the box keeps the newest message above it", async () => {
+      const box = await page.findByRole("textbox", { name: "Message Bonjour" });
+      await tap(box);
+      await waitFor(() => {
+        const newest = [...canvasElement.querySelectorAll(".th > li")].at(-1).getBoundingClientRect();
+        const field = box.getBoundingClientRect();
+        expect(newest.bottom).toBeLessThanOrEqual(field.top);
+        expect(newest.top).toBeGreaterThanOrEqual(0);
+        expect(field.bottom).toBeLessThanOrEqual(innerHeight);
+      });
+    });
+  },
+};
 
-export const AsleepNoCaps = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded(ASLEEP, []) } };
+const ALERTS = { ...STANDUP, trigger: "alerts", source: "slack", on: "message", next: null, when: "on slack message", journal: false };
+const triaged = (panel) => (cache) => {
+  seeded(panel, SAID)(cache);
+  cache.setQueryData(journalEntries("abbot-bonjour", "triage").queryKey, page([{ id: "t1", kind: "triage", body: { outcome: "act", summary: "The 5xx rate came from one pod. I gave its restart to a worker.", wake: 20 } }]));
+};
 
-export const NearDayCap = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded(NEAR_CAP, SAID) } };
+export const Watching = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: triaged({ ...BUSY, automations: [STANDUP, ALERTS] }) } };
 
-export const PausedByBreaker = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded(PAUSED, SAID) } };
+export const WatchingNoTrigger = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: seeded(ASLEEP, []) } };
 
-export const TwoWorkersFiveWakes = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded(BUSY, SAID) } };
+export const WatchingPaused = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: seeded(PAUSED, SAID) } };
 
-export const ViewOnly = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded(VIEW_ONLY, SAID) } };
+export const WatchingCapped = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: seeded({ ...CAPPED, automations: [STANDUP] }, SAID) } };
 
-export const Projects = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded(CHIEF, SAID) } };
+export const NearDayCap = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: seeded(NEAR_CAP, SAID) } };
 
-export const OneProjectAllDone = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded({ ...CHIEF, projects: [{ ...PROJECTS[0], progress: { done: 8, planned: 8 }, next: [] }] }, SAID) } };
+export const ViewOnly = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: seeded(VIEW_ONLY, SAID) } };
 
-export const ProjectsViewOnly = { args: { href: "/abbots/bonjour#work" }, parameters: { seed: seeded({ ...VIEW_ONLY, projects: PROJECTS.map((project) => ({ ...project, workers: { ...project.workers, running: null } })) }, SAID) } };
+export const Plan = { args: { href: "/abbots/bonjour#plan" }, parameters: { seed: seeded(CHIEF, SAID) } };
 
+// The second project's tab shows its plan in words; Home goes back to the first.
+export const PlanProjectTabs = {
+  args: { href: "/abbots/bonjour#plan" },
+  parameters: { seed: seeded(CHIEF, SAID) },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await step("a tap on Billing export shows its plan in words", async () => {
+      await tap(await page.findByRole("tab", { name: "Billing export" }));
+      await page.findByText("First the schema, then the export job.");
+    });
+    await step("Home goes back to the first project and its ladder", async () => {
+      page.getByRole("tab", { name: "Billing export" }).focus();
+      await userEvent.keyboard("{Home}");
+      await waitFor(() => expect(page.getByRole("tab", { name: /^Admin redesign/ })).toHaveFocus());
+      await page.findByRole("list", { name: "Plan of Admin redesign" });
+    });
+  },
+};
+
+export const PlanNoProject = { args: { href: "/abbots/bonjour#plan" }, parameters: { seed: seeded(BUSY, SAID) } };
+
+export const PlanOffline = { args: { href: "/abbots/bonjour#plan" }, parameters: { seed: seeded({ ...OFFLINE, projects: PROJECTS.slice(0, 1) }, SAID) } };
+
+// The abbot's read fails: the page says why, and Retry reads it again.
+export const ReadFailed = {
+  args: { href: "/abbots/bonjour" },
+  parameters: { server: { "GET /api/abbots/bonjour": [fail(500, { error: "the daemon is restarting" }), late({ ...FULL, avatar: null })], "GET /api/journals/*": { entries: [], next: null } } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await step("the failed read says so, with Retry", async () => {
+      await tap(await page.findByRole("button", { name: "Retry" }));
+    });
+    await step("the late second read draws the abbot", async () => {
+      server.release();
+      await page.findByRole("heading", { name: "Bonjour", level: 1 });
+    });
+  },
+};
+
+const asleep = (id, name, extra = {}) => ({ ...ASLEEP, id, name, journal: `abbot-${id}`, ...extra });
 const LONG = { id: "a-very-long-abbot-id-that-keeps-going", name: "An abbot whose name runs far past the width of any row it sits in", avatar: null };
 const ROSTER = [...RAIL, LONG];
 const listed = (panels) => (cache) => {
   cache.setQueryData(abbotList.queryKey, { abbots: panels });
   seedAvatar(cache, AVATAR, AVATAR_SVG);
 };
-const asleep = (id, name, extra = {}) => ({ ...ASLEEP, id, name, journal: `abbot-${id}`, ...extra });
+
+// Eight abbots in every state a row says. A refresh that changes their spend and words moves no row.
+export const EightAbbots = {
+  args: { href: "/abbots", abbots: EIGHT },
+  parameters: {
+    seed: (cache) => {
+      listed(EIGHT_PANELS)(cache);
+      seedOrder(cache, EIGHT.map((each) => each.id));
+      cache.setQueryData(abbot("bonjour").queryKey, EIGHT_PANELS[0]);
+      cache.setQueryData(journalEntries("abbot-bonjour", "said").queryKey, page(SAID));
+      cache.setQueryData(journalEntries("abbot-bonjour", "heard").queryKey, page(HEARD));
+      cache.setQueryData(journalEntries("abbot-lookout", "said").queryKey, page([{ ...SAID[1], id: "l1", body: "Rolled back the API deploy from 08:50." }]));
+      cache.setQueryData(keyOf("asks"), listing([LISTED]));
+    },
+    server: {
+      "GET /api/abbots": { abbots: EIGHT_PANELS.map((panel) => ({ ...panel, spend: panel.spend && { ...panel.spend, today: panel.spend.today + 0.05 } })) },
+      "GET /api/journals/abbot-lookout": { entries: [{ ...SAID[1], id: "l2", body: "The deploy is back on 1.4.2. The 5xx rate is under 0.1%." }], next: null },
+    },
+  },
+  play: async ({ canvasElement, server, step }) => {
+    const rows = () => [...canvasElement.querySelectorAll(".arowlink")].map((row) => row.getBoundingClientRect().top);
+    await step("the directory draws eight rows, the first open beside it", async () => {
+      await waitFor(() => expect(rows()).toHaveLength(8));
+      await expect(canvasElement.querySelector(".arowlink[aria-current='page']")).toHaveTextContent("Bonjour");
+    });
+    await step("a refresh changes their words and spend, and no row moves", async () => {
+      const before = rows();
+      await server.refresh();
+      await within(canvasElement).findByText("The deploy is back on 1.4.2. The 5xx rate is under 0.1%.");
+      await expect(rows()).toEqual(before);
+    });
+  },
+};
+
+export const EightAbbotsOnAPhone = { args: { href: "/abbots", abbots: EIGHT }, globals: PHONE, parameters: { seed: (cache) => { listed(EIGHT_PANELS)(cache); seedOrder(cache, EIGHT.map((each) => each.id)); } } };
 
 export const List = {
   args: { href: "/abbots", abbots: ROSTER },
@@ -95,10 +191,8 @@ const withJournal = (cache) => {
 export const Journal = { args: { href: "/abbots/bonjour#journal" }, parameters: { seed: withJournal } };
 
 // Faults a browser review found. Each story failed on the code before its fix.
-const PHONE = { viewport: { value: "phone" } };
 const NEXT = { ...ASK, id: 5, what: 'Move tomorrow\'s standup? ["move","keep"]' };
 const NEXT_LISTED = { ...LISTED, id: 5, question: "Move tomorrow's standup?", options: ["move", "keep"] };
-const listing = (asks) => ({ asks, bands: [], older: { answered: 0, withdrawn: 0 } });
 
 // The docked ask is answered on another device and the next takes its place: the dock names it.
 export const DockNamesTheAskAfterOneAnsweredElsewhere = {
