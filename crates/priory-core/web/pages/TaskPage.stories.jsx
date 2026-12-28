@@ -228,8 +228,8 @@ const armsCommand = (column) => async ({ canvasElement, step }) => {
     await expect(canvasElement.querySelector('.tdock [data-answer="0"]')).toHaveFocus();
   });
 };
-// On a phone the two options and "Tap twice. Runs a command" overflow one row, so they stand in a column.
-export const CommandArmed = { ...story("command", "phone"), play: armsCommand(true) };
+// A touch screen shows no key hints, so on a phone the two options and "Tap twice. Runs a command" fit one row.
+export const CommandArmed = { ...story("command", "phone"), play: armsCommand(false) };
 export const CommandArmedWide = { ...story("command", "desktop"), play: armsCommand(false) };
 /** Long options stand in a column; the command still stands above them all. */
 export const CommandColumn = { ...story("column", "phone"), play: armsCommand(true) };

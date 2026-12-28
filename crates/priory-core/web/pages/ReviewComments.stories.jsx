@@ -309,6 +309,8 @@ export const OfflineAndMerged = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText(/acme\/shop#212 is merged. Comments still reach the agent/);
+    // The drafts are read before the connection drops: offline, the page reads nothing new.
+    await canvas.findByRole("button", { name: /^Send 3 comments and 1 note/ });
     globalThis.dispatchEvent(new Event("offline"));
     await canvas.findByText("You are offline. What you write stays in its box: save it once you are back.");
     await expect(canvas.getByRole("button", { name: /^Send 3 comments and 1 note/ })).toBeEnabled();

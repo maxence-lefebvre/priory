@@ -2358,10 +2358,10 @@ a.setrow:hover { background: var(--raised); box-shadow: -12px 0 0 var(--raised),
 .drawer .dsec .empty { margin: 0; text-align: left; }
 .dsec > .empty + .open { display: inline-flex; align-items: center; min-height: var(--control); margin: 0 var(--gutter); color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }
 .wide .card .tdock { border-radius: 0; box-shadow: none; }
-/* The dock starts where the turn's text does: the reading column, centred from 870 px of reader, or full width for a wide plan. */
+/* The dock spans the turn's text: the reading column, centred from 870 px of reader, or full width for a wide plan. */
 @container (min-width: 870px) {
-  .card .tdock { padding-left: max(clamp(18px, 4cqw, 52px), (100cqw - 958px) / 2); }
-  .card:has(.reading.wide) .tdock { padding-left: clamp(18px, 4cqw, 52px); }
+  .card .tdock { padding-inline: max(clamp(18px, 4cqw, 52px), (100cqw - 958px) / 2); }
+  .card:has(.reading.wide) .tdock { padding-inline: clamp(18px, 4cqw, 52px); }
 }
 
 

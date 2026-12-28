@@ -440,7 +440,8 @@ const answerEdges = (viewport, column = false) => ({
     await expect(box.left).toBe(row.left);
     await expect(box.right).toBe(row.right);
     await expect(send.right).toBe(row.right);
-    await expect(box.left - dock.getBoundingClientRect().left).toBe(parseFloat(pad.paddingLeft));
+    // From 870 px the padding centres the reading column, so layout rounds it to a 64th of a pixel.
+    await expect(box.left - dock.getBoundingClientRect().left).toBeCloseTo(parseFloat(pad.paddingLeft), 1);
     await expect(box.top - row.bottom).toBe(12);
     await expect(send.top - box.bottom).toBe(12);
     if (!column) return;

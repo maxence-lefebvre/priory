@@ -6,7 +6,7 @@ import { pick } from "../appearance.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
-import { history as address } from "../router.js";
+import { history as address, followLink } from "../router.js";
 import { session } from "../session.js";
 import { DeskDrawer, DeskList, DeskPage, deskKey } from "./Desk.jsx";
 import { seedFlows } from "../.storybook/factory.js";
@@ -284,21 +284,31 @@ export const StepsKeepTheFocus = {
   globals: { viewport: { value: "desktop" } },
   play: async ({ canvasElement, step }) => {
     const page = within(canvasElement);
-    await page.findByRole("heading", { level: 2, name: /task 1 rebuild/ });
-    await step("Enter on Next moves on and keeps the focus on Next", async () => {
-      page.getByRole("link", { name: "Next turn (J)" }).focus();
-      await userEvent.keyboard("{Enter}");
-      await page.findByRole("heading", { level: 2, name: /task 2 rebuild/ });
-      await waitFor(() => expect(page.getByRole("link", { name: "Next turn (J)" })).toHaveFocus());
-    });
-    await step("J from the top bar moves the focus to the next turn's title, so Enter acts on no link the page left focused", async () => {
-      page.getByRole("link", { name: /^Desk/ }).focus();
-      await userEvent.keyboard("j");
-      const title = await page.findByRole("heading", { level: 2, name: /task 3 rebuild/ });
-      await waitFor(() => expect(title).toHaveFocus());
-    });
+    // The app follows its links as main.jsx does, so Enter on a link stays in the story's page.
+    document.addEventListener("click", followLink);
+    try {
+      await walkSteps(page, step);
+    } finally {
+      document.removeEventListener("click", followLink);
+    }
   },
 };
+/** The two steps of StepsKeepTheFocus. */
+async function walkSteps(page, step) {
+  await page.findByRole("heading", { level: 2, name: /task 1 rebuild/ });
+  await step("Enter on Next moves on and keeps the focus on Next", async () => {
+    page.getByRole("link", { name: "Next turn (J)" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await page.findByRole("heading", { level: 2, name: /task 2 rebuild/ });
+    await waitFor(() => expect(page.getByRole("link", { name: "Next turn (J)" })).toHaveFocus());
+  });
+  await step("J from the top bar moves the focus to the next turn's title, so Enter acts on no link the page left focused", async () => {
+    page.getByRole("link", { name: /^Desk/ }).focus();
+    await userEvent.keyboard("j");
+    const title = await page.findByRole("heading", { level: 2, name: /task 3 rebuild/ });
+    await waitFor(() => expect(title).toHaveFocus());
+  });
+}
 
 const REPORT = { kind: "report", id: 12, task: 12, key: "ENG-12", what: "notify: PR 7 is green: It waits for its merge gate.", since: ago(20), priority: "info", turn: you("a report"), note: { title: "PR 7 is green", text: "It waits for its merge gate.", source: "notify", key: null, runner: null } };
 
