@@ -56,6 +56,10 @@ sqlite3 "$PRIORY_DB" < "${SEED:-$here/seed.sql}"
 clone="$PRIORY_HOME/repos/example/shop"
 branch=eng-212-retry-invoice-emails
 head=$(node "$here/review.mjs" "$clone")
+# A teammate's pull request, #215, that no task holds: the review page reads it at /review/example/shop/215
+mate=$(node "$here/teammate.mjs" "$clone")
+# and the person's two drafts on it, so its end shows with Approve, Request changes and Comment
+node "$here/teammate.mjs" "$clone" drafts "$mate" | sqlite3 "$PRIORY_DB"
 sqlite3 "$PRIORY_DB" "UPDATE inbox SET data = json_set(data, '\$.head_sha', '$head') WHERE subject = 'example/shop#212' AND json_extract(data, '\$.head_sha') IS NOT NULL"
 # A ready review guide at that head, as a run would have written it
 node "$here/guide.mjs" "$clone" "$head" | sqlite3 "$PRIORY_DB"
@@ -65,14 +69,16 @@ node "$here/guide.mjs" "$clone" "$head" | sqlite3 "$PRIORY_DB"
 # review page's diff reads with no network and no login, and nothing reaches the real GitHub.
 github="$dir/github/example/shop.git"
 git init --quiet --bare "$github"
-GIT_CONFIG_GLOBAL=/dev/null git -C "$clone" push --quiet "$github" main:refs/heads/main "$branch:refs/heads/$branch" "$branch:refs/pull/212/head"
+GIT_CONFIG_GLOBAL=/dev/null git -C "$clone" push --quiet "$github" main:refs/heads/main "$branch:refs/heads/$branch" "$branch:refs/pull/212/head" \
+  dana/invoice-due-date:refs/heads/dana/invoice-due-date dana/invoice-due-date:refs/pull/215/head
 printf '[url "file://%s/github/"]\n\tinsteadOf = https://github.com/\n' "$dir" > "$dir/gitconfig"
 export GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
-# Its API: `gh` answers ENG-212's pull request, which the review page's description reads, and
-# refuses every other call.
+# Its API: `gh` answers ENG-212's pull request and the teammate's, keeps the reviews the page sends
+# in gh/reviews.jsonl, and refuses every other call (gh.mjs).
 mkdir -p "$dir/bin"
 printf '{"body": "## Why\\n\\nA failed invoice email is lost today. This sends it again up to five times, and the wait doubles: 1, 2, 4, 8 and 16 minutes.\\n\\n## How\\n\\n- `crates/billing/src/backoff.rs` holds the wait.\\n- Each retry step has its own file in `crates/billing/src/retry/`.\\n- `docs/retries.md` says how a retry works.\\n\\n## Tests\\n\\nThe mailer tests pass: 48 passed, 0 failed.", "head": {"sha": "%s"}, "updated_at": "2026-01-02T10:00:00Z"}\n' "$head" > "$dir/bin/pull-212.json"
-printf '#!/bin/sh\ncase "$*" in\n"api repos/example/shop/pulls/212") exec cat "%s/bin/pull-212.json" ;;\n*) echo "the demo has no GitHub: gh $*" >&2; exit 1 ;;\nesac\n' "$dir" > "$dir/bin/gh"
+printf '{"body": "Reminders say when an invoice is due, in the customer'"'"'s time zone, so nobody reads a UTC date.", "title": "Name the due date in invoice reminders", "state": "open", "merged": false, "user": {"login": "dana-teammate"}, "base": {"ref": "main"}, "head": {"sha": "%s", "ref": "dana/invoice-due-date"}, "html_url": "https://github.com/example/shop/pull/215", "updated_at": "2026-01-03T09:00:00Z"}\n' "$mate" > "$dir/bin/pull-215.json"
+printf '#!/bin/sh\nexec node "%s/gh.mjs" "%s" "$@"\n' "$here" "$dir" > "$dir/bin/gh"
 chmod +x "$dir/bin/gh"
 export PATH="$dir/bin:$PATH"
 # The server publishes the page's writes, and only a daemon folds them. A `daemon --once` folds them

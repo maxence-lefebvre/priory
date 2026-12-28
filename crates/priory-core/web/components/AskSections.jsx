@@ -42,18 +42,27 @@ const AskHistory = memo(function AskHistory({ ask }) {
 });
 
 /** What the agent asks, on the ask's page and as the open ask's entry of its task's thread, after `head`. */
-export const Why = memo(function Why({ ask, id = "why", head, quiet = false, children }) {
+export const Why = memo(function Why({ ask, id = "why", head, quiet = false, by = null, children }) {
   const body = askBody(ask);
+  const says = by && ask.recommendation && ask.rationale ? <Says ask={ask} /> : null;
   // On the Desk's card the title is the question, so a Why with nothing more is left out.
-  if (quiet && !(body || head || ask.text || ask.tradeoff || ask.what_waits || children)) return null;
+  if (quiet && !(body || head || ask.text || ask.tradeoff || ask.what_waits || children || says)) return null;
+  // The reader opens the agent's words with who says them, in place of a heading.
+  const Wrap = by ? Said : Section;
   return (
-    <Section id={id} icon="message-text" title="What the agent asks" meta={ask.run ? <>run <span className="mono">{ask.run}</span></> : null}>
-      <PicturesOf pictures={ask.pictures}>{head}{body ? <Markdown text={body} repo={ask.repo} /> : null}
+    <Wrap id={id} icon="message-text" title="What the agent asks" by={by} meta={ask.run ? <>run <span className="mono">{ask.run}</span></> : null}>
+      {says}<PicturesOf pictures={ask.pictures}>{head}{body ? <Markdown text={body} repo={ask.repo} /> : null}
         {ask.text || !(body || head || quiet) ? <Markdown text={ask.text || ask.question} repo={ask.repo} /> : null}</PicturesOf>
       {ask.tradeoff ? <p className="fact"><Icon name="scale" size="s15" /><span><b>Trade-off.</b>{` ${ask.tradeoff}`}</span></p> : null}
-      {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}{children}</Section>
+      {ask.what_waits ? <p className="fact"><Icon name="hourglass" size="s15" /><span><b>What waits.</b>{` ${ask.what_waits}`}</span></p> : null}{children}</Wrap>
   );
 });
+
+/** The agent's words under its byline `by`, in the reader. */
+const Said = ({ id, by, children }) => <section className="sect said" id={id}>{by}{children}</section>;
+
+/** The agent's pick in its own voice, when it said why: the star on the option already names the pick alone. */
+const Says = ({ ask }) => <p className="says">{"I recommend "}<b>{ask.recommendation}</b>{`. ${ask.rationale}`}</p>;
 
 /** The command an answer of `ask` runs, or the one an outside asker attached. */
 const Command = memo(function Command({ ask, owner }) {
@@ -96,8 +105,13 @@ export function useAskTask(ask) {
 
 
 // The agent's pick and what follows it.
-export const Recommended = ({ ask }) => (ask.recommendation ? <div className="rec"><span><b>{`Recommended: ${ask.recommendation}.`}</b></span>
-  {ask.next_action ? <span className="then"><Icon name="corner-down-right" size="s15" /><span>{ask.next_action}</span></span> : null}</div> : null);
+export const Recommended = ({ ask, card = false }) => {
+  if (!ask.recommendation) return null;
+  const then = ask.next_action ? <span className="then"><Icon name="corner-down-right" size="s15" /><span>{ask.next_action}</span></span> : null;
+  // In the reader the starred option names the pick and the agent says why under its name, so only what follows stays here.
+  if (card) return then ? <div className="rec">{then}</div> : null;
+  return <div className="rec"><span><b>{`Recommended: ${ask.recommendation}.`}</b></span>{then}</div>;
+};
 
 // The irreversible step's history, when the server has one to tell.
 export const RiskLine = ({ ask }) => (ask.risk_estimate?.line ? <p className="note"><Icon name="lock" size="s15" /><span>{ask.risk_estimate.line}</span></p> : null);
@@ -126,7 +140,7 @@ const historyShown = (ask) => (ask.revisions?.length ?? 1) > 1 || (ask.refused?.
  * history and its command. The Desk's card draws the same, with `notes` after what the agent asks,
  * no second copy of its title, and the history once there is more than one revision.
  */
-export const AskSections = memo(function AskSections({ ask, task, taskError, batch, batchRead, batchError, editable = false, card = false, notes = null }) {
+export const AskSections = memo(function AskSections({ ask, task, taskError, batch, batchRead, batchError, editable = false, card = false, by = null, notes = null }) {
   const planError = (ask.approves_plan ? taskError : batchError)?.message;
   const waits = ask.state === "open" && planLocked(ask, task, batchRead);
   // Why leads, then the plan; the task's thread holds the rest of the task.
@@ -142,7 +156,7 @@ export const AskSections = memo(function AskSections({ ask, task, taskError, bat
   ) : null;
   return (
     <>
-      <Why ask={ask} quiet={card} />{notes}{plan}{unread}{waits ? <PlanWait ask={ask} error={planError} /> : null}{lead ? <TaskSections task={task} only={["plan"]} ask={ask} /> : null}
+      <Why ask={ask} quiet={card} by={by} />{notes}{plan}{unread}{waits ? <PlanWait ask={ask} error={planError} /> : null}{lead ? <TaskSections task={task} only={["plan"]} ask={ask} /> : null}
       {card && !historyShown(ask) ? null : <AskHistory ask={ask} />}<Command ask={ask} owner={runnerOf(ask)} />
     </>
   );

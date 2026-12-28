@@ -50,8 +50,9 @@ pub(super) enum Write<'a> {
     AbbotOrder,
     /// A person's write to a runbook.
     Runbook(runbooks::Act<'a>),
-    /// A person's review write on a task's pull request, by the task as the path names it.
-    Review(&'a str, super::reviews::Act<'a>),
+    /// A person's review write on a task's pull request, by the task as the path names it, or on
+    /// a pull request no task holds.
+    Review(super::reviews::Owner<'a>, super::reviews::Act<'a>),
     /// A start, stop or quiz answer of a task's review guide.
     Guide(&'a str, super::guides::Act),
 }
@@ -108,8 +109,8 @@ impl<'a> Write<'a> {
                 _ => None,
             };
         }
-        if let Some((task, act)) = super::reviews::Act::of(path) {
-            return Some(Write::Review(task, act));
+        if let Some((owner, act)) = super::reviews::Act::of(path) {
+            return Some(Write::Review(owner, act));
         }
         if let Some(batch) = path
             .strip_prefix("/api/batches/")
@@ -427,8 +428,8 @@ pub(super) fn write(
     let Some(write) = write else {
         return Reply::error(405, "only GET is served");
     };
-    if let Write::Review(task, act) = &write {
-        return super::reviews::write(db, home, task, act, request.body);
+    if let Write::Review(owner, act) = &write {
+        return super::reviews::write(db, home, &served.repos, request, owner, act);
     }
     if let Write::Guide(task, act) = write {
         return super::guides::write(db, home, task, act, request.body);

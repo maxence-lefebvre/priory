@@ -6,10 +6,12 @@ import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
 import { history as address } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage } from "./Desk.jsx";
+import { seedFlows } from "../.storybook/factory.js";
 
 // A queue jam of ten holders, which waits on the room, beside a turn of every kind that can be an
-// alarm, each with its longest real words. The jam stays out of the deck, and no alarm's title on
-// its card takes more than three lines on a phone or two on a wide screen.
+// alarm, each with its longest real words. The jam stays out of the deck, and each alarm's whole title
+// in the reader, 120 characters at most, takes no more than five lines on a phone or three on a wide
+// screen, so the dock stays in view.
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const you = (why) => ({ party: "you", why });
 const GB = 2 ** 30;
@@ -44,6 +46,7 @@ const deskOf = (turns) => ({ revision: 4, counts: { asleep: 0 }, items: [...turn
 const TASKS = [7, 8, 9, 10].map((id) => ({ id, key: `ENG-${220 + id}`, state: id === 8 ? "failed" : "blocked", repo: "acme/shop", title: LONG, reason: "work stopped" }));
 
 const seedOf = (turns) => (cache) => {
+  seedFlows(cache);
   cache.setQueryData(keyOf("links"), []);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), deskOf(turns));
@@ -80,31 +83,31 @@ const Cards = () => {
 export default {
   title: "Desk/Jam",
   render: ({ href }) => <Following href={href} />,
-  args: { href: "/?list=yours" },
+  args: { href: "/?list=all" },
   parameters: { layout: "fullscreen", seed: seedOf([ALARMS[0], ALARMS[4]]) },
 };
 
-/** The Yours list on a phone: the jam waits on others, with its holders, and counts in no turn. */
+/** All on a phone: the jam waits on others, with its holders, and counts in no turn. */
 export const OnAPhone = {
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await page.findByText(JAM_TITLE);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveTextContent("2 turns are yours");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveTextContent("Your turn2");
     await expect(page.getByRole("list", { name: "What holds the room" }).children).toHaveLength(HOLDERS.length);
   },
 };
 
 /** The list beside the card at 1440 px. */
-export const Wide = { globals: { viewport: { value: "desktop" } }, args: { href: "/?list=yours&card=blocked%3A7" } };
+export const Wide = { globals: { viewport: { value: "desktop" } }, args: { href: "/?card=blocked%3A7" } };
 
-// Each alarm's title, on its card, in no more lines than `most`.
+// Each alarm's whole title, in the reader, in no more lines than `most`.
 const fits = (most) => async ({ canvasElement, step }) => {
   const page = within(canvasElement);
   for (const [at, item] of ALARMS.entries()) {
     await step(`${item.kind} ${item.id}: its title takes at most ${most} lines`, async () => {
       if (at) await userEvent.click(page.getByRole("button", { name: "Open the next alarm" }));
-      await waitFor(() => expect(canvasElement.querySelector(".dhead .pos")).toHaveTextContent(`${at + 1} of ${ALARMS.length}`));
+      await waitFor(() => expect(canvasElement.querySelector(".rbar .pos")).toHaveTextContent(`${at + 1} of ${ALARMS.length}`));
       const title = canvasElement.querySelector("#card-q");
       const lines = Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight));
       await expect(lines).toBeLessThanOrEqual(most);
@@ -112,8 +115,8 @@ const fits = (most) => async ({ canvasElement, step }) => {
   }
 };
 
-/** Every alarm's card on a phone: three lines at most. */
-export const AlarmTitlesOnAPhone = { render: () => <Cards />, globals: { viewport: { value: "phone" } }, parameters: { seed: seedOf(ALARMS) }, play: fits(3) };
+/** Every alarm's reader on a phone: five lines at most. */
+export const AlarmTitlesOnAPhone = { render: () => <Cards />, globals: { viewport: { value: "phone" } }, parameters: { seed: seedOf(ALARMS) }, play: fits(5) };
 
-/** Every alarm's card at 1440 px: two lines at most. */
-export const AlarmTitlesWide = { render: () => <Cards />, globals: { viewport: { value: "desktop" } }, parameters: { seed: seedOf(ALARMS) }, play: fits(2) };
+/** Every alarm's reader at 1440 px: three lines at most. */
+export const AlarmTitlesWide = { render: () => <Cards />, globals: { viewport: { value: "desktop" } }, parameters: { seed: seedOf(ALARMS) }, play: fits(3) };

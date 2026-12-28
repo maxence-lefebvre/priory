@@ -2,7 +2,7 @@
 // twin of its CLI verb, and the rows of what waits but is not the person's turn.
 import { memo, useState } from "react";
 import { cache, refresh } from "../data.js";
-import { askHeading, routedMark, runnerOf, sentNote } from "../asks.js";
+import { askHeading, sentNote } from "../asks.js";
 import { actionNote, batchParts, commentWords, dueParts, noteView, plural, rowAction, taskRepo } from "../desk.js";
 import { role } from "../icons.js";
 import { post, refuse, session } from "../session.js";
@@ -14,7 +14,6 @@ import { Holders } from "../components/Jam.jsx";
 import { Line1 } from "../components/Lists.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { Linked, Time } from "../components/Text.jsx";
-import { Key } from "../components/Turn.jsx";
 import { useStore } from "../hooks/useData.js";
 
 // What the page holds beyond the reads: the item whose act is in flight, each one's last refusal,
@@ -165,7 +164,8 @@ export function turnTitle(item, ask, tasks) {
   if (item.kind === "report") return (item.priority === "alarm" && !item.note && item.task == null ? item.title : null) ?? noteView(item).title;
   if (item.kind === "comment") return commentWords(item.what).title;
   if (item.kind === "jam" || item.kind === "stall") return item.title ?? item.what;
-  if (item.task != null && item.kind !== "batch") return ownTitle(taskOf(tasks, item.task)) ?? item.what;
+  // A stopped task's title names the task and its line says why it stopped, so a task the listing lacks takes its key, not the reason twice.
+  if (item.task != null && item.kind !== "batch") return ownTitle(taskOf(tasks, item.task)) ?? (stoppedKind(item) ? `Task ${item.key ? taskLabel(item.key) : item.task}` : item.what);
   return item.title ?? item.what;
 }
 
@@ -195,12 +195,6 @@ const repeats = (text, title) => {
   return plain(text).startsWith(plain(title)) || plain(title).startsWith(plain(text));
 };
 
-/** A turn's meta line: its task key, step and runner, else what kind of turn it is. */
-export const TurnMeta = ({ item, ask }) => {
-  const kind = item.kind === "unrouted" ? "unrouted event" : item.kind === "memories" ? "memory candidates" : item.kind === "report" ? "report" : null;
-  return <span className="meta">{item.key ? <Key value={item.key} /> : null}{item.step ? <span>{item.step}</span> : null}{runnerOf(ask) ?? item.runner ? <span>{runnerOf(ask) ?? item.runner}</span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}{routedMark(ask) ? <span className="tag routed">{routedMark(ask)}</span> : null}{kind ? <span>{kind}</span> : null}</span>;
-};
-
 /** The acts of an item that is not an ask, or null when it has none. */
 export function itemActs(item, revision, prefix = "", onDone = undefined) {
   if (stoppedKind(item)) return <TaskActs task={item.task} state={item.kind} revision={revision} prefix={prefix} />;
@@ -218,7 +212,7 @@ const PrsTag = ({ id, tasks }) => {
 export const itemTile = (item) => (["prompt", "command"].includes(item.kind) ? "prompt" : ["blocked", "failed", "held", "batch", "todo", "memories"].includes(item.kind) ? item.kind : item.kind === "report" ? "lost" : "queued");
 
 /** The key of an item's task, a link to its task page or batch, else plain. */
-export const ItemKey = ({ item }) => {
+const ItemKey = ({ item }) => {
   if (item.kind === "batch") return <a className="mono" href={`/batches/${item.id}`}>{taskLabel(item.key)}</a>;
   if (item.task != null && item.key) return <a className="mono" href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a>;
   return item.key ? <span className="mono">{taskLabel(item.key)}</span> : null;

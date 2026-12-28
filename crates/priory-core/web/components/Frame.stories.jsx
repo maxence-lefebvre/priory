@@ -1,4 +1,7 @@
+import { expect, waitFor } from "storybook/test";
 import { Framed, seedAvatar, seedOrder } from "../.storybook/framed.jsx";
+import { tap } from "../.storybook/hands.js";
+import { pick } from "../appearance.js";
 import { AVATAR_SVG, RAIL } from "../pages/abbot-fixtures.js";
 
 export default {
@@ -25,5 +28,26 @@ export const AbbotsInSavedOrder = {
       seedAvatar(cache, RAIL[0].avatar, AVATAR_SVG);
       seedOrder(cache, ["scribe", "bonjour", "lookout"]);
     },
+  },
+};
+
+/** Appearance pins the mode through pick(): the top bar's button shows the other mode at once, and its first press flips it back. */
+export const ModeFollowsAppearance = {
+  render: () => <Framed href="/"><div className="list page" /></Framed>,
+  globals: { viewport: { value: "desktop" } },
+  play: async ({ canvasElement }) => {
+    const button = () => canvasElement.querySelector('[data-action="mode"]');
+    const before = document.documentElement.dataset.mode;
+    try {
+      pick("mode", "dark");
+      await waitFor(() => expect(button()).toHaveAccessibleName("Use light mode"));
+      pick("mode", "light");
+      await waitFor(() => expect(button()).toHaveAccessibleName("Use dark mode"));
+      await tap(button());
+      await waitFor(() => expect(document.documentElement.dataset.mode).toBe("dark"));
+      await expect(button()).toHaveAccessibleName("Use light mode");
+    } finally {
+      pick("mode", before);
+    }
   },
 };

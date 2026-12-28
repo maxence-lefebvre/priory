@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::net::{IpAddr, SocketAddr};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
@@ -298,6 +299,185 @@ fn session_from(proc: &Path, start: Option<u32>, stop: &HashSet<u32>) -> Option<
         pid = parent(proc, &id.to_string());
     }
     None
+}
+
+/// Why an HTTP request may not act as a person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The process that sent it runs inside a run, for this reason.
+    Run(String),
+    /// The server could not tell which program sent it, for this reason.
+    Unknown(String),
+}
+
+/// Why an HTTP request on the connection from `client` to `server` cannot act as a person: the
+/// process that holds the client's end runs inside a run. A client at one of this machine's
+/// addresses is refused too when no live socket holds its end, as when it hung up before the
+/// reply, and when the daemon's user holds that end in a process the daemon cannot find, as an
+/// `ssh -L` session's under `sshd`. None for a client at another machine's address, such as a phone,
+/// and for a socket another user holds, such as a proxy that runs as root. Linux only.
+pub fn http_refusal(client: SocketAddr, server: SocketAddr) -> Option<Refused> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    // SAFETY: geteuid reads the process's own user and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let mine = Own {
+        pid: std::process::id(),
+        uid,
+    };
+    refusal_in(
+        Path::new("/proc"),
+        client,
+        server,
+        mine,
+        local(client),
+        &slices(),
+    )
+}
+
+/// The daemon's own process and user.
+#[derive(Clone, Copy)]
+struct Own {
+    pid: u32,
+    uid: u32,
+}
+
+/// Whether `client` is one of this machine's addresses: only a local address can be bound.
+fn local(client: SocketAddr) -> bool {
+    let probe = probe(client);
+    probe.ip().is_loopback() || std::net::UdpSocket::bind(probe).is_ok()
+}
+
+/// The address to bind to learn whether `client` is local: its IP on port 0, an IPv4 one as itself,
+/// and an IPv6 one with its scope, since a link-local address binds only on its own interface.
+fn probe(client: SocketAddr) -> SocketAddr {
+    match client {
+        SocketAddr::V6(v6) if let Some(v4) = v6.ip().to_ipv4_mapped() => {
+            SocketAddr::new(IpAddr::V4(v4), 0)
+        }
+        mut other => {
+            other.set_port(0);
+            other
+        }
+    }
+}
+
+/// `http_refusal` read from `proc`, for the daemon `own`, and a client `local` to this machine.
+fn refusal_in(
+    proc: &Path,
+    client: SocketAddr,
+    server: SocketAddr,
+    own: Own,
+    local: bool,
+    slices: &[String],
+) -> Option<Refused> {
+    let gone = || {
+        Refused::Unknown(
+            "no live socket on this machine holds the client's end: it hung up".to_owned(),
+        )
+    };
+    let Some(socket) = tcp_socket(proc, client, server) else {
+        return local.then(gone);
+    };
+    if socket.inode == 0 {
+        return local.then(gone);
+    }
+    if let Some(pid) = holder(proc, socket.inode) {
+        let id = pid.to_string();
+        if fs::read(proc.join(&id).join("environ")).is_err() {
+            return Some(Refused::Unknown(format!(
+                "the daemon cannot read process {pid}"
+            )));
+        }
+        return run_marker_of(proc, pid, own.pid, slices).map(Refused::Run);
+    }
+    if socket.uid != own.uid {
+        return None;
+    }
+    Some(Refused::Unknown(
+        "the daemon cannot find which of its user's processes holds it".to_owned(),
+    ))
+}
+
+/// A line of `/proc/net/tcp`: the socket's inode, 0 once no process holds it, and its user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Socket {
+    inode: u64,
+    uid: u32,
+}
+
+/// The socket in `proc` from `client` to `server`.
+fn tcp_socket(proc: &Path, client: SocketAddr, server: SocketAddr) -> Option<Socket> {
+    ["tcp", "tcp6"].iter().find_map(|table| {
+        let text = fs::read_to_string(proc.join("net").join(table)).ok()?;
+        text.lines()
+            .skip(1)
+            .find_map(|line| socket_of(line, client, server))
+    })
+}
+
+/// The process in `proc` that holds socket `inode`.
+fn holder(proc: &Path, inode: u64) -> Option<u32> {
+    let link = PathBuf::from(format!("socket:[{inode}]"));
+    fs::read_dir(proc).ok()?.flatten().find_map(|entry| {
+        let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+        let fds = fs::read_dir(entry.path().join("fd")).ok()?;
+        fds.flatten()
+            .any(|fd| fs::read_link(fd.path()).is_ok_and(|to| to == link))
+            .then_some(pid)
+    })
+}
+
+/// The process in `proc` that holds the TCP socket from `client` to `server`.
+#[cfg(test)]
+fn tcp_process(proc: &Path, client: SocketAddr, server: SocketAddr) -> Option<u32> {
+    let socket = tcp_socket(proc, client, server)?;
+    holder(proc, socket.inode)
+}
+
+/// The socket a line of `/proc/net/tcp` or `tcp6` holds, when its local end is `local` and its
+/// remote end `remote`.
+fn socket_of(line: &str, local: SocketAddr, remote: SocketAddr) -> Option<Socket> {
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    let (from, to, uid, inode) = (
+        fields.get(1)?,
+        fields.get(2)?,
+        fields.get(7)?,
+        fields.get(9)?,
+    );
+    let same = |field: &str, wanted: SocketAddr| {
+        address_of(field).is_some_and(|read| {
+            read.port() == wanted.port() && read.ip().to_canonical() == wanted.ip().to_canonical()
+        })
+    };
+    if !(same(from, local) && same(to, remote)) {
+        return None;
+    }
+    Some(Socket {
+        inode: inode.parse().ok()?,
+        uid: uid.parse().ok()?,
+    })
+}
+
+/// An address as `/proc/net/tcp` writes it: the IP's 32-bit words in hex, each in the host's byte
+/// order, then the port in hex.
+fn address_of(field: &str) -> Option<SocketAddr> {
+    let (ip, port) = field.split_once(':')?;
+    let port = u16::from_str_radix(port, 16).ok()?;
+    let words: Option<Vec<[u8; 4]>> = (0..ip.len() / 8)
+        .map(|at| {
+            let word = u32::from_str_radix(ip.get(at * 8..at * 8 + 8)?, 16).ok()?;
+            Some(word.to_ne_bytes())
+        })
+        .collect();
+    let bytes: Vec<u8> = words?.concat();
+    let ip = match bytes.len() {
+        4 => IpAddr::from(<[u8; 4]>::try_from(bytes).ok()?),
+        16 => IpAddr::from(<[u8; 16]>::try_from(bytes).ok()?),
+        _ => return None,
+    };
+    Some(SocketAddr::new(ip, port))
 }
 
 /// The parent of `process` (`self` for this one) in `proc`.
@@ -647,5 +827,120 @@ mod tests {
         });
         second.kill().unwrap();
         second.wait().unwrap();
+    }
+
+    #[test]
+    fn a_tcp_client_is_found_by_its_socket_in_the_table_and_a_stranger_is_none() {
+        let proc = daemon("tcp");
+        proc.process(20, 2, &["PRIORY_SESSION=abc"], USER);
+        let net = proc.0.join("net");
+        fs::create_dir_all(&net).unwrap();
+        let header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+        // 127.0.0.1:45000 to 127.0.0.1:7391, as the host's byte order writes it.
+        let ip = format!("{:08X}", u32::from_ne_bytes([127, 0, 0, 1]));
+        let line = format!(
+            "   0: {ip}:AFC8 {ip}:1CDF 01 00000000:00000000 00:00000000 00000000  1000        0 4242 1\n"
+        );
+        fs::write(net.join("tcp"), format!("{header}{line}")).unwrap();
+        fs::create_dir_all(proc.0.join("20/fd")).unwrap();
+        std::os::unix::fs::symlink("socket:[4242]", proc.0.join("20/fd/3")).unwrap();
+        let client: SocketAddr = "127.0.0.1:45000".parse().unwrap();
+        let server: SocketAddr = "127.0.0.1:7391".parse().unwrap();
+
+        assert_eq!(tcp_process(&proc.0, client, server), Some(20));
+        assert_eq!(
+            tcp_process(&proc.0, server, client),
+            None,
+            "the server's own end"
+        );
+        let phone: SocketAddr = "100.64.0.9:45000".parse().unwrap();
+        assert_eq!(tcp_process(&proc.0, phone, server), None);
+        let mapped: SocketAddr = "[::ffff:127.0.0.1]:45000".parse().unwrap();
+        assert_eq!(tcp_process(&proc.0, mapped, server), Some(20));
+        assert_eq!(
+            proc.marker(20, 10).as_deref(),
+            Some("it sets PRIORY_SESSION")
+        );
+    }
+
+    #[test]
+    fn a_local_client_that_hung_up_or_hides_its_holder_is_refused_and_another_users_is_not() {
+        let proc = daemon("tcp-gone");
+        proc.process(30, 2, &["HOME=/home/a"], USER);
+        let net = proc.0.join("net");
+        fs::create_dir_all(&net).unwrap();
+        let ip = format!("{:08X}", u32::from_ne_bytes([127, 0, 0, 1]));
+        // Clients on ports 45000 to 45003 of the daemon on 7391: 45000 hung up and its row
+        // lingers with inode 0, 45001 is the daemon user's with no holder, 45002 root's with no
+        // holder, and 45003 is held by the person's process 30. 45004 has no row at all.
+        let row = |port: u16, uid: u32, inode: u64| {
+            format!(
+                "   0: {ip}:{port:04X} {ip}:1CDF 01 00000000:00000000 00:00000000 00000000 {uid:>5}        0 {inode} 1\n"
+            )
+        };
+        let header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+        let rows = [
+            row(45000, 1000, 0),
+            row(45001, 1000, 5001),
+            row(45002, 0, 5002),
+            row(45003, 1000, 5003),
+        ];
+        fs::write(net.join("tcp"), format!("{header}{}", rows.concat())).unwrap();
+        fs::create_dir_all(proc.0.join("30/fd")).unwrap();
+        std::os::unix::fs::symlink("socket:[5003]", proc.0.join("30/fd/3")).unwrap();
+        let server: SocketAddr = "127.0.0.1:7391".parse().unwrap();
+        let own = Own { pid: 10, uid: 1000 };
+        let slices = [DAEMON_SLICE.to_owned()];
+        let refused = |port: u16, local: bool| {
+            let client = SocketAddr::new(server.ip(), port);
+            refusal_in(&proc.0, client, server, own, local, &slices)
+        };
+
+        let unknown = |refused: Option<Refused>, words: &str| matches!(refused, Some(Refused::Unknown(why)) if why.contains(words));
+        assert!(unknown(refused(45000, true), "hung up"));
+        assert!(unknown(refused(45004, true), "hung up"));
+        assert!(unknown(refused(45001, true), "cannot find"));
+        assert_eq!(refused(45002, true), None, "a proxy that runs as root");
+        assert_eq!(refused(45003, true), None, "the person's own process");
+        assert_eq!(
+            refused(45004, false),
+            None,
+            "another machine, such as a phone"
+        );
+        let scoped: SocketAddr = "[fe80::1%7]:45000".parse().unwrap();
+        assert_eq!(
+            probe(scoped).to_string(),
+            "[fe80::1%7]:0",
+            "the scope stays"
+        );
+        assert!(local("127.0.0.1:1".parse().unwrap()));
+        assert!(local("[::ffff:127.0.0.1]:1".parse().unwrap()));
+        assert!(
+            !local("192.0.2.9:1".parse().unwrap()),
+            "a documentation address"
+        );
+    }
+
+    #[test]
+    fn a_real_loopback_connection_is_held_by_this_process() {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = listener.local_addr().unwrap();
+        let stream = std::net::TcpStream::connect(server).unwrap();
+        let client = stream.local_addr().unwrap();
+        assert_eq!(
+            tcp_process(Path::new("/proc"), client, server),
+            Some(std::process::id())
+        );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn any_table_line_is_read_or_skipped_without_a_panic(line in "\\PC{0,160}") {
+            let any: SocketAddr = "127.0.0.1:1".parse().unwrap();
+            let _ = socket_of(&line, any, any);
+        }
     }
 }

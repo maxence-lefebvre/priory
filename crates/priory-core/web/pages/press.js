@@ -90,7 +90,7 @@ class Element extends Node {
   set id(value) { this.setAttribute("id", value); }
   get className() { return this.getAttribute("class") ?? ""; }
   set className(value) { this.setAttribute("class", value); }
-  get classList() { const names = () => this.className.split(/\s+/).filter(Boolean); return { contains: (name) => names().includes(name), add: (name) => { if (!names().includes(name)) this.className = [...names(), name].join(" "); }, remove: (name) => { this.className = names().filter((each) => each !== name).join(" "); } }; }
+  get classList() { const names = () => this.className.split(/\s+/).filter(Boolean); return { contains: (name) => names().includes(name), add: (name) => { if (!names().includes(name)) this.className = [...names(), name].join(" "); }, remove: (name) => { this.className = names().filter((each) => each !== name).join(" "); }, toggle: (name, on = !names().includes(name)) => { if (on) this.classList.add(name); else this.classList.remove(name); return on; } }; }
   get children() { return this.childNodes.filter((child) => child.nodeType === 1); }
   get innerText() { return this.textContent; }
   // A field's value: what React set, else its default, else, for a textarea, its text.
@@ -161,5 +161,6 @@ export function makeDocument() {
   document.defaultView = { document, ...classes, addEventListener() {}, removeEventListener() {}, event: undefined };
   for (const [name, type] of Object.entries(classes)) globalThis[name] ??= type;
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.MutationObserver ??= class { observe() {} disconnect() {} };
   return document;
 }

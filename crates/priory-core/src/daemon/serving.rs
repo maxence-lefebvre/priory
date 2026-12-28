@@ -284,6 +284,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut held: Option<Instant> = None;
     let mut forgot = Instant::now();
     let mut beats: Option<Instant> = None;
+    let mut pruning = false;
     let mut alive = None;
     let mut aged = None;
     let mut link = Link::default();
@@ -705,12 +706,18 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
             forgot = Instant::now();
         }
-        if beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
-            beats = Some(Instant::now());
-            // Pruning only drops dedup rows, so a failure must not stop the daemon.
-            if let Err(error) = runners::prune(&db) {
-                eprintln!("priory daemon: pruning heartbeats: {error}");
+        if pruning || beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
+            if !pruning {
+                beats = Some(Instant::now());
             }
+            // Pruning only drops dedup rows, so a failure must not stop the daemon.
+            pruning = match runners::prune(&db, PRUNED_A_PASS) {
+                Ok(deleted) => deleted == PRUNED_A_PASS,
+                Err(error) => {
+                    eprintln!("priory daemon: pruning heartbeats: {error}");
+                    false
+                }
+            };
         }
         if runtime::stopping() {
             continue;

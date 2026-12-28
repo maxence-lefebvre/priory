@@ -99,13 +99,13 @@ pub(super) fn route(
 }
 
 /// The pull request as GitHub holds it now, read at most once a minute.
-fn github(repo: &str, number: u64) -> Result<PullBody, String> {
+pub(super) fn github(repo: &str, number: u64) -> Result<PullBody, String> {
     description::read_github(repo, number, "")
 }
 
 /// Where the pull request's diff is: at the base and head GitHub names, or, while GitHub does not
 /// answer, at the base its last fetch pinned.
-fn locate(
+pub(super) fn locate(
     db: &Connection,
     home: &Path,
     repo: &str,
@@ -114,22 +114,13 @@ fn locate(
     let pull = match github(repo, number) {
         Ok(pull) => pull,
         Err(error) => {
-            let unread = pull_body::unread(&error);
-            let onto = diff::pinned_onto(home, repo, number).filter(|_| unread == Unread::Away);
-            let Some(onto) = onto else {
-                return Ok(Err(diff::Missing::failed(why_unread(repo, number, &error))));
+            let pinned = match pull_body::unread(&error) {
+                Unread::Away => diff::locate_pinned(db, home, repo, number)?,
+                _ => None,
             };
-            let pull = diff::Pull {
-                repo,
-                number,
-                onto: &onto,
-                merged: false,
-                branch: None,
-                head: None,
-                base: None,
-                away: true,
-            };
-            return diff::locate_pull_request(db, home, &pull).map(Ok);
+            return Ok(
+                pinned.ok_or_else(|| diff::Missing::failed(why_unread(repo, number, &error)))
+            );
         }
     };
     let Some(base) = &pull.base else {
@@ -175,28 +166,10 @@ fn away() -> String {
 /// `GET /api/pulls/{owner}/{name}/{number}`: the task that holds the pull request, when an active
 /// one does, else its title, state, author, base and head, and its diff's totals.
 fn head(db: &Connection, home: &Path, repo: &str, number: u64) -> Reply {
-    let held = match listing::holding(db, repo, number) {
-        Ok(held) => held,
+    let owner = match listing::owning(db, repo, number) {
+        Ok(owner) => owner,
         Err(error) => return Reply::error(500, &error.to_string()),
     };
-    // Only a task whose own branch opened this pull request takes the page over: a task that
-    // reviews it, waits on it or subscribes to it, or a stack's task that moved on, shows another
-    // pull request or none on its own review page.
-    let wanted = format!("{repo}#{number}");
-    let mut owner = None;
-    for task in held.as_array().into_iter().flatten() {
-        let Some(id) = task["id"].as_i64().filter(|_| task["state"] != "done") else {
-            continue;
-        };
-        match listing::own_pull_request(db, id) {
-            Ok(Some(own)) if own.eq_ignore_ascii_case(&wanted) => {
-                owner = Some(task);
-                break;
-            }
-            Ok(_) => {}
-            Err(error) => return Reply::error(500, &error.to_string()),
-        }
-    }
     if let Some(task) = owner {
         let shown =
             json!({ "repo": repo, "number": number, "task": task["id"], "key": task["key"] });
@@ -207,11 +180,7 @@ fn head(db: &Connection, home: &Path, repo: &str, number: u64) -> Reply {
     let mut unread = None;
     match github(repo, number) {
         Ok(pull) => {
-            let state = match (pull.merged, pull.state.as_deref()) {
-                (true, _) => "merged",
-                (false, Some("closed")) => "closed",
-                _ => "open",
-            };
+            let state = super::pull_reviews::state_of(&pull);
             shown["read"] = json!("ready");
             shown["title"] = json!(pull.title);
             shown["author"] = json!(pull.user.map(|user| user.login));

@@ -287,6 +287,15 @@ pub(super) fn gh_once<T: DeserializeOwned>(path: &str, timeout: Duration) -> Res
     call(None, path, &[], timeout)
 }
 
+/// As [`gh_once`], with `fields`, such as a GraphQL query and its variables.
+pub(super) fn gh_once_with<T: DeserializeOwned>(
+    path: &str,
+    fields: &[&str],
+    timeout: Duration,
+) -> Result<T, Failed> {
+    call(None, path, fields, timeout)
+}
+
 fn retried<T: DeserializeOwned>(
     fallback: Option<&str>,
     path: &str,

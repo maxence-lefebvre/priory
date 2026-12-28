@@ -26,7 +26,7 @@ embedding thread has downloaded it, every writer counts words.
 
 [`[search] tldr`](../reference/factory.md#search) names the summarizer agent, a Claude Code agent.
 Its model is the agent's, or `haiku` when the agent sets none. Without it, no summarizer runs, and
-new tasks keep the fallback.
+new tasks keep the fallback. The daemon then marks the tasks it skips, at most 500 a pass.
 
 The daemon calls it as it calls the stall handler ([health.md](health.md#stalls-and-the-handler)):
 one headless `claude -p --output-format json` call in `PRIORY_HOME/summaries`, outside the task's

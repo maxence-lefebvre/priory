@@ -231,7 +231,7 @@ const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: 
 
 test("the dock answers the open ask: one tap for an answer it can undo, two for an irreversible one", (t) => {
   const html = dock(draw(t, {}, { asks: [OPEN] }));
-  assert.match(html, /<div class="opts card-opts pair" role="group" aria-label="Options for Which cluster\?" data-ask="4"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div>/);
+  assert.match(html, /<div class="opts card-opts pair" role="group" aria-label="Options for Which cluster\?" data-ask="4"><button type="button" class="opt rec-opt  " data-option="0" data-answer="0"><span class="star"><svg[^>]*>.*?<\/svg><\/span><span>staging<small>Recommended<\/small><\/span><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><\/button><\/div>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, risk: ["irreversible"] }] })), /<span>staging<small>Recommended\. Tap twice<\/small><\/span>.*<span>prod<small>Tap twice<\/small><\/span>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, review: true }] })), /<span>prod<small>Tap twice<\/small>/);
 });
@@ -376,7 +376,7 @@ test("with two open asks the dock answers the one the address names, names it, a
   const newer = { ...OPEN, id: 990, since: at(5) };
   const named = dock(draw(t, {}, { asks: [older, newer], target: "ask-990" }));
   assert.match(named, /^<div class="tdock" tabindex="-1"><p class="dfor"><span>Answering <b>Which cluster\?<\/b><\/span><a href="#ask-3">1 more waits: show the next<\/a><\/p>/);
-  assert.match(named, /aria-label="Options for Which cluster\?" data-ask="990"><button[^>]*data-answer="0"><span>staging/, "the options are the named ask's");
+  assert.match(named, /aria-label="Options for Which cluster\?" data-ask="990"><button[^>]*data-answer="0">(?:<span class="star">.*?<\/span>)?<span>staging/, "the options are the named ask's");
   assert.match(dock(draw(t, {}, { asks: [older, newer] })), /Answering <b>Which region\?<\/b>.*aria-label="Options for Which region\?"/, "with no name, the oldest");
   const later = new Date(Date.now() + 3_600_000).toISOString();
   assert.match(dock(draw(t, {}, { asks: [{ ...older, snoozed_until: later }, newer] })), /Answering <b>Which cluster\?<\/b>/, "the oldest not snoozed");

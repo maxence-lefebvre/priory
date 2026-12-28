@@ -396,8 +396,8 @@ entry, so Back does not land on it again.
 | `/?view=needs` | `/` |
 | `/?view=running`, `/?view=queue`, `/?view=asleep` | `/work?group=agents`, `/work?group=room`, `/work?group=world` |
 | `/?view=all` | `/work` |
-| `/asks`, `/asks?view=open` | `/?list=yours` |
-| `/asks?view=snoozed`, `/asks?view=answered`, `/asks?view=all` | `/?list=snoozed`, `/?list=answered`, `/?list=asks` |
+| `/asks`, `/asks?view=open` | `/?list=all` |
+| `/asks?view=snoozed`, `/asks?view=answered`, `/asks?view=all` | `/?list=later`, `/history?kind=answered`, `/history?kind=asks` |
 | `/asks/{id}` with a task | `/tasks/{task}#ask-{id}` |
 | `/asks/{id}` with no task (an outside ask), `/asks/{runner}:{ask}` | Unchanged: the ask page stays for these |
 | `/tasks` and its `view` (`active`, `running`, `changed`, `blocked`, `ended`) | `/work`, with `changed` to `/history` and `ended` to `/history?kind=ended`; `state`, `lane`, `workflow`, `runner` and `q` carry over |

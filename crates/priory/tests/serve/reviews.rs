@@ -868,14 +868,14 @@ fn github_refusing_a_line_puts_each_comment_in_the_body_and_a_refusal_says_what_
     eventually("the invalid copy to stop", || {
         github(&setup, THIRD) == "failed"
     });
-    // This review's task is let go in its hold, so no agent hears it either.
+    // This review's task is gone by the end of its hold, so no agent hears it either.
     let unheard = send(
         &address,
         json!({ "drafts": [], "summary": "Later.", "head": head, "call": FOURTH, "hold_ms": 1500 }),
     );
     setup
         .db()
-        .execute("UPDATE reviews SET task = NULL WHERE call = ?1", [FOURTH])
+        .execute("UPDATE reviews SET task = 999 WHERE call = ?1", [FOURTH])
         .unwrap();
     eventually("the unheard copy to stop", || {
         github(&setup, FOURTH) == "failed"

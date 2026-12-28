@@ -136,6 +136,30 @@ pub fn pinned_onto(home: &Path, repo: &str, number: u64) -> Option<String> {
     fetched::read(&wanted).pinned.map(|pinned| pinned.onto)
 }
 
+/// Where the diff of pull request `number` of `repo` is as its last fetch pinned it, read without
+/// GitHub or a fetch: what a review of a pull request no task holds is placed and posted on.
+pub fn locate_pinned(
+    db: &Connection,
+    home: &Path,
+    repo: &str,
+    number: u64,
+) -> rusqlite::Result<Option<Located>> {
+    let Some(onto) = pinned_onto(home, repo, number) else {
+        return Ok(None);
+    };
+    let pull = Pull {
+        repo,
+        number,
+        onto: &onto,
+        merged: false,
+        branch: None,
+        head: None,
+        base: None,
+        away: true,
+    };
+    locate_pull_request(db, home, &pull).map(Some)
+}
+
 fn mirror(home: &Path, repo: &str) -> PathBuf {
     home.join("diffs").join(format!("{repo}.git"))
 }

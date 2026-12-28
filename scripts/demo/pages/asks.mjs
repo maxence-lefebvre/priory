@@ -69,12 +69,12 @@ export async function check({ open, hooked, evaluate, until, sleep, change, page
     const back = await evaluate('document.getElementById("draft").value');
     return refreshed && rotated === "a draft" && back === "a draft" ? true : { refreshed, rotated, back };
   });
-  await hooked("the Open view reads no older asks once the Answered view loaded them", "/asks?view=answered", 'document.querySelector("#app .list [data-older]")', {}, async () => {
+  await hooked("the Desk reads no older asks once History's Asks filter loaded them", "/history?kind=asks", 'document.querySelector("#app .list [data-older]")', {}, async () => {
     await sleep(1500);
     await evaluate('document.querySelector("#app .list [data-older]").scrollIntoView()');
     await until('reads.includes("/api/asks?all=1")', "the older asks");
     await sleep(1000);
-    await evaluate('document.querySelector(\'#app a[href="/?list=yours"]\').click()');
+    await evaluate('document.querySelector(\'#app a[href="/"]\').click()');
     await sleep(1000);
     await refresh();
     const read = await evaluate("reads.filter((path) => path.startsWith(\"/api/asks\"))");
