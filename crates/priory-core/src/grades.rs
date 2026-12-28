@@ -56,8 +56,12 @@ pub(crate) fn label(tx: &Transaction, trace: &Trace, message: &Message) -> rusql
             let Some(evidence) = evidence else {
                 return Ok(());
             };
+            let requested = data["state"] == "changes_requested";
             for task in authors(tx, repo, number, data["head_branch"].as_str())? {
                 trace::labeled(tx, trace, task, "changes-requested", &evidence, happened)?;
+                if requested {
+                    crate::verdicts::verdict(tx, trace, task, data)?;
+                }
             }
         }
         PR_CLOSED if data["merged"] == true => {
