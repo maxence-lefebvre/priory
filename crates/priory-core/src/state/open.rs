@@ -321,6 +321,9 @@ fn profiled(event: TraceEvent<'_>) {
     if sql.starts_with("COMMIT") {
         priory_runtime::ticks::waited(Wait::Commit, took);
     }
+    if took >= SLOW_STATEMENT {
+        priory_runtime::ticks::statement(short_name(&sql), took);
+    }
     if cfg!(debug_assertions)
         && probing()
         && writes(&sql)
@@ -336,6 +339,54 @@ fn profiled(event: TraceEvent<'_>) {
             .find(|name| name.starts_with("priory_core::") && !name.contains("state::open::"))
             .unwrap_or("?");
         eprintln!("priory probe: a write in {phase} from {caller}: {head}");
+    }
+}
+
+/// A statement that takes this long is a part of its tick's line.
+const SLOW_STATEMENT: Duration = Duration::from_millis(100);
+
+/// A statement's verb and first table, such as `SELECT inbox`, which holds none of its values.
+fn short_name(sql: &str) -> String {
+    let mut words = Vec::new();
+    let mut chars = sql.chars().peekable();
+    while let Some(char) = chars.next() {
+        if matches!(char, '\'' | '"' | '`') {
+            chars.by_ref().find(|next| *next == char);
+        } else if char.is_ascii_alphanumeric() || char == '_' {
+            let mut word = String::from(char);
+            while let Some(next) =
+                chars.next_if(|next| next.is_ascii_alphanumeric() || *next == '_')
+            {
+                word.push(next);
+            }
+            words.push(word);
+        }
+    }
+    let upper = |word: &String| word.to_ascii_uppercase();
+    let verbs = ["INSERT", "UPDATE", "DELETE", "REPLACE"];
+    let verb = match words.first().map(upper) {
+        Some(first) if first == "WITH" => (words.iter().map(upper))
+            .find(|word| verbs.contains(&word.as_str()))
+            .unwrap_or_else(|| "SELECT".to_owned()),
+        Some(first) => first,
+        None => return "?".to_owned(),
+    };
+    // A common table expression's own reads come before the write it serves.
+    let from = (words.iter())
+        .position(|word| verbs.contains(&upper(word).as_str()))
+        .unwrap_or_default();
+    let table = words[from..].windows(2).find_map(|pair| {
+        let before = upper(&pair[0]);
+        let named = ["FROM", "INTO", "UPDATE", "JOIN", "PRAGMA"].contains(&before.as_str());
+        let table = &pair[1];
+        let identifier = table.len() <= 40
+            && table.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+            && !["SELECT", "WITH", "VALUES"].contains(&upper(table).as_str());
+        (named && identifier).then_some(table)
+    });
+    match table {
+        Some(table) => format!("{verb} {table}"),
+        None => verb,
     }
 }
 
@@ -369,7 +420,7 @@ fn writes(sql: &str) -> bool {
 
 /// Opens the file `path` in WAL mode, with foreign keys off and immediate transactions, whatever
 /// its schema.
-fn connect(path: &std::path::Path) -> Result<Connection, String> {
+pub(super) fn connect(path: &std::path::Path) -> Result<Connection, String> {
     let at = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let mut db = Connection::open(path).map_err(at)?;
     timed(&db).map_err(at)?;
@@ -413,6 +464,32 @@ pub(crate) fn query_plan(db: &Connection, sql: &str) -> String {
         .collect::<rusqlite::Result<Vec<_>>>()
         .expect("SQLite explains the query");
     steps.join("\n")
+}
+
+#[cfg(test)]
+#[test]
+fn a_slow_statement_is_named_by_its_verb_and_first_table_and_none_of_its_values() {
+    for (sql, name) in [
+        (
+            "SELECT body FROM inbox WHERE text = 'FROM secret' AND n = 7",
+            "SELECT inbox",
+        ),
+        (
+            "UPDATE tasks SET state = 'done' WHERE id = ?1",
+            "UPDATE tasks",
+        ),
+        ("insert into outbox (body) values ('x')", "INSERT outbox"),
+        ("SELECT n FROM (SELECT 42 AS n FROM runs)", "SELECT runs"),
+        (
+            "WITH last AS (SELECT 1 FROM waits) DELETE FROM asks WHERE id IN last",
+            "DELETE asks",
+        ),
+        ("COMMIT", "COMMIT"),
+        ("PRAGMA wal_checkpoint(PASSIVE)", "PRAGMA wal_checkpoint"),
+        ("'only a value'", "?"),
+    ] {
+        assert_eq!(short_name(sql), name, "{sql}");
+    }
 }
 
 #[cfg(test)]

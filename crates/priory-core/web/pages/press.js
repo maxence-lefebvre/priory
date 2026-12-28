@@ -98,6 +98,7 @@ class Element extends Node {
   set value(text) { this.ownValue = String(text); }
   get form() { return ["input", "textarea", "button", "select"].includes(this.localName) ? this.closest("form") : undefined; }
   focus() { this.ownerDocument.activeElement = this; }
+  setSelectionRange(start, end) { [this.selectionStart, this.selectionEnd] = [start, end]; }
   blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
   click() { if (this.disabled) return; this.dispatchEvent(event("click")); }
   getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; }
