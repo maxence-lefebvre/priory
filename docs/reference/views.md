@@ -167,11 +167,24 @@ split, and a task's page lists each run's scores under it. See
 
 ![Costs on a phone in dark mode.](../images/web-view-costs-390-dark.png)
 
-The web view's Journals page is no panel of a view: it sits under the factory menu, at
-`/menu/journals`, and above Settings on the rail. It lists each trigger's journal with its size against the 8 MB limit, and shows a
+The web view's Settings page is no panel of a view either. The gear at the end of the top bar
+opens it at `/menu`, and the factory's name opens it at its Factory group. It is one page of rows
+in groups: Appearance, Factory, Notifications, Workflows, Journals, Memories and Sign out, with an
+index of them beside the rows on a wide screen. A phone lists the groups, and each opens alone.
+`/menu?group=<name>` opens one group, such as `/menu?group=notifications`. A setting takes effect
+at once. Each row says whether this device keeps it or the factory does.
+
+![Settings on a 1440 px screen in light mode: the index of groups beside Appearance's rows, then Factory's machines.](../images/web-view-settings-1440-light.png)
+
+![Settings on a phone in dark mode: one row per group, then Sign out.](../images/web-view-settings-390-dark.png)
+
+![Settings' Factory group on a phone in light mode: the factory, each machine with what runs on it, and autopilot.](../images/web-view-settings-factory-390-light.png)
+
+The web view's Journals page is no panel of a view: it sits under Settings, at
+`/menu/journals`. It lists each trigger's journal with its size against the 8 MB limit, and shows a
 trigger's entries, newest first, and its documents, as `priory journal read` and `priory journal
-get` print them. A trigger no abbot owns has its journal at `/menu/journals/<trigger>`, and the menu
-lists it. An abbot's journal is on the abbot's page, at `/abbots/<id>#journal`, and `/journals/<trigger>`
+get` print them. A trigger no abbot owns has its journal at `/menu/journals/<trigger>`, and Settings'
+Journals group lists it. An abbot's journal is on the abbot's page, at `/abbots/<id>#journal`, and `/journals/<trigger>`
 leads there. It only reads. See [serve.md's Journals](serve.md#journals) and
 [docs/daemon/journals.md](../daemon/journals.md).
 
@@ -196,8 +209,8 @@ do. See [serve.md's Abbots](serve.md#abbots).
 
 ![An abbot's Watching on a phone in dark mode: its next wake in large type and each trigger it watches with its rule.](../images/web-view-abbot-watching-390-dark.png)
 
-The web view's Runbooks page is no panel of a view either: it sits under the factory menu and above
-Journals on the rail. It lists each going batch beside the open one, with how many of its steps are
+The web view's Runbooks page is no panel of a view either: it sits under Work, at
+`/work/runbooks`. It lists each going batch beside the open one, with how many of its steps are
 done, and draws each step as a rung of a ladder: a stack of the batch's entries with every pull request, its review and its checks, and
 the status the stack waits on, such as "ready to review" or "lint failing". A person starts,
 edits and closes a runbook that belongs to no batch there, with the pointer or the keys that `?`
@@ -225,7 +238,7 @@ tabs = [
 ```
 
 On a phone, every leaf becomes a tab in the tree's order: the bottom bar shows the first four and
-the factory menu, `/menu`, holds the rest. On a wide screen, a `tabs` root becomes the rail beside the list, and
+Settings, `/menu`, reaches Flows, Journals and Memory candidates. On a wide screen, a `tabs` root becomes the rail beside the list, and
 the drawer beside the Desk and Asks; any other root is laid out as written. See [DESIGN.md](../../DESIGN.md#layout).
 
 ## Example
