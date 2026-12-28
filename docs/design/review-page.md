@@ -46,8 +46,10 @@ beta.
 
 ## What the page keeps
 
-The address names the file, the line and, on a phone, the place: Back, reload, a second tab and a
-shared link return there. The device keeps, per pull request, the folded folders and the files
+The address names the file, the line and the panel's open tab, `place`: Back, reload, a second
+tab and a shared link return there. Without a `place`, a wide screen opens the tab the device kept,
+or none, and a phone opens the code. The device also keeps the panel's width, from 255 px to 52% of
+the window. The device keeps, per pull request, the folded folders and the files
 marked viewed, each with both its blob ids and both its modes. A push then clears "viewed" only for
 the files it changed. A task of a stack owns several pull requests: the diff, the description and the
 page all read the newest one of the task's own branch.
@@ -68,13 +70,18 @@ On a server with a 4x CPU slowdown, at 390 px, cold, on a change of 40 files and
   it, as on every page. `page.js` and the library load side by side.
 - The page's longest block was 400 ms, the library's first evaluation. Colours came 0.4 s after
   the text, with no change of layout.
+- With the panel (slice 4 of `the-floor.md`), on the same demo and slowdown, three cold loads
+  each: at 1440 px the diff takes 1440 px, where it took 800, and the first line showed in 1.5 to
+  2.5 s, with a longest block of 467 to 622 ms. At 390 px it showed in 1.2 to 2.6 s, with a longest
+  block of 221 to 747 ms. A refresh reads `/api/desk`, the task, its guide, its description and
+  its review, and blocks at most once, for 61 ms.
 - A 1 MB line is held as a generated file. It draws on request, cut at 4 KB, and its blocks stayed
   under 370 ms.
 
 ## Later slices
 
 1. Built. The review guide: an agent's walk through the change in up to 8 steps, started on
-   open, each step a window of a file. On a phone it is a place, Guide. The server writes it
+   open, each step a window of a file. It reads in the Guide tab. The server writes it
    (`docs/reference/serve.md`), and the page draws it.
 2. Built. Comments on lines and drafts, kept on the server, posted as a GitHub review under the
    login the runner's gh uses, with the answer and 5 s of undo.
