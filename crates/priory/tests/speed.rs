@@ -7,15 +7,20 @@
 //! ```
 //!
 //! `LOAD_SCALE` multiplies every count, and `SPEED_RUNS` sets the runs of each measure, 7 by
-//! default. It prints a table, then one line `speed {...}` of JSON that
+//! default. With `--features postgres`, `SPEED_POSTGRES_URL` times the requests again on that
+//! database, through a proxy that adds `SPEED_RTT_MS` to each round trip. It prints a table, then one line `speed {...}` of JSON that
 //! `scripts/bench/speed.py` reads. It sets no budget: `load.rs` does.
 
 #[allow(dead_code)]
 mod harness;
 #[allow(dead_code)]
 mod loaded;
+#[allow(dead_code)]
+mod proxy;
 
+use herdr_bus::Message;
 use loaded::*;
+use priory_intake::log::Log;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -156,25 +161,33 @@ impl Drop for Daemon {
 }
 
 /// Runs `priory request` as a person does, and times each request until its task is in the state
-/// and until the Desk's read names it.
-fn requests(load: &Load, address: &str) -> [Measure; 3] {
+/// and until the Desk's read names it. With `log_url`, the log is that Postgres database, `label`
+/// names it, and the Desk is not read.
+fn requests(load: &Load, address: &str, log_url: Option<&str>, label: &str) -> Vec<Measure> {
     let (mut sent, mut stored, mut shown) = (Vec::new(), Vec::new(), Vec::new());
     // The first request also waits for the daemon's first pass, which no later one does.
     for at in 0..=runs() {
-        let key = format!("cli:speed-{at}");
+        let key = format!("cli:speed{label}-{at}").replace([' ', '(', ')'], "");
         let db = load.db();
         let published = Instant::now();
-        succeeded(&load.priory(&[
-            "request",
-            &load.factory(),
-            "--workflow",
-            "ask",
-            "--key",
-            &key,
-            "--repo",
-            "owner/repo",
-            "Measure a request.",
-        ]));
+        let mut request = load.command();
+        if let Some(url) = log_url {
+            request.env("PRIORY_LOG_URL", url);
+        }
+        succeeded(
+            &request
+                .args([
+                    "request",
+                    &load.factory(),
+                    "--workflow",
+                    "ask",
+                    "--key",
+                    &key,
+                ])
+                .args(["--repo", "owner/repo", "Measure a request."])
+                .output()
+                .unwrap(),
+        );
         let requested = published.elapsed();
         let deadline = published + Duration::from_secs(120);
         while db
@@ -192,9 +205,11 @@ fn requests(load: &Load, address: &str) -> [Measure; 3] {
             std::thread::sleep(Duration::from_millis(5));
         }
         let took = published.elapsed();
-        while !String::from_utf8_lossy(&fetch(address, "/api/desk").1).contains(&key) {
-            assert!(Instant::now() < deadline, "the Desk never showed {key}");
-            std::thread::sleep(Duration::from_millis(5));
+        if log_url.is_none() {
+            while !String::from_utf8_lossy(&fetch(address, "/api/desk").1).contains(&key) {
+                assert!(Instant::now() < deadline, "the Desk never showed {key}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         if at > 0 {
             sent.push(requested);
@@ -202,26 +217,104 @@ fn requests(load: &Load, address: &str) -> [Measure; 3] {
             shown.push(published.elapsed());
         }
     }
-    [
-        Measure {
-            group: "waits",
-            name: "priory request, the command".into(),
-            took: sent,
-            bytes: None,
-        },
-        Measure {
-            group: "waits",
-            name: "priory request until its task is stored".into(),
-            took: stored,
-            bytes: None,
-        },
-        Measure {
-            group: "waits",
-            name: "priory request until the Desk shows it".into(),
-            took: shown,
-            bytes: None,
-        },
-    ]
+    let measure = |name: &str, took| Measure {
+        group: "waits",
+        name: format!("{name}{label}"),
+        took,
+        bytes: None,
+    };
+    let mut measures = vec![
+        measure("priory request, the command", sent),
+        measure("priory request until its task is stored", stored),
+    ];
+    if log_url.is_none() {
+        measures.push(measure("priory request until the Desk shows it", shown));
+    }
+    measures
+}
+
+/// Times a message on `log` until the daemon stored its task: a copy of the newest request under a
+/// new key, published through one connection, so the time holds no connect and no command.
+fn from_log(load: &Load, log: &dyn Log, label: &str) -> Measure {
+    let request = log
+        .messages(OUTPUT, None, 100)
+        .unwrap()
+        .into_iter()
+        .find(|stored| stored.message.kind == "factory.task.requested")
+        .expect("a request is on the log")
+        .message;
+    let db = load.db();
+    let mut took = Vec::new();
+    for at in 0..=runs() {
+        let key = format!("cli:speed-log-{}-{at}", label.len());
+        let mut data = request.data.clone();
+        data["key"] = json!(key);
+        let message = Message::new(request.kind.clone(), data).subject(key.clone());
+        log.publish(OUTPUT, &message).unwrap();
+        let published = Instant::now();
+        let deadline = published + Duration::from_secs(120);
+        while db
+            .query_row("SELECT count(*) FROM tasks WHERE key = ?1", [&key], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+            == 0
+        {
+            assert!(Instant::now() < deadline, "the daemon never stored {key}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        if at > 0 {
+            took.push(published.elapsed());
+        }
+    }
+    Measure {
+        group: "waits",
+        name: format!("a message on the log until its task is stored{label}"),
+        took,
+        bytes: None,
+    }
+}
+
+/// Times requests again on the Postgres database `SPEED_POSTGRES_URL` names, in a schema of its
+/// own, through a proxy that adds `SPEED_RTT_MS` to each round trip, 70 by default.
+#[cfg(feature = "postgres")]
+fn on_postgres(load: &Load, url: &str) -> Vec<Measure> {
+    let rtt: u64 = std::env::var("SPEED_RTT_MS").map_or(70, |ms| ms.parse().unwrap());
+    let schema = format!("priory_speed_{}", std::process::id());
+    use priory_intake::log::postgres::client::{Client, NoTls};
+    let mut sql = Client::connect(url, NoTls).unwrap();
+    sql.batch_execute(&format!(
+        "DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}"
+    ))
+    .unwrap();
+    let proxy = proxy::Proxy::new(url);
+    proxy.slow(100_000_000, Duration::from_millis(rtt / 2));
+    let separator = if url.contains('?') { '&' } else { '?' };
+    let log_url = format!("{}{separator}options=-csearch_path%3D{schema}", proxy.url);
+    let toml = load.dir.join("factory/factory.toml");
+    let factory = fs::read_to_string(&toml).unwrap();
+    fs::write(&toml, format!("{factory}\n[log]\nbackend = \"postgres\"\n")).unwrap();
+    let daemon = Daemon(
+        load.command()
+            .args(["daemon", &load.factory()])
+            .env("XDG_RUNTIME_DIR", &load.dir)
+            .env("PRIORY_LOG_URL", &log_url)
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(load.dir.join("daemon.log")).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let label = format!(", Postgres at {rtt} ms");
+    let mut measures = requests(load, "", Some(&log_url), &label);
+    let log =
+        priory_intake::log::postgres::Postgres::connect(&log_url, Duration::from_secs(10), true)
+            .unwrap();
+    measures.push(from_log(load, &log, &label));
+    drop(daemon);
+    fs::write(&toml, factory).unwrap();
+    sql.batch_execute(&format!("DROP SCHEMA {schema} CASCADE"))
+        .unwrap();
+    measures
 }
 
 /// Times the daemon's catch-up on the seed, whose tasks have no TL;DR: a factory with no
@@ -345,7 +438,8 @@ fn speed() {
             .unwrap(),
     );
     measures.extend(caught_up(&load));
-    measures.extend(requests(&load, &address));
+    measures.extend(requests(&load, &address, None, ""));
+    measures.push(from_log(&load, &load.bus(), ""));
     let outside = json!({ "session_id": "s1", "tool_name": "Bash",
         "tool_input": { "command": "ls" }, "cwd": load.dir })
     .to_string();
@@ -366,6 +460,15 @@ fn speed() {
     ));
     measures.push(command(&load, "agent", &["memory"], ""));
     drop(daemon);
+    if let Ok(url) = std::env::var("SPEED_POSTGRES_URL") {
+        #[cfg(feature = "postgres")]
+        measures.extend(on_postgres(&load, &url));
+        #[cfg(not(feature = "postgres"))]
+        panic!(
+            "SPEED_POSTGRES_URL needs a build with --features postgres: {}",
+            url.len()
+        );
+    }
     // The daemon's own word on its slow passes, by phase.
     let log = fs::read_to_string(load.dir.join("daemon.log")).unwrap_or_default();
     for line in log.lines().filter(|line| line.contains("a tick took")) {
