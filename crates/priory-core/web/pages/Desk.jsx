@@ -15,9 +15,8 @@ import { taskLabel } from "../tasks.js";
 import { ago, clock, today } from "../times.js";
 import { openAdd } from "../components/AddSheet.jsx";
 import { openKeys } from "../components/KeysSheet.jsx";
-import { Connection, SettingsLink } from "../components/Frame.jsx";
+import { Connection, FactoryName, SettingsLink } from "../components/Frame.jsx";
 import { Icon } from "../components/Icon.jsx";
-import { MenuButton } from "../components/MenuButton.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
 import { SearchButton } from "../components/SearchButton.jsx";
 import { Time } from "../components/Text.jsx";
@@ -109,9 +108,9 @@ function listedItem(key, byId) {
 
 // Autopilot's off (DESIGN.md, Desk): the window it turned off, whether it is in flight, why no other
 // runner was told, and why the last one did not go.
-const pilot = store({ window: null, sending: false, untold: null, notice: null });
+export const pilot = store({ window: null, sending: false, untold: null, notice: null });
 
-async function turnOff(window) {
+export async function turnOff(window) {
   const focused = document.activeElement?.id === "autopilot-off";
   pilot.set({ ...pilot.get(), sending: true, notice: null });
   let reply;
@@ -299,10 +298,10 @@ const Deck = memo(function Deck({ data, phone }) {
   );
 });
 
-// The phone's top: the factory's menu, the connection, the search and Settings; Add sits in the bottom bar (DESIGN.md, Phone).
+// The phone's top: the factory's name, the connection, the search and Settings; Add sits in the bottom bar (DESIGN.md, Phone).
 const DeskTop = memo(function DeskTop() {
   const factory = useViews().data?.factory;
-  return <div className="top"><MenuButton factory={factory} /><span className="sp" /><Connection /><SearchButton compact /><SettingsLink /></div>;
+  return <div className="top"><FactoryName factory={factory} /><span className="sp" /><Connection /><SearchButton compact /><SettingsLink /></div>;
 });
 
 /**

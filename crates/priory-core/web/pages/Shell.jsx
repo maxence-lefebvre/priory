@@ -8,7 +8,6 @@ import { Frame } from "../components/Frame.jsx";
 import { SHIPPED_LAYOUT, parts, pathOf, placed, shellOf, where } from "../frame.js";
 import { useDesk, useKeptAsks, useKeptTask, useKeptTasks, useLinks, useStore, useViews } from "../hooks/useData.js";
 import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
-import { menuShown } from "../components/MenuButton.jsx";
 import { useOwners } from "../hooks/useJournals.js";
 import { useShortcuts } from "../hooks/useShortcuts.js";
 import { useBottomBar, useSize } from "../hooks/useScreen.js";
@@ -20,7 +19,6 @@ import { deckOf, firstAsk, waitingOf } from "../desk.js";
 import { taskLabel } from "../tasks.js";
 import { Icon } from "../components/Icon.jsx";
 import { moved } from "../moved.js";
-import { MenuSheet } from "./Menu.jsx";
 import { Place } from "./place.js";
 
 const submitToken = (event) => {
@@ -83,11 +81,10 @@ const Signed = memo(function Signed() {
   const list = place.trail.list;
   const shell = useMemo(() => shellOf(at, { size, list, layout }), [at, size, list, layout]);
   const section = parts(place.href)[1];
-  // The Abbots page and the factory menu draw the abbots in their order. It is read only on those
-  // pages or while the menu is open, so other pages read no order on each refresh.
-  const menuOpen = useStore(menuShown);
-  const abbots = useOrderedAbbots(at.here === "menu" || at.here === "abbots" || menuOpen ? views?.abbots : undefined);
-  // A journal's address moves under its abbot, or under the menu, once the abbots are read.
+  // The Abbots page draws the abbots in their order. It is read only there, so other pages read no
+  // order on each refresh.
+  const abbots = useOrderedAbbots(at.here === "abbots" ? views?.abbots : undefined);
+  // A journal's address moves under its abbot, or under Settings, once the abbots are read.
   const owners = useOwners(at.here === "journals");
   useEffect(() => {
     const to = owners && moved(place.href, owners);
@@ -101,7 +98,7 @@ const Signed = memo(function Signed() {
     if (open === undefined || !("setAppBadge" in navigator)) return;
     (open ? navigator.setAppBadge(open) : navigator.clearAppBadge()).catch(() => {});
   }, [open]);
-  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} tab={Boolean(views?.abbots?.length)} layout={layout} open={open} bottom={bottom} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><MenuSheet /><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
+  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} tab={Boolean(views?.abbots?.length)} layout={layout} open={open} bottom={bottom} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
 });
 
 export const Shell = memo(function Shell() {
