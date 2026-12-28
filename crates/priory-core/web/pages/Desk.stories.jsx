@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
-import { holdKey, later, middle, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
+import { clickAt, holdKey, later, middle, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
@@ -378,6 +378,9 @@ async function openAnswer(page) {
     await tap(within(await menuOf()).getByRole("menuitem", { name: "Write an answer" }));
   }
   const field = await page.findByRole("textbox", { name: "Your answer" });
+  await waitFor(() => expect(field).toHaveFocus());
+  // A tap leaves the story's frame without the browser's keys: a real click gives them to it.
+  await clickAt(field);
   await waitFor(() => expect(field).toHaveFocus());
   return field;
 }

@@ -1,5 +1,5 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
-import { holdKey, releaseKey } from "../.storybook/hands.js";
+import { clickAt, holdKey, releaseKey } from "../.storybook/hands.js";
 import { ASK, forget, Following, keepTab, routes, TASK, wait, writes } from "./ReviewFixtures.jsx";
 
 // Ctrl Enter in the review's written answer presses "Send the answer", with its Undo or its second press.
@@ -19,7 +19,11 @@ export default {
 async function writeAnswer(canvas, text) {
   await canvas.findByText(/To GitHub: one review with 3 comments/, {}, { timeout: 8000 });
   await userEvent.click(canvas.getByRole("button", { name: "Write an answer" }));
-  await userEvent.type(canvas.getByRole("textbox", { name: /Your answer/ }), text);
+  const field = canvas.getByRole("textbox", { name: /Your answer/ });
+  await userEvent.type(field, text);
+  // The browser's keys reach the story's frame once a real click gives it the focus.
+  await clickAt(field);
+  await waitFor(() => expect(field).toHaveFocus());
   await wait(700);
 }
 
