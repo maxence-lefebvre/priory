@@ -10,7 +10,7 @@ import { Icon } from "../components/Icon.jsx";
 import { Segments } from "../components/Ladder.jsx";
 import { Meter } from "../components/Meter.jsx";
 import { PageState } from "../components/PageState.jsx";
-import { OrderList, SortedAbbots, useTurns } from "../components/RailAbbots.jsx";
+import { OrderList, SortedAbbots, useTurns } from "../components/AbbotOrder.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { usePageReads } from "../hooks/useData.js";
 import { useAbbotList, useJournalEntries } from "../hooks/useJournals.js";

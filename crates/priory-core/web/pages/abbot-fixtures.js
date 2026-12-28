@@ -25,7 +25,7 @@ export const HEARD = [
 /** An avatar as abbots usually draw one: a 64 by 64 viewBox, with no width or height. */
 export const AVATAR_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f6f73"/><circle cx="32" cy="27" r="11" fill="#f2efe6"/><path d="M14 56c3-11 10-16 18-16s15 5 18 16z" fill="#f2efe6"/></svg>';
 
-/** Three abbots on the rail: one with an avatar, one whose avatar does not draw, one with none. */
+/** Three abbots: one with an avatar, one whose avatar does not draw, one with none. */
 export const RAIL = [
   { id: "bonjour", name: "Bonjour", avatar: "/api/abbots/bonjour/avatar" },
   { id: "lookout", name: "Lookout", avatar: "/api/abbots/lookout/avatar" },

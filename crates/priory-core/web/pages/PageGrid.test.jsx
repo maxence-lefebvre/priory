@@ -82,8 +82,11 @@ test("a drawer takes the ask's id and the panels beside it", (t) => {
   assert.equal(draw("/asks/4", { list: "desk" }), `${DESK}<aside>4 desk</aside>`);
 });
 
-test("Settings draws the Desk in each theme's previews, empty until its listings are read", () => {
-  const html = draw("/menu/appearance");
+test("Settings draws the Desk in each theme's previews, empty until its listings are read", async (t) => {
+  const { themesOpen } = await import("./Appearance.jsx");
+  themesOpen.set(true);
+  t.after(() => themesOpen.set(false));
+  const html = draw("/menu?group=appearance");
   assert.equal(html.match(/<div class="preview" data-theme="\w+" data-mode="(light|dark)"><div><\/div><\/div>/g).length, 14);
 });
 
