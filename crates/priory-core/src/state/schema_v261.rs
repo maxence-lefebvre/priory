@@ -102,12 +102,22 @@ pub(super) const SCHEMA_261: &str = concat!(
 "
 );
 
+// Each head read that lists the workflow runs not completed at its head too: one that `same_head`
+// asked for at a red check an Actions workflow made (docs/daemon/waits.md#a-rerun-at-the-same-commit).
+pub(super) const SCHEMA_262: &str = "CREATE TABLE IF NOT EXISTS head_read_runs (
+  resource TEXT NOT NULL,
+  head_sha TEXT NOT NULL,
+  PRIMARY KEY (resource, head_sha)
+) WITHOUT ROWID;
+PRAGMA user_version = 262;
+";
+
 // Each start whose worktree or detached checkout a thread of the daemon makes, with its run's
 // agent, and for a worktree its repository, its folder, whether the thread makes a new branch and
 // the task's last run when the row was written: it counts against `max_running` and holds its
 // run's memory until a later pass records the worktree. A daemon that stopped meanwhile clears the
 // folder only when no run of the task came since and git shows nothing but the unfinished add.
-pub(super) const SCHEMA_262: &str = concat!(
+pub(super) const SCHEMA_263: &str = concat!(
     "CREATE TABLE IF NOT EXISTS starts (
   task   INTEGER PRIMARY KEY,
   agent  TEXT NOT NULL,
@@ -119,6 +129,6 @@ pub(super) const SCHEMA_262: &str = concat!(
 );
 ",
     counts!("starts"),
-    "PRAGMA user_version = 262;
+    "PRAGMA user_version = 263;
 "
 );

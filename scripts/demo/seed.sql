@@ -425,3 +425,5 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 ('seed-62','cli.task.requested','cli:check-replaced-head',strftime('%Y-%m-%dT%H:%M:%SZ','now','-5 minutes'),json_object('repo','example/shop','text','# A red check on a replaced head stops the task'||char(10)||char(10)||'Keep it running when the head moved.'),'[]','task',62);
 -- the abbot Lookout's tasks
 UPDATE tasks SET labels = '{"abbot":"lookout"}' WHERE id IN (1, 5, 6);
+-- ENG-212 is also a step of its project's plan, so the plan names it under its issue
+UPDATE tasks SET labels = '{"abbot":"lookout","project":"reports"}' WHERE id = 1;

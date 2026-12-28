@@ -166,8 +166,9 @@ pub(super) fn read_heads(
         if !reads.heads_running.insert(read.clone()) {
             continue;
         }
+        let runs = crate::head_reads::lists_runs(db, &read.0, &read.1)?;
         reads.heads.push(std::thread::spawn(move || {
-            let head = pull_request_head(&read.0);
+            let head = pull_request_head(&read.0, runs.then_some(&read.1));
             (read, head)
         }));
     }
@@ -190,18 +191,36 @@ pub(super) fn read_heads(
     Ok(())
 }
 
-/// The head commit of the pull request `resource` on GitHub, and its checks still running.
-fn pull_request_head(resource: &str) -> Result<crate::head_reads::Head, String> {
+/// The head commit of the pull request `resource` on GitHub, and its checks still running. With
+/// `runs`, the red head, it lists the workflow runs not completed there too, when it is the head.
+fn pull_request_head(
+    resource: &str,
+    runs: Option<&String>,
+) -> Result<crate::head_reads::Head, String> {
     let (repo, number) = resource
         .strip_prefix("github:")
         .and_then(|resource| resource.rsplit_once('#'))
         .and_then(|(repo, number)| Some((repo, number.parse().ok()?)))
         .ok_or_else(|| format!("{resource} is no GitHub pull request"))?;
     let (sha, running, names) = runtime::pull_request_head(repo, number, HEAD_READ_WITHIN)?;
+    // A refused list, as for a token that may not read Actions, leaves the read as before.
+    let workflows =
+        runs.filter(|red| **red == sha).and_then(|_| {
+            match runtime::running_workflows(repo, &sha, HEAD_READ_WITHIN) {
+                Ok(workflows) => Some(workflows),
+                Err(error) => {
+                    eprintln!(
+                        "priory daemon: cannot list the workflow runs of {resource}: {error}"
+                    );
+                    None
+                }
+            }
+        });
     Ok(crate::head_reads::Head {
         sha,
         running,
         names,
+        workflows,
     })
 }
 

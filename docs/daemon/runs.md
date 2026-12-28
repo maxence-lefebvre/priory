@@ -152,7 +152,7 @@ A daemon can still stop while a row is there, by a crash, a signal or a release 
 it. At its next start it moves the row's folder to [the trash](sweep.md#the-trash) only when every
 one of these holds:
 
-- No run of the task started after the row was written. A release before 262 ignores the row and
+- No run of the task started after the row was written. A release before 263 ignores the row and
   can run the task in that folder.
 - The folder is a real folder, with no symlink on the way from `worktrees/`.
 - Git's entry in the clone names that folder, and the folder's `.git` names the entry.

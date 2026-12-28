@@ -326,7 +326,7 @@ impl Making {
 
     /// Clears each worktree a stopped daemon's thread was making, as `clear` says, so the task's
     /// next start makes it again with its setup. A row whose task ran since it was written, as under
-    /// a release before 262, only goes: its folder holds that run's work.
+    /// a release before 263, only goes: its folder holds that run's work.
     pub(super) fn recover(&mut self, db: &Connection, home: &Path) -> rusqlite::Result<()> {
         type Row = (i64, Option<String>, Option<String>, bool, bool);
         let rows: Vec<Row> = {
