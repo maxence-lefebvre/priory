@@ -215,10 +215,10 @@ await open("/tasks/1", 'document.getElementById("say")');
 await sleep(1500);
 await typeSay();
 execFileSync("sqlite3", [join(dir, "state.db"), "UPDATE tasks SET tldr = 'A new title' WHERE id = 1; UPDATE revision SET value = value + 1;"]);
-await until(`document.querySelector("h1.question").textContent === "A new title"`, "the task's new title");
+await until(`document.querySelector("h1.ttitle").textContent === "A new title"`, "the task's new title");
 const after = wrongSay(await evaluate(`(${SAY})()`));
 report(!after, "the Say field keeps them as its task changes on screen", after ?? "");
-await evaluate(`document.querySelector('a.back').click()`);
+await evaluate(`document.querySelector('a.back, a.tback').click()`);
 await until('location.pathname === "/work" && document.querySelector("#app .floor")', "Work");
 await evaluate("history.back()");
 await until('document.getElementById("say")', "Back to the task");
@@ -350,7 +350,7 @@ await hooked("a task read that keeps failing polls no faster, says so in its pag
   await evaluate('hook.fails = ["/api/tasks/1"]; polls = 0; reads.length = 0');
   change();
   await sleep(9000);
-  const found = await evaluate('({ polls, reads: reads.length, stale: document.querySelector(".stale")?.innerText ?? null, conn: document.querySelector(".conn")?.innerText ?? null, locked: document.getElementById("act-1-cancel").getAttribute("aria-disabled"), said: [...document.querySelectorAll("#task-scroll > .note")].map((note) => note.innerText).join() })');
+  const found = await evaluate('({ polls, reads: reads.length, stale: document.querySelector(".stale")?.innerText ?? null, conn: document.querySelector(".conn")?.innerText ?? null, locked: document.getElementById("act-1-cancel").getAttribute("aria-disabled"), said: [...document.querySelectorAll("#task-scroll > .tcol > .note")].map((note) => note.innerText).join() })');
   return (found.polls <= 4 && found.reads <= 12 && !found.stale && found.conn === null && found.locked === "false" && found.said.includes("Could not read task 1 again")) ? true : found;
 });
 await hooked("a Cancel on a cold task page sends the revision of the task on screen", "/tasks/1", 'document.getElementById("act-1-cancel")', { cold: true, reply: refused, slow: { "/api/tasks": 8000 }, revision: { "/api/tasks/1": 4242 } }, async () => {

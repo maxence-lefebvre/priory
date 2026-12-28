@@ -92,24 +92,24 @@ test("an armed Remove says to tap again, and a stack step offers no Remove", (t)
 
 test("while the runbooks load the page draws its head and no empty text", (t) => {
   const html = draw(t, null);
-  assert.match(html, /<div class="jhead"><h1>Runbooks<\/h1><\/div><div class="scroll"><\/div>/);
+  assert.match(html, /<header class="titlebar"><div class="tbrow"><a class="tback" href="\/work">.*Work<\/a><h1>Runbooks<\/h1><\/div><\/header><div class="scroll"><div><div class="rbmain"><\/div><\/div><\/div>/);
   assert.doesNotMatch(html, /No runbooks yet/);
 });
 
 test("a read that failed names the runbooks with a detail line and Retry, not the empty text", (t) => {
   const html = draw(t, null, "/work/runbooks", { error: Object.assign(new Error("/api/runbooks answered 503"), { path: "/api/runbooks", status: 503 }) });
-  assert.match(html, /<div class="scroll"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the runbooks<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/runbooks, 503\.<\/p><\/div><\/div>/);
+  assert.match(html, /<div class="scroll"><div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the runbooks<\/h2><p>The daemon on this runner did not answer\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/runbooks, 503\.<\/p><\/div><div><div class="rbmain"><\/div><\/div><\/div>/);
   assert.doesNotMatch(html, /No runbooks yet|role="tablist"/);
 });
 
-test("a runbook shows its tab, header, progress and each stack step with its pull requests", (t) => {
+test("a runbook shows its tab with its steps done, its header, its progress and each stack step as a rung with its pull requests", (t) => {
   const html = draw(t, [RUNBOOK]);
   assert.match(html, /<span class="meta">1 runbook, 1 step left, 1 ready<\/span>/);
-  assert.match(html, /<a role="tab" href="\/work\/runbooks\/4" aria-selected="true"><span class="tname">Daily quotas<\/span><span class="num">1 to do<\/span><\/a>/);
-  assert.match(html, /<h2>Daily quotas <span class="mono">batch 4<\/span><\/h2><p class="meta">1 of 2 done, updated <time/);
-  assert.match(html, /role="progressbar" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-label="1 of 2 done"><span style="width:50%"><\/span>/);
-  assert.match(html, /<li class="rbstep"><span class="n num">1<\/span><span class="rbpill t-ok" title="merged">.*?<span class="st">merged<\/span><\/span>/);
-  assert.match(html, /<li class="rbstep ready"><span class="n num">2<\/span><span class="rbpill t-wait" title="ready to merge">.*?<span class="st">ready to merge<\/span><\/span><span class="rbtitle"><span class="tt">Enforcement<\/span><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/api\/pull\/2198"[^>]*>api#2198<\/a> approved, 2\/2<\/span><\/span>/);
+  assert.match(html, /<div role="tablist" aria-label="Runbooks" aria-orientation="vertical"><a role="tab" href="\/work\/runbooks\/4" aria-selected="true"><span class="tname">Daily quotas<\/span><span class="rbdone"><span class="segments" aria-hidden="true"><i data-state="done"><\/i><i data-state="yours"><\/i><\/span><span class="num">1 of 2 steps done<\/span><\/span><\/a>/);
+  assert.match(html, /<h2>Daily quotas <span class="mono">batch 4<\/span><\/h2><p class="meta">Updated <time/);
+  assert.match(html, /role="progressbar" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-label="1 of 2 steps done, step 2 is your turn">/);
+  assert.match(html, /<ol class="ladder rbsteps" aria-label="Steps of Daily quotas"><li class="rung rbstep" data-state="done"><span class="rnode" aria-hidden="true">.*?<\/span><div class="rgbody"><div class="rghead"><span class="rtitle"><span class="tt">The quota model<\/span><\/span><span class="rword">Merged<\/span>/);
+  assert.match(html, /<li class="rung rbstep ready" data-state="yours">.*?<span class="tt">Enforcement<\/span><\/span><span class="rword">Ready to merge<\/span><span class="lk">1 PR<\/span><\/div><p class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/api\/pull\/2198"[^>]*>api#2198<\/a> approved, 2\/2<\/span><\/p>/);
   assert.match(html, /<a class="mono" href="\/tasks\/4">ENG-2<\/a><span class="mono">ENG-3<\/span>/);
   assert.doesNotMatch(html, /<b>Banner/);
 });
@@ -140,8 +140,8 @@ test("a runbook that belongs to no batch is addressed by its slug and says who o
   const opened = { runbook: { key: "runbook:invoice-review", title: "Review the invoice API", issue: "linear:ENG-412", by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 1, updated: "2026-11-21T08:00:00Z", steps: [step] };
   const html = draw(t, [RUNBOOK, opened], "/work/runbooks/invoice-review");
   assert.match(html, /<a role="tab" href="\/work\/runbooks\/4" aria-selected="false"><span class="tname">Daily quotas/);
-  assert.match(html, /<a role="tab" href="\/work\/runbooks\/invoice-review" aria-selected="true"><span class="tname">Review the invoice API<\/span><span class="num">1 to do<\/span><\/a>/);
-  assert.match(html, /<h2>Review the invoice API <span class="mono">runbook:invoice-review<\/span><\/h2><p class="meta">0 of 1 done, updated <time[^]*?<\/time>\. Opened by ana\. <span class="mono">linear:ENG-412<\/span><\/p>/);
+  assert.match(html, /<a role="tab" href="\/work\/runbooks\/invoice-review" aria-selected="true"><span class="tname">Review the invoice API<\/span><span class="rbdone">.*?<span class="num">0 of 1 steps done<\/span><\/span><\/a>/);
+  assert.match(html, /<h2>Review the invoice API <span class="mono">runbook:invoice-review<\/span><\/h2><p class="meta">Updated <time[^]*?<\/time>\. Opened by ana\. <span class="mono">linear:ENG-412<\/span><\/p>/);
   assert.match(html, /Run the backfill/);
 });
 
@@ -151,7 +151,7 @@ test("a done operational step is not left to do and shows no pull request count"
   const opened = { runbook: { key: "runbook:flags", title: "Flags", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 1, total: 2, updated: null, steps: [done, todo] };
   assert.equal(left(opened), 1);
   const html = draw(t, [opened], "/work/runbooks/flags");
-  assert.match(html, /Flags<\/span><span class="num">1 to do<\/span>/);
+  assert.match(html, /Flags<\/span><span class="rbdone">.*?<span class="num">1 of 2 steps done<\/span>/);
   assert.match(html, /<span class="meta">1 runbook, 1 step left<\/span>/);
   assert.doesNotMatch(html, /no PR yet|class="lk"/);
 });
@@ -174,9 +174,9 @@ test("a pull request step shows its title, its name as a link, its review and ch
   ];
   const opened = { runbook: { key: "runbook:review", title: "Review", issue: null, by: "ana", opened: "2026-11-21T08:00:00Z", closed: null }, done: 0, total: 3, updated: null, steps };
   const html = draw(t, [opened], "/work/runbooks/review");
-  assert.match(html, /<button type="button" class="tt" id="[^"]+">Split the invoice model<\/button><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/301"[^>]*>shop#301<\/a> approved, 4\/4<\/span><\/span>/);
-  assert.match(html, /<span class="rbpill t-warn" title="waits on step 1"><svg[^]*?<\/svg><span class="st">waits on step 1<\/span><\/span>/);
-  assert.match(html, /<span class="rbpill t-dim" title="not seen yet"><svg[^]*?<\/svg><span class="st">not seen yet<\/span><\/span><span class="rbtitle"><button type="button" class="tt" id="[^"]+">acme\/shop#303<\/button><span class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/303"[^>]*>shop#303<\/a> <\/span>/);
+  assert.match(html, /<button type="button" class="tt" id="[^"]+">Split the invoice model<\/button><\/span><span class="rword">Ready to merge<\/span>.*?<p class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/301"[^>]*>shop#301<\/a> approved, 4\/4<\/span><\/p>/);
+  assert.match(html, /<li class="rung rbstep" data-state="waiting">.*?Rename the endpoint<\/button><\/span><span class="rword">Waits on step 1<\/span>/);
+  assert.match(html, /<button type="button" class="tt" id="[^"]+">acme\/shop#303<\/button><\/span><span class="rword">Not seen yet<\/span>.*?<p class="rbprs"><span><a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/303"[^>]*>shop#303<\/a> <\/span>/);
   assert.doesNotMatch(html, /class="lk"/);
 });
 
@@ -187,7 +187,7 @@ test("a form a person types in on the empty page stays in its place when someone
   typeDraft({ title: "Invo" });
   const empty = draw(t, []);
   const listed = draw(t, [RUNBOOK]);
-  for (const html of [empty, listed]) assert.match(html, /<div class="scroll">(<div class="rbtabs">[^]*?<\/button><\/div>)?<form class="rbnew"/);
+  for (const html of [empty, listed]) assert.match(html, /<div class="scroll"><div( class="rbcols")?>(<div class="rbtabs">[^]*?<\/button><\/div>)?<div class="rbmain"><form class="rbnew"/);
   assert.match(listed, /aria-selected="false"><span class="tname">Daily quotas/);
   assert.doesNotMatch(listed, /class="rbook"/);
 });
@@ -263,18 +263,19 @@ const gated = [
   op(4, "Write invoices", { gates: [{ after: "s1-1", after_position: 1, moment: "start", met: true }] }),
 ];
 
-test("a gate that holds is a row before the step it holds, whose pill waits on it; one that is met turns quiet", (t) => {
+test("a gate that holds is a line in the rung it holds, whose word waits on it; one that is met turns quiet", (t) => {
   const html = draw(t, [backfill(gated)], "/work/runbooks/invoice");
-  assert.match(html, /<li class="rbgate"><svg[^]*?<\/svg>Step 3 waits on step 2, Backfill invoice numbers<\/li><li class="rbstep"><span class="n num">3<\/span><span class="rbpill t-warn" title="waits on step 2">/);
-  assert.match(html, /<li class="rbgate met"><svg[^]*?<\/svg>Step 4 waits on step 1, Split the invoice model<\/li><li class="rbstep"><span class="n num">4<\/span><span class="rbpill t-dim" title="to do">/);
-  assert.match(html, /<span class="rbprs"><code class="cmd">bin\/rails invoices:backfill_numbers<\/code><span class="tag">prod<\/span><\/span>/);
-  assert.match(html, /1 of 4 done\./);
+  assert.match(html, /<li class="rung rbstep" data-state="waiting">.*?Read invoices<\/button><\/span><span class="rword">Waits on step 2<\/span>.*?<p class="rbgate"><svg[^]*?<\/svg>Waits on step 2, Backfill invoice numbers<\/p>/);
+  assert.match(html, /Write invoices<\/button><\/span><span class="rword">To do<\/span>.*?<p class="rbgate met"><svg[^]*?<\/svg>Waits on step 1, Split the invoice model<\/p>/);
+  assert.match(html, /<p class="rbprs"><code class="cmd">bin\/rails invoices:backfill_numbers<\/code><span class="tag">prod<\/span><\/p>/);
+  assert.match(html, /1 of 4 steps done/);
   assert.match(html, /<button type="button" class="btn secondary" id="rb-close" aria-disabled="false">Close runbook<\/button>/);
 });
 
-test("once every step is done the header says All N done., and Close runbook is the primary; a batch's runbook has no Close", (t) => {
+test("once every step is done the progress says All N steps done, and Close runbook is the primary; a batch's runbook has no Close", (t) => {
   const html = draw(t, [backfill([op(1, "A", { status: "done" }), op(2, "B", { status: "merged" })])], "/work/runbooks/invoice");
-  assert.match(html, /<p class="meta">All 2 done\. Opened by ana\.<\/p>/);
+  assert.match(html, /<p class="meta">Opened by ana\.<\/p>/);
+  assert.match(html, /aria-label="All 2 steps done"/);
   assert.match(html, /<button type="button" class="btn primary" id="rb-close" aria-disabled="false">Close runbook<\/button>/);
   cache.clear();
   assert.doesNotMatch(draw(t, [RUNBOOK], "/work/runbooks/4"), /rb-close/);
@@ -284,8 +285,8 @@ test("a picked step opens the panel: Step N of M, its command with Copy and Edit
   edits.set({ ...edits.get(), side: { runbook: "invoice", step: "s1-2" } });
   t.after(() => edits.set({ ...edits.get(), side: null, armed: null }));
   const html = draw(t, [backfill(gated)], "/work/runbooks/invoice");
-  assert.match(html, /<div class="list page rbopen">/);
-  assert.match(html, /<li class="rbstep picked">/);
+  assert.match(html, /<div class="list page rbpage rbopen">/);
+  assert.match(html, /<li class="rung rbstep picked" data-state="next">/);
   assert.match(html, /<aside class="rbside" aria-labelledby="rbside-title"><div class="shead"><h2 id="rbside-title" tabindex="-1"><small>Step 2 of 4<\/small>Backfill invoice numbers<\/h2><button type="button" class="iconbtn" aria-label="Close">/);
   assert.match(html, /<pre class="rbcmd">bin\/rails invoices:backfill_numbers<\/pre><div class="rbrow"><button type="button" class="btn secondary"><svg[^]*?<\/svg>Copy<\/button><button type="button" class="btn secondary" id="[^"]+" aria-disabled="false"><svg[^]*?<\/svg>Edit<\/button><\/div>/);
   assert.match(html, /<p class="gateinfo"><svg[^]*?<\/svg>Step 3, Read invoices, waits on this step\.<\/p>/);
@@ -456,8 +457,8 @@ test("the step under the cursor has a ring, and a wide screen ends with the runb
   cursor.set({ flags: "s1-2" });
   t.after(() => cursor.set({}));
   const html = draw(t, [opened], "/work/runbooks/flags");
-  assert.equal(html.match(/class="rbstep cursor"/g).length, 1);
-  assert.match(html, /<li class="rbstep cursor"><span class="n num">2<\/span>/);
+  assert.equal(html.match(/class="rung rbstep cursor"/g).length, 1);
+  assert.match(html, /<li class="rung rbstep cursor" data-state="next"><span class="rnode" aria-hidden="true">.*?<\/span><div class="rgbody"><div class="rghead"><span class="rtitle"><button type="button" class="tt" id="[^"]+">Check the totals</);
   assert.match(html, /<input type="search" data-search="true"/);
   const bar = html.match(/<div class="keys">(.*?)<\/div>/)[1];
   const hints = [...bar.matchAll(/<(?:span|button[^>]*)>(.*?)<\/(?:span|button)>/g)].map(([, hint]) => hint.replace(/<kbd>([^<]+)<\/kbd>/g, "$1 "));

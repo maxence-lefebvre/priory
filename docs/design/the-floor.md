@@ -348,9 +348,10 @@ and dark.
    to its card, the phone's runner switch, and By turn behind `m`. Proof: Busy factory stories that
    check every card in a row has the same height on a laptop and natural heights on a phone, and a
    test for the face hash.
-8. **Title bar and ladder.** The title bar for Work, History, Runbooks and Settings, the ladder and
-   the meter. The task page and the runbooks page draw their steps as ladders. Proof: stories of a
-   ladder in each state, a task page and a runbook with a stopped step.
+8. **Title bar and ladder.** Being built. The title bar for Work, History, Runbooks and Settings,
+   and the ladder. The task page and the runbooks page draw their steps as ladders, and the task
+   view gives `spent_usd`. The meter moves to slice 10, with the Costs tab it reads. Proof: stories
+   of a ladder in each state, a task page and a runbook with a stopped step.
 9. **Costs on the server.** `machine` for `/api/costs`, `task` for `by`, and each day's merged
    titles. Proof: tests of a day per machine, a runner whose costs arrive late, and the costliest
    tasks.

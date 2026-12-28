@@ -506,8 +506,15 @@ pub(super) fn route(
             path.strip_prefix("/api/tasks/").map(str::parse),
             path.strip_prefix("/api/reports/").and_then(decode),
         ) {
-            (Some(Ok(id)), _) => listing::revised(db, "task", |db| listing::task(db, id))
-                .and_then(|task| crate::diff::attach(db, home, id, task)),
+            (Some(Ok(id)), _) => listing::revised(db, "task", |db| {
+                let Some(mut task) = listing::task(db, id)? else {
+                    return Ok(None);
+                };
+                let spent = crate::spend::spent_by_task(db, &served.book, id)?;
+                task["spent_usd"] = serde_json::json!((spent * 10_000.0).round() / 10_000.0);
+                Ok(Some(task))
+            })
+            .and_then(|task| crate::diff::attach(db, home, id, task)),
             (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
             _ => return Reply::error(404, "no such path"),
         },

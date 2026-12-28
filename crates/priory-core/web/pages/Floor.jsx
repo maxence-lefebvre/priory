@@ -11,7 +11,7 @@ import { paneId, reader, withParam } from "../work.js";
 import { PixelFace } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
-import { Time } from "../components/Text.jsx";
+import { Time, Words } from "../components/Text.jsx";
 import { useFlows } from "../hooks/useFlows.js";
 
 const STAGE_ICONS = { plan: "file-text", build: "play", review: "eye", land: "workflow" };
@@ -22,9 +22,6 @@ function scrollerOf(element) {
   for (let node = element.parentElement; node; node = node.parentElement) if (/auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) return node;
   return document.scrollingElement;
 }
-
-// A sentence's `code` spans, as the tool template writes them.
-const Words = ({ text }) => String(text ?? "").split(/`([^`]+)`/).map((part, at) => (at % 2 ? <code key={at}>{part}</code> : part));
 
 /**
  * A task's card: one link, so one stop. Its agent's face and name lead, and an agent's own words

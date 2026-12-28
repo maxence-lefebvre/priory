@@ -804,3 +804,28 @@ fn a_task_from_an_issue_shows_its_title_description_and_link_and_its_ask_the_tit
         (&Value::Null, &Value::Null, &Value::Null)
     );
 }
+
+#[test]
+fn a_task_endpoint_says_what_the_task_spent_so_far() {
+    let mut setup = Setup::new("task-spent", SERVE);
+    fs::write(
+        setup.dir.join("factory/prices.toml"),
+        "[\"claude-fake-5\"]\ninput = 1.0\noutput = 0.0\ncache_read = 0.0\ncache_write = 0.0\n",
+    )
+    .unwrap();
+    setup.seed();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    // Two steps of 1.5 million input tokens at a dollar per million, and one of another task.
+    for (id, task) in [("s1", "1"), ("s2", "1"), ("s3", "2")] {
+        let ended = json!({ "type": "factory.step.ended",
+            "data": { "task": task, "decider": "model", "model": "claude-fake-5", "tokens": { "input": 1_500_000 } } });
+        db.execute(
+            "INSERT INTO trace (id, type, time, event) VALUES (?1, 'factory.step.ended', '2026-11-17T10:30:00Z', ?2)",
+            [id, &ended.to_string()],
+        )
+        .unwrap();
+    }
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    assert_eq!(api(&address, "/api/tasks/1")["spent_usd"], json!(3.0));
+}
