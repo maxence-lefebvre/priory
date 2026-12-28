@@ -16,7 +16,9 @@ at a human step. A held task gets its ask once its hold releases it.
 A run works in the task's repository: its task request's `repo`, else its trigger's, stored when the
 task is created. The daemon creates the worktree on a new branch from the remote's default branch
 (see [home.md](home.md#worktrees)), and stores that commit as the task's `base_sha` the first time,
-so a scorer and a benchmark know where the task started. When the repository has
+so a scorer and a benchmark know where the task started. A clone, a fetch and a checkout take
+seconds on a large repository, so a thread makes a missing worktree outside the tick (see
+[Making the worktree](#making-the-worktree)). When the repository has
 [recipes](#recipes), a setup or resume runs first. The daemon then records the run and task as
 `running`, kills any tmux session `priory-<task id>` an ended run left, and starts the agent's
 harness in a new detached session of that name, in the worktree. Each step starts its own agent's
@@ -114,6 +116,81 @@ reached `SessionStart`: then it is queued again after the one that says the run 
 
 A code step's [`run` action](tools.md#the-run-action) is not a run: it starts a command without
 tmux, an agent or a room check, and a restarted daemon kills that command and fails its step.
+
+## Making the worktree
+
+On a repository of 50,000 files, `git worktree add` takes 1 to 2 seconds. While a tick runs it,
+the daemon reads no message, answer or finished step, so five starts in one tick held the daemon
+for 11 seconds. A start whose worktree is missing therefore hands the clone, the fetch and the
+checkout to a thread, and the tick goes on:
+
+1. The start records a row in `starts` and sets the task's reason to `makes its worktree`. The
+   queue skips the task while the row is there.
+2. The row counts as a live run of the step's agent: against the lane's and the trigger's
+   `max_running` and the cloud's run cap, for the memory the run needs, which memory grants see
+   too, and as the holder of a [shared session](sessions.md#shared-sessions).
+3. A later tick finds the thread done. It records what the start records: the commit the branch
+   starts from, a recovery, and the setup or resume recipe owed. Then it drops the row.
+4. The same tick admits the task again, with every check of a start, and finds the worktree in
+   place. A task cancelled or given away meanwhile starts nothing, and keeps its worktree as a
+   start that waits keeps it. A task that took a [pass](room.md) ahead of a head that waits for
+   room keeps that pass.
+
+A step with `checkout = "detached"` gets its run's own checkout the same way, with the reason
+`makes its detached checkout`, and its run takes the session that checkout was made for.
+
+A failed creation blocks the task with git's words, as a start inside the tick did. A fetch that
+timed out makes the task wait, as before. A worktree that is already there, the case of each
+later step, is read inside the tick, since that takes two quick git calls.
+
+Git adds the worktree at its own path in `worktrees/`, as a start inside the tick did. The row in
+`starts` names that folder, and says whether the start makes the task's branch. The tick that finds
+the thread done records the worktree and drops the row in one transaction, so no run starts on a
+folder the row still names. An upgrade waits while a row is there.
+
+A daemon can still stop while a row is there, by a crash, a signal or a release that ran before
+it. At its next start it moves the row's folder to [the trash](sweep.md#the-trash) only when every
+one of these holds:
+
+- No run of the task started after the row was written. A release before 264 ignores the row and
+  can run the task in that folder.
+- The folder is a real folder, with no symlink on the way from `worktrees/`.
+- Git's entry in the clone names that folder, and the folder's `.git` names the entry.
+- Git's entry still carries the lock of an add under way, or `git status` shows no change, no
+  untracked file and no ignored file in it.
+- A ref other than the task's branch holds the commit of the folder's HEAD, or the branch stays
+  and holds it. A commit made on a detached HEAD therefore keeps the folder. A HEAD git cannot
+  read keeps it too, unless the lock shows that the add never wrote one.
+
+It deletes the task's branch only when the start made it and another ref holds the branch's tip.
+A branch with a commit of its own keeps the folder and the branch. Then the task starts again,
+once, with its setup.
+
+In every other case the folder stays as it is, and so does a folder whose move to the trash fails.
+No setup ran in it, so the task blocks with the folder's path and why it stays, in place of
+starting on it. Keep what you need from it, delete it, then run `priory resume TASK` to make it
+again. A row whose task ran since only goes: that run used the folder.
+
+While a process still works in the folder, as git that a killed daemon started can, or while git
+fails, the row stays. A task that waits for its start reads
+`makes its worktree again once the last daemon's git ends:` and the reason, and the daemon tries
+again every 10 seconds. After 30 tries, about 5 minutes, the task blocks the same way. The row of a
+task that ended meanwhile only goes, and the task keeps its own reason.
+
+The checks that read the disk count a worktree being made before git writes it: at the size of the
+last worktree of its repository the daemon made, or else at twice the clone's packed objects. While
+a thread clones a repository for the first time, a start of another task in it waits with
+`waits for room: owner/repo is being cloned, so its size is not known yet`. Starts in other
+repositories go on.
+
+A task that stacks on another task's branch takes that branch's head when its thread adds the
+worktree. A later move of that branch is the other task's ordinary work, as for a task that runs.
+
+Several threads can add worktrees of one clone at once, since git locks each new worktree's entry
+while it adds it. Their fetches take turns on the clone's fetch lock. A start of a worktree that is
+there takes no fetch lock, so a fetch that runs never holds the tick. No cap limits the adds at
+once beyond `max_running` and the disk checks: 5 adds of 50,000 files at once took 12.8 s of git
+in all against 9.3 s one after another, and every run started 4.4 s sooner.
 
 ## A person's words before a result
 
@@ -342,7 +419,8 @@ The cap is hard: a task of the first band waits too, unlike under the [review li
 A lane or a trigger caps its runs for a service that limits its rate, and an urgent task would hit
 that limit as any other. A task at its cap waits for its lane, not for room, so it never stops a
 lower band's run under `preempt`. Only a lead's or an investigator's task passes the cap. Under
-`fair = "lane"`, the queue passes over a lane at its cap.
+`fair = "lane"`, the queue passes over a lane at its cap. A start whose worktree a thread still
+makes counts as a live run (see [Making the worktree](#making-the-worktree)).
 
 A lane's cap can hold only in a window of the week, its `when`, with `max_running_outside` outside it.
 The daemon reads its clock on each tick. When the window opens with more live runs than the cap, they

@@ -872,6 +872,15 @@ pub(crate) fn busy(db: &Connection, none_live: bool) -> rusqlite::Result<Option<
     if count("SELECT count(*) FROM idle_compactions WHERE ended IS NULL")? > 0 {
         return Ok(Some("a shared session is compacted".to_owned()));
     }
+    // A stop while a thread makes a worktree makes it again: the release waits for it.
+    let making: Option<i64> = db
+        .query_row("SELECT task FROM starts ORDER BY task LIMIT 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if let Some(task) = making {
+        return Ok(Some(format!("task {task} makes its worktree")));
+    }
     let mut statement = db.prepare(
         "SELECT id, harness IS 'claude-cloud', thread IS NOT NULL FROM runs
          WHERE ended IS NULL ORDER BY id",
@@ -1282,6 +1291,24 @@ mod tests {
             busy(&db, false).unwrap().as_deref(),
             Some("priory is paused")
         );
+    }
+
+    #[test]
+    fn a_worktree_a_thread_makes_holds_the_upgrade() {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 's', 'queued', 't', 's');
+             INSERT INTO starts (task, agent, repo, folder) VALUES (1, 'a', 'o/n', '1');",
+        )
+        .unwrap();
+
+        assert_eq!(
+            busy(&db, false).unwrap().as_deref(),
+            Some("task 1 makes its worktree")
+        );
+        db.execute("DELETE FROM starts", []).unwrap();
+        assert_eq!(busy(&db, false).unwrap(), None);
     }
 
     #[test]

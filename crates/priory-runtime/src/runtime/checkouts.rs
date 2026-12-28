@@ -2,8 +2,9 @@ use super::*;
 
 /// The task's worktree folder `name` on `priory/<name>`, from the local branch `from` of Priory's
 /// own clone of `repo` (`owner/name`), else from its default branch. The clone has no checkout: a person trusts it and the worktrees
-/// folder once in Claude, which covers its worktrees. A worktree of that clone left on that branch by an interrupted
-/// start is reused. `vouch` reads the default branch's head from GitHub outside the clone, for a base
+/// folder once in Claude, which covers its worktrees. A worktree of that clone left on that branch
+/// by an interrupted start is reused, and the daemon may clear one its stopped thread was making
+/// (see `worktrees::clear_unmade`). `vouch` reads the default branch's head from GitHub outside the clone, for a base
 /// that no agent chose. `keep_branches` keeps each branch that `origin`
 /// deletes in the clone. The third value says whether the folder was kept, added back, or new.
 pub fn worktree(
@@ -18,6 +19,14 @@ pub fn worktree(
     let clone = home.join("repos").join(repo);
     let branch = format!("priory/{name}");
     let path = home.join("worktrees").join(repo).join(name);
+    // Two starts of a repository not yet cloned clone it once: the other waits for the rename. A
+    // start that finds the clone takes no lock, so a fetch never holds a kept worktree's start.
+    let cloning = (!clone.exists()).then(|| fetching(&clone));
+    let cloning = cloning.as_ref().map(|cloning| {
+        cloning
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    });
     if !clone.exists() {
         // A clone interrupted before the rename leaves only the partial directory, which is replaced.
         // It lives apart from `repos`, where `<name>.partial` can be another repository's clone.
@@ -35,6 +44,7 @@ pub fn worktree(
         })?;
         fs::rename(&partial, &clone).map_err(|error| error.to_string())?;
     }
+    drop(cloning);
     if keep_branches {
         as_one(|| never_prune(&clone));
     }
@@ -85,12 +95,11 @@ pub fn worktree(
         })?;
         return Ok((path, branch, Added::Restored));
     }
+    // Starts make worktrees on threads of their own: one waits for another's fetch of the clone.
     let fetching = fetching(&clone);
-    let _fetching = match fetching.try_lock() {
-        Ok(guard) => guard,
-        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(TryLockError::WouldBlock) => return Err(sweep_fetches(repo)),
-    };
+    let _fetching = fetching
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let trunk = phased("fetch", || {
         // Before the fetch, which then brings the commit.
         let vouched = (vouch && from.is_none())
@@ -125,6 +134,8 @@ pub fn worktree(
             .trim()
             .to_owned(),
     };
+    // Git locks each new worktree's entry, so another start of the clone adds its own meanwhile.
+    drop(_fetching);
     phased("checkout", || {
         run(git(&clone)
             // An agent can write the clone's replace refs, which would swap the commit's content.
@@ -136,6 +147,39 @@ pub fn worktree(
     })?;
     // Not the branch's head: every worktree shares the clone's refs, so an agent can have moved it.
     Ok((path, branch, Added::New(start)))
+}
+
+/// Whether worktree `name` of `repo` is in place, so `worktree` finds it with no clone, fetch or
+/// checkout.
+pub fn worktree_found(home: &Path, repo: &str, name: &str) -> bool {
+    let clone = home.join("repos").join(repo);
+    let path = home.join("worktrees").join(repo).join(name);
+    clone.exists() && path.exists() && !orphaned(&path, &clone)
+}
+
+/// Whether `priory/<name>` is a branch of Priory's clone of `repo`, so a worktree of it added now
+/// is added back on that branch rather than made new. A git error is an error, never a missing
+/// branch.
+pub fn branch_held(home: &Path, repo: &str, name: &str) -> Result<bool, String> {
+    let clone = home.join("repos").join(repo);
+    if !clone.exists() {
+        return Ok(false);
+    }
+    let branch = format!("refs/heads/priory/{name}");
+    let tip = run(git(&clone).args(["for-each-ref", "--format=%(objectname)", &branch]))?;
+    Ok(!tip.trim().is_empty())
+}
+
+/// The bytes the files of the commit checked out at `worktree` take, by git's own count, or none
+/// when git cannot say.
+pub fn tracked_bytes(worktree: &Path) -> Option<u64> {
+    let listed = run(git(worktree).args(["ls-tree", "-r", "-l", "HEAD"])).ok()?;
+    // `<mode> <type> <object> <size>\t<path>`, with `-` as the size of a submodule.
+    let sizes = listed.lines().filter_map(|line| {
+        let (meta, _) = line.split_once('\t')?;
+        meta.split_whitespace().nth(3)?.parse::<u64>().ok()
+    });
+    Some(sizes.sum())
 }
 
 /// The folder that holds each detached checkout under Priory `home`, one per live run's session.
@@ -225,6 +269,32 @@ pub(crate) fn fetching(clone: &Path) -> Arc<Mutex<()>> {
         .clone()
 }
 
+static SWEEPS: Mutex<std::collections::BTreeSet<PathBuf>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+fn sweeps() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<PathBuf>> {
+    SWEEPS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Marks `clone` as one the sweep fetches until it drops, so a start waits for it with that reason.
+/// A start's thread fetches the clone under the same lock, and marks nothing.
+pub(crate) struct Sweeping(PathBuf);
+
+impl Sweeping {
+    pub(crate) fn of(clone: &Path) -> Sweeping {
+        sweeps().insert(clone.to_owned());
+        Sweeping(clone.to_owned())
+    }
+}
+
+impl Drop for Sweeping {
+    fn drop(&mut self) {
+        sweeps().remove(&self.0);
+    }
+}
+
 pub(super) fn fetched(repo: &str) {
     slow().remove(repo);
 }
@@ -279,8 +349,8 @@ pub fn fetch_waits(home: &Path, repo: &str, name: &str) -> Option<String> {
     if !exists && crate::worktrees::removes_in(&clone) && branch() {
         return Some(sweep_removes(repo));
     }
-    let fetching = fetching(&clone);
-    let swept = matches!(fetching.try_lock(), Err(TryLockError::WouldBlock));
+    // A start's own thread waits for the sweep's fetch: only the pass's starts inline wait here.
+    let swept = sweeps().contains(&clone);
     let reason = if waits {
         fetch_reason(repo)
     } else if swept {

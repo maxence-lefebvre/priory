@@ -40,6 +40,7 @@ pub(super) fn tend(
     jailing: &Result<(), String>,
     commands: &mut Vec<(i64, Script)>,
     recipes: &mut crate::recipe::Running,
+    making: &mut super::making::Making,
     probes: &mut crate::connectors::Probes,
     kit: crate::kit::Current<'_>,
     entering: &mut Entering,
@@ -56,7 +57,7 @@ pub(super) fn tend(
     sweeping.forget_repairs(|id| live.iter().any(|run| run.id == id));
     for folder in ["direnv", "news", "checkouts"] {
         priory_runtime::trust::forget(&home.join(folder), &|session| {
-            live.iter().any(|run| run.session == session)
+            live.iter().any(|run| run.session == session) || making.keeps(session)
         });
     }
     priory_runtime::trust::forget(&runtime::consults(home), &|task| {
@@ -284,6 +285,8 @@ pub(super) fn tend(
     crate::abbots::caps::tick(db, factory, home, at)?;
     // Before admission, so a run's slow start never delays another run's Enter.
     entering.tick(db, factory)?;
+    // Before admission, so a task whose worktree a thread made starts in this pass.
+    making.collect(db, trace, home)?;
     // The last measurement of this tick, for the metrics.
     let mut last = None;
     // Kept tasks whose pane check got no answer: held for the rest of the tick, whatever tmux said,
@@ -297,9 +300,18 @@ pub(super) fn tend(
         if !people(lines, db, trace)? {
             return Ok(());
         }
-        // Measured again after each start, since its clone and worktree take disk.
+        // Measured again after each start, since its clone and worktree take disk. A worktree a
+        // thread makes counts before git writes it.
         let measured = OnceCell::new();
-        let room = || measured.get_or_init(|| room::measure(home));
+        let under_way = making.under_way(home);
+        let room = || {
+            measured.get_or_init(|| {
+                room::measure(home).map(|mut room| {
+                    room.disk_free = room.disk_free.saturating_sub(under_way);
+                    room
+                })
+            })
+        };
         let checking = |admission: &state::Admission| {
             // A start in a tmux that gives no answer may make its session after the start
             // failed, a cloud start's among them.
@@ -322,8 +334,11 @@ pub(super) fn tend(
             }
             let repo = repo_of(trace.factory, &admission.trigger, admission.repo.as_deref())?;
             let name = worktree_name(db, trace.runner.as_deref(), admission.task).ok()?;
+            // A start that waits for a thread's first clone of its repository must not come back
+            // in this pass, or the pass would admit it again and again.
             runtime::mounted_orphan(home, repo, &name)
                 .or_else(|| runtime::fetch_waits(home, repo, &name))
+                .or_else(|| making.waits(home, repo))
         };
         let pass = state::admissible(
             db,
@@ -409,6 +424,7 @@ pub(super) fn tend(
             jailing,
             &admission,
             recipes,
+            making,
             probes,
             kit,
             attaching,

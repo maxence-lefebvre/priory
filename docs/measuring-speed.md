@@ -19,8 +19,8 @@ From the repository root:
 python3 scripts/bench/speed.py --json speed.json
 ```
 
-The first run builds two test binaries in release mode, which takes several minutes. Later runs
-take about 40 seconds at the default scale. The script prints four tables and writes the same
+The first run builds three test binaries in release mode, which takes several minutes. Later runs
+take about 90 seconds at the default scale. The script prints five tables and writes the same
 numbers to `speed.json`.
 
 ## 2. Pick the size
@@ -51,6 +51,10 @@ median, the 95th percentile and the worst of those runs.
   many as the local ones. Then come the waits and the commands a run's hooks and tools call.
   `a message on the log until its task is stored` publishes a task request through an open
   connection and waits for the daemon's state to hold its task.
+- **starts together**: 5 tasks that start at once on a generated repository of 50,000 files, with
+  the daemon's longest pass meanwhile and the time each worktree phase took in all. `START_FILES`
+  and `START_TASKS` change the files and the tasks. The repository takes about 200 MB under
+  `target/tmp` while it runs.
 - **bundle file**: each file of the web view's bundle, as served and gzipped.
 
 ## 4. Compare a change

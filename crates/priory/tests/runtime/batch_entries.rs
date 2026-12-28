@@ -397,6 +397,41 @@ fn a_waiting_entry_whose_predecessors_branch_moved_before_its_start_waits_for_a_
     );
 }
 
+#[test]
+fn a_waiting_entry_whose_predecessors_branch_moves_while_its_worktree_is_made_starts_with_no_ask() {
+    let mut setup = batched_with("batch-waiting-made", OPEN_PR);
+    let mut entries = [entry("e1", "ENG-40", &[]), entry("e2", "ENG-41", &["e1"])];
+    entries[1]["after"][0]["moment"] = json!("waiting");
+    setup.calls(&[planned(json!({ "title": "t", "entries": entries }))]);
+    batch_add(&setup, &["ENG-40", "ENG-41"]);
+    setup.start();
+    let go = setup.until("asks", |rows| rows.len() == 1);
+    setup.calls(&[passed_with_evidence(), passed_with_evidence()]);
+    person(&setup, "answer", &[&go[0][0], "go", "--revision", "1"]);
+    let asks = setup.until("asks", |rows| rows.iter().any(|row| row[1] == "2"));
+    setup.gone("priory-2");
+    setup.commit(2, "a.txt");
+    setup.hold("git-hold-worktree");
+    person(&setup, "answer", &[&asks[0][0], "open", "--revision", "1"]);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !setup.dir.join("fake/git-worktree-held").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "task 3's worktree was never added"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // Task 2 goes on after the thread took its branch's head as task 3's base.
+    setup.commit(2, "c.txt");
+    setup.release("git-hold-worktree");
+
+    setup.until("asks", |rows| rows.iter().any(|row| row[1] == "3"));
+    assert_ne!(entry_state(&setup, "3"), "held");
+    let worktree = setup.dir.join("home/worktrees/owner/repo/3");
+    assert!(worktree.join("a.txt").exists() && !worktree.join("c.txt").exists());
+}
+
 /// `stacked_entry`, after task 3 committed `b.txt` and opened pull request 8.
 pub(crate) fn stacked_entry_opened(name: &str) -> Setup {
     let setup = stacked_entry(name);

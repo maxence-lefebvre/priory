@@ -288,11 +288,22 @@ pub(crate) fn waits(
             "waits to check its worktree again: git was too slow {tries} of {SLOW_TRIES} times"
         )));
     }
-    let live: u32 = db.query_row(
+    let mut live: u32 = db.query_row(
         "SELECT count(*) FROM runs WHERE ended IS NULL AND harness = ?1",
         [HARNESS],
         |row| row.get(0),
     )?;
+    // A start whose worktree a thread makes counts as its cloud run will.
+    let mut starts = db.prepare("SELECT agent FROM starts WHERE task != ?1")?;
+    for agent in starts.query_map([task], |row| row.get::<_, String>(0))? {
+        let agent = agent?;
+        live += u32::from(
+            factory
+                .agents
+                .get(&agent)
+                .is_some_and(|a| is_cloud(&a.value)),
+        );
+    }
     let max = factory.cloud_max();
     if live >= max {
         return Ok(Some(format!(
