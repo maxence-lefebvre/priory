@@ -1,6 +1,7 @@
 //! The durations of a process's loop ticks, the other durations it times for a histogram, which
 //! its metrics exporter takes each interval, and the counts it keeps for a counter.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -109,6 +110,17 @@ struct Tick {
     slowest: Option<(String, Duration)>,
     /// What the tick spent waiting for a database lock, in COMMIT and in calls to the log.
     waits: Waits,
+    /// The time of each part, under the phase it ended in.
+    parts: BTreeMap<(&'static str, Cow<'static, str>), Spent>,
+}
+
+/// What one part of a phase took in a tick, in all its runs.
+#[derive(Default)]
+struct Spent {
+    time: Duration,
+    runs: u64,
+    /// What the part counts, such as messages, and how many.
+    counted: Option<(u64, &'static str)>,
 }
 
 /// Where a tick spent its time outside its own work.
@@ -117,6 +129,10 @@ struct Waits {
     lock: Duration,
     commit: Duration,
     log: Duration,
+    /// The pages the tick's commits wrote to the WAL.
+    pages: u64,
+    /// The checkpoints that followed the tick's commits, and their time.
+    checkpoints: (u32, Duration),
 }
 
 /// What a tick waits on, which its line names when it is long.
@@ -145,6 +161,85 @@ pub fn waited(wait: Wait, elapsed: Duration) {
     }
 }
 
+/// Adds `pages` to what the commits of the tick in progress wrote, when the loop's thread wrote them.
+pub fn committed(pages: u64) {
+    if !LOOP.get() {
+        return;
+    }
+    if let Some(tick) = tick().as_mut() {
+        tick.waits.pages += pages;
+    }
+}
+
+/// Adds a checkpoint of the WAL that took `elapsed` to the tick in progress, when the loop's
+/// thread ran it after a commit.
+pub fn checkpointed(elapsed: Duration) {
+    if !LOOP.get() {
+        return;
+    }
+    if let Some(tick) = tick().as_mut() {
+        tick.waits.checkpoints.0 += 1;
+        tick.waits.checkpoints.1 += elapsed;
+    }
+}
+
+/// Times one part of the phase in progress until it drops, such as a call or the drain, on the
+/// loop's thread. A long tick's line names the three slowest parts of its longest phase.
+pub fn part(name: &'static str) -> Part {
+    Part {
+        name: Cow::Borrowed(name),
+        started: LOOP.get().then(Instant::now),
+        counted: None,
+    }
+}
+
+/// Adds one run of a statement that took `took` to the phase in progress, on the loop's thread.
+/// `name` must hold no value of the statement.
+pub fn statement(name: String, took: Duration) {
+    if !LOOP.get() {
+        return;
+    }
+    if let Some(tick) = tick().as_mut() {
+        tick.spend(Cow::Owned(name), took, None);
+    }
+}
+
+/// A part of a tick that is being timed.
+#[must_use]
+pub struct Part {
+    name: Cow<'static, str>,
+    started: Option<Instant>,
+    counted: Option<(u64, &'static str)>,
+}
+
+impl Part {
+    /// Counts what the part handles in `unit`, such as messages, which its line gives.
+    pub fn counting(mut self, unit: &'static str) -> Self {
+        self.counted = Some((0, unit));
+        self
+    }
+
+    /// Adds one to what the part counts.
+    pub fn add(&mut self) {
+        if let Some((count, _)) = &mut self.counted {
+            *count += 1;
+        }
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        let Some(started) = self.started else {
+            return;
+        };
+        let took = started.elapsed();
+        if let Some(tick) = tick().as_mut() {
+            let name = std::mem::replace(&mut self.name, Cow::Borrowed(""));
+            tick.spend(name, took, self.counted);
+        }
+    }
+}
+
 static TICK: Mutex<Option<Tick>> = Mutex::new(None);
 
 thread_local! {
@@ -167,6 +262,7 @@ pub fn begin() {
         command: None,
         slowest: None,
         waits: Waits::default(),
+        parts: BTreeMap::new(),
     });
 }
 
@@ -194,13 +290,23 @@ pub fn end(over: Duration) -> Option<String> {
     (took >= over).then(|| {
         let longest = tick.phases.into_iter().max_by_key(|(_, time)| *time);
         let (phase, time) = longest.expect("a closed phase is counted");
+        let parts = slowest_parts(&tick.parts, phase);
         let command = tick.slowest.map_or_else(String::new, |(command, time)| {
             format!(", {command} for {}s", time.as_secs())
         });
         let waits = tick.waits;
+        let pages = match waits.pages {
+            0 => String::new(),
+            pages => format!(" for {pages} pages"),
+        };
+        let checkpoints = match waits.checkpoints {
+            (0, _) => String::new(),
+            (1, time) => format!(", {:.1}s in a checkpoint", time.as_secs_f64()),
+            (count, time) => format!(", {:.1}s in {count} checkpoints", time.as_secs_f64()),
+        };
         format!(
-            "a tick took {}s: {phase} for {}s{command}; waited {:.1}s for the write lock, \
-             {:.1}s in COMMIT, {:.1}s in the log",
+            "a tick took {}s: {phase} for {}s{parts}{command}; waited {:.1}s for the write lock, \
+             {:.1}s in COMMIT{pages}{checkpoints}, {:.1}s in the log",
             took.as_secs(),
             time.as_secs(),
             waits.lock.as_secs_f64(),
@@ -228,10 +334,53 @@ pub fn stuck(over: Duration) -> Option<(Instant, String)> {
     })
 }
 
+/// The parts of `phase` that took 0.1 s or more, the three slowest, as ` (watches 7.2s, ...)`.
+fn slowest_parts(
+    parts: &BTreeMap<(&'static str, Cow<'static, str>), Spent>,
+    phase: &str,
+) -> String {
+    let mut of_phase: Vec<_> = parts
+        .iter()
+        .filter(|((of, _), spent)| *of == phase && spent.time >= Duration::from_millis(100))
+        .collect();
+    of_phase.sort_by_key(|(_, spent)| std::cmp::Reverse(spent.time));
+    let named: Vec<String> = of_phase
+        .into_iter()
+        .take(3)
+        .map(|((_, name), spent)| {
+            let time = spent.time.as_secs_f64();
+            match spent.counted {
+                Some((count, unit)) => format!("{name} {time:.1}s for {count} {unit}"),
+                None if spent.runs > 1 => format!("{name} {time:.1}s in {} runs", spent.runs),
+                None => format!("{name} {time:.1}s"),
+            }
+        })
+        .collect();
+    match named.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", named.join(", ")),
+    }
+}
+
 impl Tick {
     fn close_phase(&mut self) {
         let (name, since) = self.phase;
         *self.phases.entry(name).or_default() += since.elapsed();
+    }
+
+    fn spend(
+        &mut self,
+        name: Cow<'static, str>,
+        took: Duration,
+        counted: Option<(u64, &'static str)>,
+    ) {
+        let spent = self.parts.entry((self.phase.0, name)).or_default();
+        spent.time += took;
+        spent.runs += 1;
+        if let Some((count, unit)) = counted {
+            let (total, _) = spent.counted.get_or_insert((0, unit));
+            *total += count;
+        }
     }
 }
 
@@ -295,8 +444,16 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    /// The tick in progress is one for the process, so the tests that begin one take turns.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    fn turn() -> MutexGuard<'static, ()> {
+        TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn a_tick_over_the_limit_names_its_phase_its_command_but_no_argument_and_its_waits() {
+        let _turn = turn();
         begin();
         assert_eq!(end(Duration::from_secs(10)), None, "a short tick is silent");
         assert_eq!(stuck(Duration::ZERO), None, "no tick runs");
@@ -348,5 +505,72 @@ mod tests {
             "a tick took 0s: start for 0s; waited 1.5s for the write lock, 0.3s in COMMIT, 2.0s in the log",
             "another thread's wait is not the loop's"
         );
+    }
+
+    #[test]
+    fn a_long_tick_names_the_three_slowest_parts_of_its_longest_phase_with_their_counts() {
+        let _turn = turn();
+        begin();
+        phase("messages");
+        for (name, millis) in [
+            ("watches", 400),
+            ("flush", 200),
+            ("prune", 120),
+            ("people", 110),
+        ] {
+            let _part = part(name);
+            std::thread::sleep(Duration::from_millis(millis));
+        }
+        let mut drain = part("handle").counting("messages");
+        for _ in 0..3 {
+            drain.add();
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        drop(drain);
+        statement("SELECT inbox".to_owned(), Duration::from_millis(60));
+        statement("SELECT inbox".to_owned(), Duration::from_millis(60));
+        std::thread::spawn(|| drop(part("elsewhere")))
+            .join()
+            .unwrap();
+        committed(12);
+        checkpointed(Duration::from_millis(300));
+        phase("signals");
+        let _short = part("people");
+
+        let said = end(Duration::ZERO).unwrap();
+
+        let parts = said.split_once(" (").unwrap().1.split_once(')').unwrap().0;
+        let names: Vec<&str> = parts
+            .split(", ")
+            .map(|part| part.split(' ').next().unwrap())
+            .collect();
+        assert_eq!(names, ["watches", "handle", "flush"], "{said}");
+        assert!(parts.contains("handle 0.3s for 3 messages"), "{said}");
+        assert!(
+            said.contains("in COMMIT for 12 pages, 0.3s in a checkpoint, "),
+            "{said}"
+        );
+
+        begin();
+        phase("messages");
+        statement("SELECT inbox".to_owned(), Duration::from_millis(60));
+        statement("SELECT inbox".to_owned(), Duration::from_millis(60));
+        let said = end(Duration::ZERO).unwrap();
+        assert!(said.contains("(SELECT inbox 0.1s in 2 runs)"), "{said}");
+    }
+
+    #[test]
+    fn ten_thousand_parts_cost_a_quiet_tick_nothing_it_can_measure() {
+        let _turn = turn();
+        begin();
+        phase("messages");
+        let started = Instant::now();
+        for _ in 0..10_000 {
+            let _part = part("handle");
+        }
+        let took = started.elapsed();
+        end(Duration::MAX);
+        // Each pass times a few dozen parts; 10,000 under 100 ms leaves each under 10 µs.
+        assert!(took < Duration::from_millis(100), "{took:?}");
     }
 }
