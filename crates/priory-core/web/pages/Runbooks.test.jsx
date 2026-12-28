@@ -39,7 +39,7 @@ test("an empty page is the New runbook form, with Start off until the list reads
   assert.match(html, /<form class="rbnew" aria-labelledby="rbnew-title"><h2 id="rbnew-title">Start a runbook<\/h2>/);
   assert.match(html, /<label for="rbnew-name">Title<\/label><input id="rbnew-name"/);
   assert.match(html, /<label for="rbnew-repo">Repository for #12<\/label>/);
-  assert.match(html, /<button type="submit" id="rbnew-start" class="btn primary" aria-disabled="true">Start runbook<\/button>/);
+  assert.match(html, /<button type="submit" id="rbnew-start" class="btn primary" data-sendkey="" aria-keyshortcuts="Control\+Enter Meta\+Enter" aria-disabled="true">Start runbook<kbd class="sendkbd" aria-hidden="true">Ctrl Enter<\/kbd><\/button>/);
   assert.match(html, /Or from a terminal: <code>priory runbook new --title &quot;TITLE&quot; &lt; list\.txt<\/code>\. A batch gets its own runbook once it goes\./);
   assert.doesNotMatch(html, /role="tablist"|No runbooks yet/);
 });
@@ -392,7 +392,7 @@ test("Edit opens the step form in the panel: the kind, its fields, the place, th
   assert.match(html, /<option value="top">At the top<\/option><option value="s1-1" selected="">After step 1, Split the invoice model<\/option>/);
   assert.doesNotMatch(html, /At the end/, "an edit keeps the step in the list");
   assert.match(html, /<label class="check"><input type="checkbox" id="rbform-waits" checked=""\/>Step 3, Read invoices, waits on this step<\/label>/, "the box names the step it gates");
-  assert.match(html, /<div class="foot"><button type="button" class="btn secondary">Cancel<\/button><button type="submit" class="btn primary" aria-disabled="false">Save step<\/button><\/div><\/form><\/aside>/);
+  assert.match(html, /<div class="foot"><button type="button" class="btn secondary">Cancel<\/button><button type="submit" class="btn primary" data-sendkey="" aria-keyshortcuts="Control\+Enter Meta\+Enter" aria-disabled="false">Save step<kbd class="sendkbd" aria-hidden="true">Ctrl Enter<\/kbd><\/button><\/div><\/form><\/aside>/);
 });
 
 test("the notes list each note with who wrote it and a Remove, and the note field keeps what was typed", (t) => {
@@ -400,7 +400,7 @@ test("the notes list each note with who wrote it and a Remove, and the note fiel
   t.after(() => forms.set({ ...forms.get(), notes: {} }));
   const html = draw(t, [backfill(gated, [{ id: "n1", text: "Run the backfill after 11:00", by: "ana", written: null }])], "/work/runbooks/invoice");
   assert.match(html, /<div class="rbnotes"><h3>Notes<\/h3><ul><li><p>Run the backfill after 11:00<small>ana<\/small><\/p><button type="button" class="ghost" id="[^"]+" aria-disabled="false">Remove<\/button><\/li><\/ul>/);
-  assert.match(html, /<textarea id="rbnote-invoice" rows="2" placeholder="Add a note" autoComplete="off">Half a note<\/textarea><button type="submit" class="btn secondary" aria-disabled="false">Add note<\/button>/);
+  assert.match(html, /<textarea id="rbnote-invoice" rows="2" placeholder="Add a note" autoComplete="off">Half a note<\/textarea><button type="submit" class="btn secondary" data-sendkey="" aria-keyshortcuts="Control\+Enter Meta\+Enter" aria-disabled="false">Add note<kbd class="sendkbd" aria-hidden="true">Ctrl Enter<\/kbd><\/button>/);
 });
 
 test("no runbook key acts in a field or under an open sheet, and the device setting turns each off but Enter", async (t) => {

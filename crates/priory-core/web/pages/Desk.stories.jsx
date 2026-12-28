@@ -1,7 +1,8 @@
 import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
-import { later, middle, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
+import { dockOptions } from "../.storybook/dock.js";
+import { clickAt, holdKey, later, middle, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
@@ -322,6 +323,8 @@ const snoozeTwice = async ({ canvasElement, server, step }, moved) => {
     await expect(posts(server)).toEqual(["/api/snooze"]);
     await expect(under?.className).toBe(drawn);
   });
+  // A write still waiting holds every later story's write in this page.
+  server.release();
 };
 
 /** Snooze tapped twice, its reply at once: the next card takes no tap yet. */
@@ -330,8 +333,8 @@ export const SnoozeTwiceSnoozesOnce = { ...snoozingTwice((answer) => answer), pl
 /** Snooze tapped twice while its reply waits: what lies under the closed menu takes no tap yet. */
 export const SnoozeTwiceWhileItSendsSnoozesOnce = { ...snoozingTwice(late), play: (context) => snoozeTwice(context, false) };
 
-// An ask with five long options: on a phone its row keeps one option and "5 options", so the dock
-// stays one row of options high, and More still opens above itself, inside the screen and outside the dock.
+// An ask with five long options: on a phone they stand in a column that leaves half the reader to
+// the ask, and More, under them, still opens above itself, inside the screen and outside the dock.
 const LONG = { ...ASKS[0], id: 6, task: 6, key: "ENG-266", question: "Which way should the search tests reach a cluster?", options: ["use staging-b, which runs an older index, and rerun the two tests it fails", "skip the integration tests until staging-a is back, and say so in the pull request", "wait for staging-a, which the platform team expects back this afternoon", "start a throwaway cluster from the nightly snapshot, which takes about 20 minutes", "stop the task, and write up what the tests need from a cluster"], recommendation: null };
 const LONG_TURN = item({ kind: "ask", id: 6, task: 6, key: LONG.key, step: LONG.step, what: LONG.question, since: LONG.since, priority: "warning", turn: you("an ask waits") });
 const seededLong = (cache) => {
@@ -348,10 +351,11 @@ export const MoreUnderFiveLongOptions = {
     const more = await page.findByRole("button", { name: "More" });
     const dock = more.closest(".tdock");
     await later(600);
-    await step("the row keeps the first option and 5 options, and the dock needs no scroll", async () => {
-      await page.findByRole("button", { name: "5 options" });
+    await step("the five options stand in a column, and the dock takes half the reader at most", async () => {
+      const { group } = await dockOptions(canvasElement, 5);
+      await expect(group).toHaveClass("column");
       await expect(dock.scrollHeight).toBeLessThanOrEqual(dock.clientHeight + 1);
-      await expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(innerHeight * 0.25);
+      await expect(dock.offsetHeight).toBeLessThanOrEqual(dock.closest(".card").clientHeight / 2 + 1);
     });
     await step("a tap opens the menu above More, inside the screen", async () => {
       await tap(more);
@@ -367,3 +371,85 @@ export const MoreUnderFiveLongOptions = {
     });
   },
 };
+
+// The written answer's field, opened from the row on a wide screen or from More on a phone.
+async function openAnswer(page) {
+  await later(600);
+  const write = page.queryByRole("button", { name: "Write an answer" });
+  if (write) await tap(write);
+  else {
+    await tap(await page.findByRole("button", { name: "More" }));
+    await tap(within(await menuOf()).getByRole("menuitem", { name: "Write an answer" }));
+  }
+  const field = await page.findByRole("textbox", { name: "Your answer" });
+  await waitFor(() => expect(field).toHaveFocus());
+  // A tap leaves the story's frame without the browser's keys: a real click gives them to it.
+  await clickAt(field);
+  await waitFor(() => expect(field).toHaveFocus());
+  return field;
+}
+
+// Ctrl Enter presses Send: an empty box sends nothing, and a held key sends once.
+export const CtrlEnterSendsTheAnswerOnce = {
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=ask:4" },
+  parameters: { seed: seeded(desk(TURNS)), server: { "POST /api/asks/4/answer": late({ ok: "answered", ask: { ...ASKS[1], state: "answered" } }) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const field = await openAnswer(page);
+    await step("Send names its key", async () => {
+      await expect(page.getByRole("button", { name: "Send" })).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    });
+    await step("Ctrl Enter in the empty box sends nothing", async () => {
+      await holdKey("Control");
+      await holdKey("Enter");
+      await releaseKey("Enter");
+      await releaseKey("Control");
+      await later(300);
+      await expect(posts(server)).toEqual([]);
+    });
+    await step("Ctrl Enter held down sends the answer once", async () => {
+      await userEvent.type(field, "use the order id");
+      await holdKey("Control");
+      await holdKey("Enter");
+      await later(400);
+      await holdKey("Enter");
+      await holdKey("Enter");
+      await releaseKey("Enter");
+      await releaseKey("Control");
+      await waitFor(() => expect(posts(server)).toEqual(["/api/asks/4/answer"]));
+      await expect(server.sent.find((request) => request.method === "POST").body.text).toBe("use the order id");
+      server.release();
+    });
+  },
+};
+
+// The options, the box and Send share the dock's edges, with one step of the scale between them.
+const answerEdges = (viewport, column = false) => ({
+  globals: { viewport: { value: viewport } },
+  args: { href: column ? "/?card=ask:6" : "/?card=ask:5" },
+  parameters: { seed: column ? seededLong : seeded(desk(TURNS)) },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const field = await openAnswer(page);
+    const form = field.closest(".writeform");
+    const dock = form.closest(".tdock");
+    const [row, box, send] = [form.previousElementSibling, field, within(form).getByRole("button", { name: "Send" })].map((element) => element.getBoundingClientRect());
+    const pad = getComputedStyle(dock);
+    await expect(pad.paddingLeft).toBe(pad.paddingRight);
+    await expect(box.left).toBe(row.left);
+    await expect(box.right).toBe(row.right);
+    await expect(send.right).toBe(row.right);
+    await expect(box.left - dock.getBoundingClientRect().left).toBe(parseFloat(pad.paddingLeft));
+    await expect(box.top - row.bottom).toBe(12);
+    await expect(send.top - box.bottom).toBe(12);
+    if (!column) return;
+    const { group, options } = await dockOptions(canvasElement, 5);
+    await expect(group).toHaveClass("column");
+    for (const option of options) await expect([option.getBoundingClientRect().left, option.getBoundingClientRect().right]).toEqual([box.left, box.right]);
+  },
+});
+export const AnswerEdgesAt1440 = answerEdges("desktop");
+export const AnswerEdgesAt390 = answerEdges("phone");
+export const AnswerEdgesUnderAColumnAt1440 = answerEdges("desktop", true);
+export const AnswerEdgesUnderAColumnAt390 = answerEdges("phone", true);
