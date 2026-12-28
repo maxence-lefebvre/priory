@@ -1464,6 +1464,7 @@ order that wins a key makes its runner the owner. Subject: the key.
 | `by` | string, optional | For a gift: `cli` for `priory give`, `serve` for `POST /api/tasks/{runner}:{key}/give` |
 | `ended` | boolean, optional | True when the runner's task of the key ended before the factory had runners, so the claim only marks its request as handled |
 | `subjects` | array of strings, optional | The request's `subjects`. A fresh claim loses when an earlier claim of another key, whose task has not ended, holds one of them |
+| `offer` | UUID string, optional | The `id` of the [`priory.task.offered`](#priorytaskoffered) this claim answers. Such a claim takes the key only at its owner's `moved` hold, unless it wins a takeover |
 
 ```json
 {
@@ -1496,6 +1497,8 @@ key.
 | `says` | array, optional | The person's says the task keeps for its next run, at most the newest 20, oldest first. Only a person's own say, never another task's message. A `done`, `failed` or `dropped` task lists only its late says. The owner publishes it again when it changes. A runner that takes the task over keeps them for its first run, as [runners.md](../daemon/runners.md#a-say-moves-with-its-task) says. A build before it sends none, and a held without it clears the says before it |
 | `says[].id` | string | The say's name on every runner: `<runner>:<prompt>`, after the runner that first kept it. A say kept for a done task is `<runner>:late/<n>` |
 | `says[].said` | string | The person's words, without the `A person says: ` the prompt adds |
+| `to` | string, optional | The runner a move gives the task to. With `offer` and outcome `moved`, the held is the owner's consent: every runner moves the key to `to` |
+| `offer` | UUID string, optional | The `id` of the offer the consent answers |
 
 ```json
 {
@@ -1510,6 +1513,70 @@ key.
       { "kind": "task", "key": "github:acme/widgets#41" }
     ]
   }
+}
+```
+
+### `priory.task.offered`
+
+A runner offers a queued task that never started, and that waited for room there for
+`offer_after`, to another runner's live want. Only a runner with [`[moves]`](factory.md#moves)
+sends it, and only while every runner with a live lease names the `offers` feature. Every runner
+keeps the offer while its owner holds the key `waiting`. The runner it names answers with a claim
+that names the offer, or with [`priory.task.declined`](#priorytaskdeclined).
+[runners.md](../daemon/runners.md#moving-a-task-to-a-runner-with-room) describes the exchange.
+Subject: the key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `key` | string | The task's key |
+| `runner` | string | The runner that owns it |
+| `to` | string | The runner the offer goes to |
+| `want` | UUID string | The `want` of the [`priory.runner.wanted`](#prioryrunnerwanted) it answers |
+| `generation` | integer | The task's generation |
+| `request` | UUID string | The `id` of the task request the new owner creates the task from |
+| `reason` | string | Why the task waits for room on its owner |
+| `waited` | integer | How long it waited for room without a break, in seconds |
+| `band` | string or null | The task's band, which it keeps on its new runner |
+| `placed` | boolean | Whether a person placed it in its band: its new runner places it after its own placed tasks |
+| `queued` | string | When it entered its owner's queue, RFC 3339: its new runner orders it by this time |
+
+```json
+{
+  "key": "github:acme/widgets#42",
+  "runner": "desktop",
+  "to": "laptop",
+  "want": "6f1d2c3b-4a59-5e8f-9a0b-1c2d3e4f5a6b",
+  "generation": 1,
+  "request": "0196f1c2-7a3e-7c41-9b2d-5e8f0a1b2c11",
+  "reason": "load 108.00 on 22 CPUs, keeps it under 19.80",
+  "waited": 720,
+  "band": "today",
+  "placed": false,
+  "queued": "2026-11-21T09:58:00Z"
+}
+```
+
+### `priory.task.declined`
+
+The runner an offer names cannot take the task: it already answered that want, its want lapsed, a
+task of its own waits for room, its filters refuse the task, or it lacks the task's workflow or a
+secret's variable. The owner offers that task to that runner no more for an hour. Subject: the key.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `key` | string | The task's key |
+| `runner` | string | The runner that declines it |
+| `from` | string | The runner that offered it |
+| `offer` | UUID string | The `id` of the offer |
+| `reason` | string | Why it declines, as `runner laptop has no workflow implement` |
+
+```json
+{
+  "key": "github:acme/widgets#42",
+  "runner": "laptop",
+  "from": "desktop",
+  "offer": "0196f1c2-7a3e-7c41-9b2d-5e8f0a1b2c40",
+  "reason": "runner laptop's filters refuse it: zone=red"
 }
 ```
 
@@ -1727,7 +1794,8 @@ nothing, no queued task waits for room, no pause, usage cap or factory spend cap
 machine has room for an agent's default `memory`. It sends the next one 2 minutes after the last
 while those checks still pass. Only a factory of several runner files sends wants. Each reader keeps
 the runner's newest want in one row, and only while it is less than 3 minutes old in log time
-([runners.md](../daemon/runners.md#room-on-the-log)). Nothing answers a want yet. Subject: the
+([runners.md](../daemon/runners.md#room-on-the-log)). A [`priory.task.offered`](#priorytaskoffered)
+answers it. Subject: the
 runner.
 
 | Field | Type | Meaning |

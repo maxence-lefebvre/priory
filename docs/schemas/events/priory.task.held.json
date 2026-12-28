@@ -139,6 +139,14 @@
           "description": "The task's key.",
           "type": "string"
         },
+        "offer": {
+          "description": "On the owner's consent: the `id` of the `priory.task.offered` that claim answered.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "outcome": {
           "description": "How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person`\n(dropped by a person) or `moved` (dropped because another runner took its key). Ended holds\nonly; a build before it sends none.",
           "type": [
@@ -180,6 +188,13 @@
         },
         "step": {
           "description": "The task's step. Left out before its first.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "On the owner's consent to a move, an `ended` hold with outcome `moved`: the runner whose\nclaim answered its offer, which owns the key from this message on. A build before offers\nreads the consent as the task's end.",
           "type": [
             "string",
             "null"

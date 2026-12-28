@@ -17,7 +17,11 @@ CONSTANTS
     Skew,         \* how far a runner's clock may run ahead of or behind the true one
     LogStamps,    \* TRUE: the log stamps runner messages (Postgres); FALSE: senders do (herdr-bus)
     ReadBack,     \* TRUE as in the code; FALSE drops the read-back gate before a first run
-    MaxLog, MaxRequests, MaxFaults, MaxGifts, MaxSays, MaxUnsays
+    Consent,      \* TRUE as in the code: a key offered moves at its owner's `moved`; FALSE: at the claim
+    OwnerCheck,   \* TRUE as in the code: an owner consents only with nothing of the key queued
+    Void,         \* TRUE as in the code: a hold or a claim between an offer and its claim voids it
+    Eager,        \* FALSE as in the code; TRUE: a destination takes the key at its own claim
+    MaxLog, MaxRequests, MaxFaults, MaxGifts, MaxSays, MaxUnsays, MaxOffers
 
 ASSUME Lease \in Nat \ {0} /\ Skew \in Nat /\ None \notin Runners /\ Steady \in Runners
 
@@ -52,19 +56,26 @@ VARIABLES
     pubSays,    \* claim_holds.published_says: the says a runner last published for its task
     noted,      \* every say a runner told the person it could not carry (history)
     unsaid,     \* every say a runner took back (history)
-    unsays
+    unsays,
+    offs,       \* task_offers.seq: the open offer of a key each runner read, 0 for none
+    ocl,        \* task_offers.claim: the claim that answered it, 0 before one
+    offers
 
 vars == <<log, now, skew, up, conn, cur, kills, own, hold, pub, won, req, lease, said,
           task, started, reqs, heard, delivered, pane, sends, outcome, applied, refused, faults, gifts,
-          says, lateStart, carried, pubSays, noted, unsaid, unsays>>
+          says, lateStart, carried, pubSays, noted, unsaid, unsays, offs, ocl, offers>>
 
-sayVars == <<carried, pubSays, noted, unsaid, unsays>>
+offerVars == <<offs, ocl, offers>>
+
+\* The variables of says and offers, which most actions leave alone.
+quiet == <<carried, pubSays, noted, unsaid, unsays, offs, ocl, offers>>
 
 NoTime == -100
 
+\* `to` names the destination of an offer and of a `moved` consent, `o` the offer's place in the log.
 Msg(t, k, r, from, given, rq, h, time) ==
     [t |-> t, k |-> k, r |-> r, from |-> from, given |-> given, rq |-> rq, h |-> h,
-     time |-> time, hs |-> FALSE, s |-> {}, p |-> 0]
+     time |-> time, hs |-> FALSE, s |-> {}, p |-> 0, to |-> None, o |-> 0]
 
 \* A held message with its `says`: hs says the message has the field, as a build before it sends none.
 HeldMsg(k, r, h, time, s) == [Msg("held", k, r, None, FALSE, 0, h, time) EXCEPT !.hs = TRUE, !.s = s]
@@ -101,24 +112,57 @@ SetToSeq(S) ==
 
 -----------------------------------------------------------------------------
 \* The owner of a key as the whole log says: what every runner computes once it has read it all.
-RECURSIVE OwnerAt(_, _, _, _, _, _)
-\* Folds the claims and holds of log[p..] for key k into (owner, hold, won, lease).
-OwnerAt(k, p, o, h, w, l) ==
-    IF p > Len(log) THEN o
+Renewed(l, m) == [l EXCEPT ![m.r] = IF m.time > @ THEN m.time ELSE @]
+
+\* Whether claim `m` answers the open offer `of` of owner `o`, unanswered so far, of a waiting key.
+Answers(m, o, h, of, oc) ==
+    m.o # 0 /\ m.o = of /\ oc = 0 /\ m.from = o /\ h = "waiting" /\ log[of].to = m.r
+
+\* Whether held `m` is the owner's consent to the claim `oc` that answered its offer `of`.
+Consents(m, o, h, of, oc) ==
+    m.to # None /\ m.r = o /\ h # "ended" /\ m.o = of /\ oc # 0 /\ log[oc].r = m.to
+
+\* Whether message `m`, read while the key's owner is `o` and the offer still open, voids it.
+Voids(m, o, oc) ==
+    IF m.t = "held" THEN (m.r = o /\ (oc # 0 \/ Void)) \/ (m.r # o /\ oc = 0 /\ Void)
+    ELSE oc = 0 /\ Void
+
+RECURSIVE Fold(_, _, _)
+\* Folds the claims, holds and offers of log[p..] for key k into the owner `o`, its hold `h`, the
+\* winning claim `w`, the place `since` where `o` got the key, the open offer `of` and its claim
+\* `oc`, the leases `l`, and `bad`: an owner gave its consent and the log refused it.
+Fold(k, p, f) ==
+    IF p > Len(log) THEN f
     ELSE LET m == log[p] IN
       IF m.t = "claim" /\ m.k = k THEN
-         LET wins == IF m.from = None THEN m.rq > w /\ (o = None \/ h = "ended")
-                     ELSE o = m.from /\ h # "ended"
-                          /\ (m.given \/ (h = "waiting" /\ Lapsed(l[o], m.time)))
-         IN IF wins THEN OwnerAt(k, p + 1, m.r, IF m.given THEN "kept" ELSE "waiting", p, l)
-            ELSE OwnerAt(k, p + 1, o, h, w, l)
-      ELSE IF m.t = "held" /\ m.k = k /\ m.r = o THEN
-         OwnerAt(k, p + 1, o, m.h, w, [l EXCEPT ![m.r] = IF m.time > @ THEN m.time ELSE @])
-      ELSE IF m.t \in {"held", "alive"} THEN
-         OwnerAt(k, p + 1, o, h, w, [l EXCEPT ![m.r] = IF m.time > @ THEN m.time ELSE @])
-      ELSE OwnerAt(k, p + 1, o, h, w, l)
+         LET wins == IF m.from = None THEN m.rq > f.w /\ (f.o = None \/ f.h = "ended")
+                     ELSE f.o = m.from /\ f.h # "ended"
+                          /\ (m.given \/ (f.h = "waiting" /\ Lapsed(f.l[f.o], m.time)))
+             answers == ~wins /\ Answers(m, f.o, f.h, f.of, f.oc)
+         IN IF wins \/ (answers /\ ~Consent) THEN
+               Fold(k, p + 1, [f EXCEPT !.o = m.r, !.h = IF m.given THEN "kept" ELSE "waiting",
+                                        !.w = p, !.since = p, !.of = 0, !.oc = 0])
+            ELSE IF answers THEN Fold(k, p + 1, [f EXCEPT !.oc = p])
+            ELSE IF Voids(m, f.o, f.oc) THEN Fold(k, p + 1, [f EXCEPT !.of = 0])
+            ELSE Fold(k, p + 1, f)
+      ELSE IF m.t = "offer" /\ m.k = k THEN
+         Fold(k, p + 1, IF m.r = f.o /\ f.h = "waiting" THEN [f EXCEPT !.of = p, !.oc = 0] ELSE f)
+      ELSE IF m.t = "decline" /\ m.k = k THEN
+         Fold(k, p + 1, IF m.o = f.of /\ f.oc = 0 THEN [f EXCEPT !.of = 0] ELSE f)
+      ELSE IF m.t = "held" /\ m.k = k /\ Consents(m, f.o, f.h, f.of, f.oc) THEN
+         Fold(k, p + 1, [f EXCEPT !.o = m.to, !.h = "waiting", !.w = f.oc, !.since = p,
+                                  !.of = 0, !.oc = 0, !.l = Renewed(f.l, m)])
+      ELSE IF m.t = "held" /\ m.k = k THEN
+         LET g == [f EXCEPT !.l = Renewed(f.l, m), !.bad = f.bad \/ (m.to # None /\ m.r = f.o),
+                            !.h = IF m.r = f.o THEN m.h ELSE f.h]
+         IN Fold(k, p + 1, IF Voids(m, f.o, f.oc) THEN [g EXCEPT !.of = 0, !.oc = 0] ELSE g)
+      ELSE IF m.t \in {"held", "alive"} THEN Fold(k, p + 1, [f EXCEPT !.l = Renewed(f.l, m)])
+      ELSE Fold(k, p + 1, f)
 
-TrueOwner(k) == OwnerAt(k, 1, None, "none", 0, [r \in Runners |-> NoTime])
+Folded(k) == Fold(k, 1, [o |-> None, h |-> "none", w |-> 0, since |-> 0, of |-> 0, oc |-> 0,
+                         l |-> [r \in Runners |-> NoTime], bad |-> FALSE])
+
+TrueOwner(k) == Folded(k).o
 
 -----------------------------------------------------------------------------
 Init ==
@@ -151,11 +195,14 @@ Init ==
     /\ carried = [r \in Runners |-> [k \in Keys |-> {}]]
     /\ pubSays = [r \in Runners |-> [k \in Keys |-> {}]]
     /\ noted = {} /\ unsaid = {} /\ unsays = 0
+    /\ offs = [r \in Runners |-> [k \in Keys |-> 0]]
+    /\ ocl = [r \in Runners |-> [k \in Keys |-> 0]]
+    /\ offers = 0
 
 -----------------------------------------------------------------------------
 \* A person's request reaches the log: the intake publishes factory.task.requested.
 Request(k) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ Cardinality({p \in 1..Len(log) : IsReq(p, k)}) < MaxRequests /\ Len(log) < MaxLog
     /\ log' = Append(log, Msg("req", k, None, None, FALSE, 0, "none", now))
     /\ UNCHANGED <<now, skew, up, conn, cur, kills, own, hold, pub, won, req, lease, said,
@@ -168,7 +215,7 @@ Here(r) == log[cur[r] + 1]
 
 \* runners::requests::requested, with its claim and the routing of a request a task here owns.
 ReadRequest(r) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ Next1(r) /\ Here(r).t = "req"
     /\ LET p == cur[r] + 1
            k == Here(r).k
@@ -190,7 +237,50 @@ ReadRequest(r) ==
     /\ UNCHANGED <<log, now, skew, up, conn, kills, own, hold, pub, won, req, lease, said, task,
                    started, heard, delivered, pane, applied, refused, faults, gifts, says, lateStart>>
 
-\* runners::claims::claimed, with ownership::wins and tools::cancel of a copy here.
+\* The key passes to `to` at place `p` of the log on runner r: the claim's or the consent's half of
+\* runners::claims::claimed. `w` is the claim that won it, `rq` its request and `carry` the says the
+\* new owner keeps for its first run.
+Take(r, k, p, to, given, rq, w, carry) ==
+    LET pending == {q \in 1..p : IsReq(q, k) /\ q > rq /\ outcome[r][q] \in {"claiming", "elsewhere"}}
+        drop == Active(r, k)
+    IN
+    /\ own' = [own EXCEPT ![r][k] = to]
+    /\ hold' = [hold EXCEPT ![r][k] = IF given THEN "kept" ELSE "waiting"]
+    /\ pub' = [pub EXCEPT ![r][k] = "none"]
+    /\ won' = [won EXCEPT ![r][k] = w]
+    /\ req' = [req EXCEPT ![r][k] = rq]
+    /\ offs' = [offs EXCEPT ![r][k] = 0]
+    /\ ocl' = [ocl EXCEPT ![r][k] = 0]
+    /\ IF to # r THEN
+          \* "moved to runner", "given to runner" or "claimed by runner".
+          /\ task' = [task EXCEPT ![r][k] = IF drop THEN "dropped" ELSE @]
+          /\ kills' = [kills EXCEPT ![r] = IF drop /\ pane[r][k] THEN @ \cup {k} ELSE @]
+          /\ outcome' = [outcome EXCEPT ![r] = [q \in 1..MaxLog |->
+                 IF q \in pending \cup {rq} /\ outcome[r][q] = "claiming"
+                 THEN "elsewhere" ELSE outcome[r][q]]]
+          /\ UNCHANGED <<started, reqs, heard, delivered>>
+       ELSE IF Active(r, k) THEN
+          \* A runner given its own task back already has it.
+          /\ reqs' = [reqs EXCEPT ![r][k] = @ \cup pending]
+          /\ UNCHANGED <<task, kills, outcome, started, heard, delivered>>
+       ELSE
+          \* state::route_in creates the task from its request and the later ones.
+          /\ task' = [task EXCEPT ![r][k] = "queued"]
+          /\ started' = [started EXCEPT ![r][k] = FALSE]
+          /\ reqs' = [reqs EXCEPT ![r][k] = {rq} \cup pending]
+          /\ heard' = [heard EXCEPT ![r][k] = carry]
+          /\ UNCHANGED <<kills, outcome, delivered>>
+
+\* The says a log unsay from `src` took back up to place p.
+Taken(k, p, src) == {log[q].p : q \in {q \in 1..p : log[q].t = "unsay" /\ log[q].k = k
+                                                     /\ log[q].r = src}}
+
+\* Whether runner r has a message of key k queued for the log.
+Queued(r, k) == \E i \in 1..Len(sends[r]) : sends[r][i].k = k
+
+\* runners::claims::claimed, with ownership::wins and tools::cancel of a copy here. A claim that
+\* answers an open offer is moves::answered: it waits for the owner's consent, which the owner
+\* gives as it reads the claim unless its task started or anything of the key waits to go out.
 ReadClaim(r) ==
     /\ Next1(r) /\ Here(r).t = "claim"
     /\ LET p == cur[r] + 1
@@ -200,74 +290,74 @@ ReadClaim(r) ==
            wins == IF m.from = None THEN m.rq > won[r][k] /\ (o = None \/ hold[r][k] = "ended")
                    ELSE o = m.from /\ hold[r][k] # "ended"
                         /\ (m.given \/ (hold[r][k] = "waiting" /\ Lapsed(lease[r][o], m.time)))
-           pending == {q \in 1..p : IsReq(q, k) /\ q > m.rq
-                                    /\ outcome[r][q] \in {"claiming", "elsewhere"}}
+           answers == ~wins /\ Answers(m, o, hold[r][k], offs[r][k], ocl[r][k])
+           takes == wins \/ (answers /\ ~Consent)
            drop == Active(r, k)
            \* carried::carry: the says of the old owner's last held, less those a log unsay before
            \* the claim took back. Loser and taker read the same prefix of the log.
            src == m.from
-           taken == {log[q].p : q \in {q \in 1..p : log[q].t = "unsay" /\ log[q].k = k
-                                                     /\ log[q].r = src}}
-           carry == IF src \in {None, m.r} THEN {} ELSE carried[r][k] \ taken
+           carry == IF src \in {None, m.r} THEN {} ELSE carried[r][k] \ Taken(k, p, src)
+           consents == answers /\ Consent /\ m.from = r /\ task[r][k] = "queued" /\ ~started[r][k]
+                       /\ (~OwnerCheck \/ (pub[r][k] # "kept" /\ ~Queued(r, k)))
+           consent == [HeldMsg(k, r, "ended", Clock(r), heard[r][k]) EXCEPT !.to = m.r, !.o = m.o]
        IN
        /\ cur' = [cur EXCEPT ![r] = p]
-       /\ carried' = [carried EXCEPT ![r][k] = IF wins THEN {} ELSE @]
-       /\ pubSays' = [pubSays EXCEPT ![r][k] = IF wins THEN {} ELSE @]
-       /\ noted' = IF wins /\ m.r # r /\ o = r /\ drop THEN noted \cup (heard[r][k] \ carry)
+       /\ carried' = [carried EXCEPT ![r][k] = IF takes THEN {} ELSE @]
+       /\ pubSays' = [pubSays EXCEPT ![r][k] = IF takes THEN {}
+                                               ELSE IF consents THEN heard[r][k] ELSE @]
+       /\ noted' = IF takes /\ m.r # r /\ o = r /\ drop THEN noted \cup (heard[r][k] \ carry)
                    ELSE noted
-       /\ UNCHANGED <<unsaid, unsays>>
-       /\ IF wins THEN
-             /\ own' = [own EXCEPT ![r][k] = m.r]
-             /\ hold' = [hold EXCEPT ![r][k] = IF m.given THEN "kept" ELSE "waiting"]
-             /\ pub' = [pub EXCEPT ![r][k] = "none"]
-             /\ won' = [won EXCEPT ![r][k] = p]
-             /\ req' = [req EXCEPT ![r][k] = m.rq]
-             /\ IF m.r # r THEN
-                   \* "moved to runner", "given to runner" or "claimed by runner".
-                   /\ task' = [task EXCEPT ![r][k] = IF drop THEN "dropped" ELSE @]
-                   /\ kills' = [kills EXCEPT ![r] = IF drop /\ pane[r][k] THEN @ \cup {k} ELSE @]
-                   /\ outcome' = [outcome EXCEPT ![r] = [q \in 1..MaxLog |->
-                          IF q \in pending \cup {m.rq} /\ outcome[r][q] = "claiming"
-                          THEN "elsewhere" ELSE outcome[r][q]]]
-                   /\ UNCHANGED <<started, reqs, heard, delivered>>
-                ELSE IF Active(r, k) THEN
-                   \* A runner given its own task back already has it.
-                   /\ reqs' = [reqs EXCEPT ![r][k] = @ \cup pending]
-                   /\ UNCHANGED <<task, kills, outcome, started, heard, delivered>>
-                ELSE
-                   \* state::route_in creates the task from its request and the later ones.
-                   /\ task' = [task EXCEPT ![r][k] = "queued"]
-                   /\ started' = [started EXCEPT ![r][k] = FALSE]
-                   /\ reqs' = [reqs EXCEPT ![r][k] = {m.rq} \cup pending]
-                   /\ heard' = [heard EXCEPT ![r][k] = carry]
-                   /\ UNCHANGED <<kills, outcome, delivered>>
+       /\ UNCHANGED <<unsaid, unsays, offers>>
+       /\ sends' = IF consents THEN [sends EXCEPT ![r] = Queue(@, consent)] ELSE sends
+       /\ IF takes \/ (answers /\ Eager /\ m.r = r) THEN Take(r, k, p, m.r, m.given, m.rq, p, carry)
+          ELSE IF answers THEN
+             /\ ocl' = [ocl EXCEPT ![r][k] = p]
+             /\ UNCHANGED <<own, hold, won, req, outcome, started, reqs, heard, delivered, kills,
+                            offs>>
+             \* "moved to runner": the owner drops its copy as it consents.
+             /\ task' = [task EXCEPT ![r][k] = IF consents THEN "dropped" ELSE @]
+             /\ pub' = [pub EXCEPT ![r][k] = IF consents THEN "ended" ELSE @]
           ELSE
-             /\ UNCHANGED <<own, hold, pub, won, req, outcome, started, reqs, heard, delivered>>
+             /\ UNCHANGED <<own, hold, pub, won, req, outcome, started, reqs, heard, delivered, ocl>>
+             /\ offs' = [offs EXCEPT ![r][k] = IF Voids(m, o, ocl[r][k]) THEN 0 ELSE @]
              \* "owned by runner": a copy here whose own claim lost can never run.
              /\ IF m.r = r /\ o \notin {None, r} /\ drop THEN
                    /\ task' = [task EXCEPT ![r][k] = "dropped"]
                    /\ kills' = [kills EXCEPT ![r] = IF pane[r][k] THEN @ \cup {k} ELSE @]
                 ELSE UNCHANGED <<task, kills>>
-    /\ UNCHANGED <<log, now, skew, up, conn, lease, said, pane, sends, applied, refused, faults,
+    /\ UNCHANGED <<log, now, skew, up, conn, lease, said, pane, applied, refused, faults,
                    gifts, says, lateStart>>
 
-\* messages::handle, HELD: the hold counts only from the key's owner; it renews the lease.
+\* messages::handle, HELD: the hold counts only from the key's owner; it renews the lease. The
+\* owner's consent to the claim that answered its offer passes the key, as moves::consented does.
 ReadHeld(r) ==
     /\ Next1(r) /\ Here(r).t = "held"
-    /\ LET m == Here(r) IN
-       /\ hold' = [hold EXCEPT ![r][m.k] = IF own[r][m.k] = m.r THEN m.h ELSE @]
+    /\ LET p == cur[r] + 1
+           m == Here(r)
+           k == m.k
+           o == own[r][k]
+       IN
        /\ lease' = [lease EXCEPT ![r][m.r] = IF m.time > @ THEN m.time ELSE @]
-       \* carried::heard keeps `says` only from the key's owner, and only when the message has it.
-       /\ carried' = [carried EXCEPT ![r][m.k] = IF m.hs /\ own[r][m.k] = m.r THEN m.s ELSE @]
+       /\ UNCHANGED <<noted, unsaid, unsays, offers>>
+       /\ IF Consents(m, o, hold[r][k], offs[r][k], ocl[r][k]) THEN
+             /\ Take(r, k, p, m.to, FALSE, req[r][k], ocl[r][k], m.s \ Taken(k, p, o))
+             /\ carried' = [carried EXCEPT ![r][k] = {}]
+             /\ pubSays' = [pubSays EXCEPT ![r][k] = {}]
+          ELSE
+             /\ hold' = [hold EXCEPT ![r][k] = IF o = m.r THEN m.h ELSE @]
+             \* carried::heard keeps `says` only from the key's owner, and only when the message has it.
+             /\ carried' = [carried EXCEPT ![r][k] = IF m.hs /\ o = m.r THEN m.s ELSE @]
+             /\ offs' = [offs EXCEPT ![r][k] = IF Voids(m, o, ocl[r][k]) THEN 0 ELSE @]
+             /\ ocl' = [ocl EXCEPT ![r][k] = IF Voids(m, o, ocl[r][k]) THEN 0 ELSE @]
+             /\ UNCHANGED <<pubSays, kills, own, pub, won, req, task, started, reqs, heard,
+                            delivered, outcome>>
     /\ cur' = [cur EXCEPT ![r] = @ + 1]
-    /\ UNCHANGED <<pubSays, noted, unsaid, unsays>>
-    /\ UNCHANGED <<log, now, skew, up, conn, kills, own, pub, won, req, said, task, started,
-                   reqs, heard, delivered, pane, sends, outcome, applied, refused, faults, gifts, says,
-                   lateStart>>
+    /\ UNCHANGED <<log, now, skew, up, conn, said, pane, sends, applied, refused, faults, gifts,
+                   says, lateStart>>
 
 \* messages::handle, ALIVE: leases::renew, and on its own alive claims::take_over.
 ReadAlive(r) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ Next1(r) /\ Here(r).t = "alive"
     /\ LET m == Here(r)
            lapsed == {k \in Keys : m.r = r /\ own[r][k] \notin {None, r}
@@ -285,7 +375,7 @@ ReadAlive(r) ==
 
 \* messages::apply_act for a say: tools::acts say_or_hold keeps it for the task's next run.
 ReadSay(r) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ Next1(r) /\ Here(r).t = "say"
     /\ LET p == cur[r] + 1
            m == Here(r)
@@ -325,7 +415,7 @@ Tick(r) ==
        /\ pub' = [pub EXCEPT ![r] = [k \in Keys |-> IF k \in changed THEN newHold(k) ELSE pub[r][k]]]
        /\ pubSays' = [pubSays EXCEPT ![r] =
               [k \in Keys |-> IF k \in changed THEN heard[r][k] ELSE pubSays[r][k]]]
-    /\ UNCHANGED <<carried, noted, unsaid, unsays>>
+    /\ UNCHANGED <<carried, noted, unsaid, unsays>> /\ UNCHANGED offerVars
     /\ UNCHANGED <<log, now, skew, up, conn, cur, kills, own, hold, won, req, lease, task,
                    started, reqs, heard, delivered, pane, outcome, applied, refused, faults, gifts, says,
                    lateStart>>
@@ -339,7 +429,7 @@ Admitted(r, k) ==
     /\ ~(hold[r][k] = "kept" /\ pub[r][k] = "waiting")
 
 Reserve(r, k) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ Admitted(r, k) /\ hold[r][k] # "kept" /\ pub[r][k] # "kept"
     /\ ReadBack
     /\ sends' = [sends EXCEPT ![r] = Queue(@, Msg("held", k, r, None, FALSE, 0, "kept", Clock(r)))]
@@ -350,7 +440,7 @@ Reserve(r, k) ==
 
 \* daemon/tending.rs starts the run once outbox::cleared says yes.
 StartRun(r, k) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ Admitted(r, k)
     /\ hold[r][k] = "kept" \/ ~ReadBack
     /\ task' = [task EXCEPT ![r][k] = "running"]
@@ -366,7 +456,7 @@ StartRun(r, k) ==
 
 \* runtime::kill of a session that tools::cancel returned, after its transaction committed.
 Kill(r, k) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ up[r] /\ k \in kills[r]
     /\ pane' = [pane EXCEPT ![r][k] = FALSE]
     /\ kills' = [kills EXCEPT ![r] = @ \ {k}]
@@ -376,7 +466,7 @@ Kill(r, k) ==
 
 \* outbox::flush: only a runner that read the log to its end publishes its queue, oldest first.
 Flush(r) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ up[r] /\ conn[r] /\ cur[r] = Len(log) /\ sends[r] # <<>>
     /\ Len(log) + Len(sends[r]) <= MaxLog
     /\ log' = log \o [i \in 1..Len(sends[r]) |-> Stamped(sends[r][i])]
@@ -388,7 +478,7 @@ Flush(r) ==
 \* runners::acts::give from any machine `m` that reaches the log: a claim straight to the log.
 \* Without force it refuses while the owner's lease is live on m's clock.
 Give(m, k, to, force) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ gifts < MaxGifts /\ conn[m] /\ Len(log) < MaxLog
     /\ own[m][k] \notin {None, to} /\ hold[m][k] # "ended"
     /\ force \/ Lapsed(lease[m][own[m][k]], Clock(m))
@@ -400,7 +490,7 @@ Give(m, k, to, force) ==
 
 \* priory say KEY from machine `m`: sent to the runner m's state says owns the key.
 Say(m, k) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ says < MaxSays /\ conn[m] /\ Len(log) < MaxLog
     /\ own[m][k] # None
     /\ log' = Append(log, Msg("say", k, own[m][k], None, FALSE, 0, "none", Clock(m)))
@@ -418,7 +508,7 @@ ReadUnsay(r) ==
        /\ heard' = [heard EXCEPT ![r][m.k] = IF ok THEN @ \ {m.p} ELSE @]
        /\ unsaid' = IF ok THEN unsaid \cup {m.p} ELSE unsaid
     /\ cur' = [cur EXCEPT ![r] = @ + 1]
-    /\ UNCHANGED <<carried, pubSays, noted, unsays>>
+    /\ UNCHANGED <<carried, pubSays, noted, unsays>> /\ UNCHANGED offerVars
     /\ UNCHANGED <<log, now, skew, up, conn, kills, own, hold, pub, won, req, lease, said, task,
                    started, reqs, delivered, pane, sends, outcome, applied, refused, faults, gifts,
                    says, lateStart>>
@@ -432,15 +522,63 @@ Unsay(m, k) ==
          /\ log' = Append(log, [Msg("unsay", k, own[m][k], None, FALSE, 0, "none", Clock(m))
                                  EXCEPT !.p = q])
     /\ unsays' = unsays + 1
-    /\ UNCHANGED <<carried, pubSays, noted, unsaid>>
+    /\ UNCHANGED <<carried, pubSays, noted, unsaid>> /\ UNCHANGED offerVars
     /\ UNCHANGED <<now, skew, up, conn, cur, kills, own, hold, pub, won, req, lease, said, task,
+                   started, reqs, heard, delivered, pane, sends, outcome, applied, refused, faults,
+                   gifts, says, lateStart>>
+
+\* moves::offer: the owner of a task that waits, unstarted and unreserved, offers it to runner
+\* `to`, whose live want this stands for. Its room, filters and wait are left to `to`'s answer.
+Offer(r, k, to) ==
+    /\ offers < MaxOffers /\ to # r /\ up[r] /\ ~Behind(r)
+    /\ own[r][k] = r /\ hold[r][k] = "waiting" /\ task[r][k] = "queued" /\ ~started[r][k]
+    /\ pub[r][k] # "kept" /\ offs[r][k] = 0
+    /\ ~\E i \in 1..Len(sends[r]) : sends[r][i].t = "offer" /\ sends[r][i].k = k
+    /\ sends' = [sends EXCEPT ![r] =
+           Queue(@, [Msg("offer", k, r, None, FALSE, req[r][k], "none", Clock(r)) EXCEPT !.to = to])]
+    /\ offers' = offers + 1
+    /\ UNCHANGED <<carried, pubSays, noted, unsaid, unsays, offs, ocl>>
+    /\ UNCHANGED <<log, now, skew, up, conn, cur, kills, own, hold, pub, won, req, lease, said, task,
+                   started, reqs, heard, delivered, pane, outcome, applied, refused, faults, gifts,
+                   says, lateStart>>
+
+\* messages::handle, OFFERED: every runner keeps the open offer of a waiting key from its owner.
+\* Its destination claims it, naming the offer, or declines it when its own checks fail.
+ReadOffer(r, accept) ==
+    /\ Next1(r) /\ Here(r).t = "offer"
+    /\ LET p == cur[r] + 1
+           m == Here(r)
+           k == m.k
+           open == own[r][k] = m.r /\ hold[r][k] = "waiting"
+           answer == IF accept THEN [Msg("claim", k, r, m.r, FALSE, m.rq, "none", Clock(r))
+                                       EXCEPT !.o = p]
+                     ELSE [Msg("decline", k, r, None, FALSE, 0, "none", Clock(r)) EXCEPT !.o = p]
+       IN
+       /\ offs' = [offs EXCEPT ![r][k] = IF open THEN p ELSE @]
+       /\ ocl' = [ocl EXCEPT ![r][k] = IF open THEN 0 ELSE @]
+       /\ sends' = IF open /\ m.to = r /\ ~Active(r, k) THEN [sends EXCEPT ![r] = Queue(@, answer)]
+                   ELSE sends
+       /\ cur' = [cur EXCEPT ![r] = p]
+    /\ UNCHANGED <<carried, pubSays, noted, unsaid, unsays, offers>>
+    /\ UNCHANGED <<log, now, skew, up, conn, kills, own, hold, pub, won, req, lease, said, task,
+                   started, reqs, heard, delivered, pane, outcome, applied, refused, faults, gifts,
+                   says, lateStart>>
+
+\* messages::handle, DECLINED: an unanswered offer closes, and its owner may offer again.
+ReadDecline(r) ==
+    /\ Next1(r) /\ Here(r).t = "decline"
+    /\ LET m == Here(r) IN
+       offs' = [offs EXCEPT ![r][m.k] = IF @ = m.o /\ ocl[r][m.k] = 0 THEN 0 ELSE @]
+    /\ cur' = [cur EXCEPT ![r] = @ + 1]
+    /\ UNCHANGED <<carried, pubSays, noted, unsaid, unsays, offers, ocl>>
+    /\ UNCHANGED <<log, now, skew, up, conn, kills, own, hold, pub, won, req, lease, said, task,
                    started, reqs, heard, delivered, pane, sends, outcome, applied, refused, faults,
                    gifts, says, lateStart>>
 
 \* A daemon stops between two transactions: a crash, a stop, or an upgrade's swap. Its state file
 \* and its runs' tmux panes stay; the sessions it meant to kill are forgotten.
 Crash(r) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ up[r] /\ faults < MaxFaults
     /\ up' = [up EXCEPT ![r] = FALSE]
     /\ kills' = [kills EXCEPT ![r] = {}]
@@ -450,7 +588,7 @@ Crash(r) ==
 
 \* The daemon starts again: reconcile::kill_ended kills the panes of runs that ended.
 Restart(r) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ ~up[r]
     /\ up' = [up EXCEPT ![r] = TRUE]
     /\ pane' = [pane EXCEPT ![r] = [k \in Keys |-> @[k] /\ task[r][k] = "running"]]
@@ -460,7 +598,7 @@ Restart(r) ==
 
 \* The runner's link to the log is cut, and comes back.
 Cut(r) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ conn[r] /\ faults < MaxFaults
     /\ conn' = [conn EXCEPT ![r] = FALSE]
     /\ faults' = faults + 1
@@ -469,7 +607,7 @@ Cut(r) ==
                    lateStart>>
 
 Heal(r) ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ ~conn[r]
     /\ conn' = [conn EXCEPT ![r] = TRUE]
     /\ UNCHANGED <<log, now, skew, up, cur, kills, own, hold, pub, won, req, lease, said, task,
@@ -477,7 +615,7 @@ Heal(r) ==
                    says, lateStart>>
 
 Advance ==
-    /\ UNCHANGED sayVars
+    /\ UNCHANGED quiet
     /\ now < MaxTime
     /\ now' = now + 1
     /\ UNCHANGED <<log, skew, up, conn, cur, kills, own, hold, pub, won, req, lease, said, task,
@@ -490,6 +628,8 @@ Next ==
          \/ ReadRequest(r) \/ ReadClaim(r) \/ ReadHeld(r) \/ ReadAlive(r) \/ ReadSay(r)
          \/ ReadUnsay(r) \/ Tick(r) \/ Flush(r) \/ Crash(r) \/ Restart(r) \/ Cut(r) \/ Heal(r)
          \/ \E k \in Keys : Reserve(r, k) \/ StartRun(r, k) \/ Kill(r, k)
+         \/ ReadDecline(r) \/ \E accept \in BOOLEAN : ReadOffer(r, accept)
+         \/ \E k \in Keys, to \in Runners : Offer(r, k, to)
     \/ \E m \in Runners, k \in Keys : Say(m, k) \/ Unsay(m, k)
     \/ \E m, to \in Runners, k \in Keys, force \in BOOLEAN : Give(m, k, to, force)
     \/ Advance
@@ -498,7 +638,7 @@ Next ==
 Fairness ==
     \A r \in Runners :
         /\ WF_vars(ReadRequest(r) \/ ReadClaim(r) \/ ReadHeld(r) \/ ReadAlive(r) \/ ReadSay(r)
-                   \/ ReadUnsay(r))
+                   \/ ReadUnsay(r) \/ ReadDecline(r) \/ ReadOffer(r, TRUE) \/ ReadOffer(r, FALSE))
         /\ WF_vars(Flush(r)) /\ WF_vars(Restart(r)) /\ WF_vars(Heal(r))
         /\ \A k \in Keys : WF_vars(Kill(r, k))
 
@@ -533,6 +673,13 @@ NoLostRequest ==
         (Active(r, k) /\ own[r][k] = r) =>
             \A p \in 1..cur[r] : (IsReq(p, k) /\ p >= req[r][k]) => p \in reqs[r][k]
 
+\* The says of a consent to `x` that `x` has yet to read: queued on its owner, or on the log past x.
+IsConsent(m, k, x) == m.t = "held" /\ m.k = k /\ m.to = x
+InConsent(k, x) ==
+    UNION ({log[q].s : q \in {q \in cur[x] + 1..Len(log) : IsConsent(log[q], k, x)}}
+           \cup UNION {{sends[y][i].s : i \in {i \in 1..Len(sends[y]) : IsConsent(sends[y][i], k, x)}}
+                      : y \in Runners})
+
 \* Each say applied to a task reaches a run of it on any runner, is still kept for the next run
 \* of an active task, travels to a runner that has yet to read the claim that gives it the key,
 \* was taken back, or its runner told the person it stayed behind.
@@ -542,8 +689,21 @@ NoLostSay ==
         \/ \E x \in Runners : p \in heard[x][k] /\ Active(x, k)
         \/ \E x \in Runners : p \in carried[x][k]
                /\ \E q \in cur[x] + 1..Len(log) : log[q].t = "claim" /\ log[q].k = k /\ log[q].r = x
+        \/ \E x \in Runners : p \in InConsent(k, x)
         \/ p \in unsaid
         \/ p \in noted
+
+\* No requested key is lost: the log never refuses an owner's consent, which drops its copy, and
+\* the key's owner holds an active task of it, has yet to read what gave it the key, or has its
+\* consent to a move on the way.
+NoLostTask ==
+    \A k \in Keys :
+        LET f == Folded(k) IN
+        /\ ~f.bad
+        /\ (f.o # None /\ f.h # "ended") =>
+              \/ Active(f.o, k)
+              \/ cur[f.o] < f.since
+              \/ \E i \in 1..Len(sends[f.o]) : IsConsent(sends[f.o][i], k, sends[f.o][i].to)
 
 \* No say reaches the runs of two runners, unless a person gave the key, which starts it over.
 SayOnce ==
@@ -566,6 +726,11 @@ SayOutcome ==
 AcceptedEventuallyClaimed ==
     \A k \in Keys :
         (\E p \in 1..Len(log) : IsReq(p, k)) ~> (\A r \in Runners : own[r][k] # None)
+
+\* Not a property: TLC breaks it with a trace in which a moved task runs on its destination, which
+\* shows that the offer configs reach a move.
+NoMovedRun ==
+    ~\E x \in Runners, k \in Keys : pane[x][k] /\ \E q \in 1..Len(log) : IsConsent(log[q], k, x)
 
 Bounds == Len(log) <= MaxLog
 

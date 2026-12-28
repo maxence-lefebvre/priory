@@ -118,6 +118,9 @@ pub struct Settings {
     /// unset.
     #[serde(default)]
     pub keep: KeepRuns,
+    /// When a task that waits for room moves to a runner that has some; no task moves when unset.
+    /// A runner file's own `[moves]` replaces it for that machine.
+    pub moves: Option<super::Moves>,
     /// The defaults of `priory add` and `POST /api/request`; `priory add` needs `--workflow` when
     /// unset.
     pub request: Option<RequestDefaults>,

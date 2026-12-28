@@ -140,6 +140,7 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
     task["relations"] = crate::relate::json(db, id)?;
     task["checks"] = crate::later::json(db, id)?;
     task["check_of"] = json!(task["key"].as_str().and_then(crate::later::parent_of));
+    task["moved"] = json!(crate::runners::moves::of_task(db, id)?);
     if let Some(line) = crate::later::line(db, id)? {
         task["reason"] = json!(match task["reason"].as_str() {
             Some(reason) if !reason.is_empty() => format!("{reason} {line}"),

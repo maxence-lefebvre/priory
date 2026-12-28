@@ -19,6 +19,7 @@ mod leases;
 #[cfg(test)]
 mod lookups;
 mod messages;
+pub(crate) mod moves;
 mod named;
 mod outbox;
 mod ownership;

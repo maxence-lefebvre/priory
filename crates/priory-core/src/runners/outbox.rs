@@ -52,11 +52,14 @@ pub(crate) fn tick(
     posts::merges(&tx, me)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
+        // Without `[moves]` the message stays as a release before moves sent it.
+        let features = match factory.moves_set() {
+            true => json!([carried::FEATURE, super::moves::FEATURE]),
+            false => json!([carried::FEATURE]),
+        };
         let alive = stamped(
             ALIVE,
-            json!({
-                "runner": me, "jam": crate::jam::open(&tx)?, "features": [carried::FEATURE],
-            }),
+            json!({ "runner": me, "jam": crate::jam::open(&tx)?, "features": features }),
             &format!("alive/{me}/{minute}"),
         );
         send(&tx, &alive.subject(me).time(now))?;

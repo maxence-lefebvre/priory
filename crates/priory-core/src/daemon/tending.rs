@@ -480,6 +480,9 @@ pub(super) fn tend(
         };
         wanting.tick(db, factory, me, home, at, now)?;
     }
+    if let Some(me) = trace.runner.as_deref() {
+        runners::moves::offer(db, factory, me, at)?;
+    }
     if metrics::wants_room(last.is_some()) {
         let room = last.unwrap_or_else(|| room::measure(home));
         // The metric shows what runs alone promise, beside the grants' own points.

@@ -6,8 +6,8 @@ keep-busy picker could move from each daemon to the intake, so one picker places
 runner that has room. Both share one model of a runner's room. It holds the decisions, the options
 each one rejects, and the slices.
 
-Status: partly built. Slices 1 and 2 are built: runners send wants and `priory runners` shows them.
-Slices 3 to 8 are not built, so nothing answers a want yet.
+Status: partly built. Slices 1 to 4 are built: runners send wants, and with `[moves]` a task that
+never started moves to a runner with room. Slices 5 to 8 are not built.
 
 ## Why
 
@@ -440,7 +440,9 @@ Each slice ships alone, and rolling one back is a revert of its pull request.
 1. Built: features on the alive message. [Room on the log](../daemon/runners.md#room-on-the-log)
    describes them.
 2. Built: wants. [Room on the log](../daemon/runners.md#room-on-the-log) describes them.
-3. **Offers of never-started tasks.** Not built. `priory.task.offered`, `priory.task.declined`, the
+3. **Offers of never-started tasks.** Built.
+   [Moving a task to a runner with room](../daemon/runners.md#moving-a-task-to-a-runner-with-room)
+   describes it. `priory.task.offered`, `priory.task.declined`, the
    claim that answers an offer, the owner's `moved` hold as its consent, `offer_after`, and the
    `offers` feature gate over live runners. Tests: a task that waits for room for 10 minutes moves
    to a runner with a live want and runs there once; a `kept` that lands before the claim keeps the
@@ -448,7 +450,8 @@ Each slice ships alone, and rolling one back is a revert of its pull request.
    message between the offer and the claim voids the offer, and a task request does not; a runner
    whose filters refuse the task declines it; a live runner without `offers` keeps every task in
    place, and a runner file with no alive message does not; a pinned pool's task is never offered.
-4. **The cost rule.** Not built. The `[moves]` table and its runner-file override, `prefer_clones`,
+4. **The cost rule.** Built, with an `offer` key so a runner file keeps that machine's tasks. The
+   web view's desk does not show the move lines yet: `priory desk` does. The `[moves]` table and its runner-file override, `prefer_clones`,
    and the desk line of each move with its wait. Tests: a want with a clone gets the offer before
    one without; `offer_after = "30m"` keeps a task 30 minutes.
 5. **The intake's pools in shadow.** Not built. The pool verbs as log messages, the intake's pool

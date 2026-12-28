@@ -58,6 +58,10 @@ pub const OUTPUT: &str = "factory.intake";
 pub const TASK_CLAIMED: &str = "priory.task.claimed";
 /// A runner says what another runner may do with one of its tasks.
 pub const TASK_HELD: &str = "priory.task.held";
+/// The owner of a task that waits for room offers it to a runner whose want says it has some.
+pub const TASK_OFFERED: &str = "priory.task.offered";
+/// The runner an offer names refuses it, with why.
+pub const TASK_DECLINED: &str = "priory.task.declined";
 /// A person holds a key, so no task of it starts until the time it names. See `priory claim`.
 pub const KEY_CLAIMED: &str = "priory.key.claimed";
 /// A person lets go of a key they claimed.
@@ -370,6 +374,8 @@ pub fn output() -> Output {
             POLLED,
             TASK_CLAIMED,
             TASK_HELD,
+            TASK_OFFERED,
+            TASK_DECLINED,
             POOL_RELEASED,
             REQUEST_SETTLED,
             STEP_COST,

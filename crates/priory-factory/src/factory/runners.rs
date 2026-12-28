@@ -22,6 +22,8 @@ pub struct Runner {
     pub filters: Vec<crate::filters::Filter>,
     #[serde(default)]
     pub memory: MemoryGate,
+    /// This machine's `[moves]`, in place of the factory's.
+    pub moves: Option<super::Moves>,
 }
 
 /// The machine's operating system and CPU architecture.
