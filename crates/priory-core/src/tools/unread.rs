@@ -120,16 +120,18 @@ pub(crate) fn agents_and_persons(said: &str, sender: i64) -> (String, Vec<String
     )
 }
 
-/// The words that wait for `task`'s run in a queued prompt, oldest first.
-pub(crate) fn unread_words(tx: &Connection, task: i64) -> rusqlite::Result<Vec<Words>> {
+/// The words that wait for `task`'s run in a queued prompt, oldest first, or with those of a prompt
+/// typed but not yet submitted after every queued one when `queued_first`.
+fn unread_words(tx: &Connection, task: i64, queued_first: bool) -> rusqlite::Result<Vec<Words>> {
     let rows: Vec<(String, Spoken)> = tx
         .prepare(
             "SELECT says.said, say_speakers.outbox IS NOT NULL, say_speakers.task FROM says
                CROSS JOIN outbox ON outbox.id = says.outbox
                LEFT JOIN say_speakers ON say_speakers.outbox = outbox.id
-             WHERE outbox.task = ?1 AND outbox.state IN ('queued', 'attempted') ORDER BY outbox.id",
+             WHERE outbox.task = ?1 AND outbox.state IN ('queued', 'attempted')
+             ORDER BY ?2 AND outbox.state = 'attempted', outbox.id",
         )?
-        .query_map([task], |row| {
+        .query_map(params![task, queued_first], |row| {
             Ok((
                 row.get(0)?,
                 match (row.get::<_, bool>(1)?, row.get::<_, Option<i64>>(2)?) {
@@ -148,7 +150,7 @@ pub(crate) fn unread_words(tx: &Connection, task: i64) -> rusqlite::Result<Vec<W
 
 /// Why a `result` of `task`'s run is refused while words wait for it, if any do.
 pub(crate) fn result_refusal(tx: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
-    let words = unread_words(tx, task)?;
+    let words = unread_words(tx, task, false)?;
     if words.is_empty() {
         return Ok(None);
     }
@@ -170,7 +172,8 @@ pub(crate) fn ending_reason(
     if reason.is_some_and(|reason| reason.contains(NO_RUN_READ)) {
         return Ok(reason.map(str::to_owned));
     }
-    let Some(first) = unread_words(tx, task)?.into_iter().next() else {
+    // A prompt typed but not yet submitted may be read already, so words still queued come first.
+    let Some(first) = unread_words(tx, task, true)?.into_iter().next() else {
         return Ok(reason.map(str::to_owned));
     };
     let note = first.noted();

@@ -15,6 +15,9 @@ pub(super) fn apply(
     adds: &mut Adds,
     unapplied: &mut VecDeque<Line>,
 ) -> Result<Pass, Error> {
+    if wake::woken(&line) {
+        return Ok(Pass::Woken);
+    }
     // A search writes nothing, so it needs no call id.
     if let Ok(call) = serde_json::from_str::<Call>(&calls::inner(&line.text))
         && call.tool == "search"
@@ -198,6 +201,10 @@ impl Lines<'_> {
                     let Ok(line) = self.socket.try_recv() else {
                         break;
                     };
+                    if wake::woken(&line) {
+                        wake::seen();
+                        continue;
+                    }
                     // Before its call id is stored, so a refused write stores nothing.
                     match checked(&calls::parts(&line.text).1, line.peer) {
                         Ok(run) => (line, run),
