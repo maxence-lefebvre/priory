@@ -1,7 +1,7 @@
 // The frame around a page: the stale strip, the top bar, the places and the grid the page sits in.
-import { memo, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { pick } from "../appearance.js";
+import { mode, pick } from "../appearance.js";
 import { navPanels, panelHref } from "../frame.js";
 import { PANELS } from "../pages.js";
 import { oldestRead, unread } from "../queries.js";
@@ -48,25 +48,20 @@ const StaleStrip = memo(function StaleStrip({ onRetry }) {
 // The book with its ribbon, from design/logo/mark.svg.
 const MARK = "M6 2h16a2 2 0 0 1 2 2v18H6Z M8 24h8v4H8Z M10 6h6a4 4 0 0 1 0 8h-3v4h-3Z M13 9h3a1 1 0 0 1 0 2h-3Z";
 
-/** Whether the page shows dark now: pinned, or the system's while it follows it. */
-const darkNow = () => {
-  const mode = document.documentElement.dataset.mode;
-  return mode === "dark" || (mode !== "light" && Boolean(globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches));
+const SYSTEM_DARK = "(prefers-color-scheme: dark)";
+const systemDark = () => Boolean(globalThis.matchMedia?.(SYSTEM_DARK).matches);
+const watchSystem = (changed) => {
+  const query = globalThis.matchMedia?.(SYSTEM_DARK);
+  query?.addEventListener("change", changed);
+  return () => query?.removeEventListener("change", changed);
 };
 
-/** The moon pins dark and the sun pins light; Appearance keeps System beside them. */
+/** The moon pins dark and the sun pins light; Appearance keeps System beside them, and either one's pick shows here. */
 const ModeButton = memo(function ModeButton() {
-  const [dark, setDark] = useState(() => typeof document !== "undefined" && darkNow());
-  useEffect(() => {
-    const query = matchMedia("(prefers-color-scheme: dark)");
-    const changed = () => setDark(darkNow());
-    query.addEventListener("change", changed);
-    return () => query.removeEventListener("change", changed);
-  }, []);
-  const flip = () => {
-    pick("mode", dark ? "light" : "dark");
-    setDark(!dark);
-  };
+  const pinned = useStore(mode);
+  const system = useSyncExternalStore(watchSystem, systemDark, () => false);
+  const dark = pinned === "dark" || (pinned !== "light" && system);
+  const flip = () => pick("mode", dark ? "light" : "dark");
   const label = dark ? "Use light mode" : "Use dark mode";
   return <button type="button" className="iconbtn" data-action="mode" aria-label={label} title={label} onClick={flip}><Icon name={dark ? "sun" : "moon"} size="s20" /></button>;
 });

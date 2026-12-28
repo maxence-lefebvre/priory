@@ -68,12 +68,12 @@ test("the navigation marks the page's entry", () => {
 });
 
 test("a list becomes the one a detail goes back to, and a detail leaves it", () => {
-  const list = step(START, "/?list=asks", {});
-  assert.deepEqual(list, { list: "desk", listUrl: "/?list=asks", from: "/?list=asks" });
+  const list = step(START, "/?list=quick", {});
+  assert.deepEqual(list, { list: "desk", listUrl: "/?list=quick", from: "/?list=quick" });
   assert.equal(step(list, "/tasks/3", {}), list);
   assert.deepEqual(step(list, "/work?view=machine", {}), { ...list, from: "/work?view=machine" });
-  assert.deepEqual(entryOf(list, "/asks/4"), { list: "desk", listUrl: "/?list=asks" });
-  assert.deepEqual(entryOf(list, "/tasks/3"), { from: "/?list=asks" });
+  assert.deepEqual(entryOf(list, "/asks/4"), { list: "desk", listUrl: "/?list=quick" });
+  assert.deepEqual(entryOf(list, "/tasks/3"), { from: "/?list=quick" });
   assert.deepEqual(entryOf(list, "/runs"), {});
 });
 

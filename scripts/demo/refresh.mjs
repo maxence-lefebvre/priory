@@ -504,15 +504,15 @@ await hooked("the top bar holds the places and Settings, the bottom bar Add, and
   return /^\/ \/work \/history\S* \/abbots \/menu$/.test(top) && !missing.length ? true : { top, missing };
 });
 
-// A phone's Desk is a card, which scrolls only once its turn is taller than the screen.
+// A phone's Desk is the reader, which scrolls only once its turn is taller than the screen.
 await screen(390, 500);
-await hooked("Back keeps the scroll of the Desk's card and of a task", "/?card=ask%3A3", 'document.querySelector("#app .scroll a[href^=\'/tasks/\']")', {}, async () => {
+await hooked("Back keeps the scroll of the Desk's reader and of a task", "/?card=ask%3A3", 'document.querySelector("#app .rbar a[href^=\'/tasks/\']")', {}, async () => {
   const scroll = (top) => evaluate(`document.querySelector("#app .scroll").scrollTop ${top === undefined ? "" : `= ${top}`}`);
   await sleep(1500);
   await scroll(200);
   await sleep(200);
   const left = await scroll();
-  await evaluate(`document.querySelector('#app .scroll a[href^="/tasks/"]').click()`);
+  await evaluate(`document.querySelector('#app .rbar a[href^="/tasks/"]').click()`);
   await until(SAYS + ' || document.querySelector("#task-scroll")', "a task");
   await sleep(500);
   const opened = await scroll();
@@ -524,7 +524,7 @@ await hooked("Back keeps the scroll of the Desk's card and of a task", "/?card=a
   await evaluate("history.forward()");
   await sleep(800);
   const task = await scroll();
-  // A task opens at its open ask, so only the card's scroll and the one left on the task count.
+  // A task opens at its open ask, so only the reader's scroll and the one left on the task count.
   return left > 0 && card === left && task > 0 ? true : { left, opened, card, task };
 });
 await screen(1440, 900);

@@ -11,8 +11,12 @@ const to = (path, set, query, drop, hash) => {
   return `${path}${text ? `?${text}` : ""}${hash}`;
 };
 
-/** The Desk's lists, by the Asks list's view each took: the person's turns, then the asks by state. */
-const DECK_LISTS = { open: "yours", snoozed: "snoozed", answered: "answered", all: "asks" };
+/** Where each retired list of the Desk, or view of the Asks list, lands: a Desk filter, or History's filter of asks. */
+const DECK_LISTS = { open: ["/", "all"], yours: ["/", "all"], snoozed: ["/", "later"], answered: ["/history", "answered"], all: ["/history", "asks"], asks: ["/history", "asks"] };
+const deckList = (name, query, drop, hash) => {
+  const [path, value] = DECK_LISTS[name] ?? DECK_LISTS.open;
+  return to(path, path === "/" ? { list: value } : { kind: value }, query, path === "/" ? drop : [...drop, "list"], hash);
+};
 
 // The factory menu took these pages: More, Flows, Memories and Settings.
 const MENU = { more: "/menu", workflow: "/menu/workflows", memories: "/menu/memories" };
@@ -43,13 +47,15 @@ export function moved(href, owners = null) {
   if (first === "settings") return to(`/menu/${id === "notifications" ? "notifications" : "appearance"}`, {}, query, [], hash);
   const view = query.get("view");
   const work = (group) => to("/work", group ? { group } : {}, query, ["view"], hash);
+  const list = query.get("list");
+  if ((!first || first === "index.html") && list && Object.hasOwn(DECK_LISTS, list) && list !== "open" && list !== "all") return deckList(list, query, [], hash);
   if ((!first || first === "index.html") && DESK[view] !== undefined) return DESK[view] === "" ? to("/", {}, query, ["view"], hash) : work(DESK[view]);
   if (first === "tasks" && !id) return view === "changed" ? to("/history", {}, query, ["view"], hash) : view === "ended" ? to("/history", { kind: "ended" }, query, ["view"], hash) : work(TASKS[view]);
   if (first === "queue" && !id) return view === "ended" ? to("/history", { kind: "ended" }, query, ["view"], hash) : work(QUEUE[view] ?? "room");
   if ((first === "runs" || first === "terminal") && !id) return work("agents");
   if (first === "runbooks") return to(id ? `/work/runbooks/${id}` : "/work/runbooks", {}, query, [], hash);
-  // The deck took the Asks list: its views, facets and older asks are the Desk's lists.
-  if (first === "asks" && !id) return to("/", { list: DECK_LISTS[view] ?? "yours" }, query, ["view"], hash);
+  // The deck took the Asks list's open and snoozed asks, and History its answered and all.
+  if (first === "asks" && !id) return deckList(view ?? "open", query, ["view"], hash);
   if (first === "reports") return to("/history", id ? { report: decoded(id) } : { kind: "report" }, query, [], hash);
   if (first === "costs" && !id) return to("/history", { lens: view === "attention" ? "attention" : "costs" }, query, ["view"], hash);
   if (first === "inbox" && !id) return to("/history", { kind: "unrouted" }, query, ["view"], hash);

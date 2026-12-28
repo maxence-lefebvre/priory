@@ -8,6 +8,7 @@ import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
 import { history as address } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage, deskKey } from "./Desk.jsx";
+import { seedFlows } from "../.storybook/factory.js";
 
 // The Desk's card for each kind of ask: the card shows what the ask's page shows, and its dock
 // answers it. A text over 1 KiB parses in the built Markdown worker, which Storybook does not
@@ -37,18 +38,19 @@ const PLAN = `# Plan: export invoices as PDF
 - A story for the month filter at 390 and 1280 px.
 `;
 const planFile = (text, ask = 3) => ({ ask, revision: 1, step: "plan", run: 8, files: [{ path: "/w/3/.priory/plan.md", text, truncated: false }], comments: [] });
-const task = (text) => ({ id: 3, key: "ENG-412", title: "Export invoices as PDF", repo: "acme/shop", state: "asked", brief: { request: "Export invoices as PDF." }, plan_file: planFile(text), runs: [] });
+const task = (text) => ({ id: 3, key: "ENG-412", title: "Export invoices as PDF", repo: "acme/shop", state: "asked", brief: { request: "Export invoices as PDF." }, plan_file: planFile(text), runs: [{ id: 8, step: "plan", agent: "scout" }] });
 const ask = (fields) => ({ id: 3, task: 3, key: "ENG-412", step: "plan", state: "open", revision: 1, since: ago(40), question: "Approve the plan for the invoice export?", options: ["approve", "revise"], recommendation: "approve", dismissable: false, ...fields });
 const TODO = { kind: "todo", id: 5, what: "Renew the staging certificate", priority: "info", since: ago(30), turn: { party: "you", why: "a to-do" } };
 const itemOf = (one) => ({ kind: "ask", id: one.id, task: one.task, key: one.key, step: one.step, what: one.question, since: one.since, priority: "warning", turn: { party: "you", why: "an ask waits" } });
 const deskOf = (one) => ({ revision: 4, counts: {}, items: [itemOf(one), TODO], ranked: [itemOf(one), TODO], next: null });
 
 const seeded = (one, read = null) => (cache) => {
+  seedFlows(cache);
   cache.setQueryData(keyOf("links"), []);
   cache.setQueryData(keyOf("views"), { factory: "shop", views: { default: { layout: { tabs: [] } } } });
   cache.setQueryData(keyOf("desk"), deskOf(one));
   cache.setQueryData(keyOf("asks"), { asks: [one], bands: [], older: { answered: 0, withdrawn: 0 } });
-  cache.setQueryData(keyOf("queue"), { running: [], waiting: [], asleep: [], up_next: [] });
+  cache.setQueryData(keyOf("queue"), { runner: "desktop", running: [], waiting: [], asleep: [], up_next: [] });
   cache.setQueryData(keyOf("tasks"), { tasks: [], older: 0 });
   cache.setQueryData(history(null).queryKey, { pages: [{ since: Date.now() - 9 * 3600_000, items: [], failures: [], more: false, next: null, revision: 1 }], pageParams: [null] });
   if (read) cache.setQueryData(["task", 3], read);
@@ -64,6 +66,7 @@ export default {
 };
 
 const PLAN_ASK = ask({ approves_plan: true });
+const heldReply = (one) => (request) => ({ ok: "held", ask: { ...one, pending: { call: request.body.call, answer: request.body.option, by: "serve", left_ms: 5000 } } });
 const posts = (server) => server.sent.filter((request) => request.method === "POST" && request.path !== "/api/seen");
 
 // A plan approval with no text: the card shows the whole plan, and approve goes on one tap, held 5 s for Undo.
@@ -187,6 +190,34 @@ export const PlanFailsToLoad = {
   },
 };
 
+// A merge ask: merging cannot be undone, so its option arms on the first tap and sends on the second, with no hold.
+const MERGE_ASK = ask({ step: "merge", risk: ["irreversible"], question: "Merge #279 into main?", text: "Screen readers now announce each glaze colour and which one is selected.\n\n- 4 files, 120 lines\n- 9 checks passed", options: ["merge", "wait"], recommendation: "merge", rationale: "CI is green on the head commit, and the review step passed." });
+const MERGE_TASK = { id: 3, key: "ENG-412", title: "Add labels to the glaze samples", repo: "acme/shop", state: "asked", runs: [{ id: 9, step: "merge", agent: "porter" }] };
+export const MergeAsk = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(MERGE_ASK), server: { "GET /api/tasks/3": MERGE_TASK, "POST /api/asks/3/answer": { ok: "answered", ask: { ...MERGE_ASK, state: "answered", answer: "merge" } } } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const merge = await page.findByRole("button", { name: /^merge/ });
+    await later(600);
+    await step("the first tap arms, the second merges, with no hold", async () => {
+      await tap(merge);
+      await page.findByText(/Tap again to send/);
+      await expect(posts(server)).toEqual([]);
+      await later(600);
+      await tap(page.getByRole("button", { name: /Confirm: merge/ }));
+      await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ option: "merge" })]));
+      await expect(posts(server)[0].body.hold_ms).toBeUndefined();
+    });
+  },
+};
+
+// The same at 1440 px.
+export const MergeAskWide = { ...MergeAsk, globals: { viewport: { value: "desktop" } }, play: undefined };
+
+// The same on a phone, before any tap.
+export const MergeAskUntapped = { ...MergeAsk, play: undefined };
+
 // A command ask: the card shows the command, and its option runs it on the second tap.
 const COMMAND_ASK = ask({ step: "deploy", question: "Deploy ENG-412 to staging?", options: ["deploy", "wait"], recommendation: "deploy", command: { argv: ["./deploy", "staging", "--service", "mailer"], target: "worktree", dir: "/srv/shop", runs: ["deploy"] } });
 export const Command = {
@@ -207,34 +238,122 @@ export const Command = {
   },
 };
 
-// A review ask with pictures and links: two taps, never held.
+// A review ask with pictures and links: two taps, never held, and its links in the rail on a wide screen.
+const REVIEW_ASK = ask({ step: "review", review: true, question: "Do the new pictures look right?", text: "The panel at 390 px and 1280 px, light and dark.\n\n![The card at 390 px](https://example.com/390.png)", options: ["looks right", "change it"], recommendation: "looks right", links: [{ title: "Screenshots, light and dark", url: "https://example.com/shots" }, { title: "The approved mockup", url: "https://example.com/mockup" }] });
+const reviewTwice = async ({ canvasElement, server, step }) => {
+  const page = within(canvasElement);
+  const looks = await page.findByRole("button", { name: /^looks right/ });
+  await later(600);
+  await step("the first tap arms, the second sends, with no hold", async () => {
+    await tap(looks);
+    await page.findByText(/Tap again to send/);
+    await expect(posts(server)).toEqual([]);
+    await later(600);
+    await tap(page.getByRole("button", { name: /Confirm: looks right/ }));
+    await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ option: "looks right" })]));
+    await expect(posts(server)[0].body.hold_ms).toBeUndefined();
+  });
+};
 export const ReviewAsk = {
   globals: { viewport: { value: "phone" } },
-  parameters: { seed: seeded(ask({ step: "review", review: true, question: "Do the new pictures look right?", text: "The panel at 390 px and 1280 px, light and dark.\n\n![The card at 390 px](https://example.com/390.png)", options: ["looks right", "change it"], recommendation: "looks right", links: [{ title: "Screenshots, light and dark", url: "https://example.com/shots" }, { title: "The approved mockup", url: "https://example.com/mockup" }] })) },
+  parameters: { seed: seeded(REVIEW_ASK), server: { "POST /api/asks/3/answer": { ok: "answered", ask: { ...REVIEW_ASK, state: "answered", answer: "looks right" } } } },
+  play: reviewTwice,
 };
 
-// Five options: the dock scrolls them, at a third of the screen at most.
-export const FiveOptions = {
-  globals: { viewport: { value: "phone" } },
-  parameters: { seed: seeded(ask({ step: "implement", question: "Which staging cluster should the search tests use?", text: "The default cluster refused the connection twice.", options: ["staging-a", "staging-b", "staging-c, with the older index", "skip the integration tests", "wait an hour and ask again"], recommendation: "staging-b" })) },
-  play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole("button", { name: /^wait an hour/ });
-    const dock = canvasElement.querySelector(".card .tdock");
-    await expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(innerHeight * 0.34);
-    await expect(dock.scrollHeight).toBeGreaterThan(dock.clientHeight);
+// The same at 1440 px: the rail lists the links beside the text.
+export const ReviewAskWide = {
+  ...ReviewAsk,
+  globals: { viewport: { value: "desktop" } },
+  play: async (context) => {
+    const rail = await within(context.canvasElement).findByRole("complementary", { name: "On this turn" });
+    await expect(within(rail).getByRole("link", { name: "The approved mockup" })).toHaveAttribute("href", "https://example.com/mockup");
+    await reviewTwice(context);
   },
 };
 
-// A long text with pictures, as an agent writes it.
+// Five options, too many for a phone's row: the row keeps the recommended one, starred, and "5 options"
+// opens them all in a sheet, whose options take no tap for 600 ms and answer as the dock's do.
+const FIVE = ask({ step: "implement", question: "Which staging cluster should the search tests use?", text: "The default cluster refused the connection twice.", options: ["staging-a", "staging-b", "staging-c, with the older index", "skip the integration tests", "wait an hour and ask again"], recommendation: "staging-b" });
+export const FiveOptions = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(FIVE), server: { "POST /api/asks/3/answer": heldReply(FIVE) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const all = await page.findByRole("button", { name: "5 options" });
+    await step("the row keeps the recommended option, starred, and nothing in it overflows", async () => {
+      const row = canvasElement.querySelector(".card-opts.fit");
+      await expect(row).toHaveClass("narrow");
+      await expect([...row.querySelectorAll(".opt")].filter((option) => option.checkVisibility()).map((option) => option.dataset.answer)).toEqual(["1"]);
+      await expect(row.querySelector(".kept .star")).toBeTruthy();
+      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+    });
+    await step("5 options opens every option in a sheet, and one tap answers with the hold", async () => {
+      await later(600);
+      await tap(all);
+      const sheet = await within(document.body).findByRole("dialog", { name: /Which staging cluster/ });
+      await expect(within(sheet).getAllByRole("button", { name: /^(staging|skip|wait)/ })).toHaveLength(5);
+      await later(600);
+      const wait = within(sheet).getByRole("button", { name: /^wait an hour/ });
+      // The sheet slides up before it takes a tap.
+      await waitFor(() => expect(wait.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight));
+      await tap(wait);
+      await waitFor(() => expect(posts(server).map((request) => request.body.option)).toEqual(["wait an hour and ask again"]));
+      await waitFor(() => expect(within(document.body).queryByRole("dialog")).toBeNull());
+    });
+  },
+};
+
+// A long text with pictures, as an agent writes it, under the agent's name.
 export const LongTextWithPictures = {
   globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(await page.findByText(/Three customers asked for a per-month file/)).toBeInTheDocument();
+    await expect(page.getByText(/Keeping both doubles the dialog's tests/)).toBeVisible();
+    const text = canvasElement.querySelector(".rtext");
+    await expect(text.getBoundingClientRect().width).toBeLessThanOrEqual(680);
+  },
   parameters: { seed: seeded(ask({ step: "implement", question: "Keep the old export dialog for a release?", text: `${"The new dialog streams each invoice, so an export of 400 invoices holds under 300 MB. ".repeat(4)}\n\n![The old dialog](https://example.com/old.png)\n\n![The new dialog](https://example.com/new.png)\n\n${"Three customers asked for a per-month file, and the new dialog gives it. ".repeat(3)}`, tradeoff: "Keeping both doubles the dialog's tests for one release.", what_waits: "The release notes.", options: ["keep both", "new only"], recommendation: "new only" })) },
 };
+
+// A plan approval with a picture and a video in what the agent asks. The reader takes its full width
+// for a plan, and the rail lists the plan's headings. Storybook serves no chart bundle, so the demo's
+// pictures and Chart.test.jsx show the plan's chart.
+async function shotOf(count) {
+  const canvas = new OffscreenCanvas(640, 400);
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#eef1f5";
+  pen.fillRect(0, 0, 640, 400);
+  pen.fillStyle = "#b8c2ce";
+  for (let at = 0; at < count; at += 1) pen.fillRect(16 + (at % 6) * 101, 16 + Math.floor(at / 6) * 92, 93, 84);
+  return canvas.convertToBlob({ type: "image/png" });
+}
+const MEDIA = [
+  { path: ".priory/after.png", alt: "After: 24 results, with Next", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/3/pictures/0?v=${"c".repeat(64)}`, reason: null },
+  { path: ".priory/walk.mp4", alt: "Paging forward through three pages", kind: "video", media: "video/mp4", bytes: 5_000_000, width: null, height: null, duration_ms: 126_000, url: `/api/asks/3/pictures/1?v=${"d".repeat(64)}`, reason: null },
+];
+const CHART_PLAN = ["# Plan: page the search results", "The results page shows 12 rows and no way on. It will show 24, with Next and Previous.", "| Rows | Now | After |\n| --- | --- | --- |\n| On a page | 12 | 24 |\n| Ways on | none | Next, Previous |", "## How I prove it", "A story pages forward at 390 and 1280 px."].join("\n\n");
+const CHART_ASK = ask({ approves_plan: true, question: "Approve the plan for paged search results?", text: "The page after the change, and a walk through three pages:\n\n![After: 24 results, with Next](.priory/after.png)\n\n![Paging forward through three pages](.priory/walk.mp4)", pictures: MEDIA });
+export const PlanWithPictures = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { seed: seeded(CHART_ASK, task(CHART_PLAN)), server: { "/api/asks/3/pictures/0": () => shotOf(24) } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(await page.findByRole("img", { name: "After: 24 results, with Next" })).toBeInTheDocument();
+    await expect(page.getByRole("button", { name: /^Play video Paging forward through three pages/ })).toBeVisible();
+    await expect(canvasElement.querySelector(".rtext table")).not.toBeNull();
+    await expect(canvasElement.querySelector(".reading")).toHaveClass("wide");
+    const rail = page.getByRole("complementary", { name: "On this turn" });
+    await waitFor(() => expect(within(rail).getByRole("button", { name: "How I prove it" })).toBeVisible());
+  },
+};
+
+// The same on a phone.
+export const PlanWithPicturesOnAPhone = { ...PlanWithPictures, globals: { viewport: { value: "phone" } }, play: undefined };
 
 // Two answers held at once: Z takes back the one given last, whose Undo shows Z, then the one before.
 const FIRST = ask({ step: "implement", question: "Which staging cluster for the search tests?", options: ["staging-a", "staging-b"], recommendation: "staging-b" });
 const SECOND = ask({ id: 4, task: 4, key: "ENG-413", step: "implement", question: "Retry the flaky export test?", options: ["retry", "skip"], recommendation: "retry" });
-const heldReply = (one) => (request) => ({ ok: "held", ask: { ...one, pending: { call: request.body.call, answer: request.body.option, by: "serve", left_ms: 5000 } } });
 const marked = (element) => [...element.querySelectorAll(".sent")].filter((strip) => strip.querySelector('[aria-keyshortcuts="Z"]')).map((strip) => strip.dataset.ask);
 const deletes = (server) => server.sent.filter((request) => request.method === "DELETE").map((request) => request.path.split("/")[3]);
 // The Desk as the app draws it, following the address as the person moves between cards, with its keys.
