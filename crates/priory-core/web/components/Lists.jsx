@@ -94,9 +94,9 @@ function useScroller(href) {
 }
 
 /** A list panel of rows under its title, beside other panels. */
-export function RowsList({ label, href, views, children }) {
+export function RowsList({ label, href, bar = null, views, children }) {
   const scroller = useScroller(href);
-  return <div className="list" role="region" aria-label={label}><TitleBar title={label} />{views}<div className="scroll" ref={scroller}>{children}</div></div>;
+  return <div className="list" role="region" aria-label={label}><TitleBar title={label}>{bar}</TitleBar>{views}<div className="scroll" ref={scroller}>{children}</div></div>;
 }
 
 /** The same list alone on a phone. */

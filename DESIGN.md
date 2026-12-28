@@ -1255,7 +1255,7 @@ otherwise.
 - **An option that cannot be undone arms first.** [Principle 8](#principles) is the rule: an
   answer that can be undone goes out on one tap, held 5 s for Undo. Only an irreversible ask's
   option, a command's, a review ask's and another runner's arm first. The first tap arms it: it turns solid `--emph` with a 3 px
-  `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "Cancels in 4 s", and a
+  `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "This press lapses in 4 s", and a
   24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. Under reduced
   motion it stays full. The other options dim their text to `--text-3`. A second tap on it within the 4 s sends at
   once, with no undo bar. A second tap within 250 ms of the first does nothing, so an accidental
