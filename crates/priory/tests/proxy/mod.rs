@@ -21,6 +21,8 @@ struct Shared {
     pace: Mutex<Option<(u64, Duration)>>,
     changed: Condvar,
     streams: Mutex<Vec<TcpStream>>,
+    /// Exchanges and bytes from the client, then to it.
+    pub counts: Mutex<[u64; 4]>,
 }
 
 pub struct Proxy {
@@ -42,6 +44,7 @@ impl Proxy {
             pace: Mutex::new(None),
             changed: Condvar::new(),
             streams: Mutex::new(Vec::new()),
+            counts: Mutex::new([0; 4]),
         });
         let accepting = Arc::clone(&shared);
         std::thread::spawn(move || {
@@ -55,12 +58,15 @@ impl Proxy {
                 let mut streams = accepting.streams.lock().unwrap();
                 streams.extend([client.try_clone().unwrap(), server.try_clone().unwrap()]);
                 drop(streams);
-                for (from, to) in [
+                for (up, (from, to)) in [
                     (client.try_clone().unwrap(), server.try_clone().unwrap()),
                     (server, client),
-                ] {
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     let shared = Arc::clone(&accepting);
-                    std::thread::spawn(move || pipe(from, to, &shared));
+                    std::thread::spawn(move || pipe(from, to, &shared, up * 2));
                 }
             }
         });
@@ -75,6 +81,12 @@ impl Proxy {
     #[allow(dead_code, reason = "the log suite slows no link")]
     pub fn slow(&self, bytes_per_second: u64, delay: Duration) {
         *self.shared.pace.lock().unwrap() = Some((bytes_per_second, delay));
+    }
+
+    /// Exchanges and bytes from the client, then to it, since the start.
+    #[allow(dead_code)]
+    pub fn counts(&self) -> [u64; 4] {
+        *self.shared.counts.lock().unwrap()
     }
 
     pub fn set(&self, link: Link) {
@@ -94,7 +106,8 @@ impl Drop for Proxy {
     }
 }
 
-fn pipe(mut from: TcpStream, mut to: TcpStream, shared: &Shared) {
+fn pipe(mut from: TcpStream, mut to: TcpStream, shared: &Shared, at: usize) {
+    let old = std::env::var_os("MEASURE_OLD_PROXY").is_some();
     let mut buffer = [0; 16 * 1024];
     let mut last = Instant::now();
     loop {
@@ -102,15 +115,23 @@ fn pipe(mut from: TcpStream, mut to: TcpStream, shared: &Shared) {
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
-        // Copied out, so one connection's wait holds up no other.
-        let pace = *shared.pace.lock().unwrap();
+        let held = shared.pace.lock().unwrap();
+        let pace = *held;
+        let held = old.then_some(held);
         if let Some((rate, delay)) = pace {
+            let mut counts = shared.counts.lock().unwrap();
+            counts[at + 1] += read as u64;
             // A pause longer than the delay starts a new exchange, which crosses the distance.
             if last.elapsed() > delay {
+                counts[at] += 1;
+                drop(counts);
                 std::thread::sleep(delay);
+            } else {
+                drop(counts);
             }
             std::thread::sleep(Duration::from_secs_f64(read as f64 / rate as f64));
         }
+        drop(held);
         last = Instant::now();
         let mut link = shared.link.lock().unwrap();
         while *link == Link::Frozen {

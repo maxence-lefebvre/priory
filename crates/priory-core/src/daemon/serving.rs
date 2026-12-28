@@ -112,7 +112,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         Held::Lock(Some(lock)) => runtime::listen(&home, lock)?,
         Held::Lock(None) => return Err("the daemon runs without its lock".into()),
     };
-    wake::listen(factory, &home);
+    if std::env::var_os("MEASURE_NO_WAKE").is_none() {
+        wake::listen(factory, &home);
+    }
     sweep::move_back(&home);
     let headers = otlp::header_file(factory, &home, "otlp-headers")?;
     let server = match factory.serve() {
@@ -356,6 +358,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                     }
                 }
             }
+        }
+        if std::env::var_os("MEASURE_PASSES").is_some() {
+            eprintln!("measure: pass");
         }
         if runtime::stopping() {
             let trace = live.trace(&trace);

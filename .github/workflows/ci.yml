@@ -237,6 +237,51 @@ jobs:
           cargo test -p priory --features postgres --test check
           cargo test -p priory --features postgres --test runtime partition::
 
+  # Temporary: measures the picture test at four builds.
+  measure-pictures:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build:
+          - { name: parent, env: "MEASURE_NO_WAKE=1 MEASURE_OLD_PROXY=1" }
+          - { name: parent-new-proxy, env: "MEASURE_NO_WAKE=1" }
+          - { name: wake, env: "" }
+          - { name: wake-old-proxy, env: "MEASURE_OLD_PROXY=1" }
+    name: measure (${{ matrix.build.name }})
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: priory
+          POSTGRES_PASSWORD: priory
+          POSTGRES_DB: priory
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install tmux for the runtime tests
+        timeout-minutes: 3
+        run: command -v tmux || (sudo apt-get $APT update && sudo apt-get $APT install -y tmux)
+      - run: cargo test -p priory --features postgres --test runtime --no-run
+      - name: Run the picture test 10 times
+        env:
+          PRIORY_TEST_POSTGRES_URL: postgresql://priory:priory@127.0.0.1:5432/priory?sslmode=disable
+        run: |
+          failed=0
+          for run in $(seq 10); do
+            env ${{ matrix.build.env }} cargo test -p priory --features postgres --test runtime partition::pictures::an_ask_reaches -- --nocapture > out.txt 2>&1 || failed=$((failed + 1))
+            grep -E "^measure:|test result" out.txt
+          done
+          echo "measure: ${{ matrix.build.name }} failed $failed of 10"
+
   # A live run across an upgrade from main's build to this branch plus an additive migration,
   # and a rollback to main's build.
   live-upgrade:
