@@ -126,10 +126,11 @@ another key, so no claim shows it. Each runner keeps the other runners' newest
 [`priory.watch.posted`](../reference/events.md#priorywatchposted), which lists each task's
 subscriptions and branches. Before it claims a comment's task request, a runner checks, in order:
 
-1. A task of its own owns the pull request: the request joins that task, and the runner claims
-   nothing.
-2. Another runner's posting, at most 7 days old, lists the pull request or its head branch: the
-   request is `elsewhere`, and that runner's task gets it.
+1. A task of its own owns the pull request, more than by
+   [waiting for its merge](waits.md#a-wait-claims-no-work): the request joins that task, and the
+   runner claims nothing.
+2. Another runner's posting, at most 7 days old, lists the pull request or its head branch, other
+   than with `only_waits`: the request is `elsewhere`, and that runner's task gets it.
 3. Otherwise it claims the key, as above, so a pull request no task owns gets one task.
 
 A task's branch is in its runner's posting from its first run, so a pull request a task opened is

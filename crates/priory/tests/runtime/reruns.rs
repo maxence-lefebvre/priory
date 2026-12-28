@@ -117,6 +117,10 @@ fn a_rerun_that_fails_again_wakes_the_agent_once_then_asks_and_a_green_rerun_wit
     assert_eq!(asks[0]["id"], "ci-rerun-exhausted-1-4");
     assert_eq!(asks[0]["title"], "ci-rerun-exhausted: test (failure)");
     assert_eq!(
+        asks[0]["links"],
+        json!([{ "title": "owner/repo#7", "url": "https://github.com/owner/repo/pull/7", "kind": "page" }])
+    );
+    assert_eq!(
         asks[0]["question"],
         "The rerun of the checks at abc0000 failed again with no new commit, after the worker \
          was asked to look into the same failure there. What should the worker do? The red \
