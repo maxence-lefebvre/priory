@@ -58,15 +58,14 @@ fn a_run_with_a_network_list_gets_no_network_its_own_socket_and_the_proxy_variab
         !run.contains(&format!("--bind {} ", folder.display())),
         "{run}"
     );
-    let socket = own.join(format!(
-        "{}",
+    let socket = own.join(
         fs::read_dir(&own)
             .unwrap()
             .flatten()
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .find(|name| name.ends_with(".sock") && name != "proxy.sock")
-            .expect("the run's socket")
-    ));
+            .expect("the run's socket"),
+    );
     let names = fake_log(&setup, "env.log");
     for kept in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY"] {
         assert!(names.iter().any(|name| name == kept), "{kept}: {names:?}");
