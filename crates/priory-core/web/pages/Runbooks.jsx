@@ -7,6 +7,9 @@ import { memo, useEffect, useRef, useState } from "react";
 import { adding, changeAdd, openAdd } from "../components/AddSheet.jsx";
 import { Countdown } from "../components/Countdown.jsx";
 import { Icon } from "../components/Icon.jsx";
+import { Rung, Segments } from "../components/Ladder.jsx";
+import { TitleBar } from "../components/TitleBar.jsx";
+import { bookRung, ladderWords } from "../ladder.js";
 import { openKeys } from "../components/KeysSheet.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Time } from "../components/Text.jsx";
@@ -19,10 +22,13 @@ import { armedFor, closeRunbook, closing, drawnNotes, drawnSteps, edits, gateSte
 import { forms, openForm, openStep, sendNote, typeNote } from "../runbookform.js";
 import { cursor, cursorOf, showRunbook } from "../runbookkeys.js";
 import { go } from "../router.js";
-import { addressed, filtered, isReady, left, named, picked, progressWords, prName, prWords, rowId, shownStatus, statusLook, totals } from "../runbooks.js";
+import { addressed, filtered, isReady, named, picked, prName, prWords, rowId, shownStatus, totals } from "../runbooks.js";
 import { session } from "../session.js";
 import { listClass, usePlace } from "./place.js";
 import { once, refocus, StepSide } from "./RunbookStep.jsx";
+
+/** Each step's rung state and word, as the step's row shows its status; a closed step counts for nothing. */
+const rungsOf = (steps) => steps.map((step) => ({ ...bookRung(shownStatus(step)), counted: step.status !== "closed" }));
 
 // A form the person typed in stays open in place of what they pressed: the focus goes to it.
 const toForm = (opened) => {
@@ -62,32 +68,38 @@ export const Runbooks = memo(function Runbooks() {
   const step = book && side?.runbook === book.id && order.some((each) => each.id === side.step);
   const open = size !== "compact" && book && (drafts[book.id] || step);
   return (
-    <div ref={page} className={`${listClass(size, "list page")}${open ? " rbopen" : ""}`}>
+    <div ref={page} className={`${listClass(size, "list page")} rbpage${open ? " rbopen" : ""}`}>
       {size === "compact" ? <BackTop href="/work" label="Work" /> : null}
-      <div className="jhead"><h1>Runbooks</h1>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</div>
+      <TitleBar title="Runbooks" back={size === "compact" ? null : { href: "/work", label: "Work" }}>{runbooks.length ? <span className="meta">{totals(runbooks)}</span> : null}</TitleBar>
       <div className="scroll">
         <Status read={read} />
-        {runbooks.length ? (
-          <div className="rbtabs">
-            <div role="tablist" aria-label="Runbooks" ref={tablist}>
-              {runbooks.map((runbook) => {
-                const { id: tab, title } = named(runbook);
-                return (
-                  <a key={tab} role="tab" href={`/work/runbooks/${tab}`} aria-selected={!form && runbook === shown} onClick={() => openNew(false)}>
-                    <span className="tname">{title}</span><span className="num">{`${left(runbook)} to do`}</span>
-                  </a>
-                );
-              })}
+        <div className={runbooks.length ? "rbcols" : undefined}>
+          {runbooks.length ? (
+            <div className="rbtabs">
+              <div role="tablist" aria-label="Runbooks" aria-orientation="vertical" ref={tablist}>
+                {runbooks.map((runbook) => {
+                  const { id: tab, title } = named(runbook);
+                  const rungs = rungsOf(runbook.steps);
+                  const { done, total } = ladderWords(rungs);
+                  return (
+                    <a key={tab} role="tab" href={`/work/runbooks/${tab}`} aria-selected={!form && runbook === shown} onClick={() => openNew(false)}>
+                      <span className="tname">{title}</span><span className="rbdone"><Segments rungs={rungs} /><span className="num">{`${done} of ${total} steps done`}</span></span>
+                    </a>
+                  );
+                })}
+              </div>
+              <button type="button" id="rb-new" className="btn secondary" aria-expanded={form ? "true" : "false"} onClick={() => openNew(!form)}><Icon name="plus" size="s15" /><span>New runbook</span></button>
             </div>
-            <button type="button" id="rb-new" className="btn secondary" aria-expanded={form ? "true" : "false"} onClick={() => openNew(!form)}><Icon name="plus" size="s15" /><span>New runbook</span></button>
+          ) : null}
+          <div className="rbmain">
+            {said ? <p className="note" role="status">{said}</p> : null}
+            {!said && starting ? <p className="rbopening" role="status">{`Opening ${starting.title}…`}</p> : null}
+            {unknown ? <p className="rbopening" role="status">{`There is no runbook ${id} here.`}</p> : null}
+            {shut ? <p className="rbopening" role="status">{`Closing runbook:${id}…`}</p> : null}
+            {form ? <NewRunbook cancel={runbooks.length ? () => openNew(false) : null} /> : null}
+            {book ? <Runbook key={book.id} runbook={shown} order={order} picked={open && step ? side.step : null} compact={size === "compact"} /> : null}
           </div>
-        ) : null}
-        {said ? <p className="note" role="status">{said}</p> : null}
-        {!said && starting ? <p className="rbopening" role="status">{`Opening ${starting.title}…`}</p> : null}
-        {unknown ? <p className="rbopening" role="status">{`There is no runbook ${id} here.`}</p> : null}
-        {shut ? <p className="rbopening" role="status">{`Closing runbook:${id}…`}</p> : null}
-        {form ? <NewRunbook cancel={runbooks.length ? () => openNew(false) : null} /> : null}
-        {book ? <Runbook key={book.id} runbook={shown} order={order} picked={open && step ? side.step : null} compact={size === "compact"} /> : null}
+        </div>
       </div>
       {book && size !== "compact" ? <RunbookKeys /> : null}
       {book ? <StepSide at={book.id} title={book.title} order={order} compact={size === "compact"} /> : null}
@@ -163,14 +175,14 @@ const Runbook = memo(function Runbook({ runbook, order, picked, compact }) {
   useEffect(() => () => showRunbook({ at: null }), []);
   const note = noteOf(id);
   const opened = runbook.runbook;
-  const { done, total, words } = progressWords(order);
+  const { done, total, words } = ladderWords(rungsOf(order));
   const all = total > 0 && done === total;
   return (
     <section className="rbook" aria-label={title}>
       <div className="rbhead">
         <div>
           <h2>{title} <span className="mono">{tag}</span></h2>
-          <p className="meta">{all ? `${words}.` : <>{words}{runbook.updated ? <>, updated <Time iso={runbook.updated} text={today(runbook.updated) ? clock(runbook.updated) : date(runbook.updated)} /></> : null}.</>} {batch ? <a className="mono" href={`/batches/${batch.id}`}>{batch.key}</a> : <><Opener opened={opened} />{opened.issue ? <> <span className="mono">{opened.issue}</span></> : null}</>}</p>
+          <p className="meta">{runbook.updated ? <>Updated <Time iso={runbook.updated} text={today(runbook.updated) ? clock(runbook.updated) : date(runbook.updated)} />. </> : null}{batch ? <a className="mono" href={`/batches/${batch.id}`}>{batch.key}</a> : <><Opener opened={opened} />{opened.issue ? <> <span className="mono">{opened.issue}</span></> : null}</>}</p>
         </div>
         <div className="rbacts">
           {opened?.talk ? <Talk opened={opened} /> : null}
@@ -179,15 +191,12 @@ const Runbook = memo(function Runbook({ runbook, order, picked, compact }) {
         </div>
       </div>
       {note ? <p className="note" role="status">{note}</p> : null}
-      <div className="rbprog" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={words}><span style={{ width: `${total ? (100 * done) / total : 0}%` }} /></div>
+      <p className="lstate rbprog" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={words}><Segments rungs={rungsOf(order)} /><span aria-hidden="true">{words}</span></p>
       <label className="find rbfind">
         <Icon name="search" size="s15" /><span className="sr">Filter steps</span>
         <input type="search" data-search value={query} placeholder="Filter by title, task or pull request" autoComplete="off" spellCheck="false" onChange={(event) => setQuery(event.target.value)} />
       </label>
-      {steps.length ? <ol className="rbsteps">{steps.flatMap((step) => [
-        ...(step.gates ?? []).map((gate) => <li key={`gate ${step.id} ${gate.after}`} className={`rbgate${gate.met ? " met" : ""}`}><Icon name="lock" size="s15" />{`Step ${step.position} waits on step ${gate.after_position}, ${order[gate.after_position - 1]?.title ?? gate.after}`}</li>),
-        <Step key={step.id ?? step.position} step={step} at={id} order={order} picked={picked === step.id} under={under === cursorOf(step)} />,
-      ])}</ol>
+      {steps.length ? <ol className="ladder rbsteps" aria-label={`Steps of ${title}`}>{steps.map((step) => <Step key={step.id ?? step.position} step={step} at={id} order={order} picked={picked === step.id} under={under === cursorOf(step)} />)}</ol>
         : <p className="empty">{runbook.steps.length ? `No step of ${title} holds “${query.trim()}”.` : "No steps yet."}</p>}
       <Notes at={id} notes={drawnNotes(id, runbook.notes ?? [])} busy={busy} />
     </section>
@@ -264,26 +273,24 @@ function Talk({ opened }) {
 
 const Step = memo(function Step({ step, at, order, picked, under }) {
   const status = shownStatus(step);
-  const [role, icon] = statusLook(status);
   const pulls = step.pull_requests;
   const { open, busy } = useStore(edits);
   const menu = open?.runbook === at && open.step === step.id;
+  const title = step.id ? <button type="button" className="tt" id={rowId(at, step.id, "open")} aria-expanded={picked ? "true" : undefined} onClick={() => toForm(openStep(at, step.id))}>{step.title}</button> : <span className="tt">{step.title}</span>;
+  const tools = <>
+    {step.kind === "stack" ? <span className="lk">{pulls.length ? `${pulls.length} ${pulls.length === 1 ? "PR" : "PRs"}` : "no PR yet"}</span> : null}
+    {step.id ? <button type="button" className="iconbtn menu" id={rowId(at, step.id, "menu")} aria-expanded={menu ? "true" : "false"} aria-label={`Change step ${step.position}`} onClick={() => toggleMenu(at, step.id)}><Icon name="more" size="s20" /></button> : null}
+  </>;
   return (
-    <li className={`rbstep${isReady(step.status) ? " ready" : ""}${picked ? " picked" : ""}${under ? " cursor" : ""}`}>
-      <span className="n num">{step.position}</span>
-      <span className={`rbpill t-${role}`} title={status}><Icon name={icon} size="s15" /><span className="st">{status}</span></span>
-      <span className="rbtitle">
-        {step.id ? <button type="button" className="tt" id={rowId(at, step.id, "open")} aria-expanded={picked ? "true" : undefined} onClick={() => toForm(openStep(at, step.id))}>{step.title}</button> : <span className="tt">{step.title}</span>}
-        {pulls.length ? <span className="rbprs">{pulls.map((pull) => (
-          <span key={pull.pull_request}><a className="mono" href={pull.url} target="_blank" rel="noreferrer">{prName(pull)}</a> {prWords(pull)}</span>
-        ))}</span> : null}
-        {step.command || step.environment ? <span className="rbprs">{step.command ? <code className="cmd">{step.command}</code> : null}{step.environment ? <span className="tag">{step.environment}</span> : null}</span> : null}
-        <span className="rbkeys">{step.entries.map((entry) => (entry.task ? <a key={entry.entry} className="mono" href={`/tasks/${entry.task}`}>{entry.key}</a> : <span key={entry.entry} className="mono">{entry.issue}</span>))}</span>
-      </span>
-      {step.kind === "stack" ? <span className="lk">{pulls.length ? `${pulls.length} ${pulls.length === 1 ? "PR" : "PRs"}` : "no PR yet"}</span> : null}
-      {step.id ? <button type="button" className="iconbtn menu" id={rowId(at, step.id, "menu")} aria-expanded={menu ? "true" : "false"} aria-label={`Change step ${step.position}`} onClick={() => toggleMenu(at, step.id)}><Icon name="more" size="s20" /></button> : null}
+    <Rung rung={{ ...bookRung(status), title }} number={step.position} tools={tools} className={`rbstep${isReady(step.status) ? " ready" : ""}${picked ? " picked" : ""}${under ? " cursor" : ""}`}>
+      {(step.gates ?? []).map((gate) => <p key={gate.after} className={`rbgate${gate.met ? " met" : ""}`}><Icon name="lock" size="s15" />{`Waits on step ${gate.after_position}, ${order[gate.after_position - 1]?.title ?? gate.after}`}</p>)}
+      {pulls.length ? <p className="rbprs">{pulls.map((pull) => (
+        <span key={pull.pull_request}><a className="mono" href={pull.url} target="_blank" rel="noreferrer">{prName(pull)}</a> {prWords(pull)}</span>
+      ))}</p> : null}
+      {step.command || step.environment ? <p className="rbprs">{step.command ? <code className="cmd">{step.command}</code> : null}{step.environment ? <span className="tag">{step.environment}</span> : null}</p> : null}
+      {step.entries.length ? <p className="rbkeys">{step.entries.map((entry) => (entry.task ? <a key={entry.entry} className="mono" href={`/tasks/${entry.task}`}>{entry.key}</a> : <span key={entry.entry} className="mono">{entry.issue}</span>))}</p> : null}
       {menu ? <StepMenu at={at} step={step} order={order} armed={armedFor("remove", at, step.id)} busy={busy} /> : null}
-    </li>
+    </Rung>
   );
 });
 

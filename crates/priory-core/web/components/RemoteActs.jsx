@@ -12,7 +12,7 @@ import { TaskActs } from "./TaskActs.jsx";
  * Say to the agent of task `id`, here or on another runner, whose `generation` the write carries. A done
  * task's say reopens it on the one of its open `pulls` the text names. React keeps the textarea across refreshes.
  */
-export const Say = memo(function Say({ id, generation, pulls, repo }) {
+export const Say = memo(function Say({ id, generation, pulls, repo, label }) {
   const { busy, drafts } = useStore(acts);
   const text = drafts.get(id) ?? "";
   const field = useRef(null);
@@ -29,7 +29,7 @@ export const Say = memo(function Say({ id, generation, pulls, repo }) {
   };
   return (
     <form className="writeform say" onSubmit={submit}>
-      <label className="sr" htmlFor="say">Say to the agent</label>
+      <label className={label ? "saylabel" : "sr"} htmlFor="say">{label ?? "Say to the agent"}</label>
       <textarea id="say" ref={field} name="text" rows="1" placeholder="Say to the agent" value={text} onChange={(event) => draft(id, event.target.value)} />
       <button type="submit" className="btn primary" aria-disabled={busy === id ? "true" : undefined}>Say</button>
     </form>
@@ -38,7 +38,8 @@ export const Say = memo(function Say({ id, generation, pulls, repo }) {
 
 const TONE = { action: "t-action", warn: "t-warn", quiet: "" };
 
-export const RemoteActs = memo(function RemoteActs({ task }) {
+/** `say` false leaves Say to the page, which draws it elsewhere. `only` names the acts it draws, by default all of the task's. */
+export const RemoteActs = memo(function RemoteActs({ task, say = true, only }) {
   const id = remoteId(task);
   const armed = useStore(acts).armed;
   const sent = remoteSent(task);
@@ -48,8 +49,8 @@ export const RemoteActs = memo(function RemoteActs({ task }) {
   }, [armed, id, task.generation]);
   return (
     <>
-      <TaskActs task={id} only={remoteActs(task)} generation={task.generation} />
-      {task.hold === "kept" ? <Say id={id} generation={task.generation} /> : null}
+      <TaskActs task={id} only={only ?? remoteActs(task)} generation={task.generation} />
+      {say && task.hold === "kept" ? <Say id={id} generation={task.generation} /> : null}
       <p className="note acts-note"><Icon name="corner-down-right" size="s15" /><span>{`This task runs on ${task.runner}. An action goes there through the log, and ${task.runner} applies it when it reads it.`}{sent ? <> <span className={TONE[sent.tone]}>{`${sent.text}.`}</span></> : null}</span></p>
     </>
   );

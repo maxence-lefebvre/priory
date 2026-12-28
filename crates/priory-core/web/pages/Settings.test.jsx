@@ -56,7 +56,9 @@ test("Appearance's Mode is one tab stop, on the checked mode, named by its headi
 
 test("a phone's Settings goes back to the factory menu, a wide screen's sits in a list", () => {
   assert.match(at("appearance", "compact"), /^<div class="flat"><div class="top"><a class="back" href="\/menu">/);
-  assert.match(at("appearance", "wide"), /^<div class="list "><div class="scroll"><div class="screen"><h1>Appearance<\/h1>/);
+  assert.match(at("appearance", "wide"), /^<div class="list "><header class="titlebar"><div class="tbrow"><h1>Appearance<\/h1><\/div><\/header><div class="scroll"><div class="screen"><h2 /);
+  assert.match(at("notifications", "wide"), /^<div class="list "><header class="titlebar"><div class="tbrow"><h1>Notifications<\/h1><\/div><\/header>/);
+  assert.match(at("appearance", "compact"), /<div class="screen"><h1>Appearance<\/h1>/, "a phone's screen keeps its own title under the back bar");
 });
 
 test("Notifications says why this device cannot get them, and offers the kinds once on", (t) => {

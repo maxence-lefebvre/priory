@@ -235,6 +235,7 @@ test("a phone shows one machine at a time, with a switch that counts each one's 
   assert.match(html, /<nav class="fswitch" aria-label="Machines"><a href="[^"]*machine=workstation">workstation<span class="fn stop">1<\/span><\/a><a href="[^"]*machine=desktop" aria-current="page">desktop<\/a><\/nav>/);
   assert.doesNotMatch(html, /id="work-machine-workstation"/);
   assert.match(html, /<a class="fcard yours" href="\/tasks\/desktop:linear%3AENG-264" data-key="desktop:linear%3AENG-264">/, "a phone opens the task's page, not a reader");
-  assert.match(html, /<details class="ffold wfind"><summary class="iconbtn" aria-label="Search and filter">/, "the search and the filters wait behind one button");
-  assert.match(draw(t, { href: "/work?q=perf", size: "compact" }), /<details class="ffold wfind" open="">.*aria-label="Search and filter"><svg[^]*?<\/svg><span class="num">1<\/span>/, "a search opens it and counts");
+  assert.match(html, /<details class="ffold wfind"><summary class="iconbtn" aria-label="Filter tasks"><svg class="ico s20" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20"><\/path>/, "the search and the filters wait behind one filter button, not a second search icon");
+  assert.match(html, /<header class="titlebar whead"><div class="tbrow"><p class="meta">[^]*?<\/p><div class="seg wviews"/, "a phone's title bar leaves the title to the top bar");
+  assert.match(draw(t, { href: "/work?q=perf", size: "compact" }), /<details class="ffold wfind" open="">.*aria-label="Filter tasks"><svg[^]*?<\/svg><span class="num">1<\/span>/, "a search opens it and counts");
 });

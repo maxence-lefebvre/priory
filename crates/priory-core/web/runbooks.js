@@ -27,13 +27,6 @@ export function shownStatus(step) {
   return held ? `waits on step ${held.after_position}` : step.status;
 }
 
-/** "3 of 19 done", or "All 19 done." once every step counted is. */
-export function progressWords(steps) {
-  const total = steps.filter((step) => step.status !== "closed").length;
-  const done = steps.filter((step) => ["merged", "done"].includes(step.status)).length;
-  return { done, total, words: total && done === total ? `All ${total} done` : `${done} of ${total} done` };
-}
-
 /** The steps neither done, merged, dropped nor closed. */
 export const left = (runbook) => runbook.steps.filter((step) => !["done", "merged", "dropped", "closed"].includes(step.status)).length;
 

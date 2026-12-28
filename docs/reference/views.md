@@ -97,7 +97,14 @@ opens that run on its task's page.
 
 ![Work on a phone in dark mode: the machine switch, then one machine's band with its stages one under the other.](../images/web-view-work-390-dark.png)
 
-![A running task's page on a 1440 px screen in light mode: "Export invoices as PDF" at its implement step, its runs in the thread, and beside them the live terminal of run 108.](../images/web-view-task-1440-light.png)
+A task's page reads top to bottom: the way back, the task's key and More, which holds Cancel
+task, then the title and its state line, the agent's own words under its face and name with
+Steer, the workflow as a ladder of steps with each run's model, tokens and time, and what
+happened. While an ask waits on you, its title, text, recommendation and trade-off stand in for
+the agent's words, as on the Desk, and the dock answers it. The terminal and About, with what the
+task spent so far, sit beside them on a wide screen, and after the ladder on a phone.
+
+![A running task's page on a 1440 px screen in light mode: "Export invoices as PDF", the agent's words and Steer, its workflow as a ladder at the implement step, and beside them the live terminal and About this task.](../images/web-view-task-1440-light.png)
 
 The `history` panel, History, answers what happened since you last looked at the Desk. It groups
 what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
@@ -159,15 +166,15 @@ items closed in the last 7 days. A person writes to the abbot from the page; a r
 the task, as the Desk's rows do. See [serve.md's Abbots](serve.md#abbots).
 
 The web view's Runbooks page is no panel of a view either: it sits under the factory menu and above
-Journals on the rail. It shows one tab per going batch, with how many of its steps are done, and
-each step: a stack of the batch's entries with every pull request, its review and its checks, and
+Journals on the rail. It lists each going batch beside the open one, with how many of its steps are
+done, and draws each step as a rung of a ladder: a stack of the batch's entries with every pull request, its review and its checks, and
 the status the stack waits on, such as "ready to review" or "lint failing". A person starts,
 edits and closes a runbook that belongs to no batch there, with the pointer or the keys that `?`
 lists. See
 [serve.md's Runbooks](serve.md#runbooks) and
 [docs/design/cockpit-patterns.md](../design/cockpit-patterns.md#the-runbooks-page).
 
-![Runbooks on a 1440 px screen in light mode: the tabs Invoice exports, Quota limits and Review the order history pages, the header "0 of 2 done", a progress bar, the filter, and two numbered steps with their status, title and pull requests.](../images/web-view-runbooks-1440-light.png)
+![Runbooks on a 1440 px screen in light mode: the list of runbooks with their steps done, and beside it the open runbook with its progress words, the filter, and its steps as a ladder, each with its title, status and pull requests.](../images/web-view-runbooks-1440-light.png)
 
 ## The default view
 

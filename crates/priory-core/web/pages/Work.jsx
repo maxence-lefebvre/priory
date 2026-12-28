@@ -26,6 +26,7 @@ import { RemoteActs, Say } from "../components/RemoteActs.jsx";
 import { SLIDE, Settled, keepEscape, plugins, sensors } from "../components/RailAbbots.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
+import { TitleBar } from "../components/TitleBar.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader, TurnSentence } from "../components/Turn.jsx";
@@ -508,25 +509,26 @@ function pick(event, wide) {
   else go(row.dataset.href);
 }
 
-// A phone keeps the search and the filters behind one button, so the floor's runners come next.
-// A search in the address opens it, so the person sees what filters the list.
+// A phone keeps the page's search and filters behind one filter button, so the floor's runners come
+// next, and the top bar's search icon stays the app's only one. A search in the address opens it.
 const Find = memo(function Find({ query, on, children }) {
   return (
     <details className="ffold wfind" open={query ? true : undefined}>
-      <summary className="iconbtn" aria-label="Search and filter"><Icon name="search" size="s20" />{on ? <span className="num">{on}</span> : null}</summary>
+      <summary className="iconbtn" aria-label="Filter tasks"><Icon name="list-filter" size="s20" />{on ? <span className="num">{on}</span> : null}</summary>
       <div className="views"><Search query={query} />{children}</div>
     </details>
   );
 });
 
+// A phone's top bar names the page already, so its title bar holds only the views and the filter.
 const Head = memo(function Head({ at, meta, ended, children }) {
+  const compact = usePlace().size === "compact";
   const views = <Segmented className="seg wviews" options={VIEW_NAMES} value={at.view} label="Arrange the tasks" onPick={(view) => go(withParam(withParam(here(), "group", null), "view", view === "floor" ? null : view))} />;
   return (
-    <div className="whead">
-      <h1>Work</h1>
+    <TitleBar title={compact ? null : "Work"} kind="whead">
       {meta || ended ? <p className="meta">{meta}{meta && ended ? ", " : null}{ended}</p> : null}
       {views}<a className="wbooks" href="/work/runbooks">Runbooks<Icon name="chevron-right" size="s15" /></a>{children}
-    </div>
+    </TitleBar>
   );
 });
 
