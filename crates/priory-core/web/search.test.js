@@ -67,8 +67,9 @@ test("the rows come by group, tasks first and commands last, and a filter keeps 
 
 test("with nothing typed the search offers the pages, the settings and the commands", () => {
   const found = findLocal(localItems({ layout: LAYOUT }), "  ");
-  assert.deepEqual(found.map((item) => item.title), ["Desk", "Work", "Flows", "Runbooks", "Journals", "Memories", "Settings", "Appearance", "Notifications", "Add a task", "Keyboard shortcuts"]);
-  assert.equal(found.find((item) => item.title === "Flows").href, "/menu/workflows", "the Flows tab and the menu's Workflows are one page");
+  assert.deepEqual(found.map((item) => item.title), ["Desk", "Work", "Flows", "Runbooks", "Journals", "Memories", "Settings", "Appearance", "Factory", "Notifications", "Sign out", "Add a task", "Switch theme", "Keyboard shortcuts"]);
+  assert.equal(found.find((item) => item.title === "Appearance").href, "/menu?group=appearance", "a setting opens its group of Settings");
+  assert.equal(found.find((item) => item.title === "Flows").href, "/menu/workflows", "the Flows tab and Settings' Workflows are one page");
 });
 
 test("a page or setting is found by its old name, and says so", () => {

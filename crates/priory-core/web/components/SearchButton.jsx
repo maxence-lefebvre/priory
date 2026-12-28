@@ -9,19 +9,18 @@ let from = null;
 export const searchOpener = () => (from?.isConnected ? from : null);
 const field = () => document.getElementById("search-q");
 
-// The sheets that only show, which the search closes to open over the page: the menu and the shortcuts.
-const SHOWING = ["menu", "shortcuts"];
+// The sheet that only shows, which the search closes to open over the page: the shortcuts.
+const SHOWING = ["shortcuts"];
 
 /**
- * Opens the search, or selects its text when it is open. It closes the menu or the shortcuts sheet
- * first. Another sheet, such as Add or an answer with its draft, keeps the screen.
+ * Opens the search, or selects its text when it is open. It closes the shortcuts sheet first. Another sheet, such as Add or an answer with its draft, keeps the screen.
  */
 export function openSearch() {
   const dialog = document.getElementById("search");
   if (dialog.open) return field()?.select();
   const other = document.querySelector("dialog[open]");
   if (other && !SHOWING.includes(other.id)) return;
-  // The menu gives the focus back to its opener as it closes: the search returns it there.
+  // The sheet gives the focus back to its opener as it closes: the search returns it there.
   other?.close();
   from = document.activeElement;
   dialog.showModal();

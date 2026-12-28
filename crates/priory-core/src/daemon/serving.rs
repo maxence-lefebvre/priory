@@ -19,6 +19,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     };
     if !once {
         beside::record(&db, factory, &home)?;
+        state::checkpoints_timed(&db);
     }
     // A `--once` beside a live daemon leaves that daemon's factory settings and rows alone.
     let beside = lock.is_none() && beside::live(&db, factory, &home)?;
@@ -421,7 +422,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         // A runner back from away reads the log, and so drops the tasks that moved, before any run
         // and before it publishes what it queued meanwhile.
         let drained = link.due().then(|| {
-            let counter = counting.get(&home);
+            let counter = {
+                let _part = ticks::part("token counter");
+                counting.get(&home)
+            };
             // A runner answers no ask before it read the whole log: a task may have moved.
             let mut people = |db: &mut Connection| match trace.runner {
                 None => lines.people(db, &trace),
@@ -439,39 +443,49 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         });
         // What a runner says follows from the whole log, so it says nothing before it read it.
         behind = matches!(drained, Some(Ok(false)));
-        pass!(locked, crate::journals::prune(&db));
+        pass!(locked, {
+            let _part = ticks::part("journals");
+            crate::journals::prune(&db)
+        });
         holds_lines = behind && trace.runner.is_some();
         if let Some(me) = &trace.runner
             && !behind
         {
-            pass!(
-                locked,
+            pass!(locked, {
+                let _part = ticks::part("runner");
                 runners::tick(&mut db, me, factory, intake::now()?, &mut alive)
-            );
+            });
         }
         if let Some(poster) = poster.as_deref().filter(|_| !behind) {
-            pass!(
-                locked,
+            pass!(locked, {
+                let _part = ticks::part("watches");
                 crate::watches::post(
                     &mut db,
                     poster,
                     &factory.runners.keys().cloned().collect(),
                     intake::now()?,
-                    &mut posted
+                    &mut posted,
                 )
-            );
+            });
         }
         if let Some(drained) = drained {
             let tried = drained.and_then(|caught_up| match caught_up {
-                true => runners::flush(&db, &*bus),
+                true => {
+                    let _part = ticks::part("flush");
+                    runners::flush(&db, &*bus)
+                }
                 false => Ok(()),
             });
-            metered(&*bus, tried.as_ref().copied());
+            {
+                let _part = ticks::part("backlog");
+                metered(&*bus, tried.as_ref().copied());
+            }
             let reached = tried.is_ok();
             catching_up = tried.is_err() || (catching_up && behind);
             pass!(locked, link.tried(&db, tried));
             // A pick's request that a lost log refused goes out once the log answers again.
             if reached && redispatch.is_none_or(|after| Instant::now() >= after) {
+                let _part = ticks::part("dispatch");
                 let failed = sections::dispatch(&db, factory, None)?;
                 for error in &failed {
                     eprintln!("priory daemon: {error}");
