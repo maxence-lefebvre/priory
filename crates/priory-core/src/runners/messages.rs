@@ -333,6 +333,7 @@ fn apply_act(
             hold: None,
             text: data["text"].as_str().map(str::to_owned),
             pull_request: None,
+            resume: false,
             expected: None,
             now: false,
             prompt: None,

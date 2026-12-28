@@ -127,6 +127,7 @@ pub(super) fn tend(
                 runtime::Found::Live(_) if vanishing.asked.insert(run.id) => continue,
                 runtime::Found::Live(_) => false,
             };
+            let lost = !died && super::missing::lost(db, factory, &run)?;
             // A dead pane that remain-on-exit keeps holds the session open.
             runtime::kill(&run.tmux);
             if tools::gone(db, &run.session, trace)? {
@@ -134,6 +135,10 @@ pub(super) fn tend(
             }
             if died {
                 tools::lost(db, trace, &run.session, &run.tmux)?;
+                continue;
+            }
+            if lost {
+                super::missing::repair(db, factory, trace, &run)?;
                 continue;
             }
             // A sweep can free the disk the run exited on. It takes several ticks.
