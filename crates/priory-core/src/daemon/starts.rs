@@ -75,6 +75,7 @@ pub(super) fn start(
     jailing: &Result<(), String>,
     admission: &Admission,
     recipes: &mut crate::recipe::Running,
+    making: &mut super::making::Making,
     probes: &mut crate::connectors::Probes,
     kit: crate::kit::Current<'_>,
     attaching: &mut Vec<crate::attach::Attaching>,
@@ -141,7 +142,8 @@ pub(super) fn start(
         let Some(repo) = repo else {
             return Ok(Err(format!("task {} names no repo", admission.task)));
         };
-        match worktree_of(db, trace, runner, home, admission, recipes, repo)? {
+        let running = (&mut *recipes, &mut *making);
+        match worktree_of(db, trace, runner, home, admission, running, repo, name)? {
             Ok(Some(Worktree { path, branch, base })) => {
                 let head = runtime::head(&path, &branch);
                 (path, Some(branch), head, base)
@@ -431,17 +433,24 @@ pub(super) fn start(
         }
         false => None,
     };
-    let checkout = match (head.as_deref().filter(|_| detached), repo) {
-        (Some(head), Some(repo)) => match runtime::checkout(home, repo, &session, head) {
-            Ok(path) => Some(path),
-            Err(reason) => {
+    let (session, checkout) = match (head.as_deref().filter(|_| detached), repo) {
+        (Some(head), Some(repo)) => match making.checkout(admission.task, head) {
+            Some(Ok((session, path))) => (session, Some(path)),
+            Some(Err(reason)) => {
                 return Ok(Err(format!(
                     "step {} cannot check out {head}: {reason}",
                     step.id
                 )));
             }
+            None => {
+                let (home, repo, made) = (home.to_owned(), repo.to_owned(), session.clone());
+                let checked = head.to_owned();
+                let make = move || runtime::checkout(&home, &repo, &made, &checked);
+                making.begin_checkout(db, admission.task, name, (head, &session), make)?;
+                return Ok(Ok(()));
+            }
         },
-        _ => None,
+        _ => (session, None),
     };
     let run = state::start(
         db,
@@ -587,16 +596,18 @@ struct Worktree {
     base: Option<String>,
 }
 
-/// The task's worktree, with the recipe's setup done. None while it waits. The outer error stops
-/// the daemon; the inner one blocks the task.
+/// The task's worktree, with the recipe's setup done. None while it waits, as while a thread makes
+/// it for `agent`'s run. The outer error stops the daemon; the inner one blocks the task.
+#[allow(clippy::too_many_arguments)]
 fn worktree_of(
     db: &mut Connection,
     trace: &crate::trace::Trace,
     runner: Option<&str>,
     home: &Path,
     admission: &Admission,
-    recipes: &mut crate::recipe::Running,
+    (recipes, making): (&mut crate::recipe::Running, &mut super::making::Making),
     repo: &str,
+    agent: &str,
 ) -> Result<Result<Option<Worktree>, String>, Error> {
     let factory = trace.factory;
     let folder = worktree_name(db, runner, admission.task)?;
@@ -604,29 +615,32 @@ fn worktree_of(
     if base.is_some() && parent_moved(db, home, admission.task)? {
         return Ok(Ok(None));
     }
-    let (worktree, branch, added) = match runtime::worktree(
-        home,
-        repo,
-        &folder,
-        base.as_deref(),
-        factory.trust_worktrees(),
-        factory.cloud_repo(repo),
-    ) {
+    let failed = making.failure(admission.task).map(Err);
+    let made = match failed {
+        Some(failed) => failed,
+        None if runtime::worktree_found(home, repo, &folder) => runtime::worktree(
+            home,
+            repo,
+            &folder,
+            base.as_deref(),
+            factory.trust_worktrees(),
+            factory.cloud_repo(repo),
+        ),
+        None => {
+            let (home, made, from) = (home.to_owned(), repo.to_owned(), base.clone());
+            let (vouch, keep) = (factory.trust_worktrees(), factory.cloud_repo(repo));
+            let stacked = (repo, base.is_some());
+            making.begin(db, admission.task, agent, stacked, move || {
+                runtime::worktree(&home, &made, &folder, from.as_deref(), vouch, keep)
+            })?;
+            return Ok(Ok(None));
+        }
+    };
+    let (worktree, branch) = match made {
         Ok((worktree, branch, added)) => {
-            if let runtime::Added::Kept(Some(recovery)) = &added {
-                let tx = db.transaction()?;
-                crate::trace::worktree_recovered(&tx, trace, admission.task, &worktree, recovery)?;
-                tx.commit()?;
-            }
-            let start = added.base();
-            state::set_base(db, admission.task, start, factory.trust_worktrees())?;
-            if base.is_some() && start.is_some() {
-                db.execute(
-                    "UPDATE tasks SET parent_head = ?2 WHERE id = ?1",
-                    rusqlite::params![admission.task, start],
-                )?;
-            }
-            (worktree, branch, added)
+            let stacked = (repo, base.is_some());
+            super::making::found(db, trace, admission.task, stacked, &worktree, &added)?;
+            (worktree, branch)
         }
         Err(reason) if runtime::waits(&reason) => {
             set_reason(db, admission.task, &reason)?;
@@ -634,8 +648,7 @@ fn worktree_of(
         }
         Err(reason) => return Ok(Err(reason)),
     };
-    let task = admission.task;
-    match crate::recipe::before_run(db, factory, home, task, repo, &worktree, &added, recipes)? {
+    match crate::recipe::before_run(db, factory, home, admission.task, recipes)? {
         crate::recipe::Before::Go => {}
         crate::recipe::Before::Waits => return Ok(Ok(None)),
         crate::recipe::Before::Blocked(reason) => return Ok(Err(reason)),

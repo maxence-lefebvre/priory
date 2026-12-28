@@ -300,6 +300,7 @@ fn pass_costs() {
             &Ok(()),
             &mut Vec::new(),
             &mut crate::recipe::Running::default(),
+            &mut super::making::Making::default(),
             &mut crate::connectors::Probes::default(),
             kit.current(),
             &mut Entering::default(),

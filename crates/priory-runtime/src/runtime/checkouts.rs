@@ -2,8 +2,9 @@ use super::*;
 
 /// The task's worktree folder `name` on `priory/<name>`, from the local branch `from` of Priory's
 /// own clone of `repo` (`owner/name`), else from its default branch. The clone has no checkout: a person trusts it and the worktrees
-/// folder once in Claude, which covers its worktrees. A worktree of that clone left on that branch by an interrupted
-/// start is reused. `vouch` reads the default branch's head from GitHub outside the clone, for a base
+/// folder once in Claude, which covers its worktrees. Git makes a new or added-back worktree in a
+/// staging folder, which then moves into place, so a start interrupted midway leaves no half
+/// worktree there; the next start clears what it left. `vouch` reads the default branch's head from GitHub outside the clone, for a base
 /// that no agent chose. `keep_branches` keeps each branch that `origin`
 /// deletes in the clone. The third value says whether the folder was kept, added back, or new.
 pub fn worktree(
@@ -18,6 +19,11 @@ pub fn worktree(
     let clone = home.join("repos").join(repo);
     let branch = format!("priory/{name}");
     let path = home.join("worktrees").join(repo).join(name);
+    // Two starts of a repository not yet cloned clone it once: the other waits for the rename.
+    let cloning = fetching(&clone);
+    let cloning = cloning
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if !clone.exists() {
         // A clone interrupted before the rename leaves only the partial directory, which is replaced.
         // It lives apart from `repos`, where `<name>.partial` can be another repository's clone.
@@ -35,9 +41,11 @@ pub fn worktree(
         })?;
         fs::rename(&partial, &clone).map_err(|error| error.to_string())?;
     }
+    drop(cloning);
     if keep_branches {
         as_one(|| never_prune(&clone));
     }
+    clear_staged(home, repo, name)?;
     if let Some(reason) = mounted_orphan(home, repo, name) {
         return Err(reason);
     }
@@ -75,22 +83,23 @@ pub fn worktree(
         if crate::worktrees::removes_in(&clone) {
             return Err(sweep_removes(repo));
         }
+        let staged = stage(home, repo, RESTORED, name);
         phased("checkout", || {
             // A worktree folder a person deleted stays registered, and git refuses to add it again.
             run(git(&clone).args(["worktree", "prune"]))?;
             run(git(&clone)
                 .args(["worktree", "add", "--quiet"])
-                .arg(&path)
-                .arg(&branch))
+                .arg(&staged)
+                .arg(&branch))?;
+            place(&clone, &staged, &path)
         })?;
         return Ok((path, branch, Added::Restored));
     }
+    // Starts make worktrees on threads of their own: one waits for another's fetch of the clone.
     let fetching = fetching(&clone);
-    let _fetching = match fetching.try_lock() {
-        Ok(guard) => guard,
-        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(TryLockError::WouldBlock) => return Err(sweep_fetches(repo)),
-    };
+    let _fetching = fetching
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let trunk = phased("fetch", || {
         // Before the fetch, which then brings the commit.
         let vouched = (vouch && from.is_none())
@@ -125,17 +134,118 @@ pub fn worktree(
             .trim()
             .to_owned(),
     };
+    // Git locks each new worktree's entry, so another start of the clone adds its own meanwhile.
+    drop(_fetching);
+    let staged = stage(home, repo, NEW, name);
     phased("checkout", || {
         run(git(&clone)
             // An agent can write the clone's replace refs, which would swap the commit's content.
             .arg("--no-replace-objects")
-            // Tracking the trunk would let a bare `git push` with `push.default=upstream` land on it.
-            .args(["worktree", "add", "--quiet", "--no-track", "-b", &branch])
-            .arg(&path)
-            .arg(&start))
+            .args(["worktree", "add", "--quiet", "--detach"])
+            .arg(&staged)
+            .arg(&start))?;
+        // Made once the worktree is whole, so a start that stopped before leaves no branch to
+        // add back. Made from a commit, it tracks no branch, and a bare `git push` lands nowhere.
+        run(git(&staged).args(["switch", "--quiet", "--create", &branch]))?;
+        place(&clone, &staged, &path)
     })?;
     // Not the branch's head: every worktree shares the clone's refs, so an agent can have moved it.
     Ok((path, branch, Added::New(start)))
+}
+
+/// Whether worktree `name` of `repo` is in place, so `worktree` finds it with no clone, fetch or
+/// checkout.
+pub fn worktree_found(home: &Path, repo: &str, name: &str) -> bool {
+    let clone = home.join("repos").join(repo);
+    let path = home.join("worktrees").join(repo).join(name);
+    clone.exists() && path.exists() && !orphaned(&path, &clone)
+}
+
+/// The staging folder of a worktree on a new branch, and of one added back on its branch.
+const NEW: &str = "new";
+const RESTORED: &str = "restored";
+
+/// Where git makes worktree `name` of `repo`, of kind `kind`, before it moves into place.
+fn stage(home: &Path, repo: &str, kind: &str, name: &str) -> PathBuf {
+    home.join("adding").join(repo).join(kind).join(name)
+}
+
+/// Moves the worktree git made at `staged` to `path`, and points git's entry in `clone` at it. A
+/// rename keeps a worktree with submodules, which `git worktree move` refuses.
+fn place(clone: &Path, staged: &Path, path: &Path) -> Result<(), String> {
+    let parent = path.parent().expect("a worktree has a parent");
+    fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    fs::rename(staged, path)
+        .map_err(|error| format!("{} to {}: {error}", staged.display(), path.display()))?;
+    run(git(clone).args(["worktree", "repair"]).arg(path)).map(drop)
+}
+
+/// Clears what a start that stopped midway left of worktree `name` of `repo`: its staging folder
+/// and, for one on a new branch, that branch, which no run used.
+fn clear_staged(home: &Path, repo: &str, name: &str) -> Result<(), String> {
+    let clone = home.join("repos").join(repo);
+    for kind in [NEW, RESTORED] {
+        let staged = stage(home, repo, kind, name);
+        if !staged.exists() {
+            continue;
+        }
+        // The prune below would drop the entry of a worktree the sweep moved aside.
+        if crate::worktrees::removes_in(&clone) {
+            return Err(sweep_removes(repo));
+        }
+        let branch = format!("priory/{name}");
+        let made = run(git(&staged).args(["rev-parse", "HEAD"])).ok();
+        if kind == NEW && made.is_some_and(|made| head(&clone, &branch) == Some(made.trim().into()))
+        {
+            // A worktree's checked-out branch is one `git branch -D` refuses.
+            run(git(&clone).args(["update-ref", "-d", &format!("refs/heads/{branch}")]))?;
+        }
+        if run(git(&clone)
+            .args(["worktree", "remove", "--force", "--force"])
+            .arg(&staged))
+        .is_err()
+        {
+            // An add killed midway leaves its entry locked, which a prune keeps.
+            let _ = run(git(&clone).args(["worktree", "unlock"]).arg(&staged));
+            fs::remove_dir_all(&staged)
+                .map_err(|error| format!("{}: {error}", staged.display()))?;
+            run(git(&clone).args(["worktree", "prune"]))?;
+        }
+    }
+    Ok(())
+}
+
+/// Clears every staging folder a stopped daemon's starts left under Priory `home`, and returns
+/// why each it could not clear stays.
+pub fn clear_all_staged(home: &Path) -> Vec<String> {
+    let folders = |path: &Path| -> Vec<(String, PathBuf)> {
+        fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| {
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    entry.path(),
+                )
+            })
+            .collect()
+    };
+    let mut failed = Vec::new();
+    for (owner, owner_path) in folders(&home.join("adding")) {
+        for (repo_name, repo_path) in folders(&owner_path) {
+            let repo = format!("{owner}/{repo_name}");
+            for kind in [NEW, RESTORED] {
+                for (name, _) in folders(&repo_path.join(kind)) {
+                    if let Err(error) = clear_staged(home, &repo, &name) {
+                        failed.push(format!("worktree {name} of {repo}: {error}"));
+                    }
+                }
+            }
+        }
+    }
+    failed
 }
 
 /// The folder that holds each detached checkout under Priory `home`, one per live run's session.

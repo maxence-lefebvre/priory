@@ -85,6 +85,8 @@ pub(crate) fn admissible<'r>(
              AND NOT EXISTS (SELECT 1 FROM recipes WHERE recipes.task = tasks.id
                AND recipes.ended IS NULL
                AND (recipes.started IS NOT NULL OR recipes.moment = 'teardown'))
+             -- A task waits while a thread makes its worktree.
+             AND NOT EXISTS (SELECT 1 FROM starts WHERE starts.task = tasks.id)
              -- With several runners, only a task whose key the log gives this one, and not one
              -- whose `kept`, or `waiting` after one, it waits to read back. A lead task stays on its ask's runner.
              AND (?1 IS NULL OR tasks.trigger IN (?2, 'priory/consult') OR EXISTS (SELECT 1 FROM claims WHERE claims.key = tasks.key
@@ -500,7 +502,8 @@ pub(crate) fn crowded(
     Ok(None)
 }
 
-/// How many tasks of a `lane` or `trigger` named `name` have a live run.
+/// How many tasks of a `lane` or `trigger` named `name` have a live run, or a worktree a thread
+/// makes for one.
 pub(crate) fn running_in(db: &Connection, kind: &str, name: &str) -> rusqlite::Result<i64> {
     let column = if kind == "lane" {
         "tasks.lane"
@@ -509,8 +512,10 @@ pub(crate) fn running_in(db: &Connection, kind: &str, name: &str) -> rusqlite::R
     };
     db.query_row(
         &format!(
-            "SELECT count(*) FROM runs JOIN tasks ON tasks.id = runs.task
-             WHERE runs.ended IS NULL AND {column} = ?1"
+            "SELECT (SELECT count(*) FROM runs JOIN tasks ON tasks.id = runs.task
+               WHERE runs.ended IS NULL AND {column} = ?1)
+             + (SELECT count(*) FROM starts JOIN tasks ON tasks.id = starts.task
+               WHERE {column} = ?1)"
         ),
         [name],
         |row| row.get(0),

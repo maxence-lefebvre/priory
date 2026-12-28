@@ -16,7 +16,9 @@ at a human step. A held task gets its ask once its hold releases it.
 A run works in the task's repository: its task request's `repo`, else its trigger's, stored when the
 task is created. The daemon creates the worktree on a new branch from the remote's default branch
 (see [home.md](home.md#worktrees)), and stores that commit as the task's `base_sha` the first time,
-so a scorer and a benchmark know where the task started. When the repository has
+so a scorer and a benchmark know where the task started. A clone, a fetch and a checkout take
+seconds on a large repository, so a thread makes a missing worktree outside the tick (see
+[Making the worktree](#making-the-worktree)). When the repository has
 [recipes](#recipes), a setup or resume runs first. The daemon then records the run and task as
 `running`, kills any tmux session `priory-<task id>` an ended run left, and starts the agent's
 harness in a new detached session of that name, in the worktree. Each step starts its own agent's
@@ -114,6 +116,39 @@ reached `SessionStart`: then it is queued again after the one that says the run 
 
 A code step's [`run` action](tools.md#the-run-action) is not a run: it starts a command without
 tmux, an agent or a room check, and a restarted daemon kills that command and fails its step.
+
+## Making the worktree
+
+On a repository of 50,000 files, `git worktree add` takes 1 to 2 seconds. While a tick runs it,
+the daemon reads no message, answer or finished step, so five starts in one tick held the daemon
+for 11 seconds. A start whose worktree is missing therefore hands the clone, the fetch and the
+checkout to a thread, and the tick goes on:
+
+1. The start records a row in `starts` and sets the task's reason to `makes its worktree`. The
+   queue skips the task while the row is there.
+2. The row counts as a live run of the step's agent: against the lane's and the trigger's
+   `max_running`, and for the memory the run needs, which memory grants see too.
+3. A later tick finds the thread done. It records what the start records: the commit the branch
+   starts from, a recovery, and the setup or resume recipe owed. Then it drops the row.
+4. The same tick admits the task again, with every check of a start, and finds the worktree in
+   place. A task cancelled or given away meanwhile starts nothing, and keeps its worktree as a
+   start that waits keeps it.
+
+A step with `checkout = "detached"` gets its run's own checkout the same way, with the reason
+`makes its detached checkout`, and its run takes the session that checkout was made for.
+
+A failed creation blocks the task with git's words, as a start inside the tick did. A fetch that
+timed out makes the task wait, as before. A worktree that is already there, the case of each
+later step, is read inside the tick, since that takes two quick git calls.
+
+Git makes a new or added-back worktree in a staging folder under `adding/`, then the thread moves
+it into place and runs `git worktree repair` (see [home.md](home.md#worktrees)). A new branch is
+made only once the checkout is whole. A daemon that stops while a thread works leaves at most a
+staging folder: at its next start it forgets every row of `starts` and removes each staging folder,
+with the branch a new one made, which no run used. The task then starts again, once.
+
+Several threads can add worktrees of one clone at once, since git locks each new worktree's entry
+while it adds it. Their fetches take turns on the clone's fetch lock.
 
 ## A person's words before a result
 
@@ -340,7 +375,8 @@ The cap is hard: a task of the first band waits too, unlike under the [review li
 A lane or a trigger caps its runs for a service that limits its rate, and an urgent task would hit
 that limit as any other. A task at its cap waits for its lane, not for room, so it never stops a
 lower band's run under `preempt`. Only a lead's or an investigator's task passes the cap. Under
-`fair = "lane"`, the queue passes over a lane at its cap.
+`fair = "lane"`, the queue passes over a lane at its cap. A start whose worktree a thread still
+makes counts as a live run (see [Making the worktree](#making-the-worktree)).
 
 A lane's cap can hold only in a window of the week, its `when`, with `max_running_outside` outside it.
 The daemon reads its clock on each tick. When the window opens with more live runs than the cap, they

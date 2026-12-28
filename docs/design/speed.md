@@ -63,6 +63,20 @@ After fixes 5 and 6, on the same machine, `main` first then the fixes, each from
 Scale 1 on `main` varied from run to run on a shared machine. A write costs at most 16 µs more,
 while each pass saves about 110 ms at scale 10.
 
+After fix 8, on the same machine, `main` first then the fix, each the median of 5 runs of
+`start_speed`: 5 tasks start at once on a repository of 50,000 files.
+
+| What | Before | After |
+| ---- | ------ | ----- |
+| The longest pass while they start | 10.66 s | 0.94 s, at most 1.13 s |
+| Until every run started | 10.88 s | 6.47 s |
+| `git worktree add`, the 5 in all | 9.34 s, one after another | 12.84 s, at the same time |
+
+Before, the runs phase took 10 of the pass's 11 seconds, and `git worktree add` took 9.3 of those,
+about 1.9 s a start. The rest of the pass, about 1 s, is the 5 starts' tmux sessions and writes,
+the same before and after. Together the adds take longer, since they share the disk, but no pass
+waits for them.
+
 ## The ranking
 
 1. **The messages phase on a distant log.** Each pass reads up to 100 messages and acknowledges
@@ -115,6 +129,21 @@ while each pass saves about 110 ms at scale 10.
    and a factory with no summarizer marks every task without a TL;DR skipped in one pass, about
    15 ms a task. Nothing reads the log meanwhile. *Built:* a pass prunes at most 1,000 rows and
    marks at most 500 tasks skipped, in one transaction, and the next pass goes on.
+8. **A start makes its worktree inside the pass.** A clone, a fetch and `git worktree add` run in
+   the runs phase, about 1.9 s a start on 50,000 files, so 5 starts held the daemon for 11 s. A
+   step's detached checkout cost the same again. *Built:* a thread makes the worktree, and the
+   detached checkout, while a `starts` row counts the start against `max_running` and memory
+   grants. A later pass records the worktree and admits the task again, with every check. Git
+   adds it in a staging folder that a stopped daemon's next start clears, so a crash leaves no
+   half worktree (see [runs.md](../daemon/runs.md#making-the-worktree)). *Target:* every pass
+   under 1 s with 5 starts. 4 runs of 5 met it on a machine at load 8. *Left:* an action that
+   adds back a worktree, such as `open-pr`, still adds it inside the pass.
+
+The 10 s `messages` passes on a live daemon are not this cost. At scale 10 the benchmark drains a
+backlog in 0.74 s a pass, under 1 s, and #1224 left them: a daemon of 1.3.150 still logged 4 in
+five minutes, each with 0.8 to 2.5 s in the log. The tick log names the phase and its slowest
+command, a 0 s tmux call, so the rest of the phase is work on the state that the benchmark's seed
+does not hold. Finding it means timing each part of the phase on that daemon.
 
 The hooks and commands an agent runs take 2 to 50 ms, under what a person notices: they need no
 fix. The browser's first draw on a slow phone is not measured yet.
@@ -144,3 +173,6 @@ fix. The browser's first draw on a slow phone is not measured yet.
 5. Built. Profile and cache the Abbots page (fix 4).
 6. Built. Bound the prune and the TL;DR catch-up (fix 7).
 7. Not built. The browser's first draw and a refresh at a 4 times CPU throttle, in the benchmark.
+8. Built. Make a start's worktree and detached checkout on a thread (fix 8).
+9. Not built. Add back an action's worktree on a thread, as fix 8 does for a start's.
+10. Not built. Time each part of the messages phase in the tick log, to find the live 10 s passes.

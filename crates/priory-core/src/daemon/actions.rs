@@ -199,6 +199,8 @@ pub(super) fn parent_moved(db: &mut Connection, home: &Path, task: i64) -> rusql
             "SELECT tasks.base_task, tasks.parent_branch, tasks.parent_head, parent.worktree
              FROM tasks JOIN tasks AS parent ON parent.id = tasks.base_task
              WHERE tasks.id = ?1 AND tasks.parent_head IS NOT NULL
+             -- A start records only the head, which a later pass's start then reads back.
+             AND tasks.parent_branch IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)",
             [task],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

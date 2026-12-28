@@ -102,10 +102,16 @@ pub(crate) fn promised_with(
             row.get::<_, String>(3)?,
         ))
     })?;
-    let granted = room::Need {
+    let mut granted = room::Need {
         memory: granted,
         disk: 0,
     };
+    // A start whose worktree a thread makes holds all its run's need.
+    let mut starts = db.prepare("SELECT agent FROM starts WHERE task IS NOT ?1")?;
+    for agent in starts.query_map([except], |row| row.get::<_, String>(0))? {
+        let agent = factory.agents.get(&agent?);
+        granted = granted.plus(room::need(agent.map(|agent| &agent.value)));
+    }
     runs.try_fold(granted, |sum, run| {
         let (id, agent, tmux, session) = run?;
         let agent = agent.and_then(|name| factory.agents.get(&name));

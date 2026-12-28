@@ -19,6 +19,7 @@ $PRIORY_HOME/
   partial/owner/name/          a clone in progress, renamed into repos/ once complete
   diffs/owner/name.git/        the commits of task diffs, fetched from GitHub (see reference/serve.md#diff)
   worktrees/owner/name/3/      the worktree of task 3, on branch priory/3
+  adding/owner/name/new/3/     a worktree git still makes, moved into worktrees/ once whole
   checkouts/<session>/         a detached checkout of a live run, removed once the run ends
   prompts/                     Codex first prompts (see codex.md)
   handlers/                    where stall handler calls run (see health.md)
@@ -63,6 +64,12 @@ when no work can be lost, and blocks when some could:
 Each switch writes a [`factory.worktree.recovered`](../trace-schema.md#factoryworktreerecovered)
 record. After a person cleans up a blocked worktree, `priory resume <task>` lets the next start put
 it back.
+
+Git adds a new worktree, or one added back, under `adding/<owner>/<name>/new/` or `restored/`,
+then Priory renames it into `worktrees/` and runs `git worktree repair`. A new worktree starts
+detached and gets its branch once its checkout is whole. A start or a daemon that stopped midway
+leaves only that staging folder, which the next start of the task and each daemon start remove,
+with the branch a new one made (see [runs.md](runs.md#making-the-worktree)).
 
 When the folder is gone but the branch remains, as for a revived task whose worktree the sweep
 removed or a retired task, the next start or code step adds the worktree back on that branch. It

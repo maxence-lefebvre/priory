@@ -40,6 +40,7 @@ pub(super) fn tend(
     jailing: &Result<(), String>,
     commands: &mut Vec<(i64, Script)>,
     recipes: &mut crate::recipe::Running,
+    making: &mut super::making::Making,
     probes: &mut crate::connectors::Probes,
     kit: crate::kit::Current<'_>,
     entering: &mut Entering,
@@ -56,7 +57,7 @@ pub(super) fn tend(
     sweeping.forget_repairs(|id| live.iter().any(|run| run.id == id));
     for folder in ["direnv", "news", "checkouts"] {
         priory_runtime::trust::forget(&home.join(folder), &|session| {
-            live.iter().any(|run| run.session == session)
+            live.iter().any(|run| run.session == session) || making.keeps(session)
         });
     }
     priory_runtime::trust::forget(&runtime::consults(home), &|task| {
@@ -284,6 +285,8 @@ pub(super) fn tend(
     crate::abbots::caps::tick(db, factory, home, at)?;
     // Before admission, so a run's slow start never delays another run's Enter.
     entering.tick(db, factory)?;
+    // Before admission, so a task whose worktree a thread made starts in this pass.
+    making.collect(db, trace)?;
     // The last measurement of this tick, for the metrics.
     let mut last = None;
     // Kept tasks whose pane check got no answer: held for the rest of the tick, whatever tmux said,
@@ -409,6 +412,7 @@ pub(super) fn tend(
             jailing,
             &admission,
             recipes,
+            making,
             probes,
             kit,
             attaching,

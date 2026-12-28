@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the real git, found on PATH after this directory. FAKE_DIR/git-fetches gets a line per fetch. FAKE_DIR/git-statuses gets one per status. FAKE_DIR/git-hang makes `fetch` hang in a
 # helper that ignores TERM and keeps stdout open, as a stuck network fetch can. FAKE_DIR/git-hostile
-# holds an `.envrc`: after a fetch into a clone, and after a `worktree add` of priory/1, the ref that
+# holds an `.envrc`: after a fetch into a clone, and after a `worktree add` or `switch` to priory/1, the ref that
 # the daemon could read next points to a commit with it, as another task's agent can arrange.
 # FAKE_DIR/git-ls-remotes gets a line per ls-remote with the ref it asks for, which
 # FAKE_DIR/git-unreachable makes fail.
@@ -18,7 +18,19 @@
 # read or write of remote.origin.prune hang.
 # git-lost-lock holds a count: while it is above 0, a fetch of every branch takes 1 from it and
 # fails as one whose ref another fetch moved. git-lost-lock-also adds another error to that failure.
+# git-hold-worktree makes a `worktree add` run, write a line to git-worktree-held and wait until
+# git-hold-worktree is gone, then end as git did, or fail as a full disk does with git-fail-worktree.
 case " $* " in
+  *" worktree add "*)
+    if [ -e "$FAKE_DIR/git-hold-worktree" ]; then
+      PATH=${PATH#*:} git "$@"
+      code=$?
+      echo held >> "$FAKE_DIR/git-worktree-held"
+      while [ -e "$FAKE_DIR/git-hold-worktree" ]; do sleep 0.1; done
+      if [ -e "$FAKE_DIR/git-fail-worktree" ]; then echo 'fatal: no room for the worktree' >&2; exit 128; fi
+      exit $code
+    fi
+    ;;
   *" status "*)
     echo "$*" >> "$FAKE_DIR/git-statuses"
     if [ -e "$FAKE_DIR/git-hang-status" ] && [[ "$*" = *--untracked-files=all* ]]; then
@@ -97,6 +109,7 @@ moves() {
 }
 case " $* " in
   *" fetch "*) moves "$2" refs/remotes/origin/main >&2 ;;
-  *" worktree add "*" priory/1 "*) moves "$2" refs/heads/priory/1 >&2 ;;
+  *" worktree add "*" priory/1 "* | *" switch --quiet --create priory/1 "*)
+    moves "$2" refs/heads/priory/1 >&2 ;;
 esac
 exit $code

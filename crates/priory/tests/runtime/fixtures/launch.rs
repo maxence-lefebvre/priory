@@ -223,7 +223,11 @@ pub(crate) fn in_lane(
     }
     start_at(setup, now);
     let tasks = setup.until("tasks", |rows| match reason {
-        Some(reason) => rows.iter().any(|row| row[7] == reason),
+        // A start whose worktree is being made counts at once, and runs a pass or two later.
+        Some(reason) => {
+            rows.iter().any(|row| row[7] == reason)
+                && !rows.iter().any(|row| row[7] == "makes its worktree")
+        }
         None => with(rows, 4, "running") == count,
     });
     let states = tasks
