@@ -4,7 +4,7 @@ import { HOLD_MS } from "../asks.js";
 import { SHOWN_MS } from "./Asks.jsx";
 import { fail, late } from "../.storybook/server.js";
 import { mark, probed } from "../.storybook/probe.js";
-import { ago, Following, forget, HEAD, line, wait, writes } from "./ReviewFixtures.jsx";
+import { ago, Following, forget, keepTab, HEAD, line, wait, writes } from "./ReviewFixtures.jsx";
 import { ID, PULL, PULL_REVIEW, pullRoutes } from "./ReviewPullFixtures.jsx";
 import { ARMED_MS } from "../components/PullEnd.jsx";
 
@@ -70,6 +70,7 @@ export default {
   beforeEach: () => {
     forget();
     holdTimers();
+    keepTab("description");
     story.sent = null;
     story.reads = 0;
     return forget;

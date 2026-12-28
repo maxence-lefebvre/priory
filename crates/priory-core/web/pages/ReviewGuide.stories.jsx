@@ -100,6 +100,8 @@ export default {
   parameters: { layout: "fullscreen", server: routes() },
   beforeEach: () => {
     for (const key of Object.keys(localStorage)) if (key.startsWith("priory.review.")) localStorage.removeItem(key);
+    // The guide's stories read with the Guide tab open, as a person who opened it once does.
+    localStorage.setItem("priory.review.tab", "guide");
   },
 };
 
@@ -113,11 +115,12 @@ export const StartsOnOpen = {
       await expect(canvas.getByRole("button", { name: "Do not write this one" })).toBeVisible();
       await expect(starts(server)).toHaveLength(1);
     });
-    const summary = await canvas.findByText("Retries the failed invoice emails.");
+    const summary = canvasElement.querySelector(".rvstrip");
     await waitFor(() => expect(shadowLines(sectionOf(canvasElement, "crates/mailer/src/retry.rs")).length).toBeGreaterThan(0), { timeout: 8000 });
     const before = { summary: topOf(summary), file: topOf(sectionOf(canvasElement, "crates/mailer/src/lib.rs")), focus: document.activeElement };
     await step("the guide arrives, and nothing on the page moved or took the focus", async () => {
       await canvas.findByText("Guide ready: 3 steps, quiz of 2", {}, { timeout: 8000 });
+      await expect(summary.textContent).toContain("The guide is ready");
       await expect(topOf(summary)).toBe(before.summary);
       await expect(topOf(sectionOf(canvasElement, "crates/mailer/src/lib.rs"))).toBe(before.file);
       await expect(document.activeElement).toBe(before.focus);
@@ -245,7 +248,8 @@ export const Walk = {
     await step("J walks on, and the step's file is marked in the tree; no file turns viewed", async () => {
       await userEvent.click(canvas.getByRole("button", { name: /Next: The module is public/ }));
       await canvas.findByRole("heading", { name: "The module is public" });
-      await expect(canvasElement.querySelector(".ftsteps .on").textContent).toBe("2");
+      await userEvent.keyboard("f");
+      await waitFor(() => expect(canvasElement.querySelector(".ftsteps .on").textContent).toBe("2"));
       await expect(canvasElement.querySelector(".rvtreehead").textContent).toContain("0 of 4 viewed");
     });
   },
@@ -258,6 +262,7 @@ export const OutsideTheGuide = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("button", { name: "Outside the guide" }));
     await canvas.findByText(/The guide's steps show 3 of 4 files\. These 1 are in no step/);
+    await userEvent.keyboard("f");
     await waitFor(() => expect([...canvasElement.querySelectorAll('[role="treeitem"]')].map((row) => row.dataset.path)).toEqual(["docs", "docs/mailer.md"]));
     await expect(sectionOf(canvasElement, "docs/mailer.md").querySelector(".dfguide").textContent).toBe("not in the guide");
     // The diff lists the same files as the tree, and the bar names the first of them.
@@ -324,12 +329,14 @@ export const Phone = {
   parameters: { server: routes({ "GET /api/tasks/1/guide": READ }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await waitFor(() => expect(canvas.getByRole("radio", { name: "Guide" })).toHaveAttribute("aria-checked", "true"));
+    // The strip says the guide is ready, and Read it opens its sheet over the code.
+    await tap(await canvas.findByRole("button", { name: "Read it" }));
+    await waitFor(() => expect(canvas.getByRole("button", { name: /^Guide/ })).toHaveAttribute("aria-pressed", "true"));
     // The diff's first file is lib.rs, which step 2 shows.
     await tap(await canvas.findByRole("button", { name: /Walk from step 2/ }));
     await canvas.findByRole("heading", { name: "The module is public" });
     await waitFor(() => expect(shadowLines(canvasElement.querySelector(".gdcard .dfile")).length).toBe(5), { timeout: 8000 });
-    await tap(canvas.getByRole("radio", { name: "Diff" }));
+    await tap(canvas.getByRole("button", { name: "Close the panel" }));
     await tap(await canvas.findByRole("button", { name: /Back to step 2, at line 11/ }));
     await waitFor(() => expect(address.location.search).toContain("line=11"));
   },
@@ -365,10 +372,10 @@ export const QuizWrong = {
 // Every control of the quiz sits in the page's foot, inside the screen, never under the fold.
 const quizInFoot = async (canvasElement, canvas, hand) => {
   await hand(await canvas.findByRole("radio", { name: /1 minute/ }));
-  await hand(within(canvasElement.querySelector(".rvacts")).getByRole("button", { name: /Check/ }));
+  await hand(within(canvasElement.querySelector(".rvpanelfoot")).getByRole("button", { name: /Check/ }));
   await canvas.findByText("Not this one");
-  const foot = within(canvasElement.querySelector(".rvacts"));
-  for (const name of [/Try again/, /Next question/, /Skip/, /Answer/]) {
+  const foot = within(canvasElement.querySelector(".rvpanelfoot"));
+  for (const name of [/Try again/, /Next question/, /Skip/]) {
     const button = foot.getByRole("button", { name });
     const box = button.getBoundingClientRect();
     await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
@@ -390,6 +397,7 @@ export const QuizFootDesktop = {
 };
 
 const phoneQuiz = {
+  args: { href: "/review/1?place=guide" },
   parameters: { server: WRONG },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -403,16 +411,18 @@ export const QuizFootPhone = { ...phoneQuiz, globals: { viewport: { value: "phon
 /** A phone with its keyboard open, 390 by 510. */
 export const QuizFootKeyboard = { ...phoneQuiz, globals: { viewport: { value: "keyboard" } } };
 
-// The four places of a phone's header on one row: each radio at the same top.
+// A phone's tabs and Answer on one row at its foot: each at the same top, none cut, inside the screen.
 const oneRow = async (canvasElement) => {
-  const tops = [...canvasElement.querySelectorAll('.rvtop [role="radio"]')].map((one) => Math.round(one.getBoundingClientRect().top));
-  await expect(tops.length).toBeGreaterThanOrEqual(4);
-  await expect(new Set(tops).size).toBe(1);
-  // No place's word is cut, and the header stays inside the screen.
-  for (const one of canvasElement.querySelectorAll('.rvtop [role="radio"]')) await expect(one.scrollWidth).toBeLessThanOrEqual(one.clientWidth);
-  await expect(canvasElement.querySelector(".rvtop").scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  const row = [...canvasElement.querySelectorAll(".rvnav .rvtab, .rvnav .rvanswer")];
+  const middles = row.map((one) => { const box = one.getBoundingClientRect(); return Math.round(box.top + box.height / 2); });
+  await expect(middles.length).toBeGreaterThanOrEqual(4);
+  await expect(new Set(middles).size).toBe(1);
+  for (const one of row) await expect(one.scrollWidth).toBeLessThanOrEqual(one.clientWidth);
+  for (const one of row) await expect(one.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+  await expect(canvasElement.querySelector(".rvnav").scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 };
 const placesInARow = {
+  args: { href: "/review/1?place=guide" },
   parameters: { server: routes({ "GET /api/tasks/1/guide": READ }) },
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
@@ -421,13 +431,13 @@ const placesInARow = {
     await tap(canvas.getByRole("button", { name: /Walk from step 2/ }));
     await canvas.findByRole("heading", { name: "The module is public" });
     await step("a step", () => oneRow(canvasElement));
-    for (const name of ["Diff", "Files", "Description"]) {
-      await tap(canvas.getByRole("radio", { name }));
+    for (const name of ["Files", "Description", "Guide"]) {
+      await tap(canvas.getByRole("button", { name: new RegExp(`^${name}`) }));
       await step(name, () => oneRow(canvasElement));
     }
   },
 };
-/** At 390 wide, the four places stay on one row in each state. */
+/** At 390 wide, the tabs and Answer stay on one row in each state. */
 export const PlacesInARow = { ...placesInARow, globals: { viewport: { value: "phone" } } };
 /** At 360 wide too. */
 export const PlacesInARowSmall = { ...placesInARow, globals: { viewport: { value: "small" } } };
@@ -436,17 +446,18 @@ export const PlacesInARowSmall = { ...placesInARow, globals: { viewport: { value
 const SHOT = { id: 31, run: 7, kind: "image", caption: "order page", commit_sha: HEAD, bytes: 1000, sha256: "0", created: ago(30), approved: false, viewport: { width: 390, height: 600 }, scheme: "light", before: null };
 const WITH_SHOTS = { ...TASK, results: [{ run: 7, step: "implement", outcome: "done", attachments: [SHOT] }] };
 const PICTURE = () => new Response(new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="390" height="600"><rect width="390" height="600" fill="#eee"/></svg>'], { type: "image/svg+xml" }), { status: 200 });
-/** At 360 wide with screenshots: Guide, Diff, Files, Description and Shots on one row, Shots open too. */
+/** At 360 wide with screenshots: Files, Description, Guide, Shots and Answer on one row, Shots open too. */
 export const FivePlacesInARow = {
   globals: { viewport: { value: "small" } },
+  args: { href: "/review/1?place=guide" },
   parameters: { server: routes({ "GET /api/tasks/1": WITH_SHOTS, "GET /api/tasks/1/guide": READ, "GET /api/evidence/31": PICTURE }) },
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     await canvas.findByText("Guide ready: 3 steps, quiz of 2");
-    await waitFor(() => expect(canvasElement.querySelectorAll('.rvtop [role="radio"]')).toHaveLength(5));
+    await waitFor(() => expect(canvasElement.querySelectorAll(".rvnav .rvtab")).toHaveLength(4));
     await step("ready", () => oneRow(canvasElement));
-    for (const name of ["Diff", "Files", "Description", "Shots", "Guide"]) {
-      await tap(canvas.getByRole("radio", { name }));
+    for (const name of ["Files", "Description", "Screenshots", "Guide"]) {
+      await tap(canvas.getByRole("button", { name: new RegExp(`^${name}`) }));
       await step(name, () => oneRow(canvasElement));
     }
   },
@@ -515,7 +526,7 @@ export const CommentThroughTheGuide = {
       await expect(boxOf(canvas)).toHaveValue(WORDS);
     });
     await step("the end of the review and back: the box and its words stay", async () => {
-      await userEvent.click(within(canvasElement.querySelector(".rvacts")).getByRole("button", { name: /^Answer/ }));
+      await userEvent.click(within(canvasElement.querySelector(".rvtitlebar, .rvnav")).getByRole("button", { name: /^Answer/ }));
       await waitFor(() => expect(address.location.search).toContain("place=send"));
       await wait(300);
       await pressKey("Escape");
@@ -595,6 +606,7 @@ export const BoxThroughOutside = {
       }), WORDS);
     });
     await step("Outside 1 keeps retry.rs in the diff while its box is open", async () => {
+      await userEvent.click(canvas.getByRole("button", { name: /^Files/ }));
       await userEvent.click(canvas.getByRole("radio", { name: "Outside 1" }));
       await waitFor(() => expect(listedFiles(canvasElement)).toEqual(["crates/mailer/src/retry.rs", "docs/mailer.md"]));
       await expect(boxOf(canvas)).toHaveValue(WORDS);
@@ -606,13 +618,14 @@ export const BoxThroughOutside = {
       await waitFor(() => expect(listedFiles(canvasElement)).toHaveLength(4));
       await userEvent.click(within(canvasElement.querySelector(".gdstrip")).getByRole("button", { name: "Outside the guide" }));
       await waitFor(() => expect(listedFiles(canvasElement)).toEqual(["docs/mailer.md"]));
+      await userEvent.click(canvas.getByRole("button", { name: /^Files/ }));
       await userEvent.click(canvas.getByRole("radio", { name: "All 4" }));
       await waitFor(() => expect(listedFiles(canvasElement)).toHaveLength(4));
     });
     await step("a draft opened from the end brings its file back", async () => {
       await userEvent.click(canvas.getByRole("radio", { name: "Outside 1" }));
       await waitFor(() => expect(listedFiles(canvasElement)).toEqual(["docs/mailer.md"]));
-      await userEvent.click(within(canvasElement.querySelector(".rvacts")).getByRole("button", { name: /^Answer/ }));
+      await userEvent.click(within(canvasElement.querySelector(".rvtitlebar, .rvnav")).getByRole("button", { name: /^Answer/ }));
       await userEvent.click((await canvas.findAllByRole("button", { name: /line 35/ })).find((one) => one.classList.contains("outwhere")));
       await waitFor(() => expect(listedFiles(canvasElement)).toHaveLength(4));
       await waitFor(() => expect(canvasElement.querySelector(".rvwhere").textContent).toContain("crates/mailer/src/retry.rs"));
@@ -627,6 +640,7 @@ export const ViewedAtOutside = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText("Guide ready: 3 steps, quiz of 2");
+    await userEvent.click(canvas.getByRole("button", { name: /^Files/ }));
     await userEvent.click(canvas.getByRole("radio", { name: "Outside 1" }));
     await waitFor(() => expect(canvasElement.querySelector(".rvwhere").textContent).toBe("docs/mailer.md, file 1 of 1"));
     document.activeElement?.blur?.();
@@ -711,7 +725,7 @@ const behindState = {
 /** The guide ahead of the diff, at 1440 by 900. */
 export const GuideNewerDesktop = { ...behindState, args: { href: "/review/1?file=crates%2Fmailer%2Fsrc%2Fretry.rs" } };
 /** The guide ahead of the diff, at 390 by 844. */
-export const GuideNewerPhone = { ...behindState, globals: { viewport: { value: "phone" } } };
+export const GuideNewerPhone = { ...behindState, args: { href: "/review/1?place=guide" }, globals: { viewport: { value: "phone" } } };
 
 // A third push after the guide for the second: the guide is stale, and still ahead of the screen's first commit.
 const THIRD = "d00d1e55".padEnd(40, "0");
@@ -753,7 +767,7 @@ const outsideLines = {
 /** What the steps leave out of their own files, at 1440 by 900: counted, and a tap away. */
 export const OutsideLinesDesktop = outsideLines;
 /** The same at 390 by 844. */
-export const OutsideLinesPhone = { ...outsideLines, globals: { viewport: { value: "phone" } } };
+export const OutsideLinesPhone = { ...outsideLines, args: { href: "/review/1?place=guide" }, globals: { viewport: { value: "phone" } } };
 
 // A guide whose steps name every file, docs/mailer.md only in step 3's `more`.
 const EVERY = { ...READ, outside: [], guide: { ...GUIDE, steps: [GUIDE.steps[0], GUIDE.steps[1], { ...GUIDE.steps[2], more: [{ file: "docs/mailer.md", lines: "1-2" }] }] } };
@@ -847,6 +861,7 @@ const inside = async (element) => {
 /** On a phone, a long word wraps in a step's title and in the quiz, and no quiz option holds a link. */
 export const LongWords = {
   globals: { viewport: { value: "phone" } },
+  args: { href: "/review/1?place=guide" },
   parameters: { server: routes({ "GET /api/tasks/1/guide": WORDY }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

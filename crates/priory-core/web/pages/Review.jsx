@@ -1,9 +1,9 @@
 // The review page (DESIGN.md, Review): a task's pull request read inside Priory, or a pull request
 // no task holds, which shows no guide and no screenshots, and ends in Approve, Request changes or
-// Comment. A wide screen shows the task and its description, the files as a tree and the diff side
-// by side; a smaller one shows one place at a time, each keeping its own scroll. Its address names
-// the file and the line. The person comments on lines and screenshots, and sends the comments with
-// the answer in one act.
+// Comment. The code takes the window. Files, Description, Guide and Screenshots are tabs of one
+// panel that opens on request: beside the code on a wide screen, a sheet over it on a phone. Its
+// address names the file, the line and the open tab. The person comments on lines and screenshots,
+// and sends the comments with the answer in one act.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Description } from "../components/Description.jsx";
 import { DiffFile } from "../components/DiffFile.jsx";
@@ -12,12 +12,13 @@ import { GuidePanel, GuideStrip, GuideWalk, startOf, stationName } from "../comp
 import { Icon } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Quiz } from "../components/Quiz.jsx";
+import { PanelTabs, ReviewPanel, usePanelWidth } from "../components/ReviewPanel.jsx";
 import { PullEnd } from "../components/PullEnd.jsx";
 import { ReviewEnd, UndoBar, useReviewSend } from "../components/ReviewEnd.jsx";
 import { Composer, DraftCard, DraftList } from "../components/ReviewNotes.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Shots } from "../components/Shots.jsx";
-import { Bars, Head, Hints, PullNote, openAsk, pullNote, pullTask, retries } from "../components/ReviewHead.jsx";
+import { Bars, Head, Hints, PullNote, TitleRow, openAsk, pullNote, pullTask, retries } from "../components/ReviewHead.jsx";
 import { marked } from "../diffs.js";
 import { filesOf, keysOf, orderOf, treeOf } from "../filetree.js";
 import { searchOf } from "../frame.js";
@@ -38,15 +39,19 @@ import { usePlace } from "./place.js";
 const NO_FILES = [];
 // The keys of what a pull request no task holds does not show: screenshots and the guide.
 const TEAMMATE_OFF = new Set(["s", "j", "k", "0"]);
-const PLACES = [["guide", "Guide"], ["diff", "Diff"], ["files", "Files"], ["description", "Description"]];
-const SHOTS_PLACE = ["shots", "Shots"];
+// The panel's tabs, and the end, which opens in the panel too. Any other place leaves it closed.
+const PANEL = new Set(["files", "description", "guide", "shots", "send"]);
+const TITLES = { files: "Files", description: "Description", guide: "Guide", shots: "Screenshots", send: "Your review" };
+// The tab a wide screen last left open, which a review opened with no tab in its address opens.
+const TAB_KEY = "priory.review.tab";
+const keptTab = () => localStorage.getItem(TAB_KEY) || null;
 const NO_DRAFTS = [];
 // The most pixels of picked lines the writing box keeps in sight above itself.
 const MOST_ABOVE = 200;
 const STYLES = [["split", "Split"], ["unified", "Unified"]];
-// What sits beside the diff on a wide screen: the rail, the first column and the tree. Until the diff is
-// measured, the window's width less these guesses its room, so a file seldom draws twice.
-const BESIDE = 64 + 376 + 264;
+// The diff's own padding. Until the diff is measured, the window less it and an open panel guesses
+// its room, so a file seldom draws twice.
+const BESIDE = 2 * 20;
 // How far, in pixels, the scroll may move and still keep the chosen file.
 const KEPT = 4;
 // The keys the page takes from the tree, which handles the others.
@@ -79,6 +84,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (heldBy != null) replace(`/review/${heldBy}${searchOf(href)}`);
   }, [heldBy, href]);
   const address = useMemo(() => reviewOf(searchOf(href)), [href]);
+  // A pull request no task holds has no guide or screenshots to show.
+  const unshown = (name) => teammate && (name === "guide" || name === "shots");
+  const asked = address.place ?? (wide ? keptTab() : null);
+  const place = asked && !unshown(asked) ? asked : "diff";
+  const [panelWidth, setPanelWidth] = usePanelWidth();
   const [at, setAt] = useState(null);
   useEffect(() => {
     if (!at && task?.diff?.state === "ready") setAt({ base: task.diff.base, head: task.diff.head });
@@ -127,7 +137,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   // A layout the person picked holds; until then, split draws while each side has room.
   const [keptStyle, setKeptStyle] = useState(() => styleOf(localStorage));
   const pickStyle = (next) => (setKeptStyle(next), keepStyle(localStorage, next));
-  const [measured, roomy] = useWidth(SPLIT_WIDTH, innerWidth - BESIDE >= SPLIT_WIDTH);
+  const [measured, roomy] = useWidth(SPLIT_WIDTH, innerWidth - BESIDE - (wide && PANEL.has(place) ? panelWidth : 0) >= SPLIT_WIDTH);
   const style = layoutOf(keptStyle, roomy);
   const [full, setFull] = useState(false);
   const description = useDescription(id, Boolean(task));
@@ -145,6 +155,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const reread = useCallback(() => Promise.all([reads.current.commentsRead.refetch({ throwOnError: true }), reads.current.taskRead.refetch()]).then(([read]) => read.data), []);
   const sender = useReviewSend({ writes, held: review?.held ?? null, sent: review?.sent ?? null, reread, agent: !teammate });
   const screens = useMemo(() => screensOf(task), [task]);
+  // The open tab of the panel, or null while the code has the window.
+  const guided = Boolean(own) && !teammate;
+  const tab = PANEL.has(place) && (place !== "shots" || screens.length > 0) && (place !== "guide" || guided) ? place : null;
   const [shotAt, setShotAt] = useState(0);
   const [picked, setPicked] = useState(null);
   const [writing, setWritingNow] = useState(null);
@@ -244,9 +257,6 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const [root, setRoot] = useState(null);
   const filter = useRef(null);
   const tree0 = useRef(null);
-  // A pull request no task holds has no guide or screenshots to show.
-  const placed = teammate && ["guide", "shots"].includes(address.place) ? null : address.place;
-  const place = placed ?? (address.file || wide ? "diff" : teammate ? "description" : "guide");
   // The file the address names: the one last opened when two read as its path, else the first.
   const [opened, setOpened] = useState(null);
   const named = address.file ? (opened?.path === address.file && entries.includes(opened) ? opened : entries.find((one) => one.path === address.file) ?? null) : null;
@@ -356,8 +366,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     clicked.current = null;
     setOpened(file);
     choose(keyOf.get(file));
-    go(reviewHref(id, { file: file.path }));
-  }, [id, keyOf, choose, only]);
+    // A wide screen keeps its tab open beside the file; a phone's sheet closes over it.
+    go(reviewHref(id, { file: file.path, place: wide ? address.place : null }));
+  }, [id, keyOf, choose, only, wide, address.place]);
   const openPath = useCallback((path) => open(entries.find((one) => one.path === path)), [open, entries]);
   const onLine = useCallback((file, line, side) => {
     clicked.current = `${keyOf.get(file)}:${line}:${side}`;
@@ -459,6 +470,12 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     return undefined;
   }, [cannot, setWriting]);
   const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
+  // A tab opens the panel on itself, or closes it when it is the one open. A wide screen keeps it for the next review.
+  const pickTab = (name) => {
+    const next = tab === name ? "diff" : name;
+    if (wide && name !== "send") localStorage.setItem(TAB_KEY, next === "diff" ? "" : next);
+    toPlace(next);
+  };
   const openDraft = (draft) => {
     if (draft.kind === "shot") {
       const index = screens.findIndex((one) => one.after.id === draft.evidence || one.before?.id === draft.evidence);
@@ -474,24 +491,24 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setPicked({ key, range: selectionOf(lines) });
     clicked.current = null;
     choose(key);
-    replace(reviewHref(id, { file: file.path, line: lines.last, side: lines.side === "LEFT" ? "old" : "new", place: wide ? null : "diff" }));
+    replace(reviewHref(id, { file: file.path, line: lines.last, side: lines.side === "LEFT" ? "old" : "new", place: wide && address.place !== "send" ? address.place : "diff" }));
     return undefined;
   };
   const step = (by) => {
     const at = seen.indexOf(currentNow());
     open(seen[at < 0 ? 0 : at + by]);
   };
-  // A file at a line: on a wide screen the diff goes there; on a phone, so does the Diff place.
-  const openAt = (file, line, side = "new") => {
+  // A file at a line: the diff goes there. A wide screen keeps `keep` open, the tab by default; a phone's sheet closes.
+  const openAt = (file, line, side = "new", keep = address.place) => {
     if (!file) return;
     // A file outside the list on screen brings back every file.
     if (only && !only.has(file)) setTreeShows("all");
     clicked.current = null;
     setOpened(file);
     choose(keyOf.get(file));
-    go(reviewHref(id, { file: file.path, line, side, place: wide ? null : "diff" }));
+    go(reviewHref(id, { file: file.path, line, side, place: wide ? keep : "diff" }));
   };
-  const toStep = (one) => openAt(one?.file, one?.range?.start ?? null, one?.side);
+  const toStep = (one, keep) => openAt(one?.file, one?.range?.start ?? null, one?.side, keep);
   // A station of the walk: a step takes the diff to its lines; on a phone the Guide place shows it.
   const openStation = (next) => {
     walk.go(next);
@@ -500,8 +517,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (next === "outside" && outsideSet.size) setTreeShows("outside");
     else if (walk.station === "outside") setTreeShows("all");
     const target = walk.steps.find((one) => String(one.n) === next);
-    if (wide && target?.file) toStep(target);
+    if (wide && target?.file) toStep(target, "guide");
     // Outside the guide opens its first file, in the tree's order, unless the diff shows one already.
+    let moved = false;
     if (wide && next === "outside" && !outsideSet.has(currentNow())) {
       const first = entries.find((file) => outsideSet.has(file));
       if (first) {
@@ -509,10 +527,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         clicked.current = null;
         setOpened(first);
         choose(keyOf.get(first));
-        go(reviewHref(id, { file: first.path }));
+        go(reviewHref(id, { file: first.path, place: "guide" }));
+        moved = true;
       }
     }
-    if (!wide && next) replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: "guide" }));
+    if (next && !(wide && (target?.file || moved))) replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: "guide" }));
     if (next === "quiz") setTimeout(() => document.querySelector(".qz")?.focus({ preventScroll: true }));
   };
   const walkBy = (by) => {
@@ -582,24 +601,20 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       const range = picked?.range ?? (fileKey ? { start: address.line, end: address.line, side: address.side === "old" ? "deletions" : "additions" } : null);
       if (!range || !hunksOf.current.get(fileKey)) setHint("Pick lines first: click a line number, or move to a line with J or K.");
       else comment(byKey.get(fileKey), range, hunksOf.current.get(fileKey));
-    } else if (key === "s" && screens.length) toPlace(place === "shots" ? "diff" : "shots");
-    else if (key === "f" && place === "shots") toPlace("diff");
+    } else if (key === "s" && screens.length) pickTab("shots");
+    else if (key === "f") pickTab("files");
     else if (key === "z" && sender.pending) sender.undo();
     else if (key === "v") {
       // A held V marks once, and marks the file current at the press.
       const now = currentNow();
       if (now && !event.repeat) onViewed(now, !viewedOf(now));
-    } else if (key === "d") {
-      if (wide && place === "send") {
-        toPlace(null);
-        setFull(true);
-      } else if (wide) setFull(!full);
-      else toPlace(place === "description" ? "diff" : "description");
-    } else if (key === "t") {
-      if (wide) tree0.current?.querySelector('[role="treeitem"][tabindex="0"]')?.focus();
-      else toPlace("files");
+    } else if (key === "d") pickTab("description");
+    else if (key === "t") {
+      // T opens the tree and gives it the focus, on its current row.
+      if (tab !== "files") toPlace("files");
+      setTimeout(() => tree0.current?.querySelector('[role="treeitem"][tabindex="0"]')?.focus());
     } else if (key === "/") {
-      if (!wide) toPlace("files");
+      if (tab !== "files") toPlace("files");
       setTimeout(() => filter.current?.focus());
     } else if (key === "a") toPlace("send");
     else if (key === "j" || key === "k") {
@@ -607,7 +622,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     } else if (key === "0") {
       if (!back()) return false;
     } else if (key === "Escape") {
-      if (place === "send" || place === "shots") toPlace(wide ? null : "diff");
+      if (tab) toPlace("diff");
       else go("/");
     }
     else return false;
@@ -652,9 +667,6 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   ) : filesRead.isError || filesRead.data ? (
     <p className="note pad fail" role="status">{`Could not read the files: ${filesRead.data?.reason ?? filesRead.error?.message ?? "no answer"}. `}<button type="button" className="ghost" onClick={() => filesRead.refetch()}>Retry</button></p>
   ) : <div className="dfwait pad" aria-busy="true"><i /><i /><i /></div>;
-  // A phone goes back with its header's arrow alone.
-  // A wide screen's head holds the guide's strip; a phone's strip sits under its header, in every place.
-  const headOf = (strip) => <Head task={task} shown={shown} viewedCount={viewedCount} total={fetching ? null : files.length} back={wide} strip={wide ? strip : null} count={!strip} />;
   // What the head of each file says of the guide: its steps, or that no step shows it.
   const guidedOf = (file) => {
     if (!walk.ready) return null;
@@ -668,7 +680,8 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (cited?.file === file && cited.line) return { range: null, marks: { cite: new Set([`new:${cited.line}`]) } };
     return null;
   };
-  const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={fetching ? null : files.length} back={wide} />;
+  // The bar holds the way back and, on a wide screen, the checks and totals; the strip holds the count.
+  const head = <Head task={task} shown={shown} viewedCount={viewedCount} total={fetching ? null : files.length} back={false} chips={!wide} count={false} />;
   // A push shown drops the lines picked on the old diff: C reads only the new diff's hunks.
   const onShow = () => {
     hunksOf.current.clear();
@@ -759,6 +772,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   };
   const list = filesState ?? (
     <>
+      <h2 className="sr">The diff</h2>
       {boxGone ? <div className="dfaside pad">{boxAside()}</div> : null}
       {listed.cut ? <p className="note pad">{`The diff has ${listed.total} files: these are its first ${files.length}.`}</p> : null}
       {seen.map((file, index) => {
@@ -778,18 +792,19 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const treeBox = listed ? <FileTree tree={tree} current={current} folded={marks.folded} isViewed={viewedOf} onOpen={open} onFold={onFold} onViewed={onViewed} filterRef={filter} drafts={drafted}
     steps={walk.ready ? walk.byFile : null} step={walked?.n ?? null} only={only} above={treeChoice} /> : fetching ? <div className="dfwait pad" aria-hidden="true"><i /><i /><i /></div> : filesState;
   const nextFile = seen[currentAt + 1] ?? null;
-  const nextButton = nextFile ? <button type="button" className="btn primary" aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null;
-  const answer = <button type="button" className={`btn${ask ? " turn" : ""}`} aria-keyshortcuts="A" onClick={() => toPlace("send")}>{ask ? "Answer" : drafts.length ? "Send" : "Your review"}<kbd>A</kbd></button>;
+  const nextButton = (kind) => (nextFile ? <button type="button" className={`btn ${kind}`} aria-keyshortcuts="]" onClick={() => step(1)}><span>{`Next file: ${marked(nextFile.path.split("/").pop()).text}`}</span><kbd>]</kbd></button> : null);
+  // The page's one main act: the end, which answers the ask or sends the review.
+  const answer = <button type="button" className="btn primary rvanswer" aria-keyshortcuts="A" aria-pressed={tab === "send"} onClick={() => pickTab("send")}>{ask ? "Answer" : drafts.length ? "Send" : "Your review"}<kbd>A</kbd></button>;
   const nextStation = walk.station ? walk.stations[walk.stations.indexOf(walk.station) + 1] ?? null : null;
   const nextStep = nextStation ? <button type="button" className="btn primary" aria-keyshortcuts="J" onClick={() => openStation(nextStation)}><span>{`Next: ${stationName(walk, nextStation)}`}</span><kbd>J</kbd></button> : null;
   const outsideViewed = walk.outside.files.filter(viewedOf).length;
   const strip = own && !fetching ? <GuideStrip walk={walk} onGo={openStation} viewed={outsideViewed} files={entries} viewedOf={viewedOf} /> : null;
   const quiz = walk.ready && walk.questions.length ? (
     <Quiz key={`${walk.ready.id}:${walk.ready.head}`} questions={walk.questions} answers={walk.ready.answers} first={walk.firstTries} cited={walk.cited} score={walk.score} head={walk.ready.head}
-      stepOf={(cite) => walk.byFile.get(cite.file)?.[0]} onAnswer={walk.answer} onCite={showCite} onSkip={() => walk.go(null)} onRetake={walk.retake} wide={wide} foot={walk.station === "quiz" && (wide || place === "guide") ? quizFoot : null} />
+      stepOf={(cite) => walk.byFile.get(cite.file)?.[0]} onAnswer={walk.answer} onCite={showCite} onSkip={() => walk.go(null)} onRetake={walk.retake} wide={wide} foot={walk.station === "quiz" && tab === "guide" ? quizFoot : null} />
   ) : null;
-  const guideWalk = (diffOf) => <GuideWalk walk={walk} files={files} viewedOf={viewedOf} onGo={openStation} onOpenFile={openAt} wide={wide} quiz={quiz} diffOf={diffOf} onShow={push ? onShow : null} />;
-  const panel = own && !teammate ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} onShow={push ? onShow : null} /> : null;
+  const guideWalk = (diffOf) => <GuideWalk walk={walk} files={files} viewedOf={viewedOf} onGo={openStation} onOpenFile={openAt} quiz={quiz} diffOf={diffOf} onShow={push ? onShow : null} />;
+  const panel = guided ? <GuidePanel walk={walk} current={current} lines={shown.added + shown.deleted} commit={at?.head} onWalk={openStation} kept={kept} onKeep={() => setKept(true)} onShow={push ? onShow : null} /> : null;
   const awayFromStep = walked?.file && current !== walked.file;
   const backButton = (text) => <button type="button" className="btn primary" aria-keyshortcuts="0" onClick={back}><span>{text}</span><kbd>0</kbd></button>;
   const mode = walk.station === "quiz" ? "quiz" : walk.station ? "walk" : walk.ready ? "guide" : "files";
@@ -803,10 +818,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       {writing?.kind === "shot" && !editing(writing) && onScreen.includes(writing.evidence) ? composer("A note on this point", "", 0) : null}
     </div>
   );
+  // The panel is narrow: a screenshot and its pair draw one at a time.
   const shots = screens.length ? (
     <div className="rvshotscroll">
       <Shots screens={screens} at={Math.min(shotAt, screens.length - 1)} onAt={setShotAt} pins={pins} writing={writing?.kind === "shot" && !editing(writing) ? writing : null} onPoint={pin}
-        notes={shotNotes} wide={wide} onDiff={wide ? () => toPlace(null) : null} />
+        notes={shotNotes} />
     </div>
   ) : null;
   const status = (
@@ -818,91 +834,108 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   );
   const readNote = commentsRead.isError ? `Could not read your drafts: ${commentsRead.error.message}. They are kept: read them again.` : cannot;
   const endProps = { review, drafts, ending, onEnding: setEnding, onCarried: setCarried, head: at?.head, writing: Boolean(writing), pr: own, sender, writes, onOpen: openDraft,
-    onBack: () => toPlace(wide ? null : "diff"), backTo: wide ? "description" : "diff", readNote, top: wide ? head : null, strip: wide ? null : <UndoBar sender={sender} /> };
+    onBack: () => toPlace("diff"), backTo: "diff", readNote, top: null, strip: wide ? null : <UndoBar sender={sender} /> };
   // GitHub's head, newer than the diff on screen, stops an approval as a push shown would.
   const newer = push ?? (task.pullHead && at?.head && task.pullHead !== at.head ? { head: task.pullHead, reload: true } : null);
   const end = teammate ? <PullEnd {...endProps} push={newer} onReread={() => commentsRead.refetch()} /> : <ReviewEnd {...endProps} ask={ask} screenOf={screenOf} />;
   const whereOf = (draft) => (draft.kind === "line" ? `${marked(draft.path.split("/").pop()).text} ${linesWords(draft)}` : `${screenOf(draft.evidence)}, a pin`);
   const draftList = <DraftList drafts={drafts} writing={Boolean(writing)} onOpen={openDraft} whereOf={whereOf} />;
 
-  if (wide) {
-    const side = full ? null : walk.station ? guideWalk(null) : <>{panel}</>;
-    return (
-      // The end takes the Files column's width, so the whole list fits beside the diff.
-      <div className={`review wide3${place === "send" ? " ending" : ""}`}>
-        <aside className="rvside" aria-label={place === "send" ? "What your review sends" : teammate ? "The pull request and its description" : "The task, its guide and its description"}>
-          {place === "send" ? end : (
-            <>
-              <div className="rvsidescroll">{headOf(strip)}{side}{!walk.station || full ? <Description read={description} order={order} onOpen={openPath} summary={!full} onAll={() => setFull(true)} onBack={() => setFull(false)} repo={task.repo} /> : null}{walk.station ? null : draftList}</div>
-              <div className="rvacts"><div className="rvquizacts" ref={setQuizFoot} />{walk.station === "quiz" ? answer : <>{walk.station ? nextStep ?? answer : nextButton}{walk.station && !nextStep ? null : answer}</>}</div>
-            </>
-          )}
-        </aside>
-        <nav className="rvtree" aria-label="Files" ref={tree0}>
-          <p className="rvtreehead"><b>Files</b>{fetching ? null : <span>{only ? `${outsideViewed} of ${outsideCount} viewed` : `${viewedCount} of ${files.length} viewed`}</span>}</p>
-          {treeBox}
-        </nav>
-        <section className="rvdiff" ref={measured} aria-label={place === "shots" ? "The screenshots" : "The diff"}>
-          <div className="rvbar" hidden={place === "shots"}>
-            <Segmented options={STYLES} value={style} onPick={pickStyle} label="Layout of the diff" />
-            {current ? <span className="rvwhere mono">{walked && current === walked.file && walked.range ? `${marked(current.path).text}, step ${walked.n} is ${walked.range.start === walked.range.end ? `line ${walked.range.start}` : `lines ${walked.range.start} to ${walked.range.end}`}` : `${marked(current.path).text}, file ${currentAt + 1} of ${seen.length}`}</span> : null}
-            {screens.length ? <button type="button" className="ghost rvshotsbtn" aria-keyshortcuts="S" onClick={() => toPlace("shots")}><Icon name="image" size="s15" />{`Screenshots, ${screens.length}`}<kbd>S</kbd></button> : null}
-            {awayFromStep && !cited ? <button type="button" className="btn secondary rvback" aria-keyshortcuts="0" onClick={back}>{`Back to step ${walked.n}`} <kbd>0</kbd></button> : null}
-          </div>
-          {status}
-          {cited ? <p className="rvmoved" role="status"><span>{`The diff moved to ${cited.line ? `line ${cited.line} of ` : ""}${marked(cited.file.path.split("/").pop()).text}, for the quiz.`}</span>{cited.back ? <button type="button" className="btn secondary" onClick={back}>Back <kbd>0</kbd></button> : null}</p> : null}
-          {place === "shots" ? shots : null}
-          <div className="rvdiffbody" hidden={place === "shots"}>
-            {bars}
-            <div className="rvfiles" ref={setScroller}>{list}</div>
-          </div>
-        </section>
-        <Hints mode={mode} place={place} shots={screens.length > 0} teammate={teammate} />
-        <UndoBar sender={sender} />
-      </div>
-    );
-  }
-  // A phone's step shows its lines in the Guide place, in a scroll of their own.
+  // A phone's step shows its lines in the Guide sheet, in its scroll.
   const inline = (one) => (one.file && guideRoot ? (
     <DiffFile key={`${at.head}:guide:${keyOf.get(one.file)}`} task={id} file={one.file} fileKey={`guide-${keyOf.get(one.file)}`} label={marked(one.file.path).text} at={at} root={guideRoot} style="unified"
       viewed={viewedOf(one.file)} onViewed={onViewed} mark={null} onLine={() => {}} step={one.range ? one : null} guided={guidedOf(one.file)} />
   ) : null);
-  let acts;
-  if (place === "diff" && walked?.file) acts = backButton(`Back to step ${walked.n}${walked.range ? `, at line ${walked.range.start}` : ""}`);
-  else if (place === "diff") acts = nextButton;
-  else if (place === "guide" && walk.station === "quiz") acts = null;
-  else if (place === "guide" && walk.station) {
-    acts = <><button type="button" className="btn secondary" aria-label="Previous station" onClick={() => walkBy(-1)}><Icon name="chevron-left" size="s15" /></button>{nextStep}</>;
-  } else acts = <button type="button" className="btn primary" onClick={() => toPlace("diff")}>{fetching ? "Read the diff" : `Read the diff, ${files.length} ${files.length === 1 ? "file" : "files"}`}<Icon name="chevron-right" size="s15" /></button>;
-  const places = teammate ? PLACES.filter(([name]) => name !== "guide") : screens.length ? [...PLACES, SHOTS_PLACE] : PLACES;
-  return (
-    <div className="review places">
-      <header className="rvtop">
-        <a className="back" href={backTo} aria-label={teammate ? "Back" : "Back to the task"}><Icon name="chevron-left" size="s22" /></a>
-        <Segmented options={places} value={place} onPick={toPlace} label="Places of the review" />
-      </header>
-      {status}
-      {/* The end is a screen of its own: the guide's strip leaves it the room. */}
-      {strip && place !== "send" ? <div className="rvstrip">{strip}</div> : null}
-      <div className="rvplace" hidden={place !== "guide"} ref={setGuideRoot}>
-        {teammate ? null : walk.station ? guideWalk(inline) : <>{headOf(strip)}{panel}<Description read={description} order={order} onOpen={openPath} summary onAll={() => toPlace("description")} repo={task.repo} /></>}
-      </div>
-      <div className="rvplace" hidden={place !== "diff"} ref={setScroller}>{bars}{list}</div>
-      <div className="rvplace" hidden={place !== "files"}>
-        <p className="rvcount pad"><b>Files</b>{fetching ? null : `, ${viewedCount} of ${files.length} viewed`}</p>
+  const tabs = [
+    ["files", "Files", "F"],
+    ["description", "Description", "D"],
+    ...(guided ? [["guide", "Guide", null]] : []),
+    // A phone's row has room for the screenshots' icon, not its word.
+    ...(screens.length ? [wide ? ["shots", "Screenshots", "S", screens.length] : ["shots", "Screenshots", null, null, "image"]] : []),
+  ];
+  const bodies = {
+    files: (
+      <div className="rvfilestab" ref={tree0}>
+        {fetching ? null : <p className="rvtreehead">{only ? `${outsideViewed} of ${outsideCount} viewed` : `${viewedCount} of ${files.length} viewed`}</p>}
         {treeBox}
       </div>
-      <div className="rvplace" hidden={place !== "description"}>{headOf(strip)}<Description read={description} order={order} onOpen={openPath} repo={task.repo} />{draftList}</div>
-      {place === "shots" ? <div className="rvplace">{shots}</div> : null}
-      {place === "send" ? <div className="rvplace rvendplace">{end}</div> : <UndoBar sender={sender} />}
-      {place === "send" ? null : (
+    ),
+    description: <>{head}<Description read={description} order={order} onOpen={openPath} summary={wide && !full} onAll={() => setFull(true)} onBack={() => setFull(false)} repo={task.repo} />{draftList}</>,
+    guide: walk.station ? guideWalk(wide ? null : inline) : panel,
+    shots,
+    send: end,
+  };
+  const guideFoot = walk.station ? (
+    <div className="rvpanelfoot">
+      <div className="rvquizacts" ref={setQuizFoot} />
+      {walk.station === "quiz" ? null : <><button type="button" className="btn secondary" aria-label="Previous station" onClick={() => walkBy(-1)}><Icon name="chevron-left" size="s15" /></button>{nextStep}</>}
+    </div>
+  ) : null;
+  const panelOpen = tab ? (
+    <ReviewPanel id="rvpanel" title={TITLES[tab]} onClose={() => toPlace("diff")} width={panelWidth} onWidth={setPanelWidth} sheet={!wide} kind={tab === "send" ? "ending" : ""}
+      foot={tab === "guide" ? guideFoot : null} scrollRef={tab === "guide" ? setGuideRoot : null}>{bodies[tab]}</ReviewPanel>
+  ) : null;
+  // The strip keeps one height from the first draw, so the guide's arrival moves no line of the code.
+  const guideWord = !guided ? null : walk.ready ? (
+    <span className="rvguideword"><b>The guide is ready</b>{tab === "guide" ? null : <button type="button" className="ghost" onClick={() => pickTab("guide")}>Read it</button>}</span>
+  ) : walk.state === "writing" || walk.state === "waiting" ? <span className="rvguideword"><span className="busy" aria-hidden="true" />{walk.state === "writing" ? "Writing the guide" : "The guide waits to be written"}</span>
+    : walk.state === "failed" ? <span className="rvguideword"><b>The guide failed</b>{tab === "guide" ? null : <button type="button" className="ghost" onClick={() => pickTab("guide")}>See why</button>}</span>
+    : null;
+  const stripRow = strip ? <div className="rvstrip">{strip}<span className="rvguidesay" role="status">{guideWord}</span></div> : null;
+
+  if (wide) {
+    return (
+      <div className={`review floor${tab === "send" ? " ending" : ""}`}>
+        <TitleRow task={task} shown={shown} total={fetching ? null : files.length}>
+          <PanelTabs tabs={tabs} open={tab} onPick={pickTab} />
+          {answer}
+        </TitleRow>
+        {stripRow}
+        <div className="rvwork">
+          {panelOpen}
+          <section className="rvdiff" ref={measured} aria-label="The diff">
+            <div className="rvbar">
+              <Segmented options={STYLES} value={style} onPick={pickStyle} label="Layout of the diff" />
+              {current ? <span className="rvwhere mono">{walked && current === walked.file && walked.range ? `${marked(current.path).text}, step ${walked.n} is ${walked.range.start === walked.range.end ? `line ${walked.range.start}` : `lines ${walked.range.start} to ${walked.range.end}`}` : `${marked(current.path).text}, file ${currentAt + 1} of ${seen.length}`}</span> : null}
+              {awayFromStep && !cited ? <button type="button" className="btn secondary rvback" aria-keyshortcuts="0" onClick={back}>{`Back to step ${walked.n}`} <kbd>0</kbd></button> : nextButton("secondary rvnext")}
+            </div>
+            {status}
+            {cited ? <p className="rvmoved" role="status"><span>{`The diff moved to ${cited.line ? `line ${cited.line} of ` : ""}${marked(cited.file.path.split("/").pop()).text}, for the quiz.`}</span>{cited.back ? <button type="button" className="btn secondary" onClick={back}>Back <kbd>0</kbd></button> : null}</p> : null}
+            <div className="rvdiffbody">
+              {bars}
+              <div className="rvfiles" ref={setScroller}>{list}</div>
+            </div>
+          </section>
+        </div>
+        <Hints mode={mode} place={place} shots={screens.length > 0} teammate={teammate} open={Boolean(tab)} />
+        <UndoBar sender={sender} />
+      </div>
+    );
+  }
+  let acts;
+  if (walked?.file) acts = backButton(`Back to step ${walked.n}${walked.range ? `, at line ${walked.range.start}` : ""}`);
+  else acts = nextButton("primary");
+  return (
+    <div className="review places">
+      <TitleRow task={task} shown={shown} total={fetching ? null : files.length} compact />
+      {status}
+      {tab === "send" ? null : stripRow}
+      <div className="rvwork">
+        {/* Under a sheet the code keeps its scroll, out of reach until the sheet closes. */}
+        <div className="rvplace" ref={setScroller} inert={Boolean(tab)}>{bars}{list}</div>
+        {panelOpen}
+      </div>
+      {tab === "send" ? null : <UndoBar sender={sender} />}
+      {tab === "send" ? null : (
         <div className="rvacts">
-          <div className="rvactsrow">
-            <div className="rvquizacts" ref={setQuizFoot} />
-            {acts}
-          </div>
-          <div className="rvactsrow minor">
-            <button type="button" className="ghost" onClick={() => toPlace("send")}>{`Drafts, ${drafts.length}`}</button>
+          {tab ? null : (
+            <div className="rvactsrow">
+              {acts}
+              <button type="button" className="ghost" onClick={() => pickTab("send")}>{`Drafts, ${drafts.length}`}</button>
+            </div>
+          )}
+          <div className="rvactsrow rvnav">
+            <PanelTabs tabs={tabs} open={tab} onPick={pickTab} />
             {answer}
           </div>
         </div>
