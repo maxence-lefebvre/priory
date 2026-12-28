@@ -116,19 +116,16 @@ pub(crate) enum Before {
     Blocked(String),
 }
 
-/// Looks at the recipes owed before `task`'s next run in `worktree` of `repo`, which `added` says
-/// how the daemon found, and starts the one owed.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn before_run(
+/// Records the recipe `task`'s next run in `worktree` of `repo` owes, which `added` says how the
+/// daemon found, if any.
+pub(crate) fn owe_after(
     db: &Connection,
     factory: &Factory,
-    home: &Path,
     task: i64,
     repo: &str,
     worktree: &Path,
     added: &Added,
-    running: &mut Running,
-) -> Result<Before, Box<dyn std::error::Error>> {
+) -> rusqlite::Result<()> {
     let latest = latest(db, task)?;
     // A new worktree owes its setup, and one added back, or kept after its teardown, its resume.
     // A failed setup or resume blocked the task, so its next run comes after a person resumed it.
@@ -150,6 +147,17 @@ pub(crate) fn before_run(
     if let Some(recipe) = owed.and_then(|moment| Some((moment, factory.recipe(repo, moment)?))) {
         owe(db, factory, task, recipe.0, worktree, recipe.1)?;
     }
+    Ok(())
+}
+
+/// Looks at the recipe `task`'s next run owes, which `owe_after` recorded, and starts it.
+pub(crate) fn before_run(
+    db: &Connection,
+    factory: &Factory,
+    home: &Path,
+    task: i64,
+    running: &mut Running,
+) -> Result<Before, Box<dyn std::error::Error>> {
     let Some(row) = self::latest(db, task)? else {
         return Ok(Before::Go);
     };

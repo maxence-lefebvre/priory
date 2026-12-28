@@ -18,7 +18,30 @@
 # read or write of remote.origin.prune hang.
 # git-lost-lock holds a count: while it is above 0, a fetch of every branch takes 1 from it and
 # fails as one whose ref another fetch moved. git-lost-lock-also adds another error to that failure.
+# git-hold-worktree makes a `worktree add` run, write a line to git-worktree-held and wait until
+# git-hold-worktree is gone, then end as git did, or fail as a full disk does with git-fail-worktree.
+# git-hold-clone does the same to a `clone`, with git-clone-held and git-fail-clone.
 case " $* " in
+  *" clone "*)
+    if [ -e "$FAKE_DIR/git-hold-clone" ]; then
+      PATH=${PATH#*:} git "$@"
+      code=$?
+      echo held >> "$FAKE_DIR/git-clone-held"
+      while [ -e "$FAKE_DIR/git-hold-clone" ]; do sleep 0.1; done
+      if [ -e "$FAKE_DIR/git-fail-clone" ]; then echo 'fatal: the clone failed' >&2; exit 128; fi
+      exit $code
+    fi
+    ;;
+  *" worktree add "*)
+    if [ -e "$FAKE_DIR/git-hold-worktree" ]; then
+      PATH=${PATH#*:} git "$@"
+      code=$?
+      echo held >> "$FAKE_DIR/git-worktree-held"
+      while [ -e "$FAKE_DIR/git-hold-worktree" ]; do sleep 0.1; done
+      if [ -e "$FAKE_DIR/git-fail-worktree" ]; then echo 'fatal: no room for the worktree' >&2; exit 128; fi
+      exit $code
+    fi
+    ;;
   *" status "*)
     echo "$*" >> "$FAKE_DIR/git-statuses"
     if [ -e "$FAKE_DIR/git-hang-status" ] && [[ "$*" = *--untracked-files=all* ]]; then

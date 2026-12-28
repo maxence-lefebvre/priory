@@ -75,6 +75,7 @@ pub(super) fn start(
     jailing: &Result<(), String>,
     admission: &Admission,
     recipes: &mut crate::recipe::Running,
+    making: &mut super::making::Making,
     probes: &mut crate::connectors::Probes,
     kit: crate::kit::Current<'_>,
     attaching: &mut Vec<crate::attach::Attaching>,
@@ -120,16 +121,6 @@ pub(super) fn start(
     let candidates = crate::memories::layer(db, Some(admission.task))?;
     let named = step.named_skills(&agent.value);
     let sources = crate::kit::sources(factory, kit, &candidates, named);
-    for skill in &sources.missing {
-        let held = match sources.commit {
-            Some(commit) => format!(
-                "which neither the factory nor kit commit {} holds",
-                &commit[..commit.len().min(12)]
-            ),
-            None => "which the factory does not hold, and this runner has no kit commit yet".into(),
-        };
-        eprintln!("priory daemon: agent {name} names skill {skill}, {held}");
-    }
     let repo = repo_of(factory, &admission.trigger, admission.repo.as_deref());
     let consulted = admission.trigger == crate::consult::TRIGGER;
     let (worktree, branch, head, base) = if consulted {
@@ -141,7 +132,8 @@ pub(super) fn start(
         let Some(repo) = repo else {
             return Ok(Err(format!("task {} names no repo", admission.task)));
         };
-        match worktree_of(db, trace, runner, home, admission, recipes, repo)? {
+        let running = (&mut *recipes, &mut *making);
+        match worktree_of(db, trace, runner, home, admission, running, repo, name)? {
             Ok(Some(Worktree { path, branch, base })) => {
                 let head = runtime::head(&path, &branch);
                 (path, Some(branch), head, base)
@@ -219,6 +211,7 @@ pub(super) fn start(
         }
         let session = uuid::Uuid::new_v4().to_string();
         let definition = definition(factory, &agent.value, &sources).to_string();
+        missing_skills(name, &sources);
         let run = state::start(
             db,
             &NewRun {
@@ -431,18 +424,26 @@ pub(super) fn start(
         }
         false => None,
     };
-    let checkout = match (head.as_deref().filter(|_| detached), repo) {
-        (Some(head), Some(repo)) => match runtime::checkout(home, repo, &session, head) {
-            Ok(path) => Some(path),
-            Err(reason) => {
+    let (session, checkout) = match (head.as_deref().filter(|_| detached), repo) {
+        (Some(head), Some(repo)) => match making.checkout(admission.task, head) {
+            Some(Ok((session, path))) => (session, Some(path)),
+            Some(Err(reason)) => {
                 return Ok(Err(format!(
                     "step {} cannot check out {head}: {reason}",
                     step.id
                 )));
             }
+            None => {
+                let (home, repo, made) = (home.to_owned(), repo.to_owned(), session.clone());
+                let checked = head.to_owned();
+                let make = move || runtime::checkout(&home, &repo, &made, &checked);
+                making.begin_checkout(db, admission.task, name, (head, &session), make)?;
+                return Ok(Ok(()));
+            }
         },
-        _ => None,
+        _ => (session, None),
     };
+    missing_skills(name, &sources);
     let run = state::start(
         db,
         &NewRun {
@@ -587,46 +588,77 @@ struct Worktree {
     base: Option<String>,
 }
 
-/// The task's worktree, with the recipe's setup done. None while it waits. The outer error stops
-/// the daemon; the inner one blocks the task.
+/// Logs each skill agent `name` names that neither the factory nor the kit holds, once a run of it
+/// starts: a start can take several passes.
+fn missing_skills(name: &str, sources: &crate::kit::Sources) {
+    for skill in &sources.missing {
+        let held = match sources.commit {
+            Some(commit) => format!(
+                "which neither the factory nor kit commit {} holds",
+                &commit[..commit.len().min(12)]
+            ),
+            None => "which the factory does not hold, and this runner has no kit commit yet".into(),
+        };
+        eprintln!("priory daemon: agent {name} names skill {skill}, {held}");
+    }
+}
+
+/// The task's worktree, with the recipe's setup done. None while it waits, as while a thread makes
+/// it for `agent`'s run. The outer error stops the daemon; the inner one blocks the task.
+#[allow(clippy::too_many_arguments)]
 fn worktree_of(
     db: &mut Connection,
     trace: &crate::trace::Trace,
     runner: Option<&str>,
     home: &Path,
     admission: &Admission,
-    recipes: &mut crate::recipe::Running,
+    (recipes, making): (&mut crate::recipe::Running, &mut super::making::Making),
     repo: &str,
+    agent: &str,
 ) -> Result<Result<Option<Worktree>, String>, Error> {
     let factory = trace.factory;
     let folder = worktree_name(db, runner, admission.task)?;
     let base = base_branch(db, admission.task)?;
-    if base.is_some() && parent_moved(db, home, admission.task)? {
+    let found = runtime::worktree_found(home, repo, &folder);
+    // Once a thread made the worktree from the other task's branch, that commit is its base: a
+    // later move of that branch is ordinary work, as for a task that runs.
+    if base.is_some() && !found && parent_moved(db, home, admission.task)? {
         return Ok(Ok(None));
     }
-    let (worktree, branch, added) = match runtime::worktree(
-        home,
-        repo,
-        &folder,
-        base.as_deref(),
-        factory.trust_worktrees(),
-        factory.cloud_repo(repo),
-    ) {
+    let failed = making.failure(admission.task).map(Err);
+    let made = match failed {
+        Some(failed) => failed,
+        None if found => runtime::worktree(
+            home,
+            repo,
+            &folder,
+            base.as_deref(),
+            factory.trust_worktrees(),
+            factory.cloud_repo(repo),
+        ),
+        None => {
+            if let Some(reason) = making.waits(home, repo) {
+                set_reason(db, admission.task, &reason)?;
+                return Ok(Ok(None));
+            }
+            let plan = super::making::Plan {
+                repo,
+                folder: &folder,
+                from: base.as_deref(),
+                vouch: factory.trust_worktrees(),
+                keep: factory.cloud_repo(repo),
+            };
+            making.begin(db, home, admission.task, agent, plan)?;
+            return Ok(Ok(None));
+        }
+    };
+    let (worktree, branch) = match made {
         Ok((worktree, branch, added)) => {
-            if let runtime::Added::Kept(Some(recovery)) = &added {
-                let tx = db.transaction()?;
-                crate::trace::worktree_recovered(&tx, trace, admission.task, &worktree, recovery)?;
-                tx.commit()?;
-            }
-            let start = added.base();
-            state::set_base(db, admission.task, start, factory.trust_worktrees())?;
-            if base.is_some() && start.is_some() {
-                db.execute(
-                    "UPDATE tasks SET parent_head = ?2 WHERE id = ?1",
-                    rusqlite::params![admission.task, start],
-                )?;
-            }
-            (worktree, branch, added)
+            let stacked = (repo, base.is_some());
+            let tx = db.transaction()?;
+            super::making::found(&tx, trace, admission.task, stacked, &worktree, &added)?;
+            tx.commit()?;
+            (worktree, branch)
         }
         Err(reason) if runtime::waits(&reason) => {
             set_reason(db, admission.task, &reason)?;
@@ -634,8 +666,7 @@ fn worktree_of(
         }
         Err(reason) => return Ok(Err(reason)),
     };
-    let task = admission.task;
-    match crate::recipe::before_run(db, factory, home, task, repo, &worktree, &added, recipes)? {
+    match crate::recipe::before_run(db, factory, home, admission.task, recipes)? {
         crate::recipe::Before::Go => {}
         crate::recipe::Before::Waits => return Ok(Ok(None)),
         crate::recipe::Before::Blocked(reason) => return Ok(Err(reason)),

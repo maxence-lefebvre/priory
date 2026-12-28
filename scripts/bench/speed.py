@@ -3,10 +3,12 @@
 Usage: python3 scripts/bench/speed.py [--scale N] [--runs N] [--rtt-ms MS] [--postgres URL]
                                      [--json FILE]
 
-It runs two ignored tests in a release build, which seed their own state in scratch folders:
+It runs three ignored tests in a release build, which seed their own state in scratch folders:
 `pass_costs` in priory-core times each step of a daemon pass and counts its statements, the bytes
-it read and its calls on the log, and `speed` in priory times each read a page makes, the commands
-a run's hooks call and a request until the Desk shows it. It then weighs the web view's bundle.
+it read and its calls on the log, `speed` in priory times each read a page makes, the commands
+a run's hooks call and a request until the Desk shows it, and `start_speed` starts 5 tasks together
+on a repository of 50,000 files and gives the daemon's longest pass meanwhile. It then weighs the
+web view's bundle.
 --scale multiplies the seeded counts, --runs sets the runs of each measure (7), and --rtt-ms is the
 round trip to a Postgres log that the log calls are priced at (100). --postgres times the requests
 again on that database, in a schema of its own, through a proxy that adds --rtt-ms to each round
@@ -71,6 +73,8 @@ def main():
                          "--ignored", "--nocapture", "--exact", "daemon::pass_costs::pass_costs"], env)
     cli = speed_line(["test", "-p", "priory", *release, *features, "--test", "speed", "--",
                       "--ignored", "--nocapture", "--exact", "speed"], env)
+    starts = speed_line(["test", "-p", "priory", *release, "--test", "runtime", "--", "--ignored",
+                         "--nocapture", "--exact", "start_speed::starts_on_a_large_repository"], env)
     shutil.rmtree(tmux, ignore_errors=True)
     parts = bundle()
     for phase in passes["phases"]:
@@ -94,11 +98,16 @@ def main():
     for row in cli["measures"]:
         print(f"{row['group']:<12}{row['name']:<44}{row['median_ms']:>9.1f}{row['p95_ms']:>9.1f}"
               f"{row['worst_ms']:>9.1f}{row['bytes'] or '':>10}")
+    print(f"\n{starts['tasks']} starts together on {starts['files']} files: all started in "
+          f"{starts['all_started_s']:.1f} s, longest pass {starts['longest_pass_s']:.2f} s")
+    print(f"{'worktree phase':<44}{'count':>9}{'s in all':>10}")
+    for phase in starts["phases"]:
+        print(f"{phase['phase']:<44}{phase['count']:>9}{phase['seconds']:>10.2f}")
     print(f"\n{'bundle file':<44}{'bytes':>12}{'gzip':>12}")
     for part in parts[:8]:
         print(f"{part['file']:<44}{part['bytes']:>12}{part['gzip']:>12}")
     report = {"scale": options.scale, "runs": options.runs, "rtt_ms": options.rtt_ms,
-              "pass": passes, "cli": cli, "bundle": parts}
+              "pass": passes, "cli": cli, "starts": starts, "bundle": parts}
     if options.json:
         with open(options.json, "w") as file:
             json.dump(report, file, indent=1)

@@ -425,6 +425,7 @@ pub(super) fn capped_and_crowded(name: &str) -> Setup {
     setup.publish(&requested_lane(45, "b/y"));
     setup.until("tasks", |rows| {
         rows.len() == 4
+            && rows[1][4] == "running"
             && rows[2][7] == "waits for its lane: 1 of 1 running"
             && rows[3][7] == CAPPED
     });

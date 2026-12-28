@@ -247,6 +247,7 @@ fn a_persons_write_that_meets_the_lock_in_the_runs_phase_waits_for_the_next_pass
         &Ok(()),
         &mut Vec::new(),
         &mut crate::recipe::Running::default(),
+        &mut super::making::Making::default(),
         &mut crate::connectors::Probes::default(),
         kit.current(),
         &mut Entering::default(),

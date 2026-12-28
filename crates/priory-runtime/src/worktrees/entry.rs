@@ -285,7 +285,7 @@ pub fn reclaim_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worktrees::tests::{Home, detached, sh};
+    use crate::worktrees::tests::{Home, detached, sh, with_origin};
     use crate::worktrees::{
         Found, RECLAIM, aside, detach, discard, removable, remove_checkout, retire, take,
     };
@@ -522,5 +522,50 @@ mod tests {
         remove_checkout(&clone, &found.path).unwrap();
 
         assert!(!clone.join(".git/worktrees/1").exists());
+    }
+
+    #[test]
+    fn a_kept_worktree_starts_while_a_fetch_holds_its_clone() {
+        let (home, _found) = Home::new("kept-while-fetching");
+        let lock = crate::runtime::fetching(&home.0.join("repos/o/n"));
+        let fetch = lock.lock().unwrap();
+        let dir = home.0.clone();
+        let (sent, started) = std::sync::mpsc::channel();
+        let start = std::thread::spawn(move || {
+            let kept = crate::runtime::worktree(&dir, "o/n", "1", None, false, false);
+            sent.send(kept.map(|(_, _, added)| added)).unwrap();
+        });
+
+        let kept = started.recv_timeout(std::time::Duration::from_secs(10));
+        drop(fetch);
+        start.join().unwrap();
+
+        assert!(
+            matches!(kept, Ok(Ok(crate::runtime::Added::Kept(None)))),
+            "{kept:?}"
+        );
+    }
+
+    #[test]
+    fn a_worktree_folder_on_another_filesystem_is_made_and_kept() {
+        let (home, _found) = Home::new("other-filesystem");
+        with_origin(&home);
+        let other = PathBuf::from(format!("/dev/shm/priory-worktrees-{}", std::process::id()));
+        fs::create_dir_all(&other).unwrap();
+        fs::remove_dir_all(home.0.join("worktrees")).unwrap();
+        std::os::unix::fs::symlink(&other, home.0.join("worktrees")).unwrap();
+
+        let made = crate::runtime::worktree(&home.0, "o/n", "3", None, false, false);
+        let kept = crate::runtime::worktree(&home.0, "o/n", "3", None, false, false);
+        let _ = fs::remove_dir_all(&other);
+
+        assert!(
+            matches!(made, Ok((_, _, crate::runtime::Added::New(_)))),
+            "{made:?}"
+        );
+        assert!(
+            matches!(kept, Ok((_, _, crate::runtime::Added::Kept(None)))),
+            "{kept:?}"
+        );
     }
 }

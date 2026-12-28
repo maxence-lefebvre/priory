@@ -9,6 +9,7 @@ mod mounts;
 mod processes;
 mod reclaim;
 mod repositories;
+mod unmade;
 mod verdicts;
 
 pub use deletion::*;
@@ -21,6 +22,7 @@ use processes::*;
 pub use processes::{OCCUPIED, named, occupant_of};
 pub use reclaim::*;
 use repositories::*;
+pub use unmade::*;
 pub use verdicts::*;
 
 #[cfg(test)]
@@ -66,6 +68,17 @@ mod tests {
             };
             (Home(dir), found)
         }
+    }
+
+    /// Gives the clone of `home` an origin, so a start on a new branch fetches it.
+    pub(super) fn with_origin(home: &Home) {
+        let clone = home.0.join("repos/o/n");
+        let origin = home.0.join("origin.git");
+        let (clone_at, origin_at) = (clone.to_str().unwrap(), origin.to_str().unwrap());
+        sh(&home.0, &["clone", "-q", "--bare", clone_at, origin_at]);
+        sh(&clone, &["remote", "add", "origin", origin_at]);
+        sh(&clone, &["fetch", "-q", "origin"]);
+        sh(&clone, &["remote", "set-head", "origin", "--auto"]);
     }
 
     pub(super) fn detached(
