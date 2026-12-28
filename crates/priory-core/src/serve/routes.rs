@@ -72,6 +72,8 @@ pub(super) struct Served {
     pub(super) remote: Remote,
     /// The repositories the factory names, which a pull request's review page may read.
     pub(super) repos: Vec<String>,
+    /// The factory's workflows, which decide whether a lead may take each ask on the desk.
+    pub(super) leads: crate::handover::Workflows,
 }
 
 impl Served {
@@ -114,6 +116,7 @@ impl Served {
             },
             usage: crate::plan_usage::caps(factory),
             repos: repos(factory),
+            leads: factory.workflows.clone(),
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),
             snapshots,
@@ -265,7 +268,12 @@ pub(super) fn route(
     });
     if matches!(
         Write::of(path),
-        Some(Write::WithdrawAnswer(..) | Write::Review(_, super::reviews::Act::Withdraw(_)))
+        Some(
+            Write::WithdrawAnswer(..)
+                | Write::WithdrawHandover(..)
+                | Write::WithdrawAck(_)
+                | Write::Review(_, super::reviews::Act::Withdraw(_))
+        )
     ) {
         return Reply {
             headers: Cow::Borrowed("Allow: DELETE\r\n"),
@@ -364,6 +372,7 @@ pub(super) fn route(
                     }
                 }
                 desk["abbots"] = served.abbots.waiting(db, &desk)?;
+                crate::handover::desk_leads(db, &mut desk, &served.leads)?;
                 Ok(Some(desk))
             })
         }

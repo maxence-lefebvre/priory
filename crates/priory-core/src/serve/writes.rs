@@ -21,6 +21,15 @@ pub(super) enum Write<'a> {
     WithdrawAnswer(String, &'a str),
     Dismiss(String),
     Handover(String),
+    /// `DELETE` of a held hand-over: the ask, and the call id it was sent with.
+    WithdrawHandover(String, &'a str),
+    /// Several hand-overs, each applied or refused alone.
+    Handovers,
+    TakeBack(String),
+    Overturn(String),
+    /// `DELETE` of a held Seen, by its call id.
+    WithdrawAck(&'a str),
+    Quiet,
     /// A comment on the plan an ask shows, and the removal of one, by its id.
     PlanComment(String),
     PlanUncomment(String, &'a str),
@@ -62,6 +71,8 @@ impl<'a> Write<'a> {
         match path {
             "/api/snooze" => return Some(Write::Snooze),
             "/api/ack" => return Some(Write::Ack),
+            "/api/handovers" => return Some(Write::Handovers),
+            "/api/quiet" => return Some(Write::Quiet),
             "/api/request" => return Some(Write::Add),
             "/api/reports/pick" => return Some(Write::Pick),
             "/api/reports/comment" => return Some(Write::Comment(sections::Remark::Comment)),
@@ -77,6 +88,9 @@ impl<'a> Write<'a> {
             "/api/abbots/order" => return Some(Write::AbbotOrder),
             "/api/autopilot/off" => return Some(Write::AutopilotOff),
             _ => {}
+        }
+        if let Some(call) = path.strip_prefix("/api/ack/") {
+            return Some(Write::WithdrawAck(call));
         }
         if path.starts_with("/api/runbooks") {
             return runbooks::Act::of(path).map(Write::Runbook);
@@ -154,10 +168,15 @@ impl<'a> Write<'a> {
             (ask, "answer") => Some(Write::Answer(decode(ask)?)),
             (ask, "dismiss") => Some(Write::Dismiss(decode(ask)?)),
             (ask, "handover") => Some(Write::Handover(decode(ask)?)),
+            (ask, "takeback") => Some(Write::TakeBack(decode(ask)?)),
+            (ask, "overturn") => Some(Write::Overturn(decode(ask)?)),
             (ask, "comments") => Some(Write::PlanComment(decode(ask)?)),
             (ask, rest) => {
                 if let Some(call) = rest.strip_prefix("answer/") {
                     return Some(Write::WithdrawAnswer(decode(ask)?, call));
+                }
+                if let Some(call) = rest.strip_prefix("handover/") {
+                    return Some(Write::WithdrawHandover(decode(ask)?, call));
                 }
                 let comment = rest.strip_prefix("comments/")?.strip_suffix("/delete")?;
                 Some(Write::PlanUncomment(decode(ask)?, comment))
@@ -206,6 +225,56 @@ pub(super) struct DismissBody {
 pub(super) struct HandoverBody {
     pub(super) revision: i64,
     pub(super) person: Option<String>,
+    /// The same for each send of one press, which an undo of a held hand-over names.
+    pub(super) call: Option<uuid::Uuid>,
+    /// How long the daemon holds the hand-over, which `DELETE` withdraws until then.
+    pub(super) hold_ms: Option<u64>,
+}
+
+/// `POST /api/asks/{id}/takeback`'s body: the ask's revision the page showed, who takes it back,
+/// `me` by default, and the press's call id.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TakeBackBody {
+    pub(super) revision: i64,
+    pub(super) person: Option<String>,
+    pub(super) call: Option<uuid::Uuid>,
+}
+
+/// `POST /api/asks/{id}/overturn`'s body: what the ask's task hears, as `priory overturn ASK TEXT`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OverturnBody {
+    pub(super) text: String,
+}
+
+/// `POST /api/quiet`'s body: one of `for`, a duration, `until`, a time, or `off: true`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct QuietBody {
+    #[serde(rename = "for")]
+    pub(super) span: Option<String>,
+    pub(super) until: Option<String>,
+    #[serde(default)]
+    pub(super) off: bool,
+}
+
+/// `POST /api/handovers`' body: at most 50 asks, each with its revision and optionally its call,
+/// held alike when `hold_ms` is given.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HandoversBody {
+    pub(super) asks: Vec<HandedAsk>,
+    pub(super) person: Option<String>,
+    pub(super) hold_ms: Option<u64>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HandedAsk {
+    pub(super) id: SnoozeId,
+    pub(super) revision: i64,
+    pub(super) call: Option<uuid::Uuid>,
 }
 
 /// What a desk action takes: `say` its text, `unsay` the prompt it takes back, `revive` an
@@ -252,6 +321,10 @@ pub(super) struct AckBody {
     pub(super) kind: String,
     pub(super) id: SnoozeId,
     pub(super) person: Option<String>,
+    /// The same for each send of one press, which an undo of a held Seen names.
+    pub(super) call: Option<uuid::Uuid>,
+    /// How long the daemon holds the Seen, which `DELETE /api/ack/{call}` withdraws until then.
+    pub(super) hold_ms: Option<u64>,
 }
 
 /// A snooze's item: a number, or for an ask also the name a daemon-made or outside ask lists.
@@ -400,7 +473,12 @@ pub(super) fn write(
     }
     let deletes = matches!(
         write,
-        Some(Write::WithdrawAnswer(..) | Write::Review(_, super::reviews::Act::Withdraw(_)))
+        Some(
+            Write::WithdrawAnswer(..)
+                | Write::WithdrawHandover(..)
+                | Write::WithdrawAck(_)
+                | Write::Review(_, super::reviews::Act::Withdraw(_))
+        )
     );
     if deletes != (request.method == "DELETE") {
         let allowed = if deletes { "DELETE" } else { "POST" };
@@ -434,8 +512,11 @@ pub(super) fn write(
     if let Write::Guide(task, act) = write {
         return super::guides::write(db, home, task, act, request.body);
     }
-    if let Some(reply) = remote_hold(db, &write, request.body) {
+    if let Some(reply) = remote_hold(db, &write, request.body).or_else(|| remote_lead(db, &write)) {
         return reply;
+    }
+    if let Write::Handovers = write {
+        return super::handovers::write(db, home, request.body);
     }
     if let Some(reply) = remote_write(db, remote, &write, request.body)
         .or_else(|| relay::remote_comment(db, remote, &write, request.body))
@@ -473,10 +554,20 @@ pub(super) fn write(
         }
         Ok(Ok(subscribed)) if matches!(write, Write::Subscribe) => Reply::json(200, subscribed),
         Ok(Ok(off)) if matches!(write, Write::AutopilotOff) => Reply::json(200, off),
+        Ok(Ok(quieted)) if matches!(write, Write::Quiet) => {
+            let until = priory_intake::intake::now()
+                .ok()
+                .and_then(|now| crate::quiet::until(db, now).ok().flatten())
+                .map(|until| until.strftime("%Y-%m-%dT%H:%M:%SZ").to_string());
+            Reply::json(
+                200,
+                serde_json::json!({ "ok": quieted, "quiet_until": until }).to_string(),
+            )
+        }
         Ok(Ok(done)) => {
             let mut body = serde_json::json!({ "ok": done });
             // The stored ask, so the client shows it without reading a listing again.
-            if let Sent::Ask(id, _) | Sent::Withdraw(id, _) = sent
+            if let Sent::Ask(id, _) | Sent::Withdraw(id, _) | Sent::WithdrawAct(_, Some(id)) = sent
                 && let Ok(Some(ask)) = listing::listed_ask(db, id)
             {
                 body["ask"] = ask;
@@ -506,6 +597,29 @@ fn remote_hold(db: &Connection, write: &Write, body: &[u8]) -> Option<Reply> {
             &format!("ask {ask} is another runner's, which applies its answers itself: answer it without hold_ms"),
         )
     })
+}
+
+/// The refusal of a lead's act on another runner's ask: only that runner routes its asks to a
+/// lead, and only it records an overturn of its auto answers.
+fn remote_lead(db: &Connection, write: &Write) -> Option<Reply> {
+    let (Write::Handover(ask)
+    | Write::WithdrawHandover(ask, _)
+    | Write::TakeBack(ask)
+    | Write::Overturn(ask)) = write
+    else {
+        return None;
+    };
+    let (runner, _) = ask.split_once(':')?;
+    if crate::tools::ask_named(db, ask).is_ok() {
+        return None;
+    }
+    let only = match write {
+        Write::TakeBack(_) => "takes it back from its lead",
+        Write::Overturn(_) => "overturns its auto answer",
+        _ => "hands it to a lead",
+    };
+    let refused = format!("ask {ask} is runner {runner}'s: only that runner {only}");
+    Some(Reply::error(422, &refused))
 }
 
 /// Sends `line` to the daemon on its socket and returns its reply: `503` when no daemon listens,

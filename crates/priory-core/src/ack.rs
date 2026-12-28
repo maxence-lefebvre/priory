@@ -1,6 +1,6 @@
 use crate::listing;
 use crate::trace::{self, Trace};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 
 /// `priory ack`: `person` acknowledges the desk's `kind` item `id`, the id the desk lists.
@@ -26,10 +26,30 @@ pub(crate) fn ack(
     trace: &Trace,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let acked = ack_in(&tx, ack, trace)?.map(|acked| acked.reply);
+    tx.commit()?;
+    Ok(acked)
+}
+
+/// What an acknowledgement did: its reply, the item's kind and id as the desk lists them, and
+/// whether someone acknowledged the item first.
+pub(crate) struct Acked {
+    pub(crate) reply: String,
+    pub(crate) kind: String,
+    pub(crate) item: String,
+    pub(crate) before: bool,
+}
+
+/// As `ack`, in `tx`, which the caller commits.
+pub(crate) fn ack_in(
+    tx: &Transaction,
+    ack: &Ack,
+    trace: &Trace,
+) -> rusqlite::Result<Result<Acked, String>> {
     let Item { kind, id } = &ack.ack;
     let shown = text(id);
-    let id = listed_id(&tx, kind, id)?;
-    let mut items = listing::rows(&tx, &listing::desk_items(), [])?;
+    let id = listed_id(tx, kind, id)?;
+    let mut items = listing::rows(tx, &listing::desk_items(), [])?;
     let items = items.as_array_mut().expect("rows are an array");
     // The trace names the priority the person saw, a stall's alarm included.
     crate::stall::escalate(items, crate::stall::clock());
@@ -37,7 +57,7 @@ pub(crate) fn ack(
         .iter()
         .find(|item| item["kind"] == *kind && item["id"] == id)
     else {
-        let remote = crate::runners::remote_desk_items(&tx)?
+        let remote = crate::runners::remote_desk_items(tx)?
             .iter()
             .any(|item| item["kind"] == *kind && item["id"] == id);
         return Ok(Err(if remote {
@@ -53,15 +73,24 @@ pub(crate) fn ack(
             if priority == "info" { "an" } else { "a" }
         )));
     }
+    let item_text = text(&id);
+    let acked = |reply: String, before: bool| {
+        Ok(Ok(Acked {
+            reply,
+            kind: kind.clone(),
+            item: item_text.clone(),
+            before,
+        }))
+    };
     if let (Some(by), Some(at)) = (
         item["acknowledged_by"].as_str(),
         item["acknowledged_at"].as_str(),
     ) {
-        return Ok(Ok(format!(
-            "{kind} {shown} was acknowledged by {by} at {at}"
-        )));
+        return acked(
+            format!("{kind} {shown} was acknowledged by {by} at {at}"),
+            true,
+        );
     }
-    let item_text = text(&id);
     let at: String = tx.query_row(
         "INSERT OR REPLACE INTO acks (kind, item, mark, by, at)
          VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) RETURNING at",
@@ -81,16 +110,15 @@ pub(crate) fn ack(
     if let Value::Object(fields) = &mut data {
         fields.retain(|_, value| !value.is_null());
     }
-    trace::record(&tx, trace, "factory.desk.acknowledged", data)?;
-    tx.commit()?;
-    Ok(Ok(format!(
-        "{kind} {shown} is acknowledged by {} at {at}",
-        ack.person
-    )))
+    trace::record(tx, trace, "factory.desk.acknowledged", data)?;
+    acked(
+        format!("{kind} {shown} is acknowledged by {} at {at}", ack.person),
+        false,
+    )
 }
 
 /// The id the desk lists for `id`: an ask with a name lists its name, which its number also finds.
-fn listed_id(tx: &rusqlite::Transaction, kind: &str, id: &Value) -> rusqlite::Result<Value> {
+fn listed_id(tx: &Transaction, kind: &str, id: &Value) -> rusqlite::Result<Value> {
     let Some(number) = id.as_i64().filter(|_| kind == "ask") else {
         return Ok(id.clone());
     };

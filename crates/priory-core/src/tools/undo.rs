@@ -38,15 +38,22 @@ pub(crate) fn waiting(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<Str
          WHERE held.ask = ?1 AND held.outcome IS NULL",
         [ask],
         |row| {
-            Ok(format!(
-                "ask {ask} holds the answer {:?} that {} sent, which applies at {}: undo it or wait",
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?
+            Ok(holds(
+                &ask.to_string(),
+                &row.get::<_, String>(0)?,
+                &row.get::<_, String>(1)?,
+                &row.get::<_, String>(2)?,
             ))
         },
     )
     .optional()
+}
+
+/// Why ask `ask` takes no other answer or hand-over while `by`'s held `answer` waits until `due`.
+pub(crate) fn holds(ask: &str, answer: &str, by: &str, due: &str) -> String {
+    format!(
+        "ask {ask} holds the answer {answer:?} that {by} sent, which applies at {due}: undo it or wait"
+    )
 }
 
 /// Stores a person's answer to apply at its deadline, once it passed the checks an answer passes.

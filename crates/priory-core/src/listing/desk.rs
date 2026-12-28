@@ -319,6 +319,8 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         }));
     }
     crate::turn::attach_desk(db, &mut [&mut list[..], &mut trailing[..]])?;
+    crate::held_acts::mark(db, list, now)?;
+    let returned = crate::returns::mark(db, list, now)?;
     let mut ranked = rank(list);
     for item in list.iter_mut().chain(ranked.iter_mut()) {
         for folded in item["folded"].as_array_mut().into_iter().flatten() {
@@ -421,6 +423,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         "snoozed": put_off,
         "aggregates": aggregates,
         "planned": planned,
+        "returned": returned,
         "next": ranked.iter().find(|item| can_be_next(item)),
         "ranked": ranked,
     }))

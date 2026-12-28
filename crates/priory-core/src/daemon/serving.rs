@@ -548,6 +548,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         // memory and does nothing outside the state file before its write; any other step ends
         // the daemon, and its start recovers.
         pass!(locked, tools::undo::tick(&mut db, &trace, &head));
+        pass!(locked, crate::held_acts::tick(&mut db, &trace));
         pass!(locked, crate::reviews::tick(&mut db, &trace));
         pass!(locked, crate::autopilot::tick(&mut db, &trace, &head));
         pass!(locked, start_answers(&mut db, &trace, &home, &mut commands));
@@ -658,6 +659,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         pass!(locked, crate::review::record(&db, factory, stall::clock()));
         let again = crate::repeat::tick(&db, factory.desk_repeat(), stall::clock())?;
+        pass!(locked, crate::returns::tick(&db, stall::clock()));
         push::tick(&db, &home, &mut pushing)?;
         if let Some(desktop) = &mut desktop {
             notify::tick(&db, desktop, &again)?;

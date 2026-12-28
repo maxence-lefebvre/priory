@@ -1,12 +1,14 @@
-//! What was done for a person since a time, newest first, one page at a time: answers that
-//! autopilot, auto-answer or a lead gave, merges, failures, reports and journal entries.
+//! What was done for a person since a time, newest first, one page at a time: answers that a
+//! person, autopilot, auto-answer or a lead gave, Seen presses, merges, failures, reports and
+//! journal entries.
 
 use crate::merge_lines::{first_close, first_remote_merge, owned_close};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 /// The kinds of item, in the order a tie on `at` lists them, last first.
-pub const KINDS: [&str; 7] = [
+pub const KINDS: [&str; 9] = [
+    "answer",
     "auto",
     "autopilot",
     "failed",
@@ -14,6 +16,7 @@ pub const KINDS: [&str; 7] = [
     "lead",
     "merge",
     "report",
+    "seen",
 ];
 
 const LIMIT: usize = 50;
@@ -150,10 +153,23 @@ pub(crate) fn remote_merge_title() -> String {
     )
 }
 
+/// Why the answer of `asks` cannot be overturned, as `priory overturn` refuses it, or null when it
+/// can: only an auto answer of a task that still runs, once.
+const OVERTURN_REFUSAL: &str = "CASE
+      WHEN asks.withdrawn IS NOT NULL THEN 'ask ' || asks.id || ' was withdrawn'
+      WHEN asks.answered_by IS NOT 'auto' THEN 'ask ' || asks.id || ' was answered by '
+        || coalesce(asks.answered_by, 'a person') || ', not auto: only an auto answer can be overturned'
+      WHEN asks.task IS NULL THEN 'ask ' || asks.id || ' belongs to no task'
+      WHEN EXISTS (SELECT 1 FROM trace WHERE type = 'factory.ask.overturned'
+        AND json_extract(event, '$.data.ask') = CAST(asks.id AS TEXT))
+        THEN 'ask ' || asks.id || ' is already overturned'
+      WHEN tasks.state IN ('failed', 'dropped') THEN 'task ' || asks.task || ' is ' || tasks.state
+    END";
+
 /// One query per source, each giving `at`, `kind`, `ord` and the item as JSON for the items from
 /// `?1` on that come after the cursor, newest first, at most `?5`. The two that read `inbox` walk
 /// `inbox_by_day` down from the cursor, so a page stops as soon as it is full.
-fn statements() -> [String; 5] {
+fn statements() -> [String; 6] {
     let merge_owner = MERGE_OWNER;
     let report_line =
         "subject || ': ' || CASE WHEN subject = 'notify' AND data ->> '$.text' IS NOT NULL
@@ -204,20 +220,33 @@ fn statements() -> [String; 5] {
         ),
         format!(
             "SELECT at, kind, ord, json_object('kind', kind, 'at', at, 'task', task, 'key', key,
-               'line', line, 'ask', ask, 'answer', answer, 'by', by, 'why', why)
+               'line', line, 'ask', ask, 'answer', answer, 'by', by, 'why', why,
+               'person', NULL, 'overturn_refusal', overturn_refusal)
              FROM (SELECT strftime({AT}, asks.answered) AS at,
-                 CASE asks.answered_by WHEN 'autopilot' THEN 'autopilot' WHEN 'auto' THEN 'auto'
-                   ELSE 'lead' END AS kind,
+                 CASE WHEN asks.answered_by IN ('autopilot', 'auto') THEN asks.answered_by
+                   WHEN asks.answered_by LIKE 'agent:%' THEN 'lead' ELSE 'answer' END AS kind,
+                 {overturn} AS overturn_refusal,
                  printf('%020d', asks.id) AS ord, asks.id AS ask, asks.task, tasks.key,
                  coalesce(asks.title, asks.question) AS line, asks.answer, asks.answered_by AS by,
                  (SELECT why FROM autopilot_asks WHERE autopilot_asks.ask = asks.id
                    AND verdict = 'answered' ORDER BY window DESC LIMIT 1) AS why
                FROM asks LEFT JOIN tasks ON tasks.id = asks.task
                WHERE asks.answer IS NOT NULL AND asks.answered IS NOT NULL
-                 AND (asks.answered_by IN ('autopilot', 'auto') OR asks.answered_by LIKE 'agent:%')
                  AND julianday(asks.answered) >= julianday(?1))
              WHERE {after} ORDER BY at DESC, kind DESC, ord DESC LIMIT ?5",
+            overturn = OVERTURN_REFUSAL,
             after = after("at", "kind", "ord"),
+        ),
+        format!(
+            "SELECT at, 'seen', ord, json_object('kind', 'seen', 'at', at,
+               'task', CAST(event ->> '$.data.task' AS INTEGER), 'key', event ->> '$.data.key',
+               'line', (event ->> '$.data.item.kind') || ' ' || (event ->> '$.data.item.id'),
+               'item', event -> '$.data.item', 'priority', event ->> '$.data.priority',
+               'person', event ->> '$.data.by')
+             FROM (SELECT strftime({AT}, time) AS at, printf('%020d', seq) AS ord, event
+               FROM trace WHERE type = 'factory.desk.acknowledged' AND time >= ?1)
+             WHERE {after} ORDER BY at DESC, ord DESC LIMIT ?5",
+            after = after("at", "'seen'", "ord"),
         ),
         format!(
             "SELECT at, 'journal', ord, json_object('kind', 'journal', 'at', at, 'task', NULL,
