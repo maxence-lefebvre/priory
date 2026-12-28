@@ -2,6 +2,7 @@
 // the point the element held when the finger went down, so a control that moves loses it. In
 // Storybook's own page they fall back to storybook/test's userEvent.
 import { userEvent } from "storybook/test";
+import { timers } from "../times.js";
 
 const chromium = () => globalThis.priorySeat;
 
@@ -76,16 +77,44 @@ export async function tapWhileBusy(target, { after, busy }) {
 }
 
 const realNow = Date.now;
+const realTimers = { ...timers };
 let ahead = 0;
+// The page's waits while a story holds them, each with the clock time it ends at.
+let held = null;
 
 /**
- * Moves the page's clock `ms` ahead, for the product's own timers, such as the options' guard. It
- * first waits a frame, so what is on the page has drawn and the options' guard has started.
+ * Holds the page's own waits (`timers` in times.js), so each ends only when `later` moves the
+ * clock past it, however slow the machine.
+ */
+export function holdTimers() {
+  held = new Map();
+  let last = 0;
+  timers.set = (run, ms) => {
+    last += 1;
+    held.set(last, { run, due: Date.now() + ms });
+    return last;
+  };
+  timers.clear = (id) => held.delete(id);
+}
+
+/** How many of the page's waits are held, not yet ended. */
+export const waitsHeld = () => held?.size ?? 0;
+
+/**
+ * Moves the page's clock `ms` ahead, for the product's own timers, such as the options' guard, and
+ * ends each held wait that is then due, in the order they end. It first waits a frame, so what is
+ * on the page has drawn and the options' guard has started.
  */
 export async function later(ms) {
   await new Promise(requestAnimationFrame);
   ahead = Date.now() - realNow() + ms;
   Date.now = () => realNow() + ahead;
+  for (;;) {
+    const due = [...(held ?? [])].filter(([, wait]) => wait.due <= Date.now()).sort(([, a], [, b]) => a.due - b.due)[0];
+    if (!due) return;
+    held.delete(due[0]);
+    due[1].run();
+  }
 }
 
 /** Stops the page's clock until `later`, so the taps that follow land at once, however slow the machine. */
@@ -98,4 +127,6 @@ export function stopClock() {
 export function resetClock() {
   ahead = 0;
   Date.now = realNow;
+  held = null;
+  Object.assign(timers, realTimers);
 }
