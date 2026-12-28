@@ -490,9 +490,16 @@ at all when a secret stays visible after redaction. It sends
 top rows cut to keep 48 KB. A screen the same as the last one sent to that machine goes as its
 hash alone.
 
-Redaction is best effort, and the log keeps each screen it carries as it keeps every message. So
-the key is off by default, and a factory whose log must not hold screens leaves it unset. The
-machine that wanted a screen keeps only the newest of each run, for 10 minutes.
+Redaction is best effort. It misses a secret the application broke across two rows, a wrapped row
+that holds wide characters, a token in a shape it does not know, a value under 8 bytes, a secret in
+a variable the factory does not name, and a password in plain words. The log keeps each screen it
+carries as it keeps every message, so every reader of the log may read what got through. So the key
+is off by default, and a factory whose log must not hold screens leaves it unset. The machine that
+wanted a screen keeps only the newest of each run, for 10 minutes.
+
+The task's detail follows the same checks text by text: a text that holds a secret value or a
+secret's shape crosses as `withheld`, with no text. The same misses apply: a password in plain
+words in a prompt or a check crosses.
 
 ## Every runner's reports
 

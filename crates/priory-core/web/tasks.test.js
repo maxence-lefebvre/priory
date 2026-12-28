@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_FACETS, filtered, hits, remoteActs, remoteId, remoteSent, keyParts, rowKey, runKey, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
+import { TASK_FACETS, filtered, hits, clockOf, ownerAway, remoteActs, remoteId, remoteNote, remoteSent, sentAt, keyParts, rowKey, runKey, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
 
 // `/api/tasks` as the server sends it: in start order, ended tasks in it too.
 const tasks = [
@@ -78,12 +78,30 @@ test("a row of another runner's task opens its page by runner and key, and keys 
 test("another runner's task says what became of the newest action sent to it", () => {
   const sent = { submission: "s1", act: "resume", generation: 2, text: null, step: null, sent: "2026-11-21T09:00:00Z", outcome: null, why: null, applied: null };
   const remote = { id: null, key: "ENG-250", runner: "a", hold: "kept", generation: 2, submissions: [sent] };
-  assert.deepEqual(remoteSent(remote), { text: "Sent to a: resume", tone: "action" });
-  assert.deepEqual(remoteSent({ ...remote, submissions: [sent, { ...sent, act: "say", text: "Use the staging token" }] }), { text: "Sent to a: say “Use the staging token”", tone: "action" });
+  assert.deepEqual(remoteSent(remote), { text: "On its way to a: resume", tone: "action" });
+  assert.deepEqual(remoteSent({ ...remote, submissions: [sent, { ...sent, act: "say", text: "Use the staging token" }] }), { text: "On its way to a: say “Use the staging token”", tone: "action" });
   assert.deepEqual(remoteSent({ ...remote, submissions: [{ ...sent, outcome: "refused", why: "task 2 is running, not blocked" }] }), { text: "a refused resume: task 2 is running, not blocked", tone: "warn" });
   assert.deepEqual(remoteSent({ ...remote, submissions: [{ ...sent, act: "release", outcome: "applied" }] }), { text: "a applied release", tone: "quiet" });
   assert.equal(remoteSent({ ...remote, submissions: [] }), null);
   assert.equal(remoteSent({ ...tasks[0], runner: "b", submissions: [sent] }), null, "this runner's own task shows its state instead");
+});
+
+test("an away runner's task says once that it applies an act when back, and its clocks stop at what it last sent", () => {
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  const age = () => "2 h";
+  const sent = { submission: "s1", act: "resume", generation: 2, text: null, step: null, sent: "2026-12-28T11:59:00Z", outcome: null, why: null, applied: null };
+  const online = { id: null, key: "ENG-250", runner: "a", last_seen: "2026-12-28T11:59:30Z", posted: "2026-12-28T11:58:00Z", submissions: [] };
+  const away = { ...online, last_seen: "2026-12-28T10:00:00Z", posted: "2026-12-28T09:58:00Z", detail: { read: "2026-12-28T09:59:00Z" } };
+  assert.equal(ownerAway(online, now), false);
+  assert.equal(ownerAway(away, now), true);
+  assert.equal(ownerAway({ ...online, last_seen: null }, now), false, "a post that names no sighting says nothing of one");
+  assert.equal(ownerAway({ id: 3, key: "ENG-1" }, now), false, "this runner's own task");
+  assert.equal(sentAt(away), "2026-12-28T09:59:00Z", "the detail's read is newer than the post");
+  assert.equal(clockOf(online, now), now);
+  assert.equal(clockOf(away, now), Date.parse("2026-12-28T09:59:00Z"));
+  assert.equal(remoteNote(online, age, now), null, "an online runner's page says nothing until an act is sent");
+  assert.deepEqual(remoteNote({ ...online, submissions: [sent] }, age, now), { text: "On its way to a: resume", tone: "action" });
+  assert.deepEqual(remoteNote({ ...away, submissions: [sent] }, age, now), { text: "a is away since 2 h. It applies this when it is back", tone: "quiet" });
 });
 
 test("a task is named by its key without its source", () => {

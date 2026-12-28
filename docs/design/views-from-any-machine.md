@@ -3,10 +3,10 @@
 This page explains how R8.5 works: "Any machine of the factory can serve the views and act on the
 factory's state." It keeps the part of later slice 4 that is not built and the model it depends on.
 
-Status: partly built. The first slice and later slices 1 to 3 are built, and later slice 4 is
-partly built. A task's detail and a run's screen cross on request, and Search finds another
-runner's tasks. The page does not draw the screen or the detail's age yet, and Desk and History
-rows link to no other machine's view.
+Status: built. The first slice and later slices 1 to 4 are built: a task's detail and a run's
+screen cross on request, Search, the Desk and History open another runner's task page, and that
+page says its age once and what waits while its runner is away. Up next lists only this machine's
+queue, so it links no other runner's task.
 
 ## The model
 
@@ -54,11 +54,10 @@ Built: [runners.md](../daemon/runners.md#every-runners-asks) describes it.
    [runners.md](../daemon/runners.md#acting-on-another-runners-task) describes them.
 3. Built: `priory daemon --view-only`.
    [runners.md](../daemon/runners.md#a-machine-that-only-views) describes it.
-4. Partly built. Each task's state, its runs, its merges and the person's acts on its asks show on
-   every machine, from `priory.task.held`'s `state`, `priory.run.posted` and `priory.pr.merged`
-   ([runners.md](../daemon/runners.md#a-machine-that-only-views)). Not built: a task's detail page,
-   a run's screen and its terminal stay on its runner, and a remote row links to no other machine's
-   view yet.
+4. Built. Each task's state, its runs, its merges and the person's acts on its asks show on every
+   machine, from `priory.task.held`'s `state`, `priory.run.posted` and `priory.pr.merged`
+   ([runners.md](../daemon/runners.md#a-machine-that-only-views)). A task's detail and its run's
+   screen cross on request, as [the section below](#a-tasks-whole-page-on-any-machine) designs.
 
 ## A task's whole page on any machine
 
@@ -99,7 +98,7 @@ loopback.
 
 ### The design
 
-1. **Rows.** A Desk item, Up next, History's failed and report rows and Search open
+1. **Rows.** A Desk item, History's failed and report rows and Search open
    `/tasks/<runner>:<key>` for another runner's task. Search also matches the mirrored posts' key
    and title. They use what crosses today, so they need no key.
 2. **The task's detail, with `[log] task_details = true`.** On a page read of another runner's

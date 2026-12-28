@@ -2,6 +2,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed } from "../.storybook/framed.jsx";
 import { armsInPlace, commandAbove, dockOptions } from "../.storybook/dock.js";
 import { later } from "../.storybook/hands.js";
+import { fail } from "../.storybook/server.js";
 import { keyOf } from "../queries.js";
 import { flows } from "../reads/flows.js";
 import { TaskPage } from "./TaskPage.jsx";
@@ -30,6 +31,12 @@ const COLUMN_ASK = { ...COMMAND_ASK, id: 46, options: ["deploy to the staging cl
 const SHOT = { path: ".priory/after.png", alt: "The second page of a long invoice", kind: "image", media: "image/png", bytes: 84_000, width: 640, height: 400, duration_ms: null, url: `/api/asks/44/pictures/0?v=${"a".repeat(64)}`, reason: null };
 const PICTURE_ASK = { ...ASK, id: 44, step: "review", review: true, question: "Does the second page look right?", text: "The address now wraps under the logo.\n\n![The second page of a long invoice](.priory/after.png)", options: ["looks right", "change it"], recommendation: "looks right", rationale: "It matches the first page's margins.", tradeoff: null, pictures: [SHOT] };
 const waiting = (ask, fields = {}) => ({ ...BASE, state: "asleep", step: ask.step, turn: { party: "you", why: ask.question, since: ago(3), on: { kind: "ask", id: ask.id } }, runs: RUNS.map((each) => (each.ended ? each : { ...each, step: ask.step, ended: ago(3), end: "asked" })), asks: [ask], ...fields });
+// A task as it was `minutes` ago: every time in it that much older, as an away runner last sent it.
+function earlier(task, minutes) {
+  const before = (iso) => (iso ? new Date(Date.parse(iso) - minutes * 60_000).toISOString() : iso);
+  return { ...task, turn: { ...task.turn, since: before(task.turn.since) }, doing: { ...task.doing, time: before(task.doing.time) },
+    runs: task.runs.map((each) => ({ ...each, started: before(each.started), ended: before(each.ended) })), results: task.results.map((each) => ({ ...each, created: before(each.created) })) };
+}
 const TASKS = {
   running: BASE,
   yours: waiting(ASK),
@@ -39,6 +46,9 @@ const TASKS = {
   command: waiting(COMMAND_ASK),
   column: waiting(COLUMN_ASK),
   remote: { id: undefined, key: "ENG-264", runner: "laptop", hold: "kept", workflow: "triage", step: "inspect", state: "running", lane: "shop/api", tldr: "Find why checkout slows on Mondays", turn: { party: "agent", why: "inspect", since: ago(12) }, last_seen: ago(1) },
+  online: { ...BASE, id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(0.5), posted: ago(1), detail: { state: "kept", read: ago(0.7) } },
+  away: { ...earlier(BASE, 122), id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(120), posted: ago(123), detail: { state: "away", read: ago(122) } },
+  unshared: { ...BASE, id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(0.5), posted: ago(1), spent_usd: undefined, detail: { state: "off" } },
   done: { ...BASE, state: "done", step: "done", turn: null, doing: null, runs: [...RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(4), end: "moved" })), run(7, "open-pr", 3, 2)] },
 };
 
@@ -65,9 +75,17 @@ async function shot() {
 }
 const SCREEN = { "/api/runs/6/screen": { run: 6, task: 320, width: 60, height: 4, cursor: null, lines: ["~/shop/ENG-320", "$ pnpm test pdf", "✓ multi-page receipt", "  2 passed · 1 running"], earlier: 0, cut: 0, redacted: 0, hash: "0000000000000000", scrollback: 0, keyboard: true }, "/api/asks/44/pictures/0": () => shot() };
 
+// Another runner's screen, as this machine last received it over the log.
+const LAPTOP_SCREEN = (taken) => ({ ...SCREEN["/api/runs/6/screen"], run: 6, task: null, keyboard: false, runner: "laptop", taken: ago(taken) });
+const SERVERS = {
+  online: { ...SCREEN, "/api/runs/laptop:6/screen": () => LAPTOP_SCREEN(0.15) },
+  away: { ...SCREEN, "/api/runs/laptop:6/screen": () => LAPTOP_SCREEN(122) },
+  unshared: { ...SCREEN, "/api/runs/laptop:6/screen": fail(404, { error: "the screen of run 6 stays on laptop: [log] task_screens is unset" }) },
+};
+
 const story = (name, viewport) => ({
   render: () => <><Framed href={`/tasks/${routeOf(TASKS[name])}`}><TaskPage id={routeOf(TASKS[name])} /></Framed><dialog id="keyboard" className="sheet" aria-label="Keyboard" /></>,
-  parameters: { layout: "fullscreen", seed: seeded(TASKS[name]), server: SCREEN },
+  parameters: { layout: "fullscreen", seed: seeded(TASKS[name]), server: SERVERS[name] ?? SCREEN },
   globals: { viewport: { value: viewport } },
 });
 
@@ -245,6 +263,49 @@ export const Remote = {
     await expect([...ladder(canvasElement).children].map((rung) => rung.querySelector(".rword").textContent)).toEqual(["Running"]);
     await expect(canvasElement.querySelector(".tladder").textContent).toMatch(/laptop keeps each run's model, tokens and time\./);
     await expect(within(canvasElement.querySelector(".about")).getByText("laptop")).toBeVisible();
+  },
+};
+
+const terminalOf = (canvas) => canvas.querySelector("#terminal");
+
+/** Another runner's task with its runner online: its steps, words and screen as a local one's, the screen's age, and no note under Say. */
+export const RemoteOnline = {
+  ...story("online", "desktop"),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(terminalOf(canvasElement).querySelector("pre").textContent).toMatch(/multi-page receipt/));
+    await expect(canvasElement.querySelector(".thead .ctx").textContent).toMatch(/^runningENG-320on laptopshop\/web$/);
+    await expect(canvasElement.querySelector(".thead .note").textContent).toMatch(/^As laptop sent it, (just now|\d+ min ago)\.$/);
+    await expect(terminalOf(canvasElement).querySelector(".term-head").textContent).toMatch(/^laptoprun 6read-only/);
+    await expect(within(terminalOf(canvasElement)).queryByRole("button", { name: "Type" })).toBeNull();
+    await expect(canvasElement.querySelector(".acts-note")).toBeNull();
+    await expect([...ladder(canvasElement).children].map((rung) => rung.querySelector(".rword").textContent)).toEqual(["Done", "Done", "Done", "Done", "Running", "Next"]);
+  },
+};
+export const RemoteOnlinePhone = { ...story("online", "phone"), play: RemoteOnline.play };
+
+/** Its runner away 2 h: no live state anywhere, the age said once, and the wait said once under Say. */
+export const RemoteAway = {
+  ...story("away", "desktop"),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(terminalOf(canvasElement).querySelector("pre")).not.toBeNull());
+    await expect(canvasElement.querySelector(".thead .ctx").textContent).toMatch(/^was running, 2 h agoENG-320on laptopshop\/web$/);
+    await expect(canvasElement.querySelector(".thead .tile").getAttribute("aria-label")).toBe("elsewhere");
+    await expect(canvasElement.querySelector(".thead .note").textContent).toBe("As laptop sent it, 2 h ago.");
+    await expect(canvasElement.querySelector('[aria-current="step"] .rword').textContent).toBe("was running, 2 h ago");
+    await expect(terminalOf(canvasElement).querySelector(".meta").textContent).toBe("was running, 2 h ago");
+    await expect(canvasElement.querySelector(".acts-note").textContent).toBe("laptop is away since 2 h. It applies this when it is back.");
+    await expect(canvasElement.textContent).not.toMatch(/for 2 h/);
+  },
+};
+export const RemoteAwayPhone = { ...story("away", "phone"), play: RemoteAway.play };
+
+/** A runner that shares neither its detail nor its screen: one line each, with the key that turns it on. */
+export const RemoteUnshared = {
+  ...story("unshared", "desktop"),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(terminalOf(canvasElement).textContent).toMatch(/\[log\] task_screens = true/));
+    await expect(canvasElement.querySelector(".tladder > .note").textContent).toMatch(/set \[log\] task_details = true\.$/);
+    await expect(terminalOf(canvasElement).querySelector("pre")).toBeNull();
   },
 };
 

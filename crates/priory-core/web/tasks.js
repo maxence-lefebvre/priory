@@ -114,7 +114,33 @@ export function remoteSent(task) {
   const what = last.act === "say" ? `say “${last.text}”` : last.act;
   if (last.outcome === "refused") return { text: `${task.runner} refused ${what}: ${last.why}`, tone: "warn" };
   if (last.outcome) return { text: `${task.runner} applied ${what}`, tone: "quiet" };
-  return { text: `Sent to ${task.runner}: ${what}`, tone: "action" };
+  return { text: `On its way to ${task.runner}: ${what}`, tone: "action" };
+}
+
+// How long a runner may be quiet before its tasks count as away: alive messages come once a minute.
+const AWAY_MS = 3 * 60 * 1000;
+
+/** When another runner last sent anything of its task: its detail's read or its post, else null. @param {any} task */
+export const sentAt = (task) => [task.detail?.read, task.posted].filter(Boolean).sort().at(-1) ?? null;
+
+/** Whether another runner's task's runner is away: seen, then quiet past 3 minutes. @param {any} task */
+export const ownerAway = (task, now = Date.now()) => task.id == null && Boolean(task.runner && task.last_seen) && now - Date.parse(task.last_seen) > AWAY_MS;
+
+/** The time a page reads a task's ages at: when an away runner last sent it, so no age grows past what is known. @param {any} task */
+export function clockOf(task, now = Date.now()) {
+  const sent = ownerAway(task, now) ? sentAt(task) : null;
+  return sent ? Math.min(now, Date.parse(sent)) : now;
+}
+
+/**
+ * The note under another runner's task's acts, or null: that an away runner applies an act once
+ * back, else what became of the newest act sent, while it is on its way or once refused or applied.
+ * @param {any} task @param {(iso: string) => string} age @returns {{ text: string, tone: "action" | "warn" | "quiet" } | null}
+ */
+export function remoteNote(task, age, now = Date.now()) {
+  if (task.id != null) return null;
+  if (ownerAway(task, now)) return { text: `${task.runner} is away${task.last_seen ? ` since ${age(task.last_seen)}` : ""}. It applies this when it is back`, tone: "quiet" };
+  return remoteSent(task);
 }
 
 /**
