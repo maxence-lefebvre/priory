@@ -22,6 +22,10 @@ file. Each action names the Rust function it stands for:
 - `outbox::cleared` publishes `kept` and holds a first run until that hold comes back.
 - `claims::take_over` claims a `waiting` key when the runner reads its own alive message.
 - `runners::acts::give`, with and without `--force`.
+- A move of a waiting task to a runner with room (`runners::moves`): the owner's offer, the
+  destination's claim that names it or its decline, and the owner's `moved` hold as its consent.
+  The key moves only at the consent, and a hold or a claim before the answering claim voids the
+  offer.
 - A crash, a stop or an upgrade's swap, between any two transactions. The state file and the
   runs' tmux panes stay, and the sessions the daemon meant to kill are forgotten.
   `reconcile::kill_ended` kills them when the daemon starts again.
@@ -31,17 +35,25 @@ file. Each action names the Rust function it stands for:
 
 ## What it proves
 
-TLC checks five configs, each on two runners and one key. With 6 workers on a shared machine:
+TLC checks seven configs, each on two runners and one key. The times are with 4 workers on a busy
+shared machine:
 
 - `claims.cfg`: a takeover racing a first run, with skewed clocks and a crash or a cut link.
-  3,952,918 distinct states, depth 30, 2 min 46 s.
+  3,952,918 distinct states, depth 30, 8 min 7 s.
 - `claims-give.cfg`: a person's give, with and without `--force`, and a later request of the key.
-  830,520 distinct states, depth 28, 1 min 13 s.
-- `claims-live.cfg`: liveness. 80,516 distinct states, depth 32, 20 s.
+  830,520 distinct states, depth 28, 3 min 9 s.
+- `claims-live.cfg`: liveness. 80,516 distinct states, depth 32, 52 s.
 - `claims-say.cfg`: a say and an unsay to a task that a takeover moves, with a crash or a cut link.
-  12,295,303 distinct states, depth 31, about 16 min.
+  12,409,934 distinct states, about 22 min over three runs from checkpoints.
 - `claims-carry.cfg`: a say the owner published in a held message before a takeover, with no
-  fault, on a log of 8 messages. 6,103,158 distinct states, depth 35, 5 min 56 s.
+  fault, on a log of 8 messages. 6,134,471 distinct states, depth 35, about 12 min over two runs.
+- `claims-offer.cfg`: an offer, its claim or decline and the consent, racing the owner's own start
+  and a crash or a cut link, on a log of 8 messages. 715,472 distinct states, depth 33, 2 min 24 s.
+- `claims-offer-lease.cfg`: the same with a lease that can end, so a takeover races the offer, and
+  no fault. 4,164,372 distinct states, depth 35, 9 min 11 s.
+
+The offer configs keep a fault and a lease that ends apart: with both, TLC passed 10.3 million
+distinct states in 19 minutes with its queue still growing.
 
 In every state they reach, these properties hold:
 
@@ -59,6 +71,10 @@ In every state they reach, these properties hold:
 - `SayOnce`: no say reaches the runs of two runners, unless a person gave the key.
 - `NoUnsaidRun`: a say a runner took back reaches no run.
 - `SayOutcome`: each say its target reads is applied or refused.
+- `NoLostTask`: a key the log gives an owner, and that has not ended, has an active task on that
+  owner, or the owner has yet to read the message that made it the owner, or its consent to a
+  move waits in its queue. And no owner's consent reaches the log that the log then refuses: its
+  owner already dropped the task.
 - `AcceptedEventuallyClaimed`: once crashes and cuts stop, every runner learns an owner for each
   requested key.
 
@@ -82,6 +98,17 @@ Two changes to the says break `NoLostSay`, so neither part is vacuous:
 - The runner that loses the key notes nothing: `claims-say.cfg` breaks it after 1,093,888
   distinct states, 57 s, with a trace of 18 states. That is the trace TLC found before says
   travelled on the log.
+
+Four switches change the move, each on a log of 8 messages, and a config with no fault and no time
+step. A log of 7 messages reaches no move, so each check runs at 8:
+
+- `OwnerCheck = FALSE`: the owner consents even after its task started. TLC breaks `NoLostTask`
+  after 31,991 distinct states, 13 s, with a trace of 21 states.
+- `Eager = TRUE`: the claim that answers an offer takes the key at once, without the consent. TLC
+  breaks `NoStartAfterLoss` after 38,904 distinct states, 6 s, with a trace of 22 states.
+- `Consent = FALSE` or `Void = FALSE` breaks nothing. The check that the key is still `waiting` at
+  the answering claim alone keeps the task from running twice. The consent gives the owner its
+  veto and carries the newest says, and the voiding frees the want.
 
 ## What it found
 
@@ -121,6 +148,12 @@ The model is simpler than the code in these ways:
   `claims-carry.cfg` have no give. A given task starts over, so `SayOnce` excepts it.
 - An upgrade's swap is the same step as a crash here: the daemon stops between two transactions
   and its runs' panes stay.
+- One offer per key, and every runner reads offers. An older build never sees one: the owner
+  offers only while every runner with a live lease names the `offers` feature. An offer offered
+  again after a want's life, and a claim read after its want lapsed, are left out. The code
+  refuses both: the claim names an offer that is no longer open, or the owner says its hold again.
+- A message delivered twice is the same message here. The code records each inbox id once, which
+  the shuffled events test checks with a claim the log hands twice.
 
 ## How to run it
 

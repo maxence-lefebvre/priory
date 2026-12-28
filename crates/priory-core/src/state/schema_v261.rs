@@ -150,7 +150,8 @@ pub(super) const SCHEMA_264: &str = concat!(
 // the open offer of each key every runner read and the claim that answered it, the wants this
 // runner answered, the declines it got, since when each of its tasks waits for room, and each
 // move a task of this runner made, out or in.
-pub(super) const SCHEMA_265: &str = "CREATE TABLE IF NOT EXISTS task_offers (
+pub(super) const SCHEMA_265: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS task_offers (
   key        TEXT PRIMARY KEY,
   offer      TEXT NOT NULL,
   owner      TEXT NOT NULL,
@@ -188,5 +189,8 @@ CREATE TABLE IF NOT EXISTS moves_off (
   id     INTEGER PRIMARY KEY CHECK (id = 1),
   runner TEXT NOT NULL
 );
-PRAGMA user_version = 265;
-";
+",
+    counts!("task_moves", "moves_off"),
+    "PRAGMA user_version = 265;
+"
+);

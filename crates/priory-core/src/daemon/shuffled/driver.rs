@@ -155,6 +155,8 @@ pub(super) struct Shuffle {
     pub(super) runner: Option<&'static str>,
     /// The minute of its last alive message.
     said: Option<i64>,
+    /// With `[moves]`, the room of this runner and the offers runner `b` answered.
+    pub(super) moving: Option<super::moves::Moving>,
 }
 
 impl Drop for Shuffle {
@@ -185,6 +187,16 @@ impl Shuffle {
     /// A shuffle whose daemon is `runner` of a factory with runners, on a log that gives back each
     /// message it publishes at once.
     pub(super) fn on(case: u64, runner: Option<&'static str>) -> Shuffle {
+        Shuffle::with(case, runner, false)
+    }
+
+    /// A shuffle whose daemon is runner `a` of a factory with `[moves]` and a second runner, `b`,
+    /// whose messages only the steps send.
+    pub(super) fn moving(case: u64) -> Shuffle {
+        Shuffle::with(case, Some("a"), true)
+    }
+
+    fn with(case: u64, runner: Option<&'static str>, moves: bool) -> Shuffle {
         clock::install();
         let now = jiff::Timestamp::now()
             .round(jiff::Unit::Second)
@@ -196,15 +208,21 @@ impl Shuffle {
             std::thread::current().id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
+        let linux = "platform = { os = \"linux\" }\n";
+        let factory = match moves {
+            true => "name = \"demo\"\n\n[moves]\n",
+            false => "name = \"demo\"\n",
+        };
         for (path, text) in [
-            ("factory.toml", "name = \"demo\"\n"),
+            ("factory.toml", factory),
             ("agents/implementer/agent.md", AGENT),
             ("workflows/implement.toml", WORKFLOW),
             ("workflows/planned.toml", PLANNED),
             ("triggers/agent-label.toml", TRIGGER),
         ]
         .into_iter()
-        .chain(runner.map(|_| ("runners/a.toml", "platform = { os = \"linux\" }\n")))
+        .chain(runner.map(|_| ("runners/a.toml", linux)))
+        .chain(moves.then_some(("runners/b.toml", linux)))
         {
             let file = dir.join(path);
             std::fs::create_dir_all(file.parent().expect("a parent")).expect("a folder");
@@ -237,10 +255,11 @@ impl Shuffle {
             ids: 0,
             runner,
             said: None,
+            moving: moves.then(super::moves::Moving::default),
         }
     }
 
-    fn id(&mut self) -> uuid::Uuid {
+    pub(super) fn id(&mut self) -> uuid::Uuid {
         self.ids += 1;
         uuid::Uuid::from_u128(self.ids)
     }
@@ -289,14 +308,14 @@ impl Shuffle {
     }
 
     /// Delivers `message` as the intake would, at the clock's time, with a fresh id.
-    fn deliver(&mut self, message: herdr_bus::Message) -> Done {
+    pub(super) fn deliver(&mut self, message: herdr_bus::Message) -> Done {
         let id = self.id();
         let mut message = message.time(self.now);
         message.id = id;
         self.handle(message)
     }
 
-    fn handle(&mut self, message: herdr_bus::Message) -> Done {
+    pub(super) fn handle(&mut self, message: herdr_bus::Message) -> Done {
         self.handle_as(message, Some(CONSUMER))
     }
 
@@ -472,6 +491,9 @@ impl Shuffle {
                 self.restart();
                 self.stop_again()
             }
+            Step::Full { on } => self.full(on),
+            Step::Want => self.want(),
+            Step::Reply { how } => self.reply(how),
         }
     }
 
@@ -986,7 +1008,7 @@ impl Shuffle {
 
     /// As a runner's daemon does each pass: its tick queues its claims and holds, the flush
     /// publishes them, and it reads them back, until it queues nothing more.
-    fn relay(&mut self) {
+    pub(super) fn relay(&mut self) {
         let Some(me) = self.runner else {
             return;
         };
@@ -1024,6 +1046,7 @@ impl Shuffle {
         self.perform();
         self.launch();
         self.type_prompts();
+        self.offer();
     }
 
     /// Types each queued prompt an idle run may take, as the daemon pastes it in tmux, and the
@@ -1120,12 +1143,13 @@ impl Shuffle {
     /// Starts a run for each task the queue admits, as `starts::start` records one.
     fn launch(&mut self) {
         let share = crate::room::Share::of(&self.factory, None);
+        let full = self.moving.as_ref().is_some_and(|moving| moving.full);
         let room = Ok(priory_runtime::room::Room {
             memory_free: 64 << 30,
             memory_total: 64 << 30,
             disk_free: 1 << 40,
             disk_total: 1 << 40,
-            load: 0.0,
+            load: if full { 1_000.0 } else { 0.0 },
             cpus: 64,
         });
         // As the daemon's tick does, a task whose carry check failed waits for the next pass.
