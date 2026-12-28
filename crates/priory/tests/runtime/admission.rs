@@ -72,8 +72,10 @@ fn a_run_that_uses_its_promised_memory_does_not_count_it_twice() {
     // With no scope, the first run keeps its whole 4 GB promise, so the second waits.
     let reason = "waits for room: 8.0 GB of memory free, needs 4.0 GB and keeps 6.4 GB free";
     setup.until("tasks", |rows| rows.len() == 2 && rows[1][7] == reason);
-    // The first task's worktree is made on a thread, and its start counts meanwhile.
-    let runs = setup.until("runs", |rows| !rows.is_empty());
+    // The first task's worktree is made on a thread, and its start counts meanwhile: wait for its
+    // run's pane to take the prompt.
+    setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 1);
+    let runs = setup.rows("runs");
     assert_eq!(runs.len(), 1);
     // File cache is free memory already, so 8 GB of it in the scope frees no promise.
     scoped(&setup, &runs[0][3], 0);
