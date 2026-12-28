@@ -1,12 +1,14 @@
 // Prints the numbers docs/design/ui-polish.md tracks, so each of its slices can show them before and after.
 // Usage: PLAYWRIGHT=/path/to/playwright-core/index.mjs node scripts/demo/audit.mjs [CHROMIUM]
 // It reads crates/priory-core/web/app.css, then opens each page of the demo `serve.sh` serves, at 1440 and
-// 390 px, then a few pages again with every /api/ request held, then answered 503. With $WEB set to crates/priory-core/web, the page loads that folder's bundle and app.css, as
+// 390 px, then a few pages again with every /api/ request held, then answered 503. Last it prints the edges:
+// where each page's text, cards, docks and boxed fields start. PORT names the demo's port, 7391 by default. With $WEB set to crates/priory-core/web, the page loads that folder's bundle and app.css, as
 // shoot.mjs does. CHROMIUM defaults to the browser Playwright installed.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const web = process.env.WEB;
+const base = `http://127.0.0.1:${process.env.PORT ?? 7391}`;
 const css = readFileSync("crates/priory-core/web/app.css", "utf8");
 // The sizes of DESIGN.md's type scale, in px.
 const SCALE = [11, 12, 12.5, 13, 14, 15, 16, 17, 18, 20, 22, 28, 32, 40];
@@ -45,7 +47,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   for (const path of PAGES) {
     const context = await open(width, height);
     const page = await context.newPage();
-    await page.goto(`http://127.0.0.1:7391${path}`, { waitUntil: "load" });
+    await page.goto(`${base}${path}`, { waitUntil: "load" });
     await page.waitForTimeout(2500);
     const row = await page.evaluate(() => {
       const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
@@ -85,12 +87,12 @@ for (const state of ["held", "503"]) {
       const context = await open(width, height);
       await context.route(/\/api\//, (route) => (state === "503" ? route.fulfill({ status: 503, body: "" }) : undefined));
       const page = await context.newPage();
-      await page.goto(`http://127.0.0.1:7391${path}`, { waitUntil: "load" });
+      await page.goto(`${base}${path}`, { waitUntil: "load" });
       await page.waitForTimeout(2500);
       const row = await page.evaluate((name) => {
         const words = document.getElementById("root")?.textContent.toLowerCase() ?? "";
         const said = [...document.querySelectorAll("h1, h2, .skeleton > p")].map((el) => el.textContent.toLowerCase());
-        return { nav: Boolean(document.querySelector("nav.tabbar, nav.rail")), named: said.some((text) => text.includes(name)) && !words.includes("the desk:") };
+        return { nav: Boolean(document.querySelector("nav.tabbar, header.wtop nav")), named: said.some((text) => text.includes(name)) && !words.includes("the desk:") };
       }, name);
       kept += row.nav;
       named += row.named;
@@ -98,5 +100,65 @@ for (const state of ["held", "503"]) {
     }
     console.log(`\nfirst load ${state} at ${width} px: frame kept on ${kept} of ${FIRST.length}, page named on ${named} of ${FIRST.length}`);
   }
+}
+
+// The edges a person sees line up or not: each card's text inset from its edge, each dock's first control
+// against the text of the column it answers, and the gap between a field and its button.
+const EDGE_PAGES = ["/", "/?card=ask%3A4", "/work", "/tasks/1", "/work/runbooks", "/history", "/history?lens=costs", "/abbots/lookout", "/menu", "/review/example/shop/215"];
+const EDGES = () => {
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(el).visibility !== "hidden"; };
+  const textLeft = (el, skip = () => false) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node, left = Infinity;
+    while ((node = walk.nextNode())) {
+      if (!node.textContent.trim() || !shown(node.parentElement) || skip(node.parentElement)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = range.getBoundingClientRect();
+      if (box.width) left = Math.min(left, box.left);
+    }
+    return left;
+  };
+  const framed = (el) => { const s = getComputedStyle(el); return parseFloat(s.borderTopLeftRadius) >= 8 && (s.boxShadow.includes("inset") || ["Left", "Right", "Top", "Bottom"].every((side) => s[`border${side}Style`] !== "none" && parseFloat(s[`border${side}Width`]) > 0)); };
+  const main = document.querySelector("main") ?? document.body;
+  const cards = [...main.querySelectorAll("a, div, section, article, li, aside")].filter((el) => shown(el) && framed(el) && el.getBoundingClientRect().width > 160 && !el.closest(".tdock, pre, .diff"));
+  const insets = cards.map((el) => `${el.classList[0] ?? el.tagName.toLowerCase()} ${Math.round(textLeft(el) - el.getBoundingClientRect().left)}`);
+  const docks = [...document.querySelectorAll(".tdock")].filter(shown).map((dock) => {
+    const skip = (el) => dock.contains(el) || Boolean(el.closest(".rbar, .abhead, .aviews, .tbrow"));
+    // A thread's faces start its column, as its text does.
+    const faces = [...dock.parentElement.querySelectorAll("img, svg")].filter((el) => shown(el) && !skip(el)).map((el) => el.getBoundingClientRect().left);
+    const column = Math.min(textLeft(dock.parentElement, skip), ...faces);
+    const first = Math.min(...[...dock.querySelectorAll("button, a, textarea")].filter(shown).map((el) => el.getBoundingClientRect().left));
+    return Math.round(first - column);
+  });
+  const fields = [...main.querySelectorAll("textarea, input[type=text], input[type=search], input:not([type])")].filter(shown).flatMap((field) => {
+    const box = field.getBoundingClientRect();
+    const button = [...(field.closest("form, .say, div")?.querySelectorAll("button") ?? [])].find((el) => shown(el) && (el.getBoundingClientRect().left >= box.right - 1 || el.getBoundingClientRect().top >= box.bottom - 1));
+    if (!button) return [];
+    const near = button.getBoundingClientRect();
+    return [near.left >= box.right - 1 ? `beside ${Math.round(near.left - box.right)}` : `below ${Math.round(near.top - box.bottom)}`];
+  });
+  return { text: Math.round(textLeft(main)), insets: [...new Set(insets)], docks, fields };
+};
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  console.log(`\nedges at ${width} px: text left, card text insets, dock first control from its column's text, field to button`);
+  const insets = new Set();
+  const docks = new Set();
+  const fields = new Set();
+  const context = await open(width, height);
+  const page = await context.newPage();
+  for (const path of EDGE_PAGES) {
+    await page.goto(`${base}${path}`, { waitUntil: "load" });
+    await page.waitForTimeout(2500);
+    const row = await page.evaluate(EDGES);
+    for (const inset of row.insets) insets.add(+inset.split(" ").pop());
+    for (const dock of row.docks) docks.add(dock);
+    for (const field of row.fields) fields.add(field);
+    console.log(`  ${path.padEnd(26)} ${String(row.text).padEnd(5)} ${(row.insets.join(", ") || "-").padEnd(28)} ${(row.docks.join(", ") || "-").padEnd(6)} ${row.fields.join(", ") || "-"}`);
+  }
+  await context.close();
+  console.log(`  distinct card text insets: ${insets.size} (${[...insets].sort((a, b) => a - b).join(", ")})`);
+  console.log(`  docks off their column: ${[...docks].filter((x) => x !== 0).length ? [...docks].filter((x) => x !== 0).join(", ") + " px" : "none"}`);
+  console.log(`  field to button gaps: ${[...fields].join(", ") || "none"}`);
 }
 await browser.close();
