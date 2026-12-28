@@ -16,8 +16,8 @@ The view has one structure, called Explorer, and seven themes: Cobalt (the defau
 Indigo, Ink, Parchment, Abbey and Slate, each in light and dark. The frame, the type scale and
 Cobalt follow [the floor](docs/design/the-floor.md). The
 [Graphite board](https://claude.ai/artifact/PJWYYqCiEBRFnpVBE3HYRY) is the reviewed design for the
-components below. A person picks a theme and a mode on the
-Appearance screen.
+components below. A person picks a theme and a mode in
+[Settings](#settings), under Appearance.
 
 Explorer treats every list as one query over the factory. Saved views and facet chips narrow it,
 so nobody has to learn a syntax. The Desk is a deck of the person's turns. An ask opens into a detail that
@@ -31,7 +31,7 @@ Each component's rules are under [Components](#components), in this order:
 - [State tile](#state-tile)
 - [Explorer list](#explorer-list)
 - [Desk](#desk), with [Quick run](#quick-run)
-- [Factory menu](#factory-menu)
+- [Settings](#settings)
 - [Search](#search)
 - [Memory candidates](#memory-candidates)
 - [History](#history)
@@ -47,8 +47,6 @@ Each component's rules are under [Components](#components), in this order:
 - [Pull request summary](#pull-request-summary)
 - [Trace waterfall and run blocks](#trace-waterfall-and-run-blocks)
 - [Answer history](#answer-history)
-- [Appearance screen](#appearance-screen)
-- [Notifications screen](#notifications-screen)
 - [Task row and run row](#task-row-and-run-row)
 - [Another runner's task](#another-runners-task)
 - [Work](#work)
@@ -93,8 +91,10 @@ Each component's rules are under [Components](#components), in this order:
 8. **Never answer by accident.** No gesture answers an ask. Wherever an ask's options draw, an
    answer that can be undone goes out on one tap, held 5 s on the server for Undo. An answer
    that cannot be undone needs a second, deliberate tap: an irreversible ask's, a command's, a
-   review ask's, a drop's, a cancel's, a give's and another runner's. New options take no tap for
-   600 ms, and a key held down presses nothing.
+   review ask's, a drop's, a cancel's, a give's and another runner's. A written answer is held
+   5 s for Undo too, wherever a tapped option of its ask would be. Words to an ask whose options
+   take two taps send on Send at once, with no hold. New options take no tap for 600 ms, and a key
+   held down presses nothing.
 9. **Agent text is untrusted.** Render questions, options, summaries and terminal output as text
    or sanitized Markdown. Never as HTML.
 10. **Offline is normal.** Show the last known state with its age when the connection drops.
@@ -316,14 +316,14 @@ and the rubric red `--count`.
 - The places move from the bottom bar to the top bar at 761 px, not at a size's edge: 760 px is
   the bottom bar's widest screen.
 - A view file (R8.2) describes the wide layout. Each leaf panel becomes a place in the tree's
-  order. Settings, the gear at the end of the top bar, opens `/menu`, the [factory
-  menu](#factory-menu), for the rest.
+  order. Settings, the gear at the end of the top bar, opens `/menu`,
+  [Settings](#settings), for the rest.
 - The default view puts the desk first, then Work, History and flows. On a phone, flows sit
-  under "Menu". A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
+  under Settings. A view file's `tasks`, `runs`, `queue` and `terminal` panels draw
   [Work](#work), once in each node. The nav never offers the `inbox` panel: the Desk's Unrouted
   rows open its page, [Unrouted events](#unrouted-events). The Desk's Up next strip links to
   Work's queue.
-- The [factory menu](#factory-menu) lists those panels on a phone, with the factory's own pages.
+- [Settings](#settings) reaches Flows, Journals and Memory candidates at every width.
 - "Asks" names the list of every ask. The PRD's inbox stays the log of events (R3).
 - Panels lay out by their own width with container queries, not by the viewport.
 - Every task, run and ask has its own URL, such as `/asks/42`. A link from a notification opens
@@ -333,9 +333,9 @@ and the rubric red `--count`.
 
 - **Top bar**, `--top-bar` (52 px), with a hairline under it: the factory name in the display
   role. A lost connection adds a dot and the word "reconnecting"; a live one shows nothing. A list
-  panel shows its title in `--type-page`, then a search icon button and the factory name with a
-  chevron, which opens the [factory menu](#factory-menu). The Desk's top bar holds the factory
-  menu, the connection, Search and Add, with no title: its card names the turn.
+  panel shows its title in `--type-page`, then a search icon button and the factory name, a link
+  that opens [Settings](#settings) at its Factory group. The Desk's top bar holds the factory
+  name, the connection, Search and Add, with no title: its card names the turn.
   It stays sticky below the safe-area inset.
 - Every page top ends with Settings, a gear that opens `/menu`.
 - **Bottom bar**, `--tab-bar` (58 px plus the bottom safe area), on `--bar`, below 761 px: Desk,
@@ -348,16 +348,15 @@ and the rubric red `--count`.
 ### Frame on a wide screen
 
 - **Top bar**, `--top-bar` (64 px) on `--bar`, from 761 px: the brand mark and "Priory", the
-  factory name with a chevron, which opens the [factory menu](#factory-menu), the connection state
+  factory name, a link to [Settings](#settings) at its Factory group, the connection state
   while it is lost, then the places: Desk, Work, History and Abbots in a factory that has one,
   each an icon and a label, the current one on `--action-soft` in `--action-text`. The Desk
   carries the open-ask count. On the right: the [search](#search) button, "Search or run" with its
   `Ctrl K` key (`⌘ K` on a Mac), the [Add](#add) button, the mode button (moon or sun) and
   Settings. Under 1100 px the places drop their icons and Search its key; under 930 px Search is
   an icon.
-- The rail is gone. Flows, Journals, Runbooks, Memories, Appearance, Notifications, each abbot
-  with its waiting count, and sign out are rows of the factory menu, which Settings opens.
-  Runbooks also stay under Work and `g b`.
+- The rail is gone. Flows, Journals, Memories, Appearance, Notifications and sign out are groups
+  of [Settings](#settings). Runbooks stay under Work and `g b`, and the abbots on the Abbots page.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips.
 - **Drawer**, `--drawer` (640 px) on `--surface`: the selected ask, task or run. It opens beside
@@ -369,8 +368,8 @@ and the rubric red `--count`.
   open, `Esc` close, `N` add, `?` all keys. It sits at `--gutter`, as the list's rows do. "? all
   keys" is a button that opens the shortcuts sheet, so the sheet's setting stays reachable while
   single-key shortcuts are off. The Runbooks page has its own bar under a runbook: `J` `K` move,
-  `A` add, `E` edit, `X` done, `Shift` `J` `K` reorder, `M` menu, `/` filter, `?` all keys. The
-  Appearance screen holds the same setting for every other page.
+  `A` add, `E` edit, `X` done, `Shift` `J` `K` reorder, `M` menu, `/` filter, `?` all keys.
+  Settings' Appearance group holds the same setting for every other page.
 
 ## Iconography
 
@@ -761,55 +760,108 @@ snooze now. **Asks put off** follows.
   nothing: the Waiting on others count leaves its tasks out.
 
 On a phone the reader fills the screen, and its dock's All opens the list as a sheet; `/?list=all`
-with no turn shows the list alone. The phone's top bar holds the [factory menu](#factory-menu),
-the connection, Search and Add. From 600 px the list sits beside the reader, the current row marked.
+with no turn shows the list alone. The phone's top bar holds the factory name, a link
+to [Settings](#settings), the connection, Search and Add. From 600 px the list sits beside the reader, the current row marked.
 
-### Factory menu
+### Settings
 
-What the factory holds besides its places, under its name. A tap on the name opens it as a sheet
-over any page: from the bottom on a phone, and on a wide screen as a 380 px box under the name, on
-`--surface` with a `--line` edge and a clear backdrop. `/menu` draws the same list as a page, so a
-link, Back and a reload reach it, and Settings opens it.
+`/menu`, opened by the gear at the end of each top bar and by the factory's name. Settings is one
+page of rows, in groups: Appearance, Factory, Notifications, Workflows, Journals, Memories and
+Sign out. `/menu?group=NAME` opens it at a group.
 
-- **Head**: on the page, "Settings" at `--type-page`, the name of its button, with the factory name
-  beside it in `--type-small` and `--text-3`. The sheet the factory name opens takes the factory
-  name as its head.
-- **Rows**, 52 px, each an icon, a name and a line in `--text-2`, then a chevron: Workflows (how
-  many, "drawn step by step"), Memories (the candidates on the Desk), Runbooks, Autopilot (the
-  Desk banner's sentence, or "Off"; it opens the Desk, whose banner turns it off), Appearance (the
-  theme and the mode), Notifications (on or off for this device, once read) and Journals (how many
-  triggers).
-- **On a phone** the abbots follow, under a caption head "Abbots" with "Edit order" (see
-  [Abbot panel](#abbot-panel)), each with how many of its items wait on the person as "N yours",
-  at every width. The places and Workflows reach every panel, so the menu lists none.
-- **Journals with no abbot**: one row per trigger no abbot owns, its name in mono and its newest
-  summary. An abbot owns its own journal, its projects' journals and its triggers' journals, as its
-  panel lists them. The menu reads what each abbot owns once, since only a factory reload changes it.
-- "Sign out of this device" is a `.btn secondary` in its own group under them, with no chevron: it
-  acts at once, and it opens no page.
-- A link in the sheet closes it as its page opens, and so does the person's own Back or Forward,
-  never the app's own move under it. Esc and a tap on the backdrop
-  close it, and the focus goes back to the name. Edit order speaks in the sheet's own live region,
-  since the page's is inert behind it.
-- A phone reads the abbots' order only while the menu is open or is the page.
-- Its pages: `/menu/workflows` ([Flows panel](#flows-panel)), `/menu/memories` ([Memory
-  candidates](#memory-candidates)), `/menu/appearance` and `/menu/notifications`
-  ([Settings](#notifications-screen)), and `/menu/journals` with each trigger no abbot owns
-  ([Journals panel](#journals-panel)). On a phone each has a back link to Menu. `/more`,
-  `/workflow`, `/memories`, `/settings`, `/settings/appearance`, `/settings/notifications` and
-  `/journals` replace themselves with these. `/journals/NAME` does too once the abbots are read,
-  unless an abbot owns NAME: then it opens that abbot's page at its journal. Until the abbots are
-  read, `/journals/NAME` draws nothing that can be opened.
+- **Wide screen**: the [title bar](#title-bar), "Settings" alone, since the top bar names the factory.
+  Under it an index of the groups, 190 px wide and sticky, 150 px below 1120 px, beside the rows,
+  at most 720 px wide. The index marks the address's group with `aria-current`, and an address
+  with a group scrolls to it. Each group is a section with a 19 px head.
+- **Phone**: the page top, then a list with one 56 px row per group, its icon, its name and one
+  line from what is read already, such as "Slate, System" or "1 candidate waiting". Notifications
+  says this device's state: on, off, blocked by this browser, or not available here. Sign out
+  stands under the list. A row opens its group alone, with Back to Settings over its head.
+- **Row**, at least 62 px, with a hairline above it: the setting's name in 600 weight, one line in
+  `--text-2` under it, and its control at the right end. Where the words would get less than about
+  200 px, the control goes under them, at the left edge: a segmented control, a long button, a
+  chain or a tag in a group under 480 px wide, any control under 340 px. A short button, such as
+  Sign out or Turn off, stays beside two lines. A checkbox's label stands beside its box and wraps
+  there, its first line level with the box.
+- A setting takes effect at once and says so in the row's line, a `role="status"` line with a
+  check. Where a mistake costs something, the line holds Undo for 5 s. A line says "on this
+  device" for a setting the browser keeps, and "every machine of this factory" for one the
+  factory keeps.
+- A hard act stands apart, 18 px below the rows before it, at the end of its group: Turn off
+  autopilot and Sign out. It takes a second press from 300 ms after the first, within 5 s, as an
+  ask's option does. A double tap only arms it.
+- A group whose read failed says "Could not read the workflows: why." with Retry, in place of its
+  rows. The other groups still draw.
+
+The groups:
+
+1. **Appearance**: Mode, a [segmented](#buttons-and-inputs) control, System, Light and Dark, with Undo.
+   Theme, the theme's name with "Choose a theme", which shows one card per theme in the order
+   Cobalt, Graphite, Indigo, Ink, Parchment, Abbey, Slate. Each card shows the real Desk in that
+   theme, light and dark side by side at two fifths scale, its name, one sentence and a radio; the
+   cards are a `radiogroup`. A pick applies at once, with Undo. Then Keyboard shortcuts, which opens
+   the shortcuts sheet, "Single-key shortcuts on this device" and the review guide's checkbox.
+2. **Factory**: the factory's name and its repositories, as `GET /api/request` gives them. Then
+   one row per machine, from the same reads as the floor's machine bands: this machine, "The
+   machine this page is served from", another heard from in the last 10 minutes, or "Away since
+   HH:MM", with what runs and what stopped on it in words. Then Autopilot: "Off" with the command
+   that starts it, or the Desk banner's sentence, "It runs for every machine of this factory", and
+   Turn off apart. The version and other factories are left out: no read gives them.
+3. **Notifications**: the "This device" row, its status in words and one button, Turn on (primary)
+   while off or Turn off (secondary) while on or unconfirmed. A status other than on or off is a
+   warning line with an icon:
+
+   | Status      | Line |
+   | ----------- | ---- |
+   | on          | "On for this device." |
+   | off         | "Off for this device." |
+   | unconfirmed | "On in this browser, but the daemon did not confirm it. Check that the daemon runs, then reload the page." |
+   | blocked     | "This browser blocks notifications for this site. Allow them in the browser's site settings, then come back." |
+   | install     | "On iPhone and iPad, only Priory on the Home Screen can get notifications. Tap Share, then Add to Home Screen, and open Priory from there." |
+   | insecure    | "Notifications need HTTPS. Open Priory at its https address, such as the one tailscale serve gives, or at localhost on this machine." |
+   | unsupported | "This browser cannot get notifications from a web page." |
+
+   While on, one row per kind the daemon has, each a native checkbox: Asks, Stopped tasks, Intake
+   failures, Uncertain work, Spend caps, Landed wrong and Queue stalls. A change applies at once;
+   while it saves, the boxes are `aria-disabled`. A refusal puts the box back with a `--warn-text`
+   alert. With no box checked, a note says "Nothing is chosen, so this device gets no
+   notification." Install Priory shows only when the browser offers to install the view. The
+   permission prompt opens only from Turn on, as iOS requires: the view never asks on its own.
+4. **Workflows**: one row per workflow, its name a link to its diagram, how many active tasks use
+   it now, and its steps as a chain of mono names with arrows. "Open the flows, drawn step by step"
+   opens the [Flows panel](#flows-panel). A factory with none says to add one under `workflows/`.
+5. **Journals**: one row per trigger's journal and its newest summary, as plain words. An abbot's
+   journal shows its [face](#faces) and name before the trigger. "Open every journal" opens the
+   [Journals panel](#journals-panel).
+6. **Memories**: each waiting candidate's name, description and tag, then "Review it", which opens
+   [Memory candidates](#memory-candidates).
+7. **Sign out**: "Sign out of this device", apart, with a second press. Every other device stays
+   signed in.
+
+Its full pages keep their addresses: `/menu/workflows` ([Flows panel](#flows-panel)),
+`/menu/journals` ([Journals panel](#journals-panel)) and `/menu/memories` ([Memory
+candidates](#memory-candidates)). On a wide screen each has a title bar with a back link to its
+group; on a phone, Back to Settings. `/menu/appearance` and `/menu/notifications` replace
+themselves with their groups, as `/settings`, `/settings/appearance` and
+`/settings/notifications` do. `/more`, `/workflow`, `/memories` and `/journals` replace themselves
+with the panels. `/journals/NAME` does too once the abbots are read, unless an abbot owns NAME:
+then it opens that abbot's page at its journal. Until the abbots are read, `/journals/NAME` draws
+nothing that can be opened. The abbots, and their order, live in the [Abbots
+directory](#abbot-panel), not here.
+
+A notification's title is "Priory". Its text is the ask's title, `task <key> asks at <step>` for
+an ask without one, or `task <key> <state>` for a task that turned blocked or failed, and nothing
+else. Tapping it opens the ask or the task, in an open Priory window when there is one.
 
 ### Search
 
 One field over every page finds what a person names and opens it. `Ctrl K` or `Cmd K` opens it
 from any page, in a field too, and so do the top bar's button and the phone's search icon. Over
-the factory menu or the shortcuts sheet it closes that sheet first. Over the Add sheet or an
+the shortcuts sheet it closes that sheet first. Over the Add sheet or an
 answer, which hold words, it does nothing. `/` opens it on a page with no filter of its own; on
 Tasks and Runbooks `/` still focuses the filter. On a phone the search icon sits in each list's
-top, in the back bar of the task, batch, abbot, Runbooks, Terminal and menu pages, and in the
-menu's head. The phone Desk's top holds the factory menu, the connection, Search and Settings.
+top, in the back bar of the task, batch, abbot, Runbooks, Terminal and Settings pages. The phone
+Desk's top holds the factory name, the connection, Search and Settings.
 On a wide screen it is a 640 px box at 12% from the top on `--surface`; on a phone it fills the
 screen, with Close at the top.
 
@@ -819,14 +871,16 @@ screen, with Close at the top.
 - **Groups**, in this order, each a 13 px head with its count: Tasks, Abbots, Runbooks and
   Workflows from `GET /api/search`; then what this device holds: Asks with no task and Memories
   from the Desk, Pages, Settings, Journals from the journals read and Reports from the reports
-  read; then Do. Do holds Add a task, with the text typed, and Keyboard shortcuts. While a draft
+  read; then Do. Do holds Add a task, with the text typed, Keyboard shortcuts, and Switch theme, which flips light
+  and dark on this device. While a draft
   waits in the Add sheet, it reads only "Add a task", with "Your draft waits there".
 - **Order**: a group with a task whose key starts with the text comes first. Then a group with a
   page, a setting or a command whose name starts with it, so "queue" and Enter opens the Queue.
   Such an item leads its group. Tasks list the person's own first, then the other open ones, then
   the ended ones, each in the server's order.
 - **Old names**: a page or setting is also found by the name it had: Settings, More and Flows.
-  A page has both its names: the Flows tab is also found as Workflows, the menu's name for it.
+  A page has both its names: the Flows tab is also found as Workflows, Settings' name for it, and
+  Settings is also found as Menu.
   Inbox, Reports, Costs and Changed find their place in History. A row found by its old name says
   "Was Settings".
 - **Row**, 44 px or more: the turn's [mark](#turn-marks) for a task, else an icon; the title in
@@ -868,7 +922,7 @@ screen, with Close at the top.
 
 `/menu/memories` lists the memory candidates that wait for a person, oldest first, as a page of its own
 with a back link to the Desk, like the batch page. Accepting one gives it to every task's runs, so
-the page shows everything a person needs before they tap. Its back link goes to the factory menu:
+the page shows everything a person needs before they tap. Its back link goes to Settings' Memories group:
 
 - A heading with the count, and one note: an agent wrote each one; Accept gives it to every task's
   runs, on every runner; Drop discards it.
@@ -1294,7 +1348,7 @@ Ask states:
 | State     | What the person sees                                                                      |
 | --------- | ----------------------------------------------------------------------------------------- |
 | open      | As above.                                                                                 |
-| sending   | The pressed option shows the loading state on itself: a spinning ring and "Sending…" under its label, which stays at full strength. The other options dim and take no press. Send under a written answer, and the bar's answer button on a phone, do the same. An open answer sheet stays open until the reply. It has no Undo. |
+| sending   | The pressed option shows the loading state on itself: a spinning ring and "Sending…" under its label, which stays at full strength. The other options dim and take no press. Send under a written answer, and the bar's answer button on a phone, do the same. An open answer sheet stays open until the reply. A written answer that can be undone then shows the held strip with its words, as a tapped option does; one to an ask whose options take two taps has no Undo. |
 | answered  | The card collapses to the question, the answer, who answered and when. No buttons.        |
 | refused   | A `--warn-text` banner: "The question changed. Read revision 3 and answer again." The detail reloads the new revision; the old answer stays in the text field and in the history. |
 | taken     | "Already answered 2 min ago: Merge." Shown when another answer came first.                |
@@ -1800,70 +1854,6 @@ approve to desktop for revision 2. Not applied yet" on a `queued` tile, then "de
 `answered` tile, or on a `withdrawn` tile for a dismiss. A refused one reads "desktop refused it: why"
 on a warn tile in `--warn-text`.
 
-### Appearance screen
-
-Settings, then Appearance. It holds:
-
-1. A screen title, "Appearance", in `--type-page`.
-2. **Mode**: a segmented control, System, Light and Dark, `--control` (44 px) tall on
-   `--raised`. The selected segment sits on `--surface`.
-3. **Theme**: one card per theme, in the order Cobalt, Graphite, Indigo, Ink, Parchment, Abbey, Slate. Each card
-   shows the desk in that theme, light and dark side by side at two fifths scale, the theme's
-   name in the display role, one sentence about it, and a radio. The selected card has a 2 px
-   `--action` edge and a filled radio.
-4. A note in `--text-3`: "A theme changes color and type only. Every screen keeps the same
-   layout."
-5. **Keyboard**: the shortcuts sheet's checkbox, "Single-key shortcuts on this device", drawn as a
-   notification kind's row. A person who turned the keys off on a page without the key hint bar
-   turns them back on here.
-
-- Choosing applies at once, with no save button, and is stored on this device.
-- The cards are a `radiogroup`; each card is a `radio` named by its theme.
-- Each preview renders the real desk component with the theme's attributes, not a picture, so it
-  can never drift from the theme.
-
-### Notifications screen
-
-Settings, then Notifications, reached from the [factory menu](#factory-menu) and from the
-Appearance screen. It turns Web Push on or off for this device. It holds:
-
-1. A screen title, "Notifications", in `--type-page`.
-2. One sentence in `--text-2`: "Get a notification on this device when something waits on you. It
-   shows a title and opens the item. A snoozed item sends nothing."
-3. A status note, a `role="status"` line, when there is something to say:
-
-   | Status      | Note |
-   | ----------- | ---- |
-   | on          | `check`: "On for this device." |
-   | unconfirmed | "On in this browser, but the daemon did not confirm it. Check that the daemon runs, then reload the page." |
-   | blocked     | "Notifications are blocked for this site. Allow them in the browser's site settings, then come back." |
-   | install     | iOS Safari outside the Home Screen: "On iPhone and iPad, only Priory on the Home Screen can get notifications. Tap Share, then Add to Home Screen, and open Priory from there." |
-   | insecure    | "Notifications need HTTPS. Open Priory at its https address, such as the one tailscale serve gives, or at localhost on this machine." |
-   | unsupported | "This browser cannot get notifications from a web page." |
-
-4. While they are on, a `fieldset` named "Notify this device about", in `--type-read-h2`, with one
-   native checkbox per kind. A row is at least 60 px tall and wholly tappable, with a hairline above
-   it: a 20 px box in `--action`, the kind's name at 600, and a sentence in `--type-caption` and
-   `--text-2`. The kinds are Asks, Stopped tasks, Intake failures, Uncertain work, Spend caps, Landed
-   wrong and Queue stalls. A change applies at once. While it saves, the boxes are `aria-disabled`.
-   A refusal puts the box back and shows a `--warn-text` alert: "Could not save what this device
-   gets: why. Check that the daemon runs, then try again." A lost reply proves nothing, so the boxes
-   hide and the status note reads as unconfirmed. With no box checked, a note says "Nothing is
-   chosen, so this device gets no notification." Under it: "Each device keeps its own choice. A
-   change applies at once."
-5. One button: "Turn on notifications", primary, while they are off; "Turn off notifications",
-   secondary, while they are on or unconfirmed. The permission prompt opens only from this tap,
-   as iOS requires. A failure shows a `--warn-text` alert: "Could not turn on notifications: why.
-   Check that the daemon runs, then try again."
-6. "Install Priory", secondary, only when the browser offers to install the view, with the note
-   "Installing opens Priory in its own window, so notifications reach it with no tab open."
-
-The view never asks for the permission on its own: no banner and no prompt at load.
-
-A notification's title is "Priory". Its text is the ask's title, `task <key> asks at <step>` for an
-ask without one, or `task <key> <state>` for a task that turned blocked or failed, and nothing else. Tapping it opens the ask or the task, in an
-open Priory window when there is one.
-
 ### Task row and run row
 
 - **Phone**: one component, `TaskListRow` in `components/TaskRows.jsx`, draws every task row of
@@ -2119,7 +2109,9 @@ person scrolls, touches or types. With no entry named, it opens at its top.
 - **Rebase and resolve conflicts**: a `.btn secondary` that puts "Update #212 to the latest main
   and resolve the conflicts. Rebase, or merge main if this repository forbids force-pushes. Then run
   the checks again." in Say, on a line of its own after any draft, and moves the focus there. It
-  sends nothing, and a second tap adds nothing. An open pull request that conflicts with its base
+  sends nothing, and a second tap adds nothing. On this machine's blocked task it sends the line
+  and resumes the task in one act instead, and leaves the draft as it is: a say alone would wait
+  there. A second tap before the run takes the line queues nothing. An open pull request that conflicts with its base
   draws "Conflicts with main" in `--warn-text` with `triangle-alert` under the pin, and the button
   beside it. Once the daemon woke the agent for that conflict, the line adds "The agent was woken
   to resolve it." and the button moves to the dock. Without a conflict it is one of the dock's
@@ -2193,7 +2185,16 @@ person scrolls, touches or types. With no entry named, it opens at its top.
   sent." A second answer while one holds says "An answer is on its way: stop." and shows the strip.
   The Desk's card and the ask page show the same strip in place of their options, and the phone's
   answer bar goes until an Undo. An Undo's note shows on the answered entry once the ask leaves the
-  dock. These keep the
+  dock.
+- **Written words** take the same hold from Send or `Ctrl` `Enter`, where a tapped option of the
+  ask would. The strip names them, cut after 120 characters with "…"; the live region says them
+  whole. The Desk's reader moves on after them as after a tap, and the ask page keeps its ask.
+  An Undo, from the strip or with `Z`, puts the words back in the ask's box. So does a send that
+  fails and a hold the server refuses at its deadline, under the refusal's note, such as "The
+  question changed. Read revision 3 and answer again.". The box opens with the focus in it and the
+  caret after the words, and the Desk's reader goes back to the ask first. Words typed in the box
+  since stay, after the words that came back. Words the server will not hold are sent again at
+  once, with no hold, as they were before. These keep the
   second tap, with "Tap twice" under each
   option: an irreversible ask, an option that runs the ask's command, a review ask and another
   runner's ask. When the daemon will not hold an answer, the notice says "This answer cannot be
@@ -2484,7 +2485,7 @@ title reads "Report".
 ### Flows panel
 
 The web view's `/menu/workflows`, named Flows: each workflow of the factory drawn as a timeline, from
-`GET /api/flows`. It reads the factory once, so it needs no refresh; the history is as of that read. It lives at `/menu/workflows`, under the [factory menu](#factory-menu); a view file's Flows tab opens it.
+`GET /api/flows`. It reads the factory once, so it needs no refresh; the history is as of that read. It lives at `/menu/workflows`, under [Settings](#settings); a view file's Flows tab opens it.
 
 - **Key**: a `.sect` under the header with the six node shapes, the four line styles and the
   highlight, in `--type-caption` and `--text-2`, so no reader has to guess a mark.
@@ -2628,7 +2629,7 @@ uses it.
 
 The Journals panel shows what each trigger's runs keep between them: its
 [journal](docs/daemon/journals.md). It only reads. Runs write a journal and people read it.
-It lives under the [factory menu](#factory-menu), at `/menu/journals`. Its pages are at most 960 px wide,
+It lives under [Settings](#settings), at `/menu/journals`. Its pages are at most 960 px wide,
 like the task page.
 
 - **List** (`/menu/journals`): one row per trigger with a journal, newest write first. A row holds the
@@ -2696,8 +2697,8 @@ the Desk's rows do. The page sits on `--surface`.
     then "1 of 4 steps done" for its first project, and at the right a 56 px meter of today against
     its day cap. The open row's own runner is not called silent twice.
   - A refresh changes the words in place: no row moves under a finger or a pointer.
-- **Order**: the person's own, saved on the server for every device, so the Abbots page and the
-  factory menu draw the same order. A new abbot joins at the end, in factory order.
+- **Order**: the person's own, saved on the server for every device, so the Abbots page draws the same
+  order on each. A new abbot joins at the end, in factory order.
   - On the Abbots page, a press held 150 ms and then moved lifts an abbot, with a mouse or a touch. It
     follows the pointer on `--surface` with `--shadow-sheet` and a `--line` edge, and the abbots it
     passes slide aside to show where it lands. Releasing saves at once, and Escape puts it back
@@ -2708,8 +2709,6 @@ the Desk's rows do. The page sits on `--surface`.
     near its top or bottom edge scrolls it under the abbot.
   - A row cuts a long name with an ellipsis on one line. The page's
     head wraps a long name, even one with no space, so the page never scrolls sideways.
-  - The factory menu's "N yours" counts what waits on the person for each abbot from the Desk's
-    read, which carries the counts, so the menu reads no panel.
   - Alt+Up and Alt+Down move the focused abbot one place. Plain arrow keys keep moving the focus.
     The live region says "NAME moved to position N of M."
   - "Edit order", a ghost button, turns each row into up and down buttons, 44 px each, labelled
@@ -2717,7 +2716,7 @@ the Desk's rows do. The page sits on `--surface`.
     "Done" saves. It sits at the Abbots page's head on a wide screen, under the rows beside "Hold
     and drag an abbot to move it." on a phone, and at the head of the phone menu's Abbots list.
   - A refused save puts the order back and says why in the live region.
-- **Face**: the avatar, 20 px beside a message, 26 px in a row and in the factory menu, 34 px in the
+- **Face**: the avatar, 20 px beside a message, 26 px in a row, 34 px in the
   head, in a square with `--radius-md`. The image comes through the token's fetch, since an `img`
   request carries no token. A missing or unread avatar draws the name's pixel face from the set the
   rail uses, so one abbot keeps one face everywhere.
@@ -2866,8 +2865,7 @@ open runbook that belongs to no batch, which a person starts with `priory runboo
 adds, edits, moves, gates, marks done and removes steps, writes notes, and closes a standalone
 runbook from the page. `GET /api/runbooks`
 builds it on each read from the batches' entries and their pull requests and the steps on the log,
-and stores nothing. It lives under the factory menu on a phone and above Journals on the rail, with the
-`book-open` icon. Its pages are at most 960 px wide, like the task page. The
+and stores nothing. It lives under Work, with the `book-open` icon. Its pages are at most 960 px wide, like the task page. The
 [cockpit patterns note](docs/design/cockpit-patterns.md#the-runbooks-page) holds the later
 slices: Run, the ready step on the Desk, and Every runbook.
 
@@ -3291,4 +3289,4 @@ turn marks, and it reads on its own, so it differs from the view:
 Change `DESIGN.md` and the token files in the same pull request as the code that needs the
 change, and update the artifact to match. A new component, state, token or theme starts here, not
 in the code. A new theme defines every token in `themes.css`, passes the contrast checks above in
-both modes, and adds a card to the Appearance screen.
+both modes, and adds a card to Settings' Appearance group.

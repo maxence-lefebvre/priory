@@ -114,10 +114,11 @@ Forget ==
 \* stays blocks the task in the state file, with the row's drop.
 Judge ==
     LET ran == runs > rowRuns IN
-    CASE ran \/ Ended ->
+    CASE ran \/ (Ended /\ (git = "writing" \/ folder = "odd")) ->
+           \* A task that ended keeps its reason: its row goes whatever git says.
            /\ row' = FALSE
            /\ UNCHANGED <<task, folder, recorded, failed, stale, usedThenRemoved>>
-      [] ~Waits /\ Mutation # "kept in memory" ->
+      [] ~Waits /\ ~Ended /\ Mutation # "kept in memory" ->
            \* Left for a pass that finds the task waiting.
            /\ UNCHANGED <<row, task, folder, recorded, failed, stale, usedThenRemoved>>
       [] git = "writing" ->

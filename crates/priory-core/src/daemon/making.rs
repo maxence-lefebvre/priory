@@ -392,8 +392,9 @@ impl Making {
     /// than an unfinished add in it or it cannot move, blocks the task in the state file, so no run
     /// starts on a half-made worktree without its setup, also after a restart. While a process still
     /// works in it, or git fails, the row stays and a later pass tries again, until the task blocks
-    /// with why. The row of a task that ended only goes. A task that does not wait for its start,
-    /// such as a held one, keeps its row, which `collect` judges once the task waits.
+    /// with why. A task that ended has its folder cleared too, so a revive makes it again, but its
+    /// row goes whatever git says. A task that does not wait for its start, such as a held one,
+    /// keeps its row, which `collect` judges once the task waits.
     fn clear(
         &mut self,
         db: &Connection,
@@ -408,12 +409,13 @@ impl Making {
                 row.get(0)
             })
             .optional()?;
-        if matches!(state.as_deref(), None | Some("done" | "failed" | "dropped")) {
+        let Some(state) = state else {
             return done(db).map(drop);
-        }
+        };
+        let ended = matches!(state.as_str(), "done" | "failed" | "dropped");
         // A held or blocked task keeps its row, so no start finds the folder unjudged: a later
         // pass judges it once the task waits.
-        if !matches!(state.as_deref(), Some("queued" | "ready")) {
+        if !ended && !matches!(state.as_str(), "queued" | "ready") {
             return Ok(());
         }
         let (repo, folder) = (stale.repo.as_str(), stale.folder.as_str());
@@ -426,6 +428,7 @@ impl Making {
                 return done(db).map(drop);
             }
             Ok(Unmade::Gone) => return done(db).map(drop),
+            _ if ended => return done(db).map(drop),
             Ok(Unmade::Kept(reason)) => {
                 eprintln!(
                     "priory daemon: keeps worktree {folder} of task {task}, which a stopped daemon was making: {reason}"

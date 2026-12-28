@@ -21,8 +21,8 @@ One task and its worktree folder. Each action names the Rust function it stands 
 - The start, `starts.rs` `worktree_of`: admission skips the task while its row is there. A start
   takes a folder that is there as kept, with no setup, and starts the run.
 - `Making::recover` as a daemon starts, and `Making::clear` for each row a stopped daemon left:
-  a row whose task ran since only goes; one whose task ended only goes; git still at work keeps the
-  row for a retry; a folder that holds more than the unfinished add stays and blocks the task;
+  a row whose task ran since only goes; one whose task ended goes, and its folder too when it
+  would for a waiting task; git still at work keeps the row for a retry; a folder that holds more than the unfinished add stays and blocks the task;
   anything else goes to the trash, and the next start makes it again.
 - A person's cancel or give, which ends the task here, and a hold and its release.
 - A daemon that stops between two transactions, losing its threads and its memory.
@@ -38,7 +38,7 @@ TLC checks three configs, with 2 stops, an edit, a hold and a cancel. With 4 wor
 | ------ | ------------- | --------------- | ----- | ---- |
 | `starts.cfg` | this release only | 763 | 17 | 4 s |
 | `starts-old.cfg` | and one start of a release before 264 | 1,420 | 17 | 6 s |
-| `starts-memory.cfg` | the code before the fix below | breaks `NoHalfRun` | 12 | 4 s |
+| `starts-memory.cfg` | the code before the fix below | breaks `NoHalfRun` | 13 | 4 s |
 
 In every state that `starts.cfg` and `starts-old.cfg` reach:
 
@@ -57,7 +57,7 @@ run in the folder a stopped daemon's thread was making. That is the limit
 
 ## What it found
 
-`NoHalfRun` failed on the code as it was, in 11 states:
+`NoHalfRun` failed on the code as it was, with a trace of 11 states:
 
 1. A thread makes the task's worktree, and a person holds the task.
 2. The daemon stops before it collects the thread.

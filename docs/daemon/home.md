@@ -176,11 +176,25 @@ daemon fetches again after 1 minute, doubling the wait after each timeout up to 
 ## Long ticks
 
 When one tick of the daemon's loop takes over 10 seconds, the log says what it runs, such as `a tick
-runs for over 10s: sweep, git fetch`, and when it ends, what took longest: `a tick took 42s: sweep
-for 40s, git fetch for 30s; waited 2.1s for the write lock, 0.4s in COMMIT, 1.0s in the log`. The
-last three times are the loop's waits for another connection's lock, its COMMITs, and its calls to
-the log. The COMMIT time leaves out a write outside a transaction and the WAL checkpoint SQLite runs
-after a commit, so a slow disk can show in neither. A long pass that a lock ends logs the same line. The
-line names the program and its subcommand, never an argument. The
-desk shows the last one for 24 hours (see [desk.md](desk.md#intake-banner)). The passes of the loop
-that [hold work until the log is read to its end](overview.md) count as one tick.
+runs for over 10s: sweep, git fetch`, and when it ends, what took longest: `a tick took 13s:
+messages for 13s (watches 7.2s, drain 0.9s for 100 messages, SELECT inbox 0.4s), tmux
+list-panes for 0s; waited 0.0s for the write lock, 8.6s in COMMIT for 120 pages, 0.1s in a
+checkpoint, 1.5s in the log`.
+
+- The parenthesis names the three slowest parts of the longest phase that took 0.1 s or more: a
+  call such as `watches` or `flush`, the drain with the messages it handled, or a statement that
+  took 100 ms or more. A statement is named by its verb and first table, never by a value. A part
+  can hold another, so the drain's time holds its `triage` and its statements.
+- The command is the slowest the tick ran, named by its program and subcommand, never an argument.
+- The times after the semicolon are the loop's waits for another connection's lock, its COMMITs,
+  its checkpoints, and its calls to the log. The pages are what the WAL grew by over those commits, which can count another
+  process's commits too. The COMMIT time leaves out a write outside a transaction.
+
+SQLite copies the WAL into the state file once it holds 1,000 pages, in a checkpoint right after
+the commit that crossed it, on the loop's thread. That checkpoint is not part of the COMMIT time:
+the line gives it apart, as `0.1s in a checkpoint`, when one ran in the tick. The pages tell a
+commit that wrote much from a sync that waited on a busy disk.
+
+A long pass that a lock ends logs the same line. The desk shows the last one for 24 hours (see
+[desk.md](desk.md#intake-banner)). The passes of the loop that [hold work until the log is read
+to its end](overview.md) count as one tick.

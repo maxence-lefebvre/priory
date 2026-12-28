@@ -93,6 +93,9 @@ pub struct Act {
     /// The pull request `say` reopens a done task on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<String>,
+    /// Whether `say` also resumes a blocked task, and queues nothing while its text is still queued.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resume: bool,
     /// The state revision a person's `hold`, `release` or `cancel` was made on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<i64>,
@@ -162,33 +165,7 @@ pub(crate) fn act_in_tx(
         return Ok((Err(format!("there is no task {}", act.task)), None));
     };
     match act.act.as_str() {
-        "resume" if state == "blocked" => {
-            // No run ever took its step prompt: it starts as new.
-            let unstarted: bool = tx.query_row(
-                "SELECT NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1)
-                 AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued')",
-                [act.task],
-                |row| row.get(0),
-            )?;
-            if unstarted {
-                set(tx, act.task, "queued", None, None)?;
-                return Ok((Ok(format!("task {} is queued", act.task)), None));
-            }
-            // A reason from a run that never started describes the launch, not the agent's work.
-            let started: bool = tx.query_row(
-                "SELECT coalesce((SELECT ready FROM runs WHERE task = ?1 ORDER BY id DESC LIMIT 1), 0)",
-                [act.task],
-                |row| row.get(0),
-            )?;
-            let text = match reason.as_deref().filter(|_| started) {
-                Some(reason) => format!("{RESUMED} after: {reason}. {CONTINUE}"),
-                None => format!("{RESUMED}. {CONTINUE}"),
-            };
-            unresume(tx, act.task)?;
-            wake(tx, act.task, &text)?;
-            set(tx, act.task, "ready", None, None)?;
-            Ok((Ok(format!("task {} is ready", act.task)), None))
-        }
+        "resume" if state == "blocked" => Ok((Ok(resume(tx, act.task, reason.as_deref())?), None)),
         "resume" => Ok((
             Err(format!("task {} is {state}, not blocked", act.task)),
             None,
@@ -199,6 +176,14 @@ pub(crate) fn act_in_tx(
             };
             // A fixed first line keeps a text starting with `/` from running as a slash command.
             let text = format!("{SAYS}{text}");
+            if act.resume && still_queued(tx, act.task, &text)? {
+                let said = format!("task {} already has this say queued", act.task);
+                if state != "blocked" {
+                    return Ok((Ok(said), None));
+                }
+                let resumed = resume(tx, act.task, reason.as_deref())?;
+                return Ok((Ok(format!("{said}; {resumed}")), None));
+            }
             let said = match state.as_str() {
                 "done" => {
                     crate::late_says::say(tx, trace, act.task, &text, act.pull_request.as_deref())?
@@ -212,7 +197,14 @@ pub(crate) fn act_in_tx(
                     Speaker::Person,
                 )?,
             };
-            Ok((said, None))
+            if !(act.resume && state == "blocked") {
+                return Ok((said, None));
+            }
+            let Ok(said) = said else {
+                return Ok((said, None));
+            };
+            let resumed = resume(tx, act.task, reason.as_deref())?;
+            Ok((Ok(format!("{said}; {resumed}")), None))
         }
         "unsay" => Ok((
             unsay(
@@ -245,6 +237,45 @@ pub(crate) fn act_in_tx(
         "revive" => Ok((revive(tx, act, factory)?, None)),
         other => Ok((Err(format!("unknown action {other}")), None)),
     }
+}
+
+/// Makes the blocked `task` ready with a prompt that says why it stopped, or queued when no run
+/// ever took its step prompt.
+fn resume(tx: &Transaction, task: i64, reason: Option<&str>) -> rusqlite::Result<String> {
+    let unstarted: bool = tx.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM runs WHERE task = ?1)
+         AND NOT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state = 'queued')",
+        [task],
+        |row| row.get(0),
+    )?;
+    if unstarted {
+        set(tx, task, "queued", None, None)?;
+        return Ok(format!("task {task} is queued"));
+    }
+    // A reason from a run that never started describes the launch, not the agent's work.
+    let started: bool = tx.query_row(
+        "SELECT coalesce((SELECT ready FROM runs WHERE task = ?1 ORDER BY id DESC LIMIT 1), 0)",
+        [task],
+        |row| row.get(0),
+    )?;
+    let text = match reason.filter(|_| started) {
+        Some(reason) => format!("{RESUMED} after: {reason}. {CONTINUE}"),
+        None => format!("{RESUMED}. {CONTINUE}"),
+    };
+    unresume(tx, task)?;
+    wake(tx, task, &text)?;
+    set(tx, task, "ready", None, None)?;
+    Ok(format!("task {task} is ready"))
+}
+
+/// Whether `text` is still in a prompt of `task` that no run has taken.
+fn still_queued(tx: &Transaction, task: i64, text: &str) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state IN ('queued', 'held')
+           AND instr(text, ?2) > 0)",
+        params![task, text],
+        |row| row.get(0),
+    )
 }
 
 /// Drops an active task with `reason`, ends its live run and its holds, and returns the run's tmux
