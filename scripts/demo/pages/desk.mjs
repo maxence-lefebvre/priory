@@ -83,4 +83,17 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
     const ok = /Answered order id/.test(strip) && /Undo/.test(strip) && kept && sent?.[0] === "POST" && sent[1] === "order id" && sent[2] === 5000 && withdrawn?.[0] === "DELETE" && withdrawn[1] === sent[3];
     return ok ? true : { strip, kept, sent, withdrawn };
   });
+  // Ask 4 is the seed's one quick ask that waits on the person: its pull request asks let an
+  // irreversible step run, ask 40 runs a command, and autopilot holds asks 3, 90 and 91.
+  const RUN = 'document.querySelector(".qrun .qask")';
+  const ROWS = '[...document.querySelectorAll(".qrun .qask")].map((row) => row.dataset.id).join(",")';
+  await hooked("Quick run lists only the asks one press answers, and a refresh keeps the run drawn", "/?view=run", RUN, {}, async () => {
+    await sleep(1500);
+    const rows = await evaluate(ROWS);
+    await evaluate(`globalThis.runSeen = ${RUN}; true`);
+    await refresh();
+    const kept = await evaluate(`${RUN} === runSeen && ${ROWS} === ${JSON.stringify(rows)}`);
+    const ok = rows === "4" && kept;
+    return ok ? true : { rows, kept };
+  });
 }
