@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import { seedFlows } from "../.storybook/factory.js";
 import { Framed } from "../.storybook/framed.jsx";
-import { later, pressKey, swipe, tap } from "../.storybook/hands.js";
+import { later, middle, pressKey, swipe, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { session } from "../session.js";
 import { useSize } from "../hooks/useScreen.js";
@@ -212,7 +212,7 @@ export const OptionsChange = {
   },
 };
 
-/** Offline: the run says so and since when, the options take no press, and a press sends and holds nothing. */
+/** Offline: the app's line says so and since when, only the ask in focus says to reconnect, and a press sends and holds nothing. */
 export const Offline = {
   globals: { viewport: { value: "phone" } },
   beforeEach: () => () => session.set({ ...session.get(), failed: null }),
@@ -220,9 +220,9 @@ export const Offline = {
     const page = within(canvasElement);
     await page.findByRole("heading", { name: "Keep old collection links?" });
     session.set({ ...session.get(), failed: "the server did not answer" });
-    await page.findByText(/^Offline since \d\d:\d\d\.$/);
-    await expect(page.getByText(/A press sends nothing and holds nothing/)).toBeVisible();
-    await waitFor(() => expect(page.getAllByText("Reconnect to answer.").length).toBe(3));
+    await page.findByText(/^Reconnecting: the server did not answer\. Last update/);
+    await waitFor(() => expect(page.getAllByText("Reconnect to answer.").filter((note) => note.checkVisibility()).length).toBe(1));
+    await expect(canvasElement.querySelector('.qask[aria-current="true"] .qopts > .note')).toBeVisible();
     const redirect = page.getByRole("button", { name: /^Redirect/ });
     await expect(redirect).toHaveAttribute("aria-disabled", "true");
     await later(650);
@@ -230,6 +230,26 @@ export const Offline = {
     await later(300);
     await expect(posts(server)).toEqual([]);
     await expect(strips(canvasElement)).toEqual([]);
+  },
+};
+
+/** On a phone a second tap at the same point, right after the answered row turned into its strip and the asks slid up, answers nothing. */
+export const DoubleTapAnswersOnce = {
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement, server }) => {
+    const page = within(canvasElement);
+    const option = await page.findByRole("button", { name: /^Show archive/ });
+    await later(650);
+    const point = middle(option);
+    await tap(point);
+    await waitFor(() => expect(strips(canvasElement)).toEqual(["11"]));
+    // The rows moved: another ask's option now lies under the finger.
+    const under = canvasElement.ownerDocument.elementFromPoint(point.x, point.y);
+    await expect(under?.closest("[data-answer]")).toBeTruthy();
+    await expect(under.closest(".qask")?.dataset.id).toBe("12");
+    await tap(point);
+    await later(300);
+    await expect(posts(server).map((request) => request.path)).toEqual(["/api/asks/11/answer"]);
   },
 };
 
@@ -242,6 +262,8 @@ export const PressLandsWhereAimed = {
     await later(650);
     await pressKey("1");
     await waitFor(() => expect(strips(canvasElement)).toEqual(["11"]));
+    // The answer moved the rows: taps wait 600 ms, as after any move.
+    await later(650);
     const aimed = () => canvasElement.querySelector('.qask[data-id="13"] [data-answer="1"]');
     await waitFor(() => expect(aimed()).toBeTruthy());
     const before = aimed().getBoundingClientRect();

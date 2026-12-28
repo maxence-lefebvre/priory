@@ -3,17 +3,14 @@
 // keeps the order it first showed until the person leaves it. No row moves on its own: a row that
 // gets shorter keeps its room until the person's next move or answer.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { askHeading, heldOf } from "../asks.js";
 import { cardHref, deckOf, plural } from "../desk.js";
 import { faceIndex, faces } from "../faces.js";
-import { keyOf } from "../queries.js";
 import { session } from "../session.js";
 import { agentOf, agentsOf } from "../floor.js";
 import { quickAsks, rowState, runOrder, takes } from "../quick.js";
 import { store } from "../store.js";
 import { taskLabel } from "../tasks.js";
-import { clock } from "../times.js";
 import { PixelFace } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { Markdown } from "../components/Md.jsx";
@@ -34,13 +31,30 @@ const quick = (ask) => takes(ask) && ask.options.every((option) => oneTap(ask, o
 /** The ids of the rows still to answer, in the run's order. */
 const openIds = () => [...document.querySelectorAll(".qrun .qask[data-id]")].map((row) => row.dataset.id);
 
+// When the rows last moved: an act of the person (a move, an answer, Z) or their answer's strip.
+// For SHOWN_MS after it no tap or digit answers, since the finger aimed at what was there before.
+let shiftedAt = -Infinity;
+const shifted = () => { shiftedAt = Date.now(); };
+const settling = () => Date.now() - shiftedAt < SHOWN_MS;
+
+/** Drops a click on an option while the rows settle: one place for the page's taps and digits. */
+const holdWhileSettling = (event) => {
+  if (!settling() || !event.target.closest?.(".card-opts [data-answer]")) return;
+  event.preventDefault();
+  event.stopPropagation();
+};
+
 function focusOn(id) {
+  shifted();
   patch({ at: id, movedAt: Date.now(), act: run.get().act + 1 });
 }
 
 // A press or a click put the focus on a row: it moves nothing, since the finger is still on the page.
 const touch = (id) => patch({ at: id });
-const acted = () => patch({ act: run.get().act + 1 });
+const acted = () => {
+  shifted();
+  patch({ act: run.get().act + 1 });
+};
 
 /** Moves the focus `step` asks on, round the open ones. */
 function move(step) {
@@ -52,7 +66,7 @@ function move(step) {
 
 /**
  * Quick run's keys: J and K move, 1 to 9 answer the ask in focus, Z takes back the newest answer
- * still held. A digit within SHOWN_MS of a move answers nothing: it was meant for the ask before.
+ * still held. A digit, like a tap, answers nothing while the rows settle (holdWhileSettling).
  */
 export function runKey(event) {
   const name = event.key.toLowerCase();
@@ -63,9 +77,7 @@ export function runKey(event) {
     acted();
     undoLast();
   } else if (!digit) move(name === "j" ? 1 : -1);
-  else if (Date.now() - run.get().movedAt >= SHOWN_MS) {
-    document.querySelector(`.qrun .qask[aria-current="true"] .card-opts [data-answer="${Number(event.key) - 1}"]`)?.click();
-  }
+  else document.querySelector(`.qrun .qask[aria-current="true"] .card-opts [data-answer="${Number(event.key) - 1}"]`)?.click();
   return true;
 }
 
@@ -103,7 +115,7 @@ function useSwipe(node) {
  */
 function Room({ act, own, children }) {
   const node = useRef(null);
-  const kept = useRef({ act: null, width: 0, height: 0, room: 0, child: null, watch: null, own: false, answers: 0 });
+  const kept = useRef({ act: null, width: 0, height: 0, room: 0, child: null, watch: null, own: false, answers: 0, box: null });
   const now = useRef(act);
   useLayoutEffect(() => {
     // The person's answer counts as an act for its own row, once, as the row turns into its strip.
@@ -116,10 +128,16 @@ function Room({ act, own, children }) {
       const child = box.firstElementChild;
       if (!child) return;
       const { width, height } = child.getBoundingClientRect();
-      if (room.act !== now.current || Math.abs(width - room.width) > 1 || height >= room.height) {
+      const released = room.act !== null && room.act !== now.current;
+      if (released || room.act === null || Math.abs(width - room.width) > 1 || height >= room.height) {
         box.style.minHeight = "";
         Object.assign(room, { act: now.current, width, height, room: box.getBoundingClientRect().height });
       } else box.style.minHeight = `${room.room}px`;
+      // The person's act, or their answer's strip, gave a room a new height: every row below it moved,
+      // maybe later than the press, when a slow reply lands.
+      const drawn = box.getBoundingClientRect().height;
+      if (released && room.box !== null && Math.abs(drawn - room.box) > 0.5) shifted();
+      room.box = drawn;
     };
     if (!room.watch && typeof ResizeObserver === "function") room.watch = new ResizeObserver(fit);
     const child = box.firstElementChild;
@@ -196,10 +214,8 @@ export const QuickRun = memo(function QuickRun({ data, phone }) {
   const state = useStore(run);
   // A hold the daemon refused comes with a notice: the ask's row then needs reading.
   useStore(answers);
-  // Offline, since the last read of the asks that landed.
+  // Offline the app's own line says so and since when, and the ask in focus says to reconnect.
   const off = useStore(session).failed;
-  const read = useQueryClient().getQueryState(keyOf("asks"))?.dataUpdatedAt;
-  const since = off && read ? new Date(read).toISOString() : null;
   const { desk, listing, tasks } = data;
   const asks = listing.asks;
   const order = runOrder(state.order, quickAsks(deckOf(desk, asks), asks));
@@ -227,9 +243,17 @@ export const QuickRun = memo(function QuickRun({ data, phone }) {
     const grew = first.size !== state.first.size || order.length !== (state.order?.length ?? -1);
     if (grew || sent.size !== state.sent.size || rows.some((row) => sent.get(row.id) !== state.sent.get(row.id))) patch({ order, first, sent });
   });
-  useEffect(() => () => run.set(EMPTY()), []);
+  useEffect(() => () => {
+    run.set(EMPTY());
+    shiftedAt = -Infinity;
+  }, []);
   const scroll = useRef(null);
   useSwipe(scroll);
+  useEffect(() => {
+    const element = scroll.current;
+    element?.addEventListener("click", holdWhileSettling, true);
+    return () => element?.removeEventListener("click", holdWhileSettling, true);
+  }, []);
   // Only a move scrolls: a row the person pressed or that took the focus on its own stays where it is.
   const shown = useRef(at);
   useEffect(() => {
@@ -260,7 +284,6 @@ export const QuickRun = memo(function QuickRun({ data, phone }) {
   return (
     <div className={`qrun${off ? " off" : ""}`} role="region" aria-label="Quick run">
       <Bar left={open.length} phone={phone} /><TookBack />
-      {off ? <p className="qoff" role="status"><Icon name="unplug" size="s15" /><span><b>{since ? `Offline since ${clock(since)}.` : "Offline."}</b>{` The last read failed: ${off}. A press sends nothing and holds nothing until the server answers again.`}</span></p> : null}
       <div className="scroll" ref={scroll}>
         {open.length ? null : <div className="qend"><h2>{rows.length ? "No quick asks left." : "No quick ask waits."}</h2>
           <p>{done ? `You answered ${plural(done, "ask")} here. Each answer can be taken back while its strip shows.` : "An ask whose every option can be undone shows here."}</p>

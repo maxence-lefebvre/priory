@@ -2431,10 +2431,8 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .qdone .sent { padding: 0; background: none; color: var(--text-2); }
 .qdone .sent b { color: var(--text); }
 .qdone .sent .btn { color: var(--action-text); background: var(--action-soft); border-color: var(--control-line); }
-/* Offline: the bar says so and since when, and no option looks as if it would send. */
-.qoff { flex: none; display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px clamp(18px, 3vw, 60px); background: color-mix(in srgb, var(--tile-warn) 12%, var(--raised)); border-bottom: 1px solid var(--line); font: 400 var(--type-small) var(--font-ui); color: var(--text); }
-.qoff > .ico { flex: none; margin-top: 2px; color: var(--warn-text); }
-.qoff b { font-weight: 600; }
+/* Offline: the app's line says so and since when; only the ask in focus says to reconnect, and no option looks as if it would send. */
+.qask:not(.current) .qopts > .note { display: none; }
 .qrun.off .card-opts.fit > .opt.filled { background: var(--surface); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--control-line); }
 .qrun.off .card-opts.fit > .opt.filled > .star, .qrun.off .card-opts.fit > .opt > kbd { color: var(--text-3); }
 .qend { display: grid; justify-items: start; gap: 8px; padding: 28px clamp(18px, 3vw, 60px); border-bottom: 1px solid var(--line); }

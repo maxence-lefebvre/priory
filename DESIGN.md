@@ -684,14 +684,15 @@ option that runs a command. It takes the page's whole width, with no reader besi
   refused the hold, says "Needs reading now" with Open it, and nothing arms on the run. A new
   revision whose options can still be undone says "The question changed" and takes no press for
   600 ms. An answer that did not go keeps its ask, says why, and links back to it on the Desk.
-- **Offline.** A line under the bar says "Offline since 14:02.", why, and that a press sends and
-  holds nothing until the server answers again. The options are disabled, the recommended one is
-  no longer filled, and each says "Reconnect to answer."
+- **Offline.** The app's own line says it reconnects and when the last update came. The options
+  are disabled, the recommended one is no longer filled, and only the ask in focus says
+  "Reconnect to answer." A press sends and holds nothing.
 - **None left.** "No quick asks left." in `--type-hero`, how many asks the person answered here,
   and Back to Desk, above the rows, so each held strip keeps its Undo.
 - **Keys and touch.** `J` and `K` move round the asks left, `1` to `9` answer the ask in focus,
-  and `Z` takes back the newest answer still held, then the one before. A digit within 600 ms of
-  a move answers nothing. A sideways swipe of more than 65 px moves to the next or previous ask
+  and `Z` takes back the newest answer still held, then the one before. No digit and no tap
+  answers for 600 ms after the rows move: a move, an answer, `Z`, or an answer's strip that lands
+  with a slow reply. A second tap of a double tap so lands on nothing. A sideways swipe of more than 65 px moves to the next or previous ask
   and never answers, also when it ends on an option.
 
 With no turn, the Desk is caught up. "You're caught up." in `--type-hero`, a line naming how many
