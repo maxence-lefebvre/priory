@@ -364,7 +364,7 @@ export const TaskPage = memo(function TaskPage({ id }) {
       {top}
       <div className={wide ? "tpanes" : "tone"}>
         <div className="tmain">
-          {/* A done task may hold nothing to focus, so the page scrolls from the keyboard itself. */}
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a done task may hold nothing to focus, so a keyboard must reach the page to scroll it */}
           <div className="scroll" id="task-scroll" ref={scroll} tabIndex={0}>
             <div className="tcol">
               <Head task={task} runner={runner} />
