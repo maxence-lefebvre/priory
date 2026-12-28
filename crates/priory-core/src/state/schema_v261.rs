@@ -80,6 +80,7 @@ pub(super) const SCHEMA_261: &str = concat!(
         "sends",
         "snoozes",
         "spend_reached",
+        "stall_alarms",
         "stalls",
         "step_stages",
         "subscription_deliveries",

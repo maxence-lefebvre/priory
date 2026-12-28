@@ -68,6 +68,7 @@ INSERT INTO holds (task, reason, kind, until, resume) VALUES
 INSERT INTO pending_answers (call, ask, revision, answer, by, due, ended, outcome) VALUES
   ('c1', 1, 1, 'a', 'me', '2099-01-01T00:00:00Z', '2026-12-20T10:00:00Z', 'withdrawn');
 INSERT INTO stalls (resource, missing, task) VALUES ('github:o/r#1', 'checks', 1);
+INSERT INTO stall_alarms (stall, at) SELECT id, since FROM stalls;
 INSERT INTO run_dialogs (run, since) VALUES (1, '2026-12-20T10:00:00Z');
 INSERT INTO todos (text) VALUES ('Write it down.');
 INSERT INTO runner (id, name) VALUES (1, 'here');
@@ -308,6 +309,14 @@ fn kept_bodies_match_fresh_ones(steps: &[Step]) {
                 scratch = !scratch;
             }
         }
+        // A page reads again only once the revision moves, as each write a page shows makes it
+        // move. Some tables move it only beside another's write, which a step leaves out: a body
+        // with a countdown, kept by the revision, would then stand for 2 s.
+        if !matches!(step, Step::Minute | Step::Schema) {
+            on(at % 2 == 0)
+                .execute("UPDATE revision SET value = value + 1", [])
+                .unwrap();
+        }
         for path in PATHS {
             let request = Request::get(path, std::time::Instant::now());
             let route = || route(&state, Path::new("/nonexistent"), &served, false, &request);
@@ -323,8 +332,9 @@ fn kept_bodies_match_fresh_ones(steps: &[Step]) {
                         .unwrap_or_default()
                         .to_owned()
                 };
+                let names: Vec<_> = stashes.iter().map(|stash| &stash.table).collect();
                 panic!(
-                    "{path} after step {at}, {step:?}: kept\n{}\nfresh\n{}",
+                    "{path} after step {at}, {step:?} of {names:?}: kept\n{}\nfresh\n{}",
                     around(&kept),
                     around(&fresh)
                 );
@@ -379,4 +389,87 @@ fn a_write_to_a_table_the_asks_never_read_keeps_their_body_and_one_they_read_doe
         "a kept body takes the revision of now"
     );
     assert!(String::from_utf8_lossy(&after_asks.body).contains("Which one?"));
+}
+
+#[test]
+fn a_body_a_request_waited_for_keeps_its_own_revision_when_its_tables_moved_since() {
+    let state = seeded();
+    let db = state.as_ref().unwrap();
+    let served = Arc::new(served());
+    let shared = crate::shared::Shared::default();
+    let now: jiff::Timestamp = "2026-12-28T10:00:00Z".parse().unwrap();
+    // Requests A and B arrive together and queue; A computes, then a write opens an ask.
+    let arrived = std::time::Instant::now();
+    let read = || {
+        let request = Request::get("/api/asks", arrived);
+        let (key, kept) = shared_key(&request, now).unwrap();
+        shared.read(db, &served, (&key, kept), &request, || {
+            route(&state, Path::new("/nonexistent"), &served, false, &request)
+        })
+    };
+    let revision = |reply: &Reply| {
+        serde_json::from_slice::<serde_json::Value>(&reply.body).unwrap()["revision"]
+            .as_i64()
+            .unwrap()
+    };
+    let a = read();
+    db.execute(
+        "INSERT INTO asks (id, task, step, kind, question, options)
+           VALUES (3, 2, 's', 'agent', 'Newer?', '[\"yes\"]')",
+        [],
+    )
+    .unwrap();
+    let b = read();
+
+    assert!(!String::from_utf8_lossy(&b.body).contains("Newer?"));
+    assert_eq!(
+        revision(&b),
+        revision(&a),
+        "B shows the revision A was read at"
+    );
+    assert!(
+        state::expect_revision(db, Some(revision(&b))).is_err(),
+        "an act sent at B's revision is refused"
+    );
+    assert!(read_fresh(&state, &served).contains("Newer?"));
+}
+
+/// The asks a request arriving now gets.
+fn read_fresh(state: &Result<rusqlite::Connection, String>, served: &Served) -> String {
+    let request = Request::get("/api/asks", std::time::Instant::now());
+    String::from_utf8_lossy(&route(state, Path::new("/nonexistent"), served, false, &request).body)
+        .into_owned()
+}
+
+#[test]
+fn a_stall_the_daemon_records_as_an_alarm_is_one_on_the_kept_desk_in_the_same_minute() {
+    let state = seeded();
+    let db = state.as_ref().unwrap();
+    db.execute("DELETE FROM stall_alarms", []).unwrap();
+    let served = Arc::new(served());
+    let shared = crate::shared::Shared::default();
+    let now: jiff::Timestamp = "2026-12-28T10:00:00Z".parse().unwrap();
+    let stall = || {
+        let request = Request::get("/api/desk", std::time::Instant::now());
+        let (key, kept) = shared_key(&request, now).unwrap();
+        let reply = shared.read(db, &served, (&key, kept), &request, || {
+            route(&state, Path::new("/nonexistent"), &served, false, &request)
+        });
+        let desk: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        desk["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == "stall")
+            .unwrap()["priority"]
+            .clone()
+    };
+    assert_eq!(stall(), "warning", "the stall began just now");
+    // The daemon's pass five minutes on: the page reads again at the revision this moved.
+    crate::stall::alarm(
+        db,
+        jiff::Timestamp::now() + jiff::SignedDuration::from_mins(6),
+    )
+    .unwrap();
+    assert_eq!(stall(), "alarm");
 }

@@ -107,11 +107,11 @@ under 1 ms at scale 1 and about 3 ms at scale 10, the time to send its body of 2
    the time and the bytes. *Smallest fix:* a revision per listing, so a write to the outbox does
    not make the Desk read its asks again. Then page `GET /api/tasks` and `GET /api/asks`.
    *Target:* the Desk under 30 ms at scale 10. *Must not break:* a page that misses a change.
-   *Built, the server's half:* migration 261 counts each insert, update and delete of the 87
+   *Built, the server's half:* migration 261 counts each insert, update and delete of the 88
    tables that the Desk, the asks and the tasks read in `table_revisions`. While the server
    computes one of those listings, SQLite's authorizer names the tables its statements read. The
    body stands while their counts and the schema's version stay, in the minute its key names,
-   and takes the revision of now when served. A read that uses a table without counts keeps the
+   and is served at the revision of now while they stand. A read that uses a table without counts keeps the
    2 s of a revision. A body with a held answer's countdown does too. `serve_kept_tests.rs` fails
    when a listing reads a table without counts, or when a write to one leaves its count still,
    and compares a kept body with a fresh one over random writes from two connections, minutes
@@ -122,10 +122,10 @@ under 1 ms at scale 1 and about 3 ms at scale 10, the time to send its body of 2
    moves it, even when the row is one it does not show, so it reads too often rather than miss a
    change. The Desk reads the outbox, the inbox, the runs and the trace, which most passes write,
    so on a busy machine it is mostly read again: 229 ms at scale 10. The asks and Work gain more.
-   *What it does not do:* a value that follows the clock or the disk, such as a stall's
-   escalation, the day's events, a snooze's end or a worktree, shows at most a minute late, as the
-   Abbots page already does. Each counted row costs a trigger: a write costs 20 to 45 µs more a
-   statement, and each opening of the state file 1.6 ms more.
+   *What it does not do:* a value that follows the clock or the disk with no write, such as a
+   dialog's 30 seconds, a claim's 15 minutes or a worktree, shows up to 2 minutes late on an open
+   page, as `docs/daemon/serve.md` lists. Each counted row costs a trigger: a write costs 20 to
+   45 µs more a statement, and each opening of the state file 1.6 ms more.
 4. **The Abbots page reads without the server's cache.** It takes the same 124 ms with nothing
    changed, ten times that at scale 10. The profile found two causes: the server kept no body of
    it, and each abbot's panel built every task ever labelled, with their stacks and relations, to

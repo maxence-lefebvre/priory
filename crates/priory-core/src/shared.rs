@@ -100,19 +100,21 @@ impl Shared {
             None => state::revision(db).ok(),
         };
         let factory: Arc<dyn Any + Send + Sync> = factory.clone();
+        let stands = |held: &Held| match &held.since {
+            Since::Revision(at) => Some(*at) == revision && held.began.elapsed() < KEPT,
+            Since::Tables(used) => marks.as_ref().is_some_and(|marks| marks.stand(used)),
+        };
         let fresh = held.as_ref().filter(|held| {
-            Arc::ptr_eq(&held.factory, &factory)
-                && (held.began >= request.arrived
-                    || match &held.since {
-                        Since::Revision(at) => Some(*at) == revision && held.began.elapsed() < KEPT,
-                        Since::Tables(used) => {
-                            marks.as_ref().is_some_and(|marks| marks.stand(used))
-                        }
-                    })
+            Arc::ptr_eq(&held.factory, &factory) && (held.began >= request.arrived || stands(held))
         });
         if let Some(held) = fresh {
+            // Only a body whose tables have not moved shows the revision of now. One that a
+            // request waited for keeps its own, so the page reads again and a write it sends
+            // with that revision is refused.
             let reply = match (&held.since, revision) {
-                (Since::Tables(_), Some(revision)) => at_revision(&held.reply, revision),
+                (Since::Tables(_), Some(revision)) if stands(held) => {
+                    at_revision(&held.reply, revision)
+                }
                 _ => copy(&held.reply),
             };
             return unchanged(request, reply);
