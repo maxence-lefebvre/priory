@@ -1566,8 +1566,6 @@ Runs a heavy command once the machine has the memory for it, or prints the grant
 | `--gb N` | The command's peak memory in GB |
 | `--timeout D` | How long to wait for room |
 
-While its grant waits, `acquire` asks the daemon to answer each poll once the grant is held, or after 5 seconds. A daemon from before this answers at once, and `acquire` polls again 250 ms later.
-
 See [Room: Memory gate](../daemon/room.md#memory-gate).
 
 ### `priory gate`

@@ -972,14 +972,14 @@ fn a_waiting_acquire_starts_at_its_grant_and_a_stop_does_not_wait_for_its_poll()
     listening(&setup);
     setup.hold("hold-a");
     setup.hold("hold-b");
-    let _a = acquire(&setup, "40", &held("a"));
+    let mut a = acquire(&setup, "40", &held("a"));
     let deadline = Instant::now() + Duration::from_secs(60);
     while order(&setup).is_empty() {
         assert!(Instant::now() < deadline, "a never started");
         std::thread::sleep(Duration::from_millis(50));
     }
     let (home, polls) = timing_polls(&setup);
-    let _b = setup
+    let mut b = setup
         .command(env!("CARGO_BIN_EXE_priory"))
         .env("PRIORY_HOME", &home)
         .args([
@@ -1034,5 +1034,9 @@ fn a_waiting_acquire_starts_at_its_grant_and_a_stop_does_not_wait_for_its_poll()
         stopping.elapsed()
     );
     let _ = c.kill();
+    let _ = c.wait();
     setup.release("hold-b");
+    let _ = b.kill();
+    let _ = b.wait();
+    let _ = a.wait();
 }
