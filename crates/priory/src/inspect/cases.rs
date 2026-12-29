@@ -14,12 +14,12 @@ use std::time::Duration;
 
 const LOG: &str = "mined.jsonl";
 
+/// Each flag's values, by the flag's name.
+type Flags = BTreeMap<String, Vec<String>>;
+
 /// The flags of a `cases` command, each by its name, and its other words.
-fn flags(
-    args: Vec<String>,
-    repeats: &[&str],
-) -> Option<(BTreeMap<String, Vec<String>>, Vec<String>)> {
-    let (mut flags, mut words) = (BTreeMap::<String, Vec<String>>::new(), Vec::new());
+fn flags(args: Vec<String>, repeats: &[&str]) -> Option<(Flags, Vec<String>)> {
+    let (mut flags, mut words) = (Flags::new(), Vec::new());
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         if !arg.starts_with("--") {
@@ -96,11 +96,11 @@ fn summary(log: &BTreeMap<String, Value>) -> String {
     )
 }
 
-fn one(flags: &BTreeMap<String, Vec<String>>, name: &str) -> Option<String> {
+fn one(flags: &Flags, name: &str) -> Option<String> {
     flags.get(name).and_then(|values| values.first()).cloned()
 }
 
-fn mine_cases(flags: BTreeMap<String, Vec<String>>, words: Vec<String>) -> ExitCode {
+fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
     let known = [
         "--out",
         "--work",
@@ -186,7 +186,7 @@ fn mine_cases(flags: BTreeMap<String, Vec<String>>, words: Vec<String>) -> ExitC
 fn write_case(
     out: &Path,
     found: &mine::Found,
-    flags: &BTreeMap<String, Vec<String>>,
+    flags: &Flags,
 ) -> Result<(), String> {
     let case = Case {
         workflow: one(flags, "--workflow").unwrap_or_else(|| "implement".to_owned()),
@@ -224,7 +224,7 @@ fn write_case(
     Ok(())
 }
 
-fn seal_cases(flags: BTreeMap<String, Vec<String>>, words: Vec<String>) -> ExitCode {
+fn seal_cases(flags: Flags, words: Vec<String>) -> ExitCode {
     if flags
         .keys()
         .any(|flag| !["--sealed", "--salt", "--share"].contains(&flag.as_str()))
