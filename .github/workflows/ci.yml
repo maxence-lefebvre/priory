@@ -201,7 +201,7 @@ jobs:
       - run: mkdir -p target/tmp
       - run: >-
           cargo-nextest nextest run --archive-file tests.tar.zst --workspace-remap . --extract-to . --extract-overwrite --profile ci
-          -E 'binary(reference) | binary(schemas) | (binary(serve) & test(/^views::/)) | (binary(runtime) & test(/^sweep::/))'
+          -E 'binary(reference) | binary(schemas) | (binary(serve) & test(/^(views|access)::/)) | (binary(runtime) & test(/^sweep::/))'
 
   postgres:
     needs: changes
