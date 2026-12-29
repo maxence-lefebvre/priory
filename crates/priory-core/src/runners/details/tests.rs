@@ -19,6 +19,15 @@ fn factory() -> Factory {
     factory
 }
 
+/// Runner `a` names the feature, so a page shows what this machine keeps of it.
+fn sharing(db: &Connection) {
+    db.execute(
+        "INSERT INTO runner_features (runner, features) VALUES ('a', ?1)",
+        [json!([FEATURE]).to_string()],
+    )
+    .unwrap();
+}
+
 fn sent(read: &str, detail: Value) -> Value {
     json!({ "runner": "a", "key": "cli:7", "to": CONSUMER, "read": read, "detail": detail })
 }
@@ -103,6 +112,7 @@ fn a_secret_in_any_string_at_any_depth_is_withheld() {
 fn a_detail_of_the_wrong_shape_or_an_unreadable_read_is_not_kept_and_blocks_nothing() {
     let mut db = crate::state::memory();
     let tx = db.transaction().unwrap();
+    sharing(&tx);
     let read = |tx: &Transaction| {
         kept(tx, true, "a", "cli:7", Timestamp::now())
             .unwrap()
@@ -224,6 +234,7 @@ fn the_hourly_prune_drops_old_details_and_those_of_tasks_no_runner_posts() {
 fn a_detail_sent_to_another_machine_is_not_kept_and_an_older_one_never_replaces_a_newer() {
     let mut db = crate::state::memory();
     let tx = db.transaction().unwrap();
+    sharing(&tx);
     let mut other = sent("2026-12-28T10:00:00Z", json!({ "prompts": [] }));
     other["to"] = json!("priory.view.laptop");
     received(&tx, &other, Some("b"), CONSUMER, &factory()).unwrap();
