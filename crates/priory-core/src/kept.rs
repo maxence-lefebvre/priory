@@ -36,12 +36,15 @@ pub(crate) struct Kept {
     pub workflow: String,
     pub tmux: String,
     pub session: String,
+    /// The sandbox its process started in.
+    pub sandbox: Option<String>,
 }
 
 /// The kept run of `task`.
 pub(crate) fn of(db: &Connection, task: i64) -> rusqlite::Result<Option<Kept>> {
     db.query_row(
-        "SELECT runs.agent, runs.step, tasks.workflow, runs.tmux, runs.session FROM kept_runs
+        "SELECT runs.agent, runs.step, tasks.workflow, runs.tmux, runs.session, runs.sandbox
+         FROM kept_runs
          JOIN runs ON runs.id = kept_runs.run JOIN tasks ON tasks.id = kept_runs.task
          WHERE kept_runs.task = ?1",
         [task],
@@ -52,10 +55,24 @@ pub(crate) fn of(db: &Connection, task: i64) -> rusqlite::Result<Option<Kept>> {
                 workflow: row.get(2)?,
                 tmux: row.get(3)?,
                 session: row.get(4)?,
+                sandbox: row.get(5)?,
             })
         },
     )
     .optional()
+}
+
+/// Whether the process of `kept` started in the sandbox a new run of its task would get now, with
+/// the same network list.
+pub(crate) fn same_sandbox(
+    factory: &priory_factory::factory::Factory,
+    home: &std::path::Path,
+    kept: &Kept,
+) -> bool {
+    let now = factory.sandbox_of(&kept.workflow);
+    now.map(|(name, _)| name) == kept.sandbox.as_deref()
+        && now.and_then(|(_, sandbox)| sandbox.network.clone())
+            == priory_runtime::runtime::network_of(home, &kept.session)
 }
 
 /// Whether a run of `step` can start in the process of `kept`, as a carried run does: the same
@@ -133,6 +150,8 @@ pub(crate) enum Stop {
     Pane,
     /// It started with another kit than a new run of its agent would get.
     Kit,
+    /// It started in another sandbox, or with another network list, than a new run would get.
+    Sandbox,
 }
 
 impl Stop {
@@ -145,6 +164,7 @@ impl Stop {
             Stop::Filter => "filter",
             Stop::Pane => "pane",
             Stop::Kit => "kit",
+            Stop::Sandbox => "sandbox",
         }
     }
 
@@ -157,6 +177,9 @@ impl Stop {
             Stop::Filter => "a runner filter excludes its task",
             Stop::Pane => "its pane was gone",
             Stop::Kit => "it started with another kit than a new run would get",
+            Stop::Sandbox => {
+                "it started in another sandbox or network list than a new run would get"
+            }
         }
     }
 }

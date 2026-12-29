@@ -392,7 +392,7 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
         .filter(|sandboxes| !sandboxes.is_empty());
     if sandboxes.is_some() {
         state::emit("");
-        state::emit("workflow\tsandbox\tkind\tread\twrite\tenv");
+        state::emit("workflow\tsandbox\tkind\tread\twrite\tenv\tnetwork");
         let listed = |items: &[String]| match items {
             [] => "-".to_owned(),
             items => cell(&items.join(", ")),
@@ -404,14 +404,19 @@ fn print_explanation(factory: &factory::Factory, json: bool) {
         {
             match factory.sandbox_of(name) {
                 Some((sandbox, value)) => state::emit(&format!(
-                    "{}\t{}\tbwrap\t{}\t{}\t{}",
+                    "{}\t{}\tbwrap\t{}\t{}\t{}\t{}",
                     cell(name),
                     cell(sandbox),
                     listed(&value.read),
                     listed(&value.write),
-                    listed(&value.env)
+                    listed(&value.env),
+                    match &value.network {
+                        None => "shared".to_owned(),
+                        Some(hosts) if hosts.is_empty() => "none".to_owned(),
+                        Some(hosts) => cell(&hosts.join(", ")),
+                    }
                 )),
-                None => state::emit(&format!("{}\t-\t-\t-\t-\t-", cell(name))),
+                None => state::emit(&format!("{}\t-\t-\t-\t-\t-\t-", cell(name))),
             }
         }
     }
