@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 /// Where each top-level field and each step of a trigger or workflow file starts, and where each
 /// key of a `keep-busy.toml` pool starts.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Lines {
     fields: BTreeMap<String, usize>,
     steps: Vec<usize>,

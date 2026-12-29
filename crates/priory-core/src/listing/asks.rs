@@ -1,7 +1,8 @@
 //! The asks: their query, their risks, and the ask listings.
 
 use super::{
-    ASK_ID, IRREVERSIBLE, LETS, ME, changes, parse_back_early, risk_estimates, rows, visit,
+    ASK_ID, IRREVERSIBLE, LETS, ME, UNDOABLE, changes, parse_back_early, risk_estimates, rows,
+    visit,
 };
 use crate::{snooze, state};
 use rusqlite::{Connection, params};
@@ -55,7 +56,8 @@ fn asks_query() -> String {
      (SELECT json_object('call', call, 'answer', answer, 'by', by, 'due', due)
       FROM pending_answers WHERE pending_answers.ask = asks.id
         AND pending_answers.revision = asks.revision AND outcome IS NULL) AS pending,
-     {IRREVERSIBLE} AS irreversible, {LETS} AS lets, tasks.merge_risk, tasks.grade,
+     {IRREVERSIBLE} AS irreversible, {UNDOABLE} AS undoable, {LETS} AS lets, tasks.merge_risk,
+     tasks.grade,
      asks.kind != 'step' AND NOT EXISTS (SELECT 1 FROM holds
        WHERE holds.ask = asks.id AND holds.released IS NULL) AS dismissable,
      CASE WHEN asks.answer IS NULL AND asks.withdrawn IS NULL THEN {takes_text} ELSE 0 END
@@ -304,6 +306,10 @@ pub(super) fn asks_of(
             ask["command"] = command;
         }
         ask["links"] = crate::links::listed(ask["links"].as_str().map(str::to_owned));
+        ask["undoable"] = ask["undoable"]
+            .as_str()
+            .and_then(|undoable| serde_json::from_str(undoable).ok())
+            .unwrap_or_else(|| json!([]));
         held_left(&mut ask["pending"], jiff::Timestamp::now());
         parse_back_early(ask);
         let object = ask.as_object_mut().expect("rows are objects");

@@ -171,7 +171,7 @@ reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's 
 | Sender | Lines |
 |---|---|
 | A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof`, `request` |
-| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `abbot_order`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
+| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `abbot_order`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `held_act`, `withdraw_act`, `take_back`, `quiet`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
 | Either | `version`, `progress`, a [memory gate](room.md#who-owns-a-grant), `add`, `outside` (each tool by its own rule) |
 
 A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`
@@ -558,7 +558,19 @@ The daemon refuses, naming the rule:
 - every ask the list above keeps for a person, and those a person's own session may not decide:
   Priory's own asks, an audit sample, a graded plan's approval and a debate's pick;
 - an ask stated at `low` confidence, an ask that asks a person to review something, and an ask
-  whose recommendation says a person did something, such as `I closed #8`.
+  whose recommendation says a person did something, such as `I closed #8`;
+- an ask that holds a person's answer, and one whose last lead task has not ended yet.
+
+`/api/desk` gives each ask its `lead` and `lead_refusal`, the sentence a hand-over would get now,
+from the same check, so the web view disables the button with the reason. `POST /api/handovers`
+hands several asks over, each answered alone, and a hand-over with `hold_ms` waits for its undo, as
+[serve-writes.md](../reference/serve-writes.md#held-seen-and-hand-over) says.
+
+`POST /api/asks/{id}/takeback` takes a routed ask back. The daemon clears the ask's lead, drops
+each lead task of the ask that has no live run, refuses a hand-over held on it, and records `factory.desk.taken_back`
+([trace-schema.md](../trace-schema.md#factorydesktaken_back)). The ask keeps its revision, so it
+does not jump up the desk. A lead task that was running goes on, and its answer is refused, so it
+ends `skipped`. Autopilot leaves the ask to the person until it is handed over again.
 
 Only a person runs `handover`: a run's shell is refused. Another runner's ask is refused too, since
 only that runner routes it.

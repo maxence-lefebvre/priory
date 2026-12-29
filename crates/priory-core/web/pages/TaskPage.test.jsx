@@ -52,6 +52,11 @@ test("the head holds the state, key and title, then whose turn it is in the part
   assert.doesNotMatch(html, /class="jump"/);
 });
 
+test("a title taken from the request's first line drops its Markdown heading marks", (t) => {
+  const html = head(t, { tldr: null, brief: { request: "# A red check on a replaced head stops the task\n\nMore words." } });
+  assert.match(html, /<h1 class="question">A red check on a replaced head stops the task<\/h1>/);
+});
+
 test("the head pins the pull request with its checks, and the stage rail draws the workflow's steps with a lock on each irreversible one", (t) => {
   const checks = [{ name: "test", conclusion: "success" }, { name: "lint", conclusion: "failure" }, { name: "docs", conclusion: "skipped" }];
   const pull_request = { repo: "acme/shop", number: 212, url: "https://github.com/acme/shop/pull/212", state: "open", checks };

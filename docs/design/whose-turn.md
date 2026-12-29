@@ -351,8 +351,8 @@ with `422`, the option arms, and the second tap sends it with no hold.
 
 **The answers that are not reversible** keep the second tap and get no hold:
 
-- An ask whose `risk` holds `irreversible`: its answer lets an irreversible step run, a merge or a
-  deploy among them ([workflows.md](../reference/workflows.md)).
+- An option of an ask whose `risk` holds `irreversible` that is not in its `undoable`: its answer
+  lets an irreversible step run, a merge or a deploy among them ([workflows.md](../reference/workflows.md)).
 - An option listed in `command.runs`, which runs the ask's command and needs `run: true`
   (`crates/priory-core/web/asks.js:153`).
 - An ask with `review: true`, which only a person answers.

@@ -41,6 +41,11 @@
 # starts with a double quote is a JSON string, decoded, so a result can hold several lines. With
 # FAKE_DIR/handler-fail, it then exits 1. FAKE_DIR/handler-probe, a shell script, runs first.
 # --version prints Claude Code 2.1.330's version line.
+# Each turn pops the first line of FAKE_DIR/api-errors, if any, before its tool call. An error such as
+# server_error cuts the turn as Claude Code 2.1.358 does: it writes a <synthetic> API error message
+# to the transcript, prints it, fires the StopFailure hooks and no Stop, and takes no call.
+# quiet:<error> does the same with no hook, as an older Claude. sub:<error> fires StopFailure for a
+# subagent, with an agent_id, and the turn goes on. print:<error> only prints the error's words.
 # FAKE_DIR/probe, a shell script, runs once at start in the run's folder, with its output in probe.log.
 # A call with an `output` key stands for a built-in tool that ran: it appends the tool_use and its
 # tool_result, with that output, to FAKE_DIR/transcript.jsonl as Claude writes them, and no hook hears it.
@@ -359,6 +364,25 @@ tool() {
 
 wait_while() { while [ -e "$FAKE_DIR/$1" ]; do sleep 0.05; done; }
 
+# Runs the StopFailure hooks for the API error $1, of the subagent $2 when given.
+stop_failure() {
+  jq -r '.hooks.StopFailure[]?.hooks[]?.command' <<<"$settings" | while IFS= read -r command; do
+    jq -nc --arg session "$session" --arg error "$1" --arg agent "${2-}" --arg transcript "$transcript_file" \
+      '{session_id: $session, hook_event_name: "StopFailure", transcript_path: $transcript, error: $error,
+        last_assistant_message: "API Error: The response stopped arriving."}
+        + if $agent == "" then {} else {agent_id: $agent, agent_type: "general-purpose"} end' | sh -c "$command"
+  done
+}
+
+# Writes and prints the message Claude writes itself for the API error $1.
+synthetic() {
+  [ -e "$FAKE_DIR/no-transcript" ] || jq -nc --arg error "$1" --argjson n "$turn" \
+    '{type: "assistant", isApiErrorMessage: true, error: $error, message: {id: "err_\($n)", model: "<synthetic>",
+      role: "assistant", content: [{type: "text", text: "API Error: The response stopped arriving."}],
+      usage: {input_tokens: 0, output_tokens: 0}}}' >> "$FAKE_DIR/transcript.jsonl"
+  printf 'API Error: The response stopped arriving. The response above may be incomplete. (%s)\n' "$1"
+}
+
 # Whether to lose this Enter: FAKE_DIR/drop-enter holds how many Enters after a paste are lost.
 # Each lost one adds a line to dropped.log.
 dropped() {
@@ -500,6 +524,14 @@ while :; do
   printf '%s' "$turn" > "$FAKE_DIR/submitted"
   [ -e "$FAKE_DIR/compact" ] && hook SessionStart '' compact
   wait_while hold-call
+  failure=''
+  [ -s "$FAKE_DIR/api-errors" ] && failure=$({ flock 9; head -n 1 "$FAKE_DIR/api-errors"; sed -i 1d "$FAKE_DIR/api-errors"; } 9>>"$FAKE_DIR/calls.lock")
+  case "$failure" in
+    sub:*) stop_failure "${failure#sub:}" sub-1 ;;
+    print:*) printf 'API Error: The response stopped arriving. (%s)\n' "${failure#print:}" ;;
+    quiet:*) synthetic "${failure#quiet:}"; continue ;;
+    ?*) synthetic "$failure"; stop_failure "$failure"; continue ;;
+  esac
   # Two runs' turns can end at once, so the pop holds a lock and each call reaches one turn.
   call=$({ flock 9; [ -s "$FAKE_DIR/calls" ] && head -n 1 "$FAKE_DIR/calls" && sed -i 1d "$FAKE_DIR/calls"; } 9>>"$FAKE_DIR/calls.lock")
   if [ -n "$call" ]; then

@@ -575,19 +575,20 @@ await hooked("a refused answer's ask stays, also once the page is left and opene
   await sleep(500);
   return (await evaluate(`Boolean(${ASK})`)) || "the ask is gone";
 });
-await hooked("one 5 s clock on a task page, none in a hidden tab, and one snapshot per refresh", "/tasks/1", SAYS, {}, async () => {
+await hooked("one 5 s clock on a task page, none in a hidden tab, and one snapshot as it hides, none per refresh", "/tasks/1", SAYS, {}, async () => {
   await sleep(3000);
   const shown = await evaluate("clocks.size");
-  await evaluate("kept = 0");
+  await evaluate("kept = 0; landed = 0");
   change();
-  await until("kept", "the snapshot");
+  await until("landed", "the refresh");
   await sleep(1500);
-  const kept = await evaluate("kept");
+  const refreshed = await evaluate("kept");
   await evaluate(TAB(true));
   const hidden = await evaluate("clocks.size");
+  const kept = await evaluate("kept");
   await evaluate(TAB(false));
   const again = await evaluate("clocks.size");
-  return shown === 1 && kept === 1 && hidden === 0 && again === 1 ? true : { shown, kept, hidden, again };
+  return shown === 1 && refreshed === 0 && kept === 1 && hidden === 0 && again === 1 ? true : { shown, refreshed, kept, hidden, again };
 });
 
 for (const { check: own } of pages) if (own) await own({ open, holds, hooked, page, evaluate, until, sleep, change, report, screen });
