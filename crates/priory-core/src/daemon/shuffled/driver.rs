@@ -1047,8 +1047,7 @@ impl Shuffle {
     /// actions of code steps and the start of each run the queue admits.
     pub(super) fn pass(&mut self) {
         self.relay();
-        let (on, now) = (self.skip_quiet, self.now);
-        self.skips.pass(on, Instant::now(), now);
+        self.skips.pass(self.skip_quiet, Instant::now());
         self.quiet_parts();
         let trace = trace(&self.factory, self.runner);
         let github = &self.github;

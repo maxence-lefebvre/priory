@@ -421,7 +421,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         let trace = live.trace(&trace);
         let factory = trace.factory;
-        skips.pass(factory.skip_quiet(), tick, stall::clock());
+        skips.pass(factory.skip_quiet(), tick);
         ticks::phase("messages");
         // A runner back from away reads the log, and so drops the tasks that moved, before any run
         // and before it publishes what it queued meanwhile.
