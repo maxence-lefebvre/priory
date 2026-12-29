@@ -145,3 +145,10 @@ pub(super) const SCHEMA_264: &str = concat!(
     "PRAGMA user_version = 264;
 "
 );
+
+// Where each run's read of its session's subagent transcripts stopped, as a JSON object of byte
+// offsets by file name (docs/daemon/spend.md). Null for a run that started before, which counts
+// no subagent turns.
+pub(super) const SCHEMA_265: &str = "ALTER TABLE runs ADD COLUMN subagents TEXT;
+PRAGMA user_version = 265;
+";

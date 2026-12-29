@@ -1,6 +1,6 @@
 //! A runner says on the log what each priced record of its trace spent, so every machine counts it.
 
-use super::{DEBATE_TURN, Trace};
+use super::{DEBATE_TURN, SUBAGENT, Trace};
 use herdr_bus::Message;
 use jiff::Timestamp;
 use priory_intake::intake::{self, STEP_COST};
@@ -14,10 +14,17 @@ const SUMMARIZER: &str = "factory.summarizer.called";
 const GUIDE: &str = "factory.guide.called";
 
 /// The record types a cost message can carry.
-pub(crate) const PRICED_TYPES: [&str; 5] = [STEP_ENDED, DEBATE_TURN, HANDLER, SUMMARIZER, GUIDE];
+pub(crate) const PRICED_TYPES: [&str; 6] = [
+    STEP_ENDED,
+    DEBATE_TURN,
+    HANDLER,
+    SUMMARIZER,
+    GUIDE,
+    SUBAGENT,
+];
 
 /// Whether `priory costs` prices a record of `kind` with `data`: a model step that is no debate, a
-/// debate turn, or a handler, summarizer or guide call.
+/// debate turn, or a handler, summarizer, guide or subagent call.
 fn priced(kind: &str, data: &Value) -> bool {
     match kind {
         STEP_ENDED => data["decider"] == "model" && data.get("debate").is_none(),

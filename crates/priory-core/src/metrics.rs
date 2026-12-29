@@ -1286,7 +1286,7 @@ fn work_state(db: &Connection, after: i64) -> rusqlite::Result<WorkState> {
            coalesce(json_extract(trace.event, '$.data.tokens.cache_read'), 0),
            coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0),
            trace.type IN ('factory.handler.called', 'factory.summarizer.called',
-               'factory.guide.called', 'factory.debate.turn_ended')
+               'factory.guide.called', 'factory.debate.turn_ended', 'factory.subagent.called')
              OR (trace.type = 'factory.step.ended'
              AND json_extract(trace.event, '$.data.decider') = 'model'
              AND json_extract(trace.event, '$.data.debate') IS NULL)

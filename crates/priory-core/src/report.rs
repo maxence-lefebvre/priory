@@ -212,7 +212,7 @@ pub fn cost(
                count(json_extract(event, '$.data.tokens')) = count(*)
              FROM trace WHERE json_extract(event, '$.data.workflow') = ?1 AND time >= ?2
              AND (type IN ('factory.handler.called', 'factory.summarizer.called',
-                 'factory.guide.called', 'factory.debate.turn_ended')
+                 'factory.guide.called', 'factory.debate.turn_ended', 'factory.subagent.called')
                OR (type = 'factory.step.ended'
                AND json_extract(event, '$.data.decider') = 'model'
                AND json_extract(event, '$.data.debate') IS NULL))
@@ -593,7 +593,7 @@ pub(crate) fn priced(key: &str, sent: &str) -> String {
          LEFT JOIN runs ON runs.id = CAST(json_extract(trace.event, '$.data.run') AS INTEGER)
          WHERE trace.time >= ?1 AND trace.time < ?3
          AND (trace.type IN ('factory.handler.called', 'factory.summarizer.called',
-             'factory.guide.called', 'factory.debate.turn_ended')
+             'factory.guide.called', 'factory.debate.turn_ended', 'factory.subagent.called')
            OR (trace.type = 'factory.step.ended'
            AND json_extract(trace.event, '$.data.decider') = 'model'
            AND json_extract(trace.event, '$.data.debate') IS NULL))

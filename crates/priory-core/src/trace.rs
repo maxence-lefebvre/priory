@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub(crate) mod cost;
+mod subagents;
+pub use subagents::SUBAGENT;
 
 /// What every step record names besides the step: the factory, its revision and the machine. With
 /// `usage`, which reads a harness transcript from a byte offset.
@@ -39,6 +41,7 @@ pub(crate) fn begin(
         "UPDATE runs SET transcript = ?2, read = ?3 WHERE id = ?1",
         params![run, transcript, usage.end as i64],
     )?;
+    subagents::skip(tx, trace, run, Path::new(transcript))?;
     Ok((usage.context, usage.model))
 }
 
@@ -66,14 +69,26 @@ pub(crate) fn account(
         return Ok((None, None));
     };
     let from = if recorded.is_some() { read as u64 } else { 0 };
-    let Some(usage) = (trace.usage)(Path::new(path), from) else {
+    let Some(mut usage) = (trace.usage)(Path::new(path), from) else {
         return Ok((None, None));
     };
     tx.execute(
         "UPDATE runs SET transcript = ?2, read = ?3 WHERE id = ?1",
         params![run, path, usage.end as i64],
     )?;
-    if recorded.is_none() || usage.messages == 0 {
+    if recorded.is_none() {
+        subagents::skip(tx, trace, run, Path::new(path))?;
+        return Ok((usage.context, usage.model));
+    }
+    let model: Option<String> = tx.query_row(
+        "SELECT coalesce(?2, (SELECT model FROM tasks WHERE id = runs.task)) FROM runs
+         WHERE id = ?1",
+        params![run, usage.model],
+        |row| row.get(0),
+    )?;
+    let subagents = subagents::account(tx, trace, run, Path::new(path), model.as_deref())?;
+    subagents::add(&mut usage, &subagents);
+    if usage.messages == 0 {
         return Ok((usage.context, usage.model));
     }
     tx.execute(

@@ -1561,7 +1561,7 @@ the runner's name for that one-time list.
 ### `priory.step.cost`
 
 A runner says what one priced record of its trace spent: a model step's end, a debate turn, or a
-handler, summarizer or guide call. Only a factory with runner files sends it. Every machine keeps
+handler, summarizer, guide or subagent call. Only a factory with runner files sends it. Every machine keeps
 it, and `priory costs` prices it with that machine's `prices.toml`
 ([trace.md](../daemon/trace.md#costs)). Its id is the record's own id, so a repeat adds nothing.
 After the upgrade that brought this message, a runner also sends its earlier records, 200 a tick.
@@ -1570,7 +1570,7 @@ Subject: the task's key.
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that wrote the record |
-| `type` | string | The record's type: `factory.step.ended`, `factory.debate.turn_ended`, `factory.handler.called`, `factory.summarizer.called` or `factory.guide.called` |
+| `type` | string | The record's type: `factory.step.ended`, `factory.debate.turn_ended`, `factory.handler.called`, `factory.summarizer.called`, `factory.guide.called` or `factory.subagent.called` |
 | `time` | string | The record's `time`, RFC 3339 |
 | `key` | string or null | The task's key |
 | `workflow`, `step` | string or null | As the record names them |

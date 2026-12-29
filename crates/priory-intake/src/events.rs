@@ -1598,7 +1598,7 @@ pub struct RequestSettled {
 }
 
 /// A runner says what one priced record of its trace spent: a model step's end, a debate turn, or
-/// a handler, summarizer or guide call. Every machine keeps it, and prices it with its own
+/// a handler, summarizer, guide or subagent call. Every machine keeps it, and prices it with its own
 /// `prices.toml`, so `priory costs` counts every runner.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
