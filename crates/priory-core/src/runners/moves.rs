@@ -25,6 +25,8 @@ pub(crate) const FEATURE: &str = "offers";
 /// The outcome of an owner's consent read from the log, and of a claim that waits for one.
 const MOVED: &str = "moved";
 const ANSWERED: &str = "answered";
+/// A decline's reason when an earlier offer took the want: it says nothing of the task.
+const TAKEN: &str = "want taken";
 
 fn now() -> Timestamp {
     intake::now().unwrap_or_else(|_| Timestamp::now())
@@ -68,6 +70,7 @@ pub(super) fn offered(
     if !open || !trace.factory.runners.contains_key(to) {
         return Ok("refused");
     }
+    let offer = message.id.to_string();
     tx.execute(
         "INSERT INTO task_offers (key, offer, owner, dest, generation, at, data)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -76,7 +79,7 @@ pub(super) fn offered(
            data = excluded.data",
         params![
             key,
-            message.id.to_string(),
+            offer,
             from,
             to,
             data["generation"].as_i64(),
@@ -84,11 +87,15 @@ pub(super) fn offered(
             data.to_string()
         ],
     )?;
+    // The first offer read for a want takes it, so no owner offers that want again.
+    tx.execute(
+        "INSERT INTO offer_answers (want, offer) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+        [text("want"), &offer],
+    )?;
     if to != me {
         return Ok("noted");
     }
-    let offer = message.id.to_string();
-    let answer = match fit(tx, data, me, trace)? {
+    let answer = match fit(tx, data, &offer, me, trace)? {
         None => stamped(
             CLAIMED,
             json!({
@@ -108,19 +115,32 @@ pub(super) fn offered(
 }
 
 /// Why this runner cannot take the offered task now, if it cannot: one answer per want, its own
-/// filters on its own clock, its room, and what the task's steps need here.
-fn fit(tx: &Transaction, data: &Value, me: &str, trace: &Trace) -> Result<Option<String>, Error> {
+/// filters on its own clock, its room, a pause or a cap since its want, and what the task's steps
+/// need here.
+fn fit(
+    tx: &Transaction,
+    data: &Value,
+    offer: &str,
+    me: &str,
+    trace: &Trace,
+) -> Result<Option<String>, Error> {
     let text = |field: &str| data[field].as_str().unwrap_or_default();
     let (key, want) = (text("key"), text("want"));
-    let fresh = tx.execute(
-        "INSERT INTO offer_answers (want, key) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-        [want, key],
-    )?;
-    if fresh == 0 {
-        return Ok(Some("want taken".to_owned()));
+    let first: Option<String> = tx
+        .query_row(
+            "SELECT offer FROM offer_answers WHERE want = ?1",
+            [want],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if first.as_deref() != Some(offer) {
+        return Ok(Some(TAKEN.to_owned()));
     }
     if !live_want(tx, me, want)? {
         return Ok(Some(format!("runner {me} has no live want {want}")));
+    }
+    if let Some(why) = super::wants::held_back(tx, trace.factory)? {
+        return Ok(Some(format!("runner {me} {why}")));
     }
     if crate::state::keyed(tx, Some(&key.to_owned()))?.is_some() {
         return Ok(Some(format!("runner {me} already has a task of {key}")));
@@ -199,7 +219,7 @@ fn needs(factory: &Factory, request: &Value, me: &str) -> Option<String> {
 }
 
 /// Reads a decline: the offer closes, and its owner offers that task to that runner no more for
-/// an hour.
+/// an hour, unless another offer had taken the want.
 pub(super) fn declined(
     tx: &Transaction,
     message: &Message,
@@ -211,7 +231,7 @@ pub(super) fn declined(
         "DELETE FROM task_offers WHERE key = ?1 AND offer = ?2 AND claim IS NULL",
         [text("key"), text("offer")],
     )?;
-    if text("from") == me {
+    if text("from") == me && text("reason") != TAKEN {
         tx.execute(
             "INSERT INTO offer_declines (key, runner, at, reason) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (key, runner) DO UPDATE SET at = excluded.at, reason = excluded.reason",
@@ -267,6 +287,22 @@ pub(super) fn answered(
     Ok(Vec::new())
 }
 
+/// The owner's task a consent moves, and what a person gave it that the consent carries.
+struct Consenting {
+    task: i64,
+    generation: i64,
+    step: Option<String>,
+    changed: Option<String>,
+    band: Option<String>,
+    placed: bool,
+    queued: String,
+}
+
+/// The id of the claim that answers offer `offer`, as `offered` names it.
+fn claim_of(offer: &str) -> String {
+    uuid::Uuid::new_v5(&super::IDS, format!("offer-claim/{offer}").as_bytes()).to_string()
+}
+
 /// The owner's consent to the claim at `seq` that answered its offer `id`: it drops its copy and
 /// says the task `ended`, `moved` to the claimant, with its hold and says. It refuses when its
 /// task started, it said `kept`, anything of the key still waits to go out, or the want the offer
@@ -282,10 +318,11 @@ fn consent(
     let text = |field: &str| offer[field].as_str().unwrap_or_default();
     let (key, to) = (text("key"), text("to"));
     let live = live_want(tx, to, text("want"))?;
-    let task: Option<(i64, i64, Option<String>, Option<String>)> = tx
+    let task: Option<Consenting> = tx
         .query_row(
             &format!(
-                "SELECT tasks.id, tasks.generation, tasks.step, tasks.changed
+                "SELECT tasks.id, tasks.generation, tasks.step, tasks.changed, tasks.band,
+                   tasks.position IS NOT NULL, coalesce(tasks.changed, tasks.created)
                  FROM claims JOIN tasks ON tasks.id = {HOLDER}
                  WHERE claims.key = ?1 AND claims.runner = ?2 AND claims.published IS NOT 'kept'
                    AND tasks.state IN ('queued', 'ready')
@@ -294,13 +331,33 @@ fn consent(
                      WHERE json_extract(sends.message, '$.subject') = claims.key)"
             ),
             [key, me],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok(Consenting {
+                    task: row.get(0)?,
+                    generation: row.get(1)?,
+                    step: row.get(2)?,
+                    changed: row.get(3)?,
+                    band: row.get(4)?,
+                    placed: row.get(5)?,
+                    queued: row.get(6)?,
+                })
+            },
         )
         .optional()?;
-    let Some((task, generation, step, changed)) = task.filter(|_| live) else {
+    let Some(Consenting {
+        task,
+        generation,
+        step,
+        changed,
+        band,
+        placed,
+        queued,
+    }) = task.filter(|_| live)
+    else {
+        // A task that ended, by an earlier consent or else, already said its last hold.
         tx.execute(
             "UPDATE claims SET published = NULL WHERE key = ?1 AND runner = ?2
-               AND published IS NOT 'kept'",
+               AND published IS NOT 'kept' AND published IS NOT 'ended'",
             [key, me],
         )?;
         return Ok(());
@@ -315,20 +372,25 @@ fn consent(
         "moved to runner {to}: no room on {me} for {} minutes",
         minutes(waited)
     );
-    // The says this consent carries are the ones the person is not told stayed behind.
+    let moving: Vec<String> = says
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|say| say["id"].as_str().map(str::to_owned))
+        .collect();
+    carried::left(tx, trace, me, key, to, task, seq, Some(&moving))?;
+    // Until this runner reads the consent back, a claim that takes the key first leaves these.
     tx.execute(
-        "INSERT INTO claim_says (key, runner, says, generation) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, says = excluded.says,
-           generation = excluded.generation",
-        params![key, me, says.to_string(), generation],
+        "INSERT OR REPLACE INTO offer_consents (key, task, offer, says) VALUES (?1, ?2, ?3, ?4)",
+        params![key, task, id, says.to_string()],
     )?;
-    carried::left(tx, trace, me, key, to, task, seq)?;
     crate::tools::cancel(tx, task, &why)?;
     let (outcome, by) = crate::subjects::ended(tx, task)?;
     let held = json!({
         "key": key, "runner": me, "hold": Hold::Ended.as_str(), "generation": generation,
         "spec": spec, "state": "dropped", "step": step, "changed": changed, "says": says,
         "outcome": outcome, "by": by, "to": to, "offer": id,
+        "band": band, "placed": placed, "queued": queued,
     });
     send(tx, &Message::new(HELD, held).subject(key).time(now))?;
     // As the tick would say it, so it says nothing more of the task.
@@ -342,8 +404,9 @@ fn consent(
         [key],
     )?;
     tx.execute(
-        "UPDATE claim_says SET published = '[]' WHERE key = ?1",
-        [key],
+        "INSERT INTO claim_says (key, runner, published) VALUES (?1, ?2, '[]')
+         ON CONFLICT (key) DO UPDATE SET published = excluded.published",
+        [key, me],
     )?;
     tx.execute(
         "INSERT INTO held_states (key, runner, state, step) VALUES (?1, ?2, 'dropped', ?3)
@@ -360,9 +423,11 @@ fn consent(
     Ok(())
 }
 
-/// Reads a held message that may be an owner's consent to a move. One that names the claim of the
-/// open offer passes the key to that claim's runner, as a claim that won would, and returns the
-/// sessions to kill. `None` leaves it to the held message's usual reading.
+/// Reads a held message that may be an owner's consent to a move. One whose offer and claim the
+/// log holds, read in that order, passes the key to that claim's runner while its owner still
+/// holds it, as a claim that won would, and returns the sessions to kill. Only the consent decides:
+/// a hold or another offer read since leaves it whole. `None` leaves it to the held message's
+/// usual reading.
 pub(super) fn consented(
     tx: &Transaction,
     message: &Message,
@@ -375,20 +440,51 @@ pub(super) fn consented(
     if text("outcome") != MOVED || !data["to"].is_string() {
         return Ok(None);
     }
-    let (key, from, to) = (text("key"), text("runner"), text("to"));
-    let open: Option<(i64, String)> = tx
-        .query_row(
-            "SELECT claim, data FROM task_offers WHERE key = ?1 AND offer = ?2 AND owner = ?3
-               AND dest = ?4 AND claim IS NOT NULL",
-            [key, text("offer"), from, to],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+    let (key, from, to, id) = (text("key"), text("runner"), text("to"), text("offer"));
+    let pending: Option<(i64, String)> = match from == me {
+        true => tx
+            .query_row(
+                "DELETE FROM offer_consents WHERE key = ?1 AND offer = ?2 RETURNING task, says",
+                [key, id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?,
+        false => None,
+    };
+    let read = |id: &str, outcome: &str| -> rusqlite::Result<Option<(i64, Value)>> {
+        tx.query_row(
+            "SELECT seq, data FROM inbox WHERE id = ?1 AND outcome = ?2",
+            [id, outcome],
+            |row| {
+                let data: String = row.get(1)?;
+                Ok((row.get(0)?, serde_json::from_str(&data).unwrap_or_default()))
+            },
         )
-        .optional()?;
+        .optional()
+    };
+    let offer = match read(id, "noted")? {
+        Some((_, offer)) if offer["runner"] == from && offer["to"] == to && offer["key"] == key => {
+            Some(offer)
+        }
+        _ => None,
+    };
+    let claim = read(&claim_of(id), ANSWERED)?
+        .filter(|(_, claimed)| claimed["runner"] == to && claimed["from"] == from);
     let owned =
         owner(tx, key)?.is_some_and(|owner| owner.runner == from && owner.hold != Hold::Ended);
-    let Some((claim, offer)) = open.filter(|_| owned) else {
+    let Some((mut offer, (claim, claimed))) = offer.zip(claim).filter(|_| owned) else {
+        if let Some((task, says)) = pending {
+            let why = format!("the move to runner {to} did not happen");
+            lost(tx, trace, task, &says, &[], &why)?;
+        }
         return Ok(None);
     };
+    // The consent's band, place and age are the task's when its owner consented.
+    for field in ["band", "placed", "queued"] {
+        if let Some(value) = data.get(field) {
+            offer[field] = value.clone();
+        }
+    }
     renew(tx, from, message.time)?;
     tx.execute(
         "INSERT INTO claim_holds (key, runner, spec) VALUES (?1, ?2, ?3)
@@ -397,13 +493,7 @@ pub(super) fn consented(
     )?;
     carried::heard(tx, data)?;
     let seq = crate::state::record(tx, message, None, MOVED, None)?;
-    let claimed: String = tx.query_row(
-        "UPDATE inbox SET outcome = 'claimed' WHERE seq = ?1 RETURNING data",
-        [claim],
-        |row| row.get(0),
-    )?;
-    let claimed: Value = serde_json::from_str(&claimed)?;
-    let offer: Value = serde_json::from_str(&offer)?;
+    tx.execute("UPDATE inbox SET outcome = 'claimed' WHERE seq = ?1", [claim])?;
     closed(tx, key)?;
     let waited = minutes(offer["waited"].as_i64().unwrap_or_default());
     let why = format!("moved to runner {to}: no room on {from} for {waited} minutes");
@@ -422,6 +512,66 @@ pub(super) fn consented(
     };
     let kill = take(tx, me, trace, counter, &taking)?;
     Ok(Some(kill))
+}
+
+/// When a claim of `taker` at `seq` takes the key from this runner before its consent to a move
+/// reached the log, as a takeover or a person's gift does: the consent will pass nothing, so the
+/// person hears of each say it carried that the claim does not carry.
+pub(super) fn overtaken(
+    tx: &Transaction,
+    trace: &Trace,
+    me: &str,
+    key: &str,
+    taker: &str,
+    seq: i64,
+) -> rusqlite::Result<()> {
+    let pending: Option<(i64, String)> = tx
+        .query_row(
+            "DELETE FROM offer_consents WHERE key = ?1 RETURNING task, says",
+            [key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((task, says)) = pending else {
+        return Ok(());
+    };
+    let carried: Vec<String> = match super::wants::has(tx, taker, carried::FEATURE)? {
+        true => carried::carry(tx, key, me, seq)?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect(),
+        false => Vec::new(),
+    };
+    let why = format!("runner {taker} took the task over before its move to another runner");
+    lost(tx, trace, task, &says, &carried, &why)
+}
+
+/// A consent that passed nothing: the task's move line goes, and the person hears of each say of
+/// the consent's `says` that `carried` lacks.
+fn lost(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    says: &str,
+    carried: &[String],
+    why: &str,
+) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM task_moves WHERE task = ?1", [task])?;
+    let says: Vec<Value> = serde_json::from_str(says).unwrap_or_default();
+    let now: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |row| {
+        row.get(0)
+    })?;
+    for say in &says {
+        let (Some(id), Some(said)) = (say["id"].as_str(), say["said"].as_str()) else {
+            continue;
+        };
+        if carried.iter().any(|carried| carried == id) {
+            continue;
+        }
+        let text = format!("{}{said}", crate::tools::SAYS);
+        crate::late_says::unsent(tx, trace, task, why, &text, &now)?;
+    }
+    Ok(())
 }
 
 /// The task a move brought here keeps what its old runner gave it: its band, a person's place in

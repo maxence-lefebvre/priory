@@ -152,12 +152,13 @@ fn the_upgrade_to_265_adds_the_tables_of_moves_and_keeps_the_floor() {
     let tables: i64 = db
         .query_row(
             "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('task_offers',
-               'offer_answers', 'offer_declines', 'room_waits', 'task_moves', 'moves_off')",
+               'offer_answers', 'offer_consents', 'offer_declines', 'room_waits', 'task_moves',
+               'moves_off')",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(tables, 6);
+    assert_eq!(tables, 7);
 }
 
 #[test]

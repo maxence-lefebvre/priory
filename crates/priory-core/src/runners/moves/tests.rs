@@ -473,3 +473,404 @@ fn without_moves_a_runner_offers_nothing_and_says_no_new_feature() {
         .unwrap();
     assert_eq!(alive.data["features"], json!(["carried-says"]));
 }
+
+// ---- review probes ----
+
+/// Runner `index` alone reads `message`.
+fn read_on(pair: &mut Pair, index: usize, message: &Message) {
+    let trace = Trace {
+        factory: &pair.factories[index],
+        revision: None,
+        machine: None,
+        runner: Some(["a", "b"][index].to_owned()),
+        usage: |_, _| None,
+    };
+    crate::state::handle(&mut pair.dbs[index], message, &trace, None).unwrap();
+}
+
+fn say(db: &Connection, words: &str) {
+    db.execute_batch(&format!(
+        "INSERT INTO outbox (task, text, state)
+           SELECT id, 'A person says: {words}', 'held' FROM tasks WHERE key = 'cli:7' AND state = 'queued';
+         INSERT INTO says (outbox, said) SELECT id, text FROM outbox
+           WHERE id NOT IN (SELECT outbox FROM says);
+         INSERT INTO say_speakers (outbox, task) SELECT id, NULL FROM outbox
+           WHERE id NOT IN (SELECT outbox FROM say_speakers);"
+    ))
+    .unwrap();
+}
+
+fn active(db: &Connection) -> i64 {
+    db.query_row(
+        "SELECT count(*) FROM tasks WHERE key = 'cli:7' AND state NOT IN ('done','failed','dropped')",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+fn kept_says(db: &Connection) -> Vec<String> {
+    db.prepare("SELECT outbox.text FROM outbox JOIN tasks ON tasks.id = outbox.task WHERE outbox.state = 'held' AND tasks.state NOT IN ('done','failed','dropped')")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// Every text of every table of `db` that is not the log or the outbox and holds `words`.
+fn told(db: &Connection, words: &str) -> Vec<String> {
+    let tables: Vec<String> = db
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT IN ('inbox','outbox','says','sends','claim_says') AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts%'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let mut found = Vec::new();
+    for table in tables {
+        let Ok(mut statement) = db.prepare(&format!("SELECT * FROM \"{table}\"")) else { continue };
+        let columns = statement.column_count();
+        let mut rows = statement.query([]).unwrap();
+        while let Ok(Some(row)) = rows.next() {
+            for at in 0..columns {
+                if let Ok(text) = row.get::<_, String>(at)
+                    && text.contains(words)
+                {
+                    found.push(format!("{table}: {text}"));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// A tick of `a`, and only the held messages it queued.
+fn helds(pair: &mut Pair, index: usize, minute: i64) -> Vec<Message> {
+    let me = ["a", "b"][index];
+    tick(&mut pair.dbs[index], me, &pair.factories[index], at(minute), &mut None).unwrap();
+    sent(pair, index).into_iter().filter(|message| message.kind == HELD).collect()
+}
+
+#[test]
+fn probe1_a_hold_in_flight_as_the_owner_consents_loses_the_task() {
+    for words in [None, Some("Use the new API.")] {
+        let mut pair = waiting();
+        for held in helds(&mut pair, 0, 0) {
+            read(&mut pair, &held);
+        }
+        let offer = offered_at_ten(&mut pair);
+        read(&mut pair, &offer);
+        let claim = sent(&pair, 1).remove(0);
+        // `a` read the log to its end before the claim landed, ticks and flushes a held message.
+        if let Some(words) = words {
+            say(&pair.dbs[0], words);
+        }
+        let in_flight = helds(&mut pair, 0, 10);
+        assert_eq!(in_flight.len(), usize::from(words.is_some()));
+        // The log: offer, claim, held, consent.
+        read(&mut pair, &claim);
+        let consent: Vec<_> = sent(&pair, 0);
+        eprintln!("P1 {words:?} consent: {:?}", consent.iter().map(|m| m.data.to_string()).collect::<Vec<_>>());
+        for message in in_flight.iter().chain(&consent) {
+            read(&mut pair, message);
+        }
+        eprintln!("P1 {words:?} owners {:?} active {:?} task a {:?}", owners(&pair), pair.dbs.each_ref().map(active), task(&pair.dbs[0]));
+    }
+}
+
+#[test]
+fn probe2_a_say_of_a_cut_owner_a_takeover_overtakes() {
+    for offers in [false, true] {
+        let mut pair = waiting();
+        for held in helds(&mut pair, 0, 0) {
+            read(&mut pair, &held);
+        }
+        let offer = offered_at_ten(&mut pair);
+        let mut log = Vec::new();
+        if offers {
+            read(&mut pair, &offer);
+            log.extend(sent(&pair, 1));
+        }
+        // `a` is cut off; a person tells its task something there.
+        say(&pair.dbs[0], "Use the new API.");
+        for message in &log {
+            read_on(&mut pair, 1, message);
+        }
+        let alive = Message::new(ALIVE, json!({ "runner": "b", "jam": false, "features": OFFERS })).time(at(45));
+        read_on(&mut pair, 1, &alive);
+        log.push(alive);
+        let takeover = sent(&pair, 1);
+        assert_eq!(takeover.len(), 1, "{takeover:?}");
+        read_on(&mut pair, 1, &takeover[0]);
+        log.extend(takeover);
+        // `a` is back.
+        for message in &log {
+            read_on(&mut pair, 0, message);
+        }
+        let consent = sent(&pair, 0);
+        for message in &consent {
+            read(&mut pair, message);
+        }
+        eprintln!(
+            "P2 offers {offers} owners {:?} active {:?} b keeps {:?} a told {:?} b told {:?} consent {}",
+            owners(&pair), pair.dbs.each_ref().map(active), kept_says(&pair.dbs[1]),
+            consent.iter().filter(|m| m.kind.contains("notify")).map(|m| m.data["text"].to_string()).collect::<Vec<_>>(), told(&pair.dbs[1], "new API"),
+            consent.iter().map(|m| m.kind.clone()).collect::<Vec<_>>().join(",")
+        );
+    }
+}
+
+#[test]
+fn probe3_a_second_task_is_offered_the_want_a_move_used() {
+    let mut pair = waiting();
+    let data = json!({ "workflow": "implement", "key": "cli:8", "trigger": "cli", "source": "" });
+    pair.publish(Message::new(TASK_REQUESTED, data), 0);
+    pair.dbs[0]
+        .execute("UPDATE tasks SET state = 'queued', reason = ?1", [WAITS])
+        .unwrap();
+    let offer = offered_at_ten(&mut pair);
+    pair.publish(offer, 1);
+    let again = pass(&mut pair, 10);
+    eprintln!("P3 second pass offers {:?}", again.iter().map(|m| m.data.to_string()).collect::<Vec<_>>());
+    for offer in again {
+        pair.publish(offer, 1);
+    }
+    let declines: Vec<String> = pair.dbs[0]
+        .prepare("SELECT key || ' ' || runner || ' ' || reason FROM offer_declines")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    alive(&mut pair, 13, OFFERS);
+    want(&mut pair, 13);
+    eprintln!("P3 declines {declines:?}; offers on b's next want {}", pass(&mut pair, 13).len());
+}
+
+#[test]
+fn probe4_a_stacked_task_moves_without_its_base() {
+    let mut pair = waiting();
+    pair.dbs[0]
+        .execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (90, 'cli:6', 'implement', 'implement', 'asleep', 'cli', 'x');
+             UPDATE tasks SET base_task = 90, parent_head = 'abc' WHERE key = 'cli:7'",
+        )
+        .unwrap();
+    let offer = offered_at_ten(&mut pair);
+    pair.publish(offer, 1);
+    let base: Option<i64> = pair.dbs[1]
+        .query_row("SELECT base_task FROM tasks WHERE key = 'cli:7'", [], |row| row.get(0))
+        .unwrap();
+    eprintln!("P4 active {:?} base on b {base:?} state {:?}", pair.dbs.each_ref().map(active), task(&pair.dbs[1]));
+}
+
+#[test]
+fn probe5_an_answered_pre_question_is_asked_again() {
+    let mut pair = pair_with(MOVES, true);
+    let data = json!({ "workflow": "implement", "key": KEY, "trigger": "cli", "source": "",
+        "pre": { "script": "scripts/pre", "asked": "Start this one?" } });
+    pair.publish(Message::new(TASK_REQUESTED, data), 0);
+    eprintln!("P5 at first {:?}", task(&pair.dbs[0]));
+    let ask: i64 = pair.dbs[0].query_row("SELECT id FROM asks", [], |row| row.get(0)).unwrap();
+    let revision: i64 = pair.dbs[0].query_row("SELECT revision FROM asks", [], |row| row.get(0)).unwrap();
+    let answer: crate::tools::Answer =
+        serde_json::from_value(json!({ "ask": ask, "text": "release", "revision": revision })).unwrap();
+    let trace = Trace {
+        factory: &pair.factories[0], revision: None, machine: None,
+        runner: Some("a".to_owned()), usage: |_, _| None,
+    };
+    let tx = pair.dbs[0].transaction().unwrap();
+    let said = crate::tools::answer_in_tx(&tx, &answer, &trace, &|_, _| None).unwrap();
+    tx.commit().unwrap();
+    eprintln!("P5 answered {:?} {said:?} then {:?}", said.is_ok(), task(&pair.dbs[0]));
+    pair.dbs[0]
+        .execute("UPDATE tasks SET state = 'queued', reason = ?1", [WAITS])
+        .unwrap();
+    for held in helds(&mut pair, 0, 0) {
+        read(&mut pair, &held);
+    }
+    let offer = offered_at_ten(&mut pair);
+    pair.publish(offer, 1);
+    let open: i64 = pair.dbs[1].query_row("SELECT count(*) FROM asks WHERE answer IS NULL", [], |row| row.get(0)).unwrap();
+    eprintln!("P5 on b {:?} open asks {open}", task(&pair.dbs[1]));
+}
+
+#[test]
+fn probe6_a_band_a_person_sets_after_the_offer() {
+    let mut pair = waiting();
+    pair.dbs[0].execute("UPDATE tasks SET band = 'later'", []).unwrap();
+    let offer = offered_at_ten(&mut pair);
+    read(&mut pair, &offer);
+    let claim = sent(&pair, 1).remove(0);
+    let tx = pair.dbs[0].transaction().unwrap();
+    crate::state::moved(&tx, 1, Some("now"), None).unwrap();
+    tx.commit().unwrap();
+    let again = helds(&mut pair, 0, 10).len();
+    pair.publish(claim, 0);
+    let bands = pair.dbs.each_ref().map(|db| db.query_row("SELECT band FROM tasks WHERE key = 'cli:7'", [], |row| row.get::<_, String>(0)).unwrap());
+    eprintln!("P6 helds queued by the move {again}; band on a, b {bands:?}; active {:?}", pair.dbs.each_ref().map(active));
+}
+
+#[test]
+fn probe7_a_sleeping_older_build_starts_the_key_again() {
+    let extra = MOVES;
+    let factory = format!("name = \"feedback\"\n{extra}");
+    let files = [
+        ("factory.toml", factory.as_str()),
+        ("runners/b.toml", RUNNER),
+        ("runners/c.toml", RUNNER),
+        ("workflows/implement.toml", WORKFLOW),
+        ("agents/implementer/agent.md", AGENT),
+    ];
+    let mut pair = Pair::split(&files, &files);
+    let request = || json!({ "workflow": "implement", "key": KEY, "trigger": "cli", "source": "" });
+    pair.publish(Message::new(TASK_REQUESTED, request()), 0);
+    pair.dbs[0].execute("UPDATE tasks SET state = 'queued', reason = ?1", [WAITS]).unwrap();
+    // `b` is the older build: alive at 0, then asleep. `c`'s messages are played.
+    alive(&mut pair, 0, OLD);
+    pass(&mut pair, 0);
+    let mut log = Vec::new();
+    for runner in ["a", "c"] {
+        log.push(Message::new(ALIVE, json!({ "runner": runner, "jam": false, "features": OFFERS })).time(at(45)));
+    }
+    log.push(Message::new(WANTED, json!({ "runner": "c", "want": "w", "room": {}, "full": {}, "clones": [] })).time(at(45)));
+    for message in &log {
+        read_on(&mut pair, 0, message);
+    }
+    let offers = pass(&mut pair, 45);
+    assert_eq!(offers.len(), 1, "a offers while b's lease is over");
+    let offer = offers[0].clone();
+    read_on(&mut pair, 0, &offer);
+    let claim = Message::new(CLAIMED, json!({ "key": KEY, "runner": "c", "request": offer.data["request"],
+        "from": "a", "offer": offer.id.to_string() })).subject(KEY).time(at(45));
+    read_on(&mut pair, 0, &claim);
+    let consent = sent(&pair, 0);
+    read_on(&mut pair, 0, &consent[0]);
+    let kept = Message::new(HELD, json!({ "key": KEY, "runner": "c", "hold": "kept", "generation": 1 })).subject(KEY).time(at(45));
+    read_on(&mut pair, 0, &kept);
+    // `b` wakes: an older build knows no offer, so it never reads one.
+    log.extend([claim, consent[0].clone(), kept]);
+    for message in &log {
+        read_on(&mut pair, 1, message);
+    }
+    eprintln!("P7 owners on a, b {:?}", owners(&pair));
+    let _ = sent(&pair, 1);
+    // A later request of the key, while `c` runs it.
+    let later = Message::new(TASK_REQUESTED, request()).time(at(46));
+    read(&mut pair, &later);
+    for index in [0, 1] {
+        for message in sent(&pair, index) {
+            read(&mut pair, &message);
+        }
+    }
+    eprintln!("P7 after a later request owners {:?} active {:?}", owners(&pair), pair.dbs.each_ref().map(active));
+    let mut starts = Vec::new();
+    for _ in 0..3 {
+        let id = task(&pair.dbs[1]).0;
+        starts.push(cleared(&mut pair.dbs[1], "b", id).unwrap());
+        for message in sent(&pair, 1) {
+            read(&mut pair, &message);
+        }
+    }
+    eprintln!("P7 b may start: {starts:?}");
+}
+
+#[test]
+fn probe8_a_taker_that_goes_silent_before_its_first_hold() {
+    let mut pair = waiting();
+    say(&pair.dbs[0], "Use the new API.");
+    for held in helds(&mut pair, 0, 0) {
+        read(&mut pair, &held);
+    }
+    let offer = offered_at_ten(&mut pair);
+    pair.publish(offer, 1);
+    let before = kept_says(&pair.dbs[1]);
+    // `b` says nothing more; `a`'s alive 45 minutes on takes the key back.
+    let alive = Message::new(ALIVE, json!({ "runner": "a", "jam": false, "features": OFFERS })).time(at(55));
+    read_on(&mut pair, 0, &alive);
+    for message in sent(&pair, 0) {
+        read_on(&mut pair, 0, &message);
+    }
+    eprintln!("P8 b had {before:?}; owners {:?}; a keeps {:?}; a sends {:?}", owners(&pair), kept_says(&pair.dbs[0]), sent(&pair, 0).iter().map(|m| m.kind.clone()).collect::<Vec<_>>());
+}
+
+#[test]
+fn probe9_a_task_the_intake_model_kept_is_decided_again() {
+    let factory = format!("name = \"feedback\"\n{MOVES}\n[decisions.intake]\nrun = \"decision\"\nkey_env = \"INTAKE_KEY\"\nevaluation = \"intake.eval.toml\"\n");
+    let trigger = crate::runners::tests::feedback("").replacen("workflow", "decision = \"intake\"\nworkflow", 1);
+    let files = [
+        ("factory.toml", factory.as_str()),
+        ("runners/b.toml", RUNNER),
+        ("workflows/implement.toml", WORKFLOW),
+        ("agents/implementer/agent.md", AGENT),
+        ("triggers/feedback.toml", trigger.as_str()),
+    ];
+    let mut pair = Pair::split(&files, &files);
+    let request = Message::new(TASK_REQUESTED, json!({ "workflow": "implement", "key": KEY, "trigger": "feedback", "source": "" }));
+    let id = request.id.to_string();
+    pair.publish(request, 0);
+    assert_eq!(pair.keyed(KEY), [0, 0]);
+    pair.publish(Message::new(crate::decision::intake::DECIDED, json!({ "request": id })), 0);
+    eprintln!("P9 after the decision {:?}", pair.keyed(KEY));
+    pair.dbs[0].execute("UPDATE tasks SET state = 'queued', reason = ?1", [WAITS]).unwrap();
+    say(&pair.dbs[0], "Use the new API.");
+    for held in helds(&mut pair, 0, 0) {
+        read(&mut pair, &held);
+    }
+    let offer = offered_at_ten(&mut pair);
+    pair.publish(offer, 1);
+    let outcome: String = pair.dbs[1].query_row("SELECT outcome FROM inbox WHERE id = ?1", [&id], |row| row.get(0)).unwrap();
+    eprintln!("P9 owners {:?} active {:?}; the request on b is {outcome}; b keeps {:?}; a told {:?}", owners(&pair), pair.dbs.each_ref().map(active), kept_says(&pair.dbs[1]), pair.log.iter().filter(|m| m.kind.contains("notify")).count());
+}
+
+#[test]
+fn probe10_a_second_offer_in_flight_as_the_owner_consents() {
+    let mut pair = waiting();
+    let offer = offered_at_ten(&mut pair);
+    read(&mut pair, &offer);
+    let claim = sent(&pair, 1).remove(0);
+    // `b` answers after 180 s, as `a`, which has not read the claim, offers the task again.
+    alive(&mut pair, 12, OFFERS);
+    let id = Uuid::new_v4().to_string();
+    read_on(&mut pair, 0, &Message::new(WANTED, json!({ "runner": "b", "want": id, "room": {}, "full": {}, "clones": [] })).time(at(13)));
+    let again = pass(&mut pair, 14);
+    eprintln!("P10 second offer {}", again.len());
+    // The want of the first offer is still the newest `a` read when a third runner sent the second.
+    pair.dbs[0].execute("UPDATE runner_wants SET want = ?1, time = ?2", [offer.data["want"].as_str().unwrap().to_owned(), at(12).to_string()]).unwrap();
+    read(&mut pair, &claim);
+    let consent = sent(&pair, 0);
+    for message in again.iter().chain(&consent) {
+        read(&mut pair, message);
+    }
+    eprintln!("P10 consent {} owners {:?} active {:?}", consent.len(), owners(&pair), pair.dbs.each_ref().map(active));
+}
+
+#[test]
+fn probe11_a_pick_of_a_pool_with_no_runner() {
+    for picked in [false, true] {
+        let mut pair = pair_with(MOVES, true);
+        let mut data = json!({ "workflow": "implement", "key": KEY, "trigger": "cli", "source": "",
+            "labels": { "pool": "free" } });
+        if picked {
+            data["picked"] = json!(true);
+            data["runner"] = json!("a");
+        }
+        pair.publish(Message::new(TASK_REQUESTED, data), 0);
+        eprintln!("P11 picked {picked}: tasks {:?} owners {:?}", pair.keyed(KEY), owners(&pair));
+        pair.dbs[0].execute("UPDATE tasks SET state = 'queued', reason = ?1", [WAITS]).unwrap();
+        let offer = offered_at_ten(&mut pair);
+        pair.publish(offer, 1);
+        eprintln!("P11 picked {picked}: owners {:?} active {:?} a {:?}", owners(&pair), pair.dbs.each_ref().map(active), task(&pair.dbs[0]));
+        for minute in 11..15 {
+            alive(&mut pair, minute, OFFERS);
+            for who in [0, 1] {
+                for held in helds(&mut pair, who, minute) {
+                    read(&mut pair, &held);
+                }
+            }
+        }
+        eprintln!("P11 picked {picked}, 4 minutes on: owners {:?} active {:?}", owners(&pair), pair.dbs.each_ref().map(active));
+    }
+}

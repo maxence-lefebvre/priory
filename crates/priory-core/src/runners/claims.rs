@@ -189,16 +189,33 @@ pub(super) fn take(
         None => Vec::new(),
     };
     // An owner that consents to a move already told the person what stayed behind.
-    if runner != me
-        && left_by == Some(me)
-        && taking.offer.is_none()
-        && let Some(task) = holder(tx, key)?
-    {
-        carried::left(tx, trace, me, key, runner, task, seq)?;
+    if runner != me && left_by == Some(me) && taking.offer.is_none() {
+        if let Some(task) = holder(tx, key)? {
+            carried::left(tx, trace, me, key, runner, task, seq, None)?;
+        }
+        super::moves::overtaken(tx, trace, me, key, runner, seq)?;
     }
     tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM claim_says WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM held_states WHERE key = ?1", [key])?;
+    // A moved task's new owner holds what the move carried, so a takeover before its first hold
+    // carries it on.
+    if taking.offer.is_some() {
+        let ids: Vec<Value> = says
+            .iter()
+            .map(|(id, said)| json!({ "id": id, "said": said }))
+            .collect();
+        tx.execute(
+            "INSERT INTO claim_says (key, runner, says) VALUES (?1, ?2, ?3)",
+            params![key, runner, Value::from(ids).to_string()],
+        )?;
+        if let Some(spec) = &carried {
+            tx.execute(
+                "INSERT INTO claim_holds (key, runner, spec) VALUES (?1, ?2, ?3)",
+                params![key, runner, spec.to_string()],
+            )?;
+        }
+    }
     tx.execute(
         "INSERT INTO claims (key, runner, request, won, hold) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, request = excluded.request,
@@ -263,6 +280,9 @@ pub(super) fn take(
         let moved = carried.as_ref().filter(|_| id.as_str() == request_id);
         if moved.is_some() {
             request.data["hold"] = Value::Null;
+        }
+        if taking.offer.is_some() && id.as_str() == request_id {
+            crate::decision::intake::moved(&mut request.data);
         }
         kill.extend(crate::state::route_in(tx, &request, trace, counter)?);
         if let Some(spec) = moved.filter(|spec| spec.is_object())

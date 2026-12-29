@@ -162,8 +162,14 @@ pub(super) const SCHEMA_265: &str = concat!(
   data       TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS offer_answers (
-  want TEXT PRIMARY KEY,
-  key  TEXT NOT NULL
+  want  TEXT PRIMARY KEY,
+  offer TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS offer_consents (
+  key   TEXT PRIMARY KEY,
+  task  INTEGER NOT NULL,
+  offer TEXT NOT NULL,
+  says  TEXT NOT NULL
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS offer_declines (
   key    TEXT NOT NULL,

@@ -114,19 +114,13 @@ fn track(db: &Connection, at: Timestamp) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// The live runner that holds moves off, if one does: its newest alive message names no `offers`,
-/// so its views would read a move as the task's end. A runner with no alive message, or whose
-/// lease ended, holds nothing off.
+/// The runner that holds moves off, if one does: its newest alive message names no `offers`, so
+/// its views would read a move as the task's end. A runner whose lease ended holds them off too,
+/// as it may wake with that build and read the log since. A runner with no alive message holds
+/// nothing off.
 fn gate(tx: &Transaction, factory: &Factory, me: &str) -> rusqlite::Result<Option<String>> {
-    let Some(log) = log_time(tx)? else {
-        return Ok(None);
-    };
-    let diocese = diocese(tx)?;
     for runner in factory.runners.keys().filter(|runner| *runner != me) {
-        let Some(alive) = lease(tx, runner)? else {
-            continue;
-        };
-        if !lapsed(Some(alive), diocese, log) && !wants::has(tx, runner, FEATURE)? {
+        if lease(tx, runner)?.is_some() && !wants::has(tx, runner, FEATURE)? {
             return Ok(Some(runner.clone()));
         }
     }
@@ -157,7 +151,7 @@ fn note_off(tx: &Transaction, off: Option<&str>) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// The other runners' live wants that no offer answered yet, oldest first.
+/// The other runners' live wants that no offer on the log or in the queue took yet, oldest first.
 fn live_wants(tx: &Transaction, me: &str) -> rusqlite::Result<Vec<Want>> {
     let Some(log) = log_time(tx)? else {
         return Ok(Vec::new());
@@ -165,8 +159,7 @@ fn live_wants(tx: &Transaction, me: &str) -> rusqlite::Result<Vec<Want>> {
     let rows = tx
         .prepare(
             "SELECT runner, want, time, data FROM runner_wants WHERE runner != ?1
-               AND NOT EXISTS (SELECT 1 FROM task_offers
-                 WHERE json_extract(task_offers.data, '$.want') = runner_wants.want)
+               AND NOT EXISTS (SELECT 1 FROM offer_answers WHERE offer_answers.want = runner_wants.want)
                AND NOT EXISTS (SELECT 1 FROM sends
                  WHERE json_extract(sends.message, '$.type') = ?2
                    AND json_extract(sends.message, '$.data.want') = runner_wants.want)
@@ -201,8 +194,8 @@ fn live_wants(tx: &Transaction, me: &str) -> rusqlite::Result<Vec<Want>> {
 
 /// This runner's tasks that waited for room `after` seconds or more at `at`, in start order, that
 /// nothing pins here: no run of them started, no person gave them, no lead, consult, investigator
-/// or sweeper serves another task here, no batch holds them, and none of their messages waits to
-/// go out.
+/// or sweeper serves another task here, no batch holds them, none stacks on a task here, none has
+/// an ask, whose answer stays here, and none of their messages waits to go out.
 fn candidates(
     tx: &Transaction,
     me: &str,
@@ -220,13 +213,15 @@ fn candidates(
            AND tasks.trigger NOT IN (?2, ?3, ?4, ?5)
            AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
            AND NOT EXISTS (SELECT 1 FROM actions WHERE actions.task = tasks.id)
+           AND tasks.base_task IS NULL
+           AND NOT EXISTS (SELECT 1 FROM asks WHERE asks.task = tasks.id)
            AND NOT EXISTS (SELECT 1 FROM task_offers WHERE task_offers.key = claims.key
-             AND (claim IS NOT NULL OR (julianday(?6) - julianday(task_offers.at)) * 86400 < 180))
+             AND (claim IS NOT NULL OR unixepoch(?6) - unixepoch(task_offers.at) < 180))
            AND NOT EXISTS (SELECT 1 FROM inbox AS won WHERE won.seq = claims.won
              AND json_extract(won.data, '$.given') = 1)
            AND NOT EXISTS (SELECT 1 FROM sends
              WHERE json_extract(sends.message, '$.subject') = claims.key)
-           AND (julianday(?6) - julianday(room_waits.since)) * 86400 >= ?7
+           AND unixepoch(?6) - unixepoch(room_waits.since) >= ?7
          ORDER BY {}",
         crate::state::START_ORDER
     );
@@ -311,7 +306,7 @@ fn choose(
             || (lane.is_none() && want.full["review_no_lane"] == true);
         let declined: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM offer_declines WHERE key = ?1 AND runner = ?2
-               AND (julianday(?3) - julianday(at)) * 24 < 1)",
+               AND unixepoch(?3) - unixepoch(at) < 3600)",
             params![task.key, want.runner, at.to_string()],
             |row| row.get(0),
         )?;
