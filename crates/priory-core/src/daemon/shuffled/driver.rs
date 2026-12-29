@@ -155,6 +155,9 @@ pub(super) struct Shuffle {
     pub(super) runner: Option<&'static str>,
     /// The minute of its last alive message.
     said: Option<i64>,
+    /// Whether its passes skip the quiet parts, as with `[daemon] skip_quiet`, and what they read.
+    pub(super) skip_quiet: bool,
+    skips: crate::daemon::skips::Skips,
     /// What the runner did as the claims model's actions, when `PRIORY_SHUFFLE_TRACE` asks.
     pub(super) recorder: Option<super::claims_trace::Recorder>,
 }
@@ -239,6 +242,8 @@ impl Shuffle {
             ids: 0,
             runner,
             said: None,
+            skip_quiet: false,
+            skips: Default::default(),
             recorder: (runner.is_some() && std::env::var_os("PRIORY_SHUFFLE_TRACE").is_some())
                 .then(Default::default),
         }
@@ -468,10 +473,10 @@ impl Shuffle {
                         |row| row.get(0),
                     )
                     .expect("the task reads");
+                // At its model step, or at `approve-pr`, whose new ask shows the says it kept.
+                let step = if id % 2 == 0 { "approve-pr" } else { "implement" };
                 match ended {
-                    // At its model step: a revive into `approve-pr` asks again without the
-                    // says its task kept, which the rules count as unheard.
-                    true => self.act(task, json!({ "act": "revive", "step": "implement" })),
+                    true => self.act(task, json!({ "act": "revive", "step": step })),
                     false => skipped(),
                 }
             }
@@ -1023,6 +1028,9 @@ impl Shuffle {
     /// actions of code steps and the start of each run the queue admits.
     pub(super) fn pass(&mut self) {
         self.relay();
+        let (on, now) = (self.skip_quiet, self.now);
+        self.skips.pass(on, Instant::now(), now);
+        self.quiet_parts();
         let trace = trace(&self.factory, self.runner);
         let github = &self.github;
         let head = |_: &Path, branch: &str| github.branches.get(branch).cloned();
@@ -1038,6 +1046,24 @@ impl Shuffle {
         self.perform();
         self.launch();
         self.type_prompts();
+    }
+
+    /// The parts of a pass that `[daemon] skip_quiet` skips while they have nothing new to read.
+    fn quiet_parts(&mut self) {
+        let trace = trace(&self.factory, self.runner);
+        let (every, now) = (self.factory.desk_repeat(), self.now);
+        let dir = self.dir.join("summaries");
+        let repeat = |db: &mut Connection| crate::repeat::tick(db, every, now);
+        let next = |db: &Connection| crate::repeat::next(db, every, now);
+        (self
+            .skips
+            .run(&mut self.db, "repeat::tick", false, repeat, next))
+        .expect("repeats");
+        let summaries = |db: &mut Connection| summarize(db, &trace, &dir, &mut Vec::new(), None);
+        (self
+            .skips
+            .run(&mut self.db, "summarize", false, summaries, |_| Ok(None)))
+        .expect("summaries");
     }
 
     /// Types each queued prompt an idle run may take, as the daemon pastes it in tmux, and the
