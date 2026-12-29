@@ -418,7 +418,10 @@ fn an_adopted_pull_request_from_a_branch_of_another_name_is_the_tasks_own_until_
     let commit = setup.commit(1, "flag.txt");
     setup.made(&["feature"]);
     fs::write(setup.dir.join("fake/pr-head-7"), &commit).unwrap();
-    setup.calls(&[passed_at(&commit)]);
+    let mut passed = passed_at(&commit);
+    passed["arguments"]["feedback"] =
+        json!({ "https://github.com/owner/repo/pull/7#issuecomment-701": "nothing-to-do" });
+    setup.calls(&[passed]);
     let mut green = on_alice_pull(
         "github.check_run.completed",
         json!({ "name": "test", "conclusion": "success", "github_id": 900, "pending": 0, "failing": 0 }),

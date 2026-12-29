@@ -198,6 +198,11 @@ fn a_claim_that_lands_after_its_release_takes_the_item_out_and_its_picker_owns_t
     let item = b.enter("ENG-5", &["zone:yellow"], json!({}));
     let pick = pick_of(&item, "a");
     let key = "linear:ENG-5";
+    // Runner a is alive, so b takes nothing over from it.
+    b.publish(&Message::new(
+        "priory.runner.alive",
+        json!({ "runner": "a" }),
+    ));
     b.publish(&pick);
     // Runner a stalled past the release window, b released its pick, then a's claim landed.
     b.publish(
