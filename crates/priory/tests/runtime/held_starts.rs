@@ -532,8 +532,9 @@ fn held_starts_a_half_made_folder_that_cannot_go_to_the_trash_blocks_its_task() 
 }
 
 #[test]
-fn held_starts_a_task_that_ended_while_the_daemon_was_down_keeps_its_reason() {
+fn held_starts_a_task_that_ended_while_a_process_kept_its_worktree_keeps_its_reason_and_its_row() {
     let mut setup = Setup::new("held-ended");
+    setup.recipes(r#"setup = { shell = "echo ran >> $FAKE_DIR/set-up" }"#);
     setup.hold(HOLD);
     setup.publish(&requested(1));
     setup.start();
@@ -554,16 +555,33 @@ fn held_starts_a_task_that_ended_while_the_daemon_was_down_keeps_its_reason() {
         .unwrap();
 
     setup.start();
-    until_no_start_rows(&setup);
+    let log = setup.dir.join("daemon.log");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let kept = "keeps worktree 1 of task 1, which ended, until a revive judges it again";
+    while !fs::read_to_string(&log).unwrap_or_default().contains(kept) {
+        assert!(
+            Instant::now() < deadline,
+            "the daemon never judged the folder"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let tasks = setup.rows("tasks");
-    git.kill().unwrap();
-    git.wait().unwrap();
-    setup.release(HOLD);
-
     assert_eq!(
         (tasks[0][4].as_str(), tasks[0][7].as_str()),
         ("dropped", "a person cancelled it")
     );
+    assert_eq!(start_rows(&setup), 1, "the folder stays, so the row stays");
+    git.kill().unwrap();
+    git.wait().unwrap();
+
+    setup.priory(&["revive", "1"]);
+    until_held(&setup, 2);
+    setup.release(HOLD);
+    setup.until("runs", |rows| rows.len() == 1);
+    settled(&setup);
+    whole(&setup, "1");
+    let ran = fs::read_to_string(setup.dir.join("fake/set-up")).unwrap_or_default();
+    assert_eq!(ran, "ran\n", "the setup ran on the worktree made again");
 }
 
 #[test]
