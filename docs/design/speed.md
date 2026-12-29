@@ -9,6 +9,7 @@ and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seed
 Status: designed. The benchmark is on `main`, the browser's side with it. Fixes 1, 2, 4, 5, 6 and
 7 are built, the server's half of fix 3, and the first part of fix 9. Fix 1: a pass's messages
 phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20 queued ones. The table below holds the numbers from before them.
+The first parts of fix 10 are built too.
 
 ## What was measured
 
@@ -238,6 +239,42 @@ runs taken in turns at load 4 to 58, with `browser.mjs`:
 | Review's refresh with one changed row | 273 ms | 167 ms |
 | Work's first draw | 1,357 ms | 1,547 ms, within the spread |
 
+10. **A quiet daemon still reads its state about once a second.** With no event, hook or person,
+    the daemon's pass on the seed takes 4 % of a core at scale 1 and 17 % at scale 10, and reads
+    490 MB and 4.7 GB a minute, page cache hits included. `quiet_costs` runs the daemon's own loop
+    on the seed and adds up each part of its passes. At scale 1 the dearest parts a minute were
+    the runs phase's `tend` (2.2 s of the loop), the desk's repeats (2.2 s), the TL;DR catch-up
+    (1.3 s and 274 MB) and the unstarted answers (0.6 s and 100 MB). *Built:* the unstarted
+    answers read an index of their own (migration 266), and with `[daemon] skip_quiet` a pass
+    skips the desk's repeats and the TL;DR catch-up while nothing they read changed and their next
+    due time has not come ([overview.md](../daemon/overview.md#quiet-parts-of-a-pass)). Every
+    30 s a pass runs every part and logs a part that found work then. *Target:* under 1 % of a
+    core, and no answer later. *Left:* the parts of `tend`, `evidence::tick`, `read_states` and
+    `age_queue` run on every pass, so the target is not met yet.
+
+    Two designs could choose what a pass skips. Design A, built: each part records the tables its
+    statements read, as the server's kept listings do, and runs again when one of their counts of
+    changes moves or its next due time comes. Design B: each write adds its task to a set, and a
+    part reads only the tasks in it. B would skip more, since a write to one task would wake
+    nothing for the others, but every write path would have to add to the set, and one that
+    forgot would leave a task stuck until the full pass. A misses nothing a counted table holds,
+    reuses the counts that migration 261 added, and runs a part on every pass when it reads a
+    table without counts, so a mistake costs CPU and not a late answer.
+
+    `quiet_costs` measures 60 s after a warm-up of 30 s (90 s at scale 10), on a desktop at a
+    load of about 8, one run each, so take each number within about 10 %:
+
+    | A quiet minute | Scale 1, without and with `skip_quiet` | Scale 10, without and with |
+    | -------------- | -------------------------------------- | -------------------------- |
+    | CPU, share of a core | 3.9 %, 1.7 % | 15.2 %, 9.3 % |
+    | Passes | 53, 59 | 51, 51 |
+    | Statements | 6,255, 6,745 | 6,019, 5,740 |
+    | Bytes read | 371 MB, 16 MB | 4.7 GB, 1.7 GB |
+
+    `main` without the index took 4.1 % of a core and 490 MB a minute at scale 1, and 17.3 % and
+    4.7 GB at scale 10. The statements stay about the same: a skipped part saves its few dear
+    scans, and the pass adds one read of the counts for each part.
+
 The 10 s `messages` passes on a live daemon are not this cost. At scale 10 the benchmark drains a
 backlog in 0.74 s a pass, under 1 s, and #1224 left them: a daemon of 1.3.150 still logged 4 in
 five minutes, each with 0.8 to 2.5 s in the log. The tick log names the phase and its slowest
@@ -297,3 +334,7 @@ fix.
     checkpoints and the pages its commits wrote, to find the live 10 s passes.
 11. Built, the first part. Keep the page's copy off the refresh, and start the first reads in
     `boot.js` (fix 9). Not built: rows that do not draw again when only the revision moves.
+12. Built. Skip a quiet pass's desk repeats and TL;DR catch-up with `[daemon] skip_quiet` (fix 10).
+13. Not built. Skip or index the rest of a quiet pass: in `tend`, the admission and `state::due`,
+    then `cloud::tick`, `overlap`, `evidence::tick`, `read_states` and `age_queue`, each with its
+    next due time, to bring a quiet daemon under 1 % of a core.

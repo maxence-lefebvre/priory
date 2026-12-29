@@ -162,3 +162,15 @@ pub(super) const SCHEMA_265: &str = concat!(
     "PRAGMA user_version = 265;
 "
 );
+
+// With `[daemon] skip_quiet`, a pass skips a part while the tables it read count the same, so the
+// tables those parts read count their changes too. The start of answer commands reads only the
+// unstarted ones, which no pass needs to find by reading every action.
+pub(super) const SCHEMA_266: &str = concat!(
+    "CREATE INDEX IF NOT EXISTS actions_unstarted_answers ON actions (id)
+  WHERE action = 'answer' AND ended IS NULL AND pid IS NULL;
+",
+    counts!("push_subscriptions", "repeats", "summaries"),
+    "PRAGMA user_version = 266;
+"
+);
