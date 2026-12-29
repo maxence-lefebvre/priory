@@ -45,6 +45,7 @@ milestones.
 - [Evidence a reviewer can watch](reviewer-evidence.md)
 - [Moving tasks to a runner with room](runner-moves.md)
 - [Sandboxes](sandboxes.md)
+- [A simulator of the whole daemon](simulator.md)
 - [The web view on shadcn, with Slate](shadcn-web-view.md)
 - [Credentials of a staged run](staged-credentials.md)
 - [Staged triggers](staged-triggers.md)

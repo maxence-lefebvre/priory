@@ -5,10 +5,11 @@
 //
 // Usage: node scripts/faults/score.mjs --patches DIR --commit SHA --out DIR
 //   [--cap 100000] [--probe 2000] [--chunk 500] [--parts N] [--seed 1000]
-//   [--build-prefix "CMD ..."] [--search-prefix "CMD ..."] [--only NAME,...]
+//   [--build-prefix "CMD ..."] [--search-prefix "CMD ..."] [--target DIR] [--only NAME,...]
 //
 // It writes OUT/verdicts.tsv, one line per patch, and prints only the totals. A prefix wraps each
-// build or search batch, such as `priory memory acquire --gb 5 --`.
+// build or search batch, such as `priory memory acquire --gb 5 -- timeout 590`. A build that such a
+// timeout ends, with exit 124, runs again and resumes, up to 10 times.
 
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -30,6 +31,7 @@ const { values: o } = parseArgs({
     "build-prefix": { type: "string", default: "" },
     "search-prefix": { type: "string", default: "" },
     only: { type: "string", default: "" },
+    target: { type: "string", default: "" },
   },
 });
 if (!o.patches || !o.commit || !o.out) {
@@ -43,7 +45,7 @@ const parts = Number(o.parts);
 const base = Number(o.seed);
 const out = resolve(o.out);
 const tree = join(out, "tree");
-const target = join(out, "target");
+const target = o.target === "" ? join(out, "target") : resolve(o.target);
 const probes = join(out, "probes");
 const repo = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 // Crates the shuffled test links. A change anywhere else cannot reach it.
@@ -70,19 +72,22 @@ function build(log) {
     ...words(o["build-prefix"]),
     "cargo", "test", "-p", "priory-core", "--release", "--lib", "--no-run", "--message-format=json",
   ];
-  let stdout;
-  try {
-    stdout = execFileSync(cmd, args, {
-      cwd: tree,
-      encoding: "utf8",
-      maxBuffer: 1 << 30,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_INCREMENTAL: "0" },
-    });
-  } catch (error) {
-    appendFileSync(log, String(error.stderr ?? error));
-    return null;
+  let stdout = null;
+  for (let attempt = 0; attempt < 10 && stdout === null; attempt++) {
+    try {
+      stdout = execFileSync(cmd, args, {
+        cwd: tree,
+        encoding: "utf8",
+        maxBuffer: 1 << 30,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, CARGO_TARGET_DIR: target, CARGO_INCREMENTAL: "0" },
+      });
+    } catch (error) {
+      appendFileSync(log, String(error.stderr ?? error));
+      if (error.status !== 124) return null;
+    }
   }
+  if (stdout === null) return null;
   for (const line of stdout.split("\n")) {
     if (!line.startsWith("{")) continue;
     const m = JSON.parse(line);
