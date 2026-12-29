@@ -76,6 +76,55 @@ fn a_merge_that_moves_a_said_run_to_another_agent_kills_its_session_and_starts_t
 }
 
 #[test]
+fn a_say_a_merge_cuts_before_its_submit_stays_on_the_desk_and_reaches_the_next_step() {
+    let workflow = AFTER_MERGE.replace(
+        "agent = \"implementer\"\nprompt = \"Watch",
+        "agent = \"reviewer\"\nprompt = \"Watch",
+    );
+    let mut setup = Setup::with_workflow("after-merge-unsubmitted-say", &workflow);
+    let quiet =
+        json!({ "name": "result", "arguments": { "outcome": "quiet", "summary": "all quiet" } });
+    setup.calls(&[
+        wait(on_pull_7("review")),
+        passed_at("abc0000000000000000000000000000000000000"),
+        quiet.clone(),
+        quiet,
+    ]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
+    setup.hold("hold-submit");
+    assert!(setup.priory(&["say", "1", "Hold on."]).status.success());
+    let said = |state: &'static str| {
+        move |rows: &[Vec<String>]| {
+            rows.iter()
+                .any(|row| row[3] == state && row[4].starts_with("A person says: Hold on."))
+        }
+    };
+    setup.until("outbox", said("attempted"));
+
+    setup.publish(&closed());
+
+    setup.until("outbox", said("uncertain"));
+    let desk = setup.priory(&["desk", "--json"]);
+    let desk = String::from_utf8_lossy(&desk.stdout);
+    assert!(
+        desk.contains("never confirmed: A person says: Hold on."),
+        "{desk}"
+    );
+    setup.release("hold-submit");
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    let copy = setup
+        .typed()
+        .into_iter()
+        .find(|text| text.starts_with("Priory typed the prompt below once already"))
+        .expect("the say's copy was typed");
+    assert!(copy.contains("A person says: Hold on."), "{copy}");
+}
+
+#[test]
 fn a_merge_that_carries_a_said_run_into_the_next_step_queues_only_that_steps_ending() {
     let mut setup = Setup::with_workflow("after-merge-said-ending", AFTER_MERGE);
     setup.calls(&[

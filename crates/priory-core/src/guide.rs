@@ -25,6 +25,13 @@ const NEED: Need = Need {
     memory: 1 << 30,
     disk: 0,
 };
+/// The variables gh and GitHub's tools read a token from, which a guide's run never gets.
+const GITHUB_TOKENS: [&str; 4] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+];
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
 /// A guide endpoint's socket line.
@@ -40,12 +47,20 @@ pub enum Verb {
     /// Queues a run, or stores a description's guide, unless the head has one that is not failed
     /// or stopped.
     Start(Start),
-    /// Stops guide `id` of `task`'s pull request.
-    Stop { id: i64, task: i64 },
-    /// Keeps an answer to a question of guide `id` of `task`'s pull request.
+    /// Stops guide `id` of `task`'s pull request, or of `pull` when `task` is 0. With a task,
+    /// `pull` is the task's own pull request, whose guides started from its pull page it holds too.
+    Stop {
+        id: i64,
+        task: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull: Option<crate::reviews::Pull>,
+    },
+    /// Keeps an answer to a question of guide `id` of `task`'s pull request, or of `pull`.
     Answer {
         id: i64,
         task: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull: Option<crate::reviews::Pull>,
         question: String,
         option: usize,
     },
@@ -92,37 +107,82 @@ pub(crate) fn model(factory: &Factory) -> (&str, Option<&str>) {
 pub(crate) fn apply(db: &mut Connection, line: &Line) -> rusqlite::Result<Result<String, String>> {
     match &line.guide {
         Verb::Start(start) => started(db, start).map(Ok),
-        Verb::Stop { id, task } => stop(db, *id, *task),
+        Verb::Stop { id, task, pull } => stop(db, *id, &Of::new(*task, pull.as_ref())),
         Verb::Answer {
             id,
             task,
+            pull,
             question,
             option,
-        } => answer(db, *id, *task, question, *option),
+        } => answer(db, *id, &Of::new(*task, pull.as_ref()), question, *option),
     }
 }
 
-/// Whether guide `id` is a guide of `task`'s pull request.
-fn of_task(db: &Connection, id: i64, task: i64) -> rusqlite::Result<bool> {
-    db.query_row(
-        "SELECT count(*) FROM guides WHERE id = ?1 AND task = ?2",
-        params![id, task],
-        |row| row.get::<_, i64>(0),
-    )
-    .map(|found| found == 1)
+/// Whose guide a stop or an answer names: a task, with its own pull request if it has one, or a
+/// pull request no task holds.
+enum Of<'a> {
+    Task(i64, Option<&'a crate::reviews::Pull>),
+    Pull(&'a crate::reviews::Pull),
+}
+
+impl<'a> Of<'a> {
+    fn new(task: i64, pull: Option<&'a crate::reviews::Pull>) -> Self {
+        match pull {
+            Some(pull) if task == 0 => Of::Pull(pull),
+            pull => Of::Task(task, pull),
+        }
+    }
+
+    /// Whether guide `id` is a guide of this pull request, or the refusal that says whose it is not.
+    fn check(&self, db: &Connection, id: i64) -> rusqlite::Result<Result<(), String>> {
+        let found: i64 = match self {
+            // A guide started before the task took the pull request over, or from its pull page
+            // since, has no task or another one: it is still a guide of the task's pull request.
+            Of::Task(task, pull) => db.query_row(
+                "SELECT count(*) FROM guides WHERE id = ?1
+                   AND (task = ?2 OR (repo = ?3 COLLATE NOCASE AND pr = ?4))",
+                params![
+                    id,
+                    task,
+                    pull.map(|pull| pull.repo.as_str()),
+                    pull.map(|pull| pull.number as i64)
+                ],
+                |row| row.get(0),
+            )?,
+            Of::Pull(pull) => db.query_row(
+                "SELECT count(*) FROM guides WHERE id = ?1 AND repo = ?2 COLLATE NOCASE AND pr = ?3",
+                params![id, pull.repo, pull.number as i64],
+                |row| row.get(0),
+            )?,
+        };
+        Ok(match (found, self) {
+            (1, _) => Ok(()),
+            (_, Of::Task(..)) => Err(format!("guide {id} is not a guide of this task")),
+            (_, Of::Pull(pull)) => Err(format!(
+                "guide {id} is not a guide of {}#{}",
+                pull.repo, pull.number
+            )),
+        })
+    }
 }
 
 fn started(db: &mut Connection, start: &Start) -> rusqlite::Result<String> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let found: Option<(i64, String)> = tx
+    let found: Option<(i64, String, Option<String>)> = tx
         .query_row(
-            "SELECT id, state FROM guides WHERE repo = ?1 AND pr = ?2 AND head = ?3",
+            "SELECT id, state, guide FROM guides WHERE repo = ?1 AND pr = ?2 AND head = ?3",
             params![start.repo, start.pr, start.head],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    if let Some((id, state)) = &found
+    let pull = Pull {
+        repo: &start.repo,
+        number: start.pr,
+    };
+    // A ready guide that no longer reads shows as failed, so a start replaces it.
+    if let Some((id, state, stored)) = &found
         && !matches!(state.as_str(), "failed" | "stopped")
+        && (state != "ready" || readable(&parsed(stored.as_deref()), &pull, &start.head).is_ok())
     {
         return Ok(json!({ "id": id, "started": false }).to_string());
     }
@@ -176,10 +236,10 @@ fn started(db: &mut Connection, start: &Start) -> rusqlite::Result<String> {
     Ok(json!({ "id": id, "started": true }).to_string())
 }
 
-fn stop(db: &mut Connection, id: i64, task: i64) -> rusqlite::Result<Result<String, String>> {
+fn stop(db: &mut Connection, id: i64, of: &Of) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if !of_task(&tx, id, task)? {
-        return Ok(Err(format!("guide {id} is not a guide of this task")));
+    if let Err(refused) = of.check(&tx, id)? {
+        return Ok(Err(refused));
     }
     let found: Option<(String, Option<u32>, Option<i64>)> = tx
         .query_row(
@@ -213,13 +273,13 @@ fn stop(db: &mut Connection, id: i64, task: i64) -> rusqlite::Result<Result<Stri
 fn answer(
     db: &mut Connection,
     id: i64,
-    task: i64,
+    of: &Of,
     question: &str,
     option: usize,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if !of_task(&tx, id, task)? {
-        return Ok(Err(format!("guide {id} is not a guide of this task")));
+    if let Err(refused) = of.check(&tx, id)? {
+        return Ok(Err(refused));
     }
     let found: Option<(String, i64, String)> = tx
         .query_row(
@@ -340,8 +400,10 @@ pub(crate) fn tick(
         system: prompt::SYSTEM,
         prompt: &input.prompt,
     };
-    // No secret at all: the factory's own, and every declared one, since the run names none.
-    let env = script::Env::scrubbed(trace.factory.scrub(Some(&[]), None).unset);
+    // No secret at all: the factory's own, every declared one, since the run names none, and gh's.
+    let mut unset = trace.factory.scrub(Some(&[]), None).unset;
+    unset.extend(GITHUB_TOKENS.map(str::to_owned));
+    let env = script::Env::scrubbed(unset);
     match runtime::guide_claude(&dir, id, &guided, &env, TIMEOUT) {
         Ok(script) => {
             let pid = script.pid();
@@ -423,10 +485,13 @@ fn ended(
     // A person stopped this run and asked again before it was reaped: the row is a new attempt
     // now, which this run's end must not fail. Only its tokens still count.
     if row_pid != Some(i64::from(pid)) {
-        if let Some(task) = task {
-            let model = model.as_deref().unwrap_or(MODEL);
-            trace::guided(&tx, trace, task, "failed", model, usage)?;
-        }
+        let model = model.as_deref().unwrap_or(MODEL);
+        let of = trace::Guided {
+            task,
+            repo: &repo,
+            pr,
+        };
+        trace::guided(&tx, trace, &of, "failed", model, usage)?;
         return tx.commit();
     }
     let shown = input
@@ -466,10 +531,13 @@ fn ended(
         }
         Err(why) => failed(&tx, id, &why)?,
     }
-    if let Some(task) = task {
-        let model = model.as_deref().unwrap_or(MODEL);
-        trace::guided(&tx, trace, task, recorded, model, usage)?;
-    }
+    let model = model.as_deref().unwrap_or(MODEL);
+    let of = trace::Guided {
+        task,
+        repo: &repo,
+        pr,
+    };
+    trace::guided(&tx, trace, &of, recorded, model, usage)?;
     tx.commit()
 }
 
@@ -548,17 +616,8 @@ pub(crate) fn read(db: &Connection, repo: &str, pr: i64, head: &str) -> rusqlite
         }));
     };
     let pull = Pull { repo, number: pr };
-    let stored: Value = stored
-        .as_deref()
-        .and_then(|stored| serde_json::from_str(stored).ok())
-        .unwrap_or_default();
-    // The text is a model's or a description's: it reads back through the same check.
-    let guide = match &stored["guide"] {
-        Value::Null => Ok(Value::Null),
-        guide => format::check(&guide.to_string(), &pull, &at, None, format::Writer::Block)
-            .map(|checked| checked.guide),
-    };
-    let (state, reason, guide) = match guide {
+    let stored = parsed(stored.as_deref());
+    let (state, reason, guide) = match readable(&stored, &pull, &at) {
         Ok(guide) => (state, reason, guide),
         Err(why) => (
             "failed".to_owned(),
@@ -601,6 +660,24 @@ pub(crate) fn read(db: &Connection, repo: &str, pr: i64, head: &str) -> rusqlite
         "others": others(db, repo, pr, id)?,
         "video": video,
     }))
+}
+
+/// A row's stored JSON, or null.
+fn parsed(stored: Option<&str>) -> Value {
+    stored
+        .and_then(|stored| serde_json::from_str(stored).ok())
+        .unwrap_or_default()
+}
+
+/// The guide of a row's stored JSON, read back through the checks it was stored with, or why it
+/// does not read. A row with no guide reads as null.
+fn readable(stored: &Value, pull: &Pull, head: &str) -> Result<Value, String> {
+    // The text is a model's or a description's: it reads back through the same check.
+    match &stored["guide"] {
+        Value::Null => Ok(Value::Null),
+        guide => format::check(&guide.to_string(), pull, head, None, format::Writer::Block)
+            .map(|checked| checked.guide),
+    }
 }
 
 /// The guides of the pull request but `id` that wait or run, which a person can stop.

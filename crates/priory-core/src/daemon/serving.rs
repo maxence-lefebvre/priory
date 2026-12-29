@@ -314,6 +314,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     // The wait before the next pass, which the pass before it sets: none after a held pass.
     let mut next: Option<Pace> = None;
     let mut behind = false;
+    let mut skips = super::skips::Skips::default();
     'pass: loop {
         // Lines apply at once; the next whole tick waits for its pace, or a pasted prompt's Enter.
         if let Some(mut pace) = next.take().filter(|_| !runtime::stopping()) {
@@ -402,6 +403,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             ticks::begin();
         }
         if live.poll(&mut db, &trace, true)? {
+            // What a part did depends on the factory too.
+            skips.forget();
             let factory = live.factory();
             state::bands(&mut db, &factory.bands(), factory.age())?;
             state::fairness(&mut db, factory.fair(), &factory.lanes().weights())?;
@@ -419,9 +422,11 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         let trace = live.trace(&trace);
         let factory = trace.factory;
+        skips.pass(factory.skip_quiet(), tick, stall::clock());
         ticks::phase("messages");
         // A runner back from away reads the log, and so drops the tasks that moved, before any run
         // and before it publishes what it queued meanwhile.
+        ticks::profiled_part("drain");
         let drained = link.due().then(|| {
             let counter = {
                 let _part = ticks::part("token counter");
@@ -444,11 +449,13 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         });
         // What a runner says follows from the whole log, so it says nothing before it read it.
         behind = matches!(drained, Some(Ok(false)));
+        ticks::profiled_part("journals::prune");
         pass!(locked, {
             let _part = ticks::part("journals");
             crate::journals::prune(&db)
         });
         holds_lines = behind && trace.runner.is_some();
+        ticks::profiled_part("runners::tick");
         if let Some(me) = &trace.runner
             && !behind
         {
@@ -457,6 +464,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 runners::tick(&mut db, me, factory, intake::now()?, &mut alive)
             });
         }
+        ticks::profiled_part("watches::post");
         if let Some(poster) = poster.as_deref().filter(|_| !behind) {
             pass!(locked, {
                 let _part = ticks::part("watches");
@@ -469,6 +477,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 )
             });
         }
+        ticks::profiled_part("flush");
         if let Some(drained) = drained {
             let tried = drained.and_then(|caught_up| match caught_up {
                 true => {
@@ -513,7 +522,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             },
             Some(_) => Ok(()),
         };
+        ticks::profiled_part("adds::finish");
         adds.finish(&mut db, &trace, counting.get(&home), &mut people)?;
+        ticks::profiled_part("people");
         pass!(locked, lines.people(&mut db, &trace));
         while let Some(line) = lines.waiting.pop_front() {
             pass!(
@@ -548,12 +559,18 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         // A lock ends the pass, for the next to try again, only at a step that keeps no work in
         // memory and does nothing outside the state file before its write; any other step ends
         // the daemon, and its start recovers.
+        ticks::profiled_part("undo::tick");
         pass!(locked, tools::undo::tick(&mut db, &trace, &head));
+        ticks::profiled_part("reviews::tick");
         pass!(locked, crate::reviews::tick(&mut db, &trace));
+        ticks::profiled_part("autopilot::tick");
         pass!(locked, crate::autopilot::tick(&mut db, &trace, &head));
+        ticks::profiled_part("start_answers");
         pass!(locked, start_answers(&mut db, &trace, &home, &mut commands));
+        ticks::profiled_part("run_commands");
         run_commands(&mut db, &trace, &home, &mut commands)?;
         // A teardown that ended lets the sweep remove its worktree now, not a sweep later.
+        ticks::profiled_part("recipe::tick");
         if crate::recipe::tick(&mut db, &trace, &home, &mut recipes)? {
             swept = None;
         }
@@ -562,7 +579,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("evidence");
+        ticks::profiled_part("evidence::tick");
         crate::evidence::tick(&mut db, factory, &home, &mut records)?;
+        ticks::profiled_part("reviews::post");
         crate::reviews::post(&mut db, &home, &mut posts)?;
         if runtime::stopping() {
             continue;
@@ -577,6 +596,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         ticks::phase("runs");
         // Once a tmux call of the tick gets no answer, the tick asks tmux nothing more. The start's
         // checks go first, so the tick asks nothing until they ran.
+        ticks::profiled_part("reconcile");
         let asking = runtime::asking();
         if !checked {
             checked = reconcile::check(&mut db, &trace, fetched)?;
@@ -585,6 +605,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if runtime::late() && checked && reconcile::sweep(&db)? {
             runtime::swept();
         }
+        ticks::profiled_part("tend");
         tend(
             &mut db,
             &trace,
@@ -607,12 +628,15 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             checked,
         )?;
         // Committed first, so a crash before the kill leaves an ended run, not a lost one.
+        ticks::profiled_part("over_budget_in_turn");
         for tmux in tools::over_budget_in_turn(&mut db, &trace, &mut peeked, &watched)? {
             runtime::kill(&tmux);
         }
+        ticks::profiled_part("heard_all");
         for tmux in pass!(locked, tools::heard_all(&mut db, &trace)) {
             runtime::kill(&tmux);
         }
+        ticks::profiled_part("doing::read");
         pass!(
             locked,
             crate::doing::read(
@@ -628,20 +652,41 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("background work");
+        ticks::profiled_part("compact_idle");
         compact_idle(&db, &trace, &home, &scope, fetched)?;
+        ticks::profiled_part("gauge::time_out");
         pass!(locked, crate::gauge::time_out(&mut db, &trace));
+        ticks::profiled_part("api_errors::tick");
+        // Committed first, so a crash before the kill leaves an ended run, not a lost one.
+        for tmux in pass!(locked, crate::api_errors::tick(&mut db, &trace)) {
+            runtime::kill(&tmux);
+        }
+        ticks::profiled_part("handle_stalls");
         handle_stalls(&mut db, &trace, &home, &mut stalls)?;
         drop(asking);
         let counter = counting.get(&home);
-        summarize(&mut db, &trace, &summaries, &mut summarizing, counter)?;
+        let busy = !summarizing.is_empty();
+        skips.run(
+            &mut db,
+            "summarize",
+            busy,
+            |db| summarize(db, &trace, &summaries, &mut summarizing, counter),
+            |_| Ok(None),
+        )?;
+        ticks::profiled_part("guide::tick");
         crate::guide::tick(&mut db, &trace, &home, &share, &mut guiding)?;
+        ticks::profiled_part("send_spans");
         if let Some(export) = &mut export {
             send_spans(&db, &trace, &home, export)?;
         }
         pass!(locked, lines.people(&mut db, &trace));
+        ticks::profiled_part("deliver::tick");
         deliver::tick(&db, factory, &home, &mut deliveries)?;
+        ticks::profiled_part("attach::tick");
         crate::attach::tick(&mut db, &trace, &mut attaching)?;
+        ticks::profiled_part("stall::alarm");
         pass!(locked, stall::alarm(&db, stall::clock()));
+        ticks::profiled_part("jam::alarm");
         pass!(
             locked,
             crate::jam::alarm(
@@ -651,40 +696,61 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 stall::clock(),
             )
         );
+        ticks::profiled_part("jam::forget_gone");
         if trace.runner.is_none() {
             pass!(
                 locked,
                 crate::jam::forget_gone(&db, factory, stall::clock())
             );
         }
+        ticks::profiled_part("review::record");
         pass!(locked, crate::review::record(&db, factory, stall::clock()));
-        let again = crate::repeat::tick(&db, factory.desk_repeat(), stall::clock())?;
+        let (repeat, now) = (factory.desk_repeat(), stall::clock());
+        let again = skips.run(
+            &mut db,
+            "repeat::tick",
+            false,
+            |db| crate::repeat::tick(db, repeat, now),
+            |db| crate::repeat::next(db, repeat, now),
+        )?;
+        ticks::profiled_part("push::tick");
         push::tick(&db, &home, &mut pushing)?;
+        ticks::profiled_part("notify::tick");
         if let Some(desktop) = &mut desktop {
             notify::tick(&db, desktop, &again)?;
         }
         pass!(locked, lines.people(&mut db, &trace));
+        ticks::profiled_part("snooze::tick");
         pass!(locked, snooze::tick(&mut db, &trace));
+        ticks::profiled_part("age_queue");
         pass!(locked, state::age_queue(&db, &mut aged));
+        ticks::profiled_part("reoffer_skipped");
         pass!(
             locked,
             reoffer_skipped(&mut db, &trace, counting.get(&home))
         );
+        ticks::profiled_part("read_states");
         read_states(&mut db, &mut reads, &trace)?;
+        ticks::profiled_part("read_heads");
         read_heads(&mut db, &mut reads, &trace)?;
         // The rest of the log may hold an outcome already, as it does on a replay.
+        ticks::profiled_part("decision::intake");
         if !behind {
             crate::decision::intake::tick(&mut db, &trace, &mut deciding)?;
         }
         let head = |worktree: &Path, branch: &str| runtime::kept_head(&home, worktree, branch);
+        ticks::profiled_part("decision::asks");
         crate::decision::asks::tick(&mut db, &trace, &mut weighing, &head)?;
+        ticks::profiled_part("gates::tick");
         for tmux in crate::gates::tick(&mut db, &trace, &home, &mut grading, &head)? {
             runtime::kill(&tmux);
         }
         pass!(locked, lines.people(&mut db, &trace));
+        ticks::profiled_part("sweep_scripts");
         if sweep_scripts(&db, factory, &home, &mut scripts)? {
             swept = None;
         }
+        ticks::profiled_part("call_sweeper");
         let sweep = factory.sweep();
         if let (Some(_), Some(workflow)) = (&sweep.agent, factory.workflows.get(factory::SWEEP)) {
             let after = sweep.after.unwrap_or(AFTER);
@@ -694,6 +760,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 stall::call_sweeper(&mut db, after, band, &workflow.value.start, &home)
             );
         }
+        ticks::profiled_part("jam::call_agent");
         if let (Some(_), Some(workflow)) =
             (factory.jam_agent(), factory.workflows.get(factory::JAM))
         {
@@ -709,6 +776,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 )
             );
         }
+        ticks::profiled_part("held::tick");
         if held.is_none_or(|at| at.elapsed() >= HELD) {
             pass!(locked, crate::held::tick(&mut db, &trace, intake::now()?));
             pass!(
@@ -718,6 +786,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             // After the steps, so a pass that meets the lock tries them again at the next one.
             held = Some(Instant::now());
         }
+        ticks::profiled_part("forget_unspooled");
         if forgot.elapsed() >= FORGET {
             pass!(
                 locked,
@@ -725,6 +794,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
             forgot = Instant::now();
         }
+        ticks::profiled_part("runners::prune");
         if pruning || beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
             if !pruning {
                 beats = Some(Instant::now());

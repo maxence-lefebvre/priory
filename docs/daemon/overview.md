@@ -63,6 +63,32 @@ of its own and holds no pass.
 their hooks. `priory daemon --view-only [DIR]` mirrors every runner's asks and tasks and runs
 nothing ([runners.md](runners.md#a-machine-that-only-views)).
 
+## Quiet parts of a pass
+
+A pass runs about 50 parts, each a check such as "is a snooze over" or "is a repeat due". With
+[`[daemon] skip_quiet = true`](../reference/factory.md#daemon), a pass skips each part that has
+nothing new to read, so a quiet factory costs little.
+
+A part records the tables its statements read, with each table's count of changes, as the
+server's kept listings do ([serve.md](serve.md)). A later pass skips the part while those counts
+stand and its next due time has not come. A write from any process moves a count, so a hook, a
+command or an older release's write makes the part run again. A part with work in flight, such as
+a summary call, runs on every pass, as does a part that reads a table without counts. The daemon
+logs such a part once: `<part> reads <tables> without counts of changes, so it runs on every pass`.
+A reload of the factory runs every part again.
+
+The parts it skips:
+
+- The repeats of the desk's items. Its next due time is the earliest of an item's repeat, the end
+  of a quiet or of a snooze, the time a stall turns an alarm, and the time a held prompt or a
+  claim wait joins the desk.
+- The catch-up that marks the TL;DR of each task, or calls the summarizer for it. It has no due
+  time: only a write gives it work.
+
+Every 30 seconds a pass runs every part. When a part that the passes before it skipped writes
+something then, the daemon logs `a full pass found work in <part> that the passes before it
+skipped`. That line names a part whose due time misses a case.
+
 ## The pieces
 
 The drawing shows the intake, the log, the daemon, the agents and the views on one runner. Under
