@@ -92,18 +92,19 @@ pub(crate) fn preview(args: Vec<String>) -> ExitCode {
     crate::reply("preview", started)
 }
 
-/// How long `priory preview` waits for the daemon to start the app.
-const STARTS: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long `priory preview` waits for the app to answer: longer than the daemon gives it.
+const STARTS: std::time::Duration = std::time::Duration::from_secs(90);
 
-/// Waits until the daemon started `task`'s newest preview, or says why it did not.
+/// Waits until the app of `task`'s newest preview answers on its port, or says why it stopped.
 fn started(task: i64) -> Result<(), String> {
+    use priory_core::preview::Newest;
     let deadline = std::time::Instant::now() + STARTS;
     loop {
         let db = state::open()?;
         let newest = priory_core::preview::newest(&db, task).map_err(|error| error.to_string())?;
         match newest {
-            Some((state, _)) if state == "running" => return Ok(()),
-            Some((state, reason)) if state == "stopped" || state == "stopping" => {
+            Some(Newest::Answered) => return Ok(()),
+            Some(Newest::Stopped(reason)) => {
                 return Err(format!(
                     "task {task}'s preview did not start: {}",
                     reason.unwrap_or_else(|| "it was stopped".to_owned())
@@ -111,7 +112,7 @@ fn started(task: i64) -> Result<(), String> {
             }
             _ if std::time::Instant::now() > deadline => {
                 return Err(format!(
-                    "task {task}'s preview has not started after {} seconds: run `priory preview {task}` again",
+                    "task {task}'s app has not answered after {} seconds: run `priory preview {task}` again",
                     STARTS.as_secs()
                 ));
             }

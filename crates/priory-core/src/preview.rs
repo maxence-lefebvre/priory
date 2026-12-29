@@ -7,7 +7,7 @@ use priory_factory::factory::Factory;
 use priory_runtime::preview::{self as proxy, App, Proxy};
 use priory_runtime::{runtime, script};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::net::TcpListener;
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -78,11 +78,12 @@ pub(crate) fn apply(
     if let Some(why) = ended(&state, worktree.as_deref()) {
         return Ok(Err(format!("task {task} {why}")));
     }
-    let jailed = factory
-        .workflows
-        .get(&workflow)
-        .is_some_and(|workflow| workflow.value.sandbox.is_some());
-    if jailed {
+    let Some(found) = factory.workflows.get(&workflow) else {
+        return Ok(Err(format!(
+            "task {task}'s workflow {workflow} is no longer in the factory, so nothing says how its app may run"
+        )));
+    };
+    if found.value.sandbox.is_some() {
         return Ok(Err(format!(
             "task {task}'s workflow {workflow} runs in a sandbox, and a preview has no jail: it would run the app outside it"
         )));
@@ -174,7 +175,14 @@ struct Live {
     unit: String,
     /// Its empty home and its log, removed once it stops.
     files: [PathBuf; 2],
+    /// The app's port on loopback, and whether it answered there yet.
+    port: u16,
+    answered: bool,
+    started: Instant,
 }
+
+/// How long an app gets to listen on its port.
+const ANSWER: Duration = Duration::from_secs(60);
 
 /// Why a preview whose command exited stopped.
 const ENDED: &str = "its command ended";
@@ -183,17 +191,18 @@ impl Live {
     /// Ends the app and the proxy, removes the preview's files, and records why it stopped. The
     /// reason ends with the app's last line when its command ended, unless it holds a secret.
     fn end(self, db: &Connection, factory: &Factory, why: &str) -> rusqlite::Result<()> {
+        let mut app = self.app;
+        app.stop();
+        let _ = priory_runtime::slice::signal(&self.unit, "KILL");
+        drop(self.proxy);
         let mut why = why.to_owned();
         if why == ENDED
-            && let Some(line) = self.app.last_line()
+            && let Some(line) = app.last_line(Duration::from_secs(1))
             && crate::evidence::holds(&[line.as_bytes()], &crate::evidence::secrets(factory))
                 .is_none()
         {
             why = format!("{why}: {line}");
         }
-        self.app.stop();
-        let _ = priory_runtime::slice::signal(&self.unit, "KILL");
-        drop(self.proxy);
         let [home, log] = &self.files;
         let _ = std::fs::remove_dir_all(home);
         let _ = std::fs::remove_file(log);
@@ -242,6 +251,10 @@ pub(crate) fn tick(
             _ if state == "stopping" => Some("a person stopped it".to_owned()),
             _ if factory.preview().is_none() => Some("the factory has no `[preview]`".to_owned()),
             _ if live.app.ended() => Some(ENDED.to_owned()),
+            _ if !live.answered && live.started.elapsed() >= ANSWER => Some(format!(
+                "its command did not listen on the port PORT names within {} seconds",
+                ANSWER.as_secs()
+            )),
             _ => match ended(&task_state, worktree.as_deref()) {
                 Some(why) => Some(format!("task {} {why}", live.task)),
                 None => idle(live.proxy.last(), Instant::now()),
@@ -250,6 +263,18 @@ pub(crate) fn tick(
         if let Some(why) = why {
             let live = previews.live.take().expect("a live preview");
             live.end(db, factory, &why)?;
+        } else if !live.answered
+            && TcpStream::connect_timeout(
+                &(Ipv4Addr::LOCALHOST, live.port).into(),
+                Duration::from_millis(50),
+            )
+            .is_ok()
+        {
+            live.answered = true;
+            db.execute(
+                &format!("UPDATE previews SET answered = {NOW} WHERE id = ?1"),
+                [live.id],
+            )?;
         }
     }
     if previews.live.is_some() {
@@ -337,6 +362,7 @@ pub(crate) fn adopt(db: &Connection, home: &Path) -> rusqlite::Result<()> {
 }
 
 fn stopped(db: &Connection, id: i64, why: &str) -> rusqlite::Result<()> {
+    eprintln!("priory daemon: preview {id} stopped: {why}");
     db.execute(
         &format!("UPDATE previews SET state = 'stopped', reason = ?2, ended = {NOW} WHERE id = ?1"),
         params![id, why],
@@ -392,7 +418,7 @@ fn start(factory: &Factory, home: &Path, scope: &[String], wanted: Wanted) -> Re
     let unit = format!("priory-preview-{}.scope", uuid::Uuid::new_v4().simple());
     let mut scoped = before.to_vec();
     scoped.extend([format!("--unit={unit}"), ends.clone()]);
-    let app = App::start(&scoped, &program, &worktree, &env, &log).inspect_err(|_| {
+    let mut app = App::start(&scoped, &program, &worktree, &env, &log).inspect_err(|_| {
         let _ = std::fs::remove_dir_all(&own_home);
     })?;
     let proxy = match Proxy::serve(listener, port, digest) {
@@ -412,18 +438,36 @@ fn start(factory: &Factory, home: &Path, scope: &[String], wanted: Wanted) -> Re
         proxy,
         unit,
         files: [own_home, log],
+        port,
+        answered: false,
+        started: Instant::now(),
     })
 }
 
-/// The state of `task`'s newest preview and why it stopped, as `priory preview` waits for its
-/// start.
-pub fn newest(db: &Connection, task: i64) -> rusqlite::Result<Option<(String, Option<String>)>> {
-    db.query_row(
-        "SELECT state, reason FROM previews WHERE task = ?1 ORDER BY id DESC LIMIT 1",
-        [task],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )
-    .optional()
+/// How `task`'s newest preview stands, as `priory preview` waits for its app to answer.
+pub enum Newest {
+    /// The daemon has not started it, or its app does not answer yet.
+    Starting,
+    /// Its app answered on its port.
+    Answered,
+    /// It stopped, or stops, for this reason.
+    Stopped(Option<String>),
+}
+
+/// How `task`'s newest preview stands, None when it has none.
+pub fn newest(db: &Connection, task: i64) -> rusqlite::Result<Option<Newest>> {
+    let row: Option<(String, Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT state, answered, reason FROM previews WHERE task = ?1 ORDER BY id DESC LIMIT 1",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    Ok(row.map(|(state, answered, reason)| match state.as_str() {
+        "stopping" | "stopped" => Newest::Stopped(reason),
+        "running" if answered.is_some() => Newest::Answered,
+        _ => Newest::Starting,
+    }))
 }
 
 #[cfg(test)]
@@ -477,6 +521,68 @@ mod tests {
         adopt(&db, home).unwrap();
         let ended = other.wait().unwrap();
         assert!(!ended.success(), "{ended:?}");
+    }
+
+    #[test]
+    fn a_task_of_a_sandboxed_or_a_removed_workflow_gets_no_preview() {
+        let dir = std::env::temp_dir().join(format!("priory-preview-jail-{}", std::process::id()));
+        let step = "start = \"implement\"\n\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Do it.\"\neffect = \"reversible\"\nnext = { passed = \"done\", failed = \"stop\" }\n";
+        let jailed = format!("sandbox = \"jail\"\n{step}");
+        let files = [
+            (
+                "factory.toml",
+                "name = \"demo\"\n\n[sandboxes.jail]\nkind = \"bwrap\"\n\n[preview]\ncommand = \"app\"\nlisten = \"127.0.0.1:7350\"\n",
+            ),
+            (
+                "agents/implementer.md",
+                "+++\ndescription = \"Implements.\"\nharness = \"claude-code\"\n+++\nWork.\n",
+            ),
+            ("workflows/build.toml", step),
+            ("workflows/jailed.toml", &jailed),
+        ];
+        for (path, text) in files {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let factory = priory_factory::factory::load(&dir).0;
+        assert!(
+            factory
+                .workflows
+                .get("jailed")
+                .is_some_and(|w| w.value.sandbox.is_some())
+        );
+        let mut db = crate::state::memory();
+        for (key, workflow) in [("cli:a", "jailed"), ("cli:b", "gone")] {
+            db.execute(
+                "INSERT INTO tasks
+                   (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, worktree)
+                 VALUES (?1, ?2, 'implement', 'running', 'now', 'cli', 0, 'cli', 'a',
+                   strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?3)",
+                params![key, workflow, dir.display().to_string()],
+            )
+            .unwrap();
+        }
+        let asked = |task| Line {
+            preview: Asked { task, stop: false },
+        };
+
+        let jailed = apply(&mut db, &asked(1), &factory, None).unwrap();
+        let gone = apply(&mut db, &asked(2), &factory, None).unwrap();
+
+        assert_eq!(
+            jailed,
+            Err("task 1's workflow jailed runs in a sandbox, and a preview has no jail: it would run the app outside it".to_owned())
+        );
+        assert_eq!(
+            gone,
+            Err("task 2's workflow gone is no longer in the factory, so nothing says how its app may run".to_owned())
+        );
+        let rows: i64 = db
+            .query_row("SELECT count(*) FROM previews", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

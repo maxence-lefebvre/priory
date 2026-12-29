@@ -256,8 +256,8 @@ pub(super) const SCHEMA_269: &str = concat!(
 );
 
 // Each preview a person started with `priory preview`: its task, the digest of its secret, the
-// process group of its app with the group leader's start time, its systemd scope, and why it
-// stopped (docs/daemon/previews.md). At most one is live.
+// process group of its app with the group leader's start time, its systemd scope, when the app
+// first answered on its port, and why it stopped (docs/daemon/previews.md). At most one is live.
 pub(super) const SCHEMA_270: &str = concat!(
     "CREATE TABLE IF NOT EXISTS previews (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -267,6 +267,7 @@ pub(super) const SCHEMA_270: &str = concat!(
   pid     INTEGER,
   pid_started INTEGER,
   unit    TEXT,
+  answered TEXT,
   reason  TEXT,
   created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   started TEXT,

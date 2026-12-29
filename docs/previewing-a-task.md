@@ -32,9 +32,9 @@ preview. [previews.md](daemon/previews.md) explains what a preview may reach.
    priory preview 12
    ```
 
-   Once the app runs, it prints an address such as
-   `http://100.101.102.103:7350/_priory/<secret>`. When the app does not start, it prints why and
-   exits 1.
+   Once the app answers on `$PORT`, it prints an address such as
+   `http://100.101.102.103:7350/_priory/<secret>`. When the app stops first, or does not answer
+   within 60 seconds, it prints why and exits 1.
 
 5. Open that address on your phone. It signs the browser in and shows the app.
 

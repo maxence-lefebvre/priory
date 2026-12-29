@@ -335,6 +335,9 @@ fn the_app_and_a_child_with_an_empty_environment_are_no_person() {
     // The fake systemd-run passes the slice it was given to the app, as a scope would put it there.
     let env = fs::read_to_string(setup.dir.join("factory/app.env")).unwrap();
     assert!(env.lines().any(|line| line == "PRIORY_PREVIEW=1"), "{env}");
+    for bus in ["XDG_RUNTIME_DIR=", "DBUS_SESSION_BUS_ADDRESS="] {
+        assert!(!env.lines().any(|line| line.starts_with(bus)), "{env}");
+    }
     assert!(
         env.lines()
             .any(|line| line.starts_with("FAKE_SCOPE=") && line.ends_with(".slice")),
@@ -366,6 +369,38 @@ fn a_runner_without_systemd_starts_no_preview_and_says_why() {
     assert!(
         !setup.dir.join("factory/app.pid").exists(),
         "an app started"
+    );
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+    setup.release("hold-call");
+}
+
+/// An app whose command fails before it listens.
+const FAILS: &str = "#!/bin/sh\necho starting\necho the database is not there >&2\nexit 3\n";
+
+#[test]
+fn an_app_that_ends_before_it_answers_gives_no_address_and_says_why() {
+    let (setup, port) = Setup::previewing_with("preview-app-fails", FAILS, false);
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let refused = loop {
+        let output = setup.priory(&["preview", "1"]);
+        let listens = !String::from_utf8_lossy(&output.stderr).contains("no priory daemon");
+        if listens || Instant::now() > deadline {
+            break output;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert_eq!(String::from_utf8_lossy(&refused.stdout), "");
+    assert_eq!(
+        String::from_utf8_lossy(&refused.stderr),
+        "priory preview: task 1's preview did not start: its command ended: the database is not there\n"
+    );
+    let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
+    assert!(
+        log.contains("preview 1 stopped: its command ended: the database is not there"),
+        "{log}"
     );
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
     setup.release("hold-call");

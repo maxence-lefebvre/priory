@@ -62,7 +62,11 @@ pub struct App {
     child: Child,
     _feed: ChildStdin,
     tail: Arc<Mutex<Vec<u8>>>,
+    reader: JoinHandle<()>,
 }
+
+/// What `systemd-run --user` reads to reach the user manager.
+const BUS: [&str; 2] = ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
 
 /// The shell that leads the group: it runs the program, and kills the group when the program ends
 /// or when its standard input closes.
@@ -85,7 +89,20 @@ impl App {
         let mut command = match scope.split_first() {
             Some((first, rest)) => {
                 let mut command = env.command(first);
-                command.args(rest).arg("sh");
+                command.args(rest);
+                // systemd-run needs the bus the cleared environment drops, and the app loses it
+                // again.
+                let lent: Vec<(&str, std::ffi::OsString)> = BUS
+                    .into_iter()
+                    .filter_map(|name| Some((name, std::env::var_os(name)?)))
+                    .collect();
+                if !lent.is_empty() {
+                    command.arg("env");
+                }
+                for (name, value) in lent {
+                    command.env(name, value).args(["-u", name]);
+                }
+                command.arg("sh");
                 command
             }
             None => env.command("sh"),
@@ -103,7 +120,7 @@ impl App {
         let feed = child.stdin.take().expect("stdin is piped");
         let tail = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::clone(&tail);
-        std::thread::spawn(move || {
+        let reader = std::thread::spawn(move || {
             let mut written = 0;
             let mut buffer = [0; 8192];
             while let Ok(read) = reader.read(&mut buffer) {
@@ -126,6 +143,7 @@ impl App {
             child,
             _feed: feed,
             tail,
+            reader,
         })
     }
 
@@ -139,8 +157,12 @@ impl App {
         !matches!(self.child.try_wait(), Ok(None))
     }
 
-    /// The last line the app printed, if any.
-    pub fn last_line(&self) -> Option<String> {
+    /// The last line the app printed, if any, once its output ended or `wait` passed.
+    pub fn last_line(&self, wait: Duration) -> Option<String> {
+        let deadline = Instant::now() + wait;
+        while !self.reader.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let tail = self.tail.lock().expect("a tail");
         let text = String::from_utf8_lossy(&tail);
         text.lines()
@@ -150,7 +172,7 @@ impl App {
     }
 
     /// Kills the group, and reaps its leader.
-    pub fn stop(mut self) {
+    pub fn stop(&mut self) {
         script::kill(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -492,18 +514,20 @@ fn connection(mut client: TcpStream, app: u16, shared: &Shared) -> io::Result<()
         let (mut from_client, mut to_upstream) = (client.try_clone()?, upstream.try_clone()?);
         std::thread::scope(|threads| {
             threads.spawn(|| {
-                pump(&mut from_client, &mut to_upstream, shared);
+                pump(&mut from_client, &mut to_upstream, Some(shared));
                 let _ = to_upstream.shutdown(Shutdown::Write);
             });
-            pump(&mut upstream, &mut client, shared);
+            pump(&mut upstream, &mut client, None);
             let _ = client.shutdown(Shutdown::Both);
         });
         return Ok(());
     }
-    // One request a connection: the body its head declares, and never a second request.
+    // One request a connection: the body its head declares, and never a second request. An app
+    // that answers before it read the whole body still gets its answer to the client: the rest of
+    // the body is read and dropped, so the client is not reset.
     let mut owed = forward.body;
     let first = rest.len().min(owed);
-    upstream.write_all(&rest[..first])?;
+    let mut open = upstream.write_all(&rest[..first]).is_ok();
     owed -= first;
     client.set_read_timeout(Some(BODY))?;
     while owed > 0 {
@@ -511,23 +535,37 @@ fn connection(mut client: TcpStream, app: u16, shared: &Shared) -> io::Result<()
         if read == 0 {
             return Ok(());
         }
-        upstream.write_all(&buffer[..read])?;
+        open = open && upstream.write_all(&buffer[..read]).is_ok();
         owed -= read;
         shared.touch();
     }
-    pump(&mut upstream, &mut client, shared);
-    let _ = client.shutdown(Shutdown::Both);
+    // The client sends nothing more, so a read that ends means it went away, such as a closed tab
+    // under an event stream: then the app's side closes too, and the connection's slot frees.
+    client.set_read_timeout(None)?;
+    let (mut watched, to_app) = (client.try_clone()?, upstream.try_clone()?);
+    std::thread::scope(|threads| {
+        threads.spawn(move || {
+            let mut ignored = [0; 1024];
+            while matches!(watched.read(&mut ignored), Ok(read) if read > 0) {}
+            let _ = to_app.shutdown(Shutdown::Both);
+        });
+        pump(&mut upstream, &mut client, None);
+        let _ = client.shutdown(Shutdown::Both);
+    });
     Ok(())
 }
 
-/// Copies `from` to `to` until either ends, moving the idle timer with each part.
-fn pump(from: &mut TcpStream, to: &mut TcpStream, shared: &Shared) {
+/// Copies `from` to `to` until either ends. A client's bytes, which `shared` marks, move the idle
+/// timer; the app's alone never do, so a page that only receives pings still goes idle.
+fn pump(from: &mut TcpStream, to: &mut TcpStream, shared: Option<&Shared>) {
     let mut buffer = [0; 16 * 1024];
     while let Ok(read) = from.read(&mut buffer) {
         if read == 0 || to.write_all(&buffer[..read]).is_err() {
             break;
         }
-        shared.touch();
+        if let Some(shared) = shared {
+            shared.touch();
+        }
     }
 }
 
@@ -645,6 +683,23 @@ mod tests {
                     }
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     seen.lock().unwrap().push(text.clone());
+                    if text.starts_with("GET /events ") {
+                        // An event stream: a ping every 20 ms until the proxy closes this side.
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n",
+                        );
+                        while stream.write_all(b"data: ping\n\n").is_ok() {
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                        seen.lock().unwrap().push("closed".to_owned());
+                        return;
+                    }
+                    if text.starts_with("POST /early ") {
+                        // Answers before it reads the body, and closes.
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 413 Too Large\r\nContent-Length: 4\r\n\r\nnope");
+                        return;
+                    }
                     if text.contains("Upgrade: websocket") {
                         let _ = stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\n\r\n");
                         while let Ok(read) = stream.read(&mut buffer) {
@@ -764,6 +819,96 @@ mod tests {
         }
         assert!(started.elapsed() >= READ);
         assert!(heads.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_closed_event_stream_frees_its_slot_and_pings_alone_never_move_the_idle_timer() {
+        let (port, heads) = app();
+        let proxy = proxy(port);
+        let mut client = TcpStream::connect(proxy.address()).unwrap();
+        write!(
+            client,
+            "GET /events HTTP/1.1\r\nHost: x\r\nCookie: {COOKIE}={SECRET}\r\n\r\n"
+        )
+        .unwrap();
+        let mut buffer = [0; 256];
+        assert!(client.read(&mut buffer).unwrap() > 0);
+        let asked = proxy.last();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(proxy.last(), asked, "the app's pings moved the idle timer");
+        assert_eq!(proxy.shared.count.load(Ordering::SeqCst), 1);
+
+        drop(client);
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !heads.lock().unwrap().iter().any(|head| head == "closed")
+            || proxy.shared.count.load(Ordering::SeqCst) > 0
+        {
+            assert!(Instant::now() < deadline, "the stream outlived its tab");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn an_app_that_answers_before_the_body_ends_still_reaches_the_client() {
+        let (port, _) = app();
+        let proxy = proxy(port);
+        let mut client = TcpStream::connect(proxy.address()).unwrap();
+        let body = vec![b'a'; 256 * 1024];
+        write!(
+            client,
+            "POST /early HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nCookie: {COOKIE}={SECRET}\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        let mut sending = client.try_clone().unwrap();
+        let sent = std::thread::spawn(move || sending.write_all(&body));
+
+        let answered = reply(&mut client);
+
+        assert!(answered.starts_with("HTTP/1.1 413"), "{answered:?}");
+        assert!(answered.ends_with("nope"), "{answered:?}");
+        sent.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn the_log_keeps_the_first_megabyte_and_the_reason_gets_the_last_line() {
+        let dir = std::env::temp_dir().join(format!("priory-preview-log-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("app");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\nhead -c 3000000 /dev/zero | tr '\\0' a\necho\necho the last line\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(
+            &program,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let log = dir.join("app.log");
+
+        let mut app = App::start(
+            &[],
+            &program,
+            &dir,
+            &Env::cleared().set("PATH", std::env::var_os("PATH").unwrap()),
+            &log,
+        )
+        .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !app.ended() {
+            assert!(Instant::now() < deadline, "the app never ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            app.last_line(Duration::from_secs(10)).as_deref(),
+            Some("the last line")
+        );
+        app.stop();
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), LOG);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
