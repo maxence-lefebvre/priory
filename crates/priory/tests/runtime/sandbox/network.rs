@@ -443,12 +443,19 @@ fn a_kept_process_that_started_before_the_network_list_stops_at_its_wake() {
     setup.gone("priory-1");
     let stops = super::super::kept::kept_stops(&setup, "1");
     assert_eq!(stops[0]["reason"], "sandbox", "{stops}");
-    setup.until("tasks", |rows| with(rows, 4, "done") == 1);
-    let jails = fake_log(&setup, "bwrap.log");
-    let runs: Vec<_> = jails
-        .iter()
-        .filter(|line| line.starts_with("--die-with-parent"))
-        .collect();
-    assert_eq!(runs.len(), 2, "{jails:?}");
-    assert!(runs[1].contains("--unshare-net"), "{}", runs[1]);
+    // The next run starts in a jail with no network of its own.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let jails = fake_log(&setup, "bwrap.log");
+        let runs: Vec<_> = jails
+            .iter()
+            .filter(|line| line.starts_with("--die-with-parent"))
+            .collect();
+        if runs.len() == 2 {
+            assert!(runs[1].contains("--unshare-net"), "{}", runs[1]);
+            break;
+        }
+        assert!(Instant::now() < deadline, "no second run: {jails:?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }

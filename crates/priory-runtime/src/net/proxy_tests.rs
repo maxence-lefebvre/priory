@@ -108,7 +108,12 @@ impl Setup {
         client
     }
 
-    fn refusals(&self) -> Vec<Refusal> {
+    /// The refusals the proxy sent, once it sent `count`: it sends one after its reply.
+    fn refusals(&self, count: usize) -> Vec<Refusal> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while self.refusals.lock().unwrap().len() < count && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         self.refusals.lock().unwrap().clone()
     }
 }
@@ -176,7 +181,7 @@ fn a_listed_name_gets_a_tunnel_to_the_address_the_proxy_checked() {
     assert_eq!(echoed.len(), hello.len() + 5);
     assert!(got.lock().unwrap().ends_with(b"after"));
     assert_eq!(*setup.net.dialed.lock().unwrap(), [at("8.8.8.8:443")]);
-    assert_eq!(setup.refusals(), []);
+    assert_eq!(setup.refusals(0), []);
 }
 
 #[test]
@@ -204,7 +209,7 @@ fn an_unlisted_name_and_an_address_are_refused_with_what_asked() {
     let not_listed = "not in the sandbox's network list";
     let an_address = "an address in place of a name";
     assert_eq!(
-        setup.refusals(),
+        setup.refusals(4),
         [
             refused(
                 "registry.npmjs.org",
@@ -244,7 +249,7 @@ fn a_listed_name_that_resolves_to_a_private_address_is_refused_before_any_dial()
         assert_eq!(line, "HTTP/1.1 403 Forbidden");
     }
 
-    let reasons: Vec<String> = setup.refusals().into_iter().map(|r| r.reason).collect();
+    let reasons: Vec<String> = setup.refusals(3).into_iter().map(|r| r.reason).collect();
     assert_eq!(
         reasons,
         [
@@ -303,7 +308,7 @@ fn a_tunnel_that_asks_tls_for_another_host_is_closed_before_a_byte_reaches_it() 
         assert_eq!(read_n(&mut client, 1), b"");
     }
 
-    let reasons: Vec<String> = setup.refusals().into_iter().map(|r| r.reason).collect();
+    let reasons: Vec<String> = setup.refusals(3).into_iter().map(|r| r.reason).collect();
     assert_eq!(
         reasons,
         [
@@ -326,7 +331,7 @@ fn a_plain_request_is_refused_so_no_redirect_is_followed_by_the_proxy() {
 
     assert_eq!(line, "HTTP/1.1 405 Method Not Allowed");
     assert_eq!(
-        setup.refusals(),
+        setup.refusals(1),
         [refused(
             "api.example.com",
             80,

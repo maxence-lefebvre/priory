@@ -24,7 +24,7 @@ pub(crate) fn promised(db: &Connection, factory: &Factory) -> rusqlite::Result<r
 pub(crate) fn socket_sessions(db: &Connection) -> rusqlite::Result<Vec<String>> {
     let mut sessions = db.prepare_cached(
         "SELECT session FROM runs WHERE ended IS NULL
-         UNION SELECT runs.session FROM kept_runs JOIN runs ON runs.id = kept_runs.run",
+         UNION SELECT session FROM runs WHERE id IN (SELECT run FROM kept_runs)",
     )?;
     sessions
         .query_map([], |row| row.get(0))?
