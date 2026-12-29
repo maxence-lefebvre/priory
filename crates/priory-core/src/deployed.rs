@@ -6,6 +6,10 @@ use priory_factory::factory::{Deployed, Then};
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::collections::BTreeMap;
 
+mod unreadable;
+
+pub(crate) use unreadable::answered;
+
 /// One deployment's newest state, from the intake.
 pub(crate) const STATUS: &str = "github.deployment.status";
 /// A watched commit already live when the intake first read it.
@@ -28,11 +32,12 @@ const GIVE_UP_DAYS: u32 = 14;
 const MOST_DAYS: u32 = 90;
 /// How long an unreadable environment shows on the reason with no newer word of it.
 const UNREADABLE_HOURS: u32 = 26;
-/// How long an environment stays unreadable after a deploy's delay before a person is asked, so
-/// one failed read asks no one.
+/// How long an environment stays unreadable before a person is asked, so one failed read asks no
+/// one.
 const ASK_UNREADABLE_MINUTES: u32 = 60;
-/// The words only the ask of a deploy whose environment turned unreadable holds, so a read that
-/// shows the commit is not live withdraws it.
+/// The words the ask of an unreadable environment says of a hold whose commit was deployed. An ask
+/// from before the shared one holds them too, so a read that shows the commit is not live
+/// withdraws it.
 const UNSEEN: &str = "so a rollback would go unseen";
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
@@ -98,11 +103,8 @@ pub(crate) fn spec(
         Ok(spec) => spec,
         Err(error) => return Ok(Err(error)),
     };
-    if let Some(why) = unreadable(tx, &spec.repo, &spec.environment)? {
-        return Ok(Err(format!(
-            "cannot read deployments of {} in {}: {why}",
-            spec.environment, spec.repo
-        )));
+    if let Some(why) = unreadable::refused(tx, &spec.repo, &spec.environment)? {
+        return Ok(Err(why));
     }
     Ok(Ok(spec))
 }
@@ -342,7 +344,8 @@ pub(crate) fn judge(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
     }
     let sha = row.sha.clone().unwrap_or_default();
     let live = live(tx, &row.repo, &row.environment, &sha)?;
-    let unreadable = unreadable(tx, &row.repo, &row.environment)?;
+    let unreadable =
+        unreadable::outage(tx, &row.repo, &row.environment)?.map(|outage| outage.error);
     // Each write only when something changed, so a hold judged on every tick bumps nothing.
     tx.execute(
         "UPDATE deploy_holds SET
@@ -371,6 +374,7 @@ pub(crate) fn judge(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
     if unreadable.is_some() {
         return Ok(());
     }
+    unreadable::recovered(tx, hold)?;
     if live.deployed.is_none() {
         withdraw_unseen(tx, hold)?;
     }
@@ -571,28 +575,6 @@ fn normalized(time: &str) -> String {
     seconds(time)
 }
 
-/// Why the intake last could not read `environment` of `repo`, when it said so less than
-/// `UNREADABLE_HOURS` ago and no `read` event since says it read it again. A status event does
-/// not: it may be an old one, published after the outage.
-fn unreadable(tx: &Transaction, repo: &str, environment: &str) -> rusqlite::Result<Option<String>> {
-    tx.query_row(
-        &format!(
-            "SELECT json_extract(data, '$.error') FROM inbox AS failed
-             WHERE type = ?1 AND json_extract(data, '$.repo') = ?3
-             AND json_extract(data, '$.environment') = ?4
-             AND julianday('now') - julianday(json_extract(data, '$.time')) < {UNREADABLE_HOURS} / 24.0
-             AND NOT EXISTS (SELECT 1 FROM inbox AS read WHERE read.seq > failed.seq
-               AND read.type = ?2 AND json_extract(read.data, '$.repo') = ?3
-               AND json_extract(read.data, '$.environment') = ?4)
-             ORDER BY seq DESC LIMIT 1"
-        ),
-        params![UNREADABLE, READ, repo, environment],
-        |row| row.get(0),
-    )
-    .optional()
-    .map(Option::flatten)
-}
-
 /// Judges each open deploy hold that a message about `resources` concerns: its environment's
 /// deployment events, or its pull request's close.
 pub(crate) fn event(tx: &Transaction, resources: &[String]) -> rusqlite::Result<()> {
@@ -615,7 +597,8 @@ pub(crate) fn event(tx: &Transaction, resources: &[String]) -> rusqlite::Result<
 }
 
 /// Judges each open deploy hold whose delay has passed, which meets it unless the inbox now says
-/// otherwise, then asks a person once about each whose deploy has not come by its give-up time.
+/// otherwise, then asks a person once about each environment unreadable for an hour, and once
+/// about each hold whose deploy has not come by its give-up time.
 /// The hold keeps waiting: a deploy before the answer still releases it.
 pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
     let passed: Vec<i64> = tx
@@ -630,28 +613,19 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
     for hold in passed {
         judge(tx, hold)?;
     }
+    unreadable::ask(tx)?;
     let late: Vec<(i64, i64, String)> = tx
         .prepare(&format!(
             "SELECT holds.id, holds.task, d.repo, d.environment, d.sha, d.pull_request,
-               d.give_up_days, holds.reason, d.deployed, d.unreadable
+               d.give_up_days, holds.reason
              FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
              JOIN tasks ON tasks.id = holds.task
              WHERE holds.released IS NULL AND holds.met IS NULL
              AND holds.ask IS NULL AND tasks.state = 'held'
-             AND ((d.deployed IS NULL AND d.give_up <= {NOW})
-               -- Deployed and past its delay, but unreadable for a while: it may never be read again.
-               OR (d.deployed IS NOT NULL AND d.unreadable IS NOT NULL AND holds.until <= {NOW}
-                 AND EXISTS (SELECT 1 FROM inbox AS failed WHERE failed.type = ?1
-                   AND json_extract(failed.data, '$.repo') = d.repo
-                   AND json_extract(failed.data, '$.environment') = d.environment
-                   AND julianday('now') - julianday(json_extract(failed.data, '$.time'))
-                     >= {ASK_UNREADABLE_MINUTES} / 1440.0
-                   AND NOT EXISTS (SELECT 1 FROM inbox AS read WHERE read.seq > failed.seq
-                     AND read.type = ?2 AND json_extract(read.data, '$.repo') = d.repo
-                     AND json_extract(read.data, '$.environment') = d.environment))))
+             AND d.deployed IS NULL AND d.give_up <= {NOW}
              ORDER BY holds.id"
         ))?
-        .query_map(params![UNREADABLE, READ], |row| {
+        .query_map([], |row| {
             let (task, repo, environment): (i64, String, String) =
                 (row.get(1)?, row.get(2)?, row.get(3)?);
             let what = match row.get::<_, Option<String>>(4)? {
@@ -662,17 +636,9 @@ pub(crate) fn due(tx: &Transaction) -> rusqlite::Result<()> {
                 ),
             };
             let (days, reason): (i64, String) = (row.get(6)?, row.get(7)?);
-            let (deployed, unreadable): (Option<String>, Option<String>) =
-                (row.get(8)?, row.get(9)?);
-            let question = match (deployed, unreadable) {
-                (Some(deployed), Some(why)) => format!(
-                    "{what} was deployed to {environment} at {}, and its delay has passed, but the intake cannot read deployments of {environment} since ({why}), {UNSEEN}. Task {task} waits on it: {reason}. It keeps waiting until the intake reads them or you answer. Release the task, or drop it?",
-                    seconds(&deployed)
-                ),
-                _ => format!(
-                    "{what} is still not live in {environment} after {days} days, and task {task} waits on it: {reason}. It keeps waiting until you answer. Release the task, or drop it?"
-                ),
-            };
+            let question = format!(
+                "{what} is still not live in {environment} after {days} days, and task {task} waits on it: {reason}. It keeps waiting until you answer. Release the task, or drop it?"
+            );
             Ok((row.get(0)?, task, question))
         })?
         .collect::<rusqlite::Result<_>>()?;

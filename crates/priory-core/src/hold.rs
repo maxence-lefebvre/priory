@@ -1864,9 +1864,10 @@ pub(crate) fn of_ask(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<i64>
     .optional()
 }
 
-/// Applies a person's answer to a hold's ask: `release` or `drop`.
+/// Applies a person's answer to a hold's ask: `release` or `drop`, or `wait on <environment>`
+/// for the ask of an environment the intake cannot read.
 pub(crate) fn answered(tx: &Transaction, id: i64, answer: &str) -> rusqlite::Result<()> {
-    if crate::spend::answered(tx, id, answer)? {
+    if crate::spend::answered(tx, id, answer)? || crate::deployed::answered(tx, id, answer)? {
         return Ok(());
     }
     match answer {

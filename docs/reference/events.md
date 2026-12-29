@@ -627,7 +627,7 @@ of the pull request that stands for it. Subject: `owner/name@<environment>`. Its
 ### `github.deployment.unreadable`
 
 One message when a watched environment turns unreadable, then one a UTC day while it stays so, even
-across intake restarts: GitHub answered 401, 403 or 404, but not for a
+across intake restarts, and one when its cause changes: GitHub answered 401, 403 or 404, but not for a
 rate limit, or the list was empty and the environment does not exist. Subject:
 `owner/name@<environment>`. Its fields:
 
@@ -636,6 +636,10 @@ rate limit, or the list was empty and the environment does not exist. Subject:
 | `repo` | string | `owner/name` |
 | `environment` | string | The GitHub environment |
 | `error` | string | What GitHub or the intake said |
+| `cause` | string | `token` for a 401, `permission` for a 403, `repository` for a 404, or `environment` when the repository has no environment of that name |
+| `permission` | string | With `permission`: what the refused call needs, `Deployments: read`, `Contents: read` or `Actions: read` |
+| `environments` | array of strings | With `environment`: the repository's environments, at most 100. Absent when GitHub refused them |
+| `environment_count` | integer | With `environments`: how many the repository has, more than listed past 100 |
 | `since` | RFC 3339 | When the environment turned unreadable |
 | `time` | RFC 3339 | When the intake read it |
 
@@ -644,6 +648,9 @@ rate limit, or the list was empty and the environment does not exist. Subject:
   "repo": "acme/shop",
   "environment": "production",
   "error": "acme/shop has no environment production",
+  "cause": "environment",
+  "environments": ["production-eu", "staging"],
+  "environment_count": 2,
   "since": "2026-12-24T11:00:00Z",
   "time": "2026-12-24T11:00:00Z"
 }
@@ -653,7 +660,7 @@ rate limit, or the list was empty and the environment does not exist. Subject:
 
 One message when the intake read a watched environment: its first good read, the first after the
 environment was unreadable, and each time the watched commits GitHub does not
-know change. It comes after the statuses of that read. Only it ends what a
+know or the repository's environments change. It comes after the statuses of that read. Only it ends what a
 [`github.deployment.unreadable`](#githubdeploymentunreadable) said, since a status may be an old
 one. Subject:
 `owner/name@<environment>`. Its fields:
@@ -663,6 +670,8 @@ one. Subject:
 | `repo` | string | `owner/name` |
 | `environment` | string | The GitHub environment |
 | `unknown` | array of strings | The watched commits that GitHub's compare answered 404 or 422 for, such as a branch commit lost in a squash merge |
+| `environments` | array of strings | The repository's environments, at most 100, read at most once an hour. Absent when GitHub refused them |
+| `environment_count` | integer | With `environments`: how many the repository has, more than listed past 100 |
 | `time` | RFC 3339 | When the intake read it |
 
 ```json
@@ -670,6 +679,8 @@ one. Subject:
   "repo": "acme/shop",
   "environment": "production",
   "unknown": ["4b2ee8e"],
+  "environments": ["production", "staging"],
+  "environment_count": 2,
   "time": "2026-12-24T11:01:00Z"
 }
 ```
