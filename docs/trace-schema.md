@@ -278,11 +278,28 @@ the kept run.
 
 | Field    | Required | Meaning |
 | -------- | -------- | ------- |
-| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `kit`: it started with another kit |
+| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `sandbox`: it started in another sandbox or `network` list than a new run would get. `kit`: it started with another kit |
 | `why`    | yes      | The reason in words. For `filter`, the filter's refusal |
 
 ```json
 { "reason": "filter", "why": "runner desktop's filter !project=oss holds it until 18:00" }
+```
+
+## `factory.sandbox.refused`
+
+The proxy of a jailed run whose sandbox sets `network` refused a connection, once per host and
+port for each run. Carries the task fields and `run`. See
+[sandboxes.md](daemon/sandboxes.md#what-a-jailed-run-reaches).
+
+| Field    | Required | Meaning |
+| -------- | -------- | ------- |
+| `host`   | yes      | The host the connection asked for, as the run sent it, up to 300 characters |
+| `port`   | yes      | Its port |
+| `reason` | yes      | Why the proxy refused it, such as `not in the sandbox's network list` |
+| `asker`  | no       | The command line in the jail that opened the connection, as the jail's relay read it, up to 200 characters |
+
+```json
+{ "host": "registry.npmjs.org", "port": 443, "reason": "not in the sandbox's network list", "asker": "node /usr/bin/pnpm install" }
 ```
 
 ## `factory.task.reopened`

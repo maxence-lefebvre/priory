@@ -974,6 +974,7 @@ what Priory gives it and the paths below, each at the same path as outside. See
 | --- | ---- | -------- | ------- |
 | `env` | array of strings | no | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`, `XDG_RUNTIME_DIR` and Priory's own. |
 | `kind` | `bwrap` | yes | `bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program. |
+| `network` | array of strings | no | The hosts the run reaches, each a name such as `api.anthropic.com`, or `*.` and a name for every name under it, with `:port` when not 443. Set, even empty, the jail has no network of its own and reaches these hosts only, through Priory's proxy. Unset, the run shares the host's network. |
 | `read` | array of strings | no | Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when unset. |
 | `write` | array of strings | no | Paths bound read-write, each absolute or under `~/`. A missing path is skipped. None when unset. |
 <!-- /keys -->
@@ -984,6 +985,7 @@ kind = "bwrap"
 read = ["~/.cargo", "~/.rustup", "~/.gitconfig"]
 write = ["~/.cache/sccache"]
 env = ["RUSTC_WRAPPER", "SCCACHE_DIR"]
+network = ["api.anthropic.com", "github.com", "api.github.com", "index.crates.io", "static.crates.io"]
 ```
 
 ## `[secrets.<name>]`
