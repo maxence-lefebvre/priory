@@ -5,7 +5,8 @@ worktree and the few files it needs, and not the rest of the person's machine. I
 ways to build the sandbox, then holds the slices still to build and the open questions they need.
 
 Status: partly built. The first slice, a bubblewrap jail per workflow, is built, and
-[sandboxes.md](../daemon/sandboxes.md) describes it. None of the later slices is built. The
+[sandboxes.md](../daemon/sandboxes.md) describes it. Later slices 1 and 2, a network allowlist and a
+socket per run, are built for a sandbox that sets `network`. The other later slices are not built. The
 maintainer approved bubblewrap (LGPL-2.1) as a runtime requirement on 2026-11-23, for factories
 that turn a sandbox on only.
 
@@ -178,7 +179,8 @@ Built: [sandboxes.md](../daemon/sandboxes.md#when-the-runner-cannot-jail) descri
 ### What the jail does not stop
 
 Built: [sandboxes.md](../daemon/sandboxes.md#what-the-jail-does-not-stop) lists it. Later slice 1
-closes the network, later slice 2 the socket, and open question 2 asks about the clone.
+closes the network and later slice 2 the socket, for a sandbox that sets `network`. Open question 2
+asks about the clone.
 
 ## The first slice: a bubblewrap jail per workflow
 
@@ -186,13 +188,17 @@ Built: [sandboxes.md](../daemon/sandboxes.md) describes it.
 
 ## Later slices
 
-1. **A network allowlist.** Not built. A sandbox gains `network = ["api.anthropic.com",
+1. **A network allowlist.** Built:
+   [sandboxes.md](../daemon/sandboxes.md#what-a-jailed-run-reaches) describes it. The proxy runs in
+   the pane as the jail's parent, not in the daemon, so a run keeps its network while the daemon
+   restarts. Refused hosts are trace records, read from the trace, so no table was added. A sandbox gains `network = ["api.anthropic.com",
    "github.com"]`. The jail cuts the network with `--unshare-net` and binds in the unix sockets of a
    proxy the daemon runs on the host, which allows those hosts only, as
    [sandbox-runtime](https://github.com/anthropic-experimental/sandbox-runtime) does. Each refused
    host leaves a trace record. This is the network half of
    [agent-credentials.md](agent-credentials.md)'s later slice 2.
-2. **A socket per run.** Not built. The daemon binds one socket per jailed run, which takes only
+2. **A socket per run.** Built, for a sandbox that sets `network` only, so a sandbox without it
+   runs as before: [sandboxes.md](../daemon/sandboxes.md#the-runs-own-socket). The daemon binds one socket per jailed run, which takes only
    that session's hooks and tool calls, and binds it in in place of the shared one. A line that
    names another session, or a person's verb, is refused there.
 3. **The harness's own sandbox, on macOS.** Not built. A sandbox with `kind = "harness"` writes the

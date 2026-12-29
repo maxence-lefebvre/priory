@@ -354,6 +354,18 @@
       },
       "type": "object"
     },
+    "Daemon": {
+      "additionalProperties": false,
+      "description": "Which parts of its passes the daemon skips while they have nothing new to read.",
+      "properties": {
+        "skip_quiet": {
+          "default": false,
+          "description": "Whether a pass skips each part, such as the repeats of the desk's items, while no table it\nread changed since it last ran and its next due time has not come. Every 30 seconds a pass\nruns every part, and logs each one that found work the passes before it skipped. False\nwhen unset.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Decision": {
       "additionalProperties": false,
       "description": "A decision model: a command that answers typed questions with probabilities, and how much of\nits answer Priory trusts.",
@@ -1223,6 +1235,17 @@
           ],
           "description": "`bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program."
         },
+        "network": {
+          "default": null,
+          "description": "The hosts the run reaches, each a name such as `api.anthropic.com`, or `*.` and a name for\nevery name under it, with `:port` when not 443. Set, even empty, the jail has no network of\nits own and reaches these hosts only, through Priory's proxy. Unset, the run shares the\nhost's network.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "read": {
           "default": [],
           "description": "Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when\nunset.",
@@ -2023,6 +2046,14 @@
         "string",
         "null"
       ]
+    },
+    "daemon": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Daemon"
+        }
+      ],
+      "description": "Which parts of its passes the daemon skips while they have nothing new to read; each pass\nruns every part when unset."
     },
     "decisions": {
       "allOf": [

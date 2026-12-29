@@ -278,11 +278,28 @@ the kept run.
 
 | Field    | Required | Meaning |
 | -------- | -------- | ------- |
-| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `kit`: it started with another kit |
+| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `sandbox`: it started in another sandbox or `network` list than a new run would get. `kit`: it started with another kit |
 | `why`    | yes      | The reason in words. For `filter`, the filter's refusal |
 
 ```json
 { "reason": "filter", "why": "runner desktop's filter !project=oss holds it until 18:00" }
+```
+
+## `factory.sandbox.refused`
+
+The proxy of a jailed run whose sandbox sets `network` refused a connection, once per host and
+port for each run. Carries the task fields and `run`. See
+[sandboxes.md](daemon/sandboxes.md#what-a-jailed-run-reaches).
+
+| Field    | Required | Meaning |
+| -------- | -------- | ------- |
+| `host`   | yes      | The host the connection asked for, as the run sent it, up to 300 characters |
+| `port`   | yes      | Its port |
+| `reason` | yes      | Why the proxy refused it, such as `not in the sandbox's network list` |
+| `asker`  | no       | The command line in the jail that opened the connection, as the jail's relay read it, up to 200 characters |
+
+```json
+{ "host": "registry.npmjs.org", "port": 443, "reason": "not in the sandbox's network list", "asker": "node /usr/bin/pnpm install" }
 ```
 
 ## `factory.task.reopened`
@@ -435,6 +452,17 @@ A person handed an open ask to its task's lead (see
 { "ask": "1", "revision": 1, "lead": "lead", "by": "me", "task": "1", "key": "cli:1" }
 ```
 
+## `factory.desk.taken_back`
+
+A person took a routed ask back from its lead. Its lead tasks with no live run were dropped, and a
+running one goes on to an answer that is refused (see
+[tools.md](daemon/tools.md#hand-an-ask-to-the-lead)). It has the fields of
+`factory.desk.handed_over`: `lead` is the lead that no longer answers it.
+
+```json
+{ "ask": "1", "revision": 1, "lead": "lead", "by": "me", "task": "1", "key": "cli:1" }
+```
+
 ## `factory.task.progressed`
 
 A task's progress changed, through the `progress` tool or `priory progress`. Carries the task
@@ -549,14 +577,18 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 
 ## `factory.guide.called`
 
-A run that wrote, or failed to write, the review guide of a task's pull request. Carries the task
-fields, `harness`, `model` and `tokens`. It is priced as a summarizer call is, so costs, spend caps
-and usage count it. Priory writes these as [guides](daemon/guides.md) describes.
+A run that wrote, or failed to write, a review guide. For a task's pull request it carries the task
+fields; for a pull request no task holds, `repo` and `pull_request` in their place. Both carry
+`harness`, `model` and `tokens`. It is priced as a summarizer call is, so costs, spend caps and
+usage count it. A record with no task counts against the factory's caps, not a lane's or a
+trigger's. Priory writes these as [guides](daemon/guides.md) describes.
 
 | Field      | Required | Meaning |
 | ---------- | -------- | ------- |
 | `status`   | yes      | `written`; `refused` when the guide failed its checks; `failed` when the run failed or was stopped. Why stays on the guide, since it quotes the run's text |
 | `cost_usd` | no       | The cost the harness reported for the run |
+| `repo`     | no       | The pull request's repository, `owner/name`, when no task holds it |
+| `pull_request` | no   | The pull request's number, when no task holds it |
 
 ```json
 { "status": "written", "cost_usd": 0.0041 }

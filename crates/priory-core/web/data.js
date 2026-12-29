@@ -1,21 +1,24 @@
 // The app's QueryClient, its copy on this device, and its refreshes.
 import { heldUntil } from "./asks.js";
 import { client, heldRevision, moved, params, refreshMounted, restore, snapshot } from "./queries.js";
-import { EARLIER_SNAPSHOT, SNAPSHOT, api, failureWords, onSignOut, refuse, session, setFailed } from "./session.js";
+import { EARLIER_SNAPSHOT, SNAPSHOT, api, earlyStart, failureWords, onSignOut, refuse, session, setFailed } from "./session.js";
+import { shown } from "./shown.js";
 import { store } from "./store.js";
 
 // When the last read of the desk that succeeded began: a change between that read and the visit still
 // marks its task next time.
-let shown = null;
-export const deskShownAt = () => shown;
+let deskShown = null;
+export const deskShownAt = () => deskShown;
 
 export const cache = client({
   api: (path, signal) => {
-    if (path.startsWith("/api/asks")) return api(path, signal).then((body) => heldUntil(body, Date.now()));
+    // A read boot.js started answered as it began, so a held answer counts down from then.
+    const early = earlyStart(path);
+    if (path.startsWith("/api/asks")) return api(path, signal).then((body) => heldUntil(body, early ?? Date.now()));
     if (path !== "/api/desk") return api(path, signal);
-    const at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    const at = new Date(early ?? Date.now()).toISOString().replace(/\.\d+Z$/, "Z");
     return api(path, signal).then((reply) => {
-      shown = at;
+      deskShown = at;
       return reply;
     });
   },
@@ -38,29 +41,40 @@ for (const key of [SNAPSHOT, EARLIER_SNAPSHOT]) {
 }
 
 // The listings and their times go in one value, so a full storage never pairs old data with a new time.
-let keeping = false;
+// Writing it costs as much as drawing a refresh, so it waits for the tab to hide, or for a quiet moment
+// at most every KEEP_EVERY ms.
+const KEEP_EVERY = 30000;
 let unkept = false;
 cache.getQueryCache().subscribe((event) => {
-  if (event.type !== "updated") return;
-  unkept ||= event.action.type === "success";
-  // A failed or cancelled read may be the last one the others waited for.
-  if (!unkept || keeping) return;
-  keeping = true;
-  setTimeout(() => {
-    keeping = false;
-    // Once per refresh: the read still in flight keeps them all as it ends.
-    if (!unkept || cache.isFetching() || !session.get().token) return;
-    unkept = false;
-    try {
-      localStorage.setItem(SNAPSHOT, JSON.stringify(snapshot(cache)));
-    } catch {}
-  });
+  unkept ||= event.type === "updated" && event.action.type === "success";
 });
+const keep = () => {
+  if (!unkept || !session.get().token) return;
+  unkept = false;
+  try {
+    localStorage.setItem(SNAPSHOT, JSON.stringify(snapshot(cache)));
+  } catch {}
+};
+const idle = globalThis.requestIdleCallback ?? ((run) => setTimeout(run));
+// A refresh still in flight is kept by the next tick, once all its reads landed.
+setInterval(() => unkept && !cache.isFetching() && idle(keep), KEEP_EVERY).unref?.();
+shown.subscribe(() => shown.get() || keep());
+globalThis.addEventListener?.("pagehide", keep);
 onSignOut(() => cache.clear());
 
 export const revision = () => (session.get().token ? heldRevision(cache) : undefined);
 export const refresh = async () => Boolean(session.get().token) && refreshMounted(cache);
 export const reread = async () => Boolean(session.get().token) && moved(cache);
+
+/**
+ * The browser's word that the connection went or came back: the page says it is offline at once, not
+ * only at its next failed read, and reads again on the way back, which clears it once a read lands.
+ */
+function watchConnection(target) {
+  target?.addEventListener?.("offline", () => setFailed(failureWords(new TypeError())));
+  target?.addEventListener?.("online", () => { refresh(); });
+}
+watchConnection(globalThis.window);
 
 // Which rows and which report the page asks the server for.
 export const asked = store(params());

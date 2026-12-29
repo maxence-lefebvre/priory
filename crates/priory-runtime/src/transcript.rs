@@ -138,6 +138,29 @@ fn tail_of(path: &Path, bytes: u64) -> Option<Usage> {
     usage(path, length.saturating_sub(bytes))
 }
 
+/// The error of the API error that ended the last turn of the Claude Code transcript at `path`:
+/// its last message of the main conversation is one Claude wrote itself, as model `<synthetic>`
+/// with `isApiErrorMessage`. `None` when a later message came, or the file cannot be read.
+pub fn api_error(path: &Path) -> Option<String> {
+    let mut file = open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(size.saturating_sub(TAIL))).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let last = bytes
+        .split(|&byte| byte == b'\n')
+        .rev()
+        .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
+        .find(|entry| {
+            (entry["type"] == "user" || entry["type"] == "assistant")
+                && entry["isSidechain"] != true
+        })?;
+    (last["type"] == "assistant"
+        && last["message"]["model"] == "<synthetic>"
+        && last["isApiErrorMessage"] == true)
+        .then(|| last["error"].as_str().unwrap_or("unknown").to_owned())
+}
+
 /// The tokens of a Codex session file's `token_count` events read so far.
 #[derive(Default)]
 struct Codex {
@@ -474,6 +497,28 @@ mod tests {
                 proptest::prop_assert_eq!(read.model.as_deref(), Some("claude-opus-5-5"));
             }
         }
+    }
+
+    #[test]
+    fn an_api_error_counts_only_while_no_message_follows_it() {
+        let path =
+            std::env::temp_dir().join(format!("priory-api-error-{}.jsonl", std::process::id()));
+        let error = r#"{"type":"assistant","isApiErrorMessage":true,"error":"server_error","message":{"model":"<synthetic>","content":[]}}"#;
+        let user = r#"{"type":"user","message":{"role":"user","content":"go on"}}"#;
+        let side = r#"{"type":"user","isSidechain":true,"message":{"content":"sub"}}"#;
+        let cases = [
+            (
+                vec![user, error, r#"{"type":"cost-state"}"#, side],
+                Some("server_error"),
+            ),
+            (vec![error, user], None),
+            (vec![user], None),
+        ];
+        for (lines, want) in cases {
+            std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+            assert_eq!(api_error(&path).as_deref(), want, "{lines:?}");
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

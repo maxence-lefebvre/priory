@@ -92,6 +92,14 @@ impl Factory {
         Some((name.as_str(), sandbox))
     }
 
+    /// Whether any workflow turns on a sandbox with a network list.
+    pub fn networked(&self) -> bool {
+        self.workflows
+            .keys()
+            .filter_map(|name| self.sandbox_of(name))
+            .any(|(_, sandbox)| sandbox.network.is_some())
+    }
+
     /// Whether any workflow turns a sandbox on.
     pub fn sandboxed(&self) -> bool {
         self.workflows
@@ -233,6 +241,11 @@ impl Factory {
             .as_ref()
             .and_then(|settings| settings.value.notify.as_ref());
         notify.is_some_and(|notify| notify.desktop)
+    }
+
+    /// Whether the daemon skips the steps of a pass that have nothing new to read.
+    pub fn skip_quiet(&self) -> bool {
+        (self.settings.as_ref()).is_some_and(|settings| settings.value.daemon.skip_quiet)
     }
 
     /// How long an unacknowledged desk item waits before it notifies again.

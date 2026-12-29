@@ -20,6 +20,7 @@ mod description;
 mod diffs;
 mod files;
 mod guides;
+mod handovers;
 mod lines;
 mod pull_reviews;
 mod pulls;

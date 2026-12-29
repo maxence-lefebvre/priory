@@ -191,6 +191,9 @@ that writes the line to the socket itself."#,
 the daemon as a usage cap's reading of the run in `PRIORY_SESSION`, and sends nothing without one.
 It prints nothing and always exits 0.
 
+`StopFailure` is the hook Claude Code fires in place of `Stop` when an API error ends a turn. It
+sends the error, such as `server_error`, and sends nothing for a subagent's error.
+
 `PreToolUse --outside` is the `PreToolUse` hook of a person's own session. It denies a shell call
 that runs a verb only a person runs, and asks no daemon.
 
@@ -203,10 +206,33 @@ In a run, where `PRIORY_SESSION` is set, `SessionEnd --outside` does nothing, an
 process too."#,
         see: &[
             "daemon/signals.md",
+            "daemon/health.md#api-errors",
             "daemon/spend.md#where-the-reading-comes-from",
             "daemon/tools.md#the-outside-hook",
         ],
         flags: &[("--outside", "the hook of a person's own session")],
+    },
+    Command {
+        verb: "sandbox",
+        summary: "Runs the proxy or the relay of a jailed run's network",
+        usage: &[
+            "priory sandbox proxy SOCKET [--allow HOST]... -- COMMAND...",
+            "priory sandbox relay SOCKET -- COMMAND...",
+        ],
+        about: r#"Runs one end of the network of a jailed run whose sandbox sets `network`. The daemon starts both
+in the run's pane command; a person does not run them.
+
+`proxy` listens on the unix socket `SOCKET` on the host, runs `COMMAND`, the jail, and ends with
+it. It opens an HTTPS tunnel to each listed `HOST` only, and sends each host it refuses to the
+daemon once.
+
+`relay` runs inside the jail. It listens on the jail's loopback, carries each connection to the
+proxy at `SOCKET`, and runs `COMMAND` with `HTTPS_PROXY` and the other proxy variables set to it."#,
+        see: &["daemon/sandboxes.md#what-a-jailed-run-reaches"],
+        flags: &[(
+            "--allow HOST",
+            "a host of the sandbox's `network`, once each",
+        )],
     },
     Command {
         verb: "upgrade",

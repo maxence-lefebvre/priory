@@ -72,6 +72,10 @@ pub(super) struct Served {
     pub(super) remote: Remote,
     /// The repositories the factory names, which a pull request's review page may read.
     pub(super) repos: Vec<String>,
+    /// The factory's workflows, which decide whether a lead may take each ask on the desk.
+    pub(super) leads: crate::handover::Workflows,
+    /// The model a review guide's run uses, which a read with no guide names.
+    guide_model: String,
 }
 
 impl Served {
@@ -114,6 +118,8 @@ impl Served {
             },
             usage: crate::plan_usage::caps(factory),
             repos: repos(factory),
+            leads: factory.workflows.clone(),
+            guide_model: crate::guide::model(factory).0.to_owned(),
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),
             snapshots,
@@ -265,7 +271,12 @@ pub(super) fn route(
     });
     if matches!(
         Write::of(path),
-        Some(Write::WithdrawAnswer(..) | Write::Review(_, super::reviews::Act::Withdraw(_)))
+        Some(
+            Write::WithdrawAnswer(..)
+                | Write::WithdrawHandover(..)
+                | Write::WithdrawAck(_)
+                | Write::Review(_, super::reviews::Act::Withdraw(_))
+        )
     ) {
         return Reply {
             headers: Cow::Borrowed("Allow: DELETE\r\n"),
@@ -364,6 +375,7 @@ pub(super) fn route(
                     }
                 }
                 desk["abbots"] = served.abbots.waiting(db, &desk)?;
+                crate::handover::desk_leads(db, &mut desk, &served.leads)?;
                 Ok(Some(desk))
             })
         }
@@ -481,7 +493,7 @@ pub(super) fn route(
         },
         "/api/history" => match (crate::history::Asked::of(query), intake::now()) {
             (Ok(asked), Ok(now)) => listing::revised(db, "history", |db| {
-                crate::history::page(db, &served.book, &asked, now).map(Some)
+                crate::history::page(db, &served.book, &served.leads, &asked, now).map(Some)
             }),
             (Err(refusal), _) => return Reply::error(400, &refusal),
             (_, Err(error)) => return Reply::error(500, &error),
@@ -503,11 +515,9 @@ pub(super) fn route(
         {
             return remote_task(db, home, &path["/api/tasks/".len()..]);
         }
-        _ if let Some((task, "guide")) = path
-            .strip_prefix("/api/tasks/")
-            .and_then(|rest| rest.split_once('/')) =>
-        {
-            return super::guides::read(db, home, task, query);
+        _ if let Some((owner, super::guides::Act::Start)) = super::guides::Act::under(path) => {
+            let model = &served.guide_model;
+            return super::guides::read(db, home, &served.repos, &owner, query, model);
         }
         _ if let Some(rest) = path.strip_prefix("/api/pulls/") => {
             return super::pulls::route(db, home, &served.repos, rest, query);

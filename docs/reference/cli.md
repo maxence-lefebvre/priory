@@ -131,6 +131,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory journal`](#priory-journal) | Reads and writes a trigger's journal |
 | [`priory mcp`](#priory-mcp) | Serves a run's or a person's MCP tools on stdio |
 | [`priory hook`](#priory-hook) | Sends a harness hook signal to the daemon |
+| [`priory sandbox`](#priory-sandbox) | Runs the proxy or the relay of a jailed run's network |
 | [`priory upgrade`](#priory-upgrade) | Upgrades or rolls back priory, and helps an automatic upgrade |
 <!-- /commands -->
 
@@ -1677,6 +1678,8 @@ Sends one of the harness's hook signals to the daemon.
 
 `StatusLine` is the status line command of a Claude run. It sends the `rate_limits` of its input to the daemon as a usage cap's reading of the run in `PRIORY_SESSION`, and sends nothing without one. It prints nothing and always exits 0.
 
+`StopFailure` is the hook Claude Code fires in place of `Stop` when an API error ends a turn. It sends the error, such as `server_error`, and sends nothing for a subagent's error.
+
 `PreToolUse --outside` is the `PreToolUse` hook of a person's own session. It denies a shell call that runs a verb only a person runs, and asks no daemon.
 
 `SessionEnd --outside` is the `SessionEnd` hook of a person's own session. It asks the daemon to release the keys the session claimed with the `claim` tool, prints nothing and always exits 0. Without a daemon, the claims lapse at their time.
@@ -1687,7 +1690,24 @@ In a run, where `PRIORY_SESSION` is set, `SessionEnd --outside` does nothing, an
 | ---- | ------- |
 | `--outside` | The hook of a person's own session |
 
-See [Signals](../daemon/signals.md), [Spend caps: Where the reading comes from](../daemon/spend.md#where-the-reading-comes-from) and [Tools: The outside hook](../daemon/tools.md#the-outside-hook).
+See [Signals](../daemon/signals.md), [Health: API errors](../daemon/health.md#api-errors), [Spend caps: Where the reading comes from](../daemon/spend.md#where-the-reading-comes-from) and [Tools: The outside hook](../daemon/tools.md#the-outside-hook).
+
+### `priory sandbox`
+
+- `priory sandbox proxy SOCKET [--allow HOST]... -- COMMAND...`
+- `priory sandbox relay SOCKET -- COMMAND...`
+
+Runs one end of the network of a jailed run whose sandbox sets `network`. The daemon starts both in the run's pane command; a person does not run them.
+
+`proxy` listens on the unix socket `SOCKET` on the host, runs `COMMAND`, the jail, and ends with it. It opens an HTTPS tunnel to each listed `HOST` only, and sends each host it refuses to the daemon once.
+
+`relay` runs inside the jail. It listens on the jail's loopback, carries each connection to the proxy at `SOCKET`, and runs `COMMAND` with `HTTPS_PROXY` and the other proxy variables set to it.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--allow HOST` | A host of the sandbox's `network`, once each |
+
+See [Sandboxes: What a jailed run reaches](../daemon/sandboxes.md#what-a-jailed-run-reaches).
 
 ### `priory upgrade`
 
