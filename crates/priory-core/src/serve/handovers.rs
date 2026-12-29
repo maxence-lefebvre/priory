@@ -15,31 +15,55 @@ pub(super) fn write(db: &Connection, home: &Path, body: &[u8]) -> Reply {
         Ok(body) => body,
         Err(error) => return Reply::error(400, &error.to_string()),
     };
+    if body
+        .person
+        .as_deref()
+        .is_some_and(|person| person.trim().is_empty())
+    {
+        return Reply::error(
+            400,
+            "person is blank: name who it is, or leave it out for me",
+        );
+    }
     if body.asks.is_empty() || body.asks.len() > MOST {
         return Reply::error(400, &format!("send 1 to {MOST} asks"));
     }
     let mut handed = Vec::new();
     let mut refused = Vec::new();
+    let mut unknown = Vec::new();
+    let mut unsent = Vec::new();
     for ask in body.asks {
         let id = match &ask.id {
             SnoozeId::Number(id) => Value::from(*id),
             SnoozeId::Name(name) => Value::from(name.as_str()),
         };
-        match one(db, home, ask, body.person.clone(), body.hold_ms) {
-            Ok(ok) => handed.push(json!({ "id": id, "ok": ok })),
-            Err(reply) => {
-                let error = serde_json::from_slice::<Value>(&reply.body)
-                    .ok()
-                    .and_then(|body| body["error"].as_str().map(str::to_owned))
-                    .unwrap_or_default();
-                refused.push(json!({ "id": id, "status": reply.status, "error": error }));
+        // Once the daemon is gone or slow, the rest wait for the person to send them again.
+        if !unknown.is_empty() || !unsent.is_empty() {
+            unsent.push(id);
+            continue;
+        }
+        let reply = match one(db, home, ask, body.person.clone(), body.hold_ms) {
+            Ok(ok) => {
+                handed.push(json!({ "id": id, "ok": ok }));
+                continue;
             }
+            Err(reply) => reply,
+        };
+        let error = serde_json::from_slice::<Value>(&reply.body)
+            .ok()
+            .and_then(|body| body["error"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        match reply.status {
+            503 => unsent.push(id),
+            504 => {
+                unknown.push(json!({ "id": id, "error": format!("it may still apply: {error}") }))
+            }
+            status => refused.push(json!({ "id": id, "status": status, "error": error })),
         }
     }
-    Reply::json(
-        200,
-        json!({ "handed": handed, "refused": refused }).to_string(),
-    )
+    let reply =
+        json!({ "handed": handed, "refused": refused, "unknown": unknown, "unsent": unsent });
+    Reply::json(200, reply.to_string())
 }
 
 /// Hands one ask over as `POST /api/asks/{id}/handover` does, and returns its `ok`, or the reply

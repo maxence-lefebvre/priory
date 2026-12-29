@@ -338,6 +338,24 @@ pub(crate) fn drop_lead(tx: &Transaction, ask: i64, why: &str) -> rusqlite::Resu
     Ok(())
 }
 
+/// Drops each lead task of `ask` that has not ended and has no live run, whatever its state: a
+/// person took the ask back. A running one goes on, and its answer is refused.
+pub(crate) fn drop_idle_leads(tx: &Transaction, ask: i64, why: &str) -> rusqlite::Result<()> {
+    let idle = tx
+        .prepare(
+            "SELECT id FROM tasks WHERE trigger = ?1
+               AND state NOT IN ('done', 'failed', 'dropped')
+               AND key LIKE 'priory:ask:' || ?2 || ':%'
+               AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id AND runs.ended IS NULL)",
+        )?
+        .query_map(params![LEAD_TRIGGER, ask], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for task in idle {
+        crate::hold::drop_task(tx, task, why)?;
+    }
+    Ok(())
+}
+
 /// The confidence and rationale the result of `run` stated, if any.
 pub(super) fn stated_by(
     tx: &Transaction,

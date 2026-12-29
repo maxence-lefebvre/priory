@@ -323,6 +323,8 @@ pub(super) struct AckBody {
     pub(super) kind: String,
     pub(super) id: SnoozeId,
     pub(super) person: Option<String>,
+    /// The desk's `mark` of the item the page shows: a newer occurrence is refused.
+    pub(super) mark: Option<String>,
     /// The same for each send of one press, which an undo of a held Seen names.
     pub(super) call: Option<uuid::Uuid>,
     /// How long the daemon holds the Seen, which `DELETE /api/ack/{call}` withdraws until then.

@@ -74,7 +74,14 @@ fn journal(db: &Connection, id: &str, at: &str) {
 
 fn read(db: &Connection, query: &str) -> Value {
     let asked = Asked::of(query).unwrap();
-    page(db, &Book::default(), &asked, NOW.parse().unwrap()).unwrap()
+    page(
+        db,
+        &Book::default(),
+        &Default::default(),
+        &asked,
+        NOW.parse().unwrap(),
+    )
+    .unwrap()
 }
 
 fn lines(page: &Value) -> Vec<String> {

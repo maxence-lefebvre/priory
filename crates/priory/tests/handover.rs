@@ -925,3 +925,128 @@ fn the_endpoint_overturns_an_auto_answer_once_and_refuses_any_other() {
         .unwrap_or_else(|| panic!("{history:#}"));
     assert_eq!(auto["overturn_refusal"], error(&again.1));
 }
+
+#[test]
+fn a_direct_hand_over_or_a_take_back_ends_a_hand_over_held_on_the_ask() {
+    let setup = Setup::new("ends-held");
+
+    let held_a = setup.post("/api/asks/1/handover", &held(1, 3000, CALL));
+    setup.stdout(&["handover", "1"]);
+    let after_direct = setup.outcome(CALL);
+    // Another hold waits while the ask is routed, as a second device's could.
+    setup
+        .db()
+        .execute(
+            "INSERT INTO pending_acts (call, act, kind, item, revision, person, due)
+             VALUES (?1, 'handover', 'ask', '1', 1, 'bo',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+3 seconds'))",
+            [OTHER],
+        )
+        .unwrap();
+    let taken = setup.post("/api/asks/1/takeback", r#"{"revision": 1}"#);
+    std::thread::sleep(Duration::from_millis(3500));
+
+    assert_eq!(held_a.0, 200, "{}", held_a.1);
+    assert_eq!(after_direct, Some(Some("refused".to_owned())));
+    assert_eq!(taken.0, 200, "{}", taken.1);
+    assert_eq!(setup.outcome(OTHER), Some(Some("refused".to_owned())));
+    let why: String = setup
+        .db()
+        .query_row(
+            "SELECT why FROM pending_acts WHERE call = ?1",
+            [OTHER],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(why, "ask 1 was taken back by me");
+    assert_eq!(setup.ask(1).0, None, "the ask stays with the person");
+}
+
+#[test]
+fn a_take_back_drops_every_lead_task_with_no_live_run_and_leaves_a_running_one() {
+    let setup = Setup::new("drops-idle");
+    setup.stdout(&["handover", "1"]);
+    let db = setup.db();
+    // The lead task waits held, which a take-back of a queued task alone left alive.
+    db.execute_batch(
+        "UPDATE tasks SET state = 'held' WHERE key = 'priory:ask:1:1';
+         INSERT INTO holds (task, reason, kind, resume)
+           SELECT id, 'b', 'person', 'ready' FROM tasks WHERE key = 'priory:ask:1:1';",
+    )
+    .unwrap();
+
+    let taken = setup.post("/api/asks/1/takeback", r#"{"revision": 1}"#);
+
+    assert_eq!(taken.0, 200, "{}", taken.1);
+    assert_eq!(
+        setup.leads()[0],
+        ("priory:ask:1:1".to_owned(), "dropped".to_owned())
+    );
+    let open_holds: i64 = db
+        .query_row(
+            "SELECT count(*) FROM holds WHERE released IS NULL AND task =
+               (SELECT id FROM tasks WHERE key = 'priory:ask:1:1')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(open_holds, 0);
+    // A lead task with a live run goes on: only its answer is refused.
+    setup.stdout(&["handover", "1"]);
+    db.execute_batch(
+        "UPDATE tasks SET state = 'running' WHERE key = 'priory:ask:1:1' AND state = 'queued';
+         INSERT INTO runs (task, step, tmux, session, started)
+           SELECT id, 'answer', 't', 'lead-run', '2026-11-17T10:30:00Z' FROM tasks
+           WHERE key = 'priory:ask:1:1' AND state = 'running';",
+    )
+    .unwrap();
+    let again = setup.post("/api/asks/1/takeback", r#"{"revision": 1}"#);
+    assert_eq!(again.0, 200, "{}", again.1);
+    assert_eq!(
+        setup.leads().last().unwrap(),
+        &("priory:ask:1:1".to_owned(), "running".to_owned())
+    );
+}
+
+#[test]
+fn history_offers_an_overturn_only_where_the_route_takes_it() {
+    let setup = Setup::new("overturn-done");
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, changed)
+               VALUES (7, 'cli:7', 'implement', 'implement', 'done', 'cli', 'e7',
+                 '2026-11-17T09:00:00Z');
+             INSERT INTO asks (id, task, step, kind, question, options, answer, answered,
+               answered_by, created)
+               VALUES (12, 7, 'implement', 'agent', 'Retry?', '[\"yes\",\"no\"]', 'yes',
+                 '2026-11-17T10:12:00Z', 'auto', '2026-11-17T10:11:00Z');",
+        )
+        .unwrap();
+
+    let refused = setup.post("/api/asks/12/overturn", r#"{"text": "No."}"#);
+    let (_, history) = setup.send(
+        "GET",
+        "/api/history?since=2026-11-17T00:00:00Z",
+        &format!("Authorization: Bearer {TOKEN}\r\n"),
+        "",
+    );
+
+    assert_eq!(refused.0, 422, "{}", refused.1);
+    assert!(
+        error(&refused.1)
+            .as_str()
+            .unwrap()
+            .starts_with("task 7 is done and "),
+        "{}",
+        refused.1
+    );
+    let history: Value = serde_json::from_str(&history).unwrap();
+    let auto = history["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["ask"] == 12)
+        .unwrap_or_else(|| panic!("{history:#}"));
+    assert_eq!(auto["overturn_refusal"], error(&refused.1));
+}

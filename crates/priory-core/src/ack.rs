@@ -16,6 +16,9 @@ pub struct Ack {
 pub struct Item {
     pub kind: String,
     pub id: Value,
+    /// The occurrence the person saw, as the desk's `mark`: a newer one is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<String>,
 }
 
 /// Records that a person saw an alarm or a warning, without resolving it, and traces it. A second
@@ -38,6 +41,8 @@ pub(crate) struct Acked {
     pub(crate) kind: String,
     pub(crate) item: String,
     pub(crate) before: bool,
+    /// The occurrence it acknowledges, as the desk's `mark`.
+    pub(crate) mark: Option<String>,
 }
 
 /// As `ack`, in `tx`, which the caller commits.
@@ -46,7 +51,7 @@ pub(crate) fn ack_in(
     ack: &Ack,
     trace: &Trace,
 ) -> rusqlite::Result<Result<Acked, String>> {
-    let Item { kind, id } = &ack.ack;
+    let Item { kind, id, mark } = &ack.ack;
     let shown = text(id);
     let id = listed_id(tx, kind, id)?;
     let mut items = listing::rows(tx, &listing::desk_items(), [])?;
@@ -73,6 +78,12 @@ pub(crate) fn ack_in(
             if priority == "info" { "an" } else { "a" }
         )));
     }
+    let now = item["mark"].as_str();
+    if mark.is_some() && mark.as_deref() != now {
+        return Ok(Err(format!(
+            "{kind} {shown} is a new {priority} since it was seen: look at it, then press Seen again"
+        )));
+    }
     let item_text = text(&id);
     let acked = |reply: String, before: bool| {
         Ok(Ok(Acked {
@@ -80,6 +91,7 @@ pub(crate) fn ack_in(
             kind: kind.clone(),
             item: item_text.clone(),
             before,
+            mark: now.map(str::to_owned),
         }))
     };
     if let (Some(by), Some(at)) = (

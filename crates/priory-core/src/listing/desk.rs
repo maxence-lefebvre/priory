@@ -68,7 +68,7 @@ fn rank(items: &[Value]) -> Vec<Value> {
             let mut item = item.clone();
             let object = item.as_object_mut().expect("rows are objects");
             object.remove("ask_order");
-            object.remove("mark");
+            keep_mark(object);
             let acts = object.remove("acts").filter(|acts| !acts.is_null());
             object.insert("why".to_owned(), acts.unwrap_or(json!(why)));
             ((priority, acknowledged, order), item)
@@ -98,7 +98,19 @@ fn unlisted(item: &mut Value) {
     if item.get("kind").is_none_or(|kind| kind != "jam") {
         item.remove("title");
     }
-    item.remove("mark");
+    keep_mark(item);
+}
+
+/// Drops the `mark` of an item that takes no Seen. An alarm or a warning keeps it, which
+/// `POST /api/ack` sends back, so a Seen applies only to the occurrence the page showed.
+fn keep_mark(item: &mut serde_json::Map<String, Value>) {
+    let seen = matches!(
+        item.get("priority").and_then(Value::as_str),
+        Some("alarm" | "warning")
+    );
+    if !seen {
+        item.remove("mark");
+    }
 }
 
 /// The alarms, and the asks no lead holds, that no person acknowledged or snoozed at `now`, each

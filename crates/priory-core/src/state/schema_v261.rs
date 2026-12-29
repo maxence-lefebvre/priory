@@ -157,6 +157,7 @@ pub(super) const SCHEMA_265: &str = concat!(
   kind     TEXT NOT NULL,
   item     TEXT NOT NULL,
   revision INTEGER,
+  mark     TEXT,
   person   TEXT NOT NULL,
   due      TEXT NOT NULL,
   created  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -167,6 +168,12 @@ pub(super) const SCHEMA_265: &str = concat!(
 CREATE UNIQUE INDEX IF NOT EXISTS pending_acts_waiting ON pending_acts (act, kind, item)
   WHERE outcome IS NULL;
 CREATE INDEX IF NOT EXISTS pending_acts_due ON pending_acts (due) WHERE outcome IS NULL;
+CREATE TABLE IF NOT EXISTS ask_takebacks (
+  ask      INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL,
+  person   TEXT NOT NULL,
+  at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
 CREATE TABLE IF NOT EXISTS fold_members (
   cause TEXT NOT NULL,
   line  TEXT NOT NULL,

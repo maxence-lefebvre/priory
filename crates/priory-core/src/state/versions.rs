@@ -397,7 +397,7 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // pass and can run a task whose row this one left, so the row alone never lets this one remove
     // a folder: a run of the task after the row keeps it, as does any change git shows in it.
     Kind::Additive,
-    // 265 only adds `pending_acts`, `fold_members` and `fold_returns`: a release before it applies
+    // 265 only adds `pending_acts`, `ask_takebacks`, `fold_members` and `fold_returns`: a release before it applies
     // no held Seen or hand-over and marks no return. The rows stay, and a release after it applies
     // each waiting act late.
     Kind::Additive,

@@ -574,3 +574,48 @@ fn a_held_seen_that_cannot_apply_now_takes_no_hold() {
     assert_eq!(too_long.0, 400, "{}", too_long.1);
     assert_eq!(setup.outcome(CALL), None);
 }
+
+#[test]
+fn a_held_seen_of_an_alarm_that_came_back_as_a_new_one_is_refused_at_its_deadline() {
+    let setup = Setup::new("held-new");
+    let shown = item(&setup.get("/api/desk"), "failed", json!(1));
+    let mark = shown["mark"].as_str().unwrap().to_owned();
+
+    let sent = setup.post("/api/ack", &seen("failed", 1, 1500, CALL));
+    // The task is revived and fails again, for another reason, inside the hold.
+    setup
+        .db()
+        .execute_batch(
+            "UPDATE tasks SET state = 'ready' WHERE id = 1;
+             UPDATE tasks SET state = 'failed', reason = 'out of disk' WHERE id = 1;",
+        )
+        .unwrap();
+    let again = item(&setup.get("/api/desk"), "failed", json!(1));
+
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    assert_ne!(again["mark"], json!(mark), "{again:#}");
+    eventually("the held Seen to end", || {
+        setup.outcome(CALL).is_some_and(|outcome| outcome.is_some())
+    });
+    assert_eq!(setup.outcome(CALL), Some(Some("refused".to_owned())));
+    // A page that still shows the old alarm acknowledges only what it shows.
+    let stale = setup.post(
+        "/api/ack",
+        &json!({ "kind": "failed", "id": 1, "mark": mark }).to_string(),
+    );
+    assert_eq!(stale.0, 422, "{}", stale.1);
+    assert!(
+        stale
+            .1
+            .contains("failed 1 is a new alarm since it was seen"),
+        "{}",
+        stale.1
+    );
+    let current = json!({ "kind": "failed", "id": 2,
+        "mark": item(&setup.desk(), "failed", json!(2))["mark"] });
+    let fresh = setup.post("/api/ack", &current.to_string());
+    assert_eq!(fresh.0, 200, "{}", fresh.1);
+    let failed = item(&setup.desk(), "failed", json!(1));
+    assert_eq!(failed["acknowledged_by"], Value::Null, "{failed:#}");
+    assert_eq!(setup.acknowledged(), 1);
+}

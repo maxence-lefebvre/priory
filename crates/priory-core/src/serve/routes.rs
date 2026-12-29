@@ -490,7 +490,7 @@ pub(super) fn route(
         },
         "/api/history" => match (crate::history::Asked::of(query), intake::now()) {
             (Ok(asked), Ok(now)) => listing::revised(db, "history", |db| {
-                crate::history::page(db, &served.book, &asked, now).map(Some)
+                crate::history::page(db, &served.book, &served.leads, &asked, now).map(Some)
             }),
             (Err(refusal), _) => return Reply::error(400, &refusal),
             (_, Err(error)) => return Reply::error(500, &error),

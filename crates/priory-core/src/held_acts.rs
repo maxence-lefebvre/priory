@@ -52,6 +52,8 @@ struct Stored {
     kind: String,
     item: String,
     revision: Option<i64>,
+    /// A Seen's occurrence, which must still be the item's at the deadline.
+    mark: Option<String>,
     person: String,
 }
 
@@ -110,6 +112,7 @@ fn hold_in(
                 kind: acked.kind,
                 item: acked.item,
                 revision: None,
+                mark: acked.mark,
                 person: seen.person.clone(),
             };
             (stored, acked.before.then_some(acked.reply))
@@ -120,6 +123,7 @@ fn hold_in(
                 kind: "ask".to_owned(),
                 item: handing.handover.to_string(),
                 revision: handing.revision,
+                mark: None,
                 person: handing.person.clone(),
             };
             (stored, None)
@@ -138,9 +142,9 @@ fn hold_in(
         return Ok(Err(waiting));
     }
     let due: String = tx.query_row(
-        "INSERT INTO pending_acts (call, act, kind, item, revision, person, due)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6,
-           strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || (?7 / 1000.0) || ' seconds'))
+        "INSERT INTO pending_acts (call, act, kind, item, revision, mark, person, due)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+           strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || (?8 / 1000.0) || ' seconds'))
          RETURNING due",
         params![
             call.to_string(),
@@ -148,6 +152,7 @@ fn hold_in(
             stored.kind,
             stored.item,
             stored.revision,
+            stored.mark,
             stored.person,
             hold_ms as i64
         ],
@@ -230,6 +235,7 @@ pub(crate) fn withdraw(
                         kind: row.get(1)?,
                         item: row.get(2)?,
                         revision: None,
+                        mark: None,
                         person: row.get(3)?,
                     },
                     row.get::<_, Option<String>>(4)?,
@@ -318,7 +324,7 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
                 &format!(
                     "UPDATE pending_acts SET outcome = 'applied', ended = {NOW_MS}
                      WHERE call = ?1 AND outcome IS NULL
-                     RETURNING act, kind, item, revision, person"
+                     RETURNING act, kind, item, revision, person, mark"
                 ),
                 [&call],
                 |row| {
@@ -328,18 +334,19 @@ pub(crate) fn tick(db: &mut Connection, trace: &Trace) -> rusqlite::Result<()> {
                         row.get::<_, String>(2)?,
                         row.get::<_, Option<i64>>(3)?,
                         row.get::<_, String>(4)?,
+                        row.get::<_, Option<String>>(5)?,
                     ))
                 },
             )
             .optional()?;
-        if let Some((act, kind, item, revision, person)) = stored {
+        if let Some((act, kind, item, revision, person, mark)) = stored {
             let applied = match act.as_str() {
                 "ack" => {
                     let id = item
                         .parse::<i64>()
                         .map_or_else(|_| json!(item), Value::from);
                     let seen = Ack {
-                        ack: ack::Item { kind, id },
+                        ack: ack::Item { kind, id, mark },
                         person,
                     };
                     ack::ack_in(&tx, &seen, trace)?.map(|acked| acked.reply)

@@ -144,7 +144,7 @@ pub(super) fn write_line(
                 write: crate::handover::TakeBack {
                     take_back: ask,
                     revision: body.revision,
-                    person: body.person.unwrap_or_else(|| listing::ME.to_owned()),
+                    person: person(body.person)?,
                 },
                 call: body.call,
             };
@@ -245,8 +245,9 @@ pub(super) fn write_line(
                 ack: crate::ack::Item {
                     kind: body.kind,
                     id,
+                    mark: body.mark,
                 },
-                person: body.person.unwrap_or_else(|| listing::ME.to_owned()),
+                person: person(body.person)?,
             };
             let sent = Sent::Seen(
                 ack.ack.kind.clone(),
@@ -473,7 +474,7 @@ pub(super) fn handover_line(ask: i64, body: HandoverBody) -> Result<(String, Sen
     let handover = crate::handover::Handover {
         handover: ask,
         revision: Some(body.revision),
-        person: body.person.unwrap_or_else(|| listing::ME.to_owned()),
+        person: person(body.person)?,
     };
     let sent = Sent::Ask(ask, body.revision);
     match body.hold_ms {
@@ -517,6 +518,18 @@ fn held(
         call,
     };
     Ok((line(&held), sent))
+}
+
+/// Who a write names, `me` by default. A blank name names nobody, so it is refused.
+fn person(person: Option<String>) -> Result<String, Reply> {
+    match person {
+        None => Ok(listing::ME.to_owned()),
+        Some(person) if person.trim().is_empty() => Err(Reply::error(
+            400,
+            "person is blank: name who it is, or leave it out for me",
+        )),
+        Some(person) => Ok(person),
+    }
 }
 
 fn call_id(call: &str) -> Result<uuid::Uuid, Reply> {

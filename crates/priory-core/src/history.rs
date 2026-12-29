@@ -153,19 +153,6 @@ pub(crate) fn remote_merge_title() -> String {
     )
 }
 
-/// Why the answer of `asks` cannot be overturned, as `priory overturn` refuses it, or null when it
-/// can: only an auto answer of a task that still runs, once.
-const OVERTURN_REFUSAL: &str = "CASE
-      WHEN asks.withdrawn IS NOT NULL THEN 'ask ' || asks.id || ' was withdrawn'
-      WHEN asks.answered_by IS NOT 'auto' THEN 'ask ' || asks.id || ' was answered by '
-        || coalesce(asks.answered_by, 'a person') || ', not auto: only an auto answer can be overturned'
-      WHEN asks.task IS NULL THEN 'ask ' || asks.id || ' belongs to no task'
-      WHEN EXISTS (SELECT 1 FROM trace WHERE type = 'factory.ask.overturned'
-        AND json_extract(event, '$.data.ask') = CAST(asks.id AS TEXT))
-        THEN 'ask ' || asks.id || ' is already overturned'
-      WHEN tasks.state IN ('failed', 'dropped') THEN 'task ' || asks.task || ' is ' || tasks.state
-    END";
-
 /// One query per source, each giving `at`, `kind`, `ord` and the item as JSON for the items from
 /// `?1` on that come after the cursor, newest first, at most `?5`. The two that read `inbox` walk
 /// `inbox_by_day` down from the cursor, so a page stops as soon as it is full.
@@ -221,11 +208,10 @@ fn statements() -> [String; 6] {
         format!(
             "SELECT at, kind, ord, json_object('kind', kind, 'at', at, 'task', task, 'key', key,
                'line', line, 'ask', ask, 'answer', answer, 'by', by, 'why', why,
-               'person', NULL, 'overturn_refusal', overturn_refusal)
+               'person', NULL)
              FROM (SELECT strftime({AT}, asks.answered) AS at,
                  CASE WHEN asks.answered_by IN ('autopilot', 'auto') THEN asks.answered_by
                    WHEN asks.answered_by LIKE 'agent:%' THEN 'lead' ELSE 'answer' END AS kind,
-                 {overturn} AS overturn_refusal,
                  printf('%020d', asks.id) AS ord, asks.id AS ask, asks.task, tasks.key,
                  coalesce(asks.title, asks.question) AS line, asks.answer, asks.answered_by AS by,
                  (SELECT why FROM autopilot_asks WHERE autopilot_asks.ask = asks.id
@@ -234,7 +220,6 @@ fn statements() -> [String; 6] {
                WHERE asks.answer IS NOT NULL AND asks.answered IS NOT NULL
                  AND julianday(asks.answered) >= julianday(?1))
              WHERE {after} ORDER BY at DESC, kind DESC, ord DESC LIMIT ?5",
-            overturn = OVERTURN_REFUSAL,
             after = after("at", "kind", "ord"),
         ),
         format!(
@@ -268,6 +253,7 @@ fn statements() -> [String; 6] {
 pub fn page(
     db: &Connection,
     book: &crate::spend::Book,
+    workflows: &crate::handover::Workflows,
     asked: &Asked,
     now: jiff::Timestamp,
 ) -> rusqlite::Result<Value> {
@@ -328,7 +314,7 @@ pub fn page(
         }
         .text()
     });
-    let items: Vec<Value> = rows
+    let mut items: Vec<Value> = rows
         .into_iter()
         .map(|(.., item)| {
             let mut item: Value = serde_json::from_str(&item).unwrap_or(Value::Null);
@@ -345,6 +331,15 @@ pub fn page(
             item
         })
         .collect();
+    // The same check `priory overturn` makes, so a page offers only an overturn it would take.
+    for item in &mut items {
+        if let Some(ask) = item["ask"]
+            .as_i64()
+            .filter(|_| item.get("answer").is_some())
+        {
+            item["overturn_refusal"] = json!(crate::overturn::refusal(db, ask, workflows)?);
+        }
+    }
     let first = asked.before.is_none();
     let failures: Vec<Value> = match first {
         true => db

@@ -63,6 +63,9 @@ pub(crate) fn handover_in(
         "UPDATE asks SET routed = ?2 WHERE id = ?1",
         params![id, lead],
     )?;
+    tx.execute("DELETE FROM ask_takebacks WHERE ask = ?1", [id])?;
+    let why = format!("ask {} went to lead {lead} first", ask.label);
+    end_held_handovers(tx, id, &why)?;
     tools::call_lead(tx, id, &lead)?;
     record(
         tx,
@@ -78,8 +81,9 @@ pub(crate) fn handover_in(
     )))
 }
 
-/// Gives a routed ask back to the person before its lead answers: the lead task still queued is
-/// dropped, and a running one's answer is refused, since the ask is no longer routed.
+/// Gives a routed ask back to the person before its lead answers: each lead task of the ask with
+/// no live run is dropped, and a running one's answer is refused, since the ask is no longer
+/// routed. A hand-over that waits for its undo ends too.
 pub(crate) fn take_back(
     db: &mut Connection,
     called: &tools::Called<TakeBack>,
@@ -101,7 +105,16 @@ pub(crate) fn take_back(
         return Ok(Err(format!("ask {} is with no lead", ask.label)));
     };
     tx.execute("UPDATE asks SET routed = NULL WHERE id = ?1", [id])?;
-    tools::drop_lead(&tx, id, &format!("ask {} was taken back", ask.label))?;
+    // Autopilot leaves it to the person, who took it back to answer it.
+    tx.execute(
+        "INSERT INTO ask_takebacks (ask, revision, person) VALUES (?1, ?2, ?3)
+         ON CONFLICT (ask) DO UPDATE SET revision = ?2, person = ?3,
+           at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+        params![id, ask.revision, line.person],
+    )?;
+    let why = format!("ask {} was taken back by {}", ask.label, line.person);
+    end_held_handovers(&tx, id, &why)?;
+    tools::drop_idle_leads(&tx, id, &why)?;
     record(
         &tx,
         trace,
@@ -117,6 +130,18 @@ pub(crate) fn take_back(
     called.applied(&tx, &reply)?;
     tx.commit()?;
     Ok(Ok(reply))
+}
+
+/// Ends each hand-over of ask `id` that waits for its undo, as refused for `why`, so it never
+/// sends the ask to a lead after a person moved it.
+fn end_held_handovers(tx: &Transaction, id: i64, why: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE pending_acts SET outcome = 'refused', why = ?2,
+           ended = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE act = 'handover' AND kind = 'ask' AND item = CAST(?1 AS TEXT) AND outcome IS NULL",
+        params![id, why],
+    )?;
+    Ok(())
 }
 
 fn record(
@@ -268,7 +293,14 @@ pub(crate) fn desk_leads(
         .collect();
     asks.sort_by_key(Value::to_string);
     asks.dedup();
-    let facts = facts(db, &asks)?;
+    // Each ask is listed in `items` and again in `ranked`: its refusal is made once.
+    let leads: HashMap<String, (Value, Value)> = facts(db, &asks)?
+        .into_iter()
+        .map(|(id, ask)| {
+            let refused = refusal(&ask, workflows).err();
+            (id, (json!(ask.lead), json!(refused)))
+        })
+        .collect();
     for list in ["items", "ranked"] {
         for item in desk[list].as_array_mut().into_iter().flatten() {
             if item["kind"] != "ask" {
@@ -278,12 +310,12 @@ pub(crate) fn desk_leads(
                 Value::String(name) => name.clone(),
                 id => id.to_string(),
             };
-            let (lead, refused) = match facts.get(&id) {
-                Some(ask) => (ask.lead.clone(), refusal(ask, workflows).err()),
-                None => (None, Some(remote(&id))),
+            let (lead, refused) = match leads.get(&id) {
+                Some((lead, refused)) => (lead.clone(), refused.clone()),
+                None => (Value::Null, json!(remote(&id))),
             };
-            item["lead"] = json!(lead);
-            item["lead_refusal"] = json!(refused);
+            item["lead"] = lead;
+            item["lead_refusal"] = refused;
         }
     }
     Ok(())
