@@ -791,7 +791,8 @@ started, and nothing of the key waits in its queue to go out. It drops its task 
 age at that moment. Every runner moves the key to the claimant at that hold, while the owner still
 holds the key: it finds the offer and the claim that answered it by their ids, so a hold or another
 offer of the owner that landed in between changes nothing. The new owner creates the task from its
-request, without asking the intake's model again, then publishes `kept` and starts it on read-back,
+request, without asking the intake's model again, and keeps a shared pool's pick that named the
+old owner. It then publishes `kept` and starts it on read-back,
 as any first start does. Until its first hold, every runner records the says and hold the move
 carried as the new owner's, so a takeover of it carries them on.
 
