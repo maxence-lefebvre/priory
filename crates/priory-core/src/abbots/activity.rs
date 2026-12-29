@@ -191,6 +191,7 @@ mod tests {
             output: 1.0,
             cache_read: 0.0,
             cache_write: 0.0,
+            cache_write_1h: None,
         };
         factory.prices.insert("m1".into(), price);
         Book::new(&factory)

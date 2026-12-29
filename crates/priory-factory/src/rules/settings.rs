@@ -3,8 +3,8 @@
 use std::path::Path;
 
 /// What is wrong with `[sandboxes.<name>]`: a path that is not absolute or under `~/`, or is the
-/// home itself, and a variable that is no name, which the run's shell could not keep, or that
-/// holds one of the factory's secrets.
+/// home itself, a variable that is no name, which the run's shell could not keep, or that holds
+/// one of the factory's secrets, and a `network` entry that is no host name.
 pub(super) fn sandbox_problems(
     name: &str,
     sandbox: &crate::factory::Sandbox,
@@ -44,6 +44,13 @@ pub(super) fn sandbox_problems(
         } else if secrets.contains(variable) {
             problems.push(format!(
                 "sandbox `{name}` keeps `{variable}` in `env`, which holds a secret of the factory"
+            ));
+        }
+    }
+    for entry in sandbox.network.iter().flatten() {
+        if let Err(why) = priory_runtime::net::Rule::parse(entry) {
+            problems.push(format!(
+                "sandbox `{name}` has `network` entry `{entry}`, which is {why}"
             ));
         }
     }

@@ -292,13 +292,20 @@ pub(crate) fn cost(
            coalesce(json_extract(event, '$.data.tokens.input'), 0),
            coalesce(json_extract(event, '$.data.tokens.output'), 0),
            coalesce(json_extract(event, '$.data.tokens.cache_read'), 0),
-           coalesce(json_extract(event, '$.data.tokens.cache_write'), 0)
+           coalesce(json_extract(event, '$.data.tokens.cache_write'), 0),
+           coalesce(json_extract(event, '$.data.tokens.cache_write_1h'), 0)
          FROM trace WHERE type = ?1 AND json_extract(event, '$.data.debate') = ?2",
     )?;
     let rows = statement.query_map(params![trace::DEBATE_TURN, debate.to_string()], |row| {
         Ok((
             row.get::<_, Option<String>>(0)?,
-            [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?],
+            [
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ],
         ))
     })?;
     let mut dollars = 0.0;
