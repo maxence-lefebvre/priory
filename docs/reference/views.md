@@ -63,7 +63,7 @@ The Desk's lists before the bands, and where each is now:
 | Stopped | `/?list=stopped` | none | Stopped, `/?list=stopped` |
 | Later | `/?list=later` | none | Later, `/?list=later`, and a band under All's bands |
 
-![The Desk on a 1440 px screen in dark mode: the list of 6 turns under the filters All, Quick, Read and Stopped, and beside it the reader for "Pick the retry policy for webhooks", 6 of 6, under the implementer's name, with a table of three policies, the facts in a rail, and one row of three options, the first filled and starred, then Write an answer, Later and More.](../images/web-view-desk-1440-dark.png)
+![The Desk on a 1440 px screen in dark mode: the list of 6 turns under the ladder All, Stopped, Decide, Limits and Anytime, in the bands Stopped and Decide, and beside it the reader for "Pick the retry policy for webhooks", 6 of 6, under the implementer's name, with its high confidence, a table of three policies, the facts in a rail, and one row of three options, the first filled and starred, then Write an answer, Later and More.](../images/web-view-desk-1440-dark.png)
 
 ![The same card on a phone in light mode: 6 of 6, the question and its table, and one row of All, the options and More.](../images/web-view-desk-390-light.png)
 
