@@ -28,6 +28,10 @@ fn task(setup: &Setup, column: &str) -> Option<String> {
     setup.sql(&format!("SELECT {column} FROM tasks WHERE id = 1"))
 }
 
+fn gate(setup: &Setup) -> Option<String> {
+    setup.sql("SELECT max(gate) FROM commitless_gates WHERE task = 1")
+}
+
 #[test]
 fn a_commitless_result_whose_code_step_leads_to_done_is_refused() {
     let mut setup = Setup::with_workflow("commitless-through-code", CHECKED);
@@ -67,12 +71,12 @@ fn a_task_blocked_at_done_for_want_of_a_commit_ends_once_its_pull_request_merges
     setup.until("tasks", |_| {
         task(&setup, "state").as_deref() == Some("blocked")
     });
-    assert_eq!(task(&setup, "blocked_gate").as_deref(), Some("done"));
+    assert_eq!(gate(&setup).as_deref(), Some("done"));
 
     setup.publish(&closed());
 
     setup.until("tasks", |_| {
         task(&setup, "state").as_deref() == Some("done")
     });
-    assert_eq!(task(&setup, "blocked_gate"), None);
+    assert_eq!(gate(&setup), None);
 }

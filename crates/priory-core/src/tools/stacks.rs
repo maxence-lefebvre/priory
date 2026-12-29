@@ -682,8 +682,9 @@ pub(super) fn done(
 pub(crate) fn commitless(tx: &Transaction, factory: &Factory) -> rusqlite::Result<()> {
     let blocked: Vec<(i64, String, String)> = tx
         .prepare(
-            "SELECT id, workflow, blocked_gate FROM tasks
-             WHERE blocked_gate IS NOT NULL AND state = 'blocked' ORDER BY id",
+            "SELECT tasks.id, tasks.workflow, commitless_gates.gate
+             FROM commitless_gates JOIN tasks ON tasks.id = commitless_gates.task
+             WHERE tasks.state = 'blocked' ORDER BY tasks.id",
         )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;

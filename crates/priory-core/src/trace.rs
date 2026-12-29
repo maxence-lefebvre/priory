@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub(crate) mod cost;
+mod subagents;
+pub use subagents::SUBAGENT;
 
 /// What every step record names besides the step: the factory, its revision and the machine. With
 /// `usage`, which reads a harness transcript from a byte offset.
@@ -39,6 +41,7 @@ pub(crate) fn begin(
         "UPDATE runs SET transcript = ?2, read = ?3 WHERE id = ?1",
         params![run, transcript, usage.end as i64],
     )?;
+    subagents::skip(tx, trace, run, Path::new(transcript))?;
     Ok((usage.context, usage.model))
 }
 
@@ -66,22 +69,38 @@ pub(crate) fn account(
         return Ok((None, None));
     };
     let from = if recorded.is_some() { read as u64 } else { 0 };
-    let Some(usage) = (trace.usage)(Path::new(path), from) else {
+    let Some(mut usage) = (trace.usage)(Path::new(path), from) else {
         return Ok((None, None));
     };
     tx.execute(
         "UPDATE runs SET transcript = ?2, read = ?3 WHERE id = ?1",
         params![run, path, usage.end as i64],
     )?;
-    if recorded.is_none() || usage.messages == 0 {
+    if recorded.is_none() {
+        subagents::skip(tx, trace, run, Path::new(path))?;
         return Ok((usage.context, usage.model));
     }
+    let model: Option<String> = tx.query_row(
+        "SELECT coalesce(?2, (SELECT model FROM tasks WHERE id = runs.task)) FROM runs
+         WHERE id = ?1",
+        params![run, usage.model],
+        |row| row.get(0),
+    )?;
+    let subagents = subagents::account(tx, trace, run, Path::new(path), model.as_deref())?;
+    subagents::add(&mut usage, &subagents);
+    if usage.messages == 0 {
+        return Ok((usage.context, usage.model));
+    }
+    // `cache_write_1h` stays absent while the step wrote nothing to the 1 hour cache.
     tx.execute(
-        "UPDATE tasks SET model = coalesce(?2, model), tokens = json_object(
-           'input', coalesce(json_extract(tokens, '$.input'), 0) + ?3,
-           'output', coalesce(json_extract(tokens, '$.output'), 0) + ?4,
-           'cache_read', coalesce(json_extract(tokens, '$.cache_read'), 0) + ?5,
-           'cache_write', coalesce(json_extract(tokens, '$.cache_write'), 0) + ?6)
+        "UPDATE tasks SET model = coalesce(?2, model), tokens = (
+           SELECT CASE WHEN hour > 0 THEN json_set(sums, '$.cache_write_1h', hour) ELSE sums END
+           FROM (SELECT json_object(
+             'input', coalesce(json_extract(tokens, '$.input'), 0) + ?3,
+             'output', coalesce(json_extract(tokens, '$.output'), 0) + ?4,
+             'cache_read', coalesce(json_extract(tokens, '$.cache_read'), 0) + ?5,
+             'cache_write', coalesce(json_extract(tokens, '$.cache_write'), 0) + ?6) AS sums,
+             coalesce(json_extract(tokens, '$.cache_write_1h'), 0) + ?7 AS hour))
          WHERE id = (SELECT task FROM runs WHERE id = ?1)",
         params![
             run,
@@ -89,7 +108,8 @@ pub(crate) fn account(
             usage.input as i64,
             usage.output as i64,
             usage.cache_read as i64,
-            usage.cache_write as i64
+            usage.cache_write as i64,
+            usage.cache_write_1h as i64
         ],
     )?;
     Ok((usage.context, usage.model))
@@ -97,12 +117,17 @@ pub(crate) fn account(
 
 /// The dollars `tokens`, a step's token counts by kind, cost at `price`.
 pub(crate) fn priced(tokens: &Value, price: &priory_factory::factory::Price) -> f64 {
-    let count = |field: &str| tokens[field].as_u64().unwrap_or(0) as f64;
-    (count("input") * price.input
-        + count("output") * price.output
-        + count("cache_read") * price.cache_read
-        + count("cache_write") * price.cache_write)
-        / 1_000_000.0
+    let count = |field: &str| tokens[field].as_i64().unwrap_or(0);
+    price.dollars(
+        [
+            "input",
+            "output",
+            "cache_read",
+            "cache_write",
+            "cache_write_1h",
+        ]
+        .map(count),
+    )
 }
 
 /// Appends a `factory.step.ended` record, as `docs/trace-schema.md` defines it, for the step `task`
@@ -675,6 +700,40 @@ pub(crate) fn kept_stopped(
         fields.retain(|_, value| !value.is_null());
     }
     append(tx, trace, "factory.kept.stopped", &time, data)
+}
+
+/// Appends a `factory.sandbox.refused` record: the proxy of the jailed run `run` refused a
+/// connection to `host` on `port` for `reason`, which `asker` in the jail opened.
+pub(crate) fn sandbox_refused(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    refused: &crate::sandbox_net::Refused,
+) -> rusqlite::Result<()> {
+    let (task, workflow, step, key, time): (i64, String, String, String, String) = tx.query_row(
+        "SELECT tasks.id, tasks.workflow, runs.step, tasks.key, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.id = ?1",
+        [run],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    )?;
+    let mut data = json!({
+        "factory": trace.factory.name,
+        "factory_revision": trace.revision,
+        "workflow": workflow,
+        "task": task.to_string(),
+        "key": key,
+        "run": run.to_string(),
+        "step": step,
+        "machine": trace.machine,
+        "host": refused.host,
+        "port": refused.port,
+        "reason": refused.reason,
+        "asker": refused.asker,
+    });
+    if let Value::Object(fields) = &mut data {
+        fields.retain(|_, value| !value.is_null());
+    }
+    append(tx, trace, "factory.sandbox.refused", &time, data)
 }
 
 /// Appends a `factory.ask.auto_answered` record: the daemon answered ask `ask` of `run`, at its

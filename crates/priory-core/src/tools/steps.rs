@@ -372,7 +372,7 @@ pub(super) fn step_in(
             set(tx, task, "blocked", None, Some(&reason))?;
             // `commitless` enters `target` once every pull request of the task merged.
             tx.execute(
-                "UPDATE tasks SET blocked_gate = ?2 WHERE id = ?1",
+                "INSERT OR REPLACE INTO commitless_gates (task, gate) VALUES (?1, ?2)",
                 params![task, target],
             )?;
             return finish("blocked");
