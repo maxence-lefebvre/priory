@@ -209,12 +209,17 @@ pub(crate) fn parse(output: Option<&str>) -> (Value, Usage) {
         .unwrap_or(Value::Null);
     let usage = &parsed["usage"];
     let tokens = usage.is_object().then(|| {
-        serde_json::json!({
+        let mut tokens = serde_json::json!({
             "input": usage["input_tokens"].as_i64().unwrap_or(0),
             "output": usage["output_tokens"].as_i64().unwrap_or(0),
             "cache_read": usage["cache_read_input_tokens"].as_i64().unwrap_or(0),
             "cache_write": usage["cache_creation_input_tokens"].as_i64().unwrap_or(0),
-        })
+        });
+        let hour = usage["cache_creation"]["ephemeral_1h_input_tokens"].as_i64();
+        if let Some(hour) = hour.filter(|hour| *hour > 0) {
+            tokens["cache_write_1h"] = hour.into();
+        }
+        tokens
     });
     let usage = Usage {
         model: parsed["modelUsage"]

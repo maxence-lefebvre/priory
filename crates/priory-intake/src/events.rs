@@ -1627,7 +1627,7 @@ pub struct RequestSettled {
 }
 
 /// A runner says what one priced record of its trace spent: a model step's end, a debate turn, or
-/// a handler, summarizer or guide call. Every machine keeps it, and prices it with its own
+/// a handler, summarizer, guide or subagent call. Every machine keeps it, and prices it with its own
 /// `prices.toml`, so `priory costs` counts every runner.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1715,6 +1715,9 @@ pub struct CostTokens {
     pub output: Option<i64>,
     pub cache_read: Option<i64>,
     pub cache_write: Option<i64>,
+    /// The part of `cache_write` the cache keeps for 1 hour; absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h: Option<i64>,
 }
 
 /// A person holds a task key, with `priory claim` or a session's `claim` tool: keep-busy passes over

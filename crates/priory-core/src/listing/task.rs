@@ -115,6 +115,17 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              ORDER BY seq",
         ),
         (
+            "sandbox_refused",
+            "SELECT json_extract(event, '$.data.run') AS run,
+               json_extract(event, '$.data.host') AS host,
+               json_extract(event, '$.data.port') AS port,
+               json_extract(event, '$.data.reason') AS reason,
+               json_extract(event, '$.data.asker') AS asker, time
+             FROM trace WHERE type = 'factory.sandbox.refused'
+               AND json_extract(event, '$.data.task') = CAST(?1 AS TEXT)
+             ORDER BY seq",
+        ),
+        (
             "held_scores",
             "SELECT json_extract(event, '$.data.scorer') AS scorer,
                json_extract(event, '$.data.verdict') AS verdict,

@@ -324,6 +324,7 @@ pub(crate) fn over_budget_in_turn(
             "output": count("output") + usage.output,
             "cache_read": count("cache_read") + usage.cache_read,
             "cache_write": count("cache_write") + usage.cache_write,
+            "cache_write_1h": count("cache_write_1h") + usage.cache_write_1h,
         });
         let model = usage.model.or(model);
         let price = model.as_ref().and_then(|model| factory.prices.get(model));
