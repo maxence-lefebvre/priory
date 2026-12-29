@@ -298,11 +298,6 @@ struct Consenting {
     queued: String,
 }
 
-/// The id of the claim that answers offer `offer`, as `offered` names it.
-fn claim_of(offer: &str) -> String {
-    uuid::Uuid::new_v5(&super::IDS, format!("offer-claim/{offer}").as_bytes()).to_string()
-}
-
 /// The owner's consent to the claim at `seq` that answered its offer `id`: it drops its copy and
 /// says the task `ended`, `moved` to the claimant, with its hold and says. It refuses when its
 /// task started, it said `kept`, anything of the key still waits to go out, or the want the offer
@@ -468,8 +463,19 @@ pub(super) fn consented(
         }
         _ => None,
     };
-    let claim = read(&claim_of(id), ANSWERED)?
-        .filter(|(_, claimed)| claimed["runner"] == to && claimed["from"] == from);
+    let claim: Option<(i64, Value)> = tx
+        .query_row(
+            "SELECT seq, data FROM inbox WHERE subject = ?1 AND type = ?2 AND outcome = ?3
+               AND json_extract(data, '$.offer') = ?4 AND json_extract(data, '$.runner') = ?5
+               AND json_extract(data, '$.from') = ?6
+             ORDER BY seq LIMIT 1",
+            params![key, CLAIMED, ANSWERED, id, to, from],
+            |row| {
+                let data: String = row.get(1)?;
+                Ok((row.get(0)?, serde_json::from_str(&data).unwrap_or_default()))
+            },
+        )
+        .optional()?;
     let owned =
         owner(tx, key)?.is_some_and(|owner| owner.runner == from && owner.hold != Hold::Ended);
     let Some((mut offer, (claim, claimed))) = offer.zip(claim).filter(|_| owned) else {
@@ -493,7 +499,10 @@ pub(super) fn consented(
     )?;
     carried::heard(tx, data)?;
     let seq = crate::state::record(tx, message, None, MOVED, None)?;
-    tx.execute("UPDATE inbox SET outcome = 'claimed' WHERE seq = ?1", [claim])?;
+    tx.execute(
+        "UPDATE inbox SET outcome = 'claimed' WHERE seq = ?1",
+        [claim],
+    )?;
     closed(tx, key)?;
     let waited = minutes(offer["waited"].as_i64().unwrap_or_default());
     let why = format!("moved to runner {to}: no room on {from} for {waited} minutes");

@@ -23,6 +23,7 @@ CONSTANTS
     Eager,        \* FALSE as in the code; TRUE: a destination takes the key at its own claim
     ById,         \* TRUE as in the code: a consent finds its claim by id; FALSE: in the open offer
     Overtaken,    \* TRUE as in the code: a claim that beats a consent leaves its says to a note
+    Beats,        \* TRUE as in the code; FALSE: no alive messages and no lease that ends
     MaxLog, MaxRequests, MaxFaults, MaxGifts, MaxSays, MaxUnsays, MaxOffers
 
 ASSUME Lease \in Nat \ {0} /\ Skew \in Nat /\ None \notin Runners /\ Steady \in Runners
@@ -88,8 +89,8 @@ HeldMsg(k, r, h, time, s) == [Msg("held", k, r, None, FALSE, 0, h, time) EXCEPT 
 
 Clock(r) == now + skew[r]
 
-\* ownership::lapsed, with no diocese.
-Lapsed(alive, at) == at - alive >= Lease
+\* ownership::lapsed, with no diocese. Without beats no lease ends: only a forced give moves a key.
+Lapsed(alive, at) == Beats /\ at - alive >= Lease
 
 Active(r, k) == task[r][k] \in {"queued", "running"}
 
@@ -435,7 +436,7 @@ Tick(r) ==
            helds == [i \in 1..Cardinality(changed) |->
                        LET k == SetToSeq(changed)[i] IN
                        HeldMsg(k, r, newHold(k), Clock(r), heard[r][k])]
-           alive == said[r] # now
+           alive == Beats /\ said[r] # now
        IN
        /\ alive \/ changed # {}
        /\ sends' = [sends EXCEPT ![r] =
@@ -715,6 +716,7 @@ InConsent(k, x) ==
 
 \* Each say applied to a task reaches a run of it on any runner, is still kept for the next run
 \* of an active task, travels to a runner that has yet to read the claim that gives it the key,
+\* or the held message that carries it before that claim,
 \* was taken back, or its runner told the person it stayed behind.
 NoLostSay ==
     \A r \in Runners, k \in Keys : \A p \in applied[r][k] :
@@ -722,6 +724,9 @@ NoLostSay ==
         \/ \E x \in Runners : p \in heard[x][k] /\ Active(x, k)
         \/ \E x \in Runners : p \in carried[x][k]
                /\ \E q \in cur[x] + 1..Len(log) : log[q].t = "claim" /\ log[q].k = k /\ log[q].r = x
+        \/ \E x \in Runners : \E q \in cur[x] + 1..Len(log) :
+               /\ log[q].t = "held" /\ log[q].k = k /\ p \in log[q].s
+               /\ \E c \in q + 1..Len(log) : log[c].t = "claim" /\ log[c].k = k /\ log[c].r = x
         \/ \E x \in Runners : p \in InConsent(k, x)
         \/ p \in unsaid
         \/ p \in noted

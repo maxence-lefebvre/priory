@@ -1,7 +1,7 @@
-//! The owner's side of a move: since when each task waits for room, whether every live runner
-//! reads offers, and the offer of each task that waited `offer_after` to a runner with a live want.
+//! The owner's side of a move: since when each task waits for room, whether every runner reads
+//! offers, and the offer of each task that waited `offer_after` to a runner with a live want.
 
-use super::super::{HOLDER, diocese, lapsed, lease, refusal, send, stamped, wants};
+use super::super::{HOLDER, lease, refusal, send, stamped, wants};
 use super::FEATURE;
 use jiff::Timestamp;
 use priory_factory::factory::Factory;

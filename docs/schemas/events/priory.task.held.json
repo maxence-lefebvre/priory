@@ -108,6 +108,13 @@
       "additionalProperties": false,
       "description": "What another runner may do with a task, as its owner says it each time it changes: `waiting`\n(no run of it started, so it moves once its runner's lease ends), `kept` (started or asleep, so\nit stays) or `ended` (done, failed or dropped).",
       "properties": {
+        "band": {
+          "description": "On the owner's consent: the task's band then, which it keeps on its new runner.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "by": {
           "description": "Who decided the end: `person` for a person's drop, else the task's workflow and step as\n`<workflow>/<step>`. Ended holds only.",
           "type": [
@@ -149,6 +156,20 @@
         },
         "outcome": {
           "description": "How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person`\n(dropped by a person) or `moved` (dropped because another runner took its key). Ended holds\nonly; a build before it sends none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "placed": {
+          "description": "On the owner's consent: whether a person had placed it in its band then.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "queued": {
+          "description": "On the owner's consent: when it entered its owner's queue, RFC 3339.",
           "type": [
             "string",
             "null"

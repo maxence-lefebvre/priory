@@ -65,7 +65,14 @@ fn noted(db: &Connection, words: &str) -> Vec<String> {
 /// A tick of runner `index` at `minute`, and the held messages it queued.
 fn helds(pair: &mut Pair, index: usize, minute: i64) -> Vec<Message> {
     let me = ["a", "b"][index];
-    tick(&mut pair.dbs[index], me, &pair.factories[index], at(minute), &mut None).unwrap();
+    tick(
+        &mut pair.dbs[index],
+        me,
+        &pair.factories[index],
+        at(minute),
+        &mut None,
+    )
+    .unwrap();
     sent(pair, index)
         .into_iter()
         .filter(|message| message.kind == HELD)
@@ -126,6 +133,14 @@ fn a_second_offer_in_flight_as_the_owner_consents_leaves_the_move_whole() {
     read_on(&mut pair, 0, &Message::new(WANTED, wanted).time(at(13)));
     let again = pass(&mut pair, 14);
     assert_eq!(again.len(), 1);
+    // The first offer's want is still `b`'s newest on `a`, as when a third runner made the second.
+    let first = offer.data["want"].as_str().unwrap().to_owned();
+    pair.dbs[0]
+        .execute(
+            "UPDATE runner_wants SET want = ?1, time = ?2",
+            [first, at(12).to_string()],
+        )
+        .unwrap();
     read(&mut pair, &claim);
     let consent = sent(&pair, 0);
     assert_eq!(consent.len(), 1);
@@ -178,8 +193,16 @@ fn a_say_a_takeover_or_a_gift_overtakes_the_consent_with_reaches_the_person_or_t
         assert_eq!(owners(&pair)[0].0, "b", "gift {gift}");
         assert_eq!(pair.dbs.each_ref().map(active), [0, 1], "gift {gift}");
         let told = noted(&pair.dbs[0], "Use the new API.");
-        assert_eq!(kept_says(&pair.dbs[1]).len() + told.len(), 1, "gift {gift}: {told:?}");
-        assert_eq!(told.len(), 1, "gift {gift}: the claim carries no say a never published");
+        assert_eq!(
+            kept_says(&pair.dbs[1]).len() + told.len(),
+            1,
+            "gift {gift}: {told:?}"
+        );
+        assert_eq!(
+            told.len(),
+            1,
+            "gift {gift}: the claim carries no say a never published"
+        );
         let moves: i64 = pair.dbs[0]
             .query_row("SELECT count(*) FROM task_moves", [], |row| row.get(0))
             .unwrap();
@@ -293,10 +316,15 @@ fn a_band_a_person_sets_after_the_offer_travels_with_the_consent() {
     let tx = pair.dbs[0].transaction().unwrap();
     crate::state::moved(&tx, 1, Some("now"), None).unwrap();
     tx.commit().unwrap();
-    for held in helds(&mut pair, 0, 10) {
-        read(&mut pair, &held);
+    // The move's held went out before the claim landed, and reaches the log after it.
+    let in_flight = helds(&mut pair, 0, 10);
+    read(&mut pair, &claim);
+    let consent = sent(&pair, 0);
+    assert_eq!(consent.len(), 1);
+    assert_eq!(consent[0].data["band"], "now");
+    for message in in_flight.iter().chain(&consent) {
+        read(&mut pair, message);
     }
-    pair.publish(claim, 0);
     let band: String = pair.dbs[1]
         .query_row("SELECT band FROM tasks WHERE key = 'cli:7'", [], |row| {
             row.get(0)
@@ -347,7 +375,10 @@ fn a_taker_that_goes_silent_before_its_first_hold_gives_back_the_says_it_took() 
     pair.publish(offer, 1);
     assert_eq!(kept_says(&pair.dbs[1]), [SAID]);
     // `b` says nothing more; `a`'s alive 45 minutes on takes the key back.
-    let alive = Message::new(ALIVE, json!({ "runner": "a", "jam": false, "features": OFFERS }));
+    let alive = Message::new(
+        ALIVE,
+        json!({ "runner": "a", "jam": false, "features": OFFERS }),
+    );
     read_on(&mut pair, 0, &alive.time(at(55)));
     let takeover = sent(&pair, 0);
     assert_eq!(takeover.len(), 1, "{takeover:?}");
@@ -362,8 +393,11 @@ fn a_request_the_intake_model_kept_is_not_decided_again_where_it_moves() {
         "name = \"feedback\"\n{MOVES}\n[decisions.intake]\nrun = \"decision\"\n\
          key_env = \"INTAKE_KEY\"\nevaluation = \"intake.eval.toml\"\n"
     );
-    let trigger =
-        crate::runners::tests::feedback("").replacen("workflow", "decision = \"intake\"\nworkflow", 1);
+    let trigger = crate::runners::tests::feedback("").replacen(
+        "workflow",
+        "decision = \"intake\"\nworkflow",
+        1,
+    );
     let files = [
         ("factory.toml", factory.as_str()),
         ("runners/b.toml", RUNNER),

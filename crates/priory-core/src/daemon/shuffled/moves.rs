@@ -108,7 +108,8 @@ impl Shuffle {
 const MOVED: &str = "moved to runner b: no room on a for %";
 
 /// A task never runs twice and is never lost: no run of a moved task starts, no live run is of a
-/// key another runner owns, and each moved task's consent reached the log or waits to go out.
+/// key another runner owns, each moved task's consent reached the log or waits to go out, and no
+/// consent read back ends its key.
 pub(super) fn broken(shuffle: &Shuffle) -> Option<String> {
     shuffle.moving.as_ref()?;
     let db = &shuffle.db;
@@ -128,6 +129,17 @@ pub(super) fn broken(shuffle: &Shuffle) -> Option<String> {
          WHERE runs.ended IS NULL AND claims.runner != 'a' AND ?1 IS NOT NULL",
     ) {
         return Some(format!("task {task} runs on a while runner b owns its key"));
+    }
+    // A consent that runner `a` read back passes the key, unless a claim took it first.
+    if let Some(task) = one(
+        "SELECT tasks.id FROM tasks JOIN claims ON claims.key = tasks.key
+         WHERE tasks.reason LIKE ?1 AND claims.runner = 'a' AND claims.hold = 'ended'
+           AND NOT EXISTS (SELECT 1 FROM tasks AS later WHERE later.key = tasks.key
+             AND later.id > tasks.id)",
+    ) {
+        return Some(format!(
+            "task {task} consented to a move and its key ended on a"
+        ));
     }
     let moved: Vec<String> = db
         .prepare("SELECT key FROM tasks WHERE reason LIKE ?1")

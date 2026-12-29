@@ -323,6 +323,10 @@ fn a_runner_that_cannot_run_the_task_declines_it_for_an_hour() {
     assert_eq!(reason, "runner b has no workflow implement");
     assert_eq!(pair.keyed(KEY), [1, 0]);
     assert_eq!(task(&pair.dbs[0]).1, "queued");
+    // The decline took the wall clock's time: put it at the test's own.
+    pair.dbs[0]
+        .execute("UPDATE offer_declines SET at = ?1", [at(10).to_string()])
+        .unwrap();
 
     alive(&mut pair, 40, OFFERS);
     want(&mut pair, 40);
