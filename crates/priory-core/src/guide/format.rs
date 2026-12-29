@@ -379,8 +379,17 @@ pub(crate) fn check(
             outside.push(name);
         }
     }
+    let guide = Value::Object(out);
+    // A hidden character is stored marked, so a guide grows as it is checked. Its stored JSON
+    // reads back through this same limit, and one over it would never read.
+    if guide.to_string().len() > MAX_BYTES {
+        return Err(format!(
+            "the guide is over {} KiB once its hidden characters are marked",
+            MAX_BYTES / 1024
+        ));
+    }
     Ok(Checked {
-        guide: Value::Object(out),
+        guide,
         outside,
         unread,
         unlisted: shown.map_or(0, |shown| shown.unlisted),
@@ -725,6 +734,40 @@ mod tests {
         );
         assert!(checked.outside.contains(&"long.txt".to_owned()));
         assert_eq!(checked.unread, [json!({ "file": "long.txt", "why": CUT })]);
+    }
+
+    #[test]
+    fn a_guide_that_marking_its_hidden_characters_takes_over_the_limit_is_refused() {
+        // Each zero-width space is 3 bytes as written and `\u{200b}`, 9 in JSON, once stored. Each
+        // text holds as many as stay under `MAX_TEXT` once marked.
+        let hidden = |n: usize| format!("{n}{}", "\u{200b}".repeat(62));
+        let steps: Vec<Value> = (0..MAX_STEPS)
+            .map(|n| {
+                json!({ "title": hidden(n), "file": "a.txt", "lines": "8-12", "text": hidden(n),
+                    "more": vec![json!({ "file": "a.txt", "lines": "40-52" }); MAX_MORE] })
+            })
+            .collect();
+        let questions: Vec<Value> = (0..MAX_QUESTIONS)
+            .map(|n| {
+                json!({ "id": hidden(n), "question": hidden(n), "why": hidden(n), "right": 1,
+                "options": (0..6).map(hidden).collect::<Vec<_>>(), "cite": "a.txt:10" })
+            })
+            .collect();
+        let map: Vec<String> = (0..MAX_MAP).map(hidden).collect();
+        let written =
+            json!({ "map": map, "steps": steps, "quiz": { "questions": questions } }).to_string();
+        assert!(
+            written.len() <= MAX_BYTES,
+            "{} bytes as written",
+            written.len()
+        );
+
+        let refused = check(&written, &PULL, "abc1234", Some(&shown()), Writer::Block);
+
+        assert_eq!(
+            refused.err().as_deref(),
+            Some("the guide is over 32 KiB once its hidden characters are marked")
+        );
     }
 
     #[test]
