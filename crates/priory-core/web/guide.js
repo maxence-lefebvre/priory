@@ -6,6 +6,26 @@ import { leftOut, rangeOf } from "./steps.js";
 /** A change smaller than this many lines gets a guide on a tap only. */
 export const SMALL = 50;
 
+/** How long a run takes before the panel says it is slower than a guide's usual minute. */
+export const SLOW_MS = 90_000;
+
+/**
+ * What a press costs, for a pull request no task holds: one run of `model`, and where `usage`, the
+ * read of `/api/usage`, says the daemon's account stands against its five-hour window. Before the
+ * read, `usage` is undefined and a line of the same height holds its place, so no button moves.
+ */
+export function costWords(model, usage) {
+  const run = `A guide is one run of ${model ?? "the guide's model"}, about a minute and 32k tokens. Nothing starts until you press.`;
+  if (usage === undefined) return { run, window: "Reading where the usage limits stand." };
+  const account = usage?.accounts?.[0];
+  if (account?.api) return { run, window: "This account is billed by use: the run is paid by its tokens." };
+  const window = account?.windows?.find((one) => one.window === "five_hour");
+  if (!window || window.used == null || window.state === "none") return { run, window: null };
+  const used = `The five-hour usage window is at ${Math.round(window.used)}%${window.state === "stale" ? ", in an older reading" : ""}`;
+  const cap = window.cap?.applies ? `; runs wait at ${window.cap.ceiling}%` : "";
+  return { run, window: `${used}${cap}.` };
+}
+
 /**
  * What the guide's panel shows for `read`, the guide's read: `loading`, `idle` (none asked for at
  * this head), `none` (none can be, `reason` says why), `waiting`, `writing`, `ready`, `failed` or

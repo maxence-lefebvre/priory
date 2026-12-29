@@ -4,10 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { aheadOf, keepProgress, namesOf, outsideOf, progressOf, scoreOf, startsOnOpen, stateOf, stationsOf, stepsOf, unshownOf } from "../guide.js";
 import { guide as guideRead } from "../reads/guide.js";
-import { guideOnOpen } from "../review.js";
+import { apiOf, guideOnOpen, isPull } from "../review.js";
 import { failureWords, post, writeRefusal } from "../session.js";
 import { rangeOf } from "../steps.js";
-import { useGuide, useMoves, useStepHunks } from "./useReview.js";
+import { useGuide, useMoves, useStepHunks, useUsage } from "./useReview.js";
 
 const EMPTY = [];
 const BLANK = { visited: EMPTY, at: null, first: {} };
@@ -36,8 +36,10 @@ function useOnline() {
 /**
  * The guide of task `task` while the review shows commits `at`, with `files` and `lines` changed
  * lines, for pull request `pull`. `wanted` says the page has a diff and a pull request to guide.
+ * `described`, for a pull request no task holds, says whether its description holds a guide block:
+ * null until the description is read.
  */
-export function useWalk(task, { at, files, lines, pull, wanted }) {
+export function useWalk(task, { at, files, lines, pull, wanted, described = null }) {
   const cache = useQueryClient();
   const online = useOnline();
   const query = useGuide(task, wanted);
@@ -70,8 +72,8 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
       return setSending({ kind, error: `${refused}: ${failureWords(error)}. Try again.` });
     }
   }, [settle]);
-  const start = useCallback(() => write("start", `/api/tasks/${task}/guide`, {}, "No guide started"), [write, task]);
-  const stop = useCallback((id) => write("stop", `/api/tasks/${task}/guide/stop`, { guide: id }, "Not stopped"), [write, task]);
+  const start = useCallback(() => write("start", `${apiOf(task)}/guide`, {}, "No guide started"), [write, task]);
+  const stop = useCallback((id) => write("stop", `${apiOf(task)}/guide/stop`, { guide: id }, "Not stopped"), [write, task]);
 
   // After a 202, the read comes again every 2 s while the guide reads "No guide yet", for 30 s at most.
   const starting = sending?.starting && (state === "idle" || state === "loading") ? sending.starting : null;
@@ -93,13 +95,23 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
   // reload, a refresh or a push never starts a second guide.
   const decided = useRef(false);
   const merged = pull?.state === "merged" || pull?.state === "closed";
-  const auto = guideOnOpen();
+  // A pull request no task holds never starts a run by itself: only its description's block shows on open.
+  const teammate = isPull(task);
+  const auto = !teammate && guideOnOpen();
+  // What a press costs against the usage limits, read once the idle panel of a teammate's guide shows.
+  const usageRead = useUsage(teammate && state === "idle");
+  const usage = usageRead.isPending ? undefined : usageRead.data ?? null;
+  const block = useCallback(() => write("start", `${apiOf(task)}/guide`, { only: "block" }, "The description's guide did not show"), [write, task]);
   useEffect(() => {
     if (decided.current || !query.isFetchedAfterMount || !read || !files) return;
+    // A pull request's choice waits for its description, which says whether it holds a block.
+    if (teammate && described === null) return;
     decided.current = true;
     // The start sets the panel's state, which this effect must not do as it runs.
-    if (startsOnOpen({ read, lines, auto, merged })) Promise.resolve().then(start);
-  }, [query.isFetchedAfterMount, read, files, lines, auto, merged, start]);
+    if (teammate) {
+      if (described && read.state === "none") Promise.resolve().then(block);
+    } else if (startsOnOpen({ read, lines, auto, merged })) Promise.resolve().then(start);
+  }, [query.isFetchedAfterMount, read, files, lines, auto, merged, start, teammate, described, block]);
 
   const named = useMemo(() => namesOf(files ?? EMPTY), [files]);
   const written = useMemo(() => stepsOf(ready?.guide, named), [ready, named]);
@@ -186,7 +198,7 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
     go(next ?? null);
   }, [stations, station, go]);
   const answer = useCallback(async (question, option) => {
-    const reply = await post(`/api/tasks/${task}/guide/answers`, { guide: id, question, option });
+    const reply = await post(`${apiOf(task)}/guide/answers`, { guide: id, question, option });
     if (reply.status !== 200) throw new Error(reply.status === 409 ? reply.body.error ?? "the server refused it" : writeRefusal(reply.status, reply.body));
     if (!(question in progress.first)) change({ ...progress, first: { ...progress.first, [question]: reply.body.right } });
     settle(null);
@@ -196,7 +208,7 @@ export function useWalk(task, { at, files, lines, pull, wanted }) {
   const score = useMemo(() => scoreOf(ready?.guide?.quiz, ready?.answers, progress.first), [ready, progress.first]);
 
   return {
-    read, state, ready, error: query.isError ? query.error : null, refetch: query.refetch, online, sending: shownSending, start, stop, auto, merged,
+    read, state, ready, error: query.isError ? query.error : null, refetch: query.refetch, online, sending: shownSending, start, stop, auto, merged, teammate, described, usage,
     steps, cited, outside, stations, station, go, by, byFile, visited: progress.visited, last: progress.at, translate, behind, moves: moves.state,
     questions, answer, retake, score, firstTries: progress.first,
   };

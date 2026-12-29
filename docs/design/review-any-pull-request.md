@@ -5,7 +5,7 @@ such as a teammate's. A person reviews those as often as their agents' work, and
 diff, guide and comments there. It says how a person opens one, how the review ends, what starts
 the guide, who may open what, and what the server changes.
 
-Status: slices 1 to 3, the width rule, Read and the three acts, are on `main`. The design page with the mockups is a
+Status: all four slices, the width rule, Read, the three acts and the guide, are on `main`. The design page with the mockups is a
 private artifact that the person reviewed.
 
 Decided by the person, after the design review:
@@ -214,7 +214,9 @@ untrusted text between the lines.
 3. Built. Comment, Approve and Request changes: drafts and the three acts through the
    `/api/pulls/` review endpoints, the 5 s hold, the placement after a push, the head check for
    Approve at the press and at the hold's end, and the second tap where an approval can merge.
-4. Not built. The guide on a press, and a description's block on open.
+4. Built. The guide on a press, and a description's block on open: the `/api/pulls/` guide
+   endpoints, a block-only start, the cost and the five-hour window before the press, and a trace
+   record with the repository and number in place of a task.
 
 Later, not planned here: the list of review requests on the Desk, and teammates' comments on
 their lines.

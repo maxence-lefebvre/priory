@@ -250,16 +250,28 @@ pub(crate) fn restart(
     run: i64,
     why: &str,
 ) -> rusqlite::Result<String> {
+    let text = format!(
+        "Priory's handler restarted this run after it stalled: {why}. Check the worktree, then continue."
+    );
+    rest(tx, trace, run, "restarted", &text)
+}
+
+/// Ends `run` as `ended_as` and makes its task `ready` with `text` ahead of its other prompts: its
+/// next run resumes the session once the room and the caps admit it. Returns the tmux session.
+pub(crate) fn rest(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    ended_as: &str,
+    text: &str,
+) -> rusqlite::Result<String> {
     let (task, tmux): (i64, String) =
         tx.query_row("SELECT task, tmux FROM runs WHERE id = ?1", [run], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })?;
     trace::account(tx, trace, run, None)?;
-    end(tx, run, "restarted")?;
-    let text = format!(
-        "Priory's handler restarted this run after it stalled: {why}. Check the worktree, then continue."
-    );
-    wake(tx, task, &text)?;
+    end(tx, run, ended_as)?;
+    wake(tx, task, text)?;
     set(tx, task, "ready", None, None)?;
     Ok(tmux)
 }

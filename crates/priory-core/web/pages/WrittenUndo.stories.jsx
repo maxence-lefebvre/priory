@@ -67,13 +67,13 @@ export default {
   beforeEach: () => answers.set({ ...answers.get(), pending: null, drafts: new Map(), notices: new Map(), writing: new Set() }),
 };
 
-async function write(page) {
+async function write(page, words = WORDS) {
   await later(650);
   // A real tap gives the story's frame the browser's keys, and the box opens with the focus in it.
   await tap(await page.findByRole("button", { name: /^Write an answer/ }));
   const field = await page.findByRole("textbox", { name: /Your answer/ });
   await waitFor(() => expect(field).toHaveFocus());
-  await userEvent.type(field, WORDS, { skipClick: true });
+  await userEvent.type(field, words, { skipClick: true });
   return field;
 }
 
@@ -159,6 +159,44 @@ export const DeskFailedSend = {
       await expect(canvasElement.querySelector("#card-q")?.textContent).toMatch(/Ship the limit change/);
       await wordsBack(page);
     });
+  },
+};
+
+// An irreversible ask: Ship cannot be undone, Wait can.
+const SHIP = ask({ risk: ["irreversible"], undoable: ["wait"] });
+const SHIP_WORDS = "Ship: after the release notes";
+
+/** Words that answer Ship arm on the first Send, as Ship's own button does, and go as the option on the second, with no hold. */
+export const DeskWordsThatShipTakeTwoPresses = {
+  parameters: { seed: seedWith(SHIP), server: { "POST /api/asks/3/answer": late({ ok: "answered", ask: { ...SHIP, state: "answered", answer: "ship" } }) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await write(page, SHIP_WORDS);
+    await step("the first Send sends nothing and says why", async () => {
+      await tap(page.getByRole("button", { name: /^Send/ }));
+      await page.findByText(/These words answer ship, which cannot be undone/);
+      await expect(posts(server)).toEqual([]);
+    });
+    await step("the second Send sends them as the option, held for nothing, while the reply is late", async () => {
+      await later(600);
+      await tap(page.getByRole("button", { name: /^Send/ }));
+      await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ option: SHIP_WORDS, revision: 1 })]));
+      await expect(posts(server)[0].body.hold_ms).toBeUndefined();
+      server.release();
+    });
+  },
+};
+
+/** Other words on the same ask go on one Send, as written words did before any hold. */
+export const DeskOtherWordsOnAnIrreversibleAsk = {
+  parameters: { seed: seedWith(SHIP), server: { "POST /api/asks/3/answer": fail(422, { error: "the run ended" }) } },
+  play: async ({ canvasElement, server }) => {
+    const page = within(canvasElement);
+    await write(page);
+    await tap(page.getByRole("button", { name: /^Send/ }));
+    await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ text: WORDS, revision: 1 })]));
+    await expect(posts(server)[0].body.hold_ms).toBeUndefined();
+    await wordsBack(page);
   },
 };
 
