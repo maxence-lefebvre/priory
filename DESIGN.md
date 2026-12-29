@@ -334,7 +334,7 @@ and the rubric red `--count`.
   [Work](#work), once in each node. The nav never offers the `inbox` panel: the Desk's Unrouted
   rows open its page, [Unrouted events](#unrouted-events). The Desk's Up next strip links to
   Work's queue.
-- [Settings](#settings) reaches Flows, Journals and Memory candidates at every width.
+- [Settings](#settings) reaches Workflows, Journals and Memory candidates at every width.
 - "Asks" names the list of every ask. The PRD's inbox stays the log of events (R3).
 - Panels lay out by their own width with container queries, not by the viewport.
 - Every task, run and ask has its own URL, such as `/asks/42`. A link from a notification opens
@@ -366,7 +366,7 @@ and the rubric red `--count`.
   `Ctrl K` key (`⌘ K` on a Mac), the [Add](#add) button, the mode button (moon or sun) and
   Settings. Under 1100 px the places drop their icons and Search its key; under 930 px Search is
   an icon.
-- The rail is gone. Flows, Journals, Memories, Appearance, Notifications and sign out are groups
+- The rail is gone. Workflows, Journals, Memories, Appearance, Notifications and sign out are groups
   of [Settings](#settings). Runbooks stay under Work and `g b`, and the abbots on the Abbots page.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
   holds no facet column and no histogram: facets are chips.
@@ -890,8 +890,7 @@ screen, with Close at the top.
   Such an item leads its group. Tasks list the person's own first, then the other open ones, then
   the ended ones, each in the server's order.
 - **Old names**: a page or setting is also found by the name it had: Settings, More and Flows.
-  A page has both its names: the Flows tab is also found as Workflows, Settings' name for it, and
-  Settings is also found as Menu.
+  So the Workflows page is also found as Flows, and Settings is also found as Menu.
   Inbox, Reports, Costs and Changed find their place in History. A row found by its old name says
   "Was Settings".
 - **Row**, 44 px or more: the turn's [mark](#turn-marks) for a task, else an icon; the title in
@@ -2500,7 +2499,7 @@ title reads "Report".
 
 ### Flows panel
 
-The web view's `/menu/workflows`, named Flows: each workflow of the factory drawn as a timeline, from
+The web view's `/menu/workflows`, named Workflows, as Settings names its group: each workflow of the factory drawn as a timeline, from
 `GET /api/flows`. It reads the factory once, so it needs no refresh; the history is as of that read. It lives at `/menu/workflows`, under [Settings](#settings); a view file's Flows tab opens it.
 
 - **Key**: a `.sect` under the header with the six node shapes, the four line styles and the
