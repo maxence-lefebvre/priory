@@ -319,7 +319,10 @@ The tool refuses a `command` that is not such an object, a target the factory do
 `worktree` target for a task with no worktree, and a `runs` entry that is not an option. Without
 `runs`, it refuses a recommendation that is not an option. It stores the target as an absolute
 folder, so a later factory change never moves the command. An `argv[0]` with a slash runs from that
-folder; a bare name is looked up in `PATH`.
+folder; a bare name is looked up in `PATH`. In the `worktree` target a command is a run's own
+on the daemon's socket, unless it is a bare `priory` that the daemon's `PATH` finds outside the
+worktree: name an `[asks.targets]` folder for any other command that must act as the person (see
+[Who calls a person's tool](../daemon/tools.md#who-calls-a-persons-tool)).
 
 An answer with an option in `runs` must confirm that it runs the command: `priory answer --run`, or
 `"run": true` over HTTP. Without it, the answer is refused with the command, its folder, its target

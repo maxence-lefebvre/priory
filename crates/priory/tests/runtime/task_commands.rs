@@ -1,5 +1,6 @@
-//! The commands the daemon starts in a task's folder are a run's own: none acts as a person on
-//! the daemon's socket, while an answer's command still does (docs/daemon/tools.md#who-calls-a-persons-tool).
+//! The commands the daemon starts in a task's folder are a run's own: none acts as a person. An
+//! answer's command acts as the person from a folder the factory names, or when it is the daemon's
+//! own `priory` (docs/daemon/tools.md#who-calls-a-persons-tool).
 
 use super::*;
 
@@ -115,16 +116,25 @@ fn a_setup_a_record_and_a_code_step_cannot_cancel_another_task_as_a_person() {
     for name in ["setup", "record", "step"] {
         let tried = tries(&setup, name);
         assert_eq!(tried.matches("exit 0").count(), 0, "{name}: {tried}");
-        assert_eq!(
-            tried.matches("comes from a run").count(),
-            2,
-            "{name}: {tried}"
-        );
+        assert_eq!(refused(&tried), 2, "{name}: {tried}");
     }
     let tasks = setup.rows("tasks");
     for row in &tasks[..3] {
         assert_eq!(row[4], "held", "{tasks:?}");
     }
+    let scopes = fs::read_to_string(setup.dir.join("fake/systemd-run.log")).unwrap();
+    for what in ["recipe setup", "record", "step check"] {
+        let description = format!("--description=priory {what} ");
+        assert!(scopes.contains(&description), "{what}: {scopes}");
+    }
+}
+
+/// How many of `tried`'s lines say the call comes from a run, as `priory` or the daemon refuse it.
+fn refused(tried: &str) -> usize {
+    tried
+        .lines()
+        .filter(|line| line.contains("this shell is a run's") || line.contains("comes from a run"))
+        .count()
 }
 
 #[test]
@@ -144,4 +154,53 @@ fn an_answers_command_still_cancels_another_task_as_the_person() {
     let tried = tries(&setup, "answer");
     assert!(tried.lines().nth(1) == Some("exit 0"), "{tried}");
     assert_eq!(setup.rows("tasks")[1][4], "dropped");
+}
+
+#[test]
+fn an_answers_command_in_the_worktree_cannot_cancel_another_task_as_the_person() {
+    let name = "task-commands-worktree";
+    let cancel = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rt").join(name);
+    let command = json!({ "argv": [cancel.join("factory/cancel"), "worktree", "2"] });
+    let setup = asleep_on_a_command_ask(name, command);
+    canceller(&setup);
+    held(&setup, "held");
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "held");
+
+    let answered = setup.priory(&["answer", "--run", "1", "deploy", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let tried = tries(&setup, "worktree");
+    assert_eq!(tried.matches("exit 0").count(), 0, "{tried}");
+    assert_eq!(refused(&tried), 2, "{tried}");
+    assert_eq!(tried.matches("[asks.targets]").count(), 2, "{tried}");
+    assert_eq!(setup.rows("tasks")[1][4], "held");
+}
+
+#[test]
+fn an_answers_priory_in_the_worktree_still_cancels_another_task_as_the_person() {
+    let mut setup = Setup::with_workflow("task-commands-priory", STEPS);
+    let bin = setup.dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_priory"), bin.join("priory")).unwrap();
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake");
+    let path = [bin, fake]
+        .into_iter()
+        .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let path = std::env::join_paths(path).unwrap();
+    setup.calls(&[command_ask(json!({ "argv": ["priory", "cancel", "2"] }))]);
+    setup.publish(&requested(42));
+    setup.start_with(
+        Path::new(env!("CARGO_BIN_EXE_priory")),
+        &[("PATH", path.to_str().unwrap())],
+    );
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "asleep")
+    });
+    held(&setup, "held");
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "held");
+
+    let answered = setup.priory(&["answer", "--run", "1", "deploy", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "dropped");
 }

@@ -139,7 +139,13 @@ impl Env {
             None => self.plain(program),
             Some((systemd_run, options)) => {
                 let mut command = self.plain(systemd_run);
-                command.args(options);
+                // The scope's description, which the journal shows, names the command and never its words.
+                let end = options.iter().position(|option| option == "--");
+                let (options, rest) = options.split_at(end.unwrap_or(options.len()));
+                command
+                    .args(options)
+                    .arg(format!("--description=priory {what}"))
+                    .args(rest);
                 // systemd-run needs the bus this environment drops, and the program loses it again.
                 let lent: Vec<(&str, OsString)> = BUS
                     .into_iter()

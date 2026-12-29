@@ -185,6 +185,34 @@ impl Command {
             false => program.clone(),
         }
     }
+
+    /// The `priory` this command runs, as an absolute path, when its target is the worktree and
+    /// its program is a bare `priory` that the daemon's own `PATH` finds outside the worktree. The
+    /// words the person approved are then the whole act, so it keeps the person's rights.
+    pub fn persons_priory(&self) -> Option<PathBuf> {
+        if self.target != WORKTREE || self.argv[0] != "priory" {
+            return None;
+        }
+        on_path(&std::env::var_os("PATH")?, "priory").filter(|found| !inside(found, &self.dir))
+    }
+}
+
+/// The first file `name` in an absolute folder of `path` that may run.
+fn on_path(path: &std::ffi::OsStr, name: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|file| {
+            std::fs::metadata(file)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+}
+
+/// Whether `file`, through any link, lies in `dir`.
+fn inside(file: &std::path::Path, dir: &std::path::Path) -> bool {
+    let real = |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or(path.to_path_buf());
+    file.starts_with(dir) || real(file).starts_with(real(dir))
 }
 
 #[cfg(test)]
