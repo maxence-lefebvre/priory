@@ -66,8 +66,10 @@ export const ReadPhone = {
       await tap(canvas.getByRole("button", { name: /^Description/ }));
       await waitFor(() => expect(address.location.search).toContain("place=description"));
       await canvas.findByText(/by sam-teammate/);
+      // The sheet was an entry of its own, so closing it goes back to the diff, as Back does.
       await tap(canvas.getByRole("button", { name: /^Description/ }));
-      await waitFor(() => expect(address.location.search).toContain("place=diff"));
+      await waitFor(() => expect(address.location.search).not.toContain("place=description"));
+      await waitFor(() => expect(canvas.queryByText(/by sam-teammate/)).toBeNull());
     });
   },
 };

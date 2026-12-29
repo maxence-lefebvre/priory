@@ -10,7 +10,7 @@ let clicked = [];
 let sheetClosed = () => {};
 Object.assign(globalThis, {
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-  document: { hidden: false, addEventListener: (name, listener) => { if (name === "close") sheetClosed = listener; }, getElementById: () => sheet, querySelector: (selector) => ({ click: () => clicked.push(selector) }), querySelectorAll: () => [], documentElement: { dataset: {} } },
+  document: { hidden: false, addEventListener: (name, listener) => { if (name === "close") sheetClosed = listener; }, getElementById: () => sheet, querySelector: (selector) => ({ click: () => clicked.push(selector), getAttribute: (name) => (name === "href" ? `/?card=ask%3A${selector.includes("Next") ? 4 : 2}` : null) }), querySelectorAll: () => [], documentElement: { dataset: {} } },
   addEventListener() {},
   location: { origin: "http://localhost" },
   matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -294,10 +294,12 @@ test("1 to 9 press the reader's option, L its Later, J and K the next and previo
   assert.deepEqual(clicked.slice(1), ['.deck [data-action="later"]']);
   assert.equal(deskKey({ key: "x", repeat: false }), false);
   deskKey({ key: "j", repeat: false });
+  assert.equal(history.location.search, "?card=ask%3A4", "J goes where Next turn links, and hands that turn's title the focus");
   deskKey({ key: "k", repeat: false });
+  assert.equal(history.location.search, "?card=ask%3A2", "K goes where Previous turn links");
   deskKey({ key: "t", repeat: false });
   deskKey({ key: "r", repeat: false });
-  assert.deepEqual(clicked.slice(2), ['.deck .rbar a[aria-label^="Next turn"]', '.deck .rbar a[aria-label^="Previous turn"]', '.deck [data-action="open-task"]', '.deck [data-action="review"]']);
+  assert.deepEqual(clicked.slice(2), ['.deck [data-action="open-task"]', '.deck [data-action="review"]']);
   history.push("/asks/3");
   assert.equal(deskKey({ key: "1", repeat: false }), false, "an ask's own page keeps its keys");
 });

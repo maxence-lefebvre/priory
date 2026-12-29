@@ -420,7 +420,10 @@ const lastCall = ({ order, drawn }, at) => order.findLast((call) => drawn.get(ca
 /** Z: presses the Undo of this tab's newest answer still held on the page. Another tab's, a phone's or autopilot's is never this tab's. */
 export function undoLast() {
   const call = lastCall(mine.get(), Date.now());
-  if (call) document.querySelector(`.sent[data-call="${call}"] .btn`)?.click();
+  const button = call ? document.querySelector(`.sent[data-call="${call}"] .btn`) : null;
+  // Z presses Undo as a hand does: the focus on it, so the option it takes back gets the focus.
+  button?.focus();
+  button?.click();
 }
 
 // An Undo strip of `call` on the page, while it draws.
@@ -726,7 +729,7 @@ export const CardOptions = memo(function CardOptions({ ask, label = "Options", n
       <HeldOr ask={ask} named={named}>{fit ? <>{command}<div className={`optrow${shape.column ? " column" : ""}`}>{options}</div></> : options}</HeldOr>
       {away ? <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to answer.</span></p> : null}
       {notice ? <AskNotice id={ask.id} /> : null}
-      {kept || !notice ? null : <a className="ghost" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer with a note…</a>}
+      {kept || !notice ? null : <a className="ghost notelink" href={`/asks/${encodeURIComponent(ask.id)}`}>Answer with a note…</a>}
     </>
   );
 });

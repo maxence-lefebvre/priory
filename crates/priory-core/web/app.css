@@ -26,6 +26,8 @@ button { font: inherit; color: inherit; background: none; border: 0; text-align:
 a { color: inherit; text-decoration: none; }
 ul, ol { list-style: none; }
 :focus-visible { outline: 2px solid var(--action-text); outline-offset: 2px; }
+/* A touch screen shows no key hints (DESIGN.md, Keys): one rule for every control's kbd. The keys sheet's own list stays. */
+@media (hover: none) and (pointer: coarse) { :is(button, a, label, .field, .find) kbd { display: none; } }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 #app { height: 100dvh; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
@@ -319,6 +321,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 /* The answer's last part draws the line that sets it apart from the task's own say field and acts. */
 .tdock > :is(.ghost, .sent, a.btn.primary) { margin-bottom: 2px; }
 .tdock > .ghost { flex: none; padding: 0; margin-right: 100%; }
+.tdock a.ghost.notelink { align-self: flex-start; padding-inline: 0; }
 .tdock > :is(.ghost, .sent, a.btn.primary) + * { margin-top: 2px; }
 .tdock:has(> :is(.ghost, .sent, a.btn.primary)) > .say { padding-top: 10px; border-top: 1px solid var(--line); }
 /* With more than one open ask, the dock first names the ask it answers, and leads to the next. */
@@ -412,7 +415,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .thead .prpin, .thead > .conflict { margin: 0; }
 .thead .reason { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
 .thead > .conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font: 500 var(--type-small) var(--font-ui); color: var(--warn-text); }
-.thead > .review-link { justify-self: start; }
+.thead > .review-link { justify-self: start; margin-inline: 0; }
 .steer { display: grid; gap: 10px; }
 .steer > .by { margin: 0; }
 /* The open ask the dock answers, as the Desk's reader draws it: the face, the ask's title, then its words. */
@@ -454,7 +457,6 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .sent .btn { flex: none; gap: 8px; min-height: 44px; background: none; color: var(--on-emph); border: 1px solid var(--on-emph); box-shadow: none; }
 .sent .drain { margin-left: 0; width: 20px; height: 20px; }
 .sent .btn kbd { background: transparent; color: inherit; border-color: currentColor; }
-@media (hover: none) and (pointer: coarse) { .sent kbd { display: none; } }
 /* A wide screen gives the live terminal its own pane beside the thread. */
 .tpanes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 44%); }
 .tmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
@@ -671,7 +673,6 @@ a.autolink { color: var(--action-text); text-decoration: underline; text-underli
 /* The row's 8 px gap and these 4 px make the step above the box the one below it. */
 .tdock > .writeform:not(.say), .wacts > .writeform { margin-top: var(--space-1); }
 .btn .sendkbd { background: transparent; color: inherit; border-color: currentColor; }
-@media (hover: none) and (pointer: coarse) { .sendkbd { display: none; } }
 .plines { list-style: none; margin: 0; padding: 0; display: grid; max-width: calc(var(--measure) + 52px); font: 400 var(--type-read) var(--font-ui); }
 .plines li { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; }
 .plines li > :not(.ln) { grid-column: 2; }
@@ -1191,7 +1192,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .views .find input::placeholder { color: var(--text-3); }
 .views .find input::-webkit-search-cancel-button { display: none; }
 @media (max-width: 599px) { .views .find { order: -1; flex-basis: 100%; max-width: none; } }
-@media (pointer: coarse) { .views .find kbd { display: none; } }
 .hit { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
 /* Batches (DESIGN.md, Batch page and Lane graph): the stage bar, the lane graph and an entry's edit menu. */
@@ -1499,7 +1499,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbnotes li { display: flex; align-items: flex-start; gap: 8px; }
 .rbnotes li p { flex: 1; min-width: 0; padding: 8px 10px; border-radius: var(--radius-md); background: var(--raised); font: 400 var(--type-small) var(--font-ui); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rbnotes li p small { display: block; font-size: 12px; color: var(--text-3); }
-.rbnotes form { display: flex; gap: 8px; align-items: flex-start; }
+.rbnotes form { display: flex; gap: var(--space-3); align-items: flex-start; }
 .rbnotes textarea { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: 400 16px/22px var(--font-ui); resize: vertical; }
 /* The wide layout: the list, then the 340 px step panel from the title down. */
 .wide .rbopen { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -1685,7 +1685,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 }
 /* A phone: one place at a time. Talk keeps its head and dock fixed; Watching and Plan scroll whole. */
 .flat > .abbot { flex: 1 1 auto; }
-.flat > .abbot .abhead, .flat > .abbot .aviews, .flat > .abbot .abody { padding-inline: 18px; max-width: none; }
+.flat > .abbot .abhead, .flat > .abbot .aviews, .flat > .abbot .abody { padding-inline: var(--gutter); max-width: none; }
 .flat > .abbot .abhead { padding-top: 14px; }
 /* A short screen scrolls the dock's options, and keeps the message box in sight under them. */
 .flat > .abbot .tdock > .say { position: sticky; bottom: calc(-8px - env(safe-area-inset-bottom)); z-index: 1; padding-bottom: calc(8px + env(safe-area-inset-bottom)); background: var(--surface); }
@@ -1905,7 +1905,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .work:not(.wide-board) .whead > .tbrow > :first-child { margin-left: var(--gutter); }
 .work:not(.wide-board) .whead > .tbrow > :last-child { margin-right: var(--gutter); }
 .work:not(.wide-board) .whead > .tbrow > .meta { display: none; }
-.work:not(.wide-board) .whead > .tbrow > .wviews { flex: 1; margin-left: 0; }
+.work:not(.wide-board) .whead > .tbrow > .wviews { flex: 1; }
 .wfind > summary { position: relative; }
 .wfind > summary .num { position: absolute; top: 1px; right: 1px; font: 600 11px/1 var(--font-ui); color: var(--action-text); }
 .wfind[open] { flex-basis: auto; }
@@ -1984,7 +1984,7 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .frows > .open { display: inline-flex; align-items: center; min-height: 44px; margin: 0 var(--gutter); color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }
 .frows .stg { font: 500 var(--type-caption) var(--font-ui); color: var(--text-2); }
 .ftrack { display: grid; grid-auto-rows: 126px; align-content: start; gap: 7px; min-width: 0; }
-.fcard { display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding: 10px 12px; border-radius: 9px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+.fcard { display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding: 10px 12px; border-radius: var(--radius-card); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 .fcard:hover, .fcard[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--action-text); }
 .fcard.yours, .fcard.held { --face-ground: var(--you-soft); background: var(--you-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--you-line) 42%, var(--line)); }
 .fcard.stopped { --face-ground: var(--danger-soft); background: var(--danger-soft); box-shadow: inset 0 0 0 1px var(--tile-danger); }
@@ -2330,7 +2330,7 @@ a.setrow:hover { background: var(--raised); box-shadow: -12px 0 0 var(--raised),
 .offer .ghost { color: var(--action-text); font-weight: 600; }
 .bline { display: flex; align-items: center; gap: 8px; min-height: var(--control); margin: 0 var(--gutter); border-bottom: 1px solid var(--line); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .bline > .ico { flex: none; color: var(--text-3); }
-.bline > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bline > span { flex: 1; min-width: 0; padding-block: 4px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .bline > .ghost { flex: none; padding: 0 0 0 8px; font-size: var(--type-small); }
 .bline > .ghost[aria-disabled="true"] { color: var(--text-3); }
 .bnote, .deck > .said, .deck > .lost { flex: none; margin: 4px var(--gutter) 8px; }
@@ -2358,6 +2358,11 @@ a.setrow:hover { background: var(--raised); box-shadow: -12px 0 0 var(--raised),
 .drawer .dsec .empty { margin: 0; text-align: left; }
 .dsec > .empty + .open { display: inline-flex; align-items: center; min-height: var(--control); margin: 0 var(--gutter); color: var(--action-text); font: 500 var(--type-small) var(--font-ui); }
 .wide .card .tdock { border-radius: 0; box-shadow: none; }
+/* The dock spans the turn's text: the reading column, centred from 870 px of reader, or full width for a wide plan. */
+@container (min-width: 870px) {
+  .card .tdock { padding-inline: max(clamp(18px, 4cqw, 52px), (100cqw - 958px) / 2); }
+  .card:has(.reading.wide) .tdock { padding-inline: clamp(18px, 4cqw, 52px); }
+}
 
 
 /* The review page (DESIGN.md, Review). */
@@ -2532,7 +2537,7 @@ diffs-container { color-scheme: inherit; --diffs-font-family: var(--font-mono); 
 .ftrow .ftsub { display: block; font: 400 12px/16px var(--font-ui); color: var(--text-3); }
 .ftrow .ftsub .rvlines { margin-left: 4px; vertical-align: -1px; }
 /* A touch screen has no keys to hint at. */
-@media (hover: none) and (pointer: coarse) { .review kbd, .review .rvhints { display: none; } }
+@media (hover: none) and (pointer: coarse) { .review .rvhints { display: none; } }
 .review.places .ftrow { padding-top: 4px; padding-bottom: 4px; }
 .rvdesc .note.fail, .review .note.pad.fail { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
 .rvdesc .note.fail .ghost, .review .note.pad.fail .ghost { padding: 0 8px; }
