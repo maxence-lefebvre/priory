@@ -1,0 +1,14 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/workflow.json
+start = "evidence"
+band = "later"
+
+# No agent and no model: a code step names the weakest step of `implement` over 30 days, with the
+# runs that show it, and stores it as this task's report for a person to read.
+[[steps]]
+id = "evidence"
+decides = "code"
+action = "run"
+run = "priory improve evidence --workflow implement --task \"$PRIORY_TASK\" | priory report put \"$PRIORY_TASK\" -"
+effect = "read"
+timeout = "2m"
+next = { ok = "done", failed = "stop" }

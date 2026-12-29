@@ -253,6 +253,21 @@ fn get(address: &str, path: &str, token: Option<&str>) -> (u16, String) {
     )
 }
 
+/// `api` of `path`, read again while its diff answers busy, as the review page does. A task's or a
+/// pull request's read waits 2 s for a fetch, and a first fetch can take longer on a loaded machine.
+fn fetched(address: &str, path: &str) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let read = api(address, path);
+        let diff = read.get("diff").unwrap_or(&read);
+        if diff["state"] != "busy" {
+            return read;
+        }
+        assert!(Instant::now() < deadline, "{path} stayed busy: {read}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn api(address: &str, path: &str) -> Value {
     let (status, body) = get(address, path, Some(TOKEN));
     assert_eq!(status, 200, "{path}: {body}");

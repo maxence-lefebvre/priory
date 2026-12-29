@@ -1,6 +1,7 @@
 use priory_intake::request::{RELATIONS, Relation};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `relates` has no direction, so it matches its pair either way round.
 const SAME: &str = "(task = ?1 AND kind = ?2 AND other = ?3)
@@ -180,23 +181,45 @@ pub(crate) fn created(
 
 /// Every relation `task` is in, either side, oldest first.
 pub(crate) fn json(db: &Connection, task: i64) -> rusqlite::Result<Value> {
-    // Cached: a listing reads it once for each of thousands of tasks.
+    Ok(Value::Array(
+        of_tasks(db, &[task])?.remove(&task).unwrap_or_default(),
+    ))
+}
+
+/// [`json`] for each task of `tasks` in a relation, from one read.
+pub(crate) fn of_tasks(
+    db: &Connection,
+    tasks: &[i64],
+) -> rusqlite::Result<BTreeMap<i64, Vec<Value>>> {
     let mut statement = db.prepare_cached(
-        "SELECT task, kind, other, by, created FROM relations WHERE task = ?1 OR other = ?1
+        "SELECT task, kind, other, by, created FROM relations
+         WHERE task IN (SELECT value FROM json_each(?1))
+           OR other IN (SELECT value FROM json_each(?1))
          ORDER BY created, rowid",
     )?;
-    let relations = statement
-        .query_map([task], |row| {
-            Ok(json!({
-                "task": row.get::<_, i64>(0)?,
-                "kind": row.get::<_, String>(1)?,
-                "other": row.get::<_, i64>(2)?,
-                "by": row.get::<_, String>(3)?,
-                "created": row.get::<_, String>(4)?,
-            }))
+    let rows = statement
+        .query_map([json!(tasks).to_string()], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(2)?,
+                json!({
+                    "task": row.get::<_, i64>(0)?,
+                    "kind": row.get::<_, String>(1)?,
+                    "other": row.get::<_, i64>(2)?,
+                    "by": row.get::<_, String>(3)?,
+                    "created": row.get::<_, String>(4)?,
+                }),
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(Value::Array(relations))
+    let wanted: BTreeSet<i64> = tasks.iter().copied().collect();
+    let mut by_task: BTreeMap<i64, Vec<Value>> = BTreeMap::new();
+    for (task, other, relation) in rows {
+        for side in BTreeSet::from([task, other]).intersection(&wanted) {
+            by_task.entry(*side).or_default().push(relation.clone());
+        }
+    }
+    Ok(by_task)
 }
 
 /// `priory tasks --graph`: the tasks related to `root`, or every related task without it, as an
