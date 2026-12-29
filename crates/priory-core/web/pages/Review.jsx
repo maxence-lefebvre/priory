@@ -37,8 +37,8 @@ import { go, history, replace } from "../router.js";
 import { usePlace } from "./place.js";
 
 const NO_FILES = [];
-// The keys of what a pull request no task holds does not show: screenshots.
-const TEAMMATE_OFF = new Set(["s"]);
+// The keys of what a pull request no task holds does not show: screenshots and the task's page.
+const TEAMMATE_OFF = new Set(["p", "t"]);
 // The panel's tabs, and the end, which opens in the panel too. Any other place leaves it closed.
 const PANEL = new Set(["files", "description", "guide", "shots", "send"]);
 const TITLES = { files: "Files", description: "Description", guide: "Guide", shots: "Screenshots", send: "Your review" };
@@ -625,19 +625,20 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
       const range = picked?.range ?? (fileKey ? { start: address.line, end: address.line, side: address.side === "old" ? "deletions" : "additions" } : null);
       if (!range || !hunksOf.current.get(fileKey)) setHint("Pick lines first: click a line number, or move to a line with J or K.");
       else comment(byKey.get(fileKey), range, hunksOf.current.get(fileKey));
-    } else if (key === "s" && screens.length) pickTab("shots");
-    else if (key === "f") pickTab("files");
+    } else if (key === "p" && screens.length) pickTab("shots");
+    else if (key === "f") {
+      // F opens the tree and gives it the focus, on its current row; pressed on the open tree, it closes.
+      pickTab("files");
+      if (tab !== "files") setTimeout(() => tree0.current?.querySelector('[role="treeitem"][tabindex="0"]')?.focus());
+    }
     else if (key === "z" && sender.pending) sender.undo();
     else if (key === "v") {
       // A held V marks once, and marks the file current at the press.
       const now = currentNow();
       if (now && !event.repeat) onViewed(now, !viewedOf(now));
     } else if (key === "d") pickTab("description");
-    else if (key === "t") {
-      // T opens the tree and gives it the focus, on its current row.
-      if (tab !== "files") toPlace("files");
-      setTimeout(() => tree0.current?.querySelector('[role="treeitem"][tabindex="0"]')?.focus());
-    } else if (key === "/") {
+    else if (key === "t") go(`/tasks/${id}`);
+    else if (key === "/") {
       if (tab !== "files") toPlace("files");
       setTimeout(() => filter.current?.focus());
     } else if (key === "a") toPlace("send");
@@ -807,7 +808,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
           seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek}
-          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} focusLines={lineFocus.key === key ? lineFocus.n : 0} />;
+          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} focusLines={lineFocus.key === key ? lineFocus.n : 0} walks={walk.ready && walk.stations.length > 0} />;
       })}
     </>
   );
@@ -875,7 +876,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     ["description", "Description", "D"],
     ...(guided ? [["guide", "Guide", null]] : []),
     // A phone's row has room for the screenshots' icon, not its word.
-    ...(screens.length ? [wide ? ["shots", "Screenshots", "S", screens.length] : ["shots", "Screenshots", null, null, "image"]] : []),
+    ...(screens.length ? [wide ? ["shots", "Screenshots", "P", screens.length] : ["shots", "Screenshots", null, null, "image"]] : []),
   ];
   const bodies = {
     files: (

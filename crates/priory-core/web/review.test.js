@@ -100,6 +100,8 @@ test("the page's keys follow the setting that turns single keys off, and G then 
   reviewKeys.press = () => {};
   const key = (name) => ({ key: name, target: { closest: () => null }, preventDefault() {} });
   assert.equal(reviewHeld(key("v")), true);
+  assert.equal(reviewHeld(key("p")), true, "P opens the screenshots");
+  assert.equal(reviewHeld(key("s")), false, "S is Say, which the review has not");
   assert.equal(reviewHeld(key("v"), false), false, "single-key shortcuts are off");
   assert.equal(reviewHeld(key("Escape"), false), true, "Esc is no character key");
   const went = [];

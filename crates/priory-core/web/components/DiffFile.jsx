@@ -55,7 +55,7 @@ const single = (mark) => (mark?.line ? { start: mark.line, end: mark.line, side:
  * `pick` is the lines picked in this file, `onPick(file, range, hunks)` a new pick and `onPlus(file,
  * range, hunks)` the "+". `notes` draw between the lines, each `{ key, side, line, node }`, and `aside` above them.
  */
-export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek, pick = null, onPick, onPlus, onHunks, notes = [], aside = null, step = null, guided = null, focusLines = 0 }) {
+export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek, pick = null, onPick, onPlus, onHunks, notes = [], aside = null, step = null, guided = null, focusLines = 0, walks = false }) {
   const box = useRef(null);
   const body = useRef(null);
   const host = useRef(null);
@@ -194,7 +194,9 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
   const said = at0 >= 0 ? lines[at0] : null;
   const onKeyDown = (event) => {
     if (inField(event)) return undefined;
-    if (!lines.length || !["ArrowDown", "ArrowUp", "j", "k", "J", "K", "Home", "End"].includes(event.key)) return onKeys?.(event);
+    // With a ready guide, J and K walk its stations, so only the arrows move a line.
+    const keys = walks ? ["ArrowDown", "ArrowUp", "Home", "End"] : ["ArrowDown", "ArrowUp", "j", "k", "J", "K", "Home", "End"];
+    if (!lines.length || !keys.includes(event.key)) return onKeys?.(event);
     event.preventDefault();
     event.stopPropagation();
     if (event.shiftKey && shownPick && event.key !== "Home" && event.key !== "End") {

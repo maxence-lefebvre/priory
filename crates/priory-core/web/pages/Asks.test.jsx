@@ -493,3 +493,12 @@ test("a written draft comes back after a reload with its box open, and goes once
   answers.set({ ...answers.get(), drafts: new Map(), writing: new Set() });
   assert.equal(localStorage.getItem("priory.drafts.answers"), null);
 });
+
+test("L puts the open ask off for 1 h, as Later does on the Desk, and S is left to Say", async () => {
+  const { go } = await import("../router.js");
+  go("/asks/3");
+  assert.equal(asksKey({ key: "s" }), false, "S is not the ask's");
+  assert.equal(asksKey({ key: "l" }), true, "L is the ask's Later");
+  go("/work");
+  assert.equal(asksKey({ key: "l" }), false, "with no ask on screen L is not the ask's");
+});

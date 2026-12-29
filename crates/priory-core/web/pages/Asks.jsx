@@ -516,12 +516,12 @@ export function asksHeld(event) {
   return true;
 }
 
-/** S snoozes the ask on screen for 1 h, T opens its task, Z undoes this tab's last held answer, 1 to 9 press its options. Never inside an input. */
+/** L puts the ask on screen off for 1 h, as Later on the Desk does, T opens its task, Z undoes this tab's last held answer, 1 to 9 press its options. Never inside an input. */
 export function asksKey(event) {
   const ask = onScreen.id !== null && onScreen.id === shownId() ? onScreen.ask : null;
   if (shownId() && (event.key === "z" || event.key === "Z")) {
     if (!event.repeat) undoLast();
-  } else if (event.key === "s" || event.key === "S") {
+  } else if (shownId() && (event.key === "l" || event.key === "L")) {
     const body = ask && !offline() && !answers.get().pending && snoozeShortcut(ask, Date.now());
     if (body) snooze(ask, { for: body.for });
   } else if (shownId() && (event.key === "t" || event.key === "T")) {

@@ -1550,7 +1550,7 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
 - **Wide screen**: the page sits on `--surface` under the top bar, in three rows and a workspace.
   The title bar, 58 px, holds "‹ Task", `#N` and the pull request's title, the chips for the checks,
   `+N -N` and the head sha, then the panel's tabs and one primary "Answer `A`". The tabs are Files
-  `F`, Description `D`, Guide, and Screenshots `S` with its count, each a toggle with
+  `F`, Description `D`, Guide, and Screenshots `P` with its count, each a toggle with
   `aria-pressed`: a press opens its tab in the panel, and a press on the open tab closes it. The
   guide's strip, 44 px, says what the guide does in a word, with "Read it" or "See why", and the
   files viewed. Its height never changes, so the line read stays put. The workspace holds the
@@ -1628,9 +1628,11 @@ the diff, N files". `docs/design/review-page.md` holds its plan and its measures
   `]` and `[` the next and previous file, `↓` `↑` a file's lines, and `J` `K` too until a guide is
   ready, `Shift` with them more or fewer lines. With a ready guide, `J` and `K` open the next and
   previous station, and `0` returns to the open step or to where a quiz's line moved the diff from.
-  `C` comment on the picked lines, `V` mark viewed, `F` the Files tab, `D` the Description tab,
-  `T` the tree, `/` the filter, `S` the Screenshots tab, except while the quiz holds the focus, `A`
-  the end of the review, `Esc` closes the panel, then the Desk. In the screenshots, `]` and `[` move
+  `C` comment on the picked lines, `V` mark viewed, `F` the Files tab with the focus on the tree's
+  current row, `D` the Description tab, `/` the filter, `P` the Screenshots tab, `A` the end of the
+  review, `T` the task's page, `Esc` closes the panel, then the Desk. At load and after `]` or `[`,
+  the open file's lines take the focus, so the arrows and `C` act at once. The end gives its
+  heading the focus. In the screenshots, `]` and `[` move
   between them. In a comment, `Ctrl` `Enter` saves and `Esc` cancels. In the written answer,
   `Ctrl` `Enter` sends, as "Send the answer" does. The summary takes no send key.
   `V`, `]`, the bar's "file N of M", the tree's current row and "Next file" all name one current
@@ -3126,8 +3128,8 @@ every duration is zero, so each change below happens in place.
   over a thread's or a dock's links to one, and step only from the open row: with none open, a
   page's own list, such as History's, keeps them. On the Desk a step hands the next turn's title the
   focus, and Previous and Next keep it on themselves. `Enter` opens, `1` to
-  `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `s`
-  snoozes the open ask for 1 h when it is open, not snoozed, belongs to a task on this runner, and
+  `9` pick an option of the open ask (twice for a command), `n` adds a task, `Esc` closes. `l`
+  snoozes the open ask for 1 h, as Later does on the Desk, when it is open, not snoozed, belongs to a task on this runner, and
   the page is online with no answer sending. `t` opens the open ask's task. `/` focuses the list's filter, or opens the [search](#search) on a page with none. `Ctrl K` and `Cmd K` open the search from any page, a field included, unless the Add sheet or an answer is open. `g` then a letter opens a
   panel: `d` Desk, `a` the All asks list, `w` Work, `h` History, `b` Runbooks. `g` then `n` opens the
   next ask's card: the open ask that ranks first. With no open ask it opens the Desk. The chord waits 1.5 s for its letter. Any other key ends the chord and acts as itself, so `g` then `Esc` still closes. Single-key shortcuts never fire inside an input or an open sheet.
@@ -3140,7 +3142,8 @@ every duration is zero, so each change below happens in place.
   screen. A box under several acts, such as a review's summary, takes no send key.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
   the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K` and Send what you wrote `Ctrl Enter`, Go to,
-  This list, A runbook, History and An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
+  This list, A runbook, A review, A task, Work, History and An open ask. One letter means one
+  thing on every page that has it: `s` is Say, `l` is Later, `t` opens the task. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still
   do.
@@ -3200,8 +3203,8 @@ A person can snooze any ask or Desk item. Snoozing hides the item for a while; t
 waiting, and the daemon does nothing different.
 
 - On an ask's page, **Snooze 1 h** and **Snooze until tomorrow 09:00** sit in the ask's overflow
-  menu next to the answer bar, and beside "Write an answer". `S` snoozes the selected row for 1 h.
-  The Desk says **Later** for the same 1 h snooze, with `L`, and keeps "Snooze until tomorrow
+  menu next to the answer bar, and beside "Write an answer". `L` snoozes the selected row for 1 h.
+  The Desk says **Later** for the same 1 h snooze, with the same `L`, and keeps "Snooze until tomorrow
   09:00" in its More menu.
 - A snoozed item leaves the Needs me count, the Open count and the Desk badge. It moves to the
   Desk's Later list, with its count.

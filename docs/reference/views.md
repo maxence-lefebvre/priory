@@ -50,7 +50,7 @@ reader fills the screen, and its row is All, which opens the list, the options a
 
 The review page, at `/review/<task>`, gives the code the window. Its title bar holds the pull
 request's number, title and checks, the tabs Files `F`, Description `D`, Guide and Screenshots
-`S`, and Answer `A`. A tab opens in a panel beside the diff, and a press on the open tab, Close or
+`P`, and Answer `A`. A tab opens in a panel beside the diff, and a press on the open tab, Close or
 `Esc` closes it. The panel starts at 310 px. Its handle resizes it, from 255 px to 52% of the
 window, by a drag or by the arrow keys, 25 px a press. The device keeps the width and the last tab,
 and the address names the open tab in `place`. A strip under the title bar says when the guide is
@@ -80,7 +80,7 @@ which.
 
 The web view's Asks panel has the saved views Open, Snoozed, Answered and All. A snoozed ask leaves
 Open and waits in Snoozed. On a phone, once the ask page's options scroll out of view, its
-answer bar's "N options" opens a sheet with every option. A dock never opens one. On a desktop, `S` snoozes the selected ask for 1 h.
+answer bar's "N options" opens a sheet with every option. A dock never opens one. On a desktop, `L` snoozes the selected ask for 1 h, as Later does on the Desk.
 A batch's go ask shows the plan as a lane graph, and each entry's menu moves or drops it before you
 answer. The desk's batch row opens the batch page, with each entry's state and when it starts.
 

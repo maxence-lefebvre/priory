@@ -46,7 +46,15 @@ import { AskDock, AskPanel, TookBack, undoLast } from "./Asks.jsx";
 
 /** Z on a task's page undoes this tab's last held answer. */
 export function taskKey(event) {
-  if (where(hrefOf(history.location)).here !== "tasks" || (event.key !== "z" && event.key !== "Z")) return false;
+  if (where(hrefOf(history.location)).here !== "tasks") return false;
+  // S focuses Say, as it does on Work.
+  const say = event.key === "s" ? document.getElementById("say") : null;
+  if (say) {
+    event.preventDefault();
+    say.focus();
+    return true;
+  }
+  if (event.key !== "z" && event.key !== "Z") return false;
   if (!event.repeat) undoLast();
   return true;
 }
