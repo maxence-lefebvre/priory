@@ -744,11 +744,14 @@ mod tests {
         let spool = home.join("spools/s1");
         fs::create_dir_all(&spool).unwrap();
         let own = r#"{"event":"Stop","session":"s1"}"#;
+        let relate = r#"{"tool":"relate","session":"s1","arguments":{"kind":"blocks","task":2}}"#;
         let lines = [
             own,
+            relate,
             r#"{"tool":"progress","session":"s2","arguments":{"latestChange":"c"}}"#,
             r#"{"call":"c-1","line":"{\"event\":\"Stop\",\"session\":\"s2\"}"}"#,
             r#"{"act":"cancel","task":2}"#,
+            r#"{"task":2,"progress":{"latestChange":"c"}}"#,
         ];
         fs::write(spool.join("signals.spool"), lines.join("\n") + "\n").unwrap();
         // The daemon's own spool takes any line, as before.
@@ -762,7 +765,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(applied, [other, own]);
+        assert_eq!(applied, [other, own, relate]);
         let _ = fs::remove_dir_all(&home);
     }
 

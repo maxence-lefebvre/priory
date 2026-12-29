@@ -371,6 +371,12 @@ fn a_run_cannot_change_another_task_through_its_socket_or_its_spool() {
     let reply = exchange(&socket, &call);
     assert!(reply.contains("names run"), "{reply}");
     assert!(!progress(&setup).contains("forged"));
+    // A tool whose arguments name another task checks that task itself.
+    let relate =
+        json!({"tool": "relate", "session": one[4], "arguments": {"kind": "blocks", "task": task}})
+            .to_string();
+    let reply = exchange(&socket, &relate);
+    assert!(!reply.contains("this socket takes only"), "{reply}");
 
     // The same lines in run 1's spool are refused at the next start.
     setup.crash();
@@ -424,7 +430,10 @@ fn a_kept_process_that_started_before_the_network_list_stops_at_its_wake() {
         format!("sandbox = \"jail\"\n{kept}"),
     )
     .unwrap();
-    setup.calls(&[wait(on_pull_7("checks")), result("passed")]);
+    // The task owns a pull request, so its result names the commit it is about.
+    let mut passed = result("passed");
+    passed["arguments"]["commit"] = json!("abc0000000000000000000000000000000000000");
+    setup.calls(&[wait(on_pull_7("checks")), passed]);
     setup.publish(&requested(42));
     setup.start_with(Path::new(env!("CARGO_BIN_EXE_priory")), &VARIABLES);
     setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
@@ -443,19 +452,13 @@ fn a_kept_process_that_started_before_the_network_list_stops_at_its_wake() {
     setup.gone("priory-1");
     let stops = super::super::kept::kept_stops(&setup, "1");
     assert_eq!(stops[0]["reason"], "sandbox", "{stops}");
-    // The next run starts in a jail with no network of its own.
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let jails = fake_log(&setup, "bwrap.log");
-        let runs: Vec<_> = jails
-            .iter()
-            .filter(|line| line.starts_with("--die-with-parent"))
-            .collect();
-        if runs.len() == 2 {
-            assert!(runs[1].contains("--unshare-net"), "{}", runs[1]);
-            break;
-        }
-        assert!(Instant::now() < deadline, "no second run: {jails:?}");
-        std::thread::sleep(Duration::from_millis(200));
-    }
+    setup.until("tasks", |rows| with(rows, 4, "done") == 1);
+    // The next run started in a jail with no network of its own.
+    let jails = fake_log(&setup, "bwrap.log");
+    let runs: Vec<_> = jails
+        .iter()
+        .filter(|line| line.starts_with("--die-with-parent"))
+        .collect();
+    assert_eq!(runs.len(), 2, "{jails:?}");
+    assert!(runs[1].contains("--unshare-net"), "{}", runs[1]);
 }

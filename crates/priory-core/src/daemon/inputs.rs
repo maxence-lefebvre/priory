@@ -259,7 +259,8 @@ impl Lines<'_> {
 }
 
 /// Why a jailed run's own socket refuses `text`, sent there by run `session`: a person's write, an
-/// outside session's call, or a line that names another run's session or another run's task. The
+/// outside session's call, a line that names another run's session, or a progress line for another
+/// run's task. A tool call's arguments may name another task, which the tool itself checks. The
 /// socket takes no other run's line and no person's. The daemon checks each line of the run's own
 /// spool the same way.
 pub(crate) fn foreign(text: &str, session: &str) -> Option<String> {
@@ -295,6 +296,15 @@ pub(super) fn foreign_of(
                 kind.name()
             ));
         }
+        // Only a progress line names its task as its target: each tool checks its own.
+        if let Input::Progress(put) = &input
+            && task_of(session) != Some(put.task)
+        {
+            return Some(format!(
+                "the line names task {}, and this socket takes only the lines of run {session}'s own task. Priory changed nothing.",
+                put.task
+            ));
+        }
     }
     let value: serde_json::Value = serde_json::from_str(&line).ok()?;
     let object = value.as_object()?;
@@ -308,20 +318,6 @@ pub(super) fn foreign_of(
             return Some(format!(
                 "the line names run {other}, and this socket takes only run {session}'s lines. Priory changed nothing."
             ));
-        }
-    }
-    let mut tasks = fields
-        .iter()
-        .filter_map(|fields| fields.get("task"))
-        .peekable();
-    if tasks.peek().is_some() {
-        let own = task_of(session);
-        for task in tasks {
-            if own.is_none() || task.as_i64() != own {
-                return Some(format!(
-                    "the line names task {task}, and this socket takes only the lines of run {session}'s own task. Priory changed nothing."
-                ));
-            }
         }
     }
     None
@@ -582,6 +578,9 @@ mod tests {
         let own = |line: &str| foreign_of(line, "s1", |session| (session == "s1").then_some(1));
         assert_eq!(own(r#"{"session":"s1","event":"Stop"}"#), None);
         assert_eq!(own(r#"{"task":1,"progress":{"latestChange":"c"}}"#), None);
+        // A tool checks the task its arguments name, so the socket passes it.
+        let relate = r#"{"tool":"relate","session":"s1","arguments":{"kind":"blocks","task":2}}"#;
+        assert_eq!(own(relate), None);
         assert_eq!(
             own(r#"{"comment":"comment","on":"r","text":"Done","session":"s1"}"#),
             None
@@ -595,7 +594,6 @@ mod tests {
             r#"{"act":"cancel","task":1}"#,
             r#"{"comment":"comment","on":"r","text":"Done","session":"s2"}"#,
             r#"{"task":2,"progress":{"latestChange":"c"}}"#,
-            r#"{"task":"1","progress":{"latestChange":"c"}}"#,
             r#"{"outside":{"tool":"progress","arguments":{}}}"#,
         ] {
             assert!(own(refused).is_some(), "{refused}");

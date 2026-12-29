@@ -11,6 +11,9 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
 
+/// The most refused hosts a proxy sends: the daemon records 100 a run, then one that says more came.
+const TOLD: usize = 101;
+
 pub(crate) fn sandbox(args: Vec<OsString>) -> ExitCode {
     let mut args = args.into_iter();
     let (Some(verb), Some(socket)) = (args.next(), args.next()) else {
@@ -62,11 +65,12 @@ fn proxy_for(
     let home = runtime::home();
     let session = std::env::var("PRIORY_SESSION").unwrap_or_default();
     let told = Mutex::new(BTreeSet::new());
-    // Each host once per run, so a client that retries does not flood the daemon.
+    // Each host once per run, so a client that retries does not flood the daemon, and at most
+    // `TOLD` hosts, past which the daemon records nothing more.
     let refused = move |refusal: proxy::Refusal| {
         let fresh = told
             .lock()
-            .map(|mut told| told.insert((refusal.host.clone(), refusal.port)))
+            .map(|mut told| told.len() < TOLD && told.insert((refusal.host.clone(), refusal.port)))
             .unwrap_or(false);
         if !fresh {
             return;

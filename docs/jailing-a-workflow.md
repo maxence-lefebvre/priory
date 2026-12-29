@@ -132,7 +132,8 @@ A jailed run reaches any host until its sandbox sets `network`.
 
    Add the host to `network` and resume the task with `priory resume <task>`.
 
-A git remote over SSH does not work in a jail with a list: use its `https` address. A host on your
-own network, such as a private registry, is refused even when listed, since the proxy allows public
-addresses only. [sandboxes.md](daemon/sandboxes.md#what-a-jailed-run-reaches) says what the list
-stops and what it cannot stop.
+A git remote over SSH does not work in a jail with a list: use its `https` address. `nix develop`,
+and a `.envrc` that uses a flake, do not work in it either, since the Nix daemon's socket is out of
+reach. A host on your own network, such as a private registry, is refused even when listed, since
+the proxy allows public addresses only. [sandboxes.md](daemon/sandboxes.md#what-a-jailed-run-reaches)
+says what the list stops and what it cannot stop.
