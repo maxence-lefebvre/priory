@@ -6,9 +6,9 @@ comes from the benchmark that [measuring-speed.md](../measuring-speed.md) runs, 
 state, in a release build. Scale 1 seeds 2,000 tasks and 300,000 inbox rows for the daemon's pass,
 and 500 tasks, 5,000 inbox events and 300 asks for the web server. Scale 10 seeds ten times that.
 
-Status: designed. The benchmark is on `main`. Fixes 1, 2, 4, 5, 6 and 7 are built, and the
-server's half of fix 3. Fix 1: a pass's messages phase now costs 1 read and 1 acknowledgement for
-100 messages, and 1 publish for 20 queued ones. The table below holds the numbers from before them.
+Status: designed. The benchmark is on `main`, the browser's side with it. Fixes 1, 2, 4, 5, 6 and
+7 are built, the server's half of fix 3, and the first part of fix 9. Fix 1: a pass's messages
+phase now costs 1 read and 1 acknowledgement for 100 messages, and 1 publish for 20 queued ones. The table below holds the numbers from before them.
 
 ## What was measured
 
@@ -83,6 +83,25 @@ same revision stands:
 The scale 1 numbers after a related write varied from run to run on a loaded machine. The writes
 are the best of 3 alternating runs of `pass_costs`. An unchanged read with nothing new stays
 under 1 ms at scale 1 and about 3 ms at scale 10, the time to send its body of 2 to 4 MB.
+
+After the Desk's facts were read once for all, on the same machine at a load of 8 to 20, `main`
+first then the change, at scale 10. The CPU rows are the best of 5 runs of `desk_costs` on a copy
+of the seed, in three alternating rounds; the reads are the medians of three alternating rounds
+of `speed`, each the median of 5 runs:
+
+| What | Before | After |
+| ---- | ------ | ----- |
+| `listing::desk`, on a CPU | 195 to 346 ms | 154 to 242 ms |
+| `attention`, on a CPU | 149 to 199 ms | 55 to 57 ms |
+| `recent_tasks`, on a CPU | 252 to 333 ms | 225 to 290 ms |
+| `GET /api/desk` after a write | 662 ms, best 244 ms | 463 ms, best 188 ms |
+| `GET /api/attention` after a write | 589 ms, best 314 ms | 235 ms, best 144 ms |
+
+Every answer stayed the same, byte for byte without its revision, at scale 1 and 10. The Desk's
+statements now take about 50 ms of its 155 ms on a CPU. The rest is the work on its 2,000 JSON
+items in Rust: the turns about 25 ms, the ranking and its copies about 15 ms, and turning rows
+into objects about 10 ms. Reaching 30 ms needs fewer items built for each read, which paged
+listings bring.
 
 After fix 8, on the same machine, `main` first then the fix, each the median of 5 runs of
 `start_speed`: 5 tasks start at once on a repository of 50,000 files.
@@ -193,6 +212,31 @@ over it.
    made at its repository's last size. *Target:* every pass
    under 1 s with 5 starts. 4 runs of 5 met it on a machine at load 8. *Left:* an action that
    adds back a worktree, such as `open-pr`, still adds it inside the pass.
+9. **The page's own time.** At a 4 times CPU throttle, on the demo's state with 500 more tasks,
+   the Desk took 1.6 s to its first draw and kept the main thread busy 376 ms on a refresh with
+   one changed row. A profile of the Desk ranked the costs: about 620 ms running React and the
+   reads' promises, 340 ms parsing, compiling and running `app.js`, 160 ms of layout, and 170 ms
+   on the draw and 105 ms on each refresh writing the copy the page keeps on the device. The
+   reads also waited for the bundle to run before they started. *Built:* the page writes its
+   copy when the tab hides, and while it shows at most every 30 s, once no read is in flight.
+   `boot.js` starts the Desk's reads and the ones every page makes before the bundle parses.
+   *Left:* a moved revision still draws every list again with nothing changed, 225 ms at 4 times
+   on the Desk, since each listing's body names the revision and each row takes it as a property
+   for its writes. Rows that read the revision when clicked, and listings whose data leaves the
+   revision out, would draw only the row that changed. Splitting the bundle per page saves at
+   most the 340 ms of `app.js`, so it waits behind that.
+
+After fix 9's first part, on the same machine, `main` first then the fix, each the median of 5
+runs taken in turns at load 4 to 58, with `browser.mjs`:
+
+| What, at 4 times | Before | After |
+| ---------------- | ------ | ----- |
+| The Desk's first draw | 1,593 ms, 1,134 to 1,994 | 1,284 ms, 1,222 to 1,521 |
+| The Desk's refresh with one changed row, main thread | 376 ms | 260 ms |
+| The Desk's refresh with nothing changed, main thread | 353 ms | 225 ms |
+| A task's refresh with one changed row | 325 ms | 209 ms |
+| Review's refresh with one changed row | 273 ms | 167 ms |
+| Work's first draw | 1,357 ms | 1,547 ms, within the spread |
 
 The 10 s `messages` passes on a live daemon are not this cost. At scale 10 the benchmark drains a
 backlog in 0.74 s a pass, under 1 s, and #1224 left them: a daemon of 1.3.150 still logged 4 in
@@ -218,7 +262,7 @@ seconds waits on the sync of a busy disk; `synchronous` stays FULL, since NORMAL
 last commits on a power cut.
 
 The hooks and commands an agent runs take 2 to 50 ms, under what a person notices: they need no
-fix. The browser's first draw on a slow phone is not measured yet.
+fix.
 
 ## Where 10 times is possible
 
@@ -241,12 +285,15 @@ fix. The browser's first draw on a slow phone is not measured yet.
 1. Built. Batch the acknowledgements and the outbox flush (fix 1).
 2. Built. Wake the pass on a new message (fix 2).
 3. Built. The indexes of the pass, and the wait found by the id in its ask's name (fixes 5 and 6).
-4. Built, the server's half. A revision per listing (fix 3). Not built: paged listings, and a page
-   that reads only the listings whose tables moved.
+4. Built, the server's half. A revision per listing (fix 3), and the Desk's, attention's and
+   the tasks' facts read once for all their items. Not built: paged listings, and a page that
+   reads only the listings whose tables moved.
 5. Built. Profile and cache the Abbots page (fix 4).
 6. Built. Bound the prune and the TL;DR catch-up (fix 7).
-7. Not built. The browser's first draw and a refresh at a 4 times CPU throttle, in the benchmark.
+7. Built. The browser's first draw and a refresh at a 4 times CPU throttle, in the benchmark.
 8. Built. Make a start's worktree and detached checkout on a thread (fix 8).
 9. Not built. Add back an action's worktree on a thread, as fix 8 does for a start's.
 10. Built. Time each part of the messages phase in the tick log, its statements over 100 ms, its
     checkpoints and the pages its commits wrote, to find the live 10 s passes.
+11. Built, the first part. Keep the page's copy off the refresh, and start the first reads in
+    `boot.js` (fix 9). Not built: rows that do not draw again when only the revision moves.

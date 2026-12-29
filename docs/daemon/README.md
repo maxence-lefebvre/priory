@@ -22,6 +22,10 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [room.md](room.md): admitting a run, urgent wakes, jams, the memory gate and the agents slice.
 - [runners.md](runners.md): task owners in a factory of several runners, leases and `priory give`.
 - [claims-model.md](claims-model.md): the TLA+ model of claims and leases, what TLC proves and how to run it.
+- [claims-trace.md](claims-trace.md): checking the shuffled test's runner against the claims model.
+- [starts-model.md](starts-model.md): the TLA+ model of a start that makes its worktree on a thread.
+- [passes-model.md](passes-model.md): the TLA+ model of a pass's pacing and kept lists, and the longest waits.
+- [answers-model.md](answers-model.md): the TLA+ model of a held answer, its delivery and its command.
 - [sandboxes.md](sandboxes.md): the bubblewrap jail of a workflow's `sandbox`.
 - [secrets.md](secrets.md): the variables a run keeps and the secrets it names.
 - [sessions.md](sessions.md): shared sessions, the context gauge, compaction, attaching, kept runs, trust.

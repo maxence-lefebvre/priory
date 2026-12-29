@@ -168,15 +168,18 @@ once, with its setup.
 
 In every other case the folder stays as it is, and so does a folder whose move to the trash fails.
 No setup ran in it, so the task blocks with the folder's path and why it stays, in place of
-starting on it. Keep what you need from it, delete it, then run `priory resume TASK` to make it
-again. A row whose task ran since only goes: that run used the folder.
+starting on it. The block and the row's drop are one transaction, so a later stop keeps the block.
+Keep what you need from it, delete it, then run `priory resume TASK` to make it again. A row whose
+task ran since only goes: that run used the folder.
 
 While a process still works in the folder, as git that a killed daemon started can, or while git
-fails, the row stays. A task that waits for its start reads
-`makes its worktree again once the last daemon's git ends:` and the reason, and the daemon tries
-again every 10 seconds. After 30 tries, about 5 minutes, the task blocks the same way. A task that
-ended meanwhile keeps its own reason. Its folder goes to the trash under the same rules, so a revive
-makes the worktree again with its setup. Its row goes even when the folder stays.
+fails, the row stays. The task reads `makes its worktree again once the last daemon's git ends:`
+and the reason, and the daemon tries again every 10 seconds. After 30 tries, about 5 minutes, the
+task blocks the same way. A task that ended meanwhile keeps its own reason. Its folder goes to the
+trash under the same rules, so a revive makes the worktree again with its setup. Its row goes even
+when the folder stays. A task that is held or blocked keeps its row, and the folder as it is, until
+it waits for its start again: then a pass judges the folder as above.
+[starts-model.md](starts-model.md) says why.
 
 The checks that read the disk count a worktree being made before git writes it: at the size of the
 last worktree of its repository the daemon made, or else at twice the clone's packed objects. While

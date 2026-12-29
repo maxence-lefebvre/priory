@@ -662,7 +662,6 @@ pub(crate) fn read(db: &Connection, repo: &str, pr: i64, head: &str) -> rusqlite
     }))
 }
 
-/// The guides of the pull request but `id` that wait or run, which a person can stop.
 /// A row's stored JSON, or null.
 fn parsed(stored: Option<&str>) -> Value {
     stored
@@ -681,6 +680,7 @@ fn readable(stored: &Value, pull: &Pull, head: &str) -> Result<Value, String> {
     }
 }
 
+/// The guides of the pull request but `id` that wait or run, which a person can stop.
 fn others(db: &Connection, repo: &str, pr: i64, id: i64) -> rusqlite::Result<Vec<Value>> {
     let mut statement = db.prepare_cached(
         "SELECT id, head, state, reason FROM guides

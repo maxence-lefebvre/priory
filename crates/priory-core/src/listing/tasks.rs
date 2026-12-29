@@ -252,11 +252,18 @@ fn tasks_since(
         state::START_ORDER
     );
     let mut tasks = rows(db, &query, params![lane, grade, since, all])?;
-    for task in tasks.as_array_mut().expect("rows are an array") {
+    let list = tasks.as_array_mut().expect("rows are an array");
+    let ids: Vec<i64> = list
+        .iter()
+        .map(|task| task["id"].as_i64().expect("a task has an id"))
+        .collect();
+    let mut stacks = crate::stack::of_tasks(db, &ids)?;
+    let mut relations = crate::relate::of_tasks(db, &ids)?;
+    for (task, id) in list.iter_mut().zip(ids) {
         parse_json(task);
-        let id = task["id"].as_i64().expect("a task has an id");
-        task["stack"] = crate::stack::json(db, id)?;
-        task["relations"] = crate::relate::json(db, id)?;
+        let stack = stacks.remove(&id).unwrap_or_default();
+        task["stack"] = stack.iter().map(crate::stack::Pull::json).collect();
+        task["relations"] = Value::Array(relations.remove(&id).unwrap_or_default());
     }
     // Another runner's task carries no lane or grade of its own, so a filter keeps this runner's.
     if lane.is_none() && grade.is_none() {

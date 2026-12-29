@@ -124,6 +124,19 @@ pub(crate) const IRREVERSIBLE: &str = "CASE asks.kind
        WHEN 'agent' THEN coalesce(json_array_length(asks.command, '$.runs') > 0, 0)
        ELSE 0 END";
 
+/// The options of an ask, over `asks` joined to its `tasks`, whose answer lets no irreversible
+/// step and no command run, as a JSON array: the answers a server may hold for undo.
+pub(crate) const UNDOABLE: &str =
+    "(SELECT json_group_array(opt.value) FROM json_each(asks.options) AS opt
+       WHERE asks.kind NOT IN ('step', 'agent')
+         OR NOT EXISTS (SELECT 1 FROM json_each(asks.command, '$.runs') AS run
+             WHERE run.value = opt.value)
+           AND NOT (asks.kind = 'step' AND EXISTS (SELECT 1 FROM irreversible_asks AS gate
+             WHERE gate.workflow = tasks.workflow AND gate.step = asks.step
+               AND NOT EXISTS (SELECT 1 FROM undoable_options AS held
+                 WHERE held.workflow = gate.workflow AND held.step = gate.step
+                   AND held.option = opt.value))))";
+
 /// The workflow and irreversible step a step ask's answer lets run, as a JSON array, or null.
 const LETS: &str = "(SELECT json_array(gate.workflow, gate.lets) FROM irreversible_asks AS gate
        WHERE gate.workflow = tasks.workflow AND gate.step = asks.step AND asks.kind = 'step'
@@ -151,15 +164,13 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
     }
 }
 
-/// An open ask's order inside the warnings (see `ASKS`), null for every other item.
+/// An open ask's order inside the warnings (see `ASKS`), null for every other item, over the
+/// item joined to its open ask and that ask's task.
 fn ask_order() -> String {
     format!(
-        "CASE WHEN desk.kind = 'ask' THEN (SELECT CASE WHEN {IRREVERSIBLE} THEN 'irreversible'
+        "CASE WHEN desk.kind = 'ask' THEN CASE WHEN {IRREVERSIBLE} THEN 'irreversible'
                WHEN tasks.key GLOB '*:review:*' THEN 'review'
-               WHEN asks.kind = 'step' THEN 'plan' ELSE 'ask' END
-             FROM asks LEFT JOIN tasks ON tasks.id = asks.task
-             WHERE {ASK_ID} = desk.id
-               AND asks.answer IS NULL AND asks.withdrawn IS NULL) END AS ask_order"
+               WHEN asks.kind = 'step' THEN 'plan' ELSE 'ask' END END AS ask_order"
     )
 }
 
@@ -184,14 +195,9 @@ const PRIORITY: &str = "CASE
 /// has none, since a question can hold a result's summary; a task's key and kind; a report's
 /// source, never its line, which can quote an error.
 const DESK_TITLE: &str = concat!(
-    "CASE WHEN desk.kind = 'ask' THEN (SELECT coalesce(asks.title, ",
+    "CASE WHEN desk.kind = 'ask' THEN coalesce(asks.title, ",
     task_name!(),
     " || ' asks at ' || asks.step, 'ask ' || asks.name)
-           FROM asks LEFT JOIN tasks ON tasks.id = asks.task
-           WHERE ",
-    ask_id!(),
-    " = desk.id
-             AND asks.answer IS NULL AND asks.withdrawn IS NULL)
          WHEN desk.kind = 'memories' THEN 'memory candidates wait for a person'
          WHEN desk.kind = 'pattern' THEN 'tasks stopped for one reason'
          WHEN desk.kind = 'base' THEN 'a base branch is red'
@@ -235,24 +241,27 @@ const DESK_TITLE: &str = concat!(
 /// blocked or failed task also its count of state changes, as `since` has one-second resolution.
 /// An acknowledgement holds only for its occurrence.
 const MARK: &str = "coalesce(desk.since, '') || CASE WHEN desk.kind = 'ask'
-       THEN ' r' || (SELECT revision FROM asks WHERE coalesce(asks.name, asks.id) = desk.id)
+       THEN ' r' || asks.revision
        WHEN desk.kind IN ('blocked', 'failed') THEN coalesce(' s' ||
          (SELECT changes FROM task_state_changes WHERE task_state_changes.task = desk.id), '')
        ELSE '' END";
 
 /// Asks, blocked tasks and uncertain prompts oldest first, then the queue in start order, each with
 /// its snooze, its acknowledgement, its priority, an ask's order inside the warnings and its title.
+/// Each item joins its task, and an ask item its open ask and that ask's task, once.
 pub(crate) fn desk_items() -> String {
     format!(
-        "{} SELECT desk.since, desk.kind, desk.id, desk.task,
-           (SELECT key FROM tasks WHERE tasks.id = desk.task) AS key,
-           (SELECT step FROM tasks WHERE tasks.id = desk.task) AS step, desk.lane, desk.what,
-           (SELECT generation FROM tasks WHERE tasks.id = desk.task) AS generation, {},
+        "{} SELECT desk.since, desk.kind, desk.id, desk.task, item_task.key AS key,
+           item_task.step AS step, desk.lane, desk.what, item_task.generation AS generation, {},
            acks.by AS acknowledged_by, acks.at AS acknowledged_at, {MARK} AS mark,
            {}, {PRIORITY}, {DESK_TITLE}
          FROM ({DESK}) AS desk
+         LEFT JOIN tasks AS item_task ON item_task.id = desk.task
+         LEFT JOIN asks ON desk.kind = 'ask' AND {ASK_ID} = desk.id
+           AND asks.answer IS NULL AND asks.withdrawn IS NULL
+         LEFT JOIN tasks ON tasks.id = asks.task
          LEFT JOIN snoozes ON snoozes.item = CASE WHEN typeof(desk.id) = 'integer' THEN desk.id
-             WHEN desk.kind = 'ask' THEN (SELECT id FROM asks WHERE asks.name = desk.id) END
+             WHEN desk.kind = 'ask' THEN asks.id END
            AND snoozes.kind =
            CASE WHEN desk.kind IN ('blocked', 'failed') THEN 'task' ELSE desk.kind END
          LEFT JOIN acks ON acks.kind = desk.kind AND acks.item = CAST(desk.id AS TEXT)
@@ -267,6 +276,25 @@ pub(crate) fn desk_items() -> String {
 /// No open `parked` hold holds the task: adopted tasks stay out of the lists until released.
 const UNPARKED: &str = "NOT EXISTS (SELECT 1 FROM holds AS parked WHERE parked.task = tasks.id
   AND parked.kind = 'parked' AND parked.released IS NULL)";
+
+/// Whether the desk shows an `uncertain` prompt, over `outbox` joined to its `tasks` and `runs`: a
+/// person's say until it or a copy of it is confirmed, since no one knows whether a run read it.
+/// Any other prompt leaves once its copy was queued, or once its run ended and its task moved on
+/// or confirmed a later prompt.
+macro_rules! uncertain_shown {
+    () => {
+        "outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
+           AND CASE WHEN EXISTS (SELECT 1 FROM says WHERE says.outbox = outbox.id)
+             THEN NOT EXISTS (SELECT 1 FROM outbox_resent
+               JOIN outbox AS copy ON copy.id = outbox_resent.copy
+               WHERE outbox_resent.outbox = outbox.id AND copy.state = 'confirmed')
+             ELSE outbox.id NOT IN (SELECT outbox FROM outbox_resent)
+               AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
+                 OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
+                   AND later.id > outbox.id AND later.state = 'confirmed'))) END"
+    };
+}
+pub(crate) use uncertain_shown;
 
 /// Why autopilot left the open ask at its current revision, or null.
 macro_rules! autopilot_left {
@@ -311,11 +339,9 @@ const DESK: &str = concat!(
                  'a prompt was typed but never confirmed: ' || outbox.text
                FROM outbox JOIN tasks ON tasks.id = outbox.task
                LEFT JOIN runs ON runs.id = outbox.run
-               WHERE outbox.state = 'uncertain' AND tasks.state NOT IN ('done', 'failed', 'dropped')
-                 AND outbox.id NOT IN (SELECT outbox FROM outbox_resent)
-                 AND NOT (runs.ended IS NOT NULL AND (tasks.step IS NOT runs.step
-                   OR EXISTS (SELECT 1 FROM outbox AS later WHERE later.task = outbox.task
-                     AND later.id > outbox.id AND later.state = 'confirmed')))
+               WHERE ",
+    uncertain_shown!(),
+    "
                UNION ALL
                SELECT 0, run_dialogs.since, 'prompt', min(outbox.id), runs.task, tasks.lane,
                  iif(run_dialogs.unread, 'tmux cannot read the agent''s pane, so no prompt is typed: ',

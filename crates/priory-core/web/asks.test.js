@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "./md.js";
-import { ASK_VIEWS, answerComments, lostComments, moveSelection, planLines, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX, heldOf, heldUntil, holdable, threadOfAsk } from "./asks.js";
+import { ASK_VIEWS, answerComments, lostComments, moveSelection, planLines, answeredBy, askGroups, commentsNote, lineAnchor, ownAskId, partComments, pickLine, pickSource, pickSpan, planBlocks, rowOf, writeComment, routedMark, routedNote, runnerOf, submitted, seenAgo, sentNote, shownGroups, snoozeShortcut, stillArmed, press, optionKey, dismissable, openAsksOf, planCut, planElsewhere, planParts, planName, planUnread, planWait, plansFirst, writeLock, writeNote, writeShown, shrunkHead, answeredAsks, confidenceNote, courseNote, askHeading, askBody, cutAt, HEADING_MAX, cardOptions, CARD_MAX, heldOf, heldUntil, holdable, threadOfAsk, twoPresses, typedOption } from "./asks.js";
 
 const now = Date.parse("2026-11-20T12:00:00Z");
 const ask = (id, fields) => ({ id, state: "open", snoozed_until: null, ...fields });
@@ -597,6 +597,28 @@ test("an answer goes out on one tap, held for Undo, unless it is irreversible, r
   assert.equal(holdable({ ...open, command: { argv: ["make"], runs: ["go"] } }, "stop"), true, "an option the command does not run");
   assert.equal(holdable({ ...open, review: true }, "go"), false);
   assert.equal(holdable({ ...open, id: "laptop:3", runner: "laptop", submissions: [] }, "go"), false);
+});
+
+test("on an irreversible ask, only the options the server lists in undoable go out on one tap", () => {
+  const merge = ask(4, { revision: 1, options: ["Merge", "Wait"], risk: ["irreversible"], undoable: ["Wait"] });
+  assert.equal(holdable(merge, "Wait"), true);
+  assert.equal(holdable(merge, "Merge"), false);
+  assert.equal(holdable(merge, null), false, "a written answer");
+  const { undoable: _, ...older } = merge;
+  assert.equal(holdable(older, "Wait"), false, "an older server lists none");
+});
+
+test("written words that answer an option a tap arms first take two presses of Send, and other words one", () => {
+  const merge = ask(4, { revision: 1, options: ["Merge", "Wait"], risk: ["irreversible"], undoable: ["Wait"] });
+  assert.equal(typedOption(merge, " merge "), "Merge");
+  assert.equal(typedOption(merge, "Merge: after the release"), "Merge");
+  assert.equal(typedOption(merge, "Merge:  "), null, "a colon with no note");
+  assert.equal(typedOption(merge, "Merge it after the release"), null);
+  assert.equal(twoPresses(merge, "merge"), true);
+  assert.equal(twoPresses(merge, "Merge: after the release"), true);
+  assert.equal(twoPresses(merge, "wait"), false, "an option the server holds");
+  assert.equal(twoPresses(merge, "Rename the limit first."), false);
+  assert.equal(twoPresses({ ...merge, risk: [] }, "merge"), false);
 });
 
 test("an ask holds its pending answer only while it is open", () => {
