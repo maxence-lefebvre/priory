@@ -69,6 +69,7 @@ pub(crate) fn apply(
         hold: None,
         text: Some(line.text.clone()),
         pull_request: None,
+        resume: false,
         expected: None,
         now: false,
         prompt: None,

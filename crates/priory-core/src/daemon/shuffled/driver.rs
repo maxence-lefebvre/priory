@@ -158,6 +158,8 @@ pub(super) struct Shuffle {
     /// Whether its passes skip the quiet parts, as with `[daemon] skip_quiet`, and what they read.
     pub(super) skip_quiet: bool,
     skips: crate::daemon::skips::Skips,
+    /// What the runner did as the claims model's actions, when `PRIORY_SHUFFLE_TRACE` asks.
+    pub(super) recorder: Option<super::claims_trace::Recorder>,
 }
 
 impl Drop for Shuffle {
@@ -242,6 +244,8 @@ impl Shuffle {
             said: None,
             skip_quiet: false,
             skips: Default::default(),
+            recorder: (runner.is_some() && std::env::var_os("PRIORY_SHUFFLE_TRACE").is_some())
+                .then(Default::default),
         }
     }
 
@@ -318,6 +322,7 @@ impl Shuffle {
             .optional()
             .expect("inbox read")
             .is_some();
+        let read = self.reading(&message, !seen);
         let trace = trace(&self.factory, self.runner);
         match consumer {
             Some(consumer) => {
@@ -328,6 +333,7 @@ impl Shuffle {
                 state::handle(&mut self.db, &message, &trace, None).expect("the message applies");
             }
         }
+        self.read(read, &message);
         self.delivered.push(message);
         Done {
             again: seen,
@@ -424,8 +430,10 @@ impl Shuffle {
                 (github.pulls[at].state == State::Open).then(|| github.close(at, false))
             }),
             Step::Elapse { seconds } => {
+                let before = self.now;
                 self.now += jiff::SignedDuration::from_secs(i64::from(seconds));
                 clock::set(Some(self.now));
+                self.elapsed(before);
                 Done::default()
             }
             Step::HeadRead { fails } => self.head_read(fails),
@@ -465,10 +473,10 @@ impl Shuffle {
                         |row| row.get(0),
                     )
                     .expect("the task reads");
+                // At its model step, or at `approve-pr`, whose new ask shows the says it kept.
+                let step = if id % 2 == 0 { "approve-pr" } else { "implement" };
                 match ended {
-                    // At its model step: a revive into `approve-pr` asks again without the
-                    // says its task kept, which the rules count as unheard.
-                    true => self.act(task, json!({ "act": "revive", "step": "implement" })),
+                    true => self.act(task, json!({ "act": "revive", "step": step })),
                     false => skipped(),
                 }
             }
@@ -981,11 +989,13 @@ impl Shuffle {
     }
 
     fn restart(&mut self) -> Done {
+        self.settle();
         let path = self.dir.join("state.db");
         let reopened = state::open_at(&path).expect("the state opens again");
         self.db = reopened;
         state::uncertain(&self.db).expect("the outbox marks");
         tools::heard_at_start(&mut self.db, &self.factory.workflows).expect("words are marked");
+        self.restarted();
         Done::default()
     }
 
@@ -996,11 +1006,15 @@ impl Shuffle {
             return;
         };
         for _ in 0..8 {
+            self.settle();
+            let queued = self.queued_now();
             crate::runners::tick(&mut self.db, me, &self.factory, self.now, &mut self.said)
                 .expect("the tick queues");
+            self.ticked(queued);
             let log = super::relayed::Relayed::default();
             crate::runners::flush(&self.db, &log).expect("the flush publishes");
             let published = log.0.into_inner();
+            self.flushed(&published);
             if published.is_empty() {
                 return;
             }
@@ -1177,11 +1191,14 @@ impl Shuffle {
             let Some(admission) = pass.admission else {
                 return;
             };
+            self.settle();
+            let queued = self.queued_now();
             if let Some(me) = self.runner
                 && crate::runners::cleared(&mut self.db, me, admission.task)
                     .expect("the claim reads")
                     != Some(true)
             {
+                self.cleared_as(admission.task, queued);
                 self.relay();
                 continue;
             }
@@ -1249,6 +1266,7 @@ impl Shuffle {
             if step.id == "build" {
                 self.built(admission.task);
             }
+            self.on_task("StartRun", admission.task);
             let trace = trace(&self.factory, self.runner);
             state::signal(
                 &mut self.db,

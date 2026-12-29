@@ -186,7 +186,8 @@ pub struct Settings {
     pub trust_worktrees: bool,
     /// The daemon installs newer releases by itself; nothing is looked up or installed when unset.
     pub upgrade: Option<Upgrade>,
-    /// When a failure pattern shows on the desk; from 2 tasks when unset.
+    /// When a failure pattern shows on the desk, and whether review comments judge steps; from 2
+    /// tasks, and no comment verdicts, when unset.
     #[serde(default)]
     pub patterns: Patterns,
     /// When the daemon tells a person what a trigger's tasks cost them.
@@ -194,7 +195,7 @@ pub struct Settings {
     pub attention: Attention,
 }
 
-/// `[patterns]`: when a failure pattern shows on the desk.
+/// `[patterns]`: when a failure pattern shows on the desk, and whether review comments judge steps.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Patterns {
@@ -204,6 +205,11 @@ pub struct Patterns {
     #[serde(default, deserialize_with = "least")]
     #[schemars(range(min = 2))]
     pub least: Option<u32>,
+    /// A person's review comment that says a task's work was wrong labels the step that wrote it
+    /// `commented-wrong`, which `find`, `priory draw --since` and `priory improve evidence` read;
+    /// false when unset: comments judge no step.
+    #[serde(default)]
+    pub comments: bool,
 }
 
 /// The fewest tasks a pattern needs on the desk when `[patterns] least` is unset.

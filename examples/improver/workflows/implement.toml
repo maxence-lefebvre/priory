@@ -1,0 +1,27 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/workflow.json
+# The work the evidence step reads: its steps' outcomes, and the labels and comment verdicts that
+# judged them.
+start = "implement"
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue, run the tests, and commit."
+effect = "reversible"
+next = { passed = "approve", failed = "stop" }
+
+[[steps]]
+id = "approve"
+decides = "human"
+effect = "none"
+options = ["approved", "rejected"]
+approves = ["publish"]
+next = { approved = "publish", rejected = "stop" }
+
+[[steps]]
+id = "publish"
+decides = "code"
+action = "open-pr"
+effect = "irreversible"
+next = { opened = "done", failed = "stop" }

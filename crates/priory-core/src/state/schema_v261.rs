@@ -146,14 +146,31 @@ pub(super) const SCHEMA_264: &str = concat!(
 "
 );
 
+// The options of each human step in `irreversible_asks` whose answer lets no irreversible step
+// run, so a server holds those for undo. A release before it writes none, which holds nothing. A
+// side table, unlike ADD COLUMN, runs again on a file the upgrade tests set back. The Desk reads
+// `says` too, to keep a person's uncertain say until it or its copy is confirmed.
+pub(super) const SCHEMA_265: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS undoable_options (
+  workflow TEXT NOT NULL,
+  step     TEXT NOT NULL,
+  option   TEXT NOT NULL,
+  PRIMARY KEY (workflow, step, option)
+) WITHOUT ROWID;
+",
+    counts!("undoable_options", "says"),
+    "PRAGMA user_version = 265;
+"
+);
+
 // With `[daemon] skip_quiet`, a pass skips a part while the tables it read count the same, so the
 // tables those parts read count their changes too. The start of answer commands reads only the
 // unstarted ones, which no pass needs to find by reading every action.
-pub(super) const SCHEMA_265: &str = concat!(
+pub(super) const SCHEMA_266: &str = concat!(
     "CREATE INDEX IF NOT EXISTS actions_unstarted_answers ON actions (id)
   WHERE action = 'answer' AND ended IS NULL AND pid IS NULL;
 ",
     counts!("push_subscriptions", "repeats", "summaries"),
-    "PRAGMA user_version = 265;
+    "PRAGMA user_version = 266;
 "
 );

@@ -243,6 +243,30 @@ Known limits: a resume that would have started just past its window is replaced 
 session reads the old transcript at full price. A Codex run is not covered, since Priory does not
 recognize Codex's prompt (see [codex.md](codex.md)). Priory does not know why Claude skips the hooks.
 
+### When the session's transcript is gone
+
+Claude can lose a session's transcript while its task sleeps. `claude --resume` then prints `No
+conversation found with session ID: <id>` and exits before `SessionStart`. When a resumed run's
+pane dies that way, the daemon reads the dead pane before it kills it. Claude's line, with the run's
+session id, is evidence that the session is gone. So is a blank pane when the transcript path that
+Claude reported for the session no longer exists. A path Priory never recorded, or one it cannot
+read for another reason, is not evidence. The daemon then:
+
+1. ends the run as `unresumed`, so the session is never resumed again,
+2. repairs the task with the action `new session`, as above, and
+3. makes the task `ready` with a first prompt that says the earlier conversation is lost. It names
+   the task's pull request and branch, or its branch, and tells the agent to check the worktree.
+   The prompts that were queued follow it, each once.
+
+Any other exit before `SessionStart` blocks the task with `claude no longer runs in tmux session
+<name>`, as a login failure or a broken `.envrc` does. A task that blocked that way on a lost
+session before this repair existed recovers on `priory resume`: the resume prints Claude's line
+again, and the daemon repairs it. A resume that follows a repair gets no second one.
+
+A lost session never stands in for an older one either. When the latest session of the task's
+agent is lost, the next run starts a new session, even if an older session of that agent is still
+whole.
+
 ## Attaching to a run
 
 `priory attach TASK` attaches your terminal to the tmux session of the task's live run, so you see
