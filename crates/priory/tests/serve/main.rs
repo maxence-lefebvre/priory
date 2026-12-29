@@ -936,6 +936,7 @@ impl Setup {
 
 mod abbot_changes;
 mod abbots;
+mod access;
 mod answers;
 mod asks;
 mod cloudwatch;
