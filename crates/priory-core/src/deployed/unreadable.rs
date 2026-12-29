@@ -144,32 +144,35 @@ pub(super) fn refused(
     Ok(known.map(|known| missing(Some(&known))))
 }
 
-/// Asks a person once about each environment that stayed unreadable for `ASK_UNREADABLE_MINUTES`,
+/// Asks a person once about each environment that stayed unreadable for `ASK_UNREADABLE_MINUTES`
+/// since its outage began,
 /// whether or not its commits were ever seen live. Every open hold on it shares the one ask, a
 /// hold made later too.
 pub(super) fn ask(tx: &Transaction) -> rusqlite::Result<()> {
     let causes: Vec<(String, String)> = tx
-        .prepare(&format!(
+        .prepare(
             "SELECT DISTINCT d.repo, d.environment FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
              JOIN tasks ON tasks.id = holds.task
              WHERE holds.released IS NULL AND holds.met IS NULL AND holds.ask IS NULL
              AND tasks.state = 'held' AND d.unreadable IS NOT NULL
-             AND EXISTS (SELECT 1 FROM inbox AS failed WHERE failed.type = ?1
-               AND json_extract(failed.data, '$.repo') = d.repo
-               AND json_extract(failed.data, '$.environment') = d.environment
-               AND julianday('now') - julianday(json_extract(failed.data, '$.time'))
-                 >= {ASK_UNREADABLE_MINUTES} / 1440.0
-               AND NOT EXISTS (SELECT 1 FROM inbox AS read WHERE read.seq > failed.seq
-                 AND read.type = ?2 AND json_extract(read.data, '$.repo') = d.repo
-                 AND json_extract(read.data, '$.environment') = d.environment))
-             ORDER BY d.repo, d.environment"
-        ))?
-        .query_map(params![UNREADABLE, READ], |row| Ok((row.get(0)?, row.get(1)?)))?
+             ORDER BY d.repo, d.environment",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (repo, environment) in causes {
         let Some(outage) = outage(tx, &repo, &environment)? else {
             continue;
         };
+        let long: bool = tx.query_row(
+            &format!(
+                "SELECT coalesce(julianday('now') - julianday(?1) >= {ASK_UNREADABLE_MINUTES} / 1440.0, 0)"
+            ),
+            [&outage.since],
+            |row| row.get(0),
+        )?;
+        if !long {
+            continue;
+        }
         let open: Option<i64> = tx
             .query_row(
                 "SELECT asks.id FROM asks JOIN holds ON holds.ask = asks.id
