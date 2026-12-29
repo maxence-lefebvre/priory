@@ -323,7 +323,8 @@ pub(crate) fn due(
         crate::tools::timed_out(tx, factory, ci_timeout)?;
         crate::red_base::timed_out(tx, factory, red_base_timeout)?;
         crate::hold::due(tx)?;
-        crate::hold::merged(tx, factory, head)
+        crate::hold::merged(tx, factory, head)?;
+        crate::tools::commitless(tx, factory)
     })
 }
 

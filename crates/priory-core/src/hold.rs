@@ -1383,6 +1383,7 @@ pub(crate) fn release_task(
 /// Meets the condition `id` as `how`, answering its ask, and releases its task once every
 /// condition of its hold is met.
 pub(crate) fn meet(tx: &Transaction, id: i64, how: &str) -> rusqlite::Result<()> {
+    crate::deployed::leave(tx, id)?;
     tx.execute(
         &format!("UPDATE holds SET met = {NOW}, met_as = ?2 WHERE id = ?1 AND met IS NULL"),
         params![id, how],
@@ -1949,8 +1950,16 @@ pub(crate) fn drop_task(tx: &Transaction, task: i64, why: &str) -> rusqlite::Res
     .map(drop)
 }
 
-/// Answers `drop` to the open asks of `task`'s open hold, as the task is dropped.
+/// Answers `drop` to the open asks of `task`'s open hold, as the task is dropped. An ask it shares
+/// with the open holds of other tasks stays open for them.
 pub(crate) fn close_asks(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
+    let open: Vec<i64> = tx
+        .prepare("SELECT id FROM holds WHERE task = ?1 AND released IS NULL AND ask IS NOT NULL")?
+        .query_map([task], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for hold in open {
+        crate::deployed::leave(tx, hold)?;
+    }
     tx.execute(
         &format!(
             "UPDATE asks SET answer = 'drop', answered = {NOW}
@@ -1972,9 +1981,10 @@ pub(crate) fn of_ask(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<i64>
     .optional()
 }
 
-/// Applies a person's answer to a hold's ask: `release` or `drop`.
+/// Applies a person's answer to a hold's ask: `release` or `drop`, or `wait on <environment>`
+/// for the ask of an environment the intake cannot read.
 pub(crate) fn answered(tx: &Transaction, id: i64, answer: &str) -> rusqlite::Result<()> {
-    if crate::spend::answered(tx, id, answer)? {
+    if crate::spend::answered(tx, id, answer)? || crate::deployed::answered(tx, id, answer)? {
         return Ok(());
     }
     match answer {
