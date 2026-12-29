@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod network;
+
 /// The jail every test's jailed workflow names. The fake `claude` writes in its folder and reads
 /// it from `FAKE_DIR`, so the sandbox names both.
 fn sandboxes(setup: &Setup) -> String {
@@ -65,7 +67,9 @@ fn a_jailed_run_starts_its_agent_in_bubblewrap_with_only_the_variables_it_names(
     assert_eq!(jail[0], "--ro-bind / / true", "{jail:?}");
     let run = &jail[1];
     for part in [
-        "--die-with-parent --new-session --unshare-pid --ro-bind / / --dev-bind /dev /dev --proc /proc --tmpfs /home --tmpfs /root --tmpfs /tmp".to_owned(),
+        "--die-with-parent --new-session --unshare-pid --ro-bind / / --dev-bind /dev /dev --proc /proc ".to_owned(),
+        // After the container engines' sockets, which a host may have.
+        "--tmpfs /home --tmpfs /root --tmpfs /tmp".to_owned(),
         format!("--bind {worktree} {worktree}"),
         format!("--chdir {worktree}"),
         // Where an upgrade's next binary waits.
