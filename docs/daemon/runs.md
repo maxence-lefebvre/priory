@@ -914,6 +914,11 @@ next turn end at which none of those is true. A run whose gate grades, one with 
 prompt and one that took no prompt yet also keep the mark. A tmux client attached to the run does
 not keep it from being held.
 
+A marked run that sits idle between turns, with no prompt queued, typed or uncertain and no recipe
+running, has no call in flight. The next pass holds it, even at an `irreversible` step, since no
+later turn end would come: a turn a person typed into the pane ends with no nudge. A keyboard a
+person holds, a shared, cloud or debate session, and a gate that grades still keep it running.
+
 When a task's Linear issue leaves the watched view or project before the task's first run, the daemon
 holds the task and asks whether to drop it, since the view may have said "not this one": `ENG-7 left
 the view My loop backlog. Drop the task?`, with `drop` and `keep`. `drop` drops the task with

@@ -73,10 +73,22 @@ pub(crate) fn guarded(
         .workflows
         .get(workflow)
         .and_then(|flow| flow.value.step(step));
-    let defined = factory.agents.get(agent).map(|agent| &agent.value);
     if at.is_some_and(|at| at.effect == Effect::Irreversible) {
-        Some(format!("task {task} is at irreversible step {step}"))
-    } else if keyboard_held {
+        return Some(format!("task {task} is at irreversible step {step}"));
+    }
+    guarded_at_rest(factory, task, agent, keyboard_held)
+}
+
+/// As `guarded`, for a run that waits idle with no call in flight and no prompt on the way, which
+/// no step's effect protects.
+pub(crate) fn guarded_at_rest(
+    factory: &Factory,
+    task: i64,
+    agent: &str,
+    keyboard_held: bool,
+) -> Option<String> {
+    let defined = factory.agents.get(agent).map(|agent| &agent.value);
+    if keyboard_held {
         Some(format!("task {task}'s keyboard is held"))
     } else if defined.is_some_and(|agent| matches!(agent.session, Session::Shared)) {
         Some(format!("task {task} runs in a shared session"))

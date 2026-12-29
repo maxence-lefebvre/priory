@@ -314,6 +314,16 @@ pub(crate) fn guarded(
     run: i64,
     factory: &Factory,
 ) -> rusqlite::Result<Option<String>> {
+    guarded_when(tx, run, factory, false)
+}
+
+/// As `guarded`; a run `at_rest`, idle with nothing in flight, is not protected by its step's effect.
+fn guarded_when(
+    tx: &Connection,
+    run: i64,
+    factory: &Factory,
+    at_rest: bool,
+) -> rusqlite::Result<Option<String>> {
     tx.query_row(
         &format!(
             "SELECT runs.task, tasks.workflow, runs.step, coalesce(runs.agent, ''), {},
@@ -334,14 +344,12 @@ pub(crate) fn guarded(
                     "task {task} runs in a cloud session, which Priory cannot stop"
                 )));
             }
-            Ok(crate::preempt::guarded(
-                factory,
-                task,
-                &workflow,
-                &step,
-                &agent,
-                row.get(4)?,
-            ))
+            Ok(match at_rest {
+                true => crate::preempt::guarded_at_rest(factory, task, &agent, row.get(4)?),
+                false => {
+                    crate::preempt::guarded(factory, task, &workflow, &step, &agent, row.get(4)?)
+                }
+            })
         },
     )
 }
@@ -350,7 +358,32 @@ pub(crate) fn guarded(
 /// gate grades, one with an unconfirmed prompt and one with no prompt yet keep the mark for a later
 /// turn end.
 pub(crate) fn stops(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::Result<bool> {
-    let stops: bool = tx.query_row(
+    Ok(may_stop(tx, run)? && guarded(tx, run, factory)?.is_none())
+}
+
+/// Whether the idle live run `run` stops for its task's hold now. With no prompt on the way and
+/// no recipe running, no call is in flight, so even an irreversible step stops: a turn a person
+/// typed ends with no nudge, and no later turn end would come.
+pub(crate) fn stops_idle(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::Result<bool> {
+    if !may_stop(tx, run)? {
+        return Ok(false);
+    }
+    let at_rest: bool = tx.query_row(
+        "SELECT runs.idle = 1
+           AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.task = runs.task
+             AND outbox.state = 'queued')
+           AND NOT EXISTS (SELECT 1 FROM recipes WHERE recipes.task = runs.task
+             AND recipes.started IS NOT NULL AND recipes.ended IS NULL)
+         FROM runs WHERE runs.id = ?1",
+        [run],
+        |row| row.get(0),
+    )?;
+    Ok(guarded_when(tx, run, factory, at_rest)?.is_none())
+}
+
+/// Whether the live run `run` is marked, prompted, and has no gate grading and no prompt in flight.
+fn may_stop(tx: &Connection, run: i64) -> rusqlite::Result<bool> {
+    tx.query_row(
         &format!(
             "SELECT count(*) > 0 FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.id = ?1 AND runs.ended IS NULL AND {MARKED} AND {PROMPTED}
@@ -361,8 +394,7 @@ pub(crate) fn stops(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::R
         ),
         [run],
         |row| row.get(0),
-    )?;
-    Ok(stops && guarded(tx, run, factory)?.is_none())
+    )
 }
 
 /// The sessions of the marked live runs that sit idle between turns.

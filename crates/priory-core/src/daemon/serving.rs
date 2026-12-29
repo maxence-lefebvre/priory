@@ -542,6 +542,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
             pass!('pass, locked, lines.people(&mut db, &trace));
         }
+        // A run that ended may have freed the memory a waiting build polls for.
+        ticks::profiled_part("memory::answer");
+        pass!(locked, memory::answer(&db, trace.factory, &share));
         if behind && catching_up {
             ticks::record(tick.elapsed());
             holding = true;

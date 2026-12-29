@@ -90,7 +90,7 @@ pub(crate) fn hold_idle(
     let Some(run) = run(&tx, session)? else {
         return Ok(None);
     };
-    if !crate::hold::stops(&tx, run.id, trace.factory)? {
+    if !crate::hold::stops_idle(&tx, run.id, trace.factory)? {
         return Ok(None);
     }
     trace::account(&tx, trace, run.id, None)?;

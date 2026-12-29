@@ -241,6 +241,29 @@ fn an_irreversible_step_refuses_hold_now_and_is_not_stopped_at_its_turn_end() {
 }
 
 #[test]
+fn an_irreversible_step_idle_after_a_typed_turn_is_held_in_the_next_pass() {
+    let mut setup = Setup::new("hold-irreversible-idle");
+    setup.workflow("ship", SHIP);
+    mid_turn(&mut setup, on("ship", requested(42)));
+    // As a line a person typed into the pane: its silent turn gets no nudge.
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute("UPDATE runs SET nudgeable = 0", [])
+        .unwrap();
+    hold(&setup, &[]);
+
+    setup.release("hold-stop");
+
+    until_state(&setup, "held");
+    assert_eq!(setup.rows("runs")[0][7], "held");
+    assert_eq!(
+        setup.rows("outbox").len(),
+        2,
+        "no nudge, only the stop prompt"
+    );
+}
+
+#[test]
 fn a_shared_session_refuses_hold_now() {
     let mut setup = shared("hold-shared");
     mid_turn(&mut setup, requested(42));

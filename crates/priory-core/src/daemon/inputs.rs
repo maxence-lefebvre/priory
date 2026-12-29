@@ -28,16 +28,21 @@ pub(super) fn apply(
     let Some(line) = adds.start(db, line, trace, unapplied)? else {
         return Ok(Pass::Paced);
     };
+    let input = serde_json::from_str::<Input>(&calls::parts(&line.text).1);
     // A person's write, and a turn's end, which may end its run or carry its result to the next step.
-    let urgent =
-        serde_json::from_str::<Input>(&calls::parts(&line.text).1).is_ok_and(
-            |input| match &input {
-                Input::Outside(line) => OutsideTool::parse(&line.outside.tool)
-                    .is_some_and(|tool| tool.person().is_some()),
-                Input::Signal(signal) => signal.event == "Stop",
-                input => input.line().sender() == lines::Sender::Person,
-            },
-        );
+    let urgent = input.as_ref().is_ok_and(|input| match input {
+        Input::Outside(line) => {
+            OutsideTool::parse(&line.outside.tool).is_some_and(|tool| tool.person().is_some())
+        }
+        Input::Signal(signal) => signal.event == "Stop",
+        input => input.line().sender() == lines::Sender::Person,
+    });
+    let waits = match input {
+        Ok(Input::Gate(Gate::Poll {
+            grant, wait: true, ..
+        })) => Some(grant),
+        _ => None,
+    };
     let (reply, kill) = match take(db, &line.text, line.peer, trace, counter, kit) {
         Ok(taken) => taken,
         Err(error) => {
@@ -45,7 +50,13 @@ pub(super) fn apply(
             return Err(error);
         }
     };
-    let _ = line.applied.send(reply);
+    let reply_to = match waits {
+        Some(grant) => memory::park(grant, &reply, line.applied),
+        None => Some(line.applied),
+    };
+    if let Some(reply_to) = reply_to {
+        let _ = reply_to.send(reply);
+    }
     // A run's end kills its session, and frees its room for the next start.
     let pass = match urgent || kill.is_some() {
         true => Pass::Now,
