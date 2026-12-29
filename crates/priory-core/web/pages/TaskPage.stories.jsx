@@ -321,7 +321,8 @@ export const RemoteAway = {
     await expect(canvasElement.querySelector('[aria-current="step"] .rword').textContent).toBe("was running, 2 h ago");
     await expect(terminalOf(canvasElement).querySelector(".meta").textContent).toBe("was running, 2 h ago");
     await expect(canvasElement.querySelector(".acts-note").textContent).toBe("laptop has been away for 2 h. It applies this when it is back.");
-    await expect(canvasElement.textContent).not.toMatch(/for 2 h/);
+    // No clock runs past what laptop last sent: only the note under Say counts the time away.
+    await expect(canvasElement.textContent.replace(canvasElement.querySelector(".acts-note").textContent, "")).not.toMatch(/for 2 h/);
   },
 };
 export const RemoteAwayPhone = { ...story("away", "phone"), play: RemoteAway.play };
