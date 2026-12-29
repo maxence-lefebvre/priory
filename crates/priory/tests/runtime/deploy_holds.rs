@@ -674,3 +674,137 @@ fn deploy_hold_on_a_wrong_name_asks_with_the_real_ones_and_waits_on_the_one_answ
     ));
     setup.until("tasks", |rows| rows[0][4] == "queued");
 }
+
+/// The open asks as id, task, revision and question.
+fn open_ask_rows(setup: &Setup) -> Vec<(i64, i64, i64, String)> {
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.prepare(
+        "SELECT id, task, revision, question FROM asks
+         WHERE answer IS NULL AND withdrawn IS NULL ORDER BY id",
+    )
+    .unwrap()
+    .query_map([], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+/// Waits until the one open ask satisfies `done`, and returns it.
+fn until_ask(
+    setup: &Setup,
+    done: impl Fn(&(i64, i64, i64, String)) -> bool,
+) -> (i64, i64, i64, String) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let asks = open_ask_rows(setup);
+        if let [one] = asks.as_slice()
+            && done(one)
+        {
+            return one.clone();
+        }
+        assert!(std::time::Instant::now() < deadline, "{asks:#?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Three queued tasks, each held on commit C in production, which turned unreadable two hours ago.
+fn three_unreadable(name: &str) -> Setup {
+    let setup = queued_without_room(name);
+    setup.publish(&requested(43));
+    setup.publish(&requested(44));
+    setup.until("tasks", |rows| rows.len() == 3);
+    for task in ["1", "2", "3"] {
+        assert!(hold_on(&setup, task, "production").status.success());
+    }
+    setup.publish(&read_event(
+        "github.deployment.unreadable",
+        -2,
+        json!({ "error": "Resource not accessible by integration (HTTP 403)",
+            "cause": "permission", "permission": "Deployments: read" }),
+    ));
+    setup
+}
+
+fn names(question: &str, task: i64) -> bool {
+    question.contains(&format!("ask {task} waits on"))
+}
+
+#[test]
+fn a_task_that_leaves_a_shared_ask_leaves_it_open_and_rewritten_for_the_others() {
+    let setup = three_unreadable("deploy-hold-leave");
+    let (ask, owner, _, _) = until_ask(&setup, |one| (1..=3).all(|task| names(&one.3, task)));
+    assert_eq!(owner, 1);
+
+    person(&setup, "release", &["2"]);
+    let (id, _, after_release, _) = until_ask(&setup, |one| !names(&one.3, 2));
+    assert_eq!(id, ask, "a release by hand keeps the ask");
+
+    person(&setup, "cancel", &["1"]);
+    let (id, owner, _, question) = until_ask(&setup, |one| !names(&one.3, 1));
+    assert_eq!(
+        (id, owner),
+        (ask, 3),
+        "the ask moves to a task that still waits"
+    );
+    assert!(names(&question, 3), "{question}");
+
+    person(&setup, "revive", &["1"]);
+    setup.until("tasks", |rows| {
+        rows.iter().any(|row| row[0] == "1" && row[4] == "queued")
+    });
+    assert!(hold_on(&setup, "1", "production").status.success());
+    let (id, _, revision, _) = until_ask(&setup, |one| names(&one.3, 1));
+    assert_eq!(id, ask, "a hold that joins rewrites the open ask");
+    assert!(revision > after_release, "{revision} after {after_release}");
+    let stale = setup.priory(&[
+        "answer",
+        "--revision",
+        &after_release.to_string(),
+        &ask.to_string(),
+        "drop",
+    ]);
+    assert!(!stale.status.success(), "{stale:?}");
+    assert_eq!(held_as(&setup, "3")[0], "held");
+}
+
+#[test]
+fn holds_whose_shared_ask_closed_for_another_reason_are_asked_again_with_the_newest_cause() {
+    let setup = three_unreadable("deploy-hold-closed");
+    let (first, owner, _, _) = until_ask(&setup, |one| (1..=3).all(|task| names(&one.3, task)));
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    // The owner ends where no hold code runs, so only the task-ended trigger closes its ask.
+    db.execute("UPDATE tasks SET state = 'failed' WHERE id = ?1", [owner])
+        .unwrap();
+    let (second, owner, _, _) = until_ask(&setup, |one| one.0 != first);
+    assert_ne!(owner, 1);
+
+    // An answer that is none of the options closes the ask, and the holds are asked again.
+    let revision = open_ask_rows(&setup)[0].2.to_string();
+    person(
+        &setup,
+        "answer",
+        &[
+            "--revision",
+            &revision,
+            &second.to_string(),
+            "not yet, ask the platform team",
+        ],
+    );
+    let (third, _, _, _) = until_ask(&setup, |one| one.0 != second);
+
+    setup.publish(&read_event(
+        "github.deployment.unreadable",
+        0,
+        json!({ "error": "owner/repo has no environment production", "cause": "environment",
+            "since": hours_from_now(-2), "environments": ["production-eu"], "environment_count": 1 }),
+    ));
+    let (id, _, _, question) = until_ask(&setup, |one| {
+        one.3.contains("has no environment production")
+    });
+    assert_eq!(id, third);
+    assert!(!question.contains("Deployments: read"), "{question}");
+}
