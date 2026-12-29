@@ -559,6 +559,8 @@ struct Open {
     grade: Option<String>,
     snoozed: bool,
     review: bool,
+    /// A person took it back from its lead at this revision, to answer it.
+    taken_back: bool,
 }
 
 fn open(db: &Connection, ask: i64) -> rusqlite::Result<Option<Open>> {
@@ -568,7 +570,9 @@ fn open(db: &Connection, ask: i64) -> rusqlite::Result<Option<Open>> {
            asks.rationale, coalesce(tasks.workflow, ''), tasks.lane, tasks.grade,
            EXISTS (SELECT 1 FROM snoozes WHERE snoozes.kind = 'ask' AND snoozes.item = asks.id
              AND snoozes.back IS NULL AND snoozes.until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-           EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id)
+           EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id),
+           EXISTS (SELECT 1 FROM ask_takebacks AS taken
+             WHERE taken.ask = asks.id AND taken.revision = asks.revision)
          FROM asks LEFT JOIN tasks ON tasks.id = asks.task
          WHERE asks.id = ?1 AND asks.answer IS NULL AND asks.withdrawn IS NULL
            AND coalesce(tasks.state, '') NOT IN ('done', 'failed', 'dropped')",
@@ -595,6 +599,7 @@ fn open(db: &Connection, ask: i64) -> rusqlite::Result<Option<Open>> {
                 grade: row.get(14)?,
                 snoozed: row.get(15)?,
                 review: row.get(16)?,
+                taken_back: row.get(17)?,
             })
         },
     )
@@ -651,6 +656,11 @@ fn verdict(
     }
     if let Some(lead) = &ask.routed {
         return Ok(Err(format!("it is with {lead}")));
+    }
+    if ask.taken_back {
+        return Ok(Err(
+            "a person took it back from its lead to answer it".to_owned()
+        ));
     }
     if crate::hold::of_ask(tx, ask.id)?.is_some() || (ask.kind == "agent" && ask.run.is_none()) {
         return Ok(Err("Priory asked it, not an agent".to_owned()));

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 /// `workflows/<name>.toml` or `.yaml`: the typed steps a task goes through. The file name is the
 /// workflow's name.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 #[schemars(title = "workflow")]
 pub struct Workflow {
@@ -56,7 +56,7 @@ pub struct Workflow {
 }
 
 /// A workflow's or a step's `guard` table.
-#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct GuardAllow {
     /// Guard names, built-in or from `[guard]` in `factory.toml`.
@@ -81,7 +81,7 @@ impl Workflow {
 }
 
 /// One step: who decides its outcome, what it may change, and where each outcome leads.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     /// The step's id, unique in the workflow; `done` and `stop` are reserved.
@@ -287,7 +287,7 @@ pub fn placeholders(text: &str) -> Vec<&str> {
 
 /// The command a human step's answer runs once: `argv` exec'd in `target`, on the options in
 /// `runs`.
-#[derive(Debug, Deserialize, serde::Serialize, JsonSchema)]
+#[derive(Debug, Deserialize, serde::Serialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct StepCommand {
     /// The program and its arguments, never parsed by a shell.
@@ -337,7 +337,7 @@ pub(super) fn size<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<
 }
 
 /// Who decides a step's outcome: a `code` action, a `model` run or a `human`.
-#[derive(Debug, Deserialize, PartialEq, Eq, JsonSchema)]
+#[derive(Debug, Deserialize, PartialEq, Eq, JsonSchema, Clone)]
 #[serde(rename_all = "kebab-case")]
 pub enum Decider {
     Code,
@@ -414,7 +414,7 @@ impl Proof {
 
 /// A debate step's `debate` table: two agents, in speaking order, the rounds after their
 /// openings, and the most the debate may cost.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Debate {
     /// Exactly two different agents, in speaking order.
@@ -471,7 +471,7 @@ impl Step {
 }
 
 /// What a step may change: `none`, `read`, `reversible` or `irreversible`.
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, JsonSchema, Clone)]
 #[serde(rename_all = "kebab-case")]
 pub enum Effect {
     None,

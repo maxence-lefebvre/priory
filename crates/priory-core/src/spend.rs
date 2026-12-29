@@ -887,8 +887,9 @@ pub(crate) fn at_cap(db: &Connection, book: &Book) -> rusqlite::Result<Vec<Scope
     Ok(scopes)
 }
 
-/// Each day or week cap reached: its id, its desk line, and the start and the period part of the
-/// reason that `waits` stores for a task it holds. The reason's spend grows, so it is left out.
+/// Each day or week cap reached and each usage cap that holds: its id, its desk line, and the
+/// start and the period or window part of the reason a task it holds stores. The reason's spend or
+/// reading changes, so it is left out.
 pub(crate) fn reached_waits(db: &Connection) -> rusqlite::Result<Vec<[String; 4]>> {
     let reached: Vec<(String, String)> = db
         .prepare("SELECT cap, line FROM spend_reached ORDER BY cap")?
@@ -898,6 +899,12 @@ pub(crate) fn reached_waits(db: &Connection) -> rusqlite::Result<Vec<[String; 4]
         .into_iter()
         .filter_map(|(cap, line)| {
             let (scope, period) = cap.rsplit_once('.')?;
+            // `usage cap: seven_day at 41% ...` or `usage cap: no seven_day reading ...`.
+            if scope == "usage" {
+                let start = "waits: usage cap: ".to_owned();
+                let part = format!(" {period} ");
+                return Some([cap, line, start, part]);
+            }
             let scope = match scope {
                 "factory" => "factory".to_owned(),
                 _ => match scope.split_once(':')? {

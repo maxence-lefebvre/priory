@@ -9,8 +9,10 @@ with a recommendation for each.
 Status: partly built. Slices 1 to 14 are built: priorities, ranking, `next`, `priory ack`,
 repeats, `priory quiet`, the `stall` row, the folds under the pause, a spend cap, a pool, the log
 and a failing intake source, the aggregate of asks at one human step, and `priory handover`.
-[desk.md](../daemon/desk.md) describes them. The web Desk's actions and the dusk and night
-palettes, slices 15 to 23, are not built.
+[desk.md](../daemon/desk.md) describes them. The server side of the web Desk's actions is built
+too: held Seen and hand-over with an undo, take-back, bulk hand-over, quiet, overturn, each ask's
+`lead_refusal`, and what returns from a fold ([serve-writes.md](../reference/serve-writes.md)).
+The web Desk's actions and the dusk and night palettes, slices 15 to 23, are not built.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
 person. The page keeps Priory's own words for each item, and uses "alert" only for the model.
