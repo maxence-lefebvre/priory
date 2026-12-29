@@ -629,6 +629,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         ticks::phase("background work");
         compact_idle(&db, &trace, &home, &scope, fetched)?;
         pass!(locked, crate::gauge::time_out(&mut db, &trace));
+        // Committed first, so a crash before the kill leaves an ended run, not a lost one.
+        for tmux in pass!(locked, crate::api_errors::tick(&mut db, &trace)) {
+            runtime::kill(&tmux);
+        }
         handle_stalls(&mut db, &trace, &home, &mut stalls)?;
         drop(asking);
         let counter = counting.get(&home);

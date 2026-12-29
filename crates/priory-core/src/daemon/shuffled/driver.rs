@@ -348,6 +348,7 @@ impl Shuffle {
             } => self.result(task, failed, stack),
             Step::Ask { task } => self.ask(task, true),
             Step::AskOn { task } => self.ask(task, false),
+            Step::ApiError { task, error } => self.api_error(task, error),
                         Step::Unread { task, pull } => {
                 let Some(at) = self.task(task).and_then(|task| self.github.pick(task, pull)) else {
                     return skipped();
@@ -766,6 +767,24 @@ impl Shuffle {
             .0
     }
 
+    /// The run's `StopFailure` hook for API error `error`, in place of its `Stop`.
+    fn api_error(&mut self, task: u8, error: u8) -> Done {
+        let Some(task) = self.task(task) else {
+            return skipped();
+        };
+        let Some(session) = self.live_session(task) else {
+            return skipped();
+        };
+        let errors = ["server_error", "rate_limit", "authentication_failed"];
+        let signal = Signal {
+            error: Some(errors[usize::from(error) % errors.len()].into()),
+            ..hook("StopFailure", &session)
+        };
+        let call = self.id().to_string();
+        self.signal(&signal, &call);
+        Done::default()
+    }
+
     /// The run's `Stop` hook, sent with a call id as the hook sends it.
     fn stop(&mut self, session: String) -> Done {
         let signal = hook("Stop", &session);
@@ -1029,6 +1048,7 @@ impl Shuffle {
         tools::undo::tick(&mut self.db, &trace, &head).expect("held answers apply");
         tools::heard_all(&mut self.db, &trace).expect("heard");
         crate::gauge::time_out(&mut self.db, &trace).expect("gauge");
+        crate::api_errors::tick(&mut self.db, &trace).expect("API errors");
         snooze::tick(&mut self.db, &trace).expect("snoozes");
         state::due(&mut self.db, &self.factory, &|_, branch| {
             github.branches.get(branch).cloned()
@@ -1279,6 +1299,7 @@ fn hook(event: &str, session: &str) -> Signal {
         transcript: None,
         thread: None,
         source: None,
+        error: None,
     }
 }
 
