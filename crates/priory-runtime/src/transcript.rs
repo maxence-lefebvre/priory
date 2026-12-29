@@ -42,6 +42,8 @@ pub struct Usage {
     pub output: u64,
     pub cache_read: u64,
     pub cache_write: u64,
+    /// The part of `cache_write` that the cache keeps for 1 hour, not 5 minutes.
+    pub cache_write_1h: u64,
     /// The model of the last message.
     pub model: Option<String>,
     /// The context size after the last message Claude's model wrote, in tokens: its input, cached
@@ -116,13 +118,18 @@ pub fn usage(path: &Path, from: u64) -> Option<Usage> {
         output: codex.output,
         cache_read: codex.cache_read,
         cache_write: codex.cache_write,
+        cache_write_1h: 0,
     };
     for tokens in messages.values() {
+        let write_1h = tokens["cache_creation"]["ephemeral_1h_input_tokens"]
+            .as_u64()
+            .unwrap_or(0);
         let tokens = |name: &str| tokens[name].as_u64().unwrap_or(0);
         usage.input += tokens("input_tokens");
         usage.output += tokens("output_tokens");
         usage.cache_read += tokens("cache_read_input_tokens");
         usage.cache_write += tokens("cache_creation_input_tokens");
+        usage.cache_write_1h += write_1h.min(tokens("cache_creation_input_tokens"));
     }
     Some(usage)
 }

@@ -33,6 +33,10 @@ as it ends, since a resume carries on the same step. Entering a step starts its 
 assistant message read means no `tokens`. An unreadable transcript keeps its offset, so the next
 read counts its turns once.
 
+Claude names how many of a message's cache writes the cache keeps for 1 hour, not 5 minutes.
+Those count in `cache_write` and again in `cache_write_1h`, which a step's `tokens` holds only when
+it is above zero, so a price can tell the two apart.
+
 Claude Code writes each subagent's turns to its own file, `agent-<id>.jsonl` in the folder
 `<session>/subagents/` beside the transcript. Each read reads those files too, each from its own
 offset, which the run keeps by file name. The files there at `SessionStart` belong to earlier runs,
@@ -160,7 +164,8 @@ It reads `factory.result.sent_back` records, and `--by lane` splits it too.
 steps, debate turns, subagent calls (under their step and model), handler calls (step `handler`)
 and summarizer calls (step `summarizer`).
 Prices come from `prices.toml` in the factory folder: one table per model, named as the records
-name it, with dollars per million tokens of `input`, `output`, `cache_read` and `cache_write`.
+name it, with dollars per million tokens of `input`, `output`, `cache_read` and `cache_write`, and
+optionally `cache_write_1h` ([factory.md](../reference/factory.md#caps)).
 A model with no price keeps its tokens, and its cost and its task's total read
 `price missing for <model>`. A model step with no `tokens` reads `tokens unknown`. Prices apply at
 report time, so a changed price changes past costs too.

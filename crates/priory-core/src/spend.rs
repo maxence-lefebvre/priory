@@ -174,8 +174,8 @@ const PRICED: &str = "(trace.type IN ('factory.handler.called', 'factory.summari
     'factory.guide.called', 'factory.debate.turn_ended', 'factory.subagent.called')
   OR (trace.type = 'factory.step.ended' AND json_extract(trace.event, '$.data.decider') = 'model'))";
 
-/// The rows a query of `(model, input, output, cache_read, cache_write)` returns, priced. A model
-/// with no price counts nothing.
+/// The rows a query of `(model, input, output, cache_read, cache_write, cache_write_1h)` returns,
+/// priced. A model with no price counts nothing.
 fn priced(
     db: &Connection,
     prices: &BTreeMap<String, Price>,
@@ -184,15 +184,7 @@ fn priced(
 ) -> rusqlite::Result<f64> {
     let mut statement = db.prepare(sql)?;
     let rows = statement.query_map(params, |row| {
-        Ok((
-            row.get::<_, Option<String>>(0)?,
-            [
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-                row.get::<_, i64>(4)?,
-            ],
-        ))
+        Ok((row.get::<_, Option<String>>(0)?, tokens(row, 1)?))
     })?;
     let mut dollars = 0.0;
     for row in rows {
@@ -204,15 +196,28 @@ fn priced(
     Ok(dollars)
 }
 
+/// The five token counts `TOKENS` or `OPEN_TOKENS` select, from column `first` on.
+fn tokens(row: &rusqlite::Row, first: usize) -> rusqlite::Result<[i64; 5]> {
+    Ok([
+        row.get(first)?,
+        row.get(first + 1)?,
+        row.get(first + 2)?,
+        row.get(first + 3)?,
+        row.get(first + 4)?,
+    ])
+}
+
 const TOKENS: &str = "coalesce(json_extract(trace.event, '$.data.tokens.input'), 0),
   coalesce(json_extract(trace.event, '$.data.tokens.output'), 0),
   coalesce(json_extract(trace.event, '$.data.tokens.cache_read'), 0),
-  coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0)";
+  coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0),
+  coalesce(json_extract(trace.event, '$.data.tokens.cache_write_1h'), 0)";
 
 const OPEN_TOKENS: &str = "coalesce(json_extract(tasks.tokens, '$.input'), 0),
   coalesce(json_extract(tasks.tokens, '$.output'), 0),
   coalesce(json_extract(tasks.tokens, '$.cache_read'), 0),
-  coalesce(json_extract(tasks.tokens, '$.cache_write'), 0)";
+  coalesce(json_extract(tasks.tokens, '$.cache_write'), 0),
+  coalesce(json_extract(tasks.tokens, '$.cache_write_1h'), 0)";
 
 /// What `task` spent so far, in dollars rounded to 4 places: the task view's `spent_usd`.
 pub fn spent_usd(db: &Connection, book: &Book, task: i64) -> rusqlite::Result<f64> {
@@ -253,7 +258,7 @@ pub(crate) fn spent_by_tasks(
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, Option<String>>(1)?,
-            [row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
+            tokens(row, 2)?,
         ))
     })?;
     for row in rows {
@@ -273,7 +278,7 @@ pub(crate) fn spent_by_tasks(
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
             row.get::<_, Option<String>>(3)?,
-            [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
+            tokens(row, 4)?,
         ))
     })?;
     for row in rows {
@@ -300,12 +305,7 @@ fn open_step(db: &Connection, book: &Book, cap: &Cap) -> rusqlite::Result<f64> {
             row.get::<_, Option<String>>(3)?,
             row.get::<_, String>(4)?,
             row.get::<_, Option<String>>(5)?,
-            [
-                row.get::<_, i64>(6)?,
-                row.get::<_, i64>(7)?,
-                row.get::<_, i64>(8)?,
-                row.get::<_, i64>(9)?,
-            ],
+            tokens(row, 6)?,
         ))
     })?;
     let mut dollars = 0.0;
@@ -400,7 +400,7 @@ pub(crate) fn spent_by_label(
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, Option<String>>(2)?,
-            [row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?],
+            tokens(row, 3)?,
         ))
     })?;
     for row in rows {
@@ -421,7 +421,7 @@ pub(crate) fn spent_by_label(
     let mut statement = db.prepare(
         "SELECT json_extract(tasks.labels, ?3), step_tokens.time, tasks.workflow, tasks.step,
            tasks.model, step_tokens.input, step_tokens.output, step_tokens.cache_read,
-           step_tokens.cache_write
+           step_tokens.cache_write, step_tokens.cache_write_1h
          FROM step_tokens JOIN tasks ON tasks.id = step_tokens.task
          WHERE step_tokens.time >= ?1 AND step_tokens.time <= ?2 AND tasks.tokens IS NOT NULL
          AND tasks.state NOT IN ('done', 'failed', 'dropped')
@@ -434,7 +434,7 @@ pub(crate) fn spent_by_label(
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
             row.get::<_, Option<String>>(4)?,
-            [row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?],
+            tokens(row, 5)?,
         ))
     })?;
     for row in rows {

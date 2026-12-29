@@ -109,10 +109,16 @@ pub(crate) fn send(
         "machine": data["machine"],
         "repo": repo,
         "lane": data["lane"].as_str().map(str::to_owned).or(lane),
-        "tokens": tokens.is_object().then(|| json!({
-            "input": tokens["input"], "output": tokens["output"],
-            "cache_read": tokens["cache_read"], "cache_write": tokens["cache_write"],
-        })),
+        "tokens": tokens.is_object().then(|| {
+            let mut counts = json!({
+                "input": tokens["input"], "output": tokens["output"],
+                "cache_read": tokens["cache_read"], "cache_write": tokens["cache_write"],
+            });
+            if tokens.get("cache_write_1h").is_some() {
+                counts["cache_write_1h"] = tokens["cache_write_1h"].clone();
+            }
+            counts
+        }),
     });
     let message = Message::new(STEP_COST, cost)
         .id(id)

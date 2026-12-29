@@ -35,6 +35,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245, SCHEMA_246, SCHEMA_247, SCHEMA_248, SCHEMA_249,
     SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254, SCHEMA_255, SCHEMA_256, SCHEMA_257,
     SCHEMA_258, SCHEMA_259, SCHEMA_260, SCHEMA_261, SCHEMA_262, SCHEMA_263, SCHEMA_264, SCHEMA_265,
+    SCHEMA_266,
 ];
 
 /// What a migration does to the releases before it.
@@ -398,6 +399,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // a folder: a run of the task after the row keeps it, as does any change git shows in it.
     Kind::Additive,
     // 265 only adds `runs.subagents`: a release before it reads no subagent transcripts.
+    Kind::Additive,
+    // 266 only adds a column with a default and the trigger that fills it, which a release before
+    // it fires too. That release prices every cache write at the 5 minute price.
     Kind::Additive,
 ];
 

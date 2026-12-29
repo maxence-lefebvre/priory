@@ -607,6 +607,7 @@ mod tests {
                     output: 0,
                     cache_read: 0,
                     cache_write: 0,
+                    cache_write_1h: 0,
                     model: None,
                     context: Some(9000),
                     end: 10,

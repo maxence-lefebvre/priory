@@ -1686,6 +1686,9 @@ pub struct CostTokens {
     pub output: Option<i64>,
     pub cache_read: Option<i64>,
     pub cache_write: Option<i64>,
+    /// The part of `cache_write` the cache keeps for 1 hour; absent when none.
+    #[serde(default)]
+    pub cache_write_1h: Option<i64>,
 }
 
 /// A person holds a task key, with `priory claim` or a session's `claim` tool: keep-busy passes over

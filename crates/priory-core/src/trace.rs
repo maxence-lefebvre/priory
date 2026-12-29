@@ -91,12 +91,16 @@ pub(crate) fn account(
     if usage.messages == 0 {
         return Ok((usage.context, usage.model));
     }
+    // `cache_write_1h` stays absent while the step wrote nothing to the 1 hour cache.
     tx.execute(
-        "UPDATE tasks SET model = coalesce(?2, model), tokens = json_object(
-           'input', coalesce(json_extract(tokens, '$.input'), 0) + ?3,
-           'output', coalesce(json_extract(tokens, '$.output'), 0) + ?4,
-           'cache_read', coalesce(json_extract(tokens, '$.cache_read'), 0) + ?5,
-           'cache_write', coalesce(json_extract(tokens, '$.cache_write'), 0) + ?6)
+        "UPDATE tasks SET model = coalesce(?2, model), tokens = (
+           SELECT CASE WHEN hour > 0 THEN json_set(sums, '$.cache_write_1h', hour) ELSE sums END
+           FROM (SELECT json_object(
+             'input', coalesce(json_extract(tokens, '$.input'), 0) + ?3,
+             'output', coalesce(json_extract(tokens, '$.output'), 0) + ?4,
+             'cache_read', coalesce(json_extract(tokens, '$.cache_read'), 0) + ?5,
+             'cache_write', coalesce(json_extract(tokens, '$.cache_write'), 0) + ?6) AS sums,
+             coalesce(json_extract(tokens, '$.cache_write_1h'), 0) + ?7 AS hour))
          WHERE id = (SELECT task FROM runs WHERE id = ?1)",
         params![
             run,
@@ -104,7 +108,8 @@ pub(crate) fn account(
             usage.input as i64,
             usage.output as i64,
             usage.cache_read as i64,
-            usage.cache_write as i64
+            usage.cache_write as i64,
+            usage.cache_write_1h as i64
         ],
     )?;
     Ok((usage.context, usage.model))
@@ -112,12 +117,17 @@ pub(crate) fn account(
 
 /// The dollars `tokens`, a step's token counts by kind, cost at `price`.
 pub(crate) fn priced(tokens: &Value, price: &priory_factory::factory::Price) -> f64 {
-    let count = |field: &str| tokens[field].as_u64().unwrap_or(0) as f64;
-    (count("input") * price.input
-        + count("output") * price.output
-        + count("cache_read") * price.cache_read
-        + count("cache_write") * price.cache_write)
-        / 1_000_000.0
+    let count = |field: &str| tokens[field].as_i64().unwrap_or(0);
+    price.dollars(
+        [
+            "input",
+            "output",
+            "cache_read",
+            "cache_write",
+            "cache_write_1h",
+        ]
+        .map(count),
+    )
 }
 
 /// Appends a `factory.step.ended` record, as `docs/trace-schema.md` defines it, for the step `task`

@@ -4,9 +4,18 @@ use rusqlite::Connection;
 use std::io::Write;
 use std::path::PathBuf;
 
+/// A factory that prices a 1 hour cache write of the big model at ten times its 5 minute one, and
+/// leaves the small model's unset.
 fn factory(dir: &Path) -> priory_factory::factory::Factory {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("factory.toml"), "name = \"demo\"\n").unwrap();
+    std::fs::write(
+        dir.join("prices.toml"),
+        "[claude-big-5]\ninput = 1.0\noutput = 0.0\ncache_read = 0.0\ncache_write = 1.0\n\
+         cache_write_1h = 10.0\n\n[claude-small-5]\ninput = 2.0\noutput = 0.0\ncache_read = 0.0\n\
+         cache_write = 2.0\n",
+    )
+    .unwrap();
     priory_factory::factory::load(dir).0
 }
 
@@ -20,10 +29,13 @@ fn trace(factory: &priory_factory::factory::Factory) -> Trace<'_> {
     }
 }
 
+/// A model call that wrote `write` tokens to the cache, a tenth of them for 1 hour.
 fn call(id: &str, model: &str, input: u64, write: u64) -> String {
     json!({"type": "assistant", "requestId": id, "message": {"id": id, "model": model,
         "usage": {"input_tokens": input, "output_tokens": 1, "cache_read_input_tokens": 0,
-            "cache_creation_input_tokens": write}}})
+            "cache_creation_input_tokens": write, "cache_creation": {
+                "ephemeral_5m_input_tokens": write - write / 10,
+                "ephemeral_1h_input_tokens": write / 10}}}})
     .to_string()
         + "\n"
 }
@@ -120,15 +132,20 @@ fn a_step_counts_its_runs_subagent_turns_once_and_records_another_models_apart()
 
     assert_eq!(
         step_tokens(&db),
-        json!({"input": 60, "output": 3, "cache_read": 0, "cache_write": 600})
+        json!({"input": 60, "output": 3, "cache_read": 0, "cache_write": 600, "cache_write_1h": 60})
     );
     assert_eq!(
         subagent_records(&db),
         [(
             json!("claude-small-5"),
-            json!({"input": 90, "output": 2, "cache_read": 0, "cache_write": 900})
+            json!({"input": 90, "output": 2, "cache_read": 0, "cache_write": 900, "cache_write_1h": 90})
         )]
     );
+    // The step: 60 input, 540 5 minute writes and 60 1 hour writes at ten times the price. The
+    // small model's record: 90 input and 900 writes at its one write price.
+    let spent = crate::spend::spent_by_task(&db, &crate::spend::Book::new(&factory), 1).unwrap();
+    let expected = (60.0 + 540.0 + 600.0 + 180.0 + 1800.0) / 1_000_000.0;
+    assert!((spent - expected).abs() < 1e-12, "{spent} != {expected}");
 }
 
 #[test]
@@ -158,6 +175,6 @@ fn a_run_from_before_subagents_were_read_starts_counting_them_at_its_next_read()
 
     assert_eq!(
         step_tokens(&db),
-        json!({"input": 17, "output": 2, "cache_read": 0, "cache_write": 170})
+        json!({"input": 17, "output": 2, "cache_read": 0, "cache_write": 170, "cache_write_1h": 17})
     );
 }

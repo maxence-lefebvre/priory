@@ -92,6 +92,7 @@ pub(super) fn add(usage: &mut Usage, more: &Usage) {
     usage.output += more.output;
     usage.cache_read += more.cache_read;
     usage.cache_write += more.cache_write;
+    usage.cache_write_1h += more.cache_write_1h;
 }
 
 /// Appends a `factory.subagent.called` record for the subagent turns of `run` on `model`.
@@ -137,8 +138,12 @@ fn called(
             "output": usage.output,
             "cache_read": usage.cache_read,
             "cache_write": usage.cache_write,
+            "cache_write_1h": (usage.cache_write_1h > 0).then_some(usage.cache_write_1h),
         },
     });
+    if let Value::Object(tokens) = &mut data["tokens"] {
+        tokens.retain(|_, value| !value.is_null());
+    }
     if let Value::Object(fields) = &mut data {
         fields.retain(|_, value| !value.is_null());
     }

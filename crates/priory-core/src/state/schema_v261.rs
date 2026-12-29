@@ -152,3 +152,23 @@ pub(super) const SCHEMA_264: &str = concat!(
 pub(super) const SCHEMA_265: &str = "ALTER TABLE runs ADD COLUMN subagents TEXT;
 PRAGMA user_version = 265;
 ";
+
+// The 1 hour part of each step's cache writes, which `prices.toml` may price apart.
+pub(super) const SCHEMA_266: &str = "ALTER TABLE step_tokens ADD COLUMN cache_write_1h INTEGER NOT NULL DEFAULT 0;
+DROP TRIGGER IF EXISTS step_tokens_added;
+CREATE TRIGGER step_tokens_added AFTER UPDATE OF tokens ON tasks
+  WHEN NEW.tokens IS NOT NULL AND NEW.tokens IS NOT OLD.tokens
+BEGIN
+  INSERT INTO step_tokens (task, time, input, output, cache_read, cache_write, cache_write_1h)
+  VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    coalesce(json_extract(NEW.tokens, '$.input'), 0) - coalesce(json_extract(OLD.tokens, '$.input'), 0),
+    coalesce(json_extract(NEW.tokens, '$.output'), 0) - coalesce(json_extract(OLD.tokens, '$.output'), 0),
+    coalesce(json_extract(NEW.tokens, '$.cache_read'), 0)
+      - coalesce(json_extract(OLD.tokens, '$.cache_read'), 0),
+    coalesce(json_extract(NEW.tokens, '$.cache_write'), 0)
+      - coalesce(json_extract(OLD.tokens, '$.cache_write'), 0),
+    coalesce(json_extract(NEW.tokens, '$.cache_write_1h'), 0)
+      - coalesce(json_extract(OLD.tokens, '$.cache_write_1h'), 0));
+END;
+PRAGMA user_version = 266;
+";

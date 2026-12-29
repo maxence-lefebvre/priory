@@ -27,7 +27,7 @@ A record carries those of these that its entry names. "The task fields" means `f
 | `step`             | A step's id in the workflow: the task's, or the run's where the entry says so |
 | `machine`          | Where it happened. Absent, or null, when unknown |
 | `harness`, `model` | The run's harness and model |
-| `tokens`           | `input`, `output`, `cache_read`, `cache_write`, summed over the turns the record covers |
+| `tokens`           | `input`, `output`, `cache_read`, `cache_write`, summed over the turns the record covers, and `cache_write_1h`, the part of `cache_write` the cache keeps for 1 hour, when above zero |
 
 ## `factory.step.ended`
 

@@ -159,7 +159,7 @@ fn pre_review(db: &Connection, workflow: &str, start: &str, by_lane: bool) -> Re
 
 /// Tokens of each kind, as a step record counts them.
 #[derive(Default)]
-struct Tokens([i64; 4]);
+struct Tokens([i64; 5]);
 
 impl Tokens {
     fn add(&mut self, other: &Tokens) {
@@ -169,21 +169,16 @@ impl Tokens {
     }
 
     fn dollars(&self, price: &Price) -> f64 {
-        let rates = [
-            price.input,
-            price.output,
-            price.cache_read,
-            price.cache_write,
-        ];
-        self.0
-            .iter()
-            .zip(rates)
-            .map(|(tokens, rate)| *tokens as f64 * rate / 1_000_000.0)
-            .sum()
+        price.dollars(self.0)
     }
 
+    /// The four kinds a report shows: the 1 hour cache writes count inside `cache_write`.
     fn cells(&self) -> String {
-        self.0.map(|tokens| tokens.to_string()).join("\t")
+        self.0[..4]
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join("\t")
     }
 }
 
@@ -209,6 +204,7 @@ pub fn cost(
                sum(json_extract(event, '$.data.tokens.output')),
                sum(json_extract(event, '$.data.tokens.cache_read')),
                sum(json_extract(event, '$.data.tokens.cache_write')),
+               sum(coalesce(json_extract(event, '$.data.tokens.cache_write_1h'), 0)),
                count(json_extract(event, '$.data.tokens')) = count(*)
              FROM trace WHERE json_extract(event, '$.data.workflow') = ?1 AND time >= ?2
              AND (type IN ('factory.handler.called', 'factory.summarizer.called',
@@ -225,13 +221,14 @@ pub fn cost(
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
-                row.get::<_, bool>(7)?
+                row.get::<_, bool>(8)?
                     .then(|| {
                         Ok::<_, rusqlite::Error>(Tokens([
                             row.get(3)?,
                             row.get(4)?,
                             row.get(5)?,
                             row.get(6)?,
+                            row.get(7)?,
                         ]))
                     })
                     .transpose()?,
@@ -285,9 +282,10 @@ pub fn cost(
     Ok(())
 }
 
-/// What `tokens`, as input, output, cache read and cache write, cost at `price`.
-pub(crate) fn dollars(tokens: &[i64; 4], price: &Price) -> f64 {
-    Tokens(*tokens).dollars(price)
+/// What `tokens`, as input, output, cache read, cache write and 1 hour cache write, cost at
+/// `price`.
+pub(crate) fn dollars(tokens: &[i64; 5], price: &Price) -> f64 {
+    price.dollars(*tokens)
 }
 
 /// What `priory costs` can split the current window's cost by.
@@ -490,7 +488,7 @@ impl Total {
 
 impl Tokens {
     fn json(&self) -> Value {
-        let [input, output, cache_read, cache_write] = self.0;
+        let [input, output, cache_read, cache_write, _] = self.0;
         json!({ "input": input, "output": output, "cache_read": cache_read,
                 "cache_write": cache_write })
     }
@@ -577,7 +575,7 @@ pub fn window(db: &Connection, since: Option<&str>, now: &str) -> Result<Window,
 
 /// The priced records from `?1` to `?3`: each one's local day, whether it is from `?2` on, its
 /// split value by `key` or, for another runner's, by `sent`, its model, whether it has tokens, its
-/// four token counts and its runner, `?4` for this machine's own. Another runner's cost counts at
+/// five token counts and its runner, `?4` for this machine's own. Another runner's cost counts at
 /// its record's own time: `inbox.time` is when it was sent.
 pub(crate) fn priced(key: &str, sent: &str) -> String {
     format!(
@@ -587,7 +585,8 @@ pub(crate) fn priced(key: &str, sent: &str) -> String {
            coalesce(json_extract(trace.event, '$.data.tokens.input'), 0),
            coalesce(json_extract(trace.event, '$.data.tokens.output'), 0),
            coalesce(json_extract(trace.event, '$.data.tokens.cache_read'), 0),
-           coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0), ?4
+           coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0),
+           coalesce(json_extract(trace.event, '$.data.tokens.cache_write_1h'), 0), ?4
          FROM trace
          LEFT JOIN tasks ON tasks.id = CAST(json_extract(trace.event, '$.data.task') AS INTEGER)
          LEFT JOIN runs ON runs.id = CAST(json_extract(trace.event, '$.data.run') AS INTEGER)
@@ -605,7 +604,8 @@ pub(crate) fn priced(key: &str, sent: &str) -> String {
            coalesce(json_extract(data, '$.tokens.input'), 0),
            coalesce(json_extract(data, '$.tokens.output'), 0),
            coalesce(json_extract(data, '$.tokens.cache_read'), 0),
-           coalesce(json_extract(data, '$.tokens.cache_write'), 0), json_extract(data, '$.runner')
+           coalesce(json_extract(data, '$.tokens.cache_write'), 0),
+           coalesce(json_extract(data, '$.tokens.cache_write_1h'), 0), json_extract(data, '$.runner')
          FROM inbox WHERE type = '{STEP_COST}'
          AND json_extract(data, '$.time') >= ?1 AND json_extract(data, '$.time') < ?3
          AND id NOT IN (SELECT id FROM trace)"
@@ -697,7 +697,7 @@ pub fn costs(
             row.get(1).map_err(error)?,
             row.get(2).map_err(error)?,
             row.get(3).map_err(error)?,
-            row.get(9).map_err(error)?,
+            row.get(10).map_err(error)?,
         );
         if machine.is_some_and(|machine| runner.as_deref() != Some(machine)) {
             continue;
@@ -708,6 +708,7 @@ pub fn costs(
                 row.get(6).map_err(error)?,
                 row.get(7).map_err(error)?,
                 row.get(8).map_err(error)?,
+                row.get(9).map_err(error)?,
             ])),
             false => None,
         };

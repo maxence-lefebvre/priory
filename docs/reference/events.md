@@ -1578,7 +1578,7 @@ Subject: the task's key.
 | `model` | string or null | The record's model |
 | `machine` | string or null | The record's machine |
 | `repo`, `lane` | string or null | The task's repository and lane when the record committed |
-| `tokens` | object or null | `input`, `output`, `cache_read` and `cache_write`, as the record holds them. Null when the record has none |
+| `tokens` | object or null | `input`, `output`, `cache_read` and `cache_write`, and `cache_write_1h` when the record holds it, as the record holds them. Null when the record has none |
 
 ```json
 {
