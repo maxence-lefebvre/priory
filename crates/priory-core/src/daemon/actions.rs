@@ -491,3 +491,41 @@ pub(super) fn run_commands(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_stacks_on_the_branch_of_its_bases_adopted_pull_request() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, branch)
+               VALUES (1, 'github:owner/repo#7', 'w', 's', 'done', 'cli', 'a', 'priory/1');
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source, base_task)
+               VALUES (2, 'cli:b', 'w', 's', 'queued', 'cli', 'b', 1);
+             INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:owner/repo#7', 'feature', 'main');",
+        )
+        .unwrap();
+
+        assert_eq!(base_branch(&db, 2).unwrap().as_deref(), Some("feature"));
+
+        db.execute(
+            "INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:owner/repo#8', 'priory/1-api', 'main')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE pull_requests SET state = 'merged' WHERE resource LIKE '%#7'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            base_branch(&db, 2).unwrap(),
+            None,
+            "a stack's lower branch is not its own"
+        );
+    }
+}
