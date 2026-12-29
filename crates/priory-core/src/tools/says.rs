@@ -96,6 +96,25 @@ pub(crate) fn say_reopens(
     )))
 }
 
+/// Why a person's `say` to the done `task` would be refused, as `say_reopens` refuses it, or none
+/// when it would reopen the task or wait for its pull request.
+pub(crate) fn done_say_refusal(
+    tx: &Connection,
+    workflows: &Workflows,
+    task: i64,
+) -> rusqlite::Result<Option<String>> {
+    if crate::late_says::awaited(tx, workflows, task)?.is_some() {
+        return Ok(None);
+    }
+    let reopens = match open_pull_request(tx, task, None)? {
+        Ok(resource) => reopens_at(tx, workflows, task, &resource)?.map(drop),
+        Err(why) => Err(why),
+    };
+    Ok(reopens
+        .err()
+        .map(|why| format!("task {task} is done and {why}")))
+}
+
 /// Whether a `say` on `wanted`, else on no pull request in particular, reopens the done `task`, or
 /// why not. Without `factory`, its step goes unchecked.
 pub(crate) fn says_reopens(

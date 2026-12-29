@@ -409,6 +409,39 @@ fn an_ask_already_with_a_lead_is_left_to_it() {
 }
 
 #[test]
+fn an_ask_a_person_took_back_from_its_lead_is_left_to_them() {
+    let mut setup = hands_off("pilot-taken-back", WORKFLOW);
+    setup.memory(0);
+    setup.calls(&[confident_ask("high"), result("passed")]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.memory(60);
+    setup.hold("hold-submit");
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "running")
+    });
+    setup.release("hold-submit");
+    setup.hold("hold-stop");
+    setup.until("asks", |rows| rows.len() == 1);
+    // As `POST /api/asks/1/takeback` leaves it: no lead, and the take-back at this revision.
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute_batch(
+            "UPDATE asks SET routed = NULL WHERE id = 1;
+             INSERT INTO ask_takebacks (ask, revision, person)
+               SELECT id, revision, 'me' FROM asks WHERE id = 1;",
+        )
+        .unwrap();
+
+    setup.autopilot_on(&["--for", "1h"]);
+
+    assert_eq!(
+        left(&setup, "1"),
+        "a person took it back from its lead to answer it"
+    );
+}
+
+#[test]
 fn a_spend_caps_hold_and_an_outside_ask_are_left() {
     let mut setup = Setup::new("pilot-priory");
     setup.caps("[caps]\ntask = 50.0\n");

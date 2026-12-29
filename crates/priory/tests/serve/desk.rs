@@ -175,8 +175,9 @@ fn the_desk_endpoint_takes_no_parameter() {
         assert_eq!(get(&address, path, Some(TOKEN)).0, 400, "{path}");
     }
     let mut served = api(&address, "/api/desk");
-    // Only the endpoint counts by abbot, from the factory `serve` reads.
+    // Only the endpoint counts by abbot and names each ask's lead, from the factory `serve` reads.
     served.as_object_mut().unwrap().remove("abbots");
+    without_leads(&mut served);
     assert_eq!(served, json_of(&setup, "desk"));
 }
 
