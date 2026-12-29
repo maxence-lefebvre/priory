@@ -337,7 +337,8 @@ fn the_app_and_a_child_with_an_empty_environment_are_no_person() {
     let env = fs::read_to_string(setup.dir.join("factory/app.env")).unwrap();
     assert!(env.lines().any(|line| line == "PRIORY_PREVIEW=1"), "{env}");
     assert!(
-        env.lines().any(|line| line.starts_with("FAKE_SCOPE=") && line.ends_with(".slice")),
+        env.lines()
+            .any(|line| line.starts_with("FAKE_SCOPE=") && line.ends_with(".slice")),
         "{env}"
     );
     setup.release("hold-call");
