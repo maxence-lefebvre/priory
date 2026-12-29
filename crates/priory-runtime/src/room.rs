@@ -250,10 +250,11 @@ fn tree_in(proc: &Path, pid: u32, seen: &mut BTreeSet<u32>) -> u64 {
 /// The command lines of the descendants of process `pid`, each argument followed by a space. None
 /// when `pid` is not running or its children cannot be listed, as on macOS.
 pub fn descendants(pid: u32) -> Option<Vec<String>> {
-    if macos() {
+    // A stand-in `/proc` holds what the room measures, never the processes that run.
+    if cfg!(target_os = "macos") {
         return None;
     }
-    descendants_in(&proc(), pid)
+    descendants_in(Path::new("/proc"), pid)
 }
 
 /// `descendants`, under `proc`.

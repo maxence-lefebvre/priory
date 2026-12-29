@@ -131,12 +131,14 @@ fn a_hold_whose_condition_is_met_by_the_turn_end_lets_the_task_go_on() {
 
     setup.release("hold-stop");
 
-    let runs = setup.until("runs", |rows| rows.len() == 2);
-    assert_eq!(
-        [&runs[0][7], &runs[1][4]],
-        ["held", &runs[0][4]],
-        "{runs:?}"
-    );
+    // The hold is met at the turn end, before it would stop the run.
+    setup.until("runs", |_| {
+        setup.sql("SELECT idle FROM runs WHERE id = 1") == Some("1".to_owned())
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1"), ["running", "-"]);
+    let runs = setup.rows("runs");
+    assert_eq!((runs.len(), runs[0][7].as_str()), (1, "-"), "{runs:?}");
 }
 
 #[test]
