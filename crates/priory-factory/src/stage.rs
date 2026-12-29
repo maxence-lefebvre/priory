@@ -103,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn the_example_workflows_hold_18_plan_20_build_12_review_and_15_land_steps() {
+    fn the_example_workflows_hold_19_plan_21_build_13_review_and_16_land_steps() {
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
         let mut counts = BTreeMap::new();
         let mut workflows = 0;
@@ -128,14 +128,14 @@ mod tests {
             }
         }
 
-        assert_eq!(workflows, 23);
+        assert_eq!(workflows, 25);
         assert_eq!(
             counts,
             BTreeMap::from([
-                (Stage::Plan, 18),
-                (Stage::Build, 20),
-                (Stage::Review, 12),
-                (Stage::Land, 15)
+                (Stage::Plan, 19),
+                (Stage::Build, 21),
+                (Stage::Review, 13),
+                (Stage::Land, 16)
             ])
         );
     }

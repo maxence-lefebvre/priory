@@ -142,7 +142,9 @@ who sent it may have closed the page.
 The daemon refuses a hold on these answers. Send them with no hold:
 
 - an answer to an ask that is already answered, such as one autopilot answered;
-- an answer to an ask whose `risk` holds `irreversible`, which includes every ask with a command;
+- an answer to an ask whose `risk` holds `irreversible`, unless it is one of the ask's `undoable`
+  options: an option that runs no command and whose step leads to no irreversible step before a
+  person decides again, such as `wait` beside `merge`;
 - an answer to the ask of a hold on a task whose step, or the step its answer leads to, is
   irreversible;
 - an answer other than `grade again` to a gate's ask, which lets its results through;
@@ -703,7 +705,7 @@ that needs another job has no check until that job ends. A run of another workfl
 
 | What the read says | Effect |
 | ------------------ | ------ |
-| Nothing yet, or the read failed | the gate waits: a failed read is not known yet, never red. The rerun's own check event or `ci_timeout` decides |
+| Nothing yet, or the read failed | the gate waits: a failed read is not known yet, never red. The daemon reads the head again 30 seconds after a failed read. A read that succeeds, the rerun's own check event or `ci_timeout` decides |
 | A red check runs again at the head, or the workflow that made it has a run queued or running there | the gate waits. When the rerun passes, the task goes on as at any green check. `ci_timeout` ends the wait |
 | The head moved | wakes the agent with the moved-head line of [Checks that stay pending](#checks-that-stay-pending) |
 | No red check runs again | wakes the agent: `wait 3 fired: checks at abc0000 are still red, and no rerun of them is queued or running on GitHub. Fix them, or rerun them if your change cannot have caused them.` |
@@ -743,7 +745,7 @@ Known limits:
 - The first red check, and the second attempt, wake the agent with no read. So a red `gate` whose
   only failure is a cancelled job still wakes the agent once while another run of its workflow
   goes on.
-- A failed read leaves the gate to `ci_timeout` when no check event follows.
+- While GitHub fails every read, the gate waits for `ci_timeout` when no check event follows.
 
 ### A red base branch
 
