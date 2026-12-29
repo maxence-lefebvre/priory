@@ -42,7 +42,7 @@ export function placeAt(location, desk, asks) {
   if (seen.location === location && seen.ready === ready) return seen.place;
   const href = hrefOf(location);
   trail = step(trail, href, location.state);
-  const card = ready ? arrive(desk, href, asks) : null;
+  const card = ready ? arrive(desk, href, globalThis.matchMedia?.("(min-width: 600px)").matches === false) : null;
   const to = card === null ? null : cardHref(card);
   if (to) trail = step(trail, to, location.state);
   seen = { location, ready, place: { href: to ?? href, trail, entry: location.state ?? {}, replace: to } };

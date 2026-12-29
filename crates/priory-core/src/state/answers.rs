@@ -14,7 +14,21 @@ pub(crate) fn promised(db: &Connection, factory: &Factory) -> rusqlite::Result<r
     let tree = |_, pid| priory_runtime::room::tree(pid, &mut seen);
     let promised = promised_with(db, factory, None, Grants::All, used, tree)?;
     crate::usage::keep(db, &live);
+    let sessions = socket_sessions(db)?;
+    priory_runtime::runtime::keep_runs(&sessions.iter().map(String::as_str).collect::<Vec<_>>());
     Ok(promised)
+}
+
+/// The sessions whose process may still run, so a jailed run's own socket stays: each live run's,
+/// and each kept run's, whose run ended while its process sleeps.
+pub(crate) fn socket_sessions(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut sessions = db.prepare_cached(
+        "SELECT session FROM runs WHERE ended IS NULL
+         UNION SELECT session FROM runs WHERE id IN (SELECT run FROM kept_runs)",
+    )?;
+    sessions
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()
 }
 
 /// Which held memory grants `promised_with` counts.

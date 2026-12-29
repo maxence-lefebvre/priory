@@ -265,7 +265,9 @@ test("an armed Cancel stays out of Steer, and an action in flight disables the a
 const OPEN = { id: 4, task: 7, key: "ENG-7", state: "open", revision: 1, since: at(0), question: "Which cluster?", options: ["staging", "prod"], recommendation: "staging", risk: [] };
 
 test("the dock answers the open ask, as the Desk's does: one tap for an answer it can undo, two for an irreversible one", (t) => {
-  const html = dock(draw(t, {}, { asks: [OPEN] }));
+  const html = dock(draw(t, {}, { asks: [{ ...OPEN, confidence: "high" }] }));
+  assert.doesNotMatch(dock(draw(t, {}, { asks: [OPEN] })), / filled"/, "with no confidence stated, the recommended option is marked, not filled");
+  assert.doesNotMatch(dock(draw(t, {}, { asks: [{ ...OPEN, confidence: "low" }] })), / filled"/, "nor at low confidence");
   assert.match(html, /<div class="opts card-opts fit" role="group" aria-label="Options for Which cluster\?" data-ask="4"><button type="button" class="opt rec-opt   filled" data-option="0" data-answer="0"><span class="star"><svg[^>]*>.*?<\/svg><\/span><span>staging<span class="sr"> Recommended<\/span><\/span><kbd>1<\/kbd><\/button><button type="button" class="opt   " data-option="1" data-answer="1"><span>prod<\/span><kbd>2<\/kbd><\/button><\/div>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, risk: ["irreversible"] }] })), /<span>staging<span class="sr"> Recommended<\/span><small>Tap twice<\/small><\/span>.*<span>prod<small>Tap twice<\/small><\/span>/);
   assert.match(dock(draw(t, {}, { asks: [{ ...OPEN, review: true }] })), /<span>prod<small>Tap twice<\/small>/);
