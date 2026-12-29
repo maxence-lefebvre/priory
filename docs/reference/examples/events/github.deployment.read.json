@@ -7,6 +7,8 @@
     "repo": "acme/shop",
     "environment": "production",
     "unknown": ["4b2ee8e"],
+    "environments": ["production", "staging"],
+    "environment_count": 2,
     "time": "2026-12-24T11:01:00Z"
   },
   "links": [{ "label": "deployments", "url": "https://github.com/acme/shop/deployments" }]

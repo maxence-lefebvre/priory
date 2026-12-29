@@ -3,17 +3,61 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "DeploymentCause": {
+      "description": "Why the intake could not read an environment's deployments.",
+      "enum": [
+        "permission",
+        "repository",
+        "token",
+        "environment"
+      ],
+      "type": "string"
+    },
     "DeploymentUnreadable": {
       "additionalProperties": false,
       "description": "The intake could not read the deployments of an environment: a missing repository or\nenvironment, or a token that may not read them. At most one a UTC day for each.",
       "properties": {
+        "cause": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DeploymentCause"
+            }
+          ],
+          "description": "Why: `permission` for a 403, `repository` for a 404 on the repository, `token` for a 401,\nor `environment` when the repository has no environment of that name."
+        },
         "environment": {
           "description": "The GitHub environment.",
           "type": "string"
         },
+        "environment_count": {
+          "description": "With `environments`: how many the repository has, more than listed when it has over 100.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "environments": {
+          "description": "With `environment`: the repository's environments, at most 100.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "error": {
           "description": "What GitHub or the intake said.",
           "type": "string"
+        },
+        "permission": {
+          "description": "With `permission`: the permission the refused call needs, such as `Deployments: read`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "repo": {
           "description": "`owner/name`.",
@@ -34,6 +78,7 @@
         "repo",
         "environment",
         "error",
+        "cause",
         "since",
         "time"
       ],
