@@ -1181,6 +1181,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_ended_tasks_kept_start_row_holds_no_upgrade() {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 's', 'dropped', 't', 's');
+             INSERT INTO starts (task, agent, repo, folder) VALUES (1, 'a', 'o/n', '1');",
+        )
+        .unwrap();
+
+        assert_eq!(busy(&db, false).unwrap(), None);
+    }
+
+    #[test]
     fn a_new_floor_alone_changes_the_schema() {
         let dir = std::env::temp_dir().join(format!("priory-floor-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

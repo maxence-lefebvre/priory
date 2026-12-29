@@ -211,3 +211,71 @@ fn a_fixed_keys_next_firing_while_ci_runs_starts_a_new_task() {
     setup.until("runs", |rows| rows.len() == 2 && rows[1][7] == "asleep");
     assert_eq!(setup.rows("tasks").len(), 2);
 }
+
+/// Task 2 stacked on task 1, whose pull request 7 is from `CLEANUP` at task 1's commit. With
+/// `local`, task 1 also has a local `CLEANUP` branch; else it only pushed its own branch's head
+/// to `CLEANUP` on origin.
+fn stacked_on_cleanup(name: &str, local: bool) -> Setup {
+    let mut setup = Setup::with_workflow(name, PUSHES);
+    let factory = setup.dir.join("factory").to_str().unwrap().to_owned();
+    let ask = |setup: &Setup, key: &str, extra: &[&str]| {
+        let base = [
+            "request",
+            &factory,
+            "--workflow",
+            "implement",
+            "--key",
+            key,
+            "--repo",
+            "owner/repo",
+        ];
+        let out = setup.priory(&[&base[..], extra, &[key]].concat());
+        assert!(out.status.success(), "{out:?}");
+    };
+    setup.hold("hold-submit");
+    ask(&setup, "one", &[]);
+    setup.start();
+    setup.written("fake/pending");
+    let commit = setup.commit(1, "cleanup.txt");
+    if local {
+        setup.made(&[CLEANUP]);
+    } else {
+        let to = format!("HEAD:refs/heads/{CLEANUP}");
+        setup.git(&setup.worktree(1), &["push", "-q", "origin", &to]);
+    }
+    fs::write(setup.dir.join("fake/pr-head-7"), &commit).unwrap();
+    setup.calls(&[passed_at(&commit), an_hour()]);
+    publish_routed(&setup, &[opened_at(&commit)]);
+    setup.release("hold-submit");
+    setup.until("waits", |rows| rows.iter().any(|row| row[3] == "checks"));
+    assert_eq!(pull_request(&setup, "1"), json!(7));
+    ask(&setup, "two", &["--stack-on", "cli:one"]);
+    setup.until("runs", |rows| rows.iter().any(|row| row[1] == "2"));
+    setup
+}
+
+#[test]
+fn a_stack_on_a_pull_request_pushed_only_to_origin_starts_from_its_commits() {
+    let setup = stacked_on_cleanup("adopted-stack-pushed", false);
+
+    assert!(setup.worktree(2).join("cleanup.txt").exists());
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    let parent: (Option<String>, Option<String>) = db
+        .query_row(
+            "SELECT parent_branch, parent_head FROM tasks WHERE id = 2",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(parent.0.as_deref(), Some(CLEANUP));
+    assert!(parent.1.is_some(), "the parent's head is recorded");
+}
+
+#[test]
+fn a_stack_on_an_adopted_pull_request_says_where_it_starts() {
+    let setup = stacked_on_cleanup("adopted-stack-line", true);
+
+    let typed = setup.typed();
+    let line = format!("You start from task 1's branch {CLEANUP}");
+    assert!(typed.iter().any(|text| text.contains(&line)), "{typed:?}");
+}

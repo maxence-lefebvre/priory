@@ -532,4 +532,51 @@ mod tests {
             "a stack's lower branch is not its own"
         );
     }
+
+    /// Task 2 stacks on task 1, whose pull requests are `rows` of (resource, branch, state).
+    fn stacked_on(rows: &[(&str, &str, &str)]) -> Connection {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, branch)
+               VALUES (1, 'cli:a', 'w', 's', 'done', 'cli', 'a', 'priory/1');
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source, base_task)
+               VALUES (2, 'cli:b', 'w', 's', 'queued', 'cli', 'b', 1);",
+        )
+        .unwrap();
+        for (resource, branch, state) in rows {
+            db.execute(
+                "INSERT INTO pull_requests (task, resource, branch, base, state)
+                 VALUES (1, ?1, ?2, 'main', ?3)",
+                [resource, branch, state],
+            )
+            .unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn a_stacked_tasks_prompt_and_parent_branch_name_its_bases_adopted_pull_request() {
+        let db = stacked_on(&[("github:owner/repo#7", "feature", "open")]);
+
+        let line = stacked_line(&db, 2).unwrap().unwrap_or_default();
+        assert!(
+            line.contains("task 1's branch feature, whose pull request github:owner/repo#7"),
+            "{line:?}"
+        );
+        let parent = parent_branch(&db, 2).unwrap().map(|(branch, _)| branch);
+        assert_eq!(parent.as_deref(), Some("feature"));
+    }
+
+    #[test]
+    fn a_stack_on_a_task_whose_own_pull_request_merged_starts_from_the_default_branch() {
+        let db = stacked_on(&[
+            ("github:owner/repo#7", "feature", "open"),
+            ("github:owner/repo#8", "priory/1", "merged"),
+        ]);
+
+        let own = crate::listing::own_pull_request(&db, 1).unwrap();
+        assert_eq!(own.as_deref(), Some("owner/repo#8"));
+        assert_eq!(base_branch(&db, 2).unwrap(), None, "the own one merged");
+        assert_eq!(stacked_line(&db, 2).unwrap(), None);
+    }
 }

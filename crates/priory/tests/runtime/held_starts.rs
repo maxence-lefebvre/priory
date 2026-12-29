@@ -610,3 +610,52 @@ fn held_starts_a_task_revived_after_it_ended_while_its_worktree_was_made_makes_i
     let ran = fs::read_to_string(setup.dir.join("fake/set-up")).unwrap_or_default();
     assert_eq!(ran, "ran\n", "the setup ran on the worktree made again");
 }
+
+#[test]
+fn held_starts_an_ended_tasks_kept_row_holds_no_room_of_its_trigger() {
+    let mut setup = Setup::new("held-starts-kept-row-room");
+    let trigger = format!("{TRIGGER}max_running = 1\n");
+    fs::write(setup.dir.join("factory/triggers/agent-label.toml"), trigger).unwrap();
+    setup.hold(HOLD);
+    setup.publish(&requested(1));
+    setup.start();
+    until_held(&setup, 1);
+    setup.crash();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "UPDATE tasks SET state = 'dropped', reason = 'a person cancelled it'",
+        [],
+    )
+    .unwrap();
+    let mut busy = harness::command("sleep")
+        .arg("600")
+        .current_dir(worktree(&setup, "1"))
+        .spawn()
+        .unwrap();
+    setup.start();
+    let log = setup.dir.join("daemon.log");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !fs::read_to_string(&log)
+        .unwrap_or_default()
+        .contains("keeps worktree 1 of task 1")
+    {
+        assert!(Instant::now() < deadline, "the row was not kept");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    busy.kill().unwrap();
+    busy.wait().unwrap();
+    setup.release(HOLD);
+
+    setup.publish(&requested(2));
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while runs_of(&setup, "2") == 0 {
+        assert!(Instant::now() < deadline, "{:?}", setup.rows("tasks"));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(
+        start_rows(&setup),
+        1,
+        "the ended task's row stays for a revive"
+    );
+}
