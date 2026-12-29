@@ -13,8 +13,8 @@ pub(super) struct Head {
 }
 
 thread_local! {
-    /// The open jam's id, its head task and when that task became its head.
-    static HEADED: RefCell<Option<(i64, i64, String)>> = const { RefCell::new(None) };
+    /// The open jam's id, and when each task first became its head.
+    static HEADED: RefCell<Option<(i64, BTreeMap<i64, String>)>> = const { RefCell::new(None) };
     /// The task that the queue would start but that waits for the log to clear its claim.
     static FOR_LOG: Cell<Option<i64>> = const { Cell::new(None) };
 }
@@ -60,14 +60,18 @@ pub(super) fn read(
         return Ok(None);
     }
     let since = HEADED.with_borrow_mut(|headed| {
-        let since = match headed.take() {
-            Some((was, head, since)) if was == jam && head == task => since,
-            // Another head of the same jam became the head now.
-            Some((was, _, _)) if was == jam => now.to_owned(),
-            _ => opened,
+        if !matches!(headed, Some((was, _)) if *was == jam) {
+            *headed = Some((jam, BTreeMap::new()));
+        }
+        let (_, heads) = headed.as_mut().expect("the jam's heads are set");
+        // The jam's first head has waited since the jam opened; a later one became it now. Two
+        // heads that take turns each keep their first time, so neither waits afresh.
+        let first = if heads.is_empty() {
+            opened
+        } else {
+            now.to_owned()
         };
-        *headed = Some((jam, task, since.clone()));
-        since
+        heads.entry(task).or_insert(first).clone()
     });
     let overdue = db
         .prepare_cached("SELECT ?1 <= strftime('%Y-%m-%dT%H:%M:%SZ', ?2, ?3)")?
@@ -108,17 +112,19 @@ impl Queue {
         let mut behind = BTreeSet::new();
         if let Some(head) = &head {
             // A task that holds a grant asks for a nested one, as a build that runs a test: it
-            // would wait on its own grant's end, so its order stays the gate's own.
+            // would wait on its own grant's end, so its order stays the gate's own. A lease older
+            // than `RELEASE` is no build that waits on its nested grant.
             let mut statement = db.prepare_cached(&format!(
                 "SELECT id FROM tasks WHERE id = ?1
                    OR id IN (SELECT task FROM grants WHERE state = 'waiting')
                    AND id NOT IN (SELECT task FROM grants
-                     WHERE state = 'held' AND task IS NOT NULL)
+                     WHERE state = 'held' AND task IS NOT NULL
+                       AND granted > strftime('%Y-%m-%dT%H:%M:%SZ', ?2, ?3))
                  ORDER BY {}",
                 state::START_ORDER
             ))?;
             let order = statement
-                .query_map([head.task], |row| row.get::<_, i64>(0))?
+                .query_map(params![head.task, now, RELEASE], |row| row.get::<_, i64>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             behind.extend(
                 order

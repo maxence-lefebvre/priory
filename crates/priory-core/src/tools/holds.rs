@@ -95,7 +95,7 @@ pub(crate) fn hold_idle(
         tx.commit()?;
         return Ok(None);
     }
-    match crate::hold::stops_idle(&tx, run.id, trace.factory, &commands)? {
+    match crate::hold::stops_idle(&tx, run.id, trace.factory)? {
         crate::hold::Idle::Stops => {}
         crate::hold::Idle::Waits => return Ok(None),
         crate::hold::Idle::Protected(why) => {
@@ -108,36 +108,6 @@ pub(crate) fn hold_idle(
     let kill = stop_marked(&tx, session, trace, Stopped::Idle)?;
     tx.commit()?;
     Ok(kill)
-}
-
-/// What runs under the agent of tmux session `tmux` that runs harness session `session` with
-/// `harness`. Claude Code runs each command through a shell that sources its snapshot; another
-/// harness's commands cannot be told from its tool servers.
-fn commands(tmux: &str, session: &str, harness: Option<&str>) -> crate::hold::Commands {
-    use crate::hold::Commands;
-    if harness != Some("claude-code") {
-        let harness = harness.unwrap_or("unknown");
-        return Commands::Unknown(format!(
-            "Priory cannot tell whether its {harness} agent still runs a command"
-        ));
-    }
-    let pid = match priory_runtime::runtime::pane_pid(tmux, session) {
-        priory_runtime::runtime::Found::Live(pid) => pid,
-        _ => {
-            return Commands::Unknown("tmux did not name its agent's process".to_owned());
-        }
-    };
-    match priory_runtime::room::descendants(pid) {
-        None => Commands::Unknown("its agent's processes cannot be read".to_owned()),
-        Some(lines)
-            if lines
-                .iter()
-                .any(|line| line.contains("/shell-snapshots/snapshot")) =>
-        {
-            Commands::Running
-        }
-        Some(_) => Commands::Quiet,
-    }
 }
 
 /// Holds `task` as `hold` does, and ends its live run at once rather than at its turn end. Refused

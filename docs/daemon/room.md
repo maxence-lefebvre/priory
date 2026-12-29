@@ -310,8 +310,9 @@ so smaller grants do not starve a large build. The daemon relaxes that in three 
 The queue's first task that waits for room, as its [jam](#jams) names it, takes its place among
 the grants by start order. Freed memory goes to it before any grant of a task behind it, in a lower
 band or later in its band; a person's grant and grants of tasks ahead of it keep their order. Held
-grants still end, so the memory the head waits for comes back. A task that already holds a grant
-asks for a nested one, as a build that runs a test, so its grants keep the gate's own order:
+grants still end, so the memory the head waits for comes back. A task that holds a grant given in the
+last 30 minutes asks for a nested one, as a build that runs a test, so its grants keep the gate's
+own order. An older lease, such as a dev server's, gives its task no such pass:
 
 - **Short of memory**, the head holds back a grant of a task behind it that would leave the head
   without its agent's `memory`, with the grant counted in full beside its run's promise. A debate's
@@ -404,8 +405,8 @@ usual time of a command, and nothing stops a flagged grant.
 - Only the queue's head waits among the grants: a later task that waits for room has no place
   among them. A run that fits starts even while a grant waits, and can take its room. Two runs'
   grants can each wait for the other run's promise until the timeout.
-- The head's 5 minutes count from when the daemon saw it become the head. A daemon that starts
-  counts them from the start of the queue's jam.
+- The head's 5 minutes count from when the daemon first saw it become the head of the open jam,
+  which it keeps while heads take turns. A daemon that starts counts them from the jam's start.
 - The daemon's reads are at most a second old, so a grant given in a pass may count memory a run
   freed in that second as still used.
 - The command's process holds the grant, not the processes it leaves behind: a daemonized child of

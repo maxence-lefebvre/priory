@@ -914,15 +914,15 @@ next turn end at which none of those is true. A run whose gate grades, one with 
 prompt and one that took no prompt yet also keep the mark. A tmux client attached to the run does
 not keep it from being held.
 
-A marked run that sits idle between turns, with no prompt queued, typed or uncertain, no recipe
-running, no memory grant held by its task and no command of its agent alive, is at rest. The next
-pass holds it, even at an `irreversible` step, since no later turn end would come: a turn a person
-typed into the pane ends with no nudge. A command runs on after its turn when the agent started it
-in the background, such as a push. The daemon reads a Claude Code agent's processes and finds each
-command by the shell Claude Code runs it in. For another harness it cannot tell, so an
-`irreversible` step keeps its run. The task's reason then says why, as `holds after this turn: ...;
-task 4 is at irreversible step ship and its agent still runs a command`. A keyboard a person holds,
-a shared, cloud or debate session, and a gate that grades still keep the run.
+A marked run that sits idle between turns, with no prompt queued, typed or uncertain and no recipe
+running, is held in the next pass, since no later turn end may come: a turn a person typed into the
+pane ends with no nudge. At an `irreversible` step it keeps its run until its result moves the
+task on. A subagent, a background shell or a tool's task can still run after the turn ended, with
+no sign of it in the agent's processes, and a push stopped there would lose its pull request. The
+task's reason then says so, as `holds after this turn: ...; task 4 is at irreversible step ship and
+Priory cannot tell whether its agent's work still runs, so the hold waits for its result`, or names
+the memory grant its task's command still holds. A keyboard a person holds, a shared, cloud or
+debate session, and a gate that grades also keep the run.
 
 A hold until a time that passes while the task is marked is met then: the turn's end or the next
 pass stops nothing, and the mark leaves the task's reason.

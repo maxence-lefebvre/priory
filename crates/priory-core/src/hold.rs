@@ -314,16 +314,6 @@ pub(crate) fn guarded(
     run: i64,
     factory: &Factory,
 ) -> rusqlite::Result<Option<String>> {
-    guarded_when(tx, run, factory, false)
-}
-
-/// As `guarded`; a run `at_rest`, idle with nothing in flight, is not protected by its step's effect.
-fn guarded_when(
-    tx: &Connection,
-    run: i64,
-    factory: &Factory,
-    at_rest: bool,
-) -> rusqlite::Result<Option<String>> {
     tx.query_row(
         &format!(
             "SELECT runs.task, tasks.workflow, runs.step, coalesce(runs.agent, ''), {},
@@ -344,12 +334,14 @@ fn guarded_when(
                     "task {task} runs in a cloud session, which Priory cannot stop"
                 )));
             }
-            Ok(match at_rest {
-                true => crate::preempt::guarded_at_rest(factory, task, &agent, row.get(4)?),
-                false => {
-                    crate::preempt::guarded(factory, task, &workflow, &step, &agent, row.get(4)?)
-                }
-            })
+            Ok(crate::preempt::guarded(
+                factory,
+                task,
+                &workflow,
+                &step,
+                &agent,
+                row.get(4)?,
+            ))
         },
     )
 }
@@ -361,16 +353,6 @@ pub(crate) fn stops(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::R
     Ok(may_stop(tx, run)? && guarded(tx, run, factory)?.is_none())
 }
 
-/// What runs under an idle agent beside it and its tool servers.
-pub(crate) enum Commands {
-    /// No command of the agent's runs.
-    Quiet,
-    /// A command the agent started still runs, as a push in the background.
-    Running,
-    /// What runs under the agent cannot be read, and why.
-    Unknown(String),
-}
-
 /// Whether the idle live run `run` stops for its task's hold now.
 pub(crate) enum Idle {
     Stops,
@@ -380,38 +362,23 @@ pub(crate) enum Idle {
     Protected(String),
 }
 
-/// Whether the idle live run `run` stops for its task's hold now. With no prompt on the way, no
-/// recipe running, no grant held and no command of its agent alive, no call is in flight, so even
-/// an irreversible step stops: a turn a person typed ends with no nudge, and no later turn end
-/// would come. `commands` says what runs under the agent of a tmux session, a harness session
-/// and a harness; it is asked only at an irreversible step, which stays protected when it cannot
-/// tell.
-pub(crate) fn stops_idle(
-    tx: &Connection,
-    run: i64,
-    factory: &Factory,
-    commands: &dyn Fn(&str, &str, Option<&str>) -> Commands,
-) -> rusqlite::Result<Idle> {
+/// Whether the idle live run `run` stops for its task's hold now, as `stops` says at a turn end.
+/// An idle run at an irreversible step keeps its mark until its result moves the task on: a
+/// subagent, a background shell or a tool's task can still run once the turn ended, with no
+/// sign of it in the agent's processes, and its push would lose its pull request. Its task's
+/// reason says so, and why: a memory grant its task holds names a command that still runs.
+pub(crate) fn stops_idle(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::Result<Idle> {
     if !may_stop(tx, run)? {
         return Ok(Idle::Waits);
     }
-    let (quiet, granted, task, workflow, step, tmux, session, harness): (
-        bool,
-        bool,
-        i64,
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-    ) = tx.query_row(
+    let (quiet, granted, task, workflow, step): (bool, bool, i64, String, String) = tx.query_row(
         "SELECT runs.idle = 1
            AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.task = runs.task
              AND outbox.state = 'queued')
            AND NOT EXISTS (SELECT 1 FROM recipes WHERE recipes.task = runs.task
              AND recipes.started IS NOT NULL AND recipes.ended IS NULL),
            EXISTS (SELECT 1 FROM grants WHERE grants.task = runs.task AND grants.state = 'held'),
-           runs.task, tasks.workflow, runs.step, runs.tmux, runs.session, runs.harness
+           runs.task, tasks.workflow, runs.step
          FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.id = ?1",
         [run],
         |row| {
@@ -421,9 +388,6 @@ pub(crate) fn stops_idle(
                 row.get(2)?,
                 row.get(3)?,
                 row.get(4)?,
-                row.get(5)?,
-                row.get(6)?,
-                row.get(7)?,
             ))
         },
     )?;
@@ -432,23 +396,16 @@ pub(crate) fn stops_idle(
         .get(&workflow)
         .and_then(|flow| flow.value.step(&step))
         .is_some_and(|at| at.effect == priory_factory::factory::Effect::Irreversible);
-    let at_rest = quiet && !granted;
     if quiet && irreversible {
-        let busy = match granted {
-            true => Some("its agent's command still holds a memory grant".to_owned()),
-            false => match commands(&tmux, &session, harness.as_deref()) {
-                Commands::Quiet => None,
-                Commands::Running => Some("its agent still runs a command".to_owned()),
-                Commands::Unknown(why) => Some(why),
-            },
+        let why = match granted {
+            true => "its agent's command still holds a memory grant",
+            false => "Priory cannot tell whether its agent's work still runs",
         };
-        if let Some(busy) = busy {
-            return Ok(Idle::Protected(format!(
-                "task {task} is at irreversible step {step} and {busy}"
-            )));
-        }
+        return Ok(Idle::Protected(format!(
+            "task {task} is at irreversible step {step} and {why}, so the hold waits for its result"
+        )));
     }
-    Ok(match guarded_when(tx, run, factory, at_rest)? {
+    Ok(match guarded(tx, run, factory)? {
         None => Idle::Stops,
         Some(_) => Idle::Waits,
     })
