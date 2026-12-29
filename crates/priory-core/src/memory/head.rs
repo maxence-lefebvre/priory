@@ -414,4 +414,58 @@ mod tests {
 
         assert_eq!(states(&db), [held(4)]);
     }
+
+    #[test]
+    fn a_lease_older_than_release_gives_its_task_no_pass_by_the_head() {
+        let db = behind_a_head("memory", 10);
+        holding(&db, 1);
+        db.execute(
+            "UPDATE grants SET task = 1, granted = '2026-11-21T12:00:00Z'",
+            [],
+        )
+        .unwrap();
+        waiting_for(&db, Some(1), 4);
+
+        // 9 GB less the 3 kept and the 1 leased fits the 4 GB build, but not beside the head's 4.
+        admit_with(&db, 9, 0.0);
+
+        assert_eq!(states(&db), [held(1), wait(4)]);
+    }
+
+    #[test]
+    fn two_heads_that_take_turns_keep_the_patience_each_one_had() {
+        let db = behind_a_head("memory", 10);
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:3', 'build', 'implement', 'queued', 'now', 'cli', 0, 'cli', 'a',
+               '2026-01-01T00:00:00Z');",
+        )
+        .unwrap();
+        waiting_for(&db, Some(1), 2);
+        let mut granted = None;
+        for minute in 0..30 {
+            db.execute("UPDATE jams SET task = 2 + ?1 % 2", [minute])
+                .unwrap();
+            let now: String = db
+                .query_row(
+                    "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', ?1, ?2)",
+                    params![NOW, format!("+{minute} minutes")],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            // 6 GB never fits a head's 4 GB beside the 3 kept, so a head past patience lets it go.
+            admit_at(&db, 6, 0.0, &now);
+            if states(&db) == [held(2)] {
+                granted = Some(minute);
+                break;
+            }
+        }
+
+        assert_eq!(
+            granted,
+            Some(6),
+            "both heads are past 5 minutes at minute 6"
+        );
+    }
 }

@@ -4,6 +4,9 @@ use super::preempt::{SAME_AGENT, SHIP, URGENT_TYPE, on};
 use super::*;
 
 const HELD: &str = "held: room for task 2, until a person releases it";
+/// How a marked task's reason ends while its idle run at an irreversible step shows no command.
+const WAITS_FOR_RESULT: &str =
+    "Priory cannot tell whether its agent's work still runs, so the hold waits for its result";
 const MARK: &str = "holds after this turn: room for task 2, until a person releases it";
 
 /// Starts task 1 and keeps it inside its first turn.
@@ -243,22 +246,22 @@ fn an_irreversible_step_refuses_hold_now_and_is_not_stopped_at_its_turn_end() {
 }
 
 #[test]
-fn an_irreversible_step_idle_after_a_typed_turn_is_held_in_the_next_pass() {
+fn an_irreversible_step_idle_after_a_typed_turn_keeps_its_run_until_its_result() {
     let mut setup = Setup::new("hold-irreversible-idle");
     setup.workflow("ship", SHIP);
     mid_turn(&mut setup, on("ship", requested(42)));
     typed(&setup);
     hold(&setup, &[]);
 
+    // The agent shows no command, as a subagent between two commands shows none.
     setup.release("hold-stop");
 
-    until_state(&setup, "held");
-    assert_eq!(setup.rows("runs")[0][7], "held");
-    assert_eq!(
-        setup.rows("outbox").len(),
-        2,
-        "no nudge, only the stop prompt"
-    );
+    setup.until("tasks", |_| {
+        held_as(&setup, "1")[1].ends_with(WAITS_FOR_RESULT)
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1")[0], "running");
+    assert_eq!(setup.rows("runs")[0][7], "-");
 }
 
 #[test]
@@ -865,7 +868,9 @@ fn an_irreversible_step_idle_with_a_build_running_keeps_its_run_and_says_why() {
     // The turn ends with the build still running.
     setup.release("hold-stop");
     setup.until("tasks", |_| {
-        held_as(&setup, "1")[1].ends_with("its agent's command still holds a memory grant")
+        held_as(&setup, "1")[1].ends_with(
+            "its agent's command still holds a memory grant, so the hold waits for its result",
+        )
     });
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(held_as(&setup, "1")[0], "running");
@@ -873,8 +878,10 @@ fn an_irreversible_step_idle_with_a_build_running_keeps_its_run_and_says_why() {
 
     setup.release("hold-a");
     assert!(pane.output().status.success());
-    until_state(&setup, "held");
-    assert_eq!(held_as(&setup, "1")[1], HELD);
+    setup.until("tasks", |_| {
+        held_as(&setup, "1")[1].ends_with(WAITS_FOR_RESULT)
+    });
+    assert_eq!(setup.rows("runs")[0][7], "-");
 }
 
 #[test]
