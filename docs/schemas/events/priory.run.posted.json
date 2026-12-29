@@ -21,6 +21,15 @@
             "null"
           ]
         },
+        "cache_write_1h": {
+          "default": null,
+          "description": "The part of `cache_write` the cache keeps for 1 hour; absent when none.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "input": {
           "format": "int64",
           "type": [
