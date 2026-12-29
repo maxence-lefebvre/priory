@@ -32,8 +32,15 @@ impl<'a> Taken<'a> {
     /// Forgets what this pass read once it is `FRESH` old, so the next line reads again.
     fn renew(&mut self) {
         if self.since.elapsed() >= FRESH {
-            *self = Taken::new(self.uses);
+            self.forget();
         }
+    }
+
+    /// Forgets what this pass read, so the room and the memory it holds are read together again.
+    /// A command handed its grant, or a run that started, takes memory the room read before it
+    /// still counts as free.
+    pub(super) fn forget(&mut self) {
+        *self = Taken::new(self.uses);
     }
 
     pub(super) fn room(&mut self) -> Result<Room, String> {
@@ -85,6 +92,11 @@ pub(crate) fn gate_now(
     give_up_after: Option<Duration>,
 ) -> rusqlite::Result<Result<String, String>> {
     with_daemon(|taken| gate(db, message, sender, factory, share, give_up_after, taken))
+}
+
+/// Forgets the reads of the daemon's current pass, as a run that starts makes them stale.
+pub(crate) fn forget() {
+    DAEMON.with_borrow_mut(Taken::forget);
 }
 
 pub(super) fn with_daemon<T>(apply: impl FnOnce(&mut Taken<'static>) -> T) -> T {
@@ -180,5 +192,73 @@ mod tests {
 
         // Without the shared reads, each line read all 20 runs, the room and the holder's start.
         assert_eq!((runs.get(), rooms.get(), starts.get()), (20, 1, 1));
+    }
+
+    #[test]
+    fn a_grant_handed_to_its_command_and_a_pass_past_fresh_read_the_room_again() {
+        let (mut db, grants) = crowded();
+        let rooms = Cell::new(0);
+        let measure = || {
+            rooms.set(rooms.get() + 1);
+            Ok(room())
+        };
+        let uses = Uses {
+            room: &measure,
+            started: &started_each,
+            tree: &|_, _| 0,
+            run: &|_, _, _| Some(0),
+        };
+        let mut taken = Taken::new(&uses);
+        let grant = grants[0];
+        let poll = |db: &mut Connection, taken: &mut Taken| {
+            let poll = Gate::Poll {
+                grant,
+                waited: None,
+                wait: false,
+            };
+            let share = share();
+            gate(
+                db,
+                &poll,
+                &Sender::Person,
+                &Factory::default(),
+                &share,
+                None,
+                taken,
+            )
+            .unwrap()
+        };
+        let _ = poll(&mut db, &mut taken);
+        let _ = poll(&mut db, &mut taken);
+        assert_eq!(rooms.get(), 1, "one pass reads the room once");
+
+        // Its command takes memory that the room read before it still counts as free.
+        db.execute("UPDATE grants SET state = 'held' WHERE id = ?1", [grant])
+            .unwrap();
+        let run = Gate::Run {
+            grant,
+            pid: std::process::id(),
+        };
+        let share = share();
+        let handed = gate(
+            &mut db,
+            &run,
+            &Sender::Person,
+            &Factory::default(),
+            &share,
+            None,
+            &mut taken,
+        );
+        assert_eq!(handed.unwrap(), Ok(format!("{grant} held")));
+        let _ = poll(&mut db, &mut taken);
+        assert_eq!(rooms.get(), 2, "the hand-over forgets the pass's reads");
+
+        taken.renew();
+        let _ = poll(&mut db, &mut taken);
+        assert_eq!(rooms.get(), 2, "a fresh pass keeps them");
+        std::thread::sleep(FRESH);
+        taken.renew();
+        let _ = poll(&mut db, &mut taken);
+        assert_eq!(rooms.get(), 3, "a pass past FRESH reads again");
     }
 }

@@ -361,24 +361,143 @@ pub(crate) fn stops(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::R
     Ok(may_stop(tx, run)? && guarded(tx, run, factory)?.is_none())
 }
 
-/// Whether the idle live run `run` stops for its task's hold now. With no prompt on the way and
-/// no recipe running, no call is in flight, so even an irreversible step stops: a turn a person
-/// typed ends with no nudge, and no later turn end would come.
-pub(crate) fn stops_idle(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::Result<bool> {
+/// What runs under an idle agent beside it and its tool servers.
+pub(crate) enum Commands {
+    /// No command of the agent's runs.
+    Quiet,
+    /// A command the agent started still runs, as a push in the background.
+    Running,
+    /// What runs under the agent cannot be read, and why.
+    Unknown(String),
+}
+
+/// Whether the idle live run `run` stops for its task's hold now.
+pub(crate) enum Idle {
+    Stops,
+    /// It keeps its mark for a later turn end or pass.
+    Waits,
+    /// Its irreversible step protects it, as its task's reason says.
+    Protected(String),
+}
+
+/// Whether the idle live run `run` stops for its task's hold now. With no prompt on the way, no
+/// recipe running, no grant held and no command of its agent alive, no call is in flight, so even
+/// an irreversible step stops: a turn a person typed ends with no nudge, and no later turn end
+/// would come. `commands` says what runs under the agent of a tmux session, a harness session
+/// and a harness; it is asked only at an irreversible step, which stays protected when it cannot
+/// tell.
+pub(crate) fn stops_idle(
+    tx: &Connection,
+    run: i64,
+    factory: &Factory,
+    commands: &dyn Fn(&str, &str, Option<&str>) -> Commands,
+) -> rusqlite::Result<Idle> {
     if !may_stop(tx, run)? {
-        return Ok(false);
+        return Ok(Idle::Waits);
     }
-    let at_rest: bool = tx.query_row(
+    let (quiet, granted, task, workflow, step, tmux, session, harness): (
+        bool,
+        bool,
+        i64,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+    ) = tx.query_row(
         "SELECT runs.idle = 1
            AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.task = runs.task
              AND outbox.state = 'queued')
            AND NOT EXISTS (SELECT 1 FROM recipes WHERE recipes.task = runs.task
-             AND recipes.started IS NOT NULL AND recipes.ended IS NULL)
-         FROM runs WHERE runs.id = ?1",
+             AND recipes.started IS NOT NULL AND recipes.ended IS NULL),
+           EXISTS (SELECT 1 FROM grants WHERE grants.task = runs.task AND grants.state = 'held'),
+           runs.task, tasks.workflow, runs.step, runs.tmux, runs.session, runs.harness
+         FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.id = ?1",
         [run],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
+            ))
+        },
+    )?;
+    let irreversible = factory
+        .workflows
+        .get(&workflow)
+        .and_then(|flow| flow.value.step(&step))
+        .is_some_and(|at| at.effect == priory_factory::factory::Effect::Irreversible);
+    let at_rest = quiet && !granted;
+    if quiet && irreversible {
+        let busy = match granted {
+            true => Some("its agent's command still holds a memory grant".to_owned()),
+            false => match commands(&tmux, &session, harness.as_deref()) {
+                Commands::Quiet => None,
+                Commands::Running => Some("its agent still runs a command".to_owned()),
+                Commands::Unknown(why) => Some(why),
+            },
+        };
+        if let Some(busy) = busy {
+            return Ok(Idle::Protected(format!(
+                "task {task} is at irreversible step {step} and {busy}"
+            )));
+        }
+    }
+    Ok(match guarded_when(tx, run, factory, at_rest)? {
+        None => Idle::Stops,
+        Some(_) => Idle::Waits,
+    })
+}
+
+/// Shows on the marked `task` why its idle run still runs: `why` its irreversible step protects it.
+pub(crate) fn show_protected(tx: &Transaction, task: i64, why: &str) -> rusqlite::Result<()> {
+    let (_, held) = open(tx, task)?;
+    tx.execute(
+        "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+        params![task, format!("{AFTER_TURN}{held}; {why}")],
+    )
+    .map(drop)
+}
+
+/// Meets each open time condition of the marked `task` whose time passed, as `due` does for a held
+/// task, and gives the task its mark's new reason. Returns whether its hold is still open, so a
+/// hold whose time passed during the turn stops nothing.
+pub(crate) fn lapse_passed(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
+    let passed: Vec<(i64, String)> = tx
+        .prepare_cached(
+            "SELECT id, until || ' passed' FROM holds
+             WHERE task = ?1 AND released IS NULL AND met IS NULL AND kind = 'time'
+               AND until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               AND NOT EXISTS (SELECT 1 FROM deploy_holds WHERE deploy_holds.hold = holds.id)",
+        )?
+        .query_map([task], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, how) in &passed {
+        meet(tx, *id, how)?;
+    }
+    let open: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM holds WHERE task = ?1 AND released IS NULL)",
+        [task],
         |row| row.get(0),
     )?;
-    Ok(guarded_when(tx, run, factory, at_rest)?.is_none())
+    if passed.is_empty() {
+        return Ok(open);
+    }
+    if open {
+        show_mark(tx, task)?;
+    } else {
+        tx.execute(
+            "UPDATE tasks SET reason = NULL WHERE id = ?1 AND state != 'held'
+               AND (reason LIKE ?2 || '%' OR reason LIKE ?3 || '%')",
+            params![task, AFTER_TURN, ONCE_READY],
+        )?;
+    }
+    Ok(open)
 }
 
 /// Whether the live run `run` is marked, prompted, and has no gate grading and no prompt in flight.

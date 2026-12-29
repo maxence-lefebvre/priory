@@ -15,8 +15,9 @@ mod head;
 mod parked;
 mod taken;
 
-pub(crate) use parked::{answer, park};
-pub(crate) use taken::{Taken, gate_now};
+pub(crate) use head::waits_for_log;
+pub(crate) use parked::{answer, park, release_all};
+pub(crate) use taken::{Taken, forget, gate_now};
 
 /// A message from `priory memory acquire`, which waits for a memory grant by polling.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -142,6 +143,8 @@ pub(crate) fn gate(
                 [grant],
             )?;
             tx.commit()?;
+            // Its command takes memory from now on: the next line reads the room and it together.
+            taken.forget();
             Ok(Ok(format!("{grant} held")))
         }
         Gate::Poll { grant, waited, .. } => {
@@ -614,7 +617,7 @@ fn admit(
     }
     let head = head::read(db, factory, now)?;
     let taken = RefCell::new(taken);
-    let mut queue = head::Queue::new(db, head)?;
+    let mut queue = head::Queue::new(db, head, now)?;
     // What all but each task's runs promise, and with None all of them, until a grant changes it.
     let promises = RefCell::new(BTreeMap::<Option<i64>, u64>::new());
     let promised_to = |task: Option<i64>| -> rusqlite::Result<u64> {

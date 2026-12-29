@@ -928,3 +928,111 @@ fn a_grant_inside_a_run_does_not_wait_for_that_run_own_promise() {
         "{stderr}"
     );
 }
+
+/// A socket in front of the daemon's that forwards every line and records how long the daemon
+/// took to reply to each poll.
+fn timing_polls(setup: &Setup) -> (PathBuf, std::sync::Arc<std::sync::Mutex<Vec<Duration>>>) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let home = setup.dir.join("timed");
+    fs::create_dir_all(&home).unwrap();
+    let proxy = priory_runtime::runtime::socket_in(Some(setup.tmux.path()), &home);
+    fs::create_dir_all(proxy.parent().unwrap()).unwrap();
+    let listener = UnixListener::bind(proxy).unwrap();
+    let real = setup.socket();
+    let polls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let timed = polls.clone();
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let (real, timed) = (real.clone(), timed.clone());
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                if BufReader::new(&client).read_line(&mut line).unwrap_or(0) == 0 {
+                    return;
+                }
+                let at = Instant::now();
+                let mut daemon = UnixStream::connect(real).unwrap();
+                daemon.write_all(line.as_bytes()).unwrap();
+                let mut reply = String::new();
+                let _ = BufReader::new(&daemon).read_line(&mut reply);
+                if inner(&line).contains("\"memory\":\"poll\"") {
+                    timed.lock().unwrap().push(at.elapsed());
+                }
+                let _ = (&client).write_all(reply.as_bytes());
+            });
+        }
+    });
+    (home, polls)
+}
+
+#[test]
+fn a_waiting_acquire_starts_at_its_grant_and_a_stop_does_not_wait_for_its_poll() {
+    let mut setup = Setup::new("gate-parked");
+    setup.start();
+    listening(&setup);
+    setup.hold("hold-a");
+    setup.hold("hold-b");
+    let _a = acquire(&setup, "40", &held("a"));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while order(&setup).is_empty() {
+        assert!(Instant::now() < deadline, "a never started");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (home, polls) = timing_polls(&setup);
+    let _b = setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_HOME", &home)
+        .args([
+            "memory",
+            "acquire",
+            "--gb",
+            "40",
+            "--",
+            "sh",
+            "-c",
+            &held("b"),
+        ])
+        .current_dir(setup.dir.join("fake"))
+        .spawn()
+        .unwrap();
+    setup.until("memory", |rows| rows.len() == 2);
+    std::thread::sleep(Duration::from_secs(7));
+
+    // The daemon keeps the poll and answers it once its 5 s are up, with no other line to wake it.
+    let took = polls.lock().unwrap().clone();
+    assert!(
+        took.iter()
+            .any(|took| (Duration::from_secs(4)..Duration::from_secs(8)).contains(took)),
+        "{took:?}"
+    );
+    assert!(
+        took.len() <= 3,
+        "a poll that waits is not repeated: {took:?}"
+    );
+
+    let released = Instant::now();
+    setup.release("hold-a");
+    while !order(&setup).contains(&"start-b".to_owned()) {
+        assert!(
+            released.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            order(&setup)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let mut c = acquire(&setup, "40", &held("c"));
+    setup.until("memory", |rows| rows.len() == 2 && rows[1][2] == "waiting");
+    std::thread::sleep(Duration::from_secs(1));
+    let mut daemon = setup.daemon.take().unwrap();
+    let stopping = Instant::now();
+    send_signal(daemon.id(), "TERM");
+    daemon.wait().unwrap();
+    assert!(
+        stopping.elapsed() < Duration::from_secs(5),
+        "a stop with a waiting poll took {:?}",
+        stopping.elapsed()
+    );
+    let _ = c.kill();
+    setup.release("hold-b");
+}

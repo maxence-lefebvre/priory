@@ -247,6 +247,52 @@ fn tree_in(proc: &Path, pid: u32, seen: &mut BTreeSet<u32>) -> u64 {
     bytes
 }
 
+/// The command lines of the descendants of process `pid`, each argument followed by a space. None
+/// when `pid` is not running or its children cannot be listed, as on macOS.
+pub fn descendants(pid: u32) -> Option<Vec<String>> {
+    if macos() {
+        return None;
+    }
+    descendants_in(&proc(), pid)
+}
+
+/// `descendants`, under `proc`.
+fn descendants_in(proc: &Path, pid: u32) -> Option<Vec<String>> {
+    let threads = std::fs::read_dir(proc.join(pid.to_string()).join("task")).ok()?;
+    let (mut waiting, mut seen, mut lines) = (vec![], BTreeSet::from([pid]), vec![]);
+    let children = |threads: std::fs::ReadDir, waiting: &mut Vec<u32>| {
+        for thread in threads.flatten() {
+            let listed = read(&thread.path().join("children")).unwrap_or_default();
+            waiting.extend(
+                listed
+                    .split_whitespace()
+                    .filter_map(|pid| pid.parse::<u32>().ok()),
+            );
+        }
+    };
+    children(threads, &mut waiting);
+    while let Some(child) = waiting.pop() {
+        if !seen.insert(child) {
+            continue;
+        }
+        let dir = proc.join(child.to_string());
+        // A process that ended since its parent listed it runs nothing.
+        let Ok(line) = std::fs::read(dir.join("cmdline")) else {
+            continue;
+        };
+        lines.push(
+            line.split(|byte| *byte == 0)
+                .filter(|argument| !argument.is_empty())
+                .map(|argument| format!("{} ", String::from_utf8_lossy(argument)))
+                .collect(),
+        );
+        if let Ok(threads) = std::fs::read_dir(dir.join("task")) {
+            children(threads, &mut waiting);
+        }
+    }
+    Some(lines)
+}
+
 /// Reads resident kilobytes, user CPU time and total CPU time from a line of macOS `ps`.
 pub fn own_of_ps(line: &str) -> Option<Own> {
     // A CPU time reads `[days-][hours:]minutes:seconds`.
@@ -420,6 +466,26 @@ mod tests {
         assert_eq!(tree_in(&proc, 10, &mut seen), 3 << 10);
         assert_eq!(tree_in(&proc, 11, &mut seen), 0);
         assert_eq!(tree_in(&proc, 10, &mut BTreeSet::new()), 15 << 10);
+        std::fs::remove_dir_all(&proc).unwrap();
+    }
+
+    #[test]
+    fn descendants_list_each_command_line_once_and_none_for_a_process_that_is_gone() {
+        let proc = std::env::temp_dir().join(format!("priory-descendants-{}", std::process::id()));
+        process(&proc, 10, 1, "11 12 ");
+        process(&proc, 11, 2, "");
+        process(&proc, 12, 4, "13 99 ");
+        process(&proc, 13, 8, "12 ");
+        std::fs::write(proc.join("11/cmdline"), "priory\0mcp\0").unwrap();
+        std::fs::write(proc.join("12/cmdline"), "bash\0-c\0git push\0").unwrap();
+        std::fs::write(proc.join("13/cmdline"), "git\0push\0").unwrap();
+
+        let mut found = descendants_in(&proc, 10).unwrap();
+        found.sort();
+
+        assert_eq!(found, ["bash -c git push ", "git push ", "priory mcp "]);
+        assert_eq!(descendants_in(&proc, 11), Some(vec![]));
+        assert_eq!(descendants_in(&proc, 77), None);
         std::fs::remove_dir_all(&proc).unwrap();
     }
 

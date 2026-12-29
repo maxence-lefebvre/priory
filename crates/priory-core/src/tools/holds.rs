@@ -90,13 +90,54 @@ pub(crate) fn hold_idle(
     let Some(run) = run(&tx, session)? else {
         return Ok(None);
     };
-    if !crate::hold::stops_idle(&tx, run.id, trace.factory)? {
+    // A timed hold whose time passed while the task was marked stops nothing.
+    if !crate::hold::lapse_passed(&tx, run.task)? {
+        tx.commit()?;
         return Ok(None);
+    }
+    match crate::hold::stops_idle(&tx, run.id, trace.factory, &commands)? {
+        crate::hold::Idle::Stops => {}
+        crate::hold::Idle::Waits => return Ok(None),
+        crate::hold::Idle::Protected(why) => {
+            crate::hold::show_protected(&tx, run.task, &why)?;
+            tx.commit()?;
+            return Ok(None);
+        }
     }
     trace::account(&tx, trace, run.id, None)?;
     let kill = stop_marked(&tx, session, trace, Stopped::Idle)?;
     tx.commit()?;
     Ok(kill)
+}
+
+/// What runs under the agent of tmux session `tmux` that runs harness session `session` with
+/// `harness`. Claude Code runs each command through a shell that sources its snapshot; another
+/// harness's commands cannot be told from its tool servers.
+fn commands(tmux: &str, session: &str, harness: Option<&str>) -> crate::hold::Commands {
+    use crate::hold::Commands;
+    if harness != Some("claude-code") {
+        let harness = harness.unwrap_or("unknown");
+        return Commands::Unknown(format!(
+            "Priory cannot tell whether its {harness} agent still runs a command"
+        ));
+    }
+    let pid = match priory_runtime::runtime::pane_pid(tmux, session) {
+        priory_runtime::runtime::Found::Live(pid) => pid,
+        _ => {
+            return Commands::Unknown("tmux did not name its agent's process".to_owned());
+        }
+    };
+    match priory_runtime::room::descendants(pid) {
+        None => Commands::Unknown("its agent's processes cannot be read".to_owned()),
+        Some(lines)
+            if lines
+                .iter()
+                .any(|line| line.contains("/shell-snapshots/snapshot")) =>
+        {
+            Commands::Running
+        }
+        Some(_) => Commands::Quiet,
+    }
 }
 
 /// Holds `task` as `hold` does, and ends its live run at once rather than at its turn end. Refused

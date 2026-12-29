@@ -363,6 +363,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             }
         }
         if runtime::stopping() {
+            // A parked poll holds its socket open, so the stop answers it first.
+            memory::release_all();
             let trace = live.trace(&trace);
             adds.stop(&mut db, &trace, counting.get(&home))?;
             crate::reviews::stop(&mut db, &mut posts)?;

@@ -235,7 +235,8 @@ MCP server's instructions tell every agent to wrap its heavy commands this way.
    its command does not use yet.
 3. The command polls the daemon, and each poll asks the daemon to wait. The daemon answers it
    once the grant is held, or after 5 seconds, so a waiting build sends a line every 5 seconds,
-   not every 250 ms. At most 64 polls wait at once; the next is answered at once. A command from
+   not every 250 ms. At most 64 polls wait at once; the next is answered at once. A daemon that
+   stops answers every waiting poll first, so the stop does not wait for them. A command from
    before this, which sends no such ask, gets its answer at once and polls again 250 ms later. A
    poll that gets no reply, because the daemon is busy,
    restarting or gone, does not end the wait: the daemon keeps a waiting grant for as long as its
@@ -309,16 +310,20 @@ so smaller grants do not starve a large build. The daemon relaxes that in three 
 The queue's first task that waits for room, as its [jam](#jams) names it, takes its place among
 the grants by start order. Freed memory goes to it before any grant of a task behind it, in a lower
 band or later in its band; a person's grant and grants of tasks ahead of it keep their order. Held
-grants still end, so the memory the head waits for comes back:
+grants still end, so the memory the head waits for comes back. A task that already holds a grant
+asks for a nested one, as a build that runs a test, so its grants keep the gate's own order:
 
 - **Short of memory**, the head holds back a grant of a task behind it that would leave the head
-  without its agent's `memory`, with the grant counted in full beside its run's promise. After 5
-  minutes, such a grant goes first only when the head would still not fit once the held grants
-  ended, as a grant passes a grant. It never passes a head that would fit next.
-- **Short of CPU**, the head holds back every grant of a task behind it while some grant is held,
-  since builds make the load. With none held, the load is not theirs to free, and holding grants
-  back would gain nothing.
+  without its agent's `memory`, with the grant counted in full beside its run's promise. A debate's
+  head counts the agent whose turn comes next. After 5 minutes as the head, such a grant goes
+  first only when the head would still not fit once the held grants ended, as a grant passes a
+  grant. It never passes a head that would fit next.
+- **Short of CPU**, the head holds back every grant of a task behind it while some grant given in
+  the last 30 minutes is held, since builds make the load. With none, the load is not theirs to
+  free, and holding grants back would gain nothing.
 - **Short of disk**, the head holds back no grant: grants count only memory.
+- **Waiting for the log** to clear its claim, the head holds back no grant, so a log outage does
+  not stop the builds.
 
 A grant that stops waiting inside a run, because it timed out, gave up or its `acquire` was
 killed, leaves its request time behind for an hour. When the same task acquires the same command
@@ -330,6 +335,8 @@ keeps its place.
 The daemon reads the room, each holder's start time and each run's and holder's memory once a
 pass, at most once a second, and the gate lines of that pass share them. The grants and runs come
 from the state file on each line, so a grant one line gives or ends counts for the next at once.
+A grant handed to its command and a run that starts make the daemon read again, so the room and
+the memory they take are read together.
 
 The daemon removes a grant whose holder is gone, on each tick and each gate message. The holder is
 the `acquire` process while the grant waits, then the command's process. The daemon identifies a
@@ -397,7 +404,8 @@ usual time of a command, and nothing stops a flagged grant.
 - Only the queue's head waits among the grants: a later task that waits for room has no place
   among them. A run that fits starts even while a grant waits, and can take its room. Two runs'
   grants can each wait for the other run's promise until the timeout.
-- The head's 5 minutes count from the start of the queue's jam, which a new head keeps.
+- The head's 5 minutes count from when the daemon saw it become the head. A daemon that starts
+  counts them from the start of the queue's jam.
 - The daemon's reads are at most a second old, so a grant given in a pass may count memory a run
   freed in that second as still used.
 - The command's process holds the grant, not the processes it leaves behind: a daemonized child of

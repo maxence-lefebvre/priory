@@ -30,7 +30,8 @@ pub(crate) fn park(
     reply: &str,
     sender: mpsc::Sender<String>,
 ) -> Option<mpsc::Sender<String>> {
-    if reply != replied(Ok(format!("{grant} waiting"))) {
+    // A stopping daemon answers every line before it ends, so a poll waits no longer.
+    if reply != replied(Ok(format!("{grant} waiting"))) || priory_runtime::runtime::stopping() {
         return Some(sender);
     }
     PARKED.with_borrow_mut(|parked| {
@@ -44,6 +45,16 @@ pub(crate) fn park(
         });
         None
     })
+}
+
+/// Answers every waiting poll as it stands, as a daemon that stops does before it closes its
+/// socket: the command polls again, and its grant keeps its id over the restart.
+pub(crate) fn release_all() {
+    for poll in PARKED.take() {
+        let _ = poll
+            .reply
+            .send(replied(Ok(format!("{} waiting", poll.grant))));
+    }
 }
 
 /// Grants what fits, then answers each waiting poll whose grant is held or gone, or whose wait is
@@ -115,5 +126,17 @@ mod tests {
         .unwrap();
 
         assert_eq!(replies.try_recv(), Ok(held));
+    }
+
+    #[test]
+    fn a_stop_answers_each_waiting_poll_as_it_stands() {
+        let (sender, replies) = mpsc::channel();
+        let waiting = replied(Ok("4 waiting".to_owned()));
+        assert!(park(4, &waiting, sender).is_none());
+
+        release_all();
+
+        assert_eq!(replies.try_recv(), Ok(waiting));
+        assert!(PARKED.with_borrow(Vec::is_empty));
     }
 }

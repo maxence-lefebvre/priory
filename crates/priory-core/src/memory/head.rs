@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::Cell;
 
 /// The queue's first task that waits for room, as its open jam names it: no run of it is live yet.
 pub(super) struct Head {
@@ -11,7 +12,23 @@ pub(super) struct Head {
     overdue: bool,
 }
 
-/// The head that waits for room in this runner's queue, at the time `now`.
+thread_local! {
+    /// The open jam's id, its head task and when that task became its head.
+    static HEADED: RefCell<Option<(i64, i64, String)>> = const { RefCell::new(None) };
+    /// The task that the queue would start but that waits for the log to clear its claim.
+    static FOR_LOG: Cell<Option<i64>> = const { Cell::new(None) };
+}
+
+/// Notes that the queue's next start, `task`, waits for the log rather than for room, or with
+/// None that no start waits for it. A head that waits for the log holds back no grant: an outage
+/// would hold every build back with it.
+pub(crate) fn waits_for_log(task: Option<i64>) {
+    FOR_LOG.set(task);
+}
+
+/// The head that waits for room in this runner's queue, at the time `now`. Its patience counts
+/// from when it became the head, not from when the jam opened: a new task in band `now` that
+/// passes the jam's head waits `PATIENCE` itself. A daemon that starts counts from the jam's start.
 pub(super) fn read(
     db: &Connection,
     factory: &Factory,
@@ -19,32 +36,53 @@ pub(super) fn read(
 ) -> rusqlite::Result<Option<Head>> {
     let found = db
         .prepare_cached(
-            "SELECT jams.task, jams.resource, tasks.workflow, tasks.step,
-               jams.since <= strftime('%Y-%m-%dT%H:%M:%SZ', ?1, ?2)
+            "SELECT jams.id, jams.task, jams.resource, jams.since, tasks.workflow, tasks.step
              FROM jams JOIN tasks ON tasks.id = jams.task
              WHERE jams.runner IS NULL AND jams.ended IS NULL
                AND tasks.state IN ('queued', 'ready')
                AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id AND runs.ended IS NULL)",
         )?
-        .query_row(params![now, PATIENCE], |row| {
+        .query_row([], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
+                row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
-                row.get::<_, bool>(4)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
             ))
         })
         .optional()?;
-    let Some((task, resource, workflow, step, overdue)) = found else {
+    let Some((jam, task, resource, opened, workflow, step)) = found else {
         return Ok(None);
     };
-    let agent = factory
+    if FOR_LOG.get() == Some(task) {
+        return Ok(None);
+    }
+    let since = HEADED.with_borrow_mut(|headed| {
+        let since = match headed.take() {
+            Some((was, head, since)) if was == jam && head == task => since,
+            // Another head of the same jam became the head now.
+            Some((was, _, _)) if was == jam => now.to_owned(),
+            _ => opened,
+        };
+        *headed = Some((jam, task, since.clone()));
+        since
+    });
+    let overdue = db
+        .prepare_cached("SELECT ?1 <= strftime('%Y-%m-%dT%H:%M:%SZ', ?2, ?3)")?
+        .query_row(params![since, now, PATIENCE], |row| row.get(0))?;
+    let step = factory
         .workflows
         .get(&workflow)
-        .and_then(|workflow| workflow.value.step(&step))
-        .and_then(|step| step.agent.as_ref())
-        .and_then(|agent| factory.agents.get(agent))
+        .and_then(|workflow| workflow.value.step(&step));
+    // A debate's step names the agent whose turn comes next, as admission reads it.
+    let agent = match step.and_then(|step| Some((step, step.debate.as_ref()?))) {
+        Some((step, debate)) => Some(crate::debate::speaker_of(db, task, step, debate)?),
+        None => step.and_then(|step| step.agent.clone()),
+    };
+    let agent = agent
+        .and_then(|agent| factory.agents.get(&agent))
         .map(|agent| &agent.value);
     Ok(Some(Head {
         task,
@@ -59,19 +97,23 @@ pub(super) struct Queue {
     head: Option<Head>,
     /// The tasks of waiting grants after the head in start order.
     behind: BTreeSet<i64>,
-    /// Whether some grant is held.
+    /// Whether some grant was given within `RELEASE`.
     held: bool,
     /// Whether the head fits once the held grants that may end soon have ended, once asked.
     fits_next: Option<bool>,
 }
 
 impl Queue {
-    pub(super) fn new(db: &Connection, head: Option<Head>) -> rusqlite::Result<Queue> {
+    pub(super) fn new(db: &Connection, head: Option<Head>, now: &str) -> rusqlite::Result<Queue> {
         let mut behind = BTreeSet::new();
         if let Some(head) = &head {
+            // A task that holds a grant asks for a nested one, as a build that runs a test: it
+            // would wait on its own grant's end, so its order stays the gate's own.
             let mut statement = db.prepare_cached(&format!(
                 "SELECT id FROM tasks WHERE id = ?1
                    OR id IN (SELECT task FROM grants WHERE state = 'waiting')
+                   AND id NOT IN (SELECT task FROM grants
+                     WHERE state = 'held' AND task IS NOT NULL)
                  ORDER BY {}",
                 state::START_ORDER
             ))?;
@@ -85,9 +127,13 @@ impl Queue {
                     .skip(1),
             );
         }
+        // A lease older than `RELEASE`, such as a dev server's, is no build that will end.
         let held = db
-            .prepare_cached("SELECT EXISTS (SELECT 1 FROM grants WHERE state = 'held')")?
-            .query_row([], |row| row.get(0))?;
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM grants WHERE state = 'held'
+                   AND granted > strftime('%Y-%m-%dT%H:%M:%SZ', ?1, ?2))",
+            )?
+            .query_row(params![now, RELEASE], |row| row.get(0))?;
         Ok(Queue {
             head,
             behind,
@@ -206,6 +252,11 @@ mod tests {
 
     /// Admits with `free` GB free, of 30 GB of which 3 GB are kept, at the load `load` on 8 CPUs.
     fn admit_with(db: &Connection, free: u64, load: f64) {
+        admit_at(db, free, load, NOW);
+    }
+
+    /// `admit_with` at the time `now`.
+    fn admit_at(db: &Connection, free: u64, load: f64, now: &str) {
         let mut room = room();
         room.memory_free = free * GB;
         room.load = load;
@@ -216,7 +267,7 @@ mod tests {
             run: &|_, _, _| Some(0),
         };
         let mut taken = Taken::new(&uses);
-        admit(db, &Factory::default(), &share(), &room, NOW, &mut taken).unwrap();
+        admit(db, &Factory::default(), &share(), &room, now, &mut taken).unwrap();
     }
 
     #[test]
@@ -276,5 +327,91 @@ mod tests {
 
         // The first goes, since no build made the load; the second waits behind it.
         assert_eq!(states(&db), [held(2), wait(2)]);
+    }
+
+    #[test]
+    fn a_head_short_of_cpu_waits_for_no_lease_older_than_release() {
+        let db = behind_a_head("CPU", 86400);
+        holding(&db, 1);
+        db.execute(
+            "UPDATE grants SET command = 'dev server', granted = '2026-11-22T12:00:00Z'",
+            [],
+        )
+        .unwrap();
+        waiting_for(&db, Some(1), 2);
+        waiting_for(&db, Some(1), 2);
+
+        admit_with(&db, 25, 9.0);
+
+        // The day-old lease holds nothing back; the first build's grant holds back the second.
+        assert_eq!(states(&db), [held(1), held(2), wait(2)]);
+    }
+
+    #[test]
+    fn a_task_that_holds_a_grant_gets_its_nested_one_beside_a_head() {
+        let db = behind_a_head("memory", 10);
+        holding(&db, 4);
+        db.execute("UPDATE grants SET task = 1", []).unwrap();
+        waiting_for(&db, Some(1), 2);
+
+        // 10 GB less the 3 GB kept fits its 4 GB and 2 GB, though not the head's 4 GB beside them.
+        admit_with(&db, 10, 0.0);
+
+        assert_eq!(states(&db), [held(4), held(2)]);
+    }
+
+    #[test]
+    fn a_persons_grant_beside_a_held_one_leaves_the_order_of_other_tasks() {
+        let db = behind_a_head("memory", 10);
+        holding(&db, 1);
+        waiting_for(&db, Some(1), 4);
+
+        admit_with(&db, 10, 0.0);
+
+        // The person's held grant names no task, which leaves task 1 behind the head.
+        assert_eq!(states(&db), [held(1), wait(4)]);
+    }
+
+    #[test]
+    fn a_heads_patience_counts_from_when_it_became_the_head() {
+        let db = behind_a_head("memory", 400);
+        waiting_for(&db, Some(1), 2);
+        admit_with(&db, 3, 0.0);
+        assert_eq!(states(&db), [wait(2)], "nothing fits: 3 GB are kept");
+
+        // A new task takes the head of the open jam at `NOW`.
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:3', 'build', 'implement', 'queued', 'now', 'cli', 0, 'cli', 'a',
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+             UPDATE jams SET task = 3;",
+        )
+        .unwrap();
+        admit_with(&db, 6, 0.0);
+        assert_eq!(
+            states(&db),
+            [wait(2)],
+            "a head of a few seconds is not overdue"
+        );
+
+        admit_at(&db, 6, 0.0, "2026-11-23T12:05:01Z");
+        assert_eq!(
+            states(&db),
+            [held(2)],
+            "past patience, 6 GB never fits the head's 4 GB and 3 kept"
+        );
+    }
+
+    #[test]
+    fn a_head_that_waits_for_the_log_holds_back_no_grant() {
+        let db = behind_a_head("memory", 10);
+        waiting_for(&db, Some(1), 4);
+        waits_for_log(Some(2));
+
+        admit_with(&db, 9, 0.0);
+        waits_for_log(None);
+
+        assert_eq!(states(&db), [held(4)]);
     }
 }

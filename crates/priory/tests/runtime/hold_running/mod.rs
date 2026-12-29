@@ -245,11 +245,7 @@ fn an_irreversible_step_idle_after_a_typed_turn_is_held_in_the_next_pass() {
     let mut setup = Setup::new("hold-irreversible-idle");
     setup.workflow("ship", SHIP);
     mid_turn(&mut setup, on("ship", requested(42)));
-    // As a line a person typed into the pane: its silent turn gets no nudge.
-    rusqlite::Connection::open(setup.dir.join("priory.db"))
-        .unwrap()
-        .execute("UPDATE runs SET nudgeable = 0", [])
-        .unwrap();
+    typed(&setup);
     hold(&setup, &[]);
 
     setup.release("hold-stop");
@@ -827,4 +823,74 @@ fn a_task_running_a_steps_command_is_held_before_its_next_step() {
     assert_eq!(setup.rows("tasks")[0][3], "check");
     assert_eq!(held_as(&setup, "1")[1], HELD);
     assert_eq!(setup.rows("runs").len(), 1);
+}
+
+/// Marks the run's turns as typed by a person, whose silent turn gets no nudge.
+fn typed(setup: &Setup) {
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute("UPDATE runs SET nudgeable = 0", [])
+        .unwrap();
+}
+
+#[test]
+fn an_irreversible_step_idle_with_a_build_running_keeps_its_run_and_says_why() {
+    let mut setup = Setup::new("hold-irreversible-build");
+    setup.workflow("ship", SHIP);
+    mid_turn(&mut setup, on("ship", requested(42)));
+    typed(&setup);
+    let session = setup.rows("runs")[0][4].clone();
+    setup.hold("hold-a");
+    let mut gated = setup.command(env!("CARGO_BIN_EXE_priory"));
+    gated
+        .args([
+            "memory",
+            "acquire",
+            "--gb",
+            "1",
+            "--",
+            "sh",
+            "-c",
+            &held("a"),
+        ])
+        .current_dir(setup.dir.join("fake"));
+    let pane = setup.in_pane(&session, &gated);
+    setup.until("memory", |rows| {
+        rows.first().is_some_and(|row| row[2] == "held")
+    });
+    hold(&setup, &[]);
+
+    // The turn ends with the build still running.
+    setup.release("hold-stop");
+    setup.until("tasks", |_| {
+        held_as(&setup, "1")[1].ends_with("its agent's command still holds a memory grant")
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1")[0], "running");
+    assert_eq!(setup.rows("runs")[0][7], "-");
+
+    setup.release("hold-a");
+    assert!(pane.output().status.success());
+    until_state(&setup, "held");
+    assert_eq!(held_as(&setup, "1")[1], HELD);
+}
+
+#[test]
+fn a_timed_hold_that_passed_during_the_turn_stops_nothing() {
+    let mut setup = Setup::new("hold-until-passed");
+    setup.workflow("ship", SHIP);
+    mid_turn(&mut setup, on("ship", requested(42)));
+    typed(&setup);
+    let until = (jiff::Timestamp::now() + jiff::SignedDuration::from_secs(2)).to_string();
+    hold(&setup, &["--until", &until]);
+    std::thread::sleep(Duration::from_secs(3));
+
+    setup.release("hold-stop");
+    setup.until("runs", |_| {
+        setup.sql("SELECT idle FROM runs WHERE id = 1") == Some("1".to_owned())
+    });
+    std::thread::sleep(Duration::from_secs(3));
+
+    assert_eq!(held_as(&setup, "1"), ["running", "-"]);
+    assert_eq!(setup.rows("runs")[0][7], "-");
 }
