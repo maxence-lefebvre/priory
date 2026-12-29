@@ -874,9 +874,14 @@ pub(crate) fn busy(db: &Connection, none_live: bool) -> rusqlite::Result<Option<
     }
     // A stop while a thread makes a worktree makes it again: the release waits for it.
     let making: Option<i64> = db
-        .query_row("SELECT task FROM starts ORDER BY task LIMIT 1", [], |row| {
-            row.get(0)
-        })
+        .query_row(
+            &format!(
+                "SELECT task FROM starts WHERE {} ORDER BY task LIMIT 1",
+                state::LIVE_START
+            ),
+            [],
+            |row| row.get(0),
+        )
         .optional()?;
     if let Some(task) = making {
         return Ok(Some(format!("task {task} makes its worktree")));

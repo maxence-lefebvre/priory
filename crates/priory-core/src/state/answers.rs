@@ -121,7 +121,10 @@ pub(crate) fn promised_with(
         disk: 0,
     };
     // A start whose worktree a thread makes holds all its run's need.
-    let mut starts = db.prepare("SELECT agent FROM starts WHERE task IS NOT ?1")?;
+    let mut starts = db.prepare(&format!(
+        "SELECT agent FROM starts WHERE task IS NOT ?1 AND {}",
+        super::LIVE_START
+    ))?;
     for agent in starts.query_map([except], |row| row.get::<_, String>(0))? {
         let agent = factory.agents.get(&agent?);
         granted = granted.plus(room::need(agent.map(|agent| &agent.value)));
