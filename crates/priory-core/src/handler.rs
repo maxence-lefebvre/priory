@@ -39,7 +39,7 @@ pub(crate) struct Quiet {
     pub calls: i64,
 }
 
-/// The live runs that are ready, unprompted and wait on no ask, wait or grading.
+/// The live runs that are ready, unprompted and wait on no ask, wait, grading or API error retry.
 pub(crate) const QUIET: &str = "SELECT runs.id, runs.tmux, runs.session, unixepoch('now') - unixepoch(coalesce(runs.signaled, runs.started)),
          unixepoch('now') - unixepoch(last.called),
          iif(runs.signaled IS NULL OR runs.signaled < last.called, last.screen, NULL),
@@ -52,6 +52,8 @@ pub(crate) const QUIET: &str = "SELECT runs.id, runs.tmux, runs.session, unixepo
          AND NOT EXISTS (SELECT 1 FROM waits WHERE waits.run = runs.id AND waits.fired IS NULL
            AND waits.withdrawn IS NULL)
          AND NOT EXISTS (SELECT 1 FROM gates WHERE gates.run = runs.id AND gates.state = 'grading')
+         AND NOT EXISTS (SELECT 1 FROM api_errors WHERE api_errors.run = runs.id
+           AND (api_errors.retry_at IS NOT NULL OR api_errors.blocks IS NOT NULL))
          ORDER BY runs.id";
 
 pub(crate) fn quiet(db: &Connection) -> rusqlite::Result<Vec<Quiet>> {
@@ -384,7 +386,8 @@ pub(crate) fn dismissed(db: &Connection, run: i64, panel: &str) -> Result<(), St
     )
 }
 
-/// Posts that run `run` stalled for `seconds`, with the last line of its `screen`.
+/// Posts that run `run` stalled for `seconds`, with an API error its transcript shows and the last
+/// line of its `screen`.
 pub(crate) fn stalled(
     db: &Connection,
     run: i64,
@@ -394,11 +397,19 @@ pub(crate) fn stalled(
     let task = task(db, run)?;
     let duration = jiff::SignedDuration::from_secs(seconds);
     let last = screen.last().map_or("", |line| line.trim());
+    let cause = match crate::api_errors::in_transcript(db, run)
+        .map_err(|error| error.to_string())?
+    {
+        Some(error) => format!(
+            "; its transcript shows that an API error ({error}) ended its last turn, and Claude Code sent no StopFailure hook for it"
+        ),
+        None => String::new(),
+    };
     crate::post::report(
         db,
         STALL,
         &format!(
-            "run {run} of task {task} sent no hook event and its screen did not change for {duration:#}; its screen ends with: {last}"
+            "run {run} of task {task} sent no hook event and its screen did not change for {duration:#}{cause}; its screen ends with: {last}"
         ),
     )
 }

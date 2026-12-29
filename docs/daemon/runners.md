@@ -134,7 +134,10 @@ subscriptions and branches. Before it claims a comment's task request, a runner 
 3. Otherwise it claims the key, as above, so a pull request no task owns gets one task.
 
 A task's branch is in its runner's posting from its first run, so a pull request a task opened is
-covered from its first comment. A subscription is posted up to 30 seconds after the task makes it,
+covered from its first comment. A task done for under 7 days keeps each pull request it waited on
+in the posting, with no `only_waits`, since a comment there [reopens
+it](routing.md#feedback-reopens-a-done-task): the other runners leave the comment to its runner.
+An older runner reads that line as any other. A subscription is posted up to 30 seconds after the task makes it,
 so a comment that reaches the log first can start a second task on another runner.
 
 ## Placing tasks with filters

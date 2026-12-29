@@ -146,11 +146,105 @@ pub(super) const SCHEMA_264: &str = concat!(
 "
 );
 
+// The options of each human step in `irreversible_asks` whose answer lets no irreversible step
+// run, so a server holds those for undo. A release before it writes none, which holds nothing. A
+// side table, unlike ADD COLUMN, runs again on a file the upgrade tests set back. The Desk reads
+// `says` too, to keep a person's uncertain say until it or its copy is confirmed.
+pub(super) const SCHEMA_265: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS undoable_options (
+  workflow TEXT NOT NULL,
+  step     TEXT NOT NULL,
+  option   TEXT NOT NULL,
+  PRIMARY KEY (workflow, step, option)
+) WITHOUT ROWID;
+",
+    counts!("undoable_options", "says"),
+    "PRAGMA user_version = 265;
+"
+);
+
+// With `[daemon] skip_quiet`, a pass skips a part while the tables it read count the same, so the
+// tables those parts read count their changes too. The start of answer commands reads only the
+// unstarted ones, which no pass needs to find by reading every action.
+pub(super) const SCHEMA_266: &str = concat!(
+    "CREATE INDEX IF NOT EXISTS actions_unstarted_answers ON actions (id)
+  WHERE action = 'answer' AND ended IS NULL AND pid IS NULL;
+",
+    counts!("push_subscriptions", "repeats", "summaries"),
+    "PRAGMA user_version = 266;
+"
+);
+
+// Each task whose last turn an API error ended, with no turn that ended well since: its run, the
+// error, how many such turns in a row, when the daemon types its carry-on prompt, or the reason
+// it blocks the task with. A release before it never fires `StopFailure`, so it writes no row.
+// No foreign key, so a release before it may delete a task or run the row names.
+pub(super) const SCHEMA_267: &str = "CREATE TABLE IF NOT EXISTS api_errors (
+  task     INTEGER PRIMARY KEY,
+  run      INTEGER NOT NULL,
+  error    TEXT NOT NULL,
+  count    INTEGER NOT NULL DEFAULT 1,
+  retry_at TEXT,
+  blocks   TEXT
+);
+PRAGMA user_version = 267;
+";
+
+// Each Seen or hand-over a person sent with a hold: the daemon applies it at `due`, unless it is
+// withdrawn first, as `pending_answers` holds answers. A withdraw that came before its act is a
+// `withdrawn` row with an empty `person`. Each cause's folded desk items, as the last pass saw
+// them, and the items that came back once their cause cleared.
+pub(super) const SCHEMA_268: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS pending_acts (
+  call     TEXT PRIMARY KEY,
+  act      TEXT NOT NULL CHECK (act IN ('ack', 'handover')),
+  kind     TEXT NOT NULL,
+  item     TEXT NOT NULL,
+  revision INTEGER,
+  mark     TEXT,
+  person   TEXT NOT NULL,
+  due      TEXT NOT NULL,
+  created  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  ended    TEXT,
+  outcome  TEXT CHECK (outcome IN ('applied', 'withdrawn', 'refused')),
+  why      TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pending_acts_waiting ON pending_acts (act, kind, item)
+  WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS pending_acts_due ON pending_acts (due) WHERE outcome IS NULL;
+CREATE TABLE IF NOT EXISTS ask_takebacks (
+  ask      INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL,
+  person   TEXT NOT NULL,
+  at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS fold_members (
+  cause TEXT NOT NULL,
+  line  TEXT NOT NULL,
+  kind  TEXT NOT NULL,
+  item  TEXT NOT NULL,
+  PRIMARY KEY (cause, kind, item)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS fold_returns (
+  kind  TEXT NOT NULL,
+  item  TEXT NOT NULL,
+  cause TEXT NOT NULL,
+  line  TEXT NOT NULL,
+  at    TEXT NOT NULL,
+  PRIMARY KEY (kind, item)
+) WITHOUT ROWID;
+",
+    bumps!("pending_acts", "fold_returns"),
+    counts!("pending_acts", "fold_returns"),
+    "PRAGMA user_version = 268;
+"
+);
+
 // Moves of a task that waits for room (docs/daemon/runners.md#moving-a-task-to-a-runner-with-room):
 // the open offer of each key every runner read and the claim that answered it, the wants this
 // runner answered, the declines it got, since when each of its tasks waits for room, and each
 // move a task of this runner made, out or in.
-pub(super) const SCHEMA_265: &str = concat!(
+pub(super) const SCHEMA_269: &str = concat!(
     "CREATE TABLE IF NOT EXISTS task_offers (
   key        TEXT PRIMARY KEY,
   offer      TEXT NOT NULL,
@@ -197,6 +291,6 @@ CREATE TABLE IF NOT EXISTS moves_off (
 );
 ",
     counts!("task_moves", "moves_off"),
-    "PRAGMA user_version = 265;
+    "PRAGMA user_version = 269;
 "
 );

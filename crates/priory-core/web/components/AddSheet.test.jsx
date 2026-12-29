@@ -11,6 +11,7 @@ Object.assign(globalThis, {
 });
 const { openAdd } = await import("./AddSheet.jsx");
 const { cache } = await import("../data.js");
+const { history } = await import("../router.js");
 
 const BODIES = { "/api/desk": { revision: 1, items: [] }, "/api/request": { workflows: ["implement"], workflow: "implement", bands: [] }, "/api/tasks": { revision: 1, tasks: [] }, "/api/queue": { revision: 1, waiting: [] } };
 // Answers each read after `late` ms, and fails the paths `fails` names.
@@ -42,3 +43,12 @@ test("Add pressed on a cold page whose Desk read fails opens nothing", async (t)
   await openAdd();
   assert.equal(dialog.open, false);
 });
+
+test("Back, or any change of page, closes the open sheet rather than change the page under it", async (t) => {
+  serve(t);
+  await openAdd();
+  assert.equal(dialog.open, true);
+  history.push("/history");
+  assert.equal(dialog.open, false);
+});
+

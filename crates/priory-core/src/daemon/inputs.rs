@@ -62,6 +62,10 @@ pub(super) enum Person {
     Answer(Called<Answer>),
     HeldAnswer(Called<tools::undo::HeldAnswer>),
     WithdrawAnswer(tools::undo::WithdrawLine),
+    HeldAct(Called<crate::held_acts::HeldAct>),
+    WithdrawAct(crate::held_acts::WithdrawLine),
+    TakeBack(Called<crate::handover::TakeBack>),
+    Quiet(crate::quiet::Line),
     Dismiss(Called<Dismiss>),
     Act(Act),
     Overturn(crate::overturn::Line),
@@ -94,6 +98,10 @@ impl Person {
             Input::Answer(answer) => Some(Person::Answer(answer)),
             Input::HeldAnswer(held) => Some(Person::HeldAnswer(held)),
             Input::WithdrawAnswer(line) => Some(Person::WithdrawAnswer(line)),
+            Input::HeldAct(held) => Some(Person::HeldAct(held)),
+            Input::WithdrawAct(line) => Some(Person::WithdrawAct(line)),
+            Input::TakeBack(line) => Some(Person::TakeBack(line)),
+            Input::Quiet(line) => Some(Person::Quiet(line)),
             Input::Dismiss(dismiss) => Some(Person::Dismiss(dismiss)),
             Input::Act(act) => Some(Person::Act(act)),
             Input::Overturn(line) => Some(Person::Overturn(line)),
@@ -135,6 +143,15 @@ impl Person {
             Person::Answer(answer) => (tools::answer(db, &answer, trace, &head)?, None),
             Person::HeldAnswer(held) => (tools::undo::hold(db, &held, trace, &head)?, None),
             Person::WithdrawAnswer(line) => (tools::undo::withdraw(db, &line)?, None),
+            Person::HeldAct(held) => (crate::held_acts::hold(db, &held, trace)?, None),
+            Person::WithdrawAct(line) => (crate::held_acts::withdraw(db, &line)?, None),
+            Person::TakeBack(line) => (crate::handover::take_back(db, &line, trace)?, None),
+            Person::Quiet(line) => {
+                let quieted = intake::now().and_then(|now| {
+                    crate::quiet::apply(db, &line, now).map_err(|error| error.to_string())
+                });
+                (quieted, None)
+            }
             Person::Dismiss(dismiss) => (tools::dismiss(db, &dismiss, trace.factory)?, None),
             Person::Act(act) => tools::act(db, &act, trace)?,
             Person::Overturn(line) => crate::overturn::apply(db, &line, trace)?,
@@ -241,6 +258,71 @@ impl Lines<'_> {
     }
 }
 
+/// Why a jailed run's own socket refuses `text`, sent there by run `session`: a person's write, an
+/// outside session's call, a line that names another run's session, or a progress line for another
+/// run's task. A tool call's arguments may name another task, which the tool itself checks. The
+/// socket takes no other run's line and no person's. The daemon checks each line of the run's own
+/// spool the same way.
+pub(crate) fn foreign(text: &str, session: &str) -> Option<String> {
+    foreign_of(text, session, run_task)
+}
+
+/// The task of the latest run of `session`, read from the database.
+fn run_task(session: &str) -> Option<i64> {
+    let db = state::read_only().ok()?;
+    db.query_row(
+        "SELECT task FROM runs WHERE session = ?1 ORDER BY id DESC LIMIT 1",
+        [session],
+        |row| row.get(0),
+    )
+    .ok()
+}
+
+/// `foreign`, with `task_of` naming the task of a run's session.
+pub(super) fn foreign_of(
+    text: &str,
+    session: &str,
+    task_of: impl Fn(&str) -> Option<i64>,
+) -> Option<String> {
+    let (_, line) = calls::parts(text);
+    if let Ok(input) = serde_json::from_str::<Input>(&line) {
+        let kind = input.line();
+        let own_comment = matches!(&input, Input::Comment(comment) if comment.session.as_deref() == Some(session));
+        if (kind.sender() == lines::Sender::Person && !own_comment)
+            || matches!(input, Input::Outside(_))
+        {
+            return Some(format!(
+                "{}: only a person or an outside session sends it, and this socket takes only run {session}'s lines. Priory changed nothing.",
+                kind.name()
+            ));
+        }
+        // Only a progress line names its task as its target: each tool checks its own.
+        if let Input::Progress(put) = &input
+            && task_of(session) != Some(put.task)
+        {
+            return Some(format!(
+                "the line names task {}, and this socket takes only the lines of run {session}'s own task. Priory changed nothing.",
+                put.task
+            ));
+        }
+    }
+    let value: serde_json::Value = serde_json::from_str(&line).ok()?;
+    let object = value.as_object()?;
+    let inner = object.values().filter_map(serde_json::Value::as_object);
+    let fields: Vec<_> = std::iter::once(object).chain(inner).collect();
+    for other in fields
+        .iter()
+        .filter_map(|fields| fields.get("session")?.as_str())
+    {
+        if other != session {
+            return Some(format!(
+                "the line names run {other}, and this socket takes only run {session}'s lines. Priory changed nothing."
+            ));
+        }
+    }
+    None
+}
+
 /// Whether `line` from `peer` applies. `Err` holds the reply that refuses a line only a person
 /// sends, from a run's process. `Ok` holds the session of the run that sent a comment, read from
 /// its process once here, so a run that exits before the line applies still sends it as its own.
@@ -309,6 +391,7 @@ impl Input {
             Input::Private(_) => SocketLine::Private,
             Input::Evidence(_) => SocketLine::Evidence,
             Input::Connector(_) => SocketLine::ConnectorUsed,
+            Input::SandboxRefused(_) => SocketLine::SandboxRefused,
             Input::Usage(_) => SocketLine::Usage,
             Input::Scoped(_) => SocketLine::Scoped,
             Input::News(_) => SocketLine::News,
@@ -327,6 +410,10 @@ impl Input {
             Input::Answer(_) => SocketLine::Answer,
             Input::HeldAnswer(_) => SocketLine::HeldAnswer,
             Input::WithdrawAnswer(_) => SocketLine::WithdrawAnswer,
+            Input::HeldAct(_) => SocketLine::HeldAct,
+            Input::WithdrawAct(_) => SocketLine::WithdrawAct,
+            Input::TakeBack(_) => SocketLine::TakeBack,
+            Input::Quiet(_) => SocketLine::Quiet,
             Input::Dismiss(_) => SocketLine::Dismiss,
             Input::Act(_) => SocketLine::Act,
             Input::Snooze(_) => SocketLine::Snooze,
@@ -372,6 +459,7 @@ pub(super) enum Input {
     Private(crate::private::Line),
     Evidence(crate::evidence::AddLine),
     Connector(crate::todo::ConnectorLine),
+    SandboxRefused(crate::sandbox_net::Line),
     Usage(crate::plan_usage::readings::Line),
     Scoped(crate::scoped::Line),
     News(crate::news::Line),
@@ -387,8 +475,12 @@ pub(super) enum Input {
     Outside(crate::outside::Line),
     Signal(Signal),
     Call(Call),
+    HeldAct(Called<crate::held_acts::HeldAct>),
     HeldAnswer(Called<tools::undo::HeldAnswer>),
     WithdrawAnswer(tools::undo::WithdrawLine),
+    WithdrawAct(crate::held_acts::WithdrawLine),
+    TakeBack(Called<crate::handover::TakeBack>),
+    Quiet(crate::quiet::Line),
     Answer(Called<Answer>),
     Dismiss(Called<Dismiss>),
     Act(Act),
@@ -456,6 +548,7 @@ pub(super) fn hold(
     home: &Path,
     lock: runtime::Lock,
 ) -> Result<runtime::Listening, Error> {
+    runtime::check_run_lines(foreign);
     let listening = runtime::listen(home, lock)?;
     if let Some(config) = factory.serve() {
         drop(std::net::TcpListener::bind(config.listen)?);
@@ -479,6 +572,36 @@ mod tests {
     use super::super::test_support::{backlog, workflow};
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_jailed_runs_own_socket_takes_its_own_lines_and_refuses_the_rest() {
+        let own = |line: &str| foreign_of(line, "s1", |session| (session == "s1").then_some(1));
+        assert_eq!(own(r#"{"session":"s1","event":"Stop"}"#), None);
+        assert_eq!(own(r#"{"task":1,"progress":{"latestChange":"c"}}"#), None);
+        // A tool checks the task its arguments name, so the socket passes it.
+        let relate = r#"{"tool":"relate","session":"s1","arguments":{"kind":"blocks","task":2}}"#;
+        assert_eq!(own(relate), None);
+        assert_eq!(
+            own(r#"{"comment":"comment","on":"r","text":"Done","session":"s1"}"#),
+            None
+        );
+        let enveloped =
+            serde_json::json!({ "call": "c", "line": r#"{"session":"s1","event":"Stop"}"# });
+        assert_eq!(own(&enveloped.to_string()), None);
+        for refused in [
+            r#"{"session":"s2","event":"Stop"}"#,
+            r#"{"sandbox_refused":{"session":"s2","host":"a.com","port":443,"reason":"r"}}"#,
+            r#"{"act":"cancel","task":1}"#,
+            r#"{"comment":"comment","on":"r","text":"Done","session":"s2"}"#,
+            r#"{"task":2,"progress":{"latestChange":"c"}}"#,
+            r#"{"outside":{"tool":"progress","arguments":{}}}"#,
+        ] {
+            assert!(own(refused).is_some(), "{refused}");
+        }
+        // A session the database lacks owns no task, so a line that names one is refused.
+        let unknown = foreign_of(r#"{"task":1,"progress":{}}"#, "s3", |_| None);
+        assert!(unknown.is_some());
+    }
 
     #[test]
     fn a_persons_write_with_a_call_id_applies_between_two_steps_once() {

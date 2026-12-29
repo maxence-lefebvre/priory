@@ -81,13 +81,14 @@ pub(super) const ASK_INSTEAD: &str = r#"{"hookSpecificOutput":{"hookEventName":"
 
 pub(super) const DENY: &str = r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Priory runs this session unattended and never approves a permission prompt, so it denied this one. Go on without it. If the task cannot go on without it, call the ask or result tool of the priory MCP server."}}}"#;
 
-/// Claude Code settings whose hooks call `priory hook <event>`, that allow Priory's tools, deny the
+/// Claude Code settings whose hooks call `priory hook <event>`, `StopFailure` for a turn an API
+/// error ended among them, that allow Priory's tools, deny the
 /// built-in question tool in favour of `ask` (R6.4), deny every permission request (R7.2), report
 /// a permission prompt that shows anyway, turn off the auto mode setup offer, and turn off `@path`
 /// mentions, which read a file past the tool guard.
 pub(super) fn settings(exe: &Path, permissions: &serde_json::Value) -> String {
     let quoted = quote(exe);
-    let hooks: serde_json::Map<_, _> = ["SessionStart", "UserPromptSubmit", "Stop"]
+    let hooks: serde_json::Map<_, _> = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure"]
         .into_iter()
         .map(|event| {
             let command = format!("{quoted} hook {event}");

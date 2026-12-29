@@ -82,83 +82,116 @@ pub(crate) fn outside_refusal(
 ) -> rusqlite::Result<Option<String>> {
     let found = tx
         .query_row(
-            "SELECT asks.kind, asks.run IS NOT NULL, coalesce(asks.step, ''), asks.command IS NOT NULL,
-               coalesce(tasks.workflow, ''), coalesce(asks.session, '') = coalesce(?2, ''),
-               EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id),
-               asks.recommendation, asks.options
-             FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1",
-            params![ask, session],
-            |row| {
-                Ok((
-                    (
-                        row.get::<_, String>(0)?,
-                        row.get::<_, bool>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, bool>(3)?,
-                        row.get::<_, String>(4)?,
-                        row.get::<_, bool>(5)?,
-                    ),
-                    row.get::<_, bool>(6)?,
-                    row.get::<_, Option<String>>(7)?,
-                    row.get::<_, String>(8)?,
-                ))
-            },
+            &format!("SELECT {OUTSIDE_FACTS} FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1"),
+            [ask],
+            |row| OutsideFacts::read(row, 0),
         )
         .optional()?;
     // A missing ask is refused by `open_ask`, with the same words a person gets.
-    let Some(((kind, asked_by_agent, at, command, workflow, own), review, recommendation, options)) =
-        found
-    else {
-        return Ok(None);
-    };
-    if let Some(why) = crate::autopilot::kept_for_a_person(review, recommendation.as_deref()) {
-        return Ok(Some(why.to_owned()));
+    Ok(found.and_then(|facts| facts.refusal(session, text, workflows)))
+}
+
+/// The columns of `asks`, joined to its task as `tasks`, that `OutsideFacts::read` reads.
+pub(crate) const OUTSIDE_FACTS: &str = "asks.kind, asks.run IS NOT NULL, coalesce(asks.step, ''),
+  asks.command IS NOT NULL, coalesce(tasks.workflow, ''), asks.session,
+  EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id), asks.recommendation,
+  asks.options,
+  asks.id IN (SELECT holds.ask FROM holds WHERE holds.released IS NULL AND holds.ask IS NOT NULL),
+  EXISTS (SELECT 1 FROM audits WHERE audits.ask = asks.id)";
+
+/// What decides whether a session other than the person, or a lead, may decide an ask.
+pub(crate) struct OutsideFacts {
+    kind: String,
+    asked_by_agent: bool,
+    at: String,
+    command: bool,
+    workflow: String,
+    session: Option<String>,
+    review: bool,
+    recommendation: Option<String>,
+    options: Vec<String>,
+    held: bool,
+    audit: bool,
+}
+
+impl OutsideFacts {
+    /// The facts in the columns of `OUTSIDE_FACTS`, from column `from` of `row` on.
+    pub(crate) fn read(row: &rusqlite::Row, from: usize) -> rusqlite::Result<OutsideFacts> {
+        let options: String = row.get(from + 8)?;
+        Ok(OutsideFacts {
+            kind: row.get(from)?,
+            asked_by_agent: row.get(from + 1)?,
+            at: row.get(from + 2)?,
+            command: row.get(from + 3)?,
+            workflow: row.get(from + 4)?,
+            session: row.get(from + 5)?,
+            review: row.get(from + 6)?,
+            recommendation: row.get(from + 7)?,
+            options: serde_json::from_str(&options).expect("options are stored as JSON"),
+            held: row.get(from + 9)?,
+            audit: row.get(from + 10)?,
+        })
     }
-    let options: Vec<String> = serde_json::from_str(&options).expect("options are stored as JSON");
-    // Only the person knows whether they did what the answer says, as a lead's answer is told.
-    if let Some(text) = text.map(str::trim)
-        && (crate::autopilot::reports_an_act(text)
-            || meant(text, &options).is_some_and(|option| crate::autopilot::reports_an_act(option)))
-    {
-        return Ok(Some(format!(
-            "the answer {text:?} says a person did something"
-        )));
-    }
-    if kind == "outside" {
-        return Ok(match (command, own) {
-            (true, _) => Some("it carries a command".to_owned()),
-            // A session that put a question to the person cannot settle it for them.
-            (_, true) => Some("this session asked it".to_owned()),
-            _ => None,
-        });
-    }
-    if crate::hold::of_ask(tx, ask)?.is_some() || (kind == "agent" && !asked_by_agent) {
-        return Ok(Some("Priory asked it, not an agent".to_owned()));
-    }
-    if crate::audit::of(tx, ask)? {
-        return Ok(Some("it is an audit sample of auto_answer".to_owned()));
-    }
-    let Some(flow) = workflows.get(&workflow) else {
-        return Ok(Some(format!(
-            "its workflow {workflow} is no longer in the factory"
-        )));
-    };
-    if kind == "step" {
-        match flow.value.step(&at) {
-            Some(step) if step.debate.is_some() => {
-                return Ok(Some("it picks a debate's answer".to_owned()));
-            }
-            // An instruction only sends the plan back to its author, so a person still approves.
-            Some(step) if step.decides != Decider::Human => {
-                let options = PLAN_OPTIONS.map(str::to_owned);
-                return Ok(text
-                    .is_none_or(|text| meant(text, &options).is_some())
-                    .then(|| "it approves a graded plan".to_owned()));
-            }
-            _ => {}
+
+    /// Why `session`, or a lead with no session, may not answer the ask with `text`, or decide it
+    /// at all with no text.
+    pub(crate) fn refusal(
+        &self,
+        session: Option<&str>,
+        text: Option<&str>,
+        workflows: &Workflows,
+    ) -> Option<String> {
+        if let Some(why) =
+            crate::autopilot::kept_for_a_person(self.review, self.recommendation.as_deref())
+        {
+            return Some(why.to_owned());
         }
+        // Only the person knows whether they did what the answer says, as a lead's answer is told.
+        if let Some(text) = text.map(str::trim)
+            && (crate::autopilot::reports_an_act(text)
+                || meant(text, &self.options)
+                    .is_some_and(|option| crate::autopilot::reports_an_act(option)))
+        {
+            return Some(format!("the answer {text:?} says a person did something"));
+        }
+        if self.kind == "outside" {
+            let own = self.session.as_deref().unwrap_or_default() == session.unwrap_or_default();
+            return match (self.command, own) {
+                (true, _) => Some("it carries a command".to_owned()),
+                // A session that put a question to the person cannot settle it for them.
+                (_, true) => Some("this session asked it".to_owned()),
+                _ => None,
+            };
+        }
+        if self.held || (self.kind == "agent" && !self.asked_by_agent) {
+            return Some("Priory asked it, not an agent".to_owned());
+        }
+        if self.audit {
+            return Some("it is an audit sample of auto_answer".to_owned());
+        }
+        let Some(flow) = workflows.get(&self.workflow) else {
+            return Some(format!(
+                "its workflow {} is no longer in the factory",
+                self.workflow
+            ));
+        };
+        if self.kind == "step" {
+            match flow.value.step(&self.at) {
+                Some(step) if step.debate.is_some() => {
+                    return Some("it picks a debate's answer".to_owned());
+                }
+                // An instruction only sends the plan back to its author, so a person still approves.
+                Some(step) if step.decides != Decider::Human => {
+                    let options = PLAN_OPTIONS.map(str::to_owned);
+                    return text
+                        .is_none_or(|text| meant(text, &options).is_some())
+                        .then(|| "it approves a graded plan".to_owned());
+                }
+                _ => {}
+            }
+        }
+        explain::undelegable(&flow.value, &self.at, self.command)
     }
-    Ok(explain::undelegable(&flow.value, &at, command))
 }
 
 /// The lead a new ask of `task` at step `at` goes to: a `hands-off` task's lead, unless the ask
@@ -249,9 +282,19 @@ pub(super) fn lead_answer(
         return Ok(Ok(()));
     };
     let text = arguments["summary"].as_str().unwrap_or_default().trim();
-    let options: String = tx.query_row("SELECT options FROM asks WHERE id = ?1", [ask], |row| {
-        row.get(0)
-    })?;
+    // A take-back keeps the revision the lead was called for; a return to the person bumps it.
+    let (options, taken_back): (String, bool) = tx.query_row(
+        "SELECT options,
+           routed IS NULL AND answer IS NULL AND withdrawn IS NULL AND revision = ?2
+         FROM asks WHERE id = ?1",
+        params![ask, revision],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if taken_back {
+        return Ok(Err(format!(
+            "ask {ask} was taken back by a person, who answers it now. End with skipped"
+        )));
+    }
     let options: Vec<String> = serde_json::from_str(&options).expect("options are stored as JSON");
     // A person may answer an agent's ask in free text; a lead picks one of its options.
     if !options.is_empty() && !options.iter().any(|option| option == text) {
@@ -281,7 +324,7 @@ pub(super) fn lead_answer(
 }
 
 /// Drops the lead task still queued for `ask`, which a person answered or dismissed first.
-pub(super) fn drop_lead(tx: &Transaction, ask: i64, why: &str) -> rusqlite::Result<()> {
+pub(crate) fn drop_lead(tx: &Transaction, ask: i64, why: &str) -> rusqlite::Result<()> {
     let queued = tx
         .prepare(
             "SELECT id FROM tasks WHERE trigger = ?1 AND state = 'queued'
@@ -291,6 +334,24 @@ pub(super) fn drop_lead(tx: &Transaction, ask: i64, why: &str) -> rusqlite::Resu
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for task in queued {
         set(tx, task, "dropped", None, Some(why))?;
+    }
+    Ok(())
+}
+
+/// Drops each lead task of `ask` that has not ended and has no live run, whatever its state: a
+/// person took the ask back. A running one goes on, and its answer is refused.
+pub(crate) fn drop_idle_leads(tx: &Transaction, ask: i64, why: &str) -> rusqlite::Result<()> {
+    let idle = tx
+        .prepare(
+            "SELECT id FROM tasks WHERE trigger = ?1
+               AND state NOT IN ('done', 'failed', 'dropped')
+               AND key LIKE 'priory:ask:' || ?2 || ':%'
+               AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id AND runs.ended IS NULL)",
+        )?
+        .query_map(params![LEAD_TRIGGER, ask], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for task in idle {
+        crate::hold::drop_task(tx, task, why)?;
     }
     Ok(())
 }

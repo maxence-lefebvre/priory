@@ -77,7 +77,8 @@ waits on anything else keeps its row. `priory desk` adds their count to the line
 ``spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for
 the next day; 2 queued tasks wait for it; see them with `priory queue` ``. `priory desk --json`
 and `/api/desk` carry them in `spend_caps`. Once the cap clears, each task still queued shows as
-its own row again.
+its own row again, marked `returned` for a day (see
+[desk.md](desk.md#returned-from-a-fold)).
 
 A lead's or an investigator's task waits too, though the pause, the review limit and `max_running`
 let it pass. It would spend past the cap, and the task it answers could not use the answer yet. A
@@ -237,6 +238,9 @@ Outside its `when`, a cap holds nothing. A running task always carries on, and a
 waits for a usage cap: it uses another plan. A snapshot of an account billed by use,
 `{"at": ..., "api": "API"}`, has no plan windows, so the cap holds nothing, and a browser subscribed
 to notifications gets one notification that says so.
+While a usage cap holds, the desk folds the `queue` rows of the tasks that wait on it under its
+line, as for a dollar cap: `spend_caps` carries an entry with `cap` `usage.<window>`, such as
+`usage.seven_day`. A task folds by the window its stored reason names.
 A task starts only while every cap that covers it, dollar or usage, allows it. The
 [keep-busy picker](runs.md#keep-busy) requests no task while any usage cap holds, whatever the
 picked task's agent.

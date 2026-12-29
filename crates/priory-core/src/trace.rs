@@ -400,25 +400,47 @@ pub(crate) fn summarized(
     )
 }
 
+/// The pull request a guide's run read, and the task that holds it, if one does.
+pub(crate) struct Guided<'a> {
+    pub(crate) task: Option<i64>,
+    pub(crate) repo: &'a str,
+    pub(crate) pr: i64,
+}
+
 /// Appends a `factory.guide.called` record for the run that wrote, or failed to write, a review
-/// guide of `task`'s pull request.
+/// guide: with the task fields of the task that holds the pull request, else with the pull
+/// request's repository and number, so the factory's caps and costs still count it.
 pub(crate) fn guided(
     tx: &Transaction,
     trace: &Trace,
-    task: i64,
+    of: &Guided,
     status: &str,
     model: &str,
     usage: crate::handler::Usage,
 ) -> rusqlite::Result<()> {
-    one_shot(
-        tx,
-        trace,
-        "factory.guide.called",
-        task,
-        status,
-        model,
-        usage,
-    )
+    const KIND: &str = "factory.guide.called";
+    if let Some(task) = of.task {
+        return one_shot(tx, trace, KIND, task, status, model, usage);
+    }
+    let time: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+        row.get(0)
+    })?;
+    let mut data = json!({
+        "factory": trace.factory.name,
+        "factory_revision": trace.revision,
+        "repo": of.repo,
+        "pull_request": of.pr,
+        "status": status,
+        "harness": "claude-code",
+        "model": usage.model.as_deref().unwrap_or(model),
+        "machine": trace.machine,
+        "tokens": usage.tokens,
+        "cost_usd": usage.cost_usd,
+    });
+    if let Value::Object(fields) = &mut data {
+        fields.retain(|_, value| !value.is_null());
+    }
+    append(tx, trace, KIND, &time, data)
 }
 
 fn one_shot(
@@ -653,6 +675,40 @@ pub(crate) fn kept_stopped(
         fields.retain(|_, value| !value.is_null());
     }
     append(tx, trace, "factory.kept.stopped", &time, data)
+}
+
+/// Appends a `factory.sandbox.refused` record: the proxy of the jailed run `run` refused a
+/// connection to `host` on `port` for `reason`, which `asker` in the jail opened.
+pub(crate) fn sandbox_refused(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    refused: &crate::sandbox_net::Refused,
+) -> rusqlite::Result<()> {
+    let (task, workflow, step, key, time): (i64, String, String, String, String) = tx.query_row(
+        "SELECT tasks.id, tasks.workflow, runs.step, tasks.key, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.id = ?1",
+        [run],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    )?;
+    let mut data = json!({
+        "factory": trace.factory.name,
+        "factory_revision": trace.revision,
+        "workflow": workflow,
+        "task": task.to_string(),
+        "key": key,
+        "run": run.to_string(),
+        "step": step,
+        "machine": trace.machine,
+        "host": refused.host,
+        "port": refused.port,
+        "reason": refused.reason,
+        "asker": refused.asker,
+    });
+    if let Value::Object(fields) = &mut data {
+        fields.retain(|_, value| !value.is_null());
+    }
+    append(tx, trace, "factory.sandbox.refused", &time, data)
 }
 
 /// Appends a `factory.ask.auto_answered` record: the daemon answered ask `ask` of `run`, at its
