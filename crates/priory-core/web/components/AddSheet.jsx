@@ -7,6 +7,7 @@ import { cache, refresh } from "../data.js";
 import { useStore } from "../hooks/useData.js";
 import { keyOf, newest } from "../queries.js";
 import { request } from "../reads/request.js";
+import { history } from "../router.js";
 import { api, post, session, signOut } from "../session.js";
 import { store } from "../store.js";
 import { taskLabel, workStep } from "../tasks.js";
@@ -20,6 +21,11 @@ export const changeAdd = (part) => adding.set({ ...adding.get(), ...part });
 
 const sheet = () => document.getElementById("add");
 export const addOpen = () => sheet().open;
+
+// A change of page, such as Back, closes the sheet rather than leave it over another page; the draft stays.
+history.subscribe(() => {
+  if (sheet()?.open) sheet().close();
+});
 
 // Only an unsent draft keeps its phase across a reload, so it still asks before it sends.
 export function keepDraft() {

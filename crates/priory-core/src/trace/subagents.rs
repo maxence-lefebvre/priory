@@ -30,11 +30,12 @@ pub(super) fn account(
     model: Option<&str>,
 ) -> rusqlite::Result<Usage> {
     let saved = tx
-        .query_row("SELECT subagents FROM runs WHERE id = ?1", [run], |row| {
-            row.get::<_, Option<String>>(0)
-        })
+        .query_row(
+            "SELECT offsets FROM subagent_reads WHERE run = ?1",
+            [run],
+            |row| row.get::<_, String>(0),
+        )
         .optional()?
-        .flatten()
         .and_then(|text| serde_json::from_str::<Offsets>(&text).ok());
     let Some(saved) = saved else {
         skip(tx, trace, run, path)?;
@@ -79,7 +80,8 @@ fn read(trace: &Trace, path: &Path, saved: Option<&Offsets>) -> (Vec<Usage>, Off
 
 fn save(tx: &Transaction, run: i64, ends: &Offsets) -> rusqlite::Result<()> {
     tx.execute(
-        "UPDATE runs SET subagents = ?2 WHERE id = ?1",
+        "INSERT INTO subagent_reads (run, offsets) VALUES (?1, ?2)
+         ON CONFLICT (run) DO UPDATE SET offsets = excluded.offsets",
         params![run, json!(ends).to_string()],
     )?;
     Ok(())

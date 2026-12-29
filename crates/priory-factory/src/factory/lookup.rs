@@ -235,6 +235,11 @@ impl Factory {
         notify.is_some_and(|notify| notify.desktop)
     }
 
+    /// Whether the daemon skips the steps of a pass that have nothing new to read.
+    pub fn skip_quiet(&self) -> bool {
+        (self.settings.as_ref()).is_some_and(|settings| settings.value.daemon.skip_quiet)
+    }
+
     /// How long an unacknowledged desk item waits before it notifies again.
     pub fn desk_repeat(&self) -> Duration {
         self.settings

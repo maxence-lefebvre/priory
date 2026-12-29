@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aheadOf, authorOf, namesOf, outsideOf, scoreOf, startsOnOpen, stateOf, stationsOf, stepsOf, unshownOf } from "./guide.js";
+import { aheadOf, authorOf, costWords, namesOf, outsideOf, scoreOf, startsOnOpen, stateOf, stationsOf, stepsOf, unshownOf } from "./guide.js";
 
 const NONE = { state: "none", head: "a".repeat(40), reason: "no guide was asked for at this head" };
 const opening = (more) => ({ read: NONE, lines: 612, auto: true, merged: false, ...more });
@@ -107,4 +107,18 @@ test("a guide for an older push is behind the screen, also before the page saw w
   assert.equal(aheadOf(guideAt(a, c), b, false), false);
   assert.equal(aheadOf(guideAt(a, c), b, null), false);
   assert.equal(aheadOf(guideAt(a, a), a, null), false);
+});
+
+test("a press names the run's model and where the five-hour window stands, and nothing it cannot read", () => {
+  const window = (more) => ({ accounts: [{ account: "default", api: false, windows: [{ window: "five_hour", used: 41.4, state: "fresh", cap: null, ...more }] }] });
+  assert.equal(costWords("haiku", null).run, "A guide is one run of haiku, about a minute and 32k tokens. Nothing starts until you press.");
+  assert.equal(costWords("haiku", null).window, null);
+  assert.equal(costWords("haiku", undefined).window, "Reading where the usage limits stand.");
+  assert.equal(costWords("haiku", window()).window, "The five-hour usage window is at 41%.");
+  assert.equal(costWords("haiku", window({ cap: { ceiling: 80, when: null, applies: true } })).window, "The five-hour usage window is at 41%; runs wait at 80%.");
+  // A cap whose hours do not hold now holds no run.
+  assert.equal(costWords("haiku", window({ cap: { ceiling: 80, when: "mon-fri 08:00-18:00 UTC", applies: false } })).window, "The five-hour usage window is at 41%.");
+  assert.equal(costWords("haiku", window({ state: "stale" })).window, "The five-hour usage window is at 41%, in an older reading.");
+  assert.equal(costWords("haiku", window({ used: null, state: "none" })).window, null);
+  assert.equal(costWords("haiku", { accounts: [{ api: true, windows: [] }] }).window, "This account is billed by use: the run is paid by its tokens.");
 });

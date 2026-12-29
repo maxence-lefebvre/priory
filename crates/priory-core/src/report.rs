@@ -637,7 +637,8 @@ pub fn costs(
             "coalesce(json_extract(trace.event, '$.data.machine'),
                (SELECT name FROM runner WHERE id = 1), '-')"
         }
-        "repo" => "coalesce(tasks.repo, '-')",
+        // A guide of a pull request no task holds names its repository itself.
+        "repo" => "coalesce(tasks.repo, json_extract(trace.event, '$.data.repo'), '-')",
         "lane" => "coalesce(tasks.lane, '-')",
         "task" => "coalesce(tasks.key, '-')",
         _ => return Err(format!("--by {by:?} is none of {}", BY.join(", "))),

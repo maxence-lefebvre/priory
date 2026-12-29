@@ -417,13 +417,17 @@ pub(crate) fn spent_by_label(
             windows[1] += dollars;
         }
     }
-    // An open step's tokens count in a window by when each part of them was read.
+    // An open step's tokens count in a window by when each part of them was read. The 1 hour
+    // writes come in rows of their own, which price only the difference from a 5 minute write.
     let mut statement = db.prepare(
-        "SELECT json_extract(tasks.labels, ?3), step_tokens.time, tasks.workflow, tasks.step,
-           tasks.model, step_tokens.input, step_tokens.output, step_tokens.cache_read,
-           step_tokens.cache_write, step_tokens.cache_write_1h
-         FROM step_tokens JOIN tasks ON tasks.id = step_tokens.task
-         WHERE step_tokens.time >= ?1 AND step_tokens.time <= ?2 AND tasks.tokens IS NOT NULL
+        "SELECT json_extract(tasks.labels, ?3), read.time, tasks.workflow, tasks.step,
+           tasks.model, read.input, read.output, read.cache_read, read.cache_write,
+           read.cache_write_1h
+         FROM (SELECT task, time, input, output, cache_read, cache_write, 0 AS cache_write_1h
+               FROM step_tokens
+               UNION ALL SELECT task, time, 0, 0, 0, 0, cache_write_1h FROM step_tokens_1h) AS read
+         JOIN tasks ON tasks.id = read.task
+         WHERE read.time >= ?1 AND read.time <= ?2 AND tasks.tokens IS NOT NULL
          AND tasks.state NOT IN ('done', 'failed', 'dropped')
          AND json_extract(tasks.labels, ?3) IS NOT NULL",
     )?;
@@ -887,8 +891,9 @@ pub(crate) fn at_cap(db: &Connection, book: &Book) -> rusqlite::Result<Vec<Scope
     Ok(scopes)
 }
 
-/// Each day or week cap reached: its id, its desk line, and the start and the period part of the
-/// reason that `waits` stores for a task it holds. The reason's spend grows, so it is left out.
+/// Each day or week cap reached and each usage cap that holds: its id, its desk line, and the
+/// start and the period or window part of the reason a task it holds stores. The reason's spend or
+/// reading changes, so it is left out.
 pub(crate) fn reached_waits(db: &Connection) -> rusqlite::Result<Vec<[String; 4]>> {
     let reached: Vec<(String, String)> = db
         .prepare("SELECT cap, line FROM spend_reached ORDER BY cap")?
@@ -898,6 +903,12 @@ pub(crate) fn reached_waits(db: &Connection) -> rusqlite::Result<Vec<[String; 4]
         .into_iter()
         .filter_map(|(cap, line)| {
             let (scope, period) = cap.rsplit_once('.')?;
+            // `usage cap: seven_day at 41% ...` or `usage cap: no seven_day reading ...`.
+            if scope == "usage" {
+                let start = "waits: usage cap: ".to_owned();
+                let part = format!(" {period} ");
+                return Some([cap, line, start, part]);
+            }
             let scope = match scope {
                 "factory" => "factory".to_owned(),
                 _ => match scope.split_once(':')? {

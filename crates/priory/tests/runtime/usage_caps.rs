@@ -142,7 +142,8 @@ fn usage_cap_on_a_stale_reading_makes_a_new_run_wait() {
         "{reason}"
     );
     assert!(
-        desk_line(&setup).ends_with("; new runs wait for a new one"),
+        // The desk adds the count of the queued tasks the cap folds.
+        desk_line(&setup).contains("; new runs wait for a new one"),
         "{reason}"
     );
 }

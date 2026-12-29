@@ -107,7 +107,7 @@ pub(crate) fn send(
         "agent": agent,
         "model": data["model"],
         "machine": data["machine"],
-        "repo": repo,
+        "repo": repo.or_else(|| data["repo"].as_str().map(str::to_owned)),
         "lane": data["lane"].as_str().map(str::to_owned).or(lane),
         "tokens": tokens.is_object().then(|| {
             let mut counts = json!({

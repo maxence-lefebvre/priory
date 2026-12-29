@@ -157,7 +157,7 @@ fn a_run_from_before_subagents_were_read_starts_counting_them_at_its_next_read()
     let path = main.to_str().unwrap();
     let tx = db.transaction().unwrap();
     begin(&tx, &trace, 1, Some(path)).unwrap();
-    tx.execute("UPDATE runs SET subagents = NULL WHERE id = 1", [])
+    tx.execute("DELETE FROM subagent_reads WHERE run = 1", [])
         .unwrap();
     append_to(
         &folder.join("agent-a.jsonl"),
