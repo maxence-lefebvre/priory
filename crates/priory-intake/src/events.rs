@@ -1687,7 +1687,7 @@ pub struct CostTokens {
     pub cache_read: Option<i64>,
     pub cache_write: Option<i64>,
     /// The part of `cache_write` the cache keeps for 1 hour; absent when none.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_write_1h: Option<i64>,
 }
 
