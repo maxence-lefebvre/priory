@@ -655,6 +655,11 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         compact_idle(&db, &trace, &home, &scope, fetched)?;
         ticks::profiled_part("gauge::time_out");
         pass!(locked, crate::gauge::time_out(&mut db, &trace));
+        ticks::profiled_part("api_errors::tick");
+        // Committed first, so a crash before the kill leaves an ended run, not a lost one.
+        for tmux in pass!(locked, crate::api_errors::tick(&mut db, &trace)) {
+            runtime::kill(&tmux);
+        }
         ticks::profiled_part("handle_stalls");
         handle_stalls(&mut db, &trace, &home, &mut stalls)?;
         drop(asking);

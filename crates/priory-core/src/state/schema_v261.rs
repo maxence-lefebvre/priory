@@ -174,3 +174,18 @@ pub(super) const SCHEMA_266: &str = concat!(
     "PRAGMA user_version = 266;
 "
 );
+
+// Each task whose last turn an API error ended, with no turn that ended well since: its run, the
+// error, how many such turns in a row, when the daemon types its carry-on prompt, or the reason
+// it blocks the task with. A release before it never fires `StopFailure`, so it writes no row.
+// No foreign key, so a release before it may delete a task or run the row names.
+pub(super) const SCHEMA_267: &str = "CREATE TABLE IF NOT EXISTS api_errors (
+  task     INTEGER PRIMARY KEY,
+  run      INTEGER NOT NULL,
+  error    TEXT NOT NULL,
+  count    INTEGER NOT NULL DEFAULT 1,
+  retry_at TEXT,
+  blocks   TEXT
+);
+PRAGMA user_version = 267;
+";

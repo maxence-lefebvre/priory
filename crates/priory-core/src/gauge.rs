@@ -485,6 +485,7 @@ mod tests {
             transcript: None,
             thread: None,
             source: None,
+            error: None,
         };
         crate::state::signal(&mut db, &signal, None, &trace, &|_| false).unwrap();
         db.execute(
@@ -625,6 +626,7 @@ mod tests {
             transcript: Some("/t/s.jsonl".into()),
             thread: None,
             source: source.map(Into::into),
+            error: None,
         };
         crate::state::signal(db, &signal, None, trace, &|_| false).unwrap();
     }

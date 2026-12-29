@@ -2,6 +2,7 @@ pub mod abbots;
 pub mod ack;
 mod adopt;
 pub mod aggregate;
+pub mod api_errors;
 mod attach;
 mod audit;
 pub mod autopilot;
