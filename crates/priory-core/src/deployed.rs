@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 mod unreadable;
 
-pub(crate) use unreadable::answered;
+pub(crate) use unreadable::{answered, leave};
 
 /// One deployment's newest state, from the intake.
 pub(crate) const STATUS: &str = "github.deployment.status";

@@ -869,9 +869,16 @@ next poll tries again, and no hold shows it. The reason stays while the intake k
 Once an environment has stayed unreadable for an hour, the daemon asks a person once, whether or
 not the commit was ever seen live. Every open hold on that repository and environment shares that
 one ask, named `deploy-unreadable-<task>-<hold>`, and a hold made later joins it. The question
-names the cause and its fix, then the tasks that wait, at most 10. For a hold whose commit was
-deployed it adds `so a rollback would go unseen`. Its options are `release` and `drop`, which apply
-to every hold that shares it. For the `environment` cause it also offers `wait on <name>` for up to
+names the cause and its fix, then the tasks that wait, at most 10, then how many more it acts on.
+For a hold whose commit was deployed it adds `so a rollback would go unseen`. Its options are
+`release` and `drop`, which apply to every hold that shares it.
+
+The question always names the holds that the answer acts on, and the newest cause. A hold that
+joins or leaves, or a cause that changes, rewrites it and raises its revision, so an answer to the
+older text is refused. A hold that leaves, released by hand, met, or as its task is cancelled or
+dropped, leaves the ask open for the others, and moves it to a task that still waits when the
+ask was its task's. When the ask closes in another way, as when its task ends by itself or an
+answer is none of its options, the next pass asks again about the holds that still wait. For the `environment` cause it also offers `wait on <name>` for up to
 5 of the repository's environments: that answer moves each hold to that environment, and the hold
 waits there as a new one would. Every task stays held until the answer. When the intake reads the
 environment again, the daemon withdraws the ask, and each hold goes on by itself: a hold whose

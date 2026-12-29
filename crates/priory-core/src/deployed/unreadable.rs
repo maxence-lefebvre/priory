@@ -145,21 +145,30 @@ pub(super) fn refused(
 }
 
 /// Asks a person once about each environment that stayed unreadable for `ASK_UNREADABLE_MINUTES`
-/// since its outage began,
-/// whether or not its commits were ever seen live. Every open hold on it shares the one ask, a
-/// hold made later too.
+/// since its outage began, whether or not its commits were ever seen live. Every open hold on it
+/// shares the one ask. A hold that joins or leaves rewrites its question and raises its revision,
+/// so an answer to the old text is refused. A hold whose ask closed without an answer for it, as
+/// when the ask's task ended, is asked about again.
 pub(super) fn ask(tx: &Transaction) -> rusqlite::Result<()> {
     let causes: Vec<(String, String)> = tx
         .prepare(
             "SELECT DISTINCT d.repo, d.environment FROM holds JOIN deploy_holds AS d ON d.hold = holds.id
              JOIN tasks ON tasks.id = holds.task
-             WHERE holds.released IS NULL AND holds.met IS NULL AND holds.ask IS NULL
+             WHERE holds.released IS NULL AND holds.met IS NULL
              AND tasks.state = 'held' AND d.unreadable IS NOT NULL
              ORDER BY d.repo, d.environment",
         )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (repo, environment) in causes {
+        tx.execute(
+            "UPDATE holds SET ask = NULL WHERE id IN (SELECT holds.id FROM deploy_holds AS d
+               JOIN holds ON holds.id = d.hold JOIN asks ON asks.id = holds.ask
+               WHERE d.repo = ?1 AND d.environment = ?2 AND holds.released IS NULL
+               AND holds.met IS NULL AND substr(asks.name, 1, length(?3)) = ?3
+               AND (asks.answer IS NOT NULL OR asks.withdrawn IS NOT NULL))",
+            params![repo, environment, NAME],
+        )?;
         let Some(outage) = outage(tx, &repo, &environment)? else {
             continue;
         };
@@ -173,37 +182,54 @@ pub(super) fn ask(tx: &Transaction) -> rusqlite::Result<()> {
         if !long {
             continue;
         }
-        let open: Option<i64> = tx
+        let open: Option<(i64, String, String, i64)> = tx
             .query_row(
-                "SELECT asks.id FROM asks JOIN holds ON holds.ask = asks.id
-                 JOIN deploy_holds AS d ON d.hold = holds.id
+                "SELECT asks.id, asks.question, asks.options, asks.task FROM asks
+                 JOIN holds ON holds.ask = asks.id JOIN deploy_holds AS d ON d.hold = holds.id
                  WHERE d.repo = ?1 AND d.environment = ?2 AND substr(asks.name, 1, length(?3)) = ?3
                  AND asks.answer IS NULL AND asks.withdrawn IS NULL AND holds.released IS NULL
                  LIMIT 1",
                 params![repo, environment, NAME],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
-        let waiting = waiting(tx, &repo, &environment)?;
+        let waiting = waiting(tx, &repo, &environment, open.as_ref().map(|open| open.0))?;
         let Some(first) = waiting.first() else {
             continue;
         };
+        let question = question(&repo, &environment, &outage, &waiting);
+        let options =
+            serde_json::to_string(&options(&environment, &outage)).expect("options serialize");
         let ask = match open {
-            Some(ask) => ask,
             None => {
-                let question = question(&repo, &environment, &outage, &waiting);
-                let options = options(&environment, &outage);
                 tx.execute(
                     "INSERT INTO asks (task, step, kind, question, options, name)
                      SELECT id, step, 'agent', ?2, ?3, ?4 FROM tasks WHERE id = ?1",
                     params![
                         first.task,
                         question,
-                        serde_json::to_string(&options).expect("options serialize"),
+                        options,
                         format!("{NAME}{}-{}", first.task, first.hold)
                     ],
                 )?;
                 tx.last_insert_rowid()
+            }
+            Some((ask, asked, offered, owner)) => {
+                if asked != question || offered != options {
+                    tx.execute(
+                        "UPDATE asks SET revision = revision + 1, question = ?2, options = ?3
+                         WHERE id = ?1",
+                        params![ask, question, options],
+                    )?;
+                }
+                if !waiting.iter().any(|one| one.task == owner) {
+                    tx.execute(
+                        "UPDATE asks SET task = ?2, step = (SELECT step FROM tasks WHERE id = ?2)
+                         WHERE id = ?1",
+                        params![ask, first.task],
+                    )?;
+                }
+                ask
             }
         };
         for one in &waiting {
@@ -216,7 +242,44 @@ pub(super) fn ask(tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// An open hold on an unreadable environment with no ask yet.
+/// Detaches the hold `hold`, which is met or whose task ends, from the ask it shares with the open
+/// holds of other tasks, so that ask stays open for them. It moves the ask to one of their tasks
+/// when it was its task's. The next pass rewrites the question without it.
+pub(crate) fn leave(tx: &Transaction, hold: i64) -> rusqlite::Result<()> {
+    let shared: Option<(i64, i64, i64)> = tx
+        .query_row(
+            "SELECT asks.id, asks.task, holds.task FROM holds JOIN asks ON asks.id = holds.ask
+             WHERE holds.id = ?1 AND substr(asks.name, 1, length(?2)) = ?2
+             AND asks.answer IS NULL AND asks.withdrawn IS NULL",
+            params![hold, NAME],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((ask, owner, task)) = shared else {
+        return Ok(());
+    };
+    let other: Option<i64> = tx
+        .query_row(
+            "SELECT task FROM holds WHERE ask = ?1 AND task != ?2 AND released IS NULL
+             AND met IS NULL ORDER BY id LIMIT 1",
+            params![ask, task],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(other) = other else {
+        return Ok(());
+    };
+    tx.execute("UPDATE holds SET ask = NULL WHERE id = ?1", [hold])?;
+    if owner == task {
+        tx.execute(
+            "UPDATE asks SET task = ?2, step = (SELECT step FROM tasks WHERE id = ?2) WHERE id = ?1",
+            params![ask, other],
+        )?;
+    }
+    Ok(())
+}
+
+/// An open hold on an unreadable environment, with no ask yet or with the open ask `ask`.
 struct Waiting {
     hold: i64,
     task: i64,
@@ -224,15 +287,20 @@ struct Waiting {
     deployed: Option<String>,
 }
 
-fn waiting(tx: &Transaction, repo: &str, environment: &str) -> rusqlite::Result<Vec<Waiting>> {
+fn waiting(
+    tx: &Transaction,
+    repo: &str,
+    environment: &str,
+    ask: Option<i64>,
+) -> rusqlite::Result<Vec<Waiting>> {
     tx.prepare(
         "SELECT holds.id, holds.task, d.sha, d.pull_request, d.deployed
          FROM holds JOIN deploy_holds AS d ON d.hold = holds.id JOIN tasks ON tasks.id = holds.task
          WHERE d.repo = ?1 AND d.environment = ?2 AND d.unreadable IS NOT NULL
-         AND holds.released IS NULL AND holds.met IS NULL AND holds.ask IS NULL
+         AND holds.released IS NULL AND holds.met IS NULL AND (holds.ask IS NULL OR holds.ask = ?3)
          AND tasks.state = 'held' ORDER BY holds.id",
     )?
-    .query_map(params![repo, environment], |row| {
+    .query_map(params![repo, environment, ask], |row| {
         let what = match row.get::<_, Option<String>>(2)? {
             Some(sha) => format!("commit {repo} {}", super::short(&sha)),
             None => format!(
@@ -291,7 +359,10 @@ fn question(repo: &str, environment: &str, outage: &Outage, waiting: &[Waiting])
         })
         .collect();
     if waiting.len() > LISTED {
-        tasks.push(format!("{} more", waiting.len() - LISTED));
+        tasks.push(format!(
+            "{} more tasks wait on it too, and the answer acts on them as well",
+            waiting.len() - LISTED
+        ));
     }
     let choice = match waiting.len() {
         1 => "Release the task, or drop it?",
@@ -438,6 +509,32 @@ mod tests {
         }
         let tx = db.transaction().unwrap();
         refused(&tx, "acme/shop", environment).unwrap()
+    }
+
+    #[test]
+    fn a_question_past_ten_holds_says_the_answer_acts_on_the_rest_too() {
+        let outage = Outage {
+            error: "Bad credentials (HTTP 401)".to_owned(),
+            cause: Some("token".to_owned()),
+            permission: None,
+            since: "2026-12-24T10:00:00Z".to_owned(),
+            environments: None,
+        };
+        let waiting: Vec<Waiting> = (1..=13)
+            .map(|task| Waiting {
+                hold: task,
+                task,
+                what: "commit acme/shop 18e5f79".to_owned(),
+                deployed: None,
+            })
+            .collect();
+        let asked = question("acme/shop", "production", &outage, &waiting);
+        assert!(asked.contains("task 10 waits on"), "{asked}");
+        assert!(!asked.contains("task 11 waits on"), "{asked}");
+        assert!(
+            asked.contains("3 more tasks wait on it too, and the answer acts on them as well"),
+            "{asked}"
+        );
     }
 
     #[test]
