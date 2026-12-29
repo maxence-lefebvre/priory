@@ -287,6 +287,31 @@ fn an_approval_carries_over_once_to_the_first_request_that_named_it() {
 }
 
 #[test]
+fn an_approval_bound_to_a_request_that_made_no_task_carries_over_to_the_next_one() {
+    let mut setup = Setup::carrying("carry-unmade", PLAN);
+    setup.asked(&[("plan.md", PLAN)], json!({}));
+    setup.answer_with(1, APPROVE).unwrap();
+    let approved = ApprovedBy {
+        runner: None,
+        ask: 1,
+    };
+    let joined = request("cli:7", &approved);
+    setup.requested_as(&joined, &approved);
+    // It joined an active task of its key, so it made none.
+    setup
+        .db
+        .execute(
+            "INSERT INTO inbox (id, type, time, data, links, outcome)
+             VALUES (?1, ?2, '2026-11-01T00:00:00Z', '{}', '[]', 'coalesced')",
+            params![joined.id.to_string(), crate::route::TASK_REQUESTED],
+        )
+        .unwrap();
+    setup.requested_by("cli:7", None);
+
+    assert_eq!(setup.judged(), None);
+}
+
+#[test]
 fn a_step_that_marks_no_approving_option_asks() {
     let mut setup = approved("carry-unmarked-step");
     let flow = &mut setup.factory.workflows.get_mut("groom").unwrap().value;
