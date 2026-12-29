@@ -74,7 +74,14 @@ fn journal(db: &Connection, id: &str, at: &str) {
 
 fn read(db: &Connection, query: &str) -> Value {
     let asked = Asked::of(query).unwrap();
-    page(db, &Book::default(), &asked, NOW.parse().unwrap()).unwrap()
+    page(
+        db,
+        &Book::default(),
+        &Default::default(),
+        &asked,
+        NOW.parse().unwrap(),
+    )
+    .unwrap()
 }
 
 fn lines(page: &Value) -> Vec<String> {
@@ -111,6 +118,7 @@ fn each_kind_lists_what_falls_in_the_range_newest_first() {
     assert_eq!(
         lines(&page),
         [
+            "answer \"Ship it?\"",
             "merge \"o/r#9 merged\"",
             "report \"intake: in\"",
             "merge \"o/r#1 merged\"",
@@ -120,14 +128,56 @@ fn each_kind_lists_what_falls_in_the_range_newest_first() {
             "auto \"Ship it?\"",
         ]
     );
-    assert_eq!(page["items"][0]["runner"], "laptop");
-    assert_eq!(page["items"][2]["key"], "cli:b");
+    assert_eq!(
+        (&page["items"][0]["by"], &page["items"][0]["person"]),
+        (&json!("cli"), &Value::Null)
+    );
+    assert_eq!(page["items"][1]["runner"], "laptop");
+    assert_eq!(page["items"][3]["key"], "cli:b");
     assert_eq!(page["failures"][0]["line"], "tests failed");
     assert_eq!(page["failed"], 1);
     assert_eq!(
         (&page["more"], &page["next"]),
         (&json!(false), &Value::Null)
     );
+}
+
+#[test]
+fn a_seen_press_lists_who_saw_what_and_an_auto_answer_says_why_it_cannot_be_overturned() {
+    let db = state();
+    answered(&db, 5, "auto", "2026-12-22T10:00:00Z");
+    answered(&db, 6, "cli", "2026-12-22T11:00:00Z");
+    db.execute(
+        "INSERT INTO trace (id, type, time, event) VALUES ('t1', 'factory.desk.acknowledged',
+           '2026-12-22T12:00:00.000Z', json_object('data', json_object('task', '1', 'key', 'cli:a',
+             'item', json_object('kind', 'failed', 'id', '1'), 'priority', 'alarm', 'by', 'ana')))",
+        [],
+    )
+    .unwrap();
+
+    let page = read(&db, "since=2026-12-20T00:00:00Z");
+
+    assert_eq!(
+        lines(&page),
+        [
+            "seen \"failed 1\"",
+            "answer \"Ship it?\"",
+            "auto \"Ship it?\"",
+        ]
+    );
+    let seen = &page["items"][0];
+    assert_eq!((&seen["person"], &seen["task"]), (&json!("ana"), &json!(1)));
+    assert_eq!(seen["item"], json!({ "kind": "failed", "id": "1" }));
+    assert_eq!(
+        page["items"][1]["overturn_refusal"],
+        "ask 6 was answered by cli, not auto: only an auto answer can be overturned"
+    );
+    // Task 1 failed: nobody would hear the overturn.
+    assert_eq!(page["items"][2]["overturn_refusal"], "task 1 is failed");
+    db.execute("UPDATE tasks SET state = 'running' WHERE id = 1", [])
+        .unwrap();
+    let page = read(&db, "since=2026-12-20T00:00:00Z");
+    assert_eq!(page["items"][2]["overturn_refusal"], Value::Null);
 }
 
 #[test]

@@ -580,3 +580,39 @@ fn the_links_endpoint_lists_the_factorys_links_in_file_order_then_the_built_in_o
     succeeded(&cli);
     assert_eq!(serde_json::from_slice::<Value>(&cli.stdout).unwrap(), links);
 }
+
+#[test]
+fn a_bulk_hand_over_with_no_daemon_sends_nothing_and_lists_every_ask_as_unsent() {
+    let mut setup = Setup::new("handovers-no-daemon", SERVE);
+    setup.asleep_on_ask();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let asks = json!([{ "id": 1, "revision": 2 }, { "id": 2, "revision": 1 }]);
+
+    let (status, reply) = post(
+        &address,
+        "/api/handovers",
+        "",
+        &json!({ "asks": asks }).to_string(),
+    );
+    let blank = post(
+        &address,
+        "/api/handovers",
+        "",
+        &json!({ "asks": asks, "person": " " }).to_string(),
+    );
+    let blank_one = post(
+        &address,
+        "/api/asks/1/handover",
+        "",
+        r#"{"revision": 2, "person": ""}"#,
+    );
+
+    assert_eq!(status, 200, "{reply}");
+    let reply: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(
+        reply,
+        json!({ "handed": [], "refused": [], "unknown": [], "unsent": [1, 2] })
+    );
+    assert_eq!(blank.0, 400, "{}", blank.1);
+    assert_eq!(blank_one.0, 400, "{}", blank_one.1);
+}

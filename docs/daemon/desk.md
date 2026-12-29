@@ -559,6 +559,26 @@ values. So:
 - a blocked task that fails is a new `failed` item;
 - a `pattern` with a new match, and a new failed `delivery`, have a new `since`.
 
+The web view sends Seen with `hold_ms` and `call`, so the press can be undone. The daemon stores
+it in `pending_acts` and applies it at its deadline, also after a restart, unless
+`DELETE /api/ack/{call}` withdraws it first. Until then the item's `pending_seen` holds its `call`,
+`person`, `due` and `left_ms`, so every device shows the undo. A Seen that the item can no longer
+take at its deadline, such as one whose item left the desk, is refused and posts a report line
+([serve-writes.md](../reference/serve-writes.md#held-seen-and-hand-over)). A held Seen keeps the item's `mark`, so an
+alarm that came back as a new one before the deadline is refused too: the person never saw it.
+
+## Returned from a fold
+
+A cause folds the items it explains: a pause, a spend or usage cap, the log's cut and a failing
+intake source (see [Intake banner](#intake-banner)). Each daemon pass records what each cause
+folds. When a cause clears, each item it folded that is still waiting comes back with
+`returned`, `{"cause", "at"}`, and the desk's `returned` lists each cause with its `line`, its `at`
+and its `items`. An item that left the fold while its cause still held, such as a task that
+started, did not come back and has no `returned`.
+
+A return shows for 24 hours, until someone acknowledges its item, or until the item leaves the
+desk. A cause id is `pause`, `log`, `cap:<cap>` or `intake:<report>`.
+
 ## Quiet
 
 `priory quiet --for DURATION` stops every notification and [repeat](serve.md#repeats) for
