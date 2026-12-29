@@ -154,6 +154,44 @@ fn a_pick_whose_runner_lost_its_lease_before_claiming_it_is_released_and_picked_
 }
 
 #[test]
+fn a_pick_whose_picker_lost_its_lease_after_claiming_it_runs_on_the_runner_that_took_its_key() {
+    let mut a = runner("pool-taken-over", "a", None);
+    let mut b = runner("pool-taken-over", "b", Some(&a));
+    shared_pool(&a);
+    shared_pool(&b);
+    // No room on a, so its picked task waits and moves once its lease ends.
+    a.memory(0);
+    b.calls(&[result("passed")]);
+    let item = a.enter("ENG-5", &["zone:yellow"], json!({}));
+    a.publish(&pick_of(&item, "a").time(T0.parse().unwrap()));
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+
+    a.start_with(exe, &[("PRIORY_NOW", T0)]);
+    logged(
+        &a,
+        "priory.task.held",
+        json!({ "key": "linear:ENG-5", "runner": "a", "hold": "waiting" }),
+    );
+    a.crash();
+    b.start_with(exe, &[("PRIORY_NOW", AN_HOUR_LATER)]);
+
+    assert_eq!(until_owner_is(&b, "linear:ENG-5", "b"), "b");
+    b.until_keys(|keys| keys == ["linear:ENG-5"]);
+}
+
+/// The runner that owns `key` in `setup`'s state file, once it is `runner`.
+fn until_owner_is(setup: &Setup, key: &str, runner: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let owner = until_owner(setup, key);
+        if owner == runner || Instant::now() >= deadline {
+            return owner;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
 fn a_claim_that_lands_after_its_release_takes_the_item_out_and_its_picker_owns_the_task() {
     let mut b = runner("pool-landed-late", "b", None);
     shared_pool(&b);
