@@ -37,6 +37,7 @@ impl Setup {
         let script = script
             .replace("@PRIORY@", env!("CARGO_BIN_EXE_priory"))
             .replace("@HOME@", &setup.dir.join("home").display().to_string())
+            .replace("@RUNTIME@", &setup.tmux.path().display().to_string())
             .replace("@DB@", &setup.dir.join("priory.db").display().to_string());
         fs::write(&app, script).unwrap();
         fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
@@ -297,10 +298,10 @@ fn a_factory_without_a_preview_table_previews_nothing() {
 }
 
 /// An app that, before it serves, sends a person's line as itself, and again from a child with an
-/// empty environment but for the daemon's home.
+/// empty environment but for where the daemon's home and socket are.
 const PERSON: &str = "#!/bin/sh\nhere=$(dirname \"$0\")\n\
-PRIORY_HOME=@HOME@ PRIORY_DB=@DB@ @PRIORY@ cancel 1 > \"$here/itself.out\" 2>&1\n\
-env -i PRIORY_HOME=@HOME@ PRIORY_DB=@DB@ @PRIORY@ cancel 1 > \"$here/cleared.out\" 2>&1\n\
+XDG_RUNTIME_DIR=@RUNTIME@ PRIORY_HOME=@HOME@ PRIORY_DB=@DB@ @PRIORY@ cancel 1 > \"$here/itself.out\" 2>&1\n\
+env -i XDG_RUNTIME_DIR=@RUNTIME@ PRIORY_HOME=@HOME@ PRIORY_DB=@DB@ @PRIORY@ cancel 1 > \"$here/cleared.out\" 2>&1\n\
 env > \"$here/app.env\"\necho $$ > \"$here/app.pid\"\n\
 exec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n";
 
