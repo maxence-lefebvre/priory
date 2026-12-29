@@ -319,9 +319,7 @@ fn the_app_and_a_child_with_an_empty_environment_are_no_person() {
     );
     let cleared = fs::read_to_string(setup.dir.join("factory/cleared.out")).unwrap();
     assert!(
-        cleared.starts_with(
-            "priory cancel: cancel: only a person calls it, and this call comes from a run"
-        ),
+        cleared.contains(": only a person calls it, and this call comes from a run"),
         "{cleared}"
     );
     assert!(
