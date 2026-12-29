@@ -877,8 +877,9 @@ The question always names the holds that the answer acts on, and the newest caus
 joins or leaves, or a cause that changes, rewrites it and raises its revision, so an answer to the
 older text is refused. A hold that leaves, released by hand, met, or as its task is cancelled or
 dropped, leaves the ask open for the others, and moves it to a task that still waits when the
-ask was its task's. When the ask closes in another way, as when its task ends by itself or an
-answer is none of its options, the next pass asks again about the holds that still wait. For the `environment` cause it also offers `wait on <name>` for up to
+ask was its task's. When the ask closes in another way, as when its task ends by itself, the next
+pass asks again about the holds that still wait. An answer that is none of its options reaches its
+task as text, and the ask stays open for every hold. For the `environment` cause it also offers `wait on <name>` for up to
 5 of the repository's environments: that answer moves each hold to that environment, and the hold
 waits there as a new one would. Every task stays held until the answer. When the intake reads the
 environment again, the daemon withdraws the ask, and each hold goes on by itself: a hold whose

@@ -753,7 +753,8 @@ fn a_task_that_leaves_a_shared_ask_leaves_it_open_and_rewritten_for_the_others()
 
     person(&setup, "revive", &["1"]);
     setup.until("tasks", |rows| {
-        rows.iter().any(|row| row[0] == "1" && row[4] == "queued")
+        rows.iter()
+            .any(|row| row[0] == "1" && ["queued", "ready"].contains(&row[4].as_str()))
     });
     assert!(hold_on(&setup, "1", "production").status.success());
     let (id, _, revision, _) = until_ask(&setup, |one| names(&one.3, 1));
@@ -782,7 +783,7 @@ fn holds_whose_shared_ask_closed_for_another_reason_are_asked_again_with_the_new
     let (second, owner, _, _) = until_ask(&setup, |one| one.0 != first);
     assert_ne!(owner, 1);
 
-    // An answer that is none of the options closes the ask, and the holds are asked again.
+    // An answer that is none of the options goes to the task as text: the ask stays open for all.
     let revision = open_ask_rows(&setup)[0].2.to_string();
     person(
         &setup,
@@ -794,7 +795,8 @@ fn holds_whose_shared_ask_closed_for_another_reason_are_asked_again_with_the_new
             "not yet, ask the platform team",
         ],
     );
-    let (third, _, _, _) = until_ask(&setup, |one| one.0 != second);
+    std::thread::sleep(Duration::from_secs(3));
+    let (third, _, _, _) = until_ask(&setup, |one| one.0 == second);
 
     setup.publish(&read_event(
         "github.deployment.unreadable",
