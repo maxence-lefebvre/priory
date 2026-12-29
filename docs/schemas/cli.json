@@ -92,15 +92,22 @@
         },
         {
           "about": [
-            "Prints the workflow `WORKFLOW` of the factory in `DIR` as a Mermaid flowchart, with each stage's steps in a subgraph: Plan, Build, Review and Land, in that order, each only when it has a step."
+            "Prints the workflow `WORKFLOW` of the factory in `DIR` as a Mermaid flowchart, with each stage's steps in a subgraph: Plan, Build, Review and Land, in that order, each only when it has a step.",
+            "With `--since`, each edge also says how many tasks took it in the window, and the share of them that a later label judged wrong."
           ],
-          "flags": [],
+          "flags": [
+            [
+              "--since <instant-or-duration>",
+              "labels each edge with its tasks and wrong share since then"
+            ]
+          ],
           "see": [
-            "reference/workflows.md#stages"
+            "reference/workflows.md#stages",
+            "daemon/verdicts.md#edge-rates"
           ],
           "summary": "Prints a workflow as a Mermaid flowchart",
           "usage": [
-            "priory draw [DIR] WORKFLOW"
+            "priory draw [DIR] WORKFLOW [--since <instant-or-duration>]"
           ],
           "verb": "draw"
         },
@@ -1925,7 +1932,8 @@
         },
         {
           "about": [
-            "Marks a task's work wrong for the risk report, or withdraws the mark."
+            "Marks a task's work wrong for the risk report, or withdraws the mark.",
+            "`commented-wrong --clear` withdraws the verdicts that a person's review comments gave the task."
           ],
           "flags": [
             [
@@ -1942,11 +1950,13 @@
             ]
           ],
           "see": [
-            "reference/label.md"
+            "reference/label.md",
+            "daemon/verdicts.md"
           ],
           "summary": "Marks a task's work wrong",
           "usage": [
-            "priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)"
+            "priory label [DIR] TASK wrong (--evidence URL [--happened DATE] | --clear)",
+            "priory label [DIR] TASK commented-wrong --clear"
           ],
           "verb": "label"
         }
@@ -2310,6 +2320,38 @@
             "priory bench FILE --base REF --head REF --budget USD [--runs N] [--case NAME] [--turn-timeout DURATION] [--post OWNER/NAME#N]"
           ],
           "verb": "bench"
+        },
+        {
+          "about": [
+            "Names the weakest step of a workflow, with the runs that show it.",
+            "`evidence` prints a report in the shape `priory report put` stores: the step whose tasks were judged wrong most often, how sure that is, the runs that show it and what they share. With too few runs, or no step that stands out, it names no step and says why. `--out` writes the same evidence as JSON, and `--task` holds the chosen step for that improver task while it is active."
+          ],
+          "flags": [
+            [
+              "--workflow <name>",
+              "the workflow to read"
+            ],
+            [
+              "--since <instant-or-duration>",
+              "the window to read, 30 days by default"
+            ],
+            [
+              "--task TASK",
+              "the improver task the step is held for"
+            ],
+            [
+              "--out FILE",
+              "where to write the evidence as JSON"
+            ]
+          ],
+          "see": [
+            "daemon/verdicts.md#the-evidence-step"
+          ],
+          "summary": "Names a workflow's weakest step, with the runs that show it",
+          "usage": [
+            "priory improve evidence [DIR] --workflow <name> [--since <instant-or-duration>] [--task TASK] [--out FILE]"
+          ],
+          "verb": "improve"
         },
         {
           "about": [

@@ -41,7 +41,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `memory` | table | no | How long a gated command waits for memory; no limit when unset. |
 | `name` | string | yes | The factory's name. |
 | `notify` | table | no | Notifications besides Web Push; no desktop notification when unset. |
-| `patterns` | table | no | When a failure pattern shows on the desk; from 2 tasks when unset. |
+| `patterns` | table | no | When a failure pattern shows on the desk, and whether review comments judge steps; from 2 tasks, and no comment verdicts, when unset. |
 | `pre_review` | string | no | The judge scorer that reads the lessons kept for an approval step before that step asks a person: a result that repeats one goes back to the agent once, with the lessons. It never approves anything. Without it, an approval ask reaches the desk unreviewed. |
 | `private` | table | no | Terms no run may publish to the repositories it lists; no term is private when unset. |
 | `queue` | table | no | How the queue orders and holds tasks. |
@@ -127,6 +127,7 @@ in the state when it starts and on each reload, so the desk and `priory patterns
 <!-- keys: Patterns -->
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
+| `comments` | boolean | no | A person's review comment that says a task's work was wrong labels the step that wrote it `commented-wrong`, which `find`, `priory draw --since` and `priory improve evidence` read; false when unset: comments judge no step. |
 | `least` | integer, at least 2 | no | The fewest tasks an open pattern holds before the desk and `priory patterns` show it; 2 when unset. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0 and 1. |
 <!-- /keys -->
 

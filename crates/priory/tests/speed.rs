@@ -7,8 +7,10 @@
 //! ```
 //!
 //! `LOAD_SCALE` multiplies every count, and `SPEED_RUNS` sets the runs of each measure, 7 by
-//! default. With `--features postgres`, `SPEED_POSTGRES_URL` times the requests again on that
-//! database, through a proxy that adds `SPEED_RTT_MS` to each round trip. It prints a table, then one line `speed {...}` of JSON that
+//! default. `SPEED_DUMP` names a folder where it writes each read's first answer, without its
+//! revision, for `scripts/bench/same-answers.py` to compare two builds. With `--features postgres`,
+//! `SPEED_POSTGRES_URL` times the requests again on that database, through a proxy that adds
+//! `SPEED_RTT_MS` to each round trip. It prints a table, then one line `speed {...}` of JSON that
 //! `scripts/bench/speed.py` reads. It sets no budget: `load.rs` does.
 
 #[allow(dead_code)]
@@ -89,6 +91,28 @@ fn seed_remote(db: &rusqlite::Connection, asks: i64) {
         )
         .unwrap();
     }
+}
+
+/// Writes `body`, the answer to `path`, under `dir` without its `revision`, so two builds' answers
+/// on the seed compare equal when they hold the same.
+fn dump(dir: &std::path::Path, path: &str, body: &[u8]) {
+    let mut body: Value = serde_json::from_slice(body).unwrap();
+    if let Some(object) = body.as_object_mut() {
+        object.remove("revision");
+    }
+    let name: String = path
+        .trim_start_matches('/')
+        .chars()
+        .map(|char| {
+            if char.is_ascii_alphanumeric() {
+                char
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join(format!("{name}.json")), body.to_string()).unwrap();
 }
 
 fn runs() -> usize {
@@ -439,6 +463,9 @@ fn speed() {
     for (page, path) in READS {
         let (status, body) = fetch(&address, path);
         assert_eq!(status, 200, "{path}: {}", String::from_utf8_lossy(&body));
+        if let Some(dir) = std::env::var_os("SPEED_DUMP") {
+            dump(std::path::Path::new(&dir), path, &body);
+        }
         let mut timed = |before: Before| {
             (0..runs())
                 .map(|_| {

@@ -7,7 +7,7 @@
 //! there, and a later pass records the worktree and drops the row in one transaction. A row a
 //! stopped daemon left is a hint, never proof: the next daemon clears its folder only when no run of
 //! the task came after the row and git shows nothing in it but the unfinished add. It keeps the
-//! folder otherwise, and the task's next start judges it as any worktree.
+//! folder otherwise, and blocks the task in the state file, so no start takes it as a worktree.
 
 use super::*;
 
@@ -261,6 +261,12 @@ impl Making {
             let stale = self.stale.remove(&task).expect("listed as due");
             self.clear(db, home, task, stale)?;
         }
+        // A row left for a task that did not wait then, such as a held one, is judged once it waits.
+        self.judge(
+            db,
+            home,
+            "WHERE task IN (SELECT id FROM tasks WHERE state IN ('queued', 'ready'))",
+        )?;
         let finished: Vec<i64> = self
             .jobs
             .iter()
@@ -328,13 +334,18 @@ impl Making {
     /// next start makes it again with its setup. A row whose task ran since it was written, as under
     /// a release before 264, only goes: its folder holds that run's work.
     pub(super) fn recover(&mut self, db: &Connection, home: &Path) -> rusqlite::Result<()> {
+        self.judge(db, home, "")
+    }
+
+    /// Judges each row `filter` keeps that no thread makes and no retry waits on, as `recover` does.
+    fn judge(&mut self, db: &Connection, home: &Path, filter: &str) -> rusqlite::Result<()> {
         type Row = (i64, Option<String>, Option<String>, bool, bool);
         let rows: Vec<Row> = {
-            let mut statement = db.prepare(
+            let mut statement = db.prepare(&format!(
                 "SELECT task, repo, folder, new,
                    EXISTS (SELECT 1 FROM runs WHERE runs.task = starts.task AND runs.id > starts.runs)
-                 FROM starts",
-            )?;
+                 FROM starts {filter}"
+            ))?;
             statement
                 .query_map([], |row| {
                     Ok((
@@ -348,6 +359,9 @@ impl Making {
                 .collect::<rusqlite::Result<_>>()?
         };
         for (task, repo, folder, new, ran) in rows {
+            if self.jobs.contains_key(&task) || self.stale.contains_key(&task) {
+                continue;
+            }
             match (repo, folder) {
                 (Some(repo), Some(folder)) if !ran => {
                     let next = std::time::Instant::now();
@@ -375,10 +389,12 @@ impl Making {
     }
 
     /// Clears the worktree of `stale` and drops its row. A folder that stays, since git shows more
-    /// than an unfinished add in it or it cannot move, blocks the task's next start, so no run starts
-    /// on a half-made worktree without its setup. While a process still works in it, or git fails,
-    /// the row stays and a later pass tries again, until the task blocks with why. The row of a task
-    /// that ended only goes, and only a task that waits for its start reads why it waits.
+    /// than an unfinished add in it or it cannot move, blocks the task in the state file, so no run
+    /// starts on a half-made worktree without its setup, also after a restart. While a process still
+    /// works in it, or git fails, the row stays and a later pass tries again, until the task blocks
+    /// with why. A task that ended has its folder cleared too, so a revive makes it again, but its
+    /// row goes whatever git says. A task that does not wait for its start, such as a held one,
+    /// keeps its row, which `collect` judges once the task waits.
     fn clear(
         &mut self,
         db: &Connection,
@@ -393,9 +409,14 @@ impl Making {
                 row.get(0)
             })
             .optional()?;
-        let waits = matches!(state.as_deref(), Some("queued" | "ready"));
-        if matches!(state.as_deref(), None | Some("done" | "failed" | "dropped")) {
+        let Some(state) = state else {
             return done(db).map(drop);
+        };
+        let ended = matches!(state.as_str(), "done" | "failed" | "dropped");
+        // A held or blocked task keeps its row, so no start finds the folder unjudged: a later
+        // pass judges it once the task waits.
+        if !ended && !matches!(state.as_str(), "queued" | "ready") {
+            return Ok(());
         }
         let (repo, folder) = (stale.repo.as_str(), stale.folder.as_str());
         let path = home.join("worktrees").join(repo).join(folder);
@@ -407,32 +428,40 @@ impl Making {
                 return done(db).map(drop);
             }
             Ok(Unmade::Gone) => return done(db).map(drop),
+            _ if ended => return done(db).map(drop),
             Ok(Unmade::Kept(reason)) => {
                 eprintln!(
                     "priory daemon: keeps worktree {folder} of task {task}, which a stopped daemon was making: {reason}"
                 );
-                self.failed.insert(task, half_made(&path, task, &reason));
-                return done(db).map(drop);
+                return blocked(db, task, &half_made(&path, task, &reason));
             }
             Ok(Unmade::Busy(reason)) | Err(reason) => reason,
         };
         stale.tries += 1;
         if stale.tries >= TRIES {
-            self.failed.insert(task, half_made(&path, task, &reason));
-            return done(db).map(drop);
+            return blocked(db, task, &half_made(&path, task, &reason));
         }
-        if waits {
-            // Git that a stopped daemon started may still write the worktree.
-            set_reason(
-                db,
-                task,
-                &format!("makes its worktree again once the last daemon's git ends: {reason}"),
-            )?;
-        }
+        // Git that a stopped daemon started may still write the worktree.
+        set_reason(
+            db,
+            task,
+            &format!("makes its worktree again once the last daemon's git ends: {reason}"),
+        )?;
         stale.next = std::time::Instant::now() + RETRY;
         self.stale.insert(task, stale);
         Ok(())
     }
+}
+
+/// Blocks `task` with `reason` and drops its row in one transaction.
+fn blocked(db: &Connection, task: i64, reason: &str) -> rusqlite::Result<()> {
+    let tx = db.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE tasks SET state = 'blocked', reason = ?2 WHERE id = ?1",
+        rusqlite::params![task, reason],
+    )?;
+    tx.execute("DELETE FROM starts WHERE task = ?1", [task])?;
+    tx.commit()
 }
 
 /// Why task `task` blocks on the folder `path` a stopped daemon was making, which stays for

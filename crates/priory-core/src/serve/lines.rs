@@ -212,17 +212,18 @@ pub(super) fn write_line(
                         && body.step.is_none()
                         && body.revision.is_none()
                         && body.pull_request.is_none()
+                        && !body.resume
                 }
                 _ if body.prompt.is_some() => false,
                 "say" => body.text.is_some() && body.step.is_none() && body.revision.is_none(),
-                _ if body.pull_request.is_some() => false,
+                _ if body.pull_request.is_some() || body.resume => false,
                 "revive" => body.text.is_none() && body.revision.is_none(),
                 "cancel" | "release" => body.text.is_none() && body.step.is_none(),
                 _ => body.text.is_none() && body.step.is_none() && body.revision.is_none(),
             };
             if !takes {
                 let fields = match *act {
-                    "say" => "text and an optional pull_request",
+                    "say" => "text, an optional pull_request and an optional resume",
                     "unsay" => "a prompt",
                     "revive" => "an optional step",
                     "cancel" | "release" => "an optional revision",
@@ -240,6 +241,7 @@ pub(super) fn write_line(
                 hold: None,
                 text: body.text,
                 pull_request: body.pull_request,
+                resume: body.resume,
                 expected: body.revision,
                 now: false,
                 prompt: body.prompt,

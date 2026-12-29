@@ -878,8 +878,13 @@
     },
     "Patterns": {
       "additionalProperties": false,
-      "description": "`[patterns]`: when a failure pattern shows on the desk.",
+      "description": "`[patterns]`: when a failure pattern shows on the desk, and whether review comments judge steps.",
       "properties": {
+        "comments": {
+          "default": false,
+          "description": "A person's review comment that says a task's work was wrong labels the step that wrote it\n`commented-wrong`, which `find`, `priory draw --since` and `priory improve evidence` read;\nfalse when unset: comments judge no step.",
+          "type": "boolean"
+        },
         "least": {
           "default": null,
           "description": "The fewest tasks an open pattern holds before the desk and `priory patterns` show it; 2 when\nunset. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0\nand 1.",
@@ -2163,7 +2168,7 @@
           "$ref": "#/definitions/Patterns"
         }
       ],
-      "description": "When a failure pattern shows on the desk; from 2 tasks when unset."
+      "description": "When a failure pattern shows on the desk, and whether review comments judge steps; from 2\ntasks, and no comment verdicts, when unset."
     },
     "pre_review": {
       "description": "The judge scorer that reads the lessons kept for an approval step before that step asks a\nperson: a result that repeats one goes back to the agent once, with the lessons. It never\napproves anything. Without it, an approval ask reaches the desk unreviewed.",

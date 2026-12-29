@@ -56,6 +56,8 @@ pub fn person_verb(args: &[String]) -> bool {
             .any(|arg| arg == "--calibrate" || arg.starts_with("--calibrate=")),
         // It reads every declared secret from the environment and sends each to GitHub.
         ["check", ..] => args.iter().any(|arg| arg == "--tokens"),
+        // `--task` holds a step for an improver task, which would keep every other task off it.
+        ["improve", ..] => args.iter().any(|arg| arg == "--task"),
         // A run writes its journal with `append` and `put`; an import, a prune or an export reaches
         // any trigger's.
         ["journal", "import" | "prune" | "export", ..] => true,

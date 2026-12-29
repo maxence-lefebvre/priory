@@ -1,5 +1,6 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// One pull request of a task's stack, as `pull_requests` stores it.
 #[derive(Debug, Clone)]
@@ -33,21 +34,43 @@ impl Pull {
 /// one before it. A chain that a retarget broke follows the one below it, in the order they were
 /// added.
 pub(crate) fn of(db: &Connection, task: i64) -> rusqlite::Result<Vec<Pull>> {
-    // Cached: a listing reads it once for each of thousands of tasks.
-    let mut left = db
+    Ok(of_tasks(db, &[task])?.remove(&task).unwrap_or_default())
+}
+
+/// [`of`] for each task of `tasks` that has a pull request, from one read.
+pub(crate) fn of_tasks(
+    db: &Connection,
+    tasks: &[i64],
+) -> rusqlite::Result<BTreeMap<i64, Vec<Pull>>> {
+    let mut by_task: BTreeMap<i64, Vec<Pull>> = BTreeMap::new();
+    let rows = db
         .prepare_cached(
-            "SELECT resource, branch, base, state FROM pull_requests WHERE task = ?1
-             ORDER BY created, rowid",
+            "SELECT task, resource, branch, base, state FROM pull_requests
+             WHERE task IN (SELECT value FROM json_each(?1)) ORDER BY created, rowid",
         )?
-        .query_map(params![task], |row| {
-            Ok(Pull {
-                resource: row.get(0)?,
-                branch: row.get(1)?,
-                base: row.get(2)?,
-                state: row.get(3)?,
-            })
+        .query_map([json!(tasks).to_string()], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                Pull {
+                    resource: row.get(1)?,
+                    branch: row.get(2)?,
+                    base: row.get(3)?,
+                    state: row.get(4)?,
+                },
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (task, pull) in rows {
+        by_task.entry(task).or_default().push(pull);
+    }
+    Ok(by_task
+        .into_iter()
+        .map(|(task, pulls)| (task, stacked(pulls)))
+        .collect())
+}
+
+/// `left` bottom first, each one's base the branch of the one before it.
+fn stacked(mut left: Vec<Pull>) -> Vec<Pull> {
     let mut stack: Vec<Pull> = Vec::with_capacity(left.len());
     while !left.is_empty() {
         // The next one sits on the last one placed, else it starts a chain of its own.
@@ -61,7 +84,7 @@ pub(crate) fn of(db: &Connection, task: i64) -> rusqlite::Result<Vec<Pull>> {
             .unwrap_or(0);
         stack.push(left.remove(next));
     }
-    Ok(stack)
+    stack
 }
 
 /// The stack of `task` as JSON, bottom first.

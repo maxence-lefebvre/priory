@@ -297,6 +297,24 @@ fn a_failed_read_of_the_head_is_not_known_yet_so_the_gate_waits() {
 }
 
 #[test]
+fn a_failed_read_of_the_head_is_read_again_so_a_red_with_no_rerun_wakes_the_agent() {
+    // No head file at first: the fake `gh` fails the first read.
+    let setup = gated("rerun-reread");
+    setup.calls(&[passed_at(ABC)]);
+    setup.publish(&red(1, ABC));
+    setup.until("runs", |rows| rows.len() == 3 && rows[2][7] == "asleep");
+    until_head_reads(&setup, 1);
+
+    on_github(&setup, 7, ABC, &[]);
+
+    prompt_with(
+        &setup,
+        "wait 3 fired: checks at abc0000 are still red, and no rerun of them is queued or running",
+    );
+    assert!(open_asks(&setup).is_empty());
+}
+
+#[test]
 fn a_cancelled_rerun_wakes_the_agent_to_rerun_it_and_asks_nobody() {
     let setup = gated("rerun-cancelled");
     setup.calls(&[passed_at(ABC)]);
