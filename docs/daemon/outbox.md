@@ -115,6 +115,9 @@ Claude can start a turn of its own right after a `Stop`, such as for a backgroun
 finished. That turn fires a `UserPromptSubmit` with other words, and an Enter pressed during it does
 not submit the paste. Each wait then starts over until the turn's `Stop`, and the Enters go after
 it. If the run ends before a submit confirms the prompt, the prompt becomes `uncertain` at once.
+When that prompt holds a person's `say` and its task is still active, as when a merge moves the
+task to another agent's step, the daemon also queues a copy of it for the task's next run, with the
+line a lost paste's copy opens with. A say typed at an irreversible step gets no copy.
 
 Claude fires `SessionStart` before its input reads keys, and reads keys typed before then as one
 paste, Enter included, so the prompt would sit unsent. The wait and the separate Enter prevent
@@ -141,7 +144,9 @@ when all of these hold after its Enters:
 
 The prompt becomes `uncertain`, and the daemon queues a copy of it that opens with a line saying
 the agent may never have received it. The copy goes ahead of the task's other queued prompts, and
-the run takes prompts again. The original no longer blocks the task, and it leaves the desk. If a
+the run takes prompts again. The original no longer blocks the task, and it leaves the desk, unless
+it holds a person's `say`: no one knows whether a run read the say, so the desk shows it until it or
+its copy is confirmed. If a
 late `UserPromptSubmit` confirms the original while its copy is still queued alone, the copy becomes
 `withdrawn`. A copy that other prompts joined stays queued, since they still wait. A `UserPromptSubmit` confirms the prompt typed last before an older one with the same
 words, and never an original whose copy the agent took.

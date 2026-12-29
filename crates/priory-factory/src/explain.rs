@@ -361,7 +361,30 @@ pub fn answer_lets_irreversible_run(workflow: &Workflow, ask: &str) -> bool {
 /// let run before a person decides again.
 pub fn irreversible_step_after<'a>(workflow: &'a Workflow, ask: &str) -> Option<&'a str> {
     let step = workflow.step(ask)?;
-    let mut reached: BTreeSet<&str> = step.next.values().map(String::as_str).collect();
+    irreversible_reached(workflow, step.next.values().map(String::as_str).collect())
+}
+
+/// The options of human step `ask` whose answer lets no irreversible step run before a person
+/// decides again, in the order of its `next`.
+pub fn undoable_options<'a>(workflow: &'a Workflow, ask: &str) -> Vec<&'a str> {
+    let Some(step) = workflow.step(ask) else {
+        return Vec::new();
+    };
+    step.next
+        .iter()
+        .filter(|(_, target)| {
+            irreversible_reached(workflow, BTreeSet::from([target.as_str()])).is_none()
+        })
+        .map(|(option, _)| option.as_str())
+        .collect()
+}
+
+/// The first irreversible step, in workflow order, among `reached` and the steps they lead to
+/// with no person's answer.
+fn irreversible_reached<'a>(
+    workflow: &'a Workflow,
+    mut reached: BTreeSet<&'a str>,
+) -> Option<&'a str> {
     let mut pending: Vec<&str> = reached.iter().copied().collect();
     while let Some(id) = pending.pop() {
         let Some(step) = workflow.step(id) else {
@@ -444,6 +467,17 @@ next = { opened = "done", failed = "stop" }
         let workflow: Workflow = toml::from_str(IMPLEMENT).unwrap();
 
         assert!(answer_lets_irreversible_run(&workflow, "approve-pr"));
+    }
+
+    #[test]
+    fn an_option_is_undoable_only_when_no_irreversible_step_follows_it_before_a_person() {
+        let workflow: Workflow = toml::from_str(IMPLEMENT).unwrap();
+
+        assert_eq!(undoable_options(&workflow, "approve-pr"), ["stop"]);
+        assert_eq!(
+            undoable_options(&workflow, "approve-plan"),
+            ["approved", "rejected"]
+        );
     }
 
     #[test]
