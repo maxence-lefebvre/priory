@@ -432,7 +432,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tacts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
 .tacts:not(:has(button, a, .note)) { display: none; }
 .tacts .task-acts { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.tacts .act:not(.armed) { padding: 0 6px; margin: 0 -6px; box-shadow: none; background: none; color: var(--text-2); font-weight: 500; }
+.tacts .act:not(.armed, [id$="-resume"]) { padding: 0 6px; margin: 0 -6px; box-shadow: none; background: none; color: var(--text-2); font-weight: 500; }
 .tacts .act[id$="-cancel"]:not(.armed) { color: var(--danger-text); }
 .tacts > .acts-note, .tacts .acts-note { flex-basis: 100%; margin: 0; }
 .tpage h2:not(.sh) { margin: 0; font: 650 var(--type-read-h2) var(--font-ui); color: var(--text); }

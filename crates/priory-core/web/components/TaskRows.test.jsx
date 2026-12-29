@@ -29,3 +29,14 @@ test("a key link's name is the whole key, so a screen reader hears it in one pie
   assert.match(renderToStaticMarkup(<TaskListRow task={task} />), /<a href="\/tasks\/9" aria-label="ENG-239" title="task 9"><span class="key">/);
   assert.match(renderToStaticMarkup(<RunningListRow run={run} />), /<a href="\/tasks\/3#run-31" aria-label="ENG-3" title="task 3, run 31">/);
 });
+
+test("a stopped task's row says Stopped, its sentence starts with it, and its age is since it stopped", () => {
+  const since = new Date(Date.now() - 3 * 3600_000).toISOString();
+  const task = { id: 4, key: "ENG-4", title: "Index tags", state: "blocked", workflow: "build", step: "implement", since: new Date(Date.now() - 9 * 3600_000).toISOString(), turn: { party: "you", why: "the cluster refused", since } };
+  const html = renderToStaticMarkup(<TaskListRow task={task} />);
+  assert.match(html, /<span class="age"><time dateTime="[^"]+"[^>]*>3 h<\/time><\/span>/);
+  assert.match(html, /<span class="xs">Stopped<\/span>/);
+  assert.match(html, /<svg class="mk stopped"/);
+  assert.match(html, /<span class="party">Stopped:<\/span> the cluster refused/);
+  assert.doesNotMatch(html, /Waits on you|>blocked</);
+});

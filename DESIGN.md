@@ -2137,8 +2137,10 @@ person scrolls, touches or types. With no entry named, it opens at its top.
   "I recommend **Behind a flag**." and why, the ask's text with its pictures, the trade-off, what
   waits and the plan to approve. The thread then leaves that ask out. Then **Steer**: Say,
   labelled "Steer builder · read on its next turn", and under it the task's other acts as a quiet
-  row of text buttons in `--text-2`: Resume on a stopped task, Revive on a failed one, Give on
-  another runner's silent task, and the quiet Rebase.
+  row of text buttons in `--text-2`: Revive on a failed task, Give on another runner's silent
+  task, and the quiet Rebase. Resume on a stopped task is an outlined button, as Work's reader
+  and the Desk's dock at 1440 px draw it. A stopped task's state line says "Stopped" and how long
+  ago it stopped, as its card on Work's floor does, and its turn reads "Stopped: why".
 - **Workflow**: an h2, the [ladder's](#ladder) segments and words, "build: 4 of 6 steps done, step
   5 is running", and a rung per step of the task's workflow, in the factory's order. Each rung that
   ran gives its latest run's model, tokens and time, with "2 runs" first when it ran more than once.

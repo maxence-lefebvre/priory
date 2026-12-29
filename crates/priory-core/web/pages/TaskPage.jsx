@@ -40,7 +40,7 @@ import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { reviewHref, reviewable } from "../review.js";
-import { remoteActs, remoteId, taskLabel, workStep } from "../tasks.js";
+import { isStopped, remoteActs, remoteId, stateWord, stoppedSince, taskLabel, workStep } from "../tasks.js";
 import { ago } from "../times.js";
 import { AskDock, AskPanel, TookBack, undoLast } from "./Asks.jsx";
 
@@ -141,12 +141,12 @@ export const TaskHead = memo(function TaskHead({ task }) {
   return (
     <>
       <div className="ask task" id="task">
-        <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span className="mono">{taskLabel(task.key)}</span><span>{task.state ?? task.hold}</span>{task.id == null ? <span>{`on ${task.runner}`}</span> : null}<span>{workStep(task)}</span><span>{task.lane || ""}</span><span>{task.band || ""}</span>{task.batch == null ? null : <a href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>}{task.auto_answer ? <span>Answers asks itself at <b>{task.auto_answer}</b></span> : null}</p>
+        <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span className="mono">{taskLabel(task.key)}</span><span>{stateWord(task)}</span>{isStopped(task) && stoppedSince(task) ? <Time iso={stoppedSince(task)} /> : null}{task.id == null ? <span>{`on ${task.runner}`}</span> : null}<span>{workStep(task)}</span><span>{task.lane || ""}</span><span>{task.band || ""}</span>{task.batch == null ? null : <a href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>}{task.auto_answer ? <span>Answers asks itself at <b>{task.auto_answer}</b></span> : null}</p>
         <h1 className="question"><Linked text={taskHeading(task)} repo={task.repo} /></h1>
         <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
       </div>
       <div className="tstick">
-        {turn ? <div className="tturn"><Mark kind={PARTY_MARK[turn.party]} /><TurnSentence party={turn.party} why={turn.why} /></div> : null}
+        {turn ? <div className="tturn"><Mark kind={isStopped(task) ? "stopped" : PARTY_MARK[turn.party]} /><TurnSentence party={isStopped(task) ? "stopped" : turn.party} why={turn.why} /></div> : null}
         {task.reason && task.reason !== turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
         {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
         <PullPin pr={task.pull_request} />
@@ -317,7 +317,7 @@ const Head = memo(function Head({ task, runner, ask }) {
     <div className="thead" id="task">
       <h1 className="ttitle"><Linked text={taskHeading(task)} repo={task.repo} /></h1>
       <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
-      <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span>{task.state ?? task.hold}</span>{words ? <span><Linked text={words} repo={task.repo} /></span> : null}<span className="mono">{taskLabel(task.key)}</span>{runner ? <span>{task.id == null ? `on ${runner}` : runner}</span> : null}{task.lane ? <span>{task.lane}</span> : null}</p>
+      <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span>{stateWord(task)}</span>{isStopped(task) && stoppedSince(task) ? <Time iso={stoppedSince(task)} /> : null}{words ? <span><Linked text={words} repo={task.repo} /></span> : null}<span className="mono">{taskLabel(task.key)}</span>{runner ? <span>{task.id == null ? `on ${runner}` : runner}</span> : null}{task.lane ? <span>{task.lane}</span> : null}</p>
       {task.reason && task.reason !== task.turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
       {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
       <PullPin pr={task.pull_request} />
