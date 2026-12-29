@@ -1,7 +1,9 @@
 # Dollars per million tokens of each kind, by the model name the transcript gives. A consult's cap
 # needs the price of the model its investigator runs. Check them against your provider's prices.
+# These are Haiku 5.5's prices for a prompt up to 100,000 tokens: a longer one costs five times as much.
 ["claude-haiku-5-5"]
-input = 1.0
-output = 5.0
-cache_read = 0.1
-cache_write = 1.25
+input = 0.1
+output = 0.5
+cache_read = 0.01
+cache_write = 0.125
+cache_write_1h = 0.2

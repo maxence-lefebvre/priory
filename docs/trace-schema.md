@@ -27,7 +27,7 @@ A record carries those of these that its entry names. "The task fields" means `f
 | `step`             | A step's id in the workflow: the task's, or the run's where the entry says so |
 | `machine`          | Where it happened. Absent, or null, when unknown |
 | `harness`, `model` | The run's harness and model |
-| `tokens`           | `input`, `output`, `cache_read`, `cache_write`, summed over the turns the record covers |
+| `tokens`           | `input`, `output`, `cache_read`, `cache_write`, summed over the turns the record covers, and `cache_write_1h`, the part of `cache_write` the cache keeps for 1 hour, when above zero |
 
 ## `factory.step.ended`
 
@@ -592,6 +592,22 @@ trigger's. Priory writes these as [guides](daemon/guides.md) describes.
 
 ```json
 { "status": "written", "cost_usd": 0.0041 }
+```
+
+## `factory.subagent.called`
+
+A run's subagents spent tokens on a model other than its step's, as
+[trace.md](daemon/trace.md#tokens) describes. The daemon writes one for each model each time it
+reads the run's transcript. Carries the task fields, `run`, `harness`, `model` and `tokens`. It is
+priced as a handler call is, so costs, spend caps and usage count it. A subagent's turns on the
+step's own model add to the step's `tokens` instead.
+
+| Field      | Required | Meaning |
+| ---------- | -------- | ------- |
+| `messages` | yes      | The model calls the record counts |
+
+```json
+{ "model": "claude-sonnet-5-6", "messages": 12, "tokens": { "input": 120, "output": 5400, "cache_read": 610000, "cache_write": 48000 } }
 ```
 
 ## `factory.gate.ran`

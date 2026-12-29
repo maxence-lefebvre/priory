@@ -33,19 +33,26 @@ test("a task opened from a list remembers it for its back link, and Back and for
 const turn = (id) => ({ kind: "ask", id, priority: "warning", turn: { party: "you" } });
 
 test("the Desk lands on its first row as the person arrives, once, and a named card or list stays", () => {
-  // Ask 7 ranks first but needs reading; ask 8 is quick, so the list draws it first.
+  // Ask 7 ranks first, so the list draws it first in its band.
   const desk = { items: [], ranked: [turn(7), turn(8)] };
   const asks = [{ id: 7, state: "open", options: [] }, { id: 8, state: "open", options: ["a", "b"] }];
   const arrived = { href: "/", state: {} };
   assert.equal(placeAt(arrived, undefined, asks).replace, null, "nothing lands before the desk is read");
   assert.equal(placeAt(arrived, desk, undefined).replace, null, "nor before the asks are read, which order the list");
   const place = placeAt(arrived, desk, asks);
-  assert.deepEqual([place.href, place.replace, place.trail.listUrl], ["/?card=ask%3A8", "/?card=ask%3A8", "/?card=ask%3A8"]);
+  assert.deepEqual([place.href, place.replace, place.trail.listUrl], ["/?card=ask%3A7", "/?card=ask%3A7", "/?card=ask%3A7"]);
   assert.equal(placeAt(arrived, { items: [], ranked: [turn(9)] }, asks), place, "a new read moves no card");
   assert.equal(placeAt({ href: "/?card=ask%3A7", state: {} }, desk, asks).replace, null);
   assert.equal(placeAt({ href: "/?list=all", state: {} }, desk, asks).replace, null);
   assert.equal(placeAt({ href: "/?view=run", state: {} }, desk, asks).replace, null, "Quick run stays itself");
   assert.equal(placeAt({ href: "/", state: {} }, { items: [], ranked: [] }, []).replace, null, "a quiet Desk lands on no card");
+});
+
+test("a phone lands on the Desk's list, where Start opens the first turn", (t) => {
+  globalThis.matchMedia = (query) => ({ matches: query !== "(min-width: 600px)" });
+  t.after(() => delete globalThis.matchMedia);
+  const desk = { items: [], ranked: [turn(7)] };
+  assert.equal(placeAt({ href: "/", state: {} }, desk, [{ id: 7, state: "open", options: [] }]).replace, null);
 });
 
 // A click on a link to `href`, from `/tasks/1`.

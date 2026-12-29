@@ -334,12 +334,34 @@ pub struct DeploymentUnreadable {
     pub environment: String,
     /// What GitHub or the intake said.
     pub error: String,
+    /// Why: `permission` for a 403, `repository` for a 404 on the repository, `token` for a 401,
+    /// or `environment` when the repository has no environment of that name.
+    pub cause: DeploymentCause,
+    /// With `permission`: the permission the refused call needs, such as `Deployments: read`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission: Option<String>,
+    /// With `environment`: the repository's environments, at most 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environments: Option<Vec<String>>,
+    /// With `environments`: how many the repository has, more than listed when it has over 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment_count: Option<u64>,
     /// When the environment turned unreadable, RFC 3339. A restart continues the outage.
     #[schemars(extend("format" = "date-time"))]
     pub since: String,
     /// When the intake read it, RFC 3339.
     #[schemars(extend("format" = "date-time"))]
     pub time: String,
+}
+
+/// Why the intake could not read an environment's deployments.
+#[derive(JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DeploymentCause {
+    Permission,
+    Repository,
+    Token,
+    Environment,
 }
 
 /// The intake read an environment that a deploy hold watches: on its first good read, the first
@@ -355,6 +377,13 @@ pub struct DeploymentRead {
     /// The watched commits GitHub's compare answered 404 or 422 for, such as a branch commit
     /// lost in a squash merge.
     pub unknown: Vec<String>,
+    /// The repository's environments, at most 100, read at most once an hour. Absent when GitHub
+    /// refused them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environments: Option<Vec<String>>,
+    /// With `environments`: how many the repository has, more than listed when it has over 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment_count: Option<u64>,
     /// When the intake read it, RFC 3339.
     #[schemars(extend("format" = "date-time"))]
     pub time: String,
@@ -1672,7 +1701,7 @@ pub struct RequestSettled {
 }
 
 /// A runner says what one priced record of its trace spent: a model step's end, a debate turn, or
-/// a handler, summarizer or guide call. Every machine keeps it, and prices it with its own
+/// a handler, summarizer, guide or subagent call. Every machine keeps it, and prices it with its own
 /// `prices.toml`, so `priory costs` counts every runner.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1760,6 +1789,9 @@ pub struct CostTokens {
     pub output: Option<i64>,
     pub cache_read: Option<i64>,
     pub cache_write: Option<i64>,
+    /// The part of `cache_write` the cache keeps for 1 hour; absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h: Option<i64>,
 }
 
 /// A person holds a task key, with `priory claim` or a session's `claim` tool: keep-busy passes over

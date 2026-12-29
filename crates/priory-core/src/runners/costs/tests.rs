@@ -91,6 +91,7 @@ fn costs(db: &Connection) -> Value {
         output: 0.0,
         cache_read: 0.0,
         cache_write: 0.0,
+        cache_write_1h: None,
     };
     let prices = BTreeMap::from([("m1".to_owned(), price)]);
     let window = crate::report::window(db, None, &Timestamp::now().to_string()).unwrap();

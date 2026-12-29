@@ -240,11 +240,49 @@ CREATE TABLE IF NOT EXISTS fold_returns (
 "
 );
 
+// Where each run's read of its session's subagent transcripts stopped, as a JSON object of byte
+// offsets by file name (docs/daemon/spend.md). A run that started before has no row and counts no
+// subagent turns. And the 1 hour part of each step's cache writes, as `step_tokens` keeps the
+// rest, which `prices.toml` may price apart. Side tables, unlike ADD COLUMN, run again on a file
+// the upgrade tests set back.
+pub(super) const SCHEMA_269: &str = "CREATE TABLE IF NOT EXISTS subagent_reads (
+  run     INTEGER PRIMARY KEY,
+  offsets TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS step_tokens_1h (
+  task           INTEGER NOT NULL,
+  time           TEXT NOT NULL,
+  cache_write_1h INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS step_tokens_1h_by_task ON step_tokens_1h (task);
+CREATE TRIGGER IF NOT EXISTS step_tokens_1h_cleared AFTER UPDATE OF tokens ON tasks
+  WHEN NEW.tokens IS NULL AND OLD.tokens IS NOT NULL
+BEGIN
+  DELETE FROM step_tokens_1h WHERE task = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS step_tokens_1h_settled AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped')
+BEGIN
+  DELETE FROM step_tokens_1h WHERE task = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS step_tokens_1h_added AFTER UPDATE OF tokens ON tasks
+  WHEN NEW.tokens IS NOT NULL AND NEW.tokens IS NOT OLD.tokens
+    AND coalesce(json_extract(NEW.tokens, '$.cache_write_1h'), 0)
+      IS NOT coalesce(json_extract(OLD.tokens, '$.cache_write_1h'), 0)
+BEGIN
+  INSERT INTO step_tokens_1h (task, time, cache_write_1h)
+  VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    coalesce(json_extract(NEW.tokens, '$.cache_write_1h'), 0)
+      - coalesce(json_extract(OLD.tokens, '$.cache_write_1h'), 0));
+END;
+PRAGMA user_version = 269;
+";
+
 // Moves of a task that waits for room (docs/daemon/runners.md#moving-a-task-to-a-runner-with-room):
 // the open offer of each key every runner read and the claim that answered it, the wants this
 // runner answered, the declines it got, since when each of its tasks waits for room, and each
 // move a task of this runner made, out or in.
-pub(super) const SCHEMA_269: &str = concat!(
+pub(super) const SCHEMA_270: &str = concat!(
     "CREATE TABLE IF NOT EXISTS task_offers (
   key        TEXT PRIMARY KEY,
   offer      TEXT NOT NULL,
@@ -291,6 +329,6 @@ CREATE TABLE IF NOT EXISTS moves_off (
 );
 ",
     counts!("task_moves", "moves_off"),
-    "PRAGMA user_version = 269;
+    "PRAGMA user_version = 270;
 "
 );

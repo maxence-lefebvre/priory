@@ -137,9 +137,9 @@ fn the_upgrade_to_263_adds_the_branch_index_and_keeps_the_floor() {
 }
 
 #[test]
-fn the_upgrade_to_269_adds_the_tables_of_moves_and_keeps_the_floor() {
+fn the_upgrade_to_270_adds_the_tables_of_moves_and_keeps_the_floor() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(&MIGRATIONS[..268].concat()).unwrap();
+    db.execute_batch(&MIGRATIONS[..269].concat()).unwrap();
     let floor = floor_after(0, 0);
     db.pragma_update(None, "application_id", floor).unwrap();
 
@@ -147,8 +147,8 @@ fn the_upgrade_to_269_adds_the_tables_of_moves_and_keeps_the_floor() {
 
     let found = schema(&db).unwrap();
     assert_eq!((found.version, found.floor), (VERSION, floor));
-    // A release of schema 268 still opens the file.
-    assert!(found.floor > 0 && found.floor <= 268);
+    // A release of schema 269 still opens the file.
+    assert!(found.floor > 0 && found.floor <= 269);
     let tables: i64 = db
         .query_row(
             "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN ('task_offers',

@@ -11,6 +11,25 @@
           "description": "The GitHub environment.",
           "type": "string"
         },
+        "environment_count": {
+          "description": "With `environments`: how many the repository has, more than listed when it has over 100.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "environments": {
+          "description": "The repository's environments, at most 100, read at most once an hour. Absent when GitHub\nrefused them.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "repo": {
           "description": "`owner/name`.",
           "type": "string"

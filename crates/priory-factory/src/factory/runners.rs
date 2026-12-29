@@ -87,6 +87,27 @@ pub struct Price {
     pub cache_read: f64,
     #[serde(deserialize_with = "dollars")]
     pub cache_write: f64,
+    /// The price of a cache write the cache keeps for 1 hour; `cache_write` when unset.
+    #[serde(default, deserialize_with = "some_dollars")]
+    pub cache_write_1h: Option<f64>,
+}
+
+impl Price {
+    /// The dollars of `input`, `output`, `cache_read` and `cache_write` tokens, of which
+    /// `cache_write_1h` were 1 hour cache writes.
+    pub fn dollars(&self, [input, output, read, write, write_1h]: [i64; 5]) -> f64 {
+        let hour = self.cache_write_1h.unwrap_or(self.cache_write);
+        (input as f64 * self.input
+            + output as f64 * self.output
+            + read as f64 * self.cache_read
+            + (write - write_1h) as f64 * self.cache_write
+            + write_1h as f64 * hour)
+            / 1_000_000.0
+    }
+}
+
+fn some_dollars<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+    dollars(deserializer).map(Some)
 }
 
 fn dollars<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
@@ -97,4 +118,21 @@ fn dollars<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> 
     Err(D::Error::custom(format!(
         "{rate} is not a price: give dollars per million tokens, zero or more"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_price_without_a_1_hour_write_prices_those_writes_as_any_other() {
+        let old_text = "input = 4.0\noutput = 20.0\ncache_read = 0.2\ncache_write = 5.0\n";
+        let old: Price = toml::from_str(old_text).unwrap();
+        let new: Price = toml::from_str(&format!("{old_text}cache_write_1h = 8.0\n")).unwrap();
+        let tokens = [1_000_000, 0, 0, 3_000_000, 1_000_000];
+
+        assert_eq!(old.dollars(tokens), 4.0 + 15.0);
+        assert_eq!(new.dollars(tokens), 4.0 + 10.0 + 8.0);
+        assert!(toml::from_str::<Price>("input = 1.0\noutput = 1.0\ncache_read = 1.0\ncache_write = 1.0\ncache_write_1h = -1.0\n").is_err());
+    }
 }
