@@ -1919,6 +1919,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .picked .wboard.onfloor { border-right: 1px solid var(--line); }
 .wpane { position: relative; min-width: 0; min-height: 0; overflow-y: auto; padding-bottom: 16px; }
 .wpane > .wclose { position: absolute; top: 6px; right: 6px; z-index: 1; }
+/* The head's lines stop short of Close: its 6 px inset, its width and 6 px more. */
+.wpane > .ask.task { padding-right: calc(var(--control) + 12px); }
 .wpane .tstick { position: static; }
 .wacts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 12px var(--gutter); }
 .wacts > .writeform { flex: 1 1 100%; }

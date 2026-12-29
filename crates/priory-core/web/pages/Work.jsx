@@ -329,16 +329,18 @@ const Pane = memo(function Pane({ id }) {
     reader.focus = null;
     aside.current.querySelector(".wacts a, .wacts button")?.focus();
   }, [task, id]);
-  // Esc closes the reader from anywhere in Work, such as the card that opened it.
+  // Esc closes the reader wherever the focus is, the page itself included. A field that holds
+  // words, an open menu and an open sheet keep their own Esc.
   useEffect(() => {
-    const node = aside.current.closest(".work") ?? aside.current;
     const keyDown = (event) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.target.closest("textarea, input, [role=menu]")) return;
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      const field = event.target.closest?.("textarea, input");
+      if ((field && field.value) || event.target.closest?.("[role=menu]")) return;
       event.preventDefault();
       closePane(id);
     };
-    node.addEventListener("keydown", keyDown);
-    return () => node.removeEventListener("keydown", keyDown);
+    document.addEventListener("keydown", keyDown);
+    return () => document.removeEventListener("keydown", keyDown);
   }, [id]);
   return (
     <aside className="wpane" aria-label="Picked task" ref={aside}>

@@ -64,6 +64,31 @@ export const ByTurn = {};
 /** A held task picked: its turn, its conditions and its acts in the reader. */
 export const Picked = { args: { href: "/work?view=turn&task=73" } };
 
+const LONG = "Ship the VAT number on every invoice, credit note and receipt that leaves the payments service";
+/** The reader's title stops short of Close, and Esc closes the reader with the focus on the page itself. */
+export const PickedEsc = {
+  args: { href: "/work?view=turn&task=73" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { seed: seeded(TASKS.map((each) => (each.id === 73 ? { ...each, title: LONG } : each))) },
+  play: async ({ canvasElement }) => {
+    const pane = await waitFor(() => {
+      const found = canvasElement.querySelector(".wpane h1");
+      expect(found?.textContent).toBe(LONG);
+      return found.closest(".wpane");
+    });
+    const close = pane.querySelector(".wclose").getBoundingClientRect();
+    for (const line of pane.querySelectorAll(".ask.task > *")) {
+      const box = line.getBoundingClientRect();
+      const below = box.top >= close.bottom || box.bottom <= close.top;
+      await expect(below || box.right <= close.left).toBe(true);
+    }
+    document.activeElement?.blur?.();
+    await expect(document.activeElement).toBe(document.body);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvasElement.querySelector(".wpane")).toBeNull());
+  },
+};
+
 export const Empty = { parameters: { seed: seeded([], { queue: { ...QUEUE, ended: [], up_next: [], lanes: [] } }) } };
 
 export const Failed = { parameters: { seed: seeded(null, { error: Object.assign(new Error("/api/tasks answered 503"), { status: 503, path: "/api/tasks" }) }) } };
