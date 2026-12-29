@@ -178,7 +178,7 @@ export function turnLine(item, ask, tasks, title = turnTitle(item, ask, tasks)) 
   const sent = sentNote(ask);
   if (sent) return <span className={sent.refused ? "t-warn" : "t-action"}>{sent.text}</span>;
   if (ask?.command?.argv) return <>Runs <span className="mono">{ask.command.argv.join(" ")}</span></>;
-  if (ask?.recommendation) return `The agent recommends ${ask.recommendation}`;
+  if (ask?.recommendation) return `Recommends ${ask.recommendation}${ask.confidence === "low" ? ", unsure" : ""}`;
   if (stoppedKind(item)) return taskOf(tasks, item.task)?.reason ?? item.what;
   if (item.kind === "comment") return commentWords(item.what).line;
   // A jam's `what` lists its holders, which its card draws as a list.

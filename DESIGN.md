@@ -551,18 +551,21 @@ question wraps to two lines instead of truncating.
 
 The Desk is a list of the person's turns beside a reader, which shows one turn at a time. Its
 address names the open turn: `/?card=ask:12`, `/?card=blocked:7` or `/?card=unrouted:events`, and
-a filter, as `/?card=ask:12&list=quick`. A turn is an item of the desk's
+a band, as `/?card=ask:12&list=decide`. A turn is an item of the desk's
 `ranked` whose [turn](docs/design/whose-turn.md) is the person's, or an alarm that is not the
 room's. A queue jam, and a stall whose sweeper is at work, wait on the room: they are no turn, and
-the count and the badges leave them out. The list keeps the
-order of All: Work stopped, Quick, To read, then From abbots and the factory, each in the
-server's order. So the reader's "6 of 15" is the sixth row, and Next and J open the row under it.
-A filter steps through its own rows.
+the count and the badges leave them out. The list draws the turns in four bands, one per
+[priority](docs/design/desk-alerts.md#the-model), in the server's order: Stopped (alarm), Decide
+(warning), Limits (caution) and Anytime (info). Inside a band the rows keep the server's order,
+where the turns no one saw come first. So the reader's "6 of 15" is the sixth row, and Next and J
+open the row under it. A band steps through its own rows.
 
-- **Arrival.** A person who arrives at `/` lands on the first turn, once. A later read never
-  moves a row the person saw: a turn that comes in, even one that ranks above, joins the end of the
-  list, and a `.newturn` bar in `--you-soft` says "1 new turn since you looked: Ship the fix", with
-  Show it, which sorts the list again. The open turn moves only on the person's own act: an answer,
+- **Arrival.** A person who arrives at `/` from 600 px lands on the first turn, once. A phone
+  lands on the list, which ends with Start. A later read never
+  moves a row the person saw: a turn that comes in, even one that ranks above, waits below the
+  bands behind a `.newturn` line in `--you-soft`, "1 new turn since you looked", with Show in order,
+  which sorts the list again. Over the reader the same line names it, "1 new turn since you looked:
+  Ship the fix", with Show it. The open turn moves only on the person's own act: an answer,
   Later, Done, Read, Release or a step with Previous and Next. Each move pushes the address, so
   Back returns to the turn before, and a reload or a second tab shows the same one.
 - <a id="cobalt-offer"></a>**Cobalt offer.** A person who picked another theme on this device sees
@@ -570,15 +573,20 @@ A filter steps through its own rows.
   "Try Cobalt" and a close button, "Close, keep my theme". Either answer ends the offer on that
   device and the line leaves. It takes the line's own room above the list, so it never pushes a
   row down after the first draw.
-- **List.** "Your turn" at `--type-page` with its count in `--text-3`, then the filters All,
-  Quick, Read and Stopped as chips with their counts, and Later once something is put off. All
-  holds every turn, and each turn is in one of the other three: Quick holds the asks a tap
-  answers with nothing to read first, Read the asks and reports to read first, and Stopped the
-  stopped work. An ask is to read when it has more than 4 options, a command, a plan, a picture,
-  a link or a text over 280 characters (`quickAsk` in `desk.js`). Each row is
-  56 px: the icon of the turn's kind in its colour, its title on one line, its age, then its key
-  and one sentence, such as "The agent recommends staging-b", the command its answer runs, or why
-  its task stopped. A stopped task's title is its task's, never its reason. The kinds are Stopped
+- **List.** "Your turn" at `--type-page` with its count in `--text-3`, then Quiet and Quick run
+  at the head's end. Under it the ladder: five 46 px cells in a row, 50 px on a phone, each a
+  count in `--font-mono` over its name, All then the four bands. The current cell is filled in
+  `--emph`; a press shows only that band. Each band opens with a sticky heading: its name, its
+  count in `--text-3`, and from 1024 px what it holds, such as "Work halted. Only you can move it."
+  All leaves out an empty band. After the bands, All lists Later, the turns put off, as a band of
+  its own with Bring back, then Waiting on others. An ask is quick when it has at most 4
+  options and no command, plan, picture, link or text over 280 characters (`quickAsk` in
+  `desk.js`). Each row is
+  56 px: the icon of the turn's kind in its colour, its title on one line, its age, then one
+  sentence: for the first row "First: work stopped and waits on a person", the server's `why`;
+  for an ask the agent's [confidence](#confidence) as pips and "Recommends staging-b", with ", unsure"
+  at low confidence; the command its answer runs; or why its task stopped. A row someone saw reads
+  in weight 430 and `--text-2`, and ends ", seen by you". A stopped task's title is its task's, never its reason. The kinds are Stopped
   (an octagon, `--danger-text`), Plan (a clipboard, `--agent`), Merge (a branch merging,
   `--ok-text`), Quick (a bolt, `--warn-text`), To-do (a checked box, `--text-2`) and Read (a page,
   `--action-text`), in that order of precedence: `turnKind` in `desk.js` picks one. The open
@@ -587,12 +595,22 @@ A filter steps through its own rows.
   the app icon's badge show one number: the person's turns. An ask whose answer is held leaves
   every count and its row at once, and an Undo brings it back to its place. "Quick run", an outlined
   button with the bolt and its count, ends the list's head and opens [Quick run](#quick-run). It
-  is absent when Quick run would take no ask.
+  is absent when Quick run would take no ask. The old filters' addresses still open:
+  `?list=stopped` is Stopped, `?list=quick` and `?list=read` open Decide, and `?list=later` Later.
+- **Start**, on a phone only, ends the list above the bottom bar: a filled button, 52 px, "Start
+  with Import winter stock" over the first turn's `why`, and Quiet beside it as a 62 px ghost of an
+  icon over its name. With no turn it says "Nothing waits on you." beside Quiet.
+- <a id="quiet"></a>**Quiet** (`Q`), a ghost with the bell, "Quiet 1 h", stops every notification for
+  an hour and hides nothing (`POST /api/quiet`). While it holds, the button says "End quiet" with
+  the bell struck through, and a line under the ladder on `--raised` says "Quiet until 14:05. No
+  notification, nothing hidden." End quiet is its Undo. The button changes under the finger, so
+  it takes no press for 600 ms after it changes, and a double tap ends nothing.
 - **Reader bar.** The turn's key and "Task", which opens its task (`T`), "2 of 9" in `--text-3`,
   and Previous and Next turn as icon buttons named with `K` and `J`, a disabled link at either end.
 - **Reader.** The context line: the kind's name on a chip on its colour's soft ground, such as
   "Stopped" on `--danger-soft` or "Plan" on `--agent-soft`, then how long it waits, "Needs help",
-  "Approval requested" or "Waiting for you" and the age, and the runner when it is away. Then the
+  "Approval requested" or "Waiting for you" and the age, why it ranks there in `--text-3`, "First of
+  20, because work stopped and waits on a person" for the first turn, and the runner when it is away. Then the
   title in `--type-question`, 32 px from 600 px of reader, whole. On a phone the reader has the
   page's `--surface` ground, not the list's. The text stops at 680 px; a plan approval or an attached plan takes
   the reader's whole width for its tables and charts. From 870 px of reader a 230 px rail stands
@@ -601,7 +619,14 @@ A filter steps through its own rows.
   opens with a byline in place of a heading: the agent's pixel face from the Work floor, its name,
   and "Agent on desktop", the run's agent from the task and the machine that holds it. When the ask gives a rationale, the
   agent's pick reads as its own sentence under the byline: "I recommend merge. CI is green." With
-  none, no line repeats the starred option. Words whose agent is unknown, such as an outside
+  none, no line repeats the starred option. <a id="confidence"></a>Under the agent's words its
+  confidence: three 5 by 10 px pips filled to its level, high 3, medium 2 and low 1, then the word,
+  "Medium confidence", and its rationale in `--text`. Under it, in `--text-3`, "Stated by Builder."
+  At low confidence, or with none stated, it adds ", so no option is filled in for you", and the
+  recommended option keeps its star but not its fill. When autopilot left the ask to the person, a
+  line with the bot icon says why: "Autopilot left this to you: its confidence is medium and
+  autopilot answers at high." A row shows the pips alone, before its sentence. A turn someone saw
+  says "Seen by you 3 min ago. It stays here until it ends, and repeats no more." Words whose agent is unknown, such as an outside
   asker's, keep the heading What the agent asks. Priory's own words have no byline. Each thing shows once. An ask's title is its question; under it comes what the
   [ask's page](#ask-detail) shows, drawn by the same components: what this desk sent another
   runner, the routed note, the History line, what follows the answer, the agent's words when they
@@ -618,7 +643,8 @@ A filter steps through its own rows.
   its options, which answer as [Principle 8](#principles) says. A plan approval's options wait for
   its plan, and the comments on the plan go with the answer. A command's option shows its command
   once armed, above the options. The options stand in one row, each with its digit from 600 px of reader. The
-  recommended one is filled in `--action` with its star when one tap sends it. One that takes two
+  recommended one is filled in `--action` with its star when one tap sends it and the agent's
+  confidence is high or medium. One that takes two
   taps stays outlined, its star in `--recommended`, and says "Tap twice" before the first tap. When
   they do not fit in one row, they stand in a column, one per row at full width, in the agent's
   order, each with its star, its note and its digit, and Write an answer, Later and More go in the
@@ -626,7 +652,8 @@ A filter steps through its own rows.
   with eight options on a phone, it scrolls inside the dock and stops halfway through an option,
   so the person sees there is more. No dock cuts its options to "N options" or opens them in a sheet.
   A stopped task shows Resume, a filled button on every width, or Revive, outlined since it takes
-  two taps; Cancel task waits behind More and shows in the row once armed there. A to-do shows
+  two taps; Cancel task waits behind More and shows in the row once armed there. Seen (`A`) stands
+  after it as a ghost with the eye. A to-do shows
   Done, a report Read, a held task Release, the memory candidates Review, and the unrouted card the
   acts of [Unrouted events](#unrouted-events).
 - **The dock is one row**, or a column of options over that row: the options or the acts, then ghost buttons in `--text-2`. From 600 px
@@ -640,9 +667,18 @@ A filter steps through its own rows.
   words stay under its "Answered" line, in a read-only field to copy. Later
   snoozes an ask or a stopped task for 1 h and puts it in the Later list. Its name is "Later, back
   in 1 h", and the next card says "Later: Deploy to staging is back in 1 h, at 11:45." More, an
-  icon button, opens a menu above it, at its right edge: Review the diff (`R`) for a turn with a
+  icon button, opens a menu above it, at its right edge: "Seen, stop repeating" (`A`) for an ask
+  no one saw, Review the diff (`R`) for a turn with a
   pull request, Snooze until tomorrow 09:00, Dismiss, Cancel task for a stopped task, and Open
-  ask, the ask's page with its history and a note.
+  ask, the ask's page with its history and a note. The note after Later has an Undo, which ends
+  the snooze and opens the turn again.
+- <a id="seen"></a>**Seen** (`A`) keeps an alarm or a warning on the Desk and stops its repeats
+  (`POST /api/ack` with its `mark`). The daemon holds it 5 s, and the reader moves on. A strip like
+  a held answer's stays above the reader, "Seen Import winter stock. Applies in 5 s.", with Undo
+  and its countdown, on every device the desk shows `pending_seen` to. Undo withdraws it and opens
+  the turn again. A refused Seen says the server's sentence under the dock, "Not marked seen: it
+  came back as a new alarm.", and moves nothing. The row stays in its band, and sorts under the
+  unseen rows from the next sort.
   The arrow keys move through its acts. Esc and a tap outside close it and give the focus back to
   More, and the tap that closes it presses nothing under it.
 - **A new card takes no tap for 600 ms** (`SHOWN_MS`) anywhere in its dock, and no key: a double
@@ -667,16 +703,17 @@ A filter steps through its own rows.
 - **A card that left** the deck, as one answered on another device, stays drawn with what became of
   it, "Answered: staging-b. By a person 2 min ago.", and Next turn. A notification opens such a card too.
 - **Keys.** `J` and `K` step to the next and previous turn, `1` to `9` press the reader's options,
-  `Z` the Undo of the answer this tab gave last, `L` its Later, `T` opens its task and `R` its diff. That Undo
+  `Z` the Undo of the Seen this tab holds last, else of the answer it gave last, `A` its Seen, `L`
+  its Later, `Q` Quiet or End quiet, `T` opens its task and `R` its diff. That Undo
   shows `Z`; a second `Z` takes back the answer before it. An answer another tab, a phone or
   autopilot holds keeps its own Undo, and `Z` never presses it. `Z` works the same on an ask's
   page and a task's page. A key held down presses nothing, and a digit
   presses nothing for 600 ms after a sheet or the search closes. From 600 px the bar under the
-  list names `J` `K` move, `1` to `9` answer and `Z` undo, and "? keys" opens the rest. It fits a
-  288 px list on one line.
+  list names `J` `K` Move, `A` Seen, `L` Later and `Z` Undo, and Keys opens the rest. A list
+  narrower than 377 px drops Later and Undo, so it fits a 288 px list on one line.
 
 <a id="quick-run"></a>**Quick run**, at `/?view=run`, answers short asks one after another. It
-takes the asks of the Quick filter whose every option `holdable` in `asks.js` sends on one tap
+takes the quick asks, in the bands' order, whose every option `holdable` in `asks.js` sends on one tap
 with Undo: never a merge or another irreversible option, another runner's ask, a review ask or an
 option that runs a command. It takes the page's whole width, with no reader beside it.
 
@@ -749,7 +786,7 @@ The banners sit above the card and the quiet Desk:
   <why>.", with Tell them again at its end. A refused off keeps the banner, with why in its note. Offline it
   says "Autopilot was on 4 min ago, until 08:00 (high, every lane)." and its button is disabled.
 
-**Lists.** The filters name the list, as `/?list=quick`; All is the default. The older
+**Lists.** The ladder names the list, as `/?list=decide`; All is the default. The older
 `/?list=yours` opens All, `/?list=snoozed` Later, and `/?list=answered` and `/?list=asks` open
 History's Answered and Asks filters. An ask's options never show in a row. Under All, **Waiting on others** lists the rest of the desk
 with its acts: held tasks with Release, going batches, sweeps, memory waits, retired tasks and

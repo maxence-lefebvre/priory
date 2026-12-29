@@ -1,11 +1,12 @@
-// The Desk (DESIGN.md, Desk): the person's turns as a list of 56 px rows, and beside it a reader of
-// one turn at a time. A phone draws the reader first, with the list one tap away. The order never
-// moves under a person who reads: only their own act moves the reader on, and a new turn says it is there.
+// The Desk (DESIGN.md, Desk): the person's turns as a list of 56 px rows in four bands, and beside it
+// a reader of one turn at a time. A phone draws the list first, with Start for its first turn. The
+// order never moves under a person who reads: only their own act moves the reader on, and a new turn
+// says it is there.
 import { memo, useEffect, useRef, useState } from "react";
 import { answerCobalt, offersCobalt } from "../appearance.js";
 import { askHeading, heldOf } from "../asks.js";
 import { asked, cache, deskShownAt, refresh } from "../data.js";
-import { autopilotView, cardHref, cardIn, cardKey, deckOf, deskBanners, filtersOf, onRoom, plural, quietWords, waitingOf } from "../desk.js";
+import { autopilotView, bandsOf, cardHref, cardIn, cardKey, deckOf, deskBanners, onRoom, plural, quietWords, waitingOf } from "../desk.js";
 import { quickAsks } from "../quick.js";
 import { searchOf, where } from "../frame.js";
 import { go, history, hrefOf } from "../router.js";
@@ -19,6 +20,7 @@ import { Connection, FactoryName, SettingsLink } from "../components/Frame.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
 import { SearchButton } from "../components/SearchButton.jsx";
+import { Countdown } from "../components/Countdown.jsx";
 import { Time } from "../components/Text.jsx";
 import { RunningListRow } from "../components/TaskRows.jsx";
 import { useDesk, useQueue, useStore, useTasks, useViews } from "../hooks/useData.js";
@@ -26,11 +28,11 @@ import { useHistory } from "../hooks/useHistory.js";
 import { useKeptFocus } from "../hooks/useKeptFocus.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useOlder } from "../hooks/useOlder.js";
-import { HeldAnswer, SHOWN_MS, TookBack, heldDue, answers, goKeepingFocus, undoLast, useAsksList, useListSearch } from "./Asks.jsx";
+import { HeldAnswer, SHOWN_MS, TookBack, heldDue, answers, goKeepingFocus, undoLast, useAsksList, useListSearch, useShownGuard } from "./Asks.jsx";
 import { askOfItem, turnTitle } from "./DeskActs.jsx";
-import { DeskLists, listOf } from "./DeskLists.jsx";
+import { DeskLists, Ladder, listOf } from "./DeskLists.jsx";
 import { Reader } from "./DeskReader.jsx";
-import { cardOf, deck, resort, stepped, tried, useSteady, useTitleFocus } from "./deck.js";
+import { SEEN_HOLD_MS, cardOf, deck, resort, seens, stepped, tried, unsee, useSteady, useTitleFocus } from "./deck.js";
 import { usePlace } from "./place.js";
 import { QuickRun, runKey } from "./QuickRun.jsx";
 import { useRowClicks } from "../components/Lists.jsx";
@@ -93,7 +95,7 @@ function useDeskData() {
 }
 
 /** The person's turns in the deck's order, without the asks whose answer is held. */
-const waitingIn = (data) => waitingOf(deckOf(data.desk, data.listing.asks), data.listing.asks);
+const waitingIn = (data) => waitingOf(deckOf(data.desk), data.listing.asks);
 
 // The Work groups the caught-up page opens: what runs, the room of the queue, and what waits on the world.
 const WORK = { running: "/work?group=agents", queue: "/work?group=room", asleep: "/work?group=world" };
@@ -205,8 +207,8 @@ const Quiet = memo(function Quiet({ data, waiting, phone }) {
   );
 });
 
-// The list a reader steps through: the filter the address names, else every turn.
-const stepsOf = (lists, list) => (list && list !== "later" ? lists[list] : lists.all);
+// The list a reader steps through: the band the address names, else every turn.
+const stepsOf = (lists, list) => (list && lists[list] ? lists[list] : lists.all);
 
 // The turns that came in since the person first looked: they wait below the rows already drawn.
 const NewTurns = memo(function NewTurns({ fresh, title }) {
@@ -236,7 +238,7 @@ const TurnsSheet = memo(function TurnsSheet({ data, list, current, onClose }) {
   return (
     <dialog ref={dialog} className="sheet turnsheet" aria-labelledby="turns-title" onClose={onClose}>
       <div className="shead"><h2 id="turns-title">Your turn<small className="num">{steady.deck.length}</small></h2><button type="button" className="iconbtn" aria-label="Close" onClick={() => dialog.current.close()}><Icon name="x" size="s20" /></button></div>
-      <DeskLists list={list ?? "all"} deck={steady.deck} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={null} />
+      <DeskLists list={list ?? "all"} deck={steady.deck} fresh={steady.fresh} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={null} />
     </dialog>
   );
 });
@@ -247,10 +249,10 @@ const Deck = memo(function Deck({ data, phone }) {
   const search = searchOf(href);
   const list = listOf(search);
   const steady = useSteady(waitingIn(data));
-  const lists = filtersOf(steady.deck, data.listing.asks);
+  const lists = bandsOf(steady.deck, steady.fresh);
   const steps = stepsOf(lists, list);
   const key = cardOf(search) ?? "";
-  // A turn opened from another filter, or from a notification, steps through every turn.
+  // A turn opened from another band, or from a notification, steps through every turn.
   const inList = cardIn(steps, key);
   const shown = inList.item || !key ? inList : cardIn(steady.deck, key);
   const order = (inList.item || !key ? steps : steady.deck).map(cardKey);
@@ -286,8 +288,9 @@ const Deck = memo(function Deck({ data, phone }) {
     <div className="deck" ref={head}>
       <Banners desk={data.desk} />
       {/* Mounted while empty, so a screen reader hears what the next turn says about the last. */}
-      <p className={said?.on === key ? "note said" : "sr"} role="status">{said?.on === key ? said.text : ""}</p><TookBack />
+      <p className={said?.on === key ? "note said" : "sr"} role="status">{said?.on === key ? said.text : ""}{said?.on === key && said.undo ? <button type="button" className="ghost" data-action="undo-later" onClick={said.undo}>Undo</button> : null}</p><TookBack />
       {heldAsks.map((each) => <div key={each.id} className="dstrip"><HeldAnswer ask={each} onUndone={() => goKeepingFocus(cardHref(`ask:${each.id}`))} /></div>)}
+      <SeenStrips desk={data.desk} listing={data.listing} tasks={data.tasks} />
       {lost.map((each) => <p key={each.id} className="note warn lost" role="alert"><Icon name="circle-x" size="s15" /><span>{`Your answer to “${askHeading(each)}” did not go: ${notices.get(each.id)}`}</span><a href={cardHref(`ask:${each.id}`)}>Back to it</a></p>)}
       {quiet ? <Quiet data={data} waiting={steady.deck.length ? steady.deck : null} phone={phone} /> : <>
         <NewTurns fresh={fresh} title={fresh.length ? turnTitle(fresh[0], askOf(fresh[0]), data.tasks) : ""} />
@@ -322,18 +325,84 @@ const CobaltOffer = memo(function CobaltOffer() {
   );
 });
 
-// A list of the Desk, alone on a phone or beside the card.
+// A list of the Desk, alone on a phone or beside the card. A phone ends it with Start and Quiet.
 const ListBody = memo(function ListBody({ data, list, phone }) {
   const { at } = usePlace();
   const scroll = useKeptScroll(`desk ${phone} ${useListSearch()}`);
   useRowClicks(scroll);
+  useStore(deck);
   const steady = useSteady(waitingIn(data));
   const current = cardOf(useListSearch());
+  const lists = bandsOf(steady.deck, steady.fresh);
+  const ladder = <Ladder lists={lists} list={list} />;
   return (
-    <div className="scroll" ref={scroll}>
-      {phone ? <div className="lrow"><h1 className="lhero" tabIndex={-1}>Your turn<span className="num">{steady.deck.length}</span></h1><QuickRunLink data={data} /></div> : null}
-      <DeskLists list={list} deck={steady.deck} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={at.ask} />
+    <>
+      {phone ? null : <>{ladder}<QuietLine desk={data.desk} /></>}
+      <div className="scroll" ref={scroll}>
+        {phone ? <><div className="lrow"><h1 className="lhero" tabIndex={-1}>Your turn<span className="num">{steady.deck.length}</span></h1><QuickRunLink data={data} /></div>{ladder}<QuietLine desk={data.desk} /></> : null}
+        <DeskLists list={list} deck={steady.deck} fresh={steady.fresh} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={at.ask} ladder={false} />
+      </div>
+      {phone ? <Start data={data} first={lists.all[0] ?? null} /> : null}
+    </>
+  );
+});
+
+/** A phone's foot of the list: Start with the first turn, and why it is first, beside Quiet. */
+const Start = memo(function Start({ data, first }) {
+  const title = first ? turnTitle(first, null, data.tasks) : null;
+  const why = first?.why ? `${first.why[0].toUpperCase()}${first.why.slice(1)}` : null;
+  return (
+    <div className="start">
+      {first ? <a className="btn primary" href={cardHref(cardKey(first))} data-action="start"><span>{`Start with ${title}`}</span>{why ? <small>{why}</small> : null}</a> : <span className="calm">Nothing waits on you.</span>}
+      <QuietButton desk={data.desk} phone />
     </div>
+  );
+});
+
+/** Quiet's words: what a press does now, and its name. */
+const quietName = (on) => (on ? "End quiet" : "Quiet 1 h");
+
+// Quiet in flight, and why the last press did not apply.
+const quieting = store({ busy: false, notice: null });
+
+/** Quiet for an hour, or End quiet (docs/daemon/desk.md, Quiet): stops every notification and hides nothing. */
+async function setQuiet(on) {
+  if (quieting.get().busy) return;
+  quieting.set({ busy: true, notice: null });
+  const { status, body } = await post("/api/quiet", on ? { for: "1h" } : { off: true }).catch(() => ({ status: 0, body: {} }));
+  if (status === 401) {
+    quieting.set({ busy: false, notice: null });
+    return refuse();
+  }
+  quieting.set({ busy: false, notice: status === 200 ? null : writeRefusal(status, body, () => `Not changed: ${body.error || `the server answered ${status}`}.`) });
+  await refresh();
+}
+
+/**
+ * The Quiet button, `Q`: Quiet 1 h, then End quiet while it holds. Its label changes under the
+ * finger, so it takes no press for SHOWN_MS after it changes, and a double tap ends nothing.
+ */
+const QuietButton = memo(function QuietButton({ desk, phone = false }) {
+  const on = Boolean(desk.quiet_until);
+  const { busy } = useStore(quieting);
+  const failed = Boolean(useStore(session).failed);
+  const takes = useShownGuard(on);
+  const off = busy || failed;
+  const label = on ? "End quiet" : "Quiet for an hour: no notification, nothing hidden";
+  return (
+    <button type="button" className={`ghost quiet${phone ? " pq" : ""}`} data-action="quiet" aria-pressed={on ? "true" : "false"} aria-label={label} aria-keyshortcuts="Q" title={failed ? "Reconnect to change Quiet" : `${label} (Q)`} aria-disabled={off ? "true" : "false"} aria-busy={busy ? "true" : undefined}
+      onClick={(event) => { if (!off && takes(event)) setQuiet(!on); }}><Icon name={on ? "bell-off" : "bell"} size={phone ? "s20" : "s15"} /><span className="qt">{quietName(on)}</span></button>
+  );
+});
+
+/** While Quiet holds, one line says until when, with End quiet; a refused press says why. */
+const QuietLine = memo(function QuietLine({ desk }) {
+  const { notice } = useStore(quieting);
+  const until = desk.quiet_until;
+  if (!until && !notice) return null;
+  return (
+    <>{until ? <p className="qline" role="status"><Icon name="bell-off" size="s15" /><span>{`Quiet until ${today(until) ? clock(until) : `${clock(until)} ${new Date(until).toLocaleDateString("en", { weekday: "short" })}`}. No notification, nothing hidden.`}</span></p> : null}
+      {notice ? <p className="note acts-note qnote" role="status">{notice}</p> : null}</>
   );
 });
 
@@ -358,7 +427,7 @@ export const DeskList = memo(function DeskList() {
   if (at.run) return read.data ? <QuickRun data={read.data} phone={false} /> : <PageState what="the desk" error={readError(read.results)} desk />;
   const count = read.data ? waitingIn(read.data).length : null;
   return (
-    <div className="list desklist" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Your turn{count === null ? null : <span className="num">{count}</span>}</h1>{read.data ? <QuickRunLink data={read.data} /> : null}</div><CobaltOffer />
+    <div className="list desklist" role="region" aria-label="Desk" ref={part}><div className="lhead"><h1 tabIndex={-1}>Your turn{count === null ? null : <span className="num">{count}</span>}</h1>{read.data ? <><QuietButton desk={read.data.desk} /><QuickRunLink data={read.data} /></> : null}</div><CobaltOffer />
       {read.data ? <><ListBody data={read.data} list={list} phone={false} /><DeckKeys /></> : <PageState what="the desk" error={readError(read.results)} desk />}</div>
   );
 });
@@ -372,11 +441,11 @@ export const DeskDrawer = memo(function DeskDrawer() {
   return <aside className="drawer" aria-label="Your turn">{listed ? <p className="empty">Select a turn to read it here.</p> : <Deck data={read.data} phone={false} />}</aside>;
 });
 
-/** The Desk alone on a phone: the reader, or a list the address names with no turn. */
+/** The Desk alone on a phone: the list with Start when the address names no turn, else the reader. */
 export const DeskPage = memo(function DeskPage() {
   const read = useDeskData();
   const search = useListSearch();
-  const list = cardOf(search) === null ? listOf(search) : null;
+  const list = cardOf(search) === null ? listOf(search) ?? "all" : null;
   const { at } = usePlace();
   useResort();
   if (at.run) return <div className="flat"><DeskTop /><div className="panel" role="region" aria-label="Desk">{read.data ? <QuickRun data={read.data} phone /> : <PageState what="the desk" error={readError(read.results)} desk />}</div></div>;
@@ -396,9 +465,9 @@ export const DeskPreview = memo(function DeskPreview() {
 let closedAt = -Infinity;
 if (typeof document !== "undefined") document.addEventListener("close", () => { closedAt = Date.now(); }, true);
 
-// The control each letter of the reader presses: J and K the next and previous turn, L Later, T the
-// turn's task and R its diff. Z undoes this tab's last held answer.
-const DECK_KEYS = { j: '.deck .rbar a[aria-label^="Next turn"]', k: '.deck .rbar a[aria-label^="Previous turn"]', l: '.deck [data-action="later"]', t: '.deck [data-action="open-task"]', r: '.deck [data-action="review"]' };
+// The control each letter of the reader presses: J and K the next and previous turn, A Seen, L Later,
+// T the turn's task and R its diff. Z undoes this tab's last held Seen, else its last held answer.
+const DECK_KEYS = { j: '.deck .rbar a[aria-label^="Next turn"]', k: '.deck .rbar a[aria-label^="Previous turn"]', a: '.deck [data-action="seen"]', l: '.deck [data-action="later"]', t: '.deck [data-action="open-task"]', r: '.deck [data-action="review"]' };
 
 // Page Down, Page Up and Space read on in the card's scroll, whatever holds the focus outside a field or control.
 const PAGE_KEYS = { PageDown: 1, PageUp: -1, " ": 1 };
@@ -421,11 +490,20 @@ export function deskKey(event) {
   }
   const digit = /^[1-9]$/.test(event.key);
   const name = event.key.toLowerCase();
+  // Q works from the list and the reader alike: the first Quiet button drawn is the one in view.
+  if (name === "q" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (!event.repeat) document.querySelector('[data-action="quiet"]')?.click();
+    return true;
+  }
   if (!digit && !DECK_KEYS[name] && name !== "z") return false;
   if (["j", "k"].includes(name) && !document.querySelector(".deck .rbar")) return false;
   if (event.repeat || (digit && Date.now() - closedAt < SHOWN_MS)) return true;
   if (name === "z") {
-    undoLast();
+    const seen = [...document.querySelectorAll(".dstrip [data-seen] .btn")].at(-1);
+    if (seen) {
+      seen.focus();
+      seen.click();
+    } else undoLast();
     return true;
   }
   // J and K step to the turn and hand its title the focus, whatever control the person left focused.
@@ -440,4 +518,38 @@ export function deskKey(event) {
 }
 
 /** The reader's keys under the list from 600 px: the few a person needs first, and the sheet of all of them. */
-const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>move</span><span><kbd>1</kbd>to<kbd>9</kbd>answer</span><span><kbd>Z</kbd>undo</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><kbd>?</kbd>keys</button></div>;
+const DeckKeys = () => <div className="keys"><span><kbd>J</kbd><kbd>K</kbd>Move</span><span><kbd>A</kbd>Seen</span><span className="x"><kbd>L</kbd>Later</span><span className="x"><kbd>Z</kbd>Undo</span><button type="button" data-action="keys-open" aria-haspopup="dialog" aria-keyshortcuts="?" onClick={openKeys}><Icon name="keyboard" size="s15" />Keys</button></div>;
+
+/**
+ * Each Seen held now, as a strip above the reader with Undo and its countdown: this tab's presses,
+ * and every `pending_seen` the desk shows, so a reload or a second device keeps the Undo.
+ */
+const SeenStrips = memo(function SeenStrips({ desk, listing, tasks }) {
+  const mine = useStore(seens);
+  const byId = new Map(listing.asks.map((ask) => [String(ask.id), ask]));
+  const held = new Map([...mine].map(([call, each]) => [call, each]));
+  for (const item of desk.items ?? []) {
+    const pending = item.pending_seen;
+    if (!pending || held.has(pending.call)) continue;
+    held.set(pending.call, { key: cardKey(item), title: turnTitle(item, item.kind === "ask" ? byId.get(String(item.id)) : null, tasks), due: Date.parse(pending.due) });
+  }
+  return [...held].sort(([, a], [, b]) => a.due - b.due).map(([call, each]) => <SeenStrip key={call} call={call} held={each} />);
+});
+
+// The time a strip's countdown reads.
+const now = () => Date.now();
+
+const SeenStrip = memo(function SeenStrip({ call, held }) {
+  const [, tick] = useState(0);
+  const left = Math.ceil((held.due - now()) / 1000);
+  useEffect(() => {
+    if (left < 0) return undefined;
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(50, Math.min(1000, held.due - Date.now())));
+    return () => clearTimeout(timer);
+  });
+  if (left < 0) return null;
+  return (
+    <div className="dstrip"><div className="sent" data-seen={call}><span><b>Seen</b>{` ${held.title}. `}<span aria-hidden="true">{left > 0 ? `Applies in ${left} s.` : "Applying…"}</span></span>
+      <button type="button" className="btn" aria-keyshortcuts="Z" onClick={() => unsee(call, held.key)}><Countdown at={held.due - SEEN_HOLD_MS} ms={SEEN_HOLD_MS} />Undo<kbd>Z</kbd></button></div></div>
+  );
+});

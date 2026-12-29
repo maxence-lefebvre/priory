@@ -29,20 +29,39 @@ The panels are `desk`, `asks`, `inbox`, `queue`, `tasks`, `runs`, `terminal`, `w
 
 The web view's Desk shows the same desk as a list beside a reader. The list holds the person's
 turns as 56 px rows, each with the icon of its kind (Stopped, Plan, Merge, Quick, To-do or Read),
-under the filters All, Quick, Read and Stopped, and Later once something is put off. The reader
-opens on the first turn: the alarm or ask that ranks first, with its kind and how long it waits.
+in four bands, one per [priority](../daemon/desk.md#the-next-thing): Stopped, Decide, Limits and
+Anytime, in the server's order. A ladder of counts above them shows All or one band. The first row
+says why it is first, and an ask's row shows the agent's confidence as three pips. After the bands
+come Later, the turns put off, and what waits on others. The reader
+opens on the first turn: the alarm or ask that ranks first, with its kind, how long it waits and
+why it ranks there. On a phone the Desk opens on the list instead, and Start opens the first turn.
 It shows what the ask's page shows, its plan and command included, under the agent's face, name
-and machine, and every option of the ask in one row with its digit. The recommended option is
-filled and starred when one tap sends it. An option that can be undone
+and machine, then the agent's confidence and rationale, and why autopilot left the ask, and every
+option of the ask in one row with its digit. The recommended option is
+filled and starred when one tap sends it and the agent's confidence is high or medium; at low
+confidence or none it keeps only its star. An option that can be undone
 sends on one tap and waits 5 s for Undo; a command, a review ask, another runner's ask and an
 irreversible step take two taps, and say so on the option. A written answer is held 5 s for Undo
 on the same asks, and Undo puts the words back in the box; on the others it sends at once. A row too narrow for every option
 stands them in a column, which scrolls past half the reader's height. A plan approval's options wait until its plan is read. Later puts a turn
-off for an hour. A task page's dock and an ask's own page answer the same way; only an ask with no
+off for an hour, with an Undo. Seen (`A`) keeps an alarm or a warning on the Desk and stops its
+repeats, held 5 s for Undo ([desk.md](../daemon/desk.md#acknowledge)). Quiet (`Q`), at the list's
+head and beside Start on a phone, stops every notification for an hour and hides nothing; End
+quiet takes it back ([desk.md](../daemon/desk.md#quiet)). A task page's dock and an ask's own page answer the same way; only an ask with no
 options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
 GitHub shows a Markdown file. The dock is one row: the options, then Write an answer, Later and More. On a phone the
 reader fills the screen, and its row is All, which opens the list, the options and More. History's Answered and Asks filters list every ask. Opening the Desk records the visit as
 `priory seen` does, which the changed marks count from.
+
+The Desk's lists before the bands, and where each is now:
+
+| Old list | Address | Key | Now |
+| -------- | ------- | --- | --- |
+| All | `/` or `/?list=all` | none | All, the ladder's first cell |
+| Quick | `/?list=quick` | none | Decide, `/?list=decide`; Quick run takes the quick asks |
+| Read | `/?list=read` | none | Decide, `/?list=decide`; reports and to-dos are in Anytime, `/?list=anytime` |
+| Stopped | `/?list=stopped` | none | Stopped, `/?list=stopped` |
+| Later | `/?list=later` | none | Later, `/?list=later`, and a band under All's bands |
 
 ![The Desk on a 1440 px screen in dark mode: the list of 6 turns under the filters All, Quick, Read and Stopped, and beside it the reader for "Pick the retry policy for webhooks", 6 of 6, under the implementer's name, with a table of three policies, the facts in a rail, and one row of three options, the first filled and starred, then Write an answer, Later and More.](../images/web-view-desk-1440-dark.png)
 

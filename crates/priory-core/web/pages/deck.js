@@ -68,11 +68,23 @@ export function useTitleFocus() {
   }, []);
 }
 
-/** Says `text` on the turn after `key` while the person stays there, and moves on to it. */
-export function putOff(key, order, text) {
-  if (shownCard() === key) deck.set({ ...deck.get(), said: { on: cardAfter(order, key) ?? "", text } });
+/**
+ * Says `text` on the turn after `key` while the person stays there, and moves on to it. `undo`, when
+ * given, is the act the line's Undo runs.
+ */
+export function putOff(key, order, text, undo = null) {
+  if (shownCard() === key) deck.set({ ...deck.get(), said: { on: cardAfter(order, key) ?? "", text, undo } });
   moveOn(key, order);
 }
+
+/** Opens the turn `key` again after an Undo, with its title in focus. */
+function backTo(key) {
+  deck.set({ ...deck.get(), said: null });
+  titleFocus = true;
+  go(cardHref(key));
+}
+
+const noteOn = (key, notice) => deck.set({ ...deck.get(), notices: new Map(deck.get().notices).set(key, notice) });
 
 const LATER = ["blocked", "failed", "prompt"];
 /** Whether Later puts `item` off: an ask that can snooze, or a stopped task or prompt. */
@@ -82,14 +94,81 @@ export const putsOff = (item) => LATER.includes(item.kind);
 export async function later(item, ask, order, title) {
   const key = cardKey(item);
   const back = `Later: ${title} is back in 1 h, at ${clock(new Date(Date.now() + 3_600_000).toISOString())}.`;
+  const undo = () => bringBack(item, ask);
   if (ask) {
-    if (await snooze(ask, { for: "1h" })) putOff(key, order, back);
+    if (await snooze(ask, { for: "1h" })) putOff(key, order, back, undo);
     return;
   }
   const { status, body } = await post("/api/snooze", { kind: item.kind, id: item.id, for: "1h" }).catch(() => ({ status: 0, body: {} }));
   if (status === 401) return refuse();
-  deck.set({ ...deck.get(), notices: new Map(deck.get().notices).set(key, status === 200 ? null : writeRefusal(status, body)) });
+  noteOn(key, status === 200 ? null : writeRefusal(status, body));
   if (status !== 200) return;
   await refresh();
-  putOff(key, order, back);
+  putOff(key, order, back, undo);
+}
+
+/** Undo of Later: the snooze ends now and the turn opens again. Resolves true once it applied. */
+async function bringBack(item, ask) {
+  const key = cardKey(item);
+  if (ask) {
+    if (!(await snooze(ask, { clear: true }))) return false;
+    backTo(key);
+    return true;
+  }
+  const { status, body } = await post("/api/snooze", { kind: item.kind, id: item.id, clear: true }).catch(() => ({ status: 0, body: {} }));
+  if (status === 401) return refuse();
+  if (status !== 200) {
+    deck.set({ ...deck.get(), said: { ...deck.get().said, text: `Not brought back: ${writeRefusal(status, body)}`, undo: null } });
+    return false;
+  }
+  await refresh();
+  backTo(key);
+  return true;
+}
+
+/** How long a Seen waits in the daemon for its Undo, as an answer does. */
+export const SEEN_HOLD_MS = 5000;
+
+/** The Seen presses this tab holds, by call: `{ key, title, due }`, until the hold ends. */
+export const seens = store(new Map());
+
+const forget = (call) => {
+  const left = new Map(seens.get());
+  left.delete(call);
+  seens.set(left);
+};
+
+/**
+ * Seen on a turn (docs/daemon/desk.md, Acknowledge): the daemon holds it for SEEN_HOLD_MS with its
+ * `mark`, so it applies only to the alarm the person saw, and the reader moves on. The turn stays in
+ * its band. Resolves true once it is held.
+ */
+export async function see(item, order, title) {
+  const key = cardKey(item);
+  const call = crypto.randomUUID();
+  const { status, body } = await post("/api/ack", { kind: item.kind, id: item.id, mark: item.mark, call, hold_ms: SEEN_HOLD_MS }).catch(() => ({ status: 0, body: {} }));
+  if (status === 401) return refuse();
+  noteOn(key, status === 200 ? null : writeRefusal(status, body, () => `Not marked seen: ${body.error || `the server answered ${status}`}.`));
+  if (status !== 200) return false;
+  const due = Date.now() + SEEN_HOLD_MS;
+  seens.set(new Map(seens.get()).set(call, { key, title, due }));
+  setTimeout(() => forget(call), SEEN_HOLD_MS + 1000);
+  refresh();
+  moveOn(key, order);
+  return true;
+}
+
+/** Undo of a held Seen: the daemon withdraws it and the turn opens again. Resolves true once withdrawn. */
+export async function unsee(call, key) {
+  const { status, body } = await post(`/api/ack/${call}`, undefined, "DELETE").catch(() => ({ status: 0, body: {} }));
+  if (status === 401) return refuse();
+  if (status !== 200) {
+    noteOn(key, status === 409 ? "Too late to undo: it is marked seen." : writeRefusal(status, body));
+    forget(call);
+    return false;
+  }
+  forget(call);
+  await refresh();
+  backTo(key);
+  return true;
 }

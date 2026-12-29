@@ -30,15 +30,15 @@ const you = { party: "you", why: "an ask waits" };
 const DESK = {
   revision: 4, counts: { asleep: 1, unrouted: 2 },
   items: [
-    { kind: "ask", id: 3, task: 3, key: "ENG-3", step: "implement", what: "Which cluster?", since: "2026-11-25T10:00:00Z", priority: "ask", turn: you },
-    { kind: "blocked", id: 7, task: 7, key: "ENG-7", step: "implement", what: "Fix #12 first", since: "2026-11-25T09:00:00Z", priority: "alarm", turn: { party: "you", why: "blocked" } },
+    { kind: "ask", id: 3, task: 3, key: "ENG-3", step: "implement", what: "Which cluster?", since: "2026-11-25T10:00:00Z", priority: "warning", mark: "m3", turn: you },
+    { kind: "blocked", id: 7, task: 7, key: "ENG-7", step: "implement", what: "Fix #12 first", since: "2026-11-25T09:00:00Z", priority: "alarm", mark: "m7", why: "work stopped and waits on a person", turn: { party: "you", why: "blocked" } },
     { kind: "batch", id: 2, key: "batch:2026-11-25-1", what: "Invoice exports: 2 of 4 merged", since: "2026-11-25T08:00:00Z", priority: "info", turn: { party: "agent", why: "2 run" } },
     { kind: "todo", id: 5, what: "Call <the> bank", since: "2026-11-25T08:00:00Z", priority: "info", turn: { party: "you", why: "a to-do" } },
   ],
   next: { kind: "ask", id: 3, task: 3, key: "ENG-3", why: "oldest ask", since: "2026-11-25T10:00:00Z" },
 };
 DESK.ranked = [DESK.items[1], DESK.items[0], DESK.items[3], DESK.items[2]];
-const ASKS = [{ id: 3, task: 3, key: "ENG-3", step: "implement", state: "open", revision: 2, since: "2026-11-25T10:00:00Z", question: "Which cluster?", options: ["a", "b"], recommendation: "a", why: "The default one refused." }];
+const ASKS = [{ id: 3, task: 3, key: "ENG-3", step: "implement", state: "open", revision: 2, since: "2026-11-25T10:00:00Z", question: "Which cluster?", options: ["a", "b"], recommendation: "a", confidence: "high", why: "The default one refused." }];
 const QUEUE = { running: [], waiting: [], asleep: [], up_next: [{ kind: "queued", task: 8, key: "ENG-8", why: "first in the queue", at: "2026-11-25T10:00:00Z" }] };
 const TASKS = [{ id: 7, key: "ENG-7", title: "Split the invoice model", state: "blocked", repo: "acme/shop", reason: "Fix #12 first" }];
 const QUIET = { revision: 4, counts: { asleep: 1 }, items: [], ranked: [], next: null };
@@ -84,7 +84,7 @@ test("each kind of turn has its reader: a stopped task's whole title, reason, ti
   assert.match(stopped, /<p class="fact">.*?Resume makes it ready: its next run resumes the agent&#x27;s session and tells it why it stopped\./, "what Resume does");
   assert.match(stopped, /id="card-act-7-resume"/);
   assert.doesNotMatch(stopped, /id="card-act-7-cancel"/, "Cancel task waits behind More");
-  assert.match(draw(t, DeskDrawer, { size: "wide", search: "?card=blocked:7" }), /<div class="drow"><span class="task-acts"><button type="button" id="card-act-7-resume"[^>]*>Resume<\/button><\/span><span class="drowgap"><\/span><span class="cmore"><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h"[^>]*>Later<\/button><button[^>]*aria-label="More"/, "a wide reader's row: Resume, then Later and More; a stopped task can wait an hour");
+  assert.match(draw(t, DeskDrawer, { size: "wide", search: "?card=blocked:7" }), /<div class="drow"><span class="task-acts"><button type="button" id="card-act-7-resume"[^>]*>Resume<\/button><\/span><span class="drowgap"><\/span><span class="cmore"><button type="button" class="ghost" aria-disabled="false" data-action="seen" aria-label="Seen: it stays, stops repeating, and sorts under what no one saw" aria-keyshortcuts="A">.*?Seen<kbd>A<\/kbd><\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h"[^>]*>Later<\/button><button[^>]*aria-label="More"/, "a wide reader's row: Resume, then Seen, Later and More; a stopped task can wait an hour");
   const todo = draw(t, DeskPage, { search: "?card=todo:5" });
   assert.match(todo, /id="card-todo-5" class="btn secondary act" aria-disabled="false">Done</);
   assert.match(todo, /<span class="iconbtn" role="link" aria-disabled="true" aria-label="Next turn \(J\)">/, "the last turn has no Next");
@@ -170,19 +170,23 @@ test("a caught-up Desk says so, then what runs, Up next, Add a task and the asle
   assert.doesNotMatch(busy, /caught up/);
 });
 
-test("All lists the person's turns as 56 px rows under the filters, stops first, then what waits on others with its acts", (t) => {
+test("All lists the person's turns as 56 px rows in their bands under the ladder, stops first, then what waits on others with its acts", (t) => {
   const html = draw(t, DeskPage, { search: "?list=all" });
-  assert.match(html, /<nav class="views" aria-label="Saved views"><a href="\/\?list=all" aria-current="true">All<span class="num">3<\/span><\/a><a href="\/\?list=quick" aria-current="false">Quick<span class="num">1<\/span><\/a><a href="\/\?list=read" aria-current="false">Read<span class="num">1<\/span><\/a><a href="\/\?list=stopped" aria-current="false">Stopped<span class="num">1<\/span><\/a><\/nav>/, "Later shows only once something is put off");
+  assert.match(html, /<nav class="rungs" aria-label="Show one band"><a href="\/\?list=all" aria-current="true" aria-label="All, 3"><b class="num">3<\/b>All<\/a><a href="\/\?list=stopped" aria-current="false" aria-label="Stopped, 1"><b class="num">1<\/b>Stopped<\/a><a href="\/\?list=decide" aria-current="false" aria-label="Decide, 1"><b class="num">1<\/b>Decide<\/a><a href="\/\?list=limits" aria-current="false" aria-label="Limits, 0"><b class="num">0<\/b>Limits<\/a><a href="\/\?list=anytime" aria-current="false" aria-label="Anytime, 1"><b class="num">1<\/b>Anytime<\/a><\/nav>/, "the ladder counts every band, an empty one too");
+  assert.match(html, /<h2 class="band">Stopped<span class="num">1<\/span><small>Work halted\. Only you can move it\.<\/small><\/h2>/, "a band says what it holds");
+  assert.doesNotMatch(html, /<h2 class="band">Limits/, "All leaves out an empty band");
+  assert.doesNotMatch(html, /<h2 class="band">Later/, "Later shows only once something is put off");
   assert.match(html, /<h1 class="lhero" tabindex="-1">Your turn<span class="num">3<\/span><\/h1>/);
   assert.ok(html.indexOf("Split the invoice model") < html.indexOf("Which cluster?") && html.indexOf("Which cluster?") < html.indexOf("Waiting on others"));
-  assert.match(html, /<a class="turnrow" href="\/\?card=ask%3A3" aria-current="false" title="Which cluster\?"><span class="kindico t-warn"><svg[^>]*aria-label="Quick">.*?<\/svg><\/span><span class="ti">Which cluster\?<\/span><span class="age"><time[^>]*>[^<]*<\/time><\/span><span class="turn"><span class="key">.*?<\/span><span>The agent recommends a<\/span><\/span><\/a>/, "its kind, what and how long, then the recommended answer");
+  assert.match(html, /<a class="turnrow" href="\/\?card=ask%3A3" aria-current="false" title="Which cluster\?"><span class="kindico t-warn"><svg[^>]*aria-label="Quick">.*?<\/svg><\/span><span class="ti">Which cluster\?<\/span><span class="age"><time[^>]*>[^<]*<\/time><\/span><span class="turn"><span><span class="pips" role="img" aria-label="High confidence" title="High confidence"><i class="on"><\/i><i class="on"><\/i><i class="on"><\/i><\/span>Recommends a<\/span><\/span><\/a>/, "its kind, what and how long, then the agent's pips and the recommended answer");
   assert.match(html, /<span class="kindico t-danger"><svg[^>]*aria-label="Stopped">.*?<\/svg><\/span><span class="ti">Split the invoice model<\/span>/, "a stopped task takes the stopped icon in its colour");
-  assert.match(html, /<span class="ti">Split the invoice model<\/span>.*?<span class="turn t-danger"><span class="key">.*?<\/span><span>Fix #12 first<\/span>/, "a stopped task by its title, then its reason");
+  assert.match(html, /<span class="ti">Split the invoice model<\/span>.*?<span class="turn"><span>First: work stopped and waits on a person<\/span>/, "the first row says why it is first");
   assert.match(html, /<span class="ti">Call &lt;the&gt; bank<\/span>/, "a to-do's text stays escaped");
   assert.match(html, /<a class="mono" href="\/batches\/2">batch:2026-11-25-1<\/a>/, "the batch waits on others, with its key");
-  const quick = draw(t, DeskPage, { search: "?list=quick" });
-  assert.deepEqual([...quick.matchAll(/class="turnrow[^"]*" href="([^"]+)"/g)].map(([, href]) => href), ["/?card=ask%3A3&amp;list=quick"], "a filter's row opens its turn in that filter");
-  assert.doesNotMatch(quick, /Waiting on others/);
+  const decide = draw(t, DeskPage, { search: "?list=quick" });
+  assert.deepEqual([...decide.matchAll(/class="turnrow[^"]*" href="([^"]+)"/g)].map(([, href]) => href), ["/?card=ask%3A3&amp;list=decide"], "the old Quick address opens Decide, and its row opens its turn in that band");
+  assert.match(decide, /<a href="\/\?list=decide" aria-current="true"/);
+  assert.doesNotMatch(decide, /Waiting on others/);
   assert.match(draw(t, DeskPage, { search: "?list=stopped", desk: QUIET }), /<p class="empty">No work is stopped\.<\/p>/);
 });
 
@@ -227,10 +231,12 @@ test("another runner's ask says on its card and its row what was sent to it or r
   assert.match(draws([refused, routed]), /<p class="sentline"><span class="t-warn">laptop refused split it: the revision moved<\/span><\/p>/);
 });
 
-test("a stopped task put off with Later waits in Later with Bring back, and Later shows among the filters with its count", (t) => {
+test("a stopped task put off with Later waits in Later with Bring back, a band of its own under All's bands", (t) => {
   const putOff = { ...DESK.items[1], snoozed_until: "2026-11-26T09:00:00Z", snoozed_at: "2026-11-25T10:00:00Z" };
   const html = draw(t, DeskPage, { search: "?list=later", desk: { ...DESK, snoozed: [putOff] } });
-  assert.match(html, /<a class="later" href="\/\?list=later" aria-current="true" aria-label="Later, 1" title="Later: the turns put off"><svg[^>]*>.*?<\/svg><span class="num">1<\/span><\/a>/);
+  assert.match(html, /<h2 class="band">Later<span class="num">1<\/span><small>Put off by you<\/small><\/h2>/);
+  const all = draw(t, DeskPage, { search: "?list=all", desk: { ...DESK, snoozed: [putOff] } });
+  assert.ok(all.indexOf('<h2 class="band">Anytime') < all.indexOf('<h2 class="band">Later') && all.indexOf('<h2 class="band">Later') < all.indexOf("Waiting on others"), "Later comes after the bands, before what waits on others");
   assert.match(html, /Work put off.*<div class="row trow putoff">.*<span class="ti">Split the invoice model<\/span>.*Back on Nov 26, \d\d:00<\/p><button type="button" class="btn secondary">Bring back<\/button><\/div>/);
 });
 
@@ -256,7 +262,8 @@ test("a wide Desk lists the turns beside the card the address names, and a list 
   const list = draw(t, DeskList, { size: "wide", search: "?card=ask:3" });
   assert.match(list, /<a class="turnrow" href="\/\?card=ask%3A3" aria-current="true"/);
   assert.match(list, /<h1 tabindex="-1">Your turn<span class="num">3<\/span><\/h1>/);
-  assert.match(list, /<div class="keys"><span><kbd>J<\/kbd><kbd>K<\/kbd>move<\/span><span><kbd>1<\/kbd>to<kbd>9<\/kbd>answer<\/span><span><kbd>Z<\/kbd>undo<\/span><button type="button" data-action="keys-open"/, "the bar names the first keys, and the sheet the rest");
+  assert.match(list, /<div class="keys"><span><kbd>J<\/kbd><kbd>K<\/kbd>Move<\/span><span><kbd>A<\/kbd>Seen<\/span><span class="x"><kbd>L<\/kbd>Later<\/span><span class="x"><kbd>Z<\/kbd>Undo<\/span><button type="button" data-action="keys-open"/, "the bar names the first keys, and the sheet the rest");
+  assert.match(list, /<div class="lhead"><h1 tabindex="-1">Your turn<span class="num">3<\/span><\/h1><button type="button" class="ghost quiet" data-action="quiet" aria-pressed="false" aria-label="Quiet for an hour: no notification, nothing hidden" aria-keyshortcuts="Q"[^>]*>.*?<span class="qt">Quiet 1 h<\/span><\/button>/, "Quiet ends the list's head, beside Quick run");
   const reader = draw(t, DeskDrawer, { size: "wide", search: "?card=ask:3" });
   assert.match(reader, /<aside class="drawer" aria-label="Your turn"><div class="deck">.*<h2 class="q" id="card-q" tabindex="-1">Which cluster\?<\/h2>/);
   assert.match(reader, /<div class="reading"><div class="rtext">.*<aside class="rail" aria-label="On this turn"><h3>Facts<\/h3><ul><li>ENG-3<\/li><li>at implement<\/li><\/ul><\/aside>/, "the facts beside the text");
@@ -456,4 +463,22 @@ test("an ask with a short question and an attached plan shows the plan on its ca
   assert.doesNotMatch(read, /data-answer="0"[^>]*aria-disabled="true"/, "its plan is read with the ask");
   const stale = draw(t, DeskPage, { search: "?card=ask:3", asks: [{ ...one, plan_file: attached(1) }] });
   assert.match(stale, /data-answer="0"[^>]*aria-disabled="true"/, "no answer approves a plan of another revision");
+});
+
+test("a phone opens the Desk on its list, whose Start opens the first turn and says why it is first, beside Quiet", (t) => {
+  const html = draw(t, DeskPage, { search: "" });
+  assert.match(html, /<div class="start"><a class="btn primary" href="\/\?card=blocked%3A7" data-action="start"><span>Start with Split the invoice model<\/span><small>Work stopped and waits on a person<\/small><\/a><button type="button" class="ghost quiet pq" data-action="quiet"/);
+  assert.match(html, /<h1 class="lhero" tabindex="-1">Your turn<span class="num">3<\/span><\/h1>/);
+  assert.match(draw(t, DeskPage, { search: "", desk: QUIET, asks: [] }), /<div class="start"><span class="calm">Nothing waits on you\.<\/span>/);
+});
+
+test("the reader says how sure the agent is under its words, why autopilot left the ask, and fills no option at low confidence", (t) => {
+  const left = { ...DESK.items[0], autopilot_left: "its confidence is low and autopilot answers at high" };
+  const desk = { ...DESK, items: [left, ...DESK.items.slice(1)], ranked: [DESK.items[1], left, DESK.items[3]] };
+  const sure = draw(t, DeskPage, { search: "?card=ask:3", desk, asks: [{ ...ASKS[0], rationale: "It has room." }] });
+  assert.match(sure, /<div class="confline"><p class="conf-says"><span class="conf"><span class="pips" role="img" aria-label="High confidence"[^>]*>.*?<\/span><span aria-hidden="true">High confidence<\/span><\/span><span class="said">It has room\.<\/span><\/p><p class="pri">Stated by The agent\.<\/p><p class="pri"><svg[^>]*>.*?<\/svg><span>Autopilot left this to you: its confidence is low and autopilot answers at high\.<\/span><\/p><\/div>/);
+  const low = draw(t, DeskPage, { search: "?card=ask:3", asks: [{ ...ASKS[0], confidence: "low" }] });
+  assert.match(low, /Stated by The agent, so no option is filled in for you\./);
+  assert.doesNotMatch(low, / filled"/, "the recommended option keeps its star and loses its fill");
+  assert.match(draw(t, DeskPage, { search: "?card=ask:3", asks: [{ ...ASKS[0], confidence: null }] }), /The agent stated no confidence, so no option is filled in for you\./);
 });

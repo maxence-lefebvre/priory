@@ -3,7 +3,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { answeredBy, dismissable, heldOf, runnerOf, seenAgo, snoozeShortcut } from "../asks.js";
 import { ACTS, acts, actsOf, pressTask } from "../acts.js";
-import { TURN_KINDS, agentOf, batchParts, cardHref, cardKey, commentWords, noteView, stoppedView, taskRepo, turnKind } from "../desk.js";
+import { TURN_KINDS, agentOf, batchParts, cardHref, cardKey, commentWords, noteView, pipsOf, seeable, seenBy, stoppedView, taskRepo, turnKind } from "../desk.js";
 import { faceIndex, faces } from "../faces.js";
 import { agentsOf } from "../floor.js";
 import { role } from "../icons.js";
@@ -12,6 +12,7 @@ import { reviewHref, reviewable } from "../review.js";
 import { taskLabel } from "../tasks.js";
 import { age, ago } from "../times.js";
 import { PixelFace } from "../components/Face.jsx";
+import { Pips } from "../components/Pips.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { MenuItem, MenuLink, PopMenu } from "../components/PopMenu.jsx";
@@ -22,7 +23,7 @@ import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { AskDock, AskNotice, AskPanel, HeldAnswer, answers, dismiss, snooze, useShownGuard, useWordsFocus, writeAnswer } from "./Asks.jsx";
-import { deck, later, moveOn, putOff, putsOff, stepped, tried, useTitleFocus } from "./deck.js";
+import { deck, later, moveOn, putOff, putsOff, see, stepped, tried, useTitleFocus } from "./deck.js";
 import { TodoText, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { KindIcon } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
@@ -48,12 +49,38 @@ const Bar = memo(function Bar({ item, ask, at, count, previous, next, list, phon
   );
 });
 
-// What kind of turn it is, on a chip tinted in its colour, then how long it waits, whether its runner is away, and its revision.
-const Context = ({ item, ask, kind }) => {
+// Why the turn ranks where it does, in the server's words: the first one says it is first.
+const whyLine = (why, at, count) => (at === 0 && count > 1 ? `First of ${count}, because ${why}` : `${why[0].toUpperCase()}${why.slice(1)}`);
+
+// What kind of turn it is, on a chip tinted in its colour, then how long it waits, why it ranks there, whether its runner is away, and its revision.
+const Context = ({ item, ask, kind, at, count }) => {
   const away = ask?.state === "open" ? seenAgo(ask, now(), age) : null;
   const { name, icon, role: tone, waits } = TURN_KINDS[kind];
-  return <p className="ctx"><span className={`kchip t-${tone}`}><Icon name={icon} size="s15" />{name}</span><span>{waits}</span>{item.since ? <Time iso={item.since} /> : null}{away ? <span className="t-warn">{`on ${runnerOf(ask)}, ${away}`}</span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}</p>;
+  return <p className="ctx"><span className={`kchip t-${tone}`}><Icon name={icon} size="s15" />{name}</span><span>{waits}</span>{item.since ? <Time iso={item.since} /> : null}{item.why ? <span className="why">{whyLine(item.why, at, count)}</span> : null}{away ? <span className="t-warn">{`on ${runnerOf(ask)}, ${away}`}</span> : null}{ask?.revision > 1 ? <span>{`revision ${ask.revision}`}</span> : null}</p>;
 };
+
+/**
+ * How sure the agent is, under its words (docs/design/approve-by-confidence.md, slice 5): its pips
+ * and their word with its rationale, or that it stated none, and why autopilot left the ask to the
+ * person. The pips and rationale are the agent's; the rest is Priory's, in muted text.
+ */
+const ConfidenceLine = ({ ask, item, agent }) => {
+  const confidence = ask.confidence ?? item.confidence ?? null;
+  const rationale = ask.rationale ?? item.rationale ?? null;
+  const left = item.autopilot_left ?? null;
+  const who = agent ?? "The agent";
+  if (!ask.recommendation && !confidence && !left) return null;
+  return (
+    <div className="confline">
+      {confidence ? <p className="conf-says"><Pips confidence={confidence} word />{rationale ? <span className="said">{rationale}</span> : null}</p> : null}
+      <p className="pri">{confidence ? `Stated by ${who}${pipsOf(confidence) < 2 ? ", so no option is filled in for you." : "."}` : `${who} stated no confidence, so no option is filled in for you.`}</p>
+      {left ? <p className="pri"><Icon name="bot" size="s15" /><span>{`Autopilot left this to you: ${left}.`}</span></p> : null}
+    </div>
+  );
+};
+
+/** Who saw the turn and when: it stays until it ends, and repeats no more. */
+const SeenLine = ({ item }) => (item.acknowledged_by ? <p className="pri seenline"><Icon name="eye" size="s15" /><span>{`Seen by ${seenBy(item.acknowledged_by)} `}<Time iso={item.acknowledged_at} text={ago(item.acknowledged_at)} />. It stays here until it ends, and repeats no more.</span></p> : null);
 
 /** The agent whose words follow, by its face, its name and its machine: agent text never reads as Priory's own. */
 const Byline = ({ agent, face, machine }) => <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{machine ? `Agent on ${machine}` : "Agent"}</span></p>;
@@ -144,6 +171,9 @@ const DockMore = memo(function DockMore({ item, ask, order, title, writing, setW
   const open = ask && ask.state === "open";
   const write = open && !heldOf(ask) && !writing ? () => setWriting(true) : null;
   const putsLater = snoozable ? () => later(item, ask, order, title) : null;
+  // Seen is a button in a stopped task's dock and sits in More for an ask, where A still presses it.
+  const seen = seeable(item) && open !== false ? () => see(item, order, title) : null;
+  const seenButton = seen && item.priority === "alarm";
   const run = (act) => () => { if (!failed) act(); };
   const ghost = (label, act, extra = {}) => <button type="button" className="ghost" aria-disabled={failed ? "true" : "false"} onClick={run(act)} {...extra}>{label}</button>;
   const cancels = stoppedKind(item) && actsOf(item.kind).includes("cancel");
@@ -151,6 +181,7 @@ const DockMore = memo(function DockMore({ item, ask, order, title, writing, setW
   const items = [
     phone && write ? <MenuItem key="write" onClick={run(write)}>Write an answer</MenuItem> : null,
     phone && putsLater ? <MenuItem key="later" onClick={run(putsLater)}>Later, back in 1 h</MenuItem> : null,
+    seen && !seenButton ? <MenuItem key="seen" onClick={run(seen)}>Seen, stop repeating</MenuItem> : null,
     review ? <MenuLink key="review" href={review}>Review the diff</MenuLink> : null,
     item.kind === "memories" ? <MenuLink key="memories" href="/menu/memories">Review the memories</MenuLink> : null,
     open && snoozable ? <MenuItem key="snooze" onClick={() => snooze(ask, { tomorrow: 9 }).then((done) => done && putOff(key, order, `Snoozed: ${title} is back tomorrow at 09:00.`))}>Snooze until tomorrow 09:00</MenuItem> : null,
@@ -162,9 +193,11 @@ const DockMore = memo(function DockMore({ item, ask, order, title, writing, setW
     <>
       <span className="cmore">
         {!phone && write ? ghost("Write an answer", write) : null}
+        {seenButton ? ghost(<><Icon name="eye" size="s15" />Seen{phone ? null : <kbd>A</kbd>}</>, seen, { "data-action": "seen", "aria-label": "Seen: it stays, stops repeating, and sorts under what no one saw", "aria-keyshortcuts": "A" }) : null}
         {!phone && putsLater ? ghost("Later", putsLater, { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
         {review ? <a hidden data-action="review" aria-keyshortcuts="R" href={review}>Review the diff</a> : null}
         {items.length ? <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} side="top" align="end">{items}</PopMenu> : null}
+        {seen && !seenButton ? <button type="button" hidden data-action="seen" aria-keyshortcuts="A" onClick={run(seen)}>Seen</button> : null}
       </span>
       {notice ? <p className="note acts-note" role="status">{notice}</p> : null}
     </>
@@ -279,10 +312,11 @@ export const Reader = memo(function Reader({ item, ask, data, order, place, next
       <div className="scroll" data-sections ref={scroll}>
         <div className={`reading${wide ? " wide" : ""}`}>
           <div className="rtext" ref={text}>
-            <Context item={item} ask={ask} kind={kind} />
+            <Context item={item} ask={ask} kind={kind} at={place.at} count={place.count} />
             {/* A long title is cut in its row and whole here. */}
             <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
-            {ask ? <AskPanel ask={ask} by={by} /> : <ItemBody item={item} tasks={tasks} title={title} by={by} />}
+            {ask ? <><AskPanel ask={ask} by={by} />{gone ? null : <ConfidenceLine ask={ask} item={item} agent={agent} />}</> : <ItemBody item={item} tasks={tasks} title={title} by={by} />}
+            <SeenLine item={item} />
             {next && !gone ? <p className="then"><span>Then</span><KindIcon kind={turnKind(next, next.kind === "ask" ? data.listing?.asks?.find((each) => String(each.id) === String(next.id)) : null)} /><span>{turnTitle(next, null, tasks)}</span></p> : null}
           </div>
           <Rail item={item} ask={ask} heads={heads} task={task} />

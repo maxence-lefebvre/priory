@@ -1,51 +1,57 @@
-// The Desk's list (DESIGN.md, Desk): the person's turns as 56 px rows under the filters All, Quick,
-// Read and Stopped, then what waits on others, and Later, the turns put off.
+// The Desk's list (DESIGN.md, Desk): the ladder of counts, then the person's turns as 56 px rows in
+// four bands, Stopped, Decide, Limits and Anytime, in the server's order, then Later, the turns put
+// off, and what waits on others.
 import { memo, useState } from "react";
 import { askGroups } from "../asks.js";
-import { FILTERS, TURN_KINDS, cardHref, cardKey, deckOf, filtersOf, othersOf, turnKind } from "../desk.js";
+import { TURN_KINDS, bandsOf, cardHref, cardKey, deckOf, listNamed, othersOf, plural, seenBy, turnKind } from "../desk.js";
 import { refresh } from "../data.js";
 import { post, refuse, writeRefusal } from "../session.js";
 import { clock, date, today } from "../times.js";
 import { Icon } from "../components/Icon.jsx";
 import { Mark } from "../components/Mark.jsx";
-import { SavedViews } from "../components/SavedViews.jsx";
+import { Pips } from "../components/Pips.jsx";
 import { Time } from "../components/Text.jsx";
-import { GroupHeader, Key } from "../components/Turn.jsx";
+import { GroupHeader } from "../components/Turn.jsx";
 import { AskRow } from "./Asks.jsx";
 import { ItemRow, PlannedRow, TodoText, turnLine, turnTitle, useLeft } from "./DeskActs.jsx";
+import { deck, resort } from "./deck.js";
 
-/** The Desk's lists by their `list` in the address: the four filters, then Later. */
-const LISTS = [...FILTERS.map(([key]) => key), "later"];
-
-/** The list an address names, or null for none. @param {string} search */
-export const listOf = (search) => {
-  const name = new URLSearchParams(search).get("list");
-  return LISTS.includes(name) ? name : null;
-};
+/** The list an address names: a band, `all` or `later`, an old filter's band, or null for none. @param {string} search */
+export const listOf = (search) => listNamed(new URLSearchParams(search).get("list"));
 
 const EMPTY_WORDS = {
   all: "Nothing waits on you. A turn shows here when an agent asks or work stops.",
-  quick: "No quick ask waits. An ask whose options can be answered here shows in Quick.",
-  read: "Nothing waits to be read.",
   stopped: "No work is stopped.",
+  decide: "No decision waits on you.",
+  limits: "Nothing limits the factory.",
+  anytime: "Nothing waits to be read or filed.",
   later: "Nothing is put off. Later puts a turn off for an hour.",
 };
 
 /** The icon of a turn's kind, in its colour, named for a screen reader. */
 export const KindIcon = ({ kind }) => <span className={`kindico t-${TURN_KINDS[kind].role}`}><Icon name={TURN_KINDS[kind].icon} size="s15" label={TURN_KINDS[kind].name} /></span>;
 
-/** One turn of the person, 56 px tall, which opens it in the reader: its kind's icon, its title and age, then its key and the recommendation or why it stopped. */
-const TurnRow = memo(function TurnRow({ item, ask, tasks, current, list }) {
+/** A band's heading: its name, its count and what it holds. It stays at the top while its rows scroll. */
+const BandHead = ({ name, count, hint }) => <h2 className="band">{name}<span className="num">{count}</span><small>{hint}</small></h2>;
+
+/**
+ * One turn of the person, 56 px tall, which opens it in the reader: its kind's icon, its title and
+ * age, then one sentence: why it comes first, the agent's pick with its pips, or why it stopped. A
+ * turn someone saw reads lighter and says who.
+ */
+const TurnRow = memo(function TurnRow({ item, ask, tasks, current, list, first }) {
   const key = cardKey(item);
   const left = useLeft(`${item.kind}-${item.id}`);
   const title = turnTitle(item, ask, tasks);
-  const line = turnLine(item, ask, tasks, title);
-  const stopped = item.priority === "alarm";
+  const line = first && item.why ? `First: ${item.why}` : turnLine(item, ask, tasks, title);
+  const seen = item.acknowledged_by ? `seen by ${seenBy(item.acknowledged_by)}` : null;
+  const stopped = item.priority === "alarm" && !first;
+  const confidence = !first && ask?.recommendation ? ask.confidence ?? item.confidence : null;
   return (
-    <a className={`turnrow${ask?.changed ? " changed" : ""}`} href={`${cardHref(key)}${list === "all" ? "" : `&list=${list}`}`} aria-current={current ? "true" : "false"} inert={left} title={title}>
+    <a className={`turnrow${ask?.changed ? " changed" : ""}${seen ? " seen" : ""}`} href={`${cardHref(key)}${list === "all" ? "" : `&list=${list}`}`} aria-current={current ? "true" : "false"} inert={left} title={title}>
       <KindIcon kind={turnKind(item, ask)} />
       <span className="ti">{item.kind === "todo" ? <TodoText item={item} /> : title}</span><span className="age"><Time iso={item.since} /></span>
-      <span className={`turn${stopped ? " t-danger" : ""}`}>{item.key ? <Key value={item.key} /> : null}{line ? <span>{line}</span> : null}</span></a>
+      <span className={`turn${stopped ? " t-danger" : ""}`}><span><Pips confidence={confidence} />{line}{line && seen ? ", " : null}{seen}</span></span></a>
   );
 });
 
@@ -92,26 +98,51 @@ const Later = memo(function Later({ desk, listing, tasks, selected }) {
 /** How many turns and asks Later holds. */
 const laterCount = (desk, listing) => (desk.snoozed?.length ?? 0) + askGroups(listing.asks, Date.now()).snoozed.length;
 
+/** The ladder of counts above the bands: All and each band, each a link that shows only its turns. */
+export const Ladder = memo(function Ladder({ lists, list }) {
+  const rungs = [{ key: "all", name: "All", count: lists.all.length }, ...lists.bands.map((band) => ({ key: band.key, name: band.name, count: lists[band.key].length }))];
+  return (
+    <nav className="rungs" aria-label="Show one band">{rungs.map((rung) => (
+      <a key={rung.key} href={`/?list=${rung.key}`} aria-current={list === rung.key ? "true" : "false"} aria-label={`${rung.name}, ${rung.count}`}><b className="num">{rung.count}</b>{rung.name}</a>
+    ))}</nav>
+  );
+});
+
+// Shows the turns that came in since the person looked in the server's order.
+const showInOrder = () => {
+  resort();
+  deck.set({ ...deck.get(), sorted: (deck.get().sorted ?? 0) + 1 });
+};
+
+/** The turns that came in since the person first looked: they wait below the bands, behind a line that says so. */
+const NewRows = ({ fresh, children }) => (fresh.length ? <>
+  <p className="newturn" role="status"><span>{`${plural(fresh.length, "new turn")} since you looked`}</span><button type="button" className="ghost" onClick={showInOrder}>Show in order</button></p>
+  {children}</> : null);
+
 /**
- * The list `list` of the Desk under its filters: `deck` the person's turns in the order they first
- * saw them, `current` the turn in the reader, `selected` the ask open beside the list.
+ * The list `list` of the Desk under its ladder: `deck` the person's turns in the order they first
+ * saw them, `fresh` those that came in since, `current` the turn in the reader, `selected` the ask
+ * open beside the list. `ladder` false leaves the ladder to the caller, which keeps it in view.
  */
-export const DeskLists = memo(function DeskLists({ list, deck, desk, listing, tasks, current, selected }) {
-  const lists = filtersOf(deck, listing.asks);
+export const DeskLists = memo(function DeskLists({ list, deck: turns, fresh = [], desk, listing, tasks, current, selected, ladder = true }) {
+  const lists = bandsOf(turns, fresh);
   const later = laterCount(desk, listing);
-  const views = FILTERS.map(([key, label]) => ({ key, label, count: lists[key].length, on: list === key }));
   const byId = new Map(listing.asks.map((ask) => [ask.id, ask]));
-  const rows = lists[list] ?? [];
+  const first = lists.all[0] ? cardKey(lists.all[0]) : null;
+  const row = (item) => <TurnRow key={cardKey(item)} item={item} ask={item.kind === "ask" ? byId.get(item.id) ?? null : null} tasks={tasks} current={cardKey(item) === current} list={list} first={cardKey(item) === first} />;
+  const bands = lists.bands.filter((band) => (list === "all" ? band.items.length : band.key === list));
   // An ask whose answer is held is still the person's: it waits on no one else.
-  const others = list === "all" ? othersOf(desk, deckOf(desk, listing.asks)) : [];
+  const others = list === "all" ? othersOf(desk, deckOf(desk)) : [];
+  const newer = list === "all" ? lists.fresh : lists.fresh.filter((item) => lists[list]?.includes(item));
   return (
     <>
-      <SavedViews views={views} base="/" param="list">
-        {later || list === "later" ? <a className="later" href="/?list=later" aria-current={list === "later" ? "true" : "false"} aria-label={`Later, ${later}`} title="Later: the turns put off"><Icon name="clock" size="s15" /><span className="num">{later}</span></a> : null}
-      </SavedViews>
-      {list === "later" ? <Later desk={desk} listing={listing} tasks={tasks} selected={selected} /> : <>
-        {rows.length ? <div className="turns">{rows.map((item) => <TurnRow key={cardKey(item)} item={item} ask={item.kind === "ask" ? byId.get(item.id) ?? null : null} tasks={tasks} current={cardKey(item) === current} list={list} />)}</div>
-          : <p className="empty">{EMPTY_WORDS[list]}</p>}
+      {ladder ? <Ladder lists={lists} list={list} /> : null}
+      {list === "later" ? <><BandHead name="Later" count={later} hint="Put off by you" /><Later desk={desk} listing={listing} tasks={tasks} selected={selected} /></> : <>
+        {bands.map((band) => <section key={band.key} className="bandsec" aria-label={band.name}><BandHead name={band.name} count={band.items.length} hint={band.hint} />
+          {band.items.length ? <div className="turns">{band.items.map(row)}</div> : null}</section>)}
+        {(lists[list] ?? []).length ? null : <p className="empty">{EMPTY_WORDS[list]}</p>}
+        <NewRows fresh={newer}><div className="turns">{newer.map(row)}</div></NewRows>
+        {list === "all" && later ? <section className="bandsec" aria-label="Later"><BandHead name="Later" count={later} hint="Put off by you" /><Later desk={desk} listing={listing} tasks={tasks} selected={selected} /></section> : null}
         {others.length ? <><GroupHeader title="Waiting on others" count={others.filter((item) => item.kind !== "planned").length || null} />{others.map((item) => (item.kind === "planned"
           ? <PlannedRow key={`planned-${item.id}`} chain={item} tasks={tasks} revision={desk.revision} />
           : <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />))}</> : null}
