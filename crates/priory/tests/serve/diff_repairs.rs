@@ -66,12 +66,15 @@ fn a_moved_base_is_fetched_on_the_next_read() {
     let head = repo.change();
     repo.push_as(&["main:refs/heads/release"]);
     let address = serve(&mut setup);
-    assert_eq!(api(&address, "/api/tasks/1")["diff"]["onto"], json!("main"));
+    assert_eq!(
+        fetched(&address, "/api/tasks/1")["diff"]["onto"],
+        json!("main")
+    );
     db(&setup)
         .execute("UPDATE pull_requests SET base = 'release'", [])
         .unwrap();
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     assert_eq!(
         (&diff["onto"], &diff["head"]),
@@ -169,7 +172,7 @@ fn a_mirror_git_cannot_open_is_rebuilt_once_a_day() {
     fs::write(repo.mirror.join("HEAD"), "").unwrap();
     push_again(&setup, &repo, "two");
 
-    let second = api(&address, "/api/tasks/1")["diff"].clone();
+    let second = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     assert_eq!(
         (&first["head"], &first["fetched"]["error"]),
@@ -223,7 +226,7 @@ fn an_object_that_fails_gits_checks_keeps_the_mirror_and_the_other_tasks_diff() 
     assert_eq!(api(&address, "/api/tasks/1/files")["head"], json!(head));
     let marker = mark(&repo);
 
-    let refused = api(&address, "/api/tasks/2")["diff"].clone();
+    let refused = fetched(&address, "/api/tasks/2")["diff"].clone();
     let other = api(&address, "/api/tasks/1/files");
 
     let reason = "GitHub sent an object that fails git's checks";

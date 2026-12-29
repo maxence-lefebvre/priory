@@ -211,7 +211,7 @@ fn the_diff_starts_at_the_merge_base_with_the_branch_its_pull_request_goes_into(
     repo.publish();
     let address = serve(&mut setup);
 
-    let mut task = api(&address, "/api/tasks/1");
+    let mut task = fetched(&address, "/api/tasks/1");
     let files = api(&address, "/api/tasks/1/files");
     let at = format!("base={base}&head={head}");
     let fetched = task["diff"]
@@ -726,7 +726,7 @@ fn the_diff_is_githubs_whatever_is_left_of_the_worktree_and_of_the_clones_branch
 
     // A failed removal leaves the worktree's folder without its git folder.
     fs::remove_dir_all(repo.clone.join(".git/worktrees/1")).unwrap();
-    let orphaned = api(&address, "/api/tasks/1");
+    let orphaned = fetched(&address, "/api/tasks/1");
     fs::remove_dir_all(&repo.worktree).unwrap();
     git(&repo.clone, &["worktree", "prune"]);
     git(&repo.clone, &["branch", "--quiet", "-D", "priory/1"]);
@@ -779,7 +779,7 @@ fn the_base_comes_from_the_branchs_own_pull_request_and_the_read_says_where_gith
     drop(db);
     let address = serve(&mut setup);
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
     let files = api(&address, "/api/tasks/1/files");
 
     assert_eq!(
