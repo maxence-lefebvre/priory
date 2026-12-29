@@ -64,5 +64,6 @@ milestones.
 - [The review page on a teammate's pull request](review-any-pull-request.md)
 - [The floor: the web view after the prototype](the-floor.md)
 - [Self-improving workflows](self-improving-workflows.md)
+- [A session that follows a thread, a pull request or an issue](session-follow.md)
 - [Speed: where a person or an agent waits](speed.md)
 - [Task handoff between runners](task-handoff.md)
