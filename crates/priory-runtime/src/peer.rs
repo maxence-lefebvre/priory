@@ -114,22 +114,41 @@ fn marker_in(proc: &Path, own: &str, bound: Option<u32>, slices: &[String]) -> O
 /// shares tells no run from a person. A peer it cannot read is refused too.
 pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Option<String> {
     let id = peer.to_string();
-    if fs::read(proc.join(&id).join("environ")).is_err() {
+    let started = start_in(proc, peer);
+    if started.is_none() || fs::read(proc.join(&id).join("environ")).is_err() {
         return Some(format!("the daemon cannot read process {peer}"));
     }
+    let marker = marker_of(proc, peer, own, slices);
+    // A peer that exited during the reads left nothing to read, which looks like a person's.
+    if start_in(proc, peer) != started {
+        return Some(format!(
+            "process {peer} exited while the daemon read it: it hung up"
+        ));
+    }
+    marker
+}
+
+/// `run_marker_of` for a peer whose environment the daemon could read.
+fn marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Option<String> {
+    let id = peer.to_string();
     let daemons = ancestors(proc, own);
     match session_from(proc, Some(peer), &daemons) {
         Some(pid) if pid == peer => return Some("it sets PRIORY_SESSION".to_owned()),
         Some(_) => return Some("a parent process sets PRIORY_SESSION".to_owned()),
         None => {}
     }
-    let path = crate::cgroup::path_in(proc, &id)?;
-    if crate::cgroup::path_in(proc, &own.to_string()).as_deref() == Some(path.as_str()) {
+    let Ok(text) = fs::read_to_string(proc.join(&id).join("cgroup")) else {
+        return Some(format!(
+            "the daemon cannot read the cgroup of process {peer}"
+        ));
+    };
+    let path = crate::cgroup::unified(&text)?;
+    if crate::cgroup::path_in(proc, &own.to_string()).as_deref() == Some(path) {
         return None;
     }
     slices
         .iter()
-        .find(|slice| crate::cgroup::in_slice(&path, slice))
+        .find(|slice| crate::cgroup::in_slice(path, slice))
         .map(|slice| format!("it runs in {slice}"))
 }
 
@@ -192,7 +211,12 @@ fn server() -> Option<u32> {
 
 /// When process `pid` started, in clock ticks after boot, while it runs and is no zombie.
 fn start_of(pid: u32) -> Option<u64> {
-    let stat = fs::read_to_string(Path::new("/proc").join(pid.to_string()).join("stat")).ok()?;
+    start_in(Path::new("/proc"), pid)
+}
+
+/// `start_of` read from `proc`.
+fn start_in(proc: &Path, pid: u32) -> Option<u64> {
+    let stat = fs::read_to_string(proc.join(pid.to_string()).join("stat")).ok()?;
     // The fields after the command name, which may hold spaces, start at its last `)`.
     let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
     (fields.first() != Some(&"Z")).then_some(())?;
