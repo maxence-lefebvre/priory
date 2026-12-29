@@ -236,6 +236,8 @@ mod tests {
             }
         );
         assert_eq!(address("acme/shop/7").unwrap().read, "");
+        // GitHub allows a name with two dots in it, and as a path step it is neither . nor ..
+        assert_eq!(address("a/a../7").unwrap().repo, "a/a..");
     }
 
     #[test]
@@ -289,7 +291,7 @@ mod tests {
         ) {
             if let Ok(parsed) = address(&format!("{owner}/{name}/{number}")) {
                 prop_assert!(runtime::check_repo(&parsed.repo).is_ok());
-                prop_assert!(!parsed.repo.contains(".."));
+                prop_assert!(parsed.repo.split('/').all(|step| step != "." && step != ".."));
                 prop_assert!(parsed.number > 0);
             }
         }

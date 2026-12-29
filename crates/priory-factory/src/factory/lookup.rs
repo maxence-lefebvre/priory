@@ -681,6 +681,13 @@ impl Factory {
             .unwrap_or(PATTERN_LEAST)
     }
 
+    /// Whether a person's review comment can label a step `commented-wrong`.
+    pub fn comment_verdicts(&self) -> bool {
+        self.settings
+            .as_ref()
+            .is_some_and(|settings| settings.value.patterns.comments)
+    }
+
     /// How many cloud runs a runner has at once.
     pub fn cloud_max(&self) -> u32 {
         self.settings

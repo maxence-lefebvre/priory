@@ -51,6 +51,7 @@ pub(crate) fn settle(
             None => None,
         };
         trace::ended_with(tx, trace, run.task, &outcome, Some(run.id), None, debate)?;
+        crate::verdicts::settled(tx, trace, run.task, run.id)?;
         if staged_run(tx, run, trace.factory)? {
             return Ok(Some(Some(run.tmux.clone())));
         }

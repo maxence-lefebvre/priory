@@ -84,12 +84,21 @@ or `the person's own credentials` for an agent with no `secrets`, and `credentia
     Command {
         verb: "draw",
         summary: "Prints a workflow as a Mermaid flowchart",
-        usage: &["priory draw [DIR] WORKFLOW"],
+        usage: &["priory draw [DIR] WORKFLOW [--since <instant-or-duration>]"],
         about: r#"Prints the workflow `WORKFLOW` of the factory in `DIR` as a Mermaid flowchart, with each
 stage's steps in a subgraph: Plan, Build, Review and Land, in that order, each only when it has a
-step."#,
-        see: &["reference/workflows.md#stages"],
-        flags: &[],
+step.
+
+With `--since`, each edge also says how many tasks took it in the window, and the share of them
+that a later label judged wrong."#,
+        see: &[
+            "reference/workflows.md#stages",
+            "daemon/verdicts.md#edge-rates",
+        ],
+        flags: &[(
+            "--since <instant-or-duration>",
+            "labels each edge with its tasks and wrong share since then",
+        )],
     },
     Command {
         verb: "links",

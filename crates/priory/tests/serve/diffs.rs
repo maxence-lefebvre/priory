@@ -894,7 +894,7 @@ fn a_forged_commit_graph_moves_no_merge_base() {
     assert_eq!(forged, moved, "the forged graph moves git's own merge base");
     let address = serve(&mut setup);
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     assert_eq!(
         (&diff["base"], &diff["files"]),
