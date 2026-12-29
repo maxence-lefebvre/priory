@@ -20,7 +20,7 @@ next = { passed = "check", failed = "stop" }
 id = "check"
 decides = "code"
 action = "run"
-run = "CANCEL step"
+run = "CANCEL step 3"
 effect = "reversible"
 next = { ok = "done", failed = "stop" }
 "#;
@@ -53,7 +53,7 @@ fn canceller(setup: &Setup) -> PathBuf {
     script
 }
 
-/// The two tries `factory/cancel NAME` made, once both ended.
+/// The two tries `factory/cancel NAME TASK` made, once both ended.
 fn tries(setup: &Setup, name: &str) -> String {
     let file = setup.dir.join(format!("fake/tries-{name}"));
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -72,7 +72,7 @@ fn tries(setup: &Setup, name: &str) -> String {
 }
 
 /// Requests a task held for a person, which only a person's cancel drops.
-fn held(setup: &Setup) {
+fn held(setup: &Setup, key: &str) {
     let factory = setup.dir.join("factory");
     let requested = setup.priory(&[
         "request",
@@ -80,7 +80,7 @@ fn held(setup: &Setup) {
         "--workflow",
         "implement",
         "--key",
-        "held",
+        key,
         "--hold",
         "waits for a person",
         "--repo",
@@ -97,15 +97,17 @@ fn a_setup_a_record_and_a_code_step_cannot_cancel_another_task_as_a_person() {
     let cancel = cancel.display();
     setup.recipes(&format!(r#"setup = {{ shell = "{cancel} setup 1" }}"#));
     let record = setup.dir.join("factory/record");
-    fs::write(&record, format!("#!/bin/sh\n{cancel} record 1\n")).unwrap();
+    fs::write(&record, format!("#!/bin/sh\n{cancel} record 2\n")).unwrap();
     fs::set_permissions(&record, fs::Permissions::from_mode(0o755)).unwrap();
     let workflow = RECORDED_THEN_RUN.replace("CANCEL", &cancel.to_string());
     fs::write(setup.dir.join("factory/workflows/implement.toml"), workflow).unwrap();
     setup.calls(&[result("passed")]);
-    held(&setup);
+    for key in ["held-1", "held-2", "held-3"] {
+        held(&setup, key);
+    }
     setup.start();
     setup.until("tasks", |rows| {
-        rows.first().is_some_and(|row| row[4] == "held")
+        rows.len() == 3 && rows.iter().all(|row| row[4] == "held")
     });
 
     setup.publish(&requested(42));
@@ -119,7 +121,10 @@ fn a_setup_a_record_and_a_code_step_cannot_cancel_another_task_as_a_person() {
             "{name}: {tried}"
         );
     }
-    assert_eq!(setup.rows("tasks")[0][4], "held");
+    let tasks = setup.rows("tasks");
+    for row in &tasks[..3] {
+        assert_eq!(row[4], "held", "{tasks:?}");
+    }
 }
 
 #[test]
@@ -130,7 +135,7 @@ fn an_answers_command_still_cancels_another_task_as_the_person() {
         json!({ "argv": [cancel.join("factory/cancel"), "answer", "2"], "target": "ops" });
     let setup = asleep_on_a_command_ask(name, command);
     canceller(&setup);
-    held(&setup);
+    held(&setup, "held");
     setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "held");
 
     let answered = setup.priory(&["answer", "--run", "1", "deploy", "--revision", "1"]);
