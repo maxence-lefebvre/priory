@@ -3,6 +3,7 @@
 pub(super) mod gate;
 pub(super) mod hook;
 pub(super) mod journal;
+pub(super) mod sandbox;
 
 use crate::{exit, send, usage};
 use priory_core::{progress, search, state, tools};
