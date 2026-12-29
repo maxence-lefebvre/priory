@@ -10,7 +10,8 @@ pub enum Named {
     Remote(Value),
 }
 
-/// The task `name` names: its number, a key another runner claims, a key of this machine's task,
+/// The task `name` names: its number, a key another runner claims, a key of this machine's task
+/// that holds the key's claim,
 /// or `<runner>:<key>`, which reads as its current owner's once another runner claimed the key.
 /// None when no task, claim or post names it.
 pub fn named(db: &Connection, name: &str) -> rusqlite::Result<Option<Named>> {
@@ -24,12 +25,8 @@ pub fn named(db: &Connection, name: &str) -> rusqlite::Result<Option<Named>> {
         })
         .optional()
     };
-    let local = |key: &str| {
-        db.query_row("SELECT max(id) FROM tasks WHERE key = ?1", [key], |row| {
-            row.get::<_, Option<i64>>(0)
-        })
-        .map(|id| id.map(Named::Local))
-    };
+    let local =
+        |key: &str| Ok::<_, rusqlite::Error>(super::claims::holder(db, key)?.map(Named::Local));
     if let Some(owner) = owner(name)?.filter(|owner| Some(owner) != me.as_ref()) {
         return Ok(remote_task(db, &owner, name)?.map(Named::Remote));
     }
