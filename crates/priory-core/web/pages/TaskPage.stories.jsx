@@ -232,6 +232,19 @@ export const RunningPhoneEnd = {
 /** Your turn: the ask under the agent's face, and the dock that answers it. */
 export const YourTurn = { ...story("yours", "desktop"), play: asked(ASK) };
 export const YourTurnPhone = { ...story("yours", "phone"), play: asked(ASK) };
+/** On a touch screen the dock shows no key hints, and "Answer with a note…" starts at the options' edge. */
+export const YourTurnPhoneEdges = {
+  ...story("yours", "phone"),
+  play: async ({ canvasElement }) => {
+    const option = await within(canvasElement).findByRole("button", { name: /^Behind a flag/ });
+    const shown = [...canvasElement.querySelectorAll(".tdock kbd")].filter((key) => key.getBoundingClientRect().width > 0);
+    await expect(shown.length).toBe(0);
+    const note = within(canvasElement).getByRole("link", { name: "Answer with a note…" });
+    const range = document.createRange();
+    range.selectNodeContents(note);
+    await expect(Math.round(range.getBoundingClientRect().left)).toBe(Math.round(option.getBoundingClientRect().left));
+  },
+};
 /** A command to run: armed, it stands full width above the options, which keep their places. */
 const armsCommand = (column) => async ({ canvasElement, step }) => {
   const deploy = await within(canvasElement).findByRole("button", { name: /^deploy/ });
@@ -247,8 +260,8 @@ const armsCommand = (column) => async ({ canvasElement, step }) => {
     await expect(canvasElement.querySelector('.tdock [data-answer="0"]')).toHaveFocus();
   });
 };
-// On a phone the two options and "Tap twice. Runs a command" overflow one row, so they stand in a column.
-export const CommandArmed = { ...story("command", "phone"), play: armsCommand(true) };
+// A touch screen shows no key hints, so on a phone the two options and "Tap twice. Runs a command" fit one row.
+export const CommandArmed = { ...story("command", "phone"), play: armsCommand(false) };
 export const CommandArmedWide = { ...story("command", "desktop"), play: armsCommand(false) };
 /** Long options stand in a column; the command still stands above them all. */
 export const CommandColumn = { ...story("column", "phone"), play: armsCommand(true) };

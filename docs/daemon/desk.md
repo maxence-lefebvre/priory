@@ -44,8 +44,8 @@ first: since, [priority](#the-next-thing), kind, id, task, lane, what and the ta
 | `retired` | the task | `its worktree was removed to free disk; it resurrects from <branch> when its wait fires` | it retired |
 | `worktree` | the worktree's path | why it stays, then its size (see [sweep.md](sweep.md)). Also each folder or file in the trash: see [The trash](sweep.md#the-trash) | `-` |
 
-It lists only asks and prompts of active tasks, and no prompt whose run ended after the task moved
-on. Then come the `queue` rows in start order, then one `worktree` row per worktree the sweep keeps
+It lists only asks and prompts of active tasks. It lists no prompt whose run ended after the task
+moved on, unless the prompt holds a person's `say` that neither it nor its copy confirmed. Then come the `queue` rows in start order, then one `worktree` row per worktree the sweep keeps
 and per folder in the trash. `priory asks` prints every open ask. Both leave snoozed items out,
 unless you pass `--all` (see [Snooze](#snooze)).
 
@@ -477,7 +477,9 @@ goes to the daemon over its socket and, in one transaction:
 2. Raises the task's generation by one.
 3. Enters the step it ended on, or `<step>`, as a move into it would (see Moving on in
    [tools.md](tools.md)): a model step makes the task `ready` with its prompt queued, a human step
-   asks again, and a code step makes it `ready`.
+   asks again, and a code step makes it `ready`. A step's new ask shows each say the task kept
+   for its next run as `While this waited: A person says: TEXT`, five at most and the rest
+   counted, and no lead answers it.
 4. At a model step, queues ahead of that prompt: `A person revived this task as generation <n>
    after it was <state>: <reason>. The asks and waits of its earlier generation are withdrawn. Check
    the worktree, then continue.`

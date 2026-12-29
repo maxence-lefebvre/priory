@@ -155,7 +155,8 @@ export const Terminal = memo(function Terminal({ task }) {
 });
 
 // Another runner's task holds its claim's `title` until its runner posts its story.
-const taskHeading = (task) => task.tldr || task.brief?.title || task.brief?.request?.split("\n")[0] || task.title || taskLabel(task.key);
+// A request's first line is Markdown: its heading marks are no part of the title, as the task list strips them too.
+const taskHeading = (task) => task.tldr || task.brief?.title || task.brief?.request?.split("\n")[0].replace(/^ {0,3}#{1,6}[ \t]+/, "") || task.title || taskLabel(task.key);
 
 // The pull request, pinned: its number, state and checks, and a link to it on GitHub.
 const PullPin = memo(function PullPin({ pr }) {

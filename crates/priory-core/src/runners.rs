@@ -547,6 +547,30 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_that_reopens_a_done_task_that_only_waited_starts_no_task_on_another_runner() {
+        let mut pair = Pair::new();
+        pair.request("cli:0", "cli", "", 0);
+        pair.dbs[0]
+            .execute_batch(&format!(
+                "INSERT INTO owns (task, resource) SELECT id, '{PULL_REQUEST}' FROM tasks;
+                 INSERT INTO runs (id, task, step, agent, tmux, session)
+                   SELECT 1, id, 's', 'a', 'priory-1', 's' FROM tasks;
+                 INSERT INTO waits (run, task, kind, resource, fired)
+                   SELECT 1, id, 'pull_request', '{PULL_REQUEST}', 1 FROM tasks;
+                 UPDATE tasks SET state = 'done',
+                   changed = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minute');"
+            ))
+            .unwrap();
+        post_watches(&mut pair, 0);
+
+        // `b` reads the comment first, as it would claim first.
+        pair.comment(1);
+
+        assert_eq!(pair.keyed(PULL_REQUEST), [0, 0]);
+        assert_eq!(pair.requested()[1].0, "elsewhere");
+    }
+
+    #[test]
     fn a_comment_starts_no_task_when_a_task_on_another_runner_waits_on_the_checks() {
         assert_eq!(started_beside_waits("checks", &[1]), 0);
     }
