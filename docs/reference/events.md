@@ -1499,6 +1499,9 @@ key.
 | `says[].said` | string | The person's words, without the `A person says: ` the prompt adds |
 | `to` | string, optional | The runner a move gives the task to. With `offer` and outcome `moved`, the held is the owner's consent: every runner moves the key to `to` |
 | `offer` | UUID string, optional | The `id` of the offer the consent answers |
+| `band` | string or null, optional | On a consent: the task's band then, which it keeps on its new runner |
+| `placed` | boolean, optional | On a consent: whether a person had placed it in its band then |
+| `queued` | string, optional | On a consent: when it entered its owner's queue, RFC 3339 |
 
 ```json
 {

@@ -1519,6 +1519,15 @@ pub struct TaskHeld {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(extend("format" = "uuid"))]
     pub offer: Option<String>,
+    /// On the owner's consent: the task's band then, which it keeps on its new runner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
+    /// On the owner's consent: whether a person had placed it in its band then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placed: Option<bool>,
+    /// On the owner's consent: when it entered its owner's queue, RFC 3339.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<String>,
 }
 
 /// A person's say a task keeps for its next run, as the runner it moves to takes it.

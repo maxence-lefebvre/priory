@@ -758,32 +758,47 @@ A runner never offers a task that cannot run elsewhere or must stay:
 
 - a task with a run or an action, or one its runner published as `kept`;
 - a task a person gave to its runner, or a pick of a pool that names its runner;
+- a task stacked on another task, whose base stays on its runner;
+- a task with an ask, since its answer stays on its runner, as a `pre` script's answered question
+  does;
 - a lead's, an investigator's, a sweeper's or a jam's task, or a task of a batch;
 - a task whose labels the other runner's filters refuse now, or whose lane or trigger its want
   lists as full;
 - a task that other runner declined in the last hour.
 
-No runner offers while a runner with a live lease names no `offers` feature on its alive message:
-an older build would read the move as the task's end. The desk then says `moves are off: runner
-laptop runs a build without offers`. A runner file with no alive message, or whose lease ended,
-does not hold moves off.
+No runner offers while a runner whose last alive message names no `offers` feature has a runner
+file: an older build would read the move as the task's end. A runner whose lease ended holds moves
+off too, since it may wake with that build and read the log since. The desk then says `moves are
+off: runner laptop runs a build without offers`. Delete the runner file of a machine that will not
+come back before moves can work. A runner file with no alive message does not hold moves off.
 
+The first offer of a want that a runner reads takes the want, so no other task is offered to it.
 The runner the offer names checks it on its own state. It answers each want once, its want must
-still be live, and no task of its own may wait for room. Its own filters must accept the task, and
+still be live, no pause, usage cap or factory spend cap may hold, and no task of its own may wait
+for room. Its own filters must accept the task, and
 it must have the task's workflow and the variable of each secret the workflow's steps and agents
 name. It then claims the key with a claim that names the offer. Otherwise it sends
-[`priory.task.declined`](../reference/events.md#priorytaskdeclined) with its reason.
+[`priory.task.declined`](../reference/events.md#priorytaskdeclined) with its reason. A decline
+because another offer took the want, `want taken`, does not block the task's next offer to that
+runner.
 
 The claim alone moves nothing. Its owner reads it and consents, if its task still waits and never
 started, and nothing of the key waits in its queue to go out. It drops its task and publishes an
-`ended` hold with outcome `moved`, `to` and `offer`, with the task's hold and says. Every runner
-moves the key to the claimant at that hold. The new owner creates the task from its request, then
-publishes `kept` and starts it on read-back, as any first start does.
+`ended` hold with outcome `moved`, `to` and `offer`, with the task's hold, says, band, place and
+age at that moment. Every runner moves the key to the claimant at that hold, while the owner still
+holds the key: it finds the offer and the claim that answered it by their ids, so a hold or another
+offer of the owner that landed in between changes nothing. The new owner creates the task from its
+request, without asking the intake's model again, then publishes `kept` and starts it on read-back,
+as any first start does. Until its first hold, every runner records the says and hold the move
+carried as the new owner's, so a takeover of it carries them on.
 
 Until the claim, any hold of the key or any other claim of it voids the offer, so a `kept` that
 lands first keeps the task on its runner. A new task request of the key does not void it. After the
 claim, only a hold from the owner voids it: that is the owner keeping the task. A claim that answers
 an offer and wins a takeover, because the owner's lease ended, takes the key as any takeover does.
+A takeover or a person's give that lands before the owner's consent takes the key, and the consent
+then passes nothing. The old owner tells the person of each say its consent carried that the
+winning claim does not carry.
 
 The task keeps what a person put on it: its band and hold, its says, its place among the tasks a
 person ordered, and its age in the queue, so it starts before the tasks that queued after it there.

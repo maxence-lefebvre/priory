@@ -221,7 +221,7 @@ impl Recorder {
         );
         let bound = self.records.len() + 2;
         let config = format!(
-            "CONSTANTS\n    Runners = {{Me}}\n    Me = Me\n    Other = Other\n    Steady = Me\n    Keys = {{{}}}\n    None = None\n    Lease = 30\n    MaxTime = {bound}\n    Skew = 0\n    LogStamps = FALSE\n    ReadBack = TRUE\n    MaxLog = {bound}\n    MaxRequests = {bound}\n    MaxFaults = {bound}\n    MaxGifts = 0\n    MaxSays = 0\n    MaxUnsays = 0\n    Trace <- Recorded\nINIT TraceInit\nNEXT TraceNext\nCONSTRAINT Reached\nINVARIANT Unmatched\nCHECK_DEADLOCK FALSE\n",
+            "CONSTANTS\n    Runners = {{Me}}\n    Me = Me\n    Other = Other\n    Steady = Me\n    Keys = {{{}}}\n    None = None\n    Lease = 30\n    MaxTime = {bound}\n    Skew = 0\n    LogStamps = FALSE\n    ReadBack = TRUE\n    Consent = TRUE\n    OwnerCheck = TRUE\n    Void = TRUE\n    Eager = FALSE\n    ById = TRUE\n    Overtaken = TRUE\n    MaxOffers = 0\n    MaxLog = {bound}\n    MaxRequests = {bound}\n    MaxFaults = {bound}\n    MaxGifts = 0\n    MaxSays = 0\n    MaxUnsays = 0\n    Trace <- Recorded\nINIT TraceInit\nNEXT TraceNext\nCONSTRAINT Reached\nINVARIANT Unmatched\nCHECK_DEADLOCK FALSE\n",
             keys.join(", ")
         );
         Some((module, config))
