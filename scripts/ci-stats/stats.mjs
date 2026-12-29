@@ -33,6 +33,7 @@ const ran = (job) => job.started_at && job.completed_at && job.conclusion !== "s
 
 // The first attempt's own verdict: a later rerun replaces the run's conclusion, not its jobs.
 function firstVerdict(jobs) {
+  if (!jobs.length) return null;
   const conclusions = new Set(jobs.map((job) => job.conclusion));
   if (conclusions.has("failure") || conclusions.has("timed_out")) return "failure";
   if (conclusions.has("cancelled") || conclusions.has(null)) return null;
@@ -47,15 +48,19 @@ function ci(runs, jobsOf, window) {
   const jobMinutes = [];
   let shardMinutes = 0;
   let allMinutes = 0;
+  let greenAfterFailure = 0;
   for (const run of inside) {
-    const jobs = (jobsOf(run.id) ?? []).filter(ran);
+    const attempts = jobsOf(run.id) ?? [];
+    const verdict = firstVerdict(attempts.filter((job) => (job.run_attempt ?? 1) === 1 && job.conclusion !== "skipped"));
+    if (verdict === "failure" && run.run_attempt > 1 && run.conclusion === "success") greenAfterFailure += 1;
+    const jobs = attempts.filter(ran);
     if (!jobs.length) continue;
     const spent = jobs.map((job) => Math.max(0, minutes(job.started_at, job.completed_at)));
     jobMinutes.push(spent.reduce((total, value) => total + value, 0));
     allMinutes += jobMinutes.at(-1);
     shardMinutes += spent.filter((_, index) => /^test \(\d+\)$/.test(jobs[index].name)).reduce((a, b) => a + b, 0);
     const first = jobs.filter((job) => (job.run_attempt ?? 1) === 1);
-    if (!first.length || !firstVerdict(first)) continue;
+    if (!first.length || !verdict) continue;
     const done = first.map((job) => job.completed_at).sort().at(-1);
     const started = first.map((job) => job.started_at).sort()[0];
     for (const kind of ["all", run.event]) wall[kind]?.push(minutes(run.created_at, done));
@@ -73,7 +78,7 @@ function ci(runs, jobsOf, window) {
     job_minutes_per_run: spread(jobMinutes),
     test_shard_share_of_job_minutes: share(Math.round(shardMinutes), Math.round(allMinutes)),
     runs_with_attempt_over_1: share(reruns.length, inside.length),
-    green_only_after_rerun: share(reruns.filter((run) => run.conclusion === "success").length, inside.length),
+    green_only_after_rerun: share(greenAfterFailure, inside.length),
   };
 }
 

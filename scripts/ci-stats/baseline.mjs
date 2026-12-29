@@ -2,7 +2,8 @@
 //   node scripts/ci-stats/baseline.mjs --repo OWNER/NAME [--workflow ci.yml] [--end YYYY-MM-DD]
 //     [--days 7] [--branch main] [--git DIR] [--cache DIR] [--json FILE]
 // --end is the first day left out, today in UTC by default. --git names a clone whose origin/BRANCH
-// gives the reverts. --cache keeps every finished response, so a second run makes few calls.
+// gives the reverts. --cache keeps each response whose runs or jobs ended a day before, so a second
+// run makes few calls, and a rerun started within that day is still seen.
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,11 +34,24 @@ if (!options.repo) {
 
 let calls = 0;
 
+async function gh(path) {
+  for (let attempt = 1; ; attempt += 1) {
+    calls += 1;
+    try {
+      return (await run("gh", ["api", `repos/${options.repo}/${path}`], { maxBuffer: 1 << 28 })).stdout;
+    } catch (error) {
+      // GitHub answers a busy moment with a 502 or 503.
+      if (attempt === 4 || !/HTTP 5\d\d/.test(error.stderr ?? "")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5000 * attempt));
+    }
+  }
+}
+
 async function get(path, { keep }) {
-  const file = options.cache && join(options.cache, `${path.replace(/[^A-Za-z0-9._=-]+/g, "_")}.json`);
+  const name = `${options.repo}/${path}`.replace(/[^A-Za-z0-9._=-]+/g, "_");
+  const file = options.cache && join(options.cache, `${name}.json`);
   if (file && existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
-  calls += 1;
-  const { stdout } = await run("gh", ["api", `repos/${options.repo}/${path}`], { maxBuffer: 1 << 28 });
+  const stdout = await gh(path);
   const value = JSON.parse(stdout);
   if (file && keep(value)) {
     mkdirSync(options.cache, { recursive: true });
@@ -59,7 +73,8 @@ async function pages(path, key, keep = () => true) {
   }
 }
 
-const finished = (items) => items.every((item) => item.status === "completed");
+const finished = (items) =>
+  items.every((item) => item.status === "completed" && Date.now() - Date.parse(item.updated_at ?? item.completed_at) > DAY);
 
 // The search behind `created` returns at most 1,000 runs, so ask one day at a time.
 async function runs(from, to) {

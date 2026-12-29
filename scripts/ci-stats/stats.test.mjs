@@ -12,14 +12,15 @@ function job(name, attempt, from, to, conclusion = "success") {
 const runs = [
   // Failed, then went green on a rerun of its failed shard.
   { id: 1, event: "pull_request", head_branch: "a", created_at: at(0), run_attempt: 2, conclusion: "success" },
-  { id: 2, event: "push", head_branch: "main", created_at: at(100), run_attempt: 1, conclusion: "cancelled" },
+  // Cancelled, then green on a rerun: not a pass that needed a rerun.
+  { id: 2, event: "push", head_branch: "main", created_at: at(100), run_attempt: 2, conclusion: "success" },
   { id: 3, event: "pull_request", head_branch: "a", created_at: at(200), run_attempt: 1, conclusion: "success" },
   // On the window's end: left out.
   { id: 4, event: "pull_request", head_branch: "a", created_at: at(24 * 60), run_attempt: 1, conclusion: "success" },
 ];
 const jobs = {
   1: [job("build", 1, 0, 4), job("test (1)", 1, 4, 10, "failure"), job("test (1)", 2, 30, 36)],
-  2: [job("build", 1, 100, 103, "cancelled")],
+  2: [job("build", 1, 100, 103, "cancelled"), job("build", 2, 110, 113)],
   3: [job("build", 1, 200, 204), job("test (1)", 1, 204, 212), job("docs", 1, 200, 200, "skipped")],
 };
 const pulls = [
@@ -35,8 +36,8 @@ const out = summarize({ runs, jobsOf: (id) => jobs[id], pulls, commits, window }
 
 test("a rerun's first attempt keeps its own verdict time, and its job-minutes count every attempt", () => {
   assert.deepEqual(out.ci.wall_minutes_first_attempt.pull_request, { n: 2, median: 11, p90: 11.8, mean: 11 });
-  assert.deepEqual(out.ci.job_minutes_per_run, { n: 3, median: 10, p90: 12.4, mean: 8.3 });
-  assert.deepEqual(out.ci.runs_with_attempt_over_1, { n: 1, of: 3, percent: 33.3 });
+  assert.deepEqual(out.ci.job_minutes_per_run, { n: 3, median: 10, p90: 12.4, mean: 9 });
+  assert.deepEqual(out.ci.runs_with_attempt_over_1, { n: 2, of: 3, percent: 66.7 });
   assert.deepEqual(out.ci.green_only_after_rerun, { n: 1, of: 3, percent: 33.3 });
 });
 

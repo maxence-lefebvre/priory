@@ -24,8 +24,10 @@ node scripts/ci-stats/baseline.mjs --repo OWNER/NAME --end 2026-12-29 --days 7 \
 days. `--workflow` names the workflow file, `ci.yml` by default. `--branch` names the default
 branch, `main` by default, which `--git` reads as `origin/BRANCH`: fetch it first.
 
-`--cache` keeps every response whose runs and jobs had all finished. A second run over the same
-days reads them from the folder and makes only the calls for the pull request list.
+`--cache` keeps each response whose runs and jobs all ended more than a day before, under the
+repository's name. A second run over the same days reads them from the folder, so it calls GitHub
+only for the pull request list and for runs that a rerun may still change. The script retries a
+call that GitHub answers with a 5xx error up to 3 times.
 
 ## 2. Read the table
 
@@ -37,8 +39,9 @@ days reads them from the folder and makes only the calls for the pull request li
   jobs that the first number hides.
 - **job-minutes per run**: the runner time of every job of every attempt, skipped jobs left out.
   **test shards' share** counts the jobs named `test (N)`.
-- **runs with run_attempt over 1** and **runs green only after a rerun**: both are shares of all
-  runs created in the window.
+- **runs with run_attempt over 1**: the share of all runs created in the window that were rerun.
+  **runs green only after a rerun** counts only the runs whose first attempt failed and whose last
+  attempt passed.
 - **pull request runs per merge**: for each pull request merged in the window, the runs on its
   head branch while it was open. Runs from up to 14 days before the window count.
 - **open to merge**: from a pull request's creation to its merge.
