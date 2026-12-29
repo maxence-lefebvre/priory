@@ -7,8 +7,8 @@ import { ago, DIFF, Following, forget, keepTab, HEAD, routes as taskRoutes, wait
 import { DESCRIPTION, ID, PULL, pullRoutes } from "./ReviewPullFixtures.jsx";
 
 // The review page of a pull request no task holds: a teammate's. It reads the pull request, its
-// files, diff, description and review under /api/pulls/, and shows no guide. Its end is in
-// ReviewPullEnd.stories.jsx.
+// files, diff, description, guide and review under /api/pulls/, and starts no guide by itself. Its
+// guide is in ReviewPullGuide.stories.jsx, and its end in ReviewPullEnd.stories.jsx.
 const reads = (server, path) => server.sent.filter((request) => request.method === "GET" && request.path.split("?")[0] === path);
 
 export default {
@@ -24,8 +24,8 @@ export default {
   },
 };
 
-// The page reads the pull request once, its files, description and review, and nothing of a task's
-// guide. A page left open reads nothing more.
+// The page reads the pull request once, its files, description, guide and review, and nothing of a
+// task's. A page left open reads nothing more.
 const readsOnce = async ({ canvasElement, server, step }) => {
   const canvas = within(canvasElement);
   await step("the pull request, its author and its files", async () => {
@@ -34,11 +34,11 @@ const readsOnce = async ({ canvasElement, server, step }) => {
     await expect(canvas.getByText("No task holds this pull request, so there is no ask and no agent.")).toBeVisible();
     await canvas.findByText(/A push since then shows when you reload the page/);
   });
-  await step("no guide and no answer: the end is its review's", async () => {
-    await expect(canvas.queryByRole("button", { name: /Write a guide|Answer/ })).toBeNull();
-    await expect(canvas.queryByText(/No guide yet/)).toBeNull();
+  await step("no answer, and no guide starts by itself: the end is its review's", async () => {
+    await expect(canvas.queryByRole("button", { name: /Answer/ })).toBeNull();
     await expect(canvas.getByRole("button", { name: /Your review/ })).toBeVisible();
-    await expect(server.sent.filter((request) => /\/guide\b/.test(request.path) || request.path.startsWith("/api/tasks"))).toEqual([]);
+    await waitFor(() => expect(reads(server, `/api/pulls/${ID}/guide`)).toHaveLength(1));
+    await expect(server.sent.filter((request) => request.method === "POST" || request.path.startsWith("/api/tasks"))).toEqual([]);
     await waitFor(() => expect(reads(server, `/api/pulls/${ID}/review`)).toHaveLength(1));
   });
   await step("an idle page reads the pull request no more", async () => {
@@ -54,14 +54,14 @@ export const Read = { play: readsOnce };
 /** The same at 1280 px. */
 export const ReadWide = { globals: { viewport: { value: "wide" } }, play: readsOnce };
 
-/** On a phone: Diff, Files and Description, with no Guide place. */
+/** On a phone: Diff, Files, Description and Guide. */
 export const ReadPhone = {
   globals: { viewport: { value: "phone" } },
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
-    await step("the code first, with no Guide tab, and the description a tap away", async () => {
+    await step("the code first, with a Guide tab, and the description a tap away", async () => {
       await canvas.findByRole("heading", { name: PULL.title }, { timeout: 8000 });
-      await expect(canvas.queryByRole("button", { name: /^Guide/ })).toBeNull();
+      await expect(canvas.getByRole("button", { name: /^Guide/ })).toBeVisible();
       await expect(canvas.getByRole("button", { name: "Drafts, 0" })).toBeVisible();
       await tap(canvas.getByRole("button", { name: /^Description/ }));
       await waitFor(() => expect(address.location.search).toContain("place=description"));

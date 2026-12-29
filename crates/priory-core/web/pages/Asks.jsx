@@ -3,7 +3,7 @@
 // second within ARM_MS sends it with the revision drawn. A draft outlives the page.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ARM_MS, HOLD_MS, answerComments, answeredBy, byLine, heldOf, holdable, threadOfAsk, undoNote, commentsNote, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planLocked, planWait, press, routedMark, routedNote, runnerOf, runsCommand, approvesPlan, APPROVES_NOTE, seenAgo, sentNote, shrunkHead, snoozeShortcut, snoozed, writeLock, writeNote, writeShown } from "../asks.js";
+import { ARM_MS, HOLD_MS, answerComments, answeredBy, byLine, heldOf, holdable, stillArmed, twoPresses, typedOption, threadOfAsk, undoNote, commentsNote, askHeading, dismissable, CHOICE_ONLY, optionKey, planCut, planLocked, planWait, press, routedMark, routedNote, runnerOf, runsCommand, approvesPlan, APPROVES_NOTE, seenAgo, sentNote, shrunkHead, snoozeShortcut, snoozed, writeLock, writeNote, writeShown } from "../asks.js";
 import { acceptAsk, asked, cache, loadOlder, refresh } from "../data.js";
 import { deckOf, plural } from "../desk.js";
 import { pathOf, searchOf, where } from "../frame.js";
@@ -148,9 +148,18 @@ function answer(ask, text, written, run = false, hold = false) {
 
 /**
  * Sends a written answer, as Send does, held 5 s for Undo where a tapped option of the ask would be:
- * resolves to the stored reply, else to nothing.
+ * resolves to the stored reply, else to nothing. Words that answer an option a tap arms first arm
+ * on the first press of Send too, and go on the second, within ARM_MS.
  */
-export const writeAnswer = (ask, text) => answer(ask, text, true, false, holdsWords(ask, text));
+export function writeAnswer(ask, text) {
+  if (twoPresses(ask, text) && !stillArmed(answers.get().armed, ask, text, Date.now())) {
+    arm({ id: ask.id, revision: ask.revision, text, at: Date.now() });
+    const note = `These words answer ${typedOption(ask, text)}, which cannot be undone. Press Send again to send them.`;
+    set({ notices: new Map(answers.get().notices).set(ask.id, note) });
+    return Promise.resolve(null);
+  }
+  return answer(ask, text, true, false, holdsWords(ask, text));
+}
 
 // Words are held where a tapped option would be, unless the daemon refused a hold of them already.
 const holdsWords = (ask, text) => holdable(ask, text) && !unheld.has(JSON.stringify([ask.id, ask.revision, true, text]));
@@ -258,7 +267,8 @@ export const heldDue = (held) => deadlines.get(held.call) ?? held.until ?? Date.
 async function send(ask, text, written, run, hold) {
   const key = JSON.stringify([ask.id, ask.revision, written, text]);
   if (!calls.has(key)) calls.set(key, crypto.randomUUID());
-  const body = { [written ? "text" : "option"]: text, revision: ask.revision, call: calls.get(key) };
+  // Words a second press of Send confirmed go as the option, as its second tap sends it: the daemon refuses them as text.
+  const body = { [written && !twoPresses(ask, text) ? "text" : "option"]: text, revision: ask.revision, call: calls.get(key) };
   if (run) body.run = true;
   if (hold) body.hold_ms = HOLD_MS;
   const at = Date.now();

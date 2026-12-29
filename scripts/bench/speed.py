@@ -1,7 +1,7 @@
 """Where Priory's time goes on a generated state: one table, and the same numbers as JSON.
 
 Usage: python3 scripts/bench/speed.py [--scale N] [--runs N] [--rtt-ms MS] [--postgres URL]
-                                     [--json FILE]
+                                     [--chromium PATH [--priory BIN]] [--json FILE]
 
 It runs three ignored tests in a release build, which seed their own state in scratch folders:
 `pass_costs` in priory-core times each step of a daemon pass and counts its statements, the bytes
@@ -12,7 +12,9 @@ web view's bundle.
 --scale multiplies the seeded counts, --runs sets the runs of each measure (7), and --rtt-ms is the
 round trip to a Postgres log that the log calls are priced at (100). --postgres times the requests
 again on that database, in a schema of its own, through a proxy that adds --rtt-ms to each round
-trip. It sets no budget.
+trip. --chromium times the web view's first draw and refresh in that Chromium with
+scripts/bench/browser.mjs, on the state's reads served by BIN, target/debug/priory by default.
+It sets no budget.
 """
 import argparse, gzip, json, os, shutil, subprocess, sys, tempfile
 
@@ -55,6 +57,8 @@ def main():
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("--rtt-ms", type=float, default=100.0)
     parser.add_argument("--postgres", metavar="URL")
+    parser.add_argument("--chromium")
+    parser.add_argument("--priory", default=os.path.join(ROOT, "target/debug/priory"))
     parser.add_argument("--json")
     options = parser.parse_args()
     # A worker's shell names live state: the tests must see none of it.
@@ -106,8 +110,18 @@ def main():
     print(f"\n{'bundle file':<44}{'bytes':>12}{'gzip':>12}")
     for part in parts[:8]:
         print(f"{part['file']:<44}{part['bytes']:>12}{part['gzip']:>12}")
+    browser = None
+    if options.chromium:
+        with tempfile.NamedTemporaryFile(suffix=".json") as out:
+            done = subprocess.run(["node", "scripts/bench/browser.mjs", "--chromium", options.chromium,
+                                   "--priory", options.priory, "--runs", str(options.runs),
+                                   "--json", out.name], cwd=ROOT, env=env)
+            if done.returncode != 0:
+                sys.exit("scripts/bench/browser.mjs failed")
+            browser = json.load(open(out.name))
     report = {"scale": options.scale, "runs": options.runs, "rtt_ms": options.rtt_ms,
-              "pass": passes, "cli": cli, "starts": starts, "bundle": parts}
+              "pass": passes, "cli": cli, "starts": starts, "bundle": parts,
+              "browser": browser}
     if options.json:
         with open(options.json, "w") as file:
             json.dump(report, file, indent=1)

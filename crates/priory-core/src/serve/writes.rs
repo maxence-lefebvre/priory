@@ -53,8 +53,9 @@ pub(super) enum Write<'a> {
     /// A person's review write on a task's pull request, by the task as the path names it, or on
     /// a pull request no task holds.
     Review(super::reviews::Owner<'a>, super::reviews::Act<'a>),
-    /// A start, stop or quiz answer of a task's review guide.
-    Guide(&'a str, super::guides::Act),
+    /// A start, stop or quiz answer of the review guide of a task's pull request, or of one no
+    /// task holds.
+    Guide(super::reviews::Owner<'a>, super::guides::Act),
 }
 
 impl<'a> Write<'a> {
@@ -130,12 +131,8 @@ impl<'a> Write<'a> {
         {
             return Some(Write::Label(task));
         }
-        if let Some((task, act)) = path
-            .strip_prefix("/api/tasks/")
-            .and_then(|rest| rest.split_once('/'))
-            .and_then(|(task, rest)| Some((task, super::guides::Act::of(rest)?)))
-        {
-            return Some(Write::Guide(task, act));
+        if let Some((owner, act)) = super::guides::Act::under(path) {
+            return Some(Write::Guide(owner, act));
         }
         // The last part names the action, so another runner's key may hold an encoded `/`.
         if let Some((task, act)) = path
@@ -433,8 +430,8 @@ pub(super) fn write(
     if let Write::Review(owner, act) = &write {
         return super::reviews::write(db, home, &served.repos, request, owner, act);
     }
-    if let Write::Guide(task, act) = write {
-        return super::guides::write(db, home, task, act, request.body);
+    if let Write::Guide(owner, act) = &write {
+        return super::guides::write(db, home, &served.repos, owner, *act, request.body);
     }
     if let Some(reply) = remote_hold(db, &write, request.body) {
         return reply;
