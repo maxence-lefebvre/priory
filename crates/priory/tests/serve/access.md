@@ -10,7 +10,9 @@ an empty JSON body on a write. Every hook is configured, and no request is signe
 
 | Request | No token | Wrong token | Token |
 | ------- | -------- | ----------- | ----- |
+| `DELETE /api/ack/{call}` | 401 | 401 | 200 |
 | `DELETE /api/asks/{id}/answer/{call}` | 401 | 401 | 200 |
+| `DELETE /api/asks/{id}/handover/{call}` | 401 | 401 | 404 |
 | `DELETE /api/tasks/{id}/review/{call}` | 401 | 401 | 404 |
 | `GET /api/abbots` | 401 | 401 | 200 |
 | `GET /api/abbots/order` | 401 | 401 | 200 |
@@ -38,6 +40,7 @@ an empty JSON body on a write. Every hook is configured, and no request is signe
 | `GET /api/pulls/{owner}/{name}/{number}/description` | 401 | 401 | 404 |
 | `GET /api/pulls/{owner}/{name}/{number}/diff` | 401 | 401 | 404 |
 | `GET /api/pulls/{owner}/{name}/{number}/files` | 401 | 401 | 404 |
+| `GET /api/pulls/{owner}/{name}/{number}/guide` | 401 | 401 | 404 |
 | `GET /api/pulls/{owner}/{name}/{number}/review` | 401 | 401 | 404 |
 | `GET /api/pulls/{owner}/{name}/{number}/review/merges` | 401 | 401 | 404 |
 | `GET /api/push/key` | 401 | 401 | 200 |
@@ -68,14 +71,19 @@ an empty JSON body on a write. Every hook is configured, and no request is signe
 | `POST /api/asks/{id}/comments/{comment}/delete` | 401 | 401 | 400 |
 | `POST /api/asks/{id}/dismiss` | 401 | 401 | 400 |
 | `POST /api/asks/{id}/handover` | 401 | 401 | 400 |
+| `POST /api/asks/{id}/overturn` | 401 | 401 | 400 |
+| `POST /api/asks/{id}/takeback` | 401 | 401 | 400 |
 | `POST /api/autopilot/off` | 401 | 401 | 200 |
 | `POST /api/batches/{id}/edit` | 401 | 401 | 400 |
+| `POST /api/handovers` | 401 | 401 | 400 |
 | `POST /api/inbox/{seq}/read` | 401 | 401 | 422 |
 | `POST /api/memories/{id}/accept` | 401 | 401 | 404 |
 | `POST /api/memories/{id}/drop` | 401 | 401 | 404 |
+| `POST /api/pulls/{owner}/{name}/{number}/guide` | 401 | 401 | 404 |
 | `POST /api/pulls/{owner}/{name}/{number}/review` | 401 | 401 | 404 |
 | `POST /api/push/subscribe` | 401 | 401 | 400 |
 | `POST /api/push/unsubscribe` | 401 | 401 | 400 |
+| `POST /api/quiet` | 401 | 401 | 400 |
 | `POST /api/reports/comment` | 401 | 401 | 400 |
 | `POST /api/reports/pick` | 401 | 401 | 400 |
 | `POST /api/reports/reopen` | 401 | 401 | 400 |
