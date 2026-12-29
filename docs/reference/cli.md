@@ -1651,7 +1651,7 @@ Serves the MCP tools of one run, of a person's own session, or of `priory eval`,
 
 `--outside` serves `desk`, `asks`, `task`, `ask`, `add`, `claim`, `answer` and `dismiss` to a session Priory did not start. `answer` and `dismiss` decide only an ask a lead could answer, recorded as the session's decision.
 
-With `--outside`, it exits 2 when `PRIORY_SESSION` is set, or when `PRIORY_HOME` or `PRIORY_DB` is unset or empty. The daemon refuses `claim`, `answer` and `dismiss` from a run's process, even one that writes the line to the socket itself.
+With `--outside`, it exits 2 inside a run, as [Who calls a person's tool](../daemon/tools.md#who-calls-a-persons-tool) tells one, or when `PRIORY_HOME` or `PRIORY_DB` is unset or empty. The daemon refuses `claim`, `answer` and `dismiss` from a run's process, even one that writes the line to the socket itself.
 
 | Flag | Meaning |
 | ---- | ------- |

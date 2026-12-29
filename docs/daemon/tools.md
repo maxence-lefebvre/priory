@@ -161,7 +161,8 @@ command, a gate's scorer, and an answer's command in the task's worktree. It set
 each command of a task's folder in its own scope of the agents slice too, so the check does not
 depend on the environment alone. The scope's description, which the user journal shows, is
 `priory` and the command's kind, never its words. These commands run outside the jail, so for
-them the check guards against mistakes and is no wall.
+them the check guards against mistakes and is no wall. `priory` makes the same check itself before
+a verb only a person runs, such as `pause` or `autopilot on`, which write the state file directly.
 
 An answer's command in the task's worktree acts as the person only when its program is a bare
 `priory` that the daemon's own `PATH` finds outside the worktree: the words the person approved are
