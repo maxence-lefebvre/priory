@@ -952,6 +952,11 @@ The new task is held until the other task owns an open pull request and its run 
 or it sleeps on the gates that `done` or a step with `after = "merged"` stores. It does not wait for
 the merge. Then:
 
+The other task's branch here is the branch of its own pull request: the one from its `priory/...`
+branch, else the newest it adopted from a branch of another name. That pull request is picked
+first, and only an open one gives a branch to start from. A branch with no local copy in Priory's
+clone starts from origin's.
+
 - Its worktree starts from the other task's branch, and its pull request goes into that branch.
   Its first prompt starts with `You start from task <n>'s branch <branch>, whose pull request <pr>
   is open. Your pull request goes into <branch>, so it shows only your own commits.`
