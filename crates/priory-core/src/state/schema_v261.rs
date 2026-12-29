@@ -189,3 +189,53 @@ pub(super) const SCHEMA_267: &str = "CREATE TABLE IF NOT EXISTS api_errors (
 );
 PRAGMA user_version = 267;
 ";
+
+// Each Seen or hand-over a person sent with a hold: the daemon applies it at `due`, unless it is
+// withdrawn first, as `pending_answers` holds answers. A withdraw that came before its act is a
+// `withdrawn` row with an empty `person`. Each cause's folded desk items, as the last pass saw
+// them, and the items that came back once their cause cleared.
+pub(super) const SCHEMA_268: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS pending_acts (
+  call     TEXT PRIMARY KEY,
+  act      TEXT NOT NULL CHECK (act IN ('ack', 'handover')),
+  kind     TEXT NOT NULL,
+  item     TEXT NOT NULL,
+  revision INTEGER,
+  mark     TEXT,
+  person   TEXT NOT NULL,
+  due      TEXT NOT NULL,
+  created  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  ended    TEXT,
+  outcome  TEXT CHECK (outcome IN ('applied', 'withdrawn', 'refused')),
+  why      TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pending_acts_waiting ON pending_acts (act, kind, item)
+  WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS pending_acts_due ON pending_acts (due) WHERE outcome IS NULL;
+CREATE TABLE IF NOT EXISTS ask_takebacks (
+  ask      INTEGER PRIMARY KEY,
+  revision INTEGER NOT NULL,
+  person   TEXT NOT NULL,
+  at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS fold_members (
+  cause TEXT NOT NULL,
+  line  TEXT NOT NULL,
+  kind  TEXT NOT NULL,
+  item  TEXT NOT NULL,
+  PRIMARY KEY (cause, kind, item)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS fold_returns (
+  kind  TEXT NOT NULL,
+  item  TEXT NOT NULL,
+  cause TEXT NOT NULL,
+  line  TEXT NOT NULL,
+  at    TEXT NOT NULL,
+  PRIMARY KEY (kind, item)
+) WITHOUT ROWID;
+",
+    bumps!("pending_acts", "fold_returns"),
+    counts!("pending_acts", "fold_returns"),
+    "PRAGMA user_version = 268;
+"
+);

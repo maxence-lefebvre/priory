@@ -274,6 +274,19 @@ fn api(address: &str, path: &str) -> Value {
     serde_json::from_str(&body).unwrap()
 }
 
+/// `desk` without each ask's `lead` and `lead_refusal`, which only `/api/desk` gives.
+fn without_leads(desk: &mut Value) {
+    for list in ["items", "ranked"] {
+        let items = desk.get_mut(list).and_then(Value::as_array_mut);
+        for item in items.into_iter().flatten() {
+            if let Some(item) = item.as_object_mut() {
+                item.remove("lead");
+                item.remove("lead_refusal");
+            }
+        }
+    }
+}
+
 fn json_of(setup: &Setup, verb: &str) -> Value {
     // `serve` reads the factory, and the queue lists its workflows only when given it too.
     let factory = setup.factory();
@@ -936,6 +949,7 @@ impl Setup {
 
 mod abbot_changes;
 mod abbots;
+mod access;
 mod answers;
 mod asks;
 mod cloudwatch;

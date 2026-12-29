@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import { fail, late } from "../.storybook/server.js";
 import { holdTimers, later, tap, waitsHeld } from "../.storybook/hands.js";
@@ -35,7 +36,7 @@ const PLAN = [
   "The icon:\n![The new icon](.priory/icon.svg)",
 ].join("\n\n");
 
-export default {
+const meta = {
   title: "Pictures",
   args: { text: PLAN, pictures: [BEFORE, AFTER, WALK, SVG], strict: true },
   loaders: [async () => {
@@ -43,6 +44,7 @@ export default {
   }],
   render: ({ text, pictures, strict }) => <div style={{ maxWidth: 960, padding: 16, background: "var(--bg)", containerType: "inline-size" }}><PicturesOf pictures={pictures}><Markdown text={text} strict={strict} /></PicturesOf></div>,
 };
+export default meta;
 
 /** The pair side by side, the video waiting for a tap, and the refused icon saying why. */
 export const Plan = {
@@ -118,6 +120,92 @@ export const VideoPlays = {
       server.release();
       expect(canvasElement.querySelector("video")).not.toBeNull();
     }, { timeout: 5000 });
+    await expect(canvasElement.querySelector("video").autoplay).toBe(true);
+  },
+};
+
+// A second of silence as a WAV file: a player reads it with no error, so its `autoplay` and `paused` stay to read.
+function silence() {
+  const rate = 8000;
+  const head = new DataView(new ArrayBuffer(44));
+  const text = (at, word) => [...word].forEach((letter, n) => head.setUint8(at + n, letter.charCodeAt(0)));
+  text(0, "RIFF");
+  head.setUint32(4, 36 + rate, true);
+  text(8, "WAVEfmt ");
+  head.setUint32(16, 16, true);
+  head.setUint16(20, 1, true);
+  head.setUint16(22, 1, true);
+  head.setUint32(24, rate, true);
+  head.setUint32(28, rate, true);
+  head.setUint16(32, 1, true);
+  head.setUint16(34, 8, true);
+  text(36, "data");
+  head.setUint32(40, rate, true);
+  return new Blob([head, new Uint8Array(rate).fill(128)], { type: "audio/wav" });
+}
+
+const VIDEO_PATH = "/api/asks/7/pictures/2";
+const reads = (server) => server.sent.filter((sent) => sent.path.startsWith(VIDEO_PATH)).length;
+const players = (canvasElement) => [...canvasElement.querySelectorAll("video")];
+
+// The ask's text under a button that takes it off the page and puts it back, as opening another ask and coming back does.
+function Leaving({ children }) {
+  const [shown, setShown] = useState(true);
+  return <><button type="button" onClick={() => setShown(!shown)}>{shown ? "Open another ask" : "Come back"}</button>{shown ? children : null}</>;
+}
+
+/** Back on the ask, a video that played shows its player paused, with no second read. */
+export const VideoBackPaused = {
+  args: { text: "![Paging forward through three pages](.priory/walk.mp4)", pictures: [WALK] },
+  parameters: { server: { [VIDEO_PATH]: () => silence() } },
+  render: (args, context) => <Leaving>{meta.render(args, context)}</Leaving>,
+  play: async ({ canvasElement, server }) => {
+    const page = within(canvasElement);
+    await tap(page.getByRole("button", { name: /^Play video/ }));
+    await waitFor(() => expect(players(canvasElement)).toHaveLength(1));
+    await expect(players(canvasElement)[0].autoplay).toBe(true);
+    await tap(page.getByRole("button", { name: "Open another ask" }));
+    await expect(players(canvasElement)).toHaveLength(0);
+    await tap(page.getByRole("button", { name: "Come back" }));
+    await waitFor(() => expect(players(canvasElement)).toHaveLength(1));
+    const [player] = players(canvasElement);
+    await expect(player.autoplay).toBe(false);
+    await expect(player.paused).toBe(true);
+    await expect(reads(server)).toBe(1);
+  },
+};
+
+/** Back on the ask after a failed read, the tap that tries again plays the video. */
+export const VideoBackRetryPlays = {
+  args: { text: "![Paging forward through three pages](.priory/walk.mp4)", pictures: [WALK] },
+  parameters: { server: { [VIDEO_PATH]: [fail(503), () => silence()] } },
+  render: (args, context) => <Leaving>{meta.render(args, context)}</Leaving>,
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await tap(page.getByRole("button", { name: /^Play video/ }));
+    await expect(await page.findByText(/answered 503\. Tap to try again\./)).toBeVisible();
+    await tap(page.getByRole("button", { name: "Open another ask" }));
+    await tap(page.getByRole("button", { name: "Come back" }));
+    await expect(await page.findByText(/answered 503\. Tap to try again\./)).toBeVisible();
+    await tap(page.getByRole("button", { name: /^Play video/ }));
+    await waitFor(() => expect(players(canvasElement)).toHaveLength(1));
+    await expect(players(canvasElement)[0].autoplay).toBe(true);
+  },
+};
+
+/** The same video twice on a page: a tap on one plays that one, and the other shows its player paused. */
+export const VideoTwice = {
+  args: { text: "![Paging forward through three pages](.priory/walk.mp4)\n\nAgain:\n\n![Paging forward through three pages](.priory/walk.mp4)", pictures: [WALK] },
+  parameters: { server: { [VIDEO_PATH]: () => silence() } },
+  play: async ({ canvasElement, server }) => {
+    const page = within(canvasElement);
+    await tap(page.getAllByRole("button", { name: /^Play video/ })[0]);
+    await waitFor(() => expect(players(canvasElement)).toHaveLength(2));
+    const [first, second] = players(canvasElement);
+    await expect(first.autoplay).toBe(true);
+    await expect(second.autoplay).toBe(false);
+    await expect(second.paused).toBe(true);
+    await expect(reads(server)).toBe(1);
   },
 };
 
