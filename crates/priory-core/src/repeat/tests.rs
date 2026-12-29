@@ -171,3 +171,45 @@ fn quiet_holds_every_repeat_and_each_unacknowledged_alarm_repeats_once_when_it_e
         ]
     );
 }
+
+#[test]
+fn next_names_when_an_alarm_repeats_and_when_a_snooze_or_quiet_ends() {
+    let db = desk("failed");
+    tick(&db, EVERY, at(0)).unwrap();
+    // The alarm was first told at minute 0, and repeats at 30 unless a person acknowledges it.
+    assert_eq!(tick(&db, EVERY, at(1)).unwrap(), Vec::<String>::new());
+    assert_eq!(next(&db, EVERY, at(1)).unwrap(), Some(at(30)));
+
+    db.execute(
+        "INSERT INTO snoozes (kind, item, task, snoozed, until) VALUES ('task', 1, 1, ?1, ?2)",
+        params![at(1).to_string(), at(12).to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO quiet (id, since, until) VALUES (1, ?1, ?2)",
+        params![at(1).to_string(), at(7).to_string()],
+    )
+    .unwrap();
+    assert_eq!(next(&db, EVERY, at(1)).unwrap(), Some(at(7)));
+    assert_eq!(next(&db, EVERY, at(7)).unwrap(), Some(at(12)));
+}
+
+#[test]
+fn a_tick_run_only_when_next_comes_tells_what_a_tick_each_minute_does() {
+    let every_minute = desk("failed");
+    let gated = desk("failed");
+    let mut due = Some(at(0));
+    for minute in 0..=95 {
+        let told = tick(&every_minute, EVERY, at(minute)).unwrap();
+        let ran = due.is_some_and(|due| due <= at(minute));
+        let gated_told = if ran {
+            let told = tick(&gated, EVERY, at(minute)).unwrap();
+            due = next(&gated, EVERY, at(minute)).unwrap();
+            told
+        } else {
+            Vec::new()
+        };
+        assert_eq!(gated_told, told, "at minute {minute}");
+    }
+    assert_eq!(queued(&gated), queued(&every_minute));
+}

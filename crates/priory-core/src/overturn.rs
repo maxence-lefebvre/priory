@@ -22,45 +22,12 @@ pub(crate) fn apply(
 ) -> rusqlite::Result<(Result<String, String>, Option<String>)> {
     let ask = line.overturn;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let found = tx
-        .query_row(
-            "SELECT task, answer, answered_by, withdrawn FROM asks WHERE id = ?1",
-            [ask],
-            |row| {
-                Ok((
-                    row.get::<_, Option<i64>>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, Option<i64>>(3)?.is_some(),
-                ))
-            },
-        )
-        .optional()?;
-    let refused = |why: String| Ok((Err(why), None));
-    let task = match found {
-        None => return refused(format!("there is no ask {ask}")),
-        Some((_, _, _, true)) => return refused(format!("ask {ask} was withdrawn")),
-        Some((_, None, _, _)) => {
-            return refused(format!("ask {ask} is open: answer it with priory answer"));
-        }
-        Some((_, Some(_), by, _)) if by.as_deref() != Some(AUTO) => {
-            let by = by.unwrap_or_else(|| "a person".to_owned());
-            return refused(format!(
-                "ask {ask} was answered by {by}, not auto: only an auto answer can be overturned"
-            ));
-        }
-        Some((None, ..)) => return refused(format!("ask {ask} belongs to no task")),
-        Some((Some(task), ..)) => task,
-    };
-    let again: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM trace WHERE type = 'factory.ask.overturned'
-           AND json_extract(event, '$.data.ask') = CAST(?1 AS TEXT))",
-        [ask],
-        |row| row.get(0),
-    )?;
-    if again {
-        return refused(format!("ask {ask} is already overturned"));
+    if let Some(why) = refusal(&tx, ask, &trace.factory.workflows)? {
+        return Ok((Err(why), None));
     }
+    let task: i64 = tx.query_row("SELECT task FROM asks WHERE id = ?1", [ask], |row| {
+        row.get(0)
+    })?;
     trace::overturned(&tx, trace, ask, &line.text)?;
     let say = Act {
         act: "say".to_owned(),
@@ -81,4 +48,52 @@ pub(crate) fn apply(
         tx.commit()?;
     }
     Ok((said, kill))
+}
+
+/// Why `priory overturn ASK` would refuse now, or none when it would take it: only an auto answer
+/// of a task that can still hear it, once. History shows the same sentence on each answer.
+pub(crate) fn refusal(
+    db: &Connection,
+    ask: i64,
+    workflows: &crate::handover::Workflows,
+) -> rusqlite::Result<Option<String>> {
+    let found = db
+        .query_row(
+            "SELECT asks.task, asks.answer IS NOT NULL, asks.answered_by,
+               asks.withdrawn IS NOT NULL, tasks.state,
+               EXISTS (SELECT 1 FROM trace WHERE type = 'factory.ask.overturned'
+                 AND json_extract(event, '$.data.ask') = CAST(asks.id AS TEXT))
+             FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1",
+            [ask],
+            |row| {
+                Ok((
+                    row.get::<_, Option<i64>>(0)?,
+                    row.get::<_, bool>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, bool>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, bool>(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((task, answered, by, withdrawn, state, again)) = found else {
+        return Ok(Some(format!("there is no ask {ask}")));
+    };
+    let why = match (task, state.as_deref()) {
+        _ if withdrawn => format!("ask {ask} was withdrawn"),
+        _ if !answered => format!("ask {ask} is open: answer it with priory answer"),
+        _ if by.as_deref() != Some(AUTO) => {
+            let by = by.unwrap_or_else(|| "a person".to_owned());
+            format!(
+                "ask {ask} was answered by {by}, not auto: only an auto answer can be overturned"
+            )
+        }
+        (None, _) => format!("ask {ask} belongs to no task"),
+        _ if again => format!("ask {ask} is already overturned"),
+        (Some(task), Some(state @ ("failed" | "dropped"))) => format!("task {task} is {state}"),
+        (Some(task), Some("done")) => return tools::done_say_refusal(db, workflows, task),
+        _ => return Ok(None),
+    };
+    Ok(Some(why))
 }

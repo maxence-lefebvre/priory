@@ -76,27 +76,20 @@ impl Setup {
             .unwrap()
             .execute_batch(SEED)
             .unwrap();
-        let mut server = command()
-            .arg("daemon")
-            .arg(dir.join("factory"))
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stderr = BufReader::new(server.stderr.take().unwrap());
-        let address = loop {
-            let mut line = String::new();
-            assert!(stderr.read_line(&mut line).unwrap() > 0, "serve exited");
-            if let Some(address) = line.trim().strip_prefix("priory: serving on http://") {
-                break address.to_owned();
-            }
-        };
-        std::thread::spawn(move || std::io::copy(&mut stderr, &mut std::io::sink()));
+        let (server, address) = serve(&dir, &tmux);
         Setup {
             dir,
             address,
             server,
             tmux,
         }
+    }
+
+    /// Kills the daemon, as a crash would, and starts it again.
+    fn restart(&mut self) {
+        let _ = self.server.kill();
+        let _ = self.server.wait();
+        (self.server, self.address) = serve(&self.dir, &self.tmux);
     }
 
     fn priory(&self, args: &[&str]) -> Output {
@@ -143,6 +136,36 @@ impl Setup {
         serde_json::from_str(&body).unwrap()
     }
 
+    fn delete(&self, path: &str) -> (u16, String) {
+        self.http(&format!(
+            "DELETE {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {TOKEN}\r\n\
+             Connection: close\r\n\r\n",
+            self.address
+        ))
+    }
+
+    /// The `outcome` of held act `call`, null while it waits, none when no act has it.
+    fn outcome(&self, call: &str) -> Option<Option<String>> {
+        self.db()
+            .query_row(
+                "SELECT outcome FROM pending_acts WHERE call = ?1",
+                [call],
+                |row| row.get(0),
+            )
+            .ok()
+    }
+
+    /// The `factory.desk.acknowledged` records.
+    fn acknowledged(&self) -> i64 {
+        self.db()
+            .query_row(
+                "SELECT count(*) FROM trace WHERE type = 'factory.desk.acknowledged'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
     fn post(&self, path: &str, body: &str) -> (u16, String) {
         self.http(&format!(
             "POST {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {TOKEN}\r\n\
@@ -158,6 +181,26 @@ impl Drop for Setup {
         let _ = self.server.kill();
         let _ = self.server.wait();
     }
+}
+
+/// A daemon that serves the factory in `dir`, and the address it serves on.
+fn serve(dir: &Path, tmux: &TmuxDir) -> (Child, String) {
+    let mut server = command(dir, tmux)
+        .arg("daemon")
+        .arg(dir.join("factory"))
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = BufReader::new(server.stderr.take().unwrap());
+    let address = loop {
+        let mut line = String::new();
+        assert!(stderr.read_line(&mut line).unwrap() > 0, "serve exited");
+        if let Some(address) = line.trim().strip_prefix("priory: serving on http://") {
+            break address.to_owned();
+        }
+    };
+    std::thread::spawn(move || std::io::copy(&mut stderr, &mut std::io::sink()));
+    (server, address)
 }
 
 fn command(dir: &Path, tmux: &TmuxDir) -> Command {
@@ -361,4 +404,218 @@ fn a_remote_ask_is_refused_as_not_yet_acknowledgeable() {
         stderr.contains("ask there:7 is another runner's: remote asks cannot be acknowledged yet"),
         "{stderr}"
     );
+}
+
+const CALL: &str = "0a1b2c3d-0000-4000-8000-0000000000a1";
+const OTHER: &str = "0a1b2c3d-0000-4000-8000-0000000000b2";
+
+fn seen(kind: &str, id: i64, hold_ms: u64, call: &str) -> String {
+    json!({ "kind": kind, "id": id, "hold_ms": hold_ms, "call": call }).to_string()
+}
+
+fn ok(reply: &str) -> Value {
+    serde_json::from_str::<Value>(reply).unwrap()["ok"].clone()
+}
+
+fn eventually(what: &str, done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{what} never happened"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_held_seen_shows_on_every_device_and_applies_once_at_its_deadline() {
+    let setup = Setup::new("held");
+
+    let first = setup.post("/api/ack", &seen("failed", 1, 1500, CALL));
+    let resent = setup.post("/api/ack", &seen("failed", 1, 1500, CALL));
+    let other_device = setup.post("/api/ack", &seen("failed", 1, 1500, OTHER));
+    let shown = item(&setup.get("/api/desk"), "failed", json!(1));
+
+    assert_eq!(first.0, 200, "{}", first.1);
+    assert!(
+        ok(&first.1)
+            .as_str()
+            .unwrap()
+            .starts_with("failed 1 is seen by me at "),
+        "{}",
+        first.1
+    );
+    assert_eq!((resent.0, ok(&resent.1)), (200, ok(&first.1)));
+    assert_eq!(other_device.0, 409, "{}", other_device.1);
+    assert!(
+        other_device.1.contains("failed 1 is held as seen by me"),
+        "{}",
+        other_device.1
+    );
+    assert_eq!(shown["pending_seen"]["call"], CALL, "{shown:#}");
+    assert!(shown["pending_seen"]["left_ms"].as_i64().unwrap() <= 1500);
+    assert_eq!(shown["acknowledged_by"], Value::Null);
+    assert_eq!(setup.acknowledged(), 0);
+    // The page sends nothing more: the daemon applies it at its deadline.
+    eventually("the held Seen to apply", || {
+        setup.outcome(CALL) == Some(Some("applied".to_owned()))
+    });
+    let shown = item(&setup.get("/api/desk"), "failed", json!(1));
+    assert_eq!(shown["acknowledged_by"], "me", "{shown:#}");
+    assert!(shown.get("pending_seen").is_none(), "{shown:#}");
+    assert_eq!(setup.acknowledged(), 1);
+    let late = setup.delete(&format!("/api/ack/{CALL}"));
+    assert_eq!(late.0, 409, "{}", late.1);
+    assert!(
+        late.1.contains("failed 1 is seen by me since "),
+        "{}",
+        late.1
+    );
+}
+
+#[test]
+fn an_undone_seen_writes_nothing_and_an_undo_before_it_arrives_refuses_it() {
+    let setup = Setup::new("undone");
+
+    let sent = setup.post("/api/ack", &seen("failed", 1, 10_000, CALL));
+    let undone = setup.delete(&format!("/api/ack/{CALL}"));
+    let again = setup.delete(&format!("/api/ack/{CALL}"));
+    let early = setup.delete(&format!("/api/ack/{OTHER}"));
+    let delayed = setup.post("/api/ack", &seen("failed", 1, 500, OTHER));
+    let unknown = setup.delete("/api/ack/not-a-call");
+
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    assert_eq!(undone.0, 200, "{}", undone.1);
+    assert_eq!(
+        ok(&undone.1),
+        "undone: failed 1 is not seen by me, and nothing was sent"
+    );
+    assert_eq!((again.0, ok(&again.1)), (200, ok(&undone.1)));
+    assert_eq!(early.0, 200, "{}", early.1);
+    assert_eq!(delayed.0, 422, "{}", delayed.1);
+    assert!(
+        delayed.1.contains("undone before its act arrived"),
+        "{}",
+        delayed.1
+    );
+    assert_eq!(unknown.0, 400, "{}", unknown.1);
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    let shown = item(&setup.get("/api/desk"), "failed", json!(1));
+    assert_eq!(shown["acknowledged_by"], Value::Null, "{shown:#}");
+    assert!(shown.get("pending_seen").is_none(), "{shown:#}");
+    assert_eq!(setup.acknowledged(), 0);
+}
+
+#[test]
+fn a_held_seen_outlives_a_killed_daemon_and_applies_once_after_its_restart() {
+    let mut setup = Setup::new("restart");
+
+    let sent = setup.post("/api/ack", &seen("failed", 2, 3000, CALL));
+    setup.restart();
+
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    eventually("the held Seen to apply", || {
+        setup.outcome(CALL) == Some(Some("applied".to_owned()))
+    });
+    assert_eq!(
+        item(&setup.desk(), "failed", json!(2))["acknowledged_by"],
+        "me"
+    );
+    assert_eq!(setup.acknowledged(), 1);
+}
+
+#[test]
+fn a_held_seen_of_an_item_that_left_the_desk_is_refused_and_reported() {
+    let setup = Setup::new("left");
+
+    let sent = setup.post("/api/ack", &seen("failed", 2, 1500, CALL));
+    setup
+        .db()
+        .execute("UPDATE tasks SET state = 'done' WHERE id = 2", [])
+        .unwrap();
+
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    eventually("the held Seen to end", || {
+        setup.outcome(CALL).is_some_and(|outcome| outcome.is_some())
+    });
+    assert_eq!(setup.outcome(CALL), Some(Some("refused".to_owned())));
+    assert_eq!(setup.acknowledged(), 0);
+    let reported: i64 = setup
+        .db()
+        .query_row(
+            "SELECT count(*) FROM inbox WHERE outcome = 'report'
+               AND json_extract(data, '$.line') LIKE 'a held ack was refused at its deadline: failed 2 is not on the desk'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(reported, 1);
+}
+
+#[test]
+fn a_held_seen_that_cannot_apply_now_takes_no_hold() {
+    let setup = Setup::new("held-refused");
+
+    let caution = setup.post("/api/ack", &seen("held", 1, 1500, CALL));
+    let no_call = setup.post(
+        "/api/ack",
+        r#"{"kind": "failed", "id": 1, "hold_ms": 1500}"#,
+    );
+    let too_long = setup.post("/api/ack", &seen("failed", 1, 60_000, CALL));
+
+    assert_eq!(caution.0, 422, "{}", caution.1);
+    assert!(
+        caution.1.contains("needs no acknowledgement"),
+        "{}",
+        caution.1
+    );
+    assert_eq!(no_call.0, 400, "{}", no_call.1);
+    assert_eq!(too_long.0, 400, "{}", too_long.1);
+    assert_eq!(setup.outcome(CALL), None);
+}
+
+#[test]
+fn a_held_seen_of_an_alarm_that_came_back_as_a_new_one_is_refused_at_its_deadline() {
+    let setup = Setup::new("held-new");
+    let shown = item(&setup.get("/api/desk"), "failed", json!(1));
+    let mark = shown["mark"].as_str().unwrap().to_owned();
+
+    let sent = setup.post("/api/ack", &seen("failed", 1, 1500, CALL));
+    // The task is revived and fails again, for another reason, inside the hold.
+    setup
+        .db()
+        .execute_batch(
+            "UPDATE tasks SET state = 'ready' WHERE id = 1;
+             UPDATE tasks SET state = 'failed', reason = 'out of disk' WHERE id = 1;",
+        )
+        .unwrap();
+    let again = item(&setup.get("/api/desk"), "failed", json!(1));
+
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    assert_ne!(again["mark"], json!(mark), "{again:#}");
+    eventually("the held Seen to end", || {
+        setup.outcome(CALL).is_some_and(|outcome| outcome.is_some())
+    });
+    assert_eq!(setup.outcome(CALL), Some(Some("refused".to_owned())));
+    // A page that still shows the old alarm acknowledges only what it shows.
+    let stale = setup.post(
+        "/api/ack",
+        &json!({ "kind": "failed", "id": 1, "mark": mark }).to_string(),
+    );
+    assert_eq!(stale.0, 422, "{}", stale.1);
+    assert!(
+        stale
+            .1
+            .contains("failed 1 is a new alarm since it was seen"),
+        "{}",
+        stale.1
+    );
+    let current = json!({ "kind": "failed", "id": 2,
+        "mark": item(&setup.desk(), "failed", json!(2))["mark"] });
+    let fresh = setup.post("/api/ack", &current.to_string());
+    assert_eq!(fresh.0, 200, "{}", fresh.1);
+    let failed = item(&setup.desk(), "failed", json!(1));
+    assert_eq!(failed["acknowledged_by"], Value::Null, "{failed:#}");
+    assert_eq!(setup.acknowledged(), 1);
 }

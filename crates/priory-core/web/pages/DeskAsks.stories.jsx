@@ -192,7 +192,7 @@ export const PlanFailsToLoad = {
 };
 
 // A merge ask: merging cannot be undone, so its option arms on the first tap and sends on the second, with no hold.
-const MERGE_ASK = ask({ step: "merge", risk: ["irreversible"], question: "Merge #279 into main?", text: "Screen readers now announce each glaze colour and which one is selected.\n\n- 4 files, 120 lines\n- 9 checks passed", options: ["merge", "wait"], recommendation: "merge", rationale: "CI is green on the head commit, and the review step passed." });
+const MERGE_ASK = ask({ step: "merge", risk: ["irreversible"], undoable: ["wait"], question: "Merge #279 into main?", text: "Screen readers now announce each glaze colour and which one is selected.\n\n- 4 files, 120 lines\n- 9 checks passed", options: ["merge", "wait"], recommendation: "merge", rationale: "CI is green on the head commit, and the review step passed." });
 const MERGE_TASK = { id: 3, key: "ENG-412", title: "Add labels to the glaze samples", repo: "acme/shop", state: "asked", runs: [{ id: 9, step: "merge", agent: "porter" }] };
 export const MergeAsk = {
   globals: { viewport: { value: "phone" } },
@@ -209,6 +209,23 @@ export const MergeAsk = {
       await tap(page.getByRole("button", { name: /Confirm: merge/ }));
       await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ option: "merge" })]));
       await expect(posts(server)[0].body.hold_ms).toBeUndefined();
+    });
+  },
+};
+
+// Wait on the same ask lets nothing irreversible run, so the server lists it in undoable: one tap sends it, held 5 s for Undo.
+export const WaitOnAMergeAsk = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(MERGE_ASK), server: { "GET /api/tasks/3": MERGE_TASK, "POST /api/asks/3/answer": late(heldReply(MERGE_ASK)) } },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const wait = await page.findByRole("button", { name: /^wait/ });
+    await later(600);
+    await step("one tap on wait sends it, held for Undo, while the reply is late", async () => {
+      await tap(wait);
+      await waitFor(() => expect(posts(server).map((request) => request.body)).toEqual([expect.objectContaining({ option: "wait", hold_ms: 5000 })]));
+      await expect(page.queryByText(/Tap again to send/)).toBeNull();
+      server.release();
     });
   },
 };

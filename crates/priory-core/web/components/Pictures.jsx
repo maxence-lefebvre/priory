@@ -115,8 +115,10 @@ const Clip = memo(function Clip({ item, strict }) {
   const failed = read.error ? unloaded(read.error) : unplayed ? "Could not play it: the browser cannot read it as a video." : null;
   useBroken(item.url, failed, Boolean(read.data));
   const loading = asked && (read.isFetching || (!read.data && !failed));
+  // Only a tap in this mount plays: held bytes alone, after a remount or for a second copy, show a paused player.
   const tap = () => {
-    if (!failed) return setAsked(true);
+    setAsked(true);
+    if (!failed) return;
     setUnplayed(false);
     read.refetch();
   };
@@ -124,7 +126,7 @@ const Clip = memo(function Clip({ item, strict }) {
     <figure className="vid">
       {read.data && !failed && !read.isFetching
         // oxlint-disable-next-line jsx-a11y/media-has-caption -- an agent's screen recording has no speech to caption, and its caption says what it shows
-        ? <video className="vidbox" src={read.data} controls autoPlay playsInline aria-label={alt} onError={() => setUnplayed(true)} />
+        ? <video className="vidbox" src={read.data} controls autoPlay={asked} playsInline aria-label={alt} onError={() => setUnplayed(true)} />
         : (
           <button type="button" className="vidbox" aria-busy={loading ? "true" : undefined} onClick={tap}>
             <span className="playbtn"><Icon name="play" size="s20" />{loading ? "Loading the video" : "Play video"}<span className="visually-hidden">{` ${alt}`}</span></span>

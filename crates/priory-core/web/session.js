@@ -26,11 +26,30 @@ export function keepTokenForWorker(token) {
 // The last body of each path with its tag: a listing that did not change comes back as 304, with no body.
 const tagged = new Map();
 
+// An answer boot.js read is used once, in the page's first seconds and under the token it was read with.
+const EARLY_MS = 10000;
+const early = (path, token) => {
+  const started = globalThis.prioryEarly;
+  if (!started?.reads.has(path)) return null;
+  const read = started.reads.get(path);
+  started.reads.delete(path);
+  return started.token === token && Date.now() - started.at < EARLY_MS ? { read, at: started.at } : null;
+};
+
+/** When boot.js began the read `api` answers `path` with next, else null. */
+export const earlyStart = (path) => {
+  const started = globalThis.prioryEarly;
+  return started?.reads.has(path) && started.token === session.get().token && Date.now() - started.at < EARLY_MS ? started.at : null;
+};
+
 export async function api(path, signal) {
   const { token } = session.get();
   const kept = tagged.get(path);
   const headers = { Authorization: `Bearer ${token}`, ...(kept && { "If-None-Match": kept.tag }) };
-  const response = await fetch(path, { headers, cache: "no-store", signal }).catch((error) => Promise.reject(Object.assign(error, { path })));
+  const fresh = () => fetch(path, { headers, cache: "no-store", signal }).catch((error) => Promise.reject(Object.assign(error, { path })));
+  const started = kept ? null : early(path, token);
+  // A read boot.js could not make is made again here, so its failure names this read.
+  const response = await (started ? started.read.then((answer) => answer ?? fresh()) : fresh());
   if (response.status === 304 && kept) return unchanged(kept.body, response.headers.get("Priory-Revision"));
   if (response.status === 401) throw Object.assign(new Error("the token was refused"), { status: 401, token, path });
   if (!response.ok) throw Object.assign(new Error(`${path} answered ${response.status}`), { status: response.status, path });
