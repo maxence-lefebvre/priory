@@ -496,7 +496,9 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   };
   const step = (by) => {
     const at = seen.indexOf(currentNow());
-    open(seen[at < 0 ? 0 : at + by]);
+    const next = seen[at < 0 ? 0 : at + by];
+    open(next);
+    if (next) setLineFocus((now) => ({ key: keyOf.get(next), n: now.n + 1 }));
   };
   // A file at a line: the diff goes there. A wide screen keeps `keep` open, the tab by default; a phone's sheet closes.
   const openAt = (file, line, side = "new", keep = address.place) => {
@@ -559,6 +561,12 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
 
   // The address chooses its file, at load and on Back, once the file is listed.
   const namedKey = named ? keyOf.get(named) : null;
+  // The file the page opens with hands its lines the focus once, so the arrows and C act at once.
+  const [lineFocus, setLineFocus] = useState({ key: null, n: 0 });
+  const firstKey = current ? keyOf.get(current) : null;
+  useEffect(() => {
+    if (firstKey) setLineFocus((now) => (now.n ? now : { key: firstKey, n: 1 }));
+  }, [firstKey]);
   useEffect(() => {
     if (!namedKey || !root || chosen.current?.key === namedKey) return;
     choose(namedKey);
@@ -783,7 +791,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
         return <DiffFile key={`${at.head}:${key}`} task={id} file={file} fileKey={key} label={label} at={at} root={root} style={wide ? style : "unified"}
           viewed={viewedOf(file)} onViewed={onViewed} mark={file === named && address.line ? { line: address.line, side: address.side } : null} onLine={onLine}
           seek={file === named && clicked.current !== `${key}:${address.line}:${address.side}`} onSeek={onSeek}
-          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} />;
+          pick={picked?.key === key ? picked.range : null} onPick={onPick} onPlus={runner ? null : comment} onHunks={onHunks} notes={notesOf(file, key)} aside={asideOf(file, key)} step={stepOn(file)} guided={guidedOf(file)} focusLines={lineFocus.key === key ? lineFocus.n : 0} />;
       })}
     </>
   );
