@@ -3,6 +3,22 @@ use super::*;
 /// The workflow whose sandbox a run of `task` starts in: its own, or, for a lead or an investigator
 /// task, that of the task it serves, since its prompt holds that task's agent's words. The inner
 /// error blocks the task: a helper whose served task is unknown never starts unjailed.
+/// Whether this runner can start a jail, and one with no network of its own, from the probes at
+/// start or at the reload that first needed each.
+pub(super) struct Jailing {
+    pub(super) shared: Result<(), String>,
+    pub(super) networked: Result<(), String>,
+}
+
+impl Default for Jailing {
+    fn default() -> Self {
+        Jailing {
+            shared: Ok(()),
+            networked: Ok(()),
+        }
+    }
+}
+
 fn jailing_workflow(db: &Connection, helper: i64) -> rusqlite::Result<Result<String, String>> {
     let mut task = helper;
     loop {
@@ -72,7 +88,7 @@ pub(super) fn start(
     runner: Option<&str>,
     home: &Path,
     scope: &[String],
-    jailing: &Result<(), String>,
+    jailing: &Jailing,
     admission: &Admission,
     recipes: &mut crate::recipe::Running,
     making: &mut super::making::Making,
@@ -97,10 +113,16 @@ pub(super) fn start(
         )));
     }
     let sandbox = factory.sandbox_of(&jailed_by);
-    if let (Some((name, _)), Err(why)) = (sandbox, jailing) {
-        return Ok(Err(format!(
-            "workflow {jailed_by} needs sandbox {name}, and this runner cannot start bubblewrap: {why}"
-        )));
+    if let Some((name, sandbox)) = sandbox {
+        let can = match sandbox.network {
+            Some(_) => jailing.shared.as_ref().and(jailing.networked.as_ref()),
+            None => jailing.shared.as_ref(),
+        };
+        if let Err(why) = can {
+            return Ok(Err(format!(
+                "workflow {jailed_by} needs sandbox {name}, and this runner cannot start bubblewrap: {why}"
+            )));
+        }
     }
     let jail = sandbox.map(|(_, sandbox)| priory_runtime::jail::Jail {
         read: sandbox.read.clone(),

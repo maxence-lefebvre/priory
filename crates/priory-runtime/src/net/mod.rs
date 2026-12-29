@@ -128,6 +128,8 @@ fn public_v4(v4: Ipv4Addr) -> bool {
         || (a == 192 && b == 0 && c == 0)
         // Benchmarking.
         || (a == 198 && (b == 18 || b == 19))
+        // The 6to4 relays' anycast.
+        || (a == 192 && b == 88 && c == 99)
         // Reserved, which includes the broadcast address.
         || a >= 240)
 }
@@ -146,6 +148,14 @@ fn public_v6(v6: Ipv6Addr) -> bool {
         [0, 0, 0, 0, 0, 0, _, _] => false,
         // NAT64 leads to the IPv4 address it holds.
         [0x64, 0xff9b, 0, 0, 0, 0, _, _] => public_v4(embedded(6)),
+        // Local NAT64, which leads where the network chooses.
+        [0x64, 0xff9b, 1, ..] => false,
+        // Teredo.
+        [0x2001, 0, ..] => false,
+        // Discard only.
+        [0x100, 0, 0, 0, ..] => false,
+        // Documentation.
+        [0x3fff, second, ..] if second & 0xf000 == 0 => false,
         // 6to4 leads to the IPv4 address it holds.
         [0x2002, _, _, _, _, _, _, _] => public_v4(embedded(1)),
         // Documentation.
@@ -246,6 +256,11 @@ mod tests {
             "fe80::1",
             "ff02::1",
             "2001:db8::1",
+            "192.88.99.1",
+            "64:ff9b:1::a9fe:a9fe",
+            "2001:0:4136:e378::1",
+            "100::1",
+            "3fff:fff::1",
         ] {
             assert!(!public(refused.parse().unwrap()), "{refused}");
         }
@@ -254,6 +269,9 @@ mod tests {
             "8.8.8.8",
             "2606:4700::1111",
             "64:ff9b::808:808",
+            "2001:4860::8888",
+            "3fff:1000::1",
+            "100:0:0:1::1",
         ] {
             assert!(public(allowed.parse().unwrap()), "{allowed}");
         }

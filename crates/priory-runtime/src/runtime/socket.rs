@@ -30,11 +30,16 @@ fn fnv(bytes: &[u8]) -> u64 {
 /// The folder of a jailed run's own socket, under the daemon's socket folder. The jail binds it in
 /// place of that folder, so the run's clients find its socket at the daemon's socket path.
 pub fn run_dir(home: &Path, session: &str) -> PathBuf {
+    runs_of(home).join(format!("{:016x}", fnv(session.as_bytes())))
+}
+
+/// The folder of the jailed runs' sockets of the daemon of `home`. Its name is the daemon's
+/// socket's, so two homes of one user that share a runtime folder never see each other's runs.
+fn runs_of(home: &Path) -> PathBuf {
     let socket = socket_path(home);
     let folder = socket.parent().unwrap_or(Path::new("/"));
-    folder
-        .join(RUNS)
-        .join(format!("{:016x}", fnv(session.as_bytes())))
+    let own = socket.file_stem().unwrap_or_default();
+    folder.join(RUNS).join(own)
 }
 
 /// The folder under the socket folder that holds each jailed run's own.
@@ -138,6 +143,7 @@ struct Runs {
     open: Arc<Open>,
     /// The daemon's socket's file name, which each run's socket takes in its own folder.
     name: std::ffi::OsString,
+    /// Each run's folder, and when a run list last held its session or it was bound.
     bound: std::collections::BTreeMap<String, (PathBuf, Instant)>,
 }
 
@@ -271,7 +277,7 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
         name,
         bound: Default::default(),
     };
-    let folder = path.parent().unwrap_or(Path::new("/")).join(RUNS);
+    let folder = runs_of(home);
     let mut found: Vec<String> = fs::read_dir(&folder)
         .into_iter()
         .flatten()
@@ -394,7 +400,9 @@ pub fn bind_run(home: &Path, session: &str) -> Result<PathBuf, String> {
     }
     let at = |error: std::io::Error| format!("{}: {error}", dir.display());
     let owner = uid();
-    private_dir(dir.parent().unwrap_or(Path::new("/")), owner, None)?;
+    let runs_folder = dir.parent().unwrap_or(Path::new("/"));
+    private_dir(runs_folder.parent().unwrap_or(Path::new("/")), owner, None)?;
+    private_dir(runs_folder, owner, None)?;
     private_dir(&dir, owner, None)?;
     fs::write(dir.join(SESSION_FILE), session).map_err(at)?;
     let fresh = path.with_extension("new");
@@ -413,11 +421,37 @@ pub fn bind_run(home: &Path, session: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// How long a run's socket stays bound before a run list that lacks it may remove it: the run's
-/// row may not show yet.
+/// The file in a jailed run's own socket folder that holds the hosts of the network list its jail
+/// started with, one a line.
+const NETWORK_FILE: &str = "network";
+
+/// Records in the folder `dir` of a run's own socket the network list its jail starts with.
+pub fn started_with(dir: &Path, network: &[String]) -> Result<(), String> {
+    let file = dir.join(NETWORK_FILE);
+    fs::write(&file, network.join("\n")).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+/// The network list the jail of `session`'s process started with, or `None` when it started
+/// with none, as its run has no socket of its own.
+pub fn network_of(home: &Path, session: &str) -> Option<Vec<String>> {
+    let text = fs::read_to_string(run_dir(home, session).join(NETWORK_FILE)).ok()?;
+    Some(text.lines().map(str::to_owned).collect())
+}
+
+/// How long a run's socket stays bound after the last run list that held its session, and after
+/// its bind: the run's row may not show yet.
 const RUN_GRACE: Duration = Duration::from_secs(300);
 
-/// Closes and removes the socket of each jailed run not in `live`, by session.
+/// `RUN_GRACE`, which a debug build's tests shorten with `PRIORY_TEST_RUN_GRACE_MS`.
+fn run_grace() -> Duration {
+    let shortened = cfg!(debug_assertions)
+        .then(|| std::env::var("PRIORY_TEST_RUN_GRACE_MS").ok()?.parse().ok())
+        .flatten();
+    shortened.map_or(RUN_GRACE, Duration::from_millis)
+}
+
+/// Closes and removes the socket of each jailed run whose session `live` has not held for
+/// `RUN_GRACE`. `live` holds the sessions whose process may still run, kept runs among them.
 pub fn keep_runs(live: &[&str]) {
     let mut guard = RUNS_BOUND
         .lock()
@@ -425,10 +459,15 @@ pub fn keep_runs(live: &[&str]) {
     let Some(runs) = guard.as_mut() else {
         return;
     };
+    for (session, (_, seen)) in runs.bound.iter_mut() {
+        if live.contains(&session.as_str()) {
+            *seen = Instant::now();
+        }
+    }
     let gone: Vec<(String, PathBuf)> = runs
         .bound
         .iter()
-        .filter(|(session, (_, at))| !live.contains(&session.as_str()) && at.elapsed() > RUN_GRACE)
+        .filter(|(_, (_, seen))| seen.elapsed() > run_grace())
         .map(|(session, (dir, _))| (session.clone(), dir.clone()))
         .collect();
     for (session, dir) in gone {
@@ -500,7 +539,25 @@ pub fn replay(
         .collect();
     runs.sort();
     for dir in runs {
-        drain(&dir, &mut apply)?;
+        // A jailed run writes its own spool, so each line passes the check of its run's socket,
+        // with the folder's session.
+        let session = dir
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        drain(
+            &dir,
+            &mut |line: &str| match RUN_CHECK.get().and_then(|check| check(line, &session)) {
+                Some(reason) => {
+                    eprintln!(
+                        "priory: the spool of run {session} holds a line Priory refused: {reason}"
+                    );
+                    Ok(())
+                }
+                None => apply(line),
+            },
+        )?;
     }
     Ok(())
 }

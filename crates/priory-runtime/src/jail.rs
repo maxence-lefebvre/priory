@@ -27,23 +27,122 @@ pub const PROXY_SOCKET: &str = "proxy.sock";
 /// Folders the jail replaces with empty ones: the person's homes and the shared temporary folders.
 const HIDDEN: [&str; 4] = ["/home", "/root", "/tmp", "/run/user"];
 
-/// Whether this host can start a jail: `bwrap --ro-bind / / true` exits 0. The error is the
+/// Folders where the host's services keep their sockets, which a jail with a network list replaces
+/// with empty ones: a read-only bind does not stop a connect, and a network namespace isolates only
+/// abstract sockets.
+const SERVICES: [&str; 4] = ["/run", "/var/run", "/var/tmp", "/nix/var/nix/daemon-socket"];
+
+/// What a NixOS host runs its programs from under `/run`, bound back read-only after `SERVICES`.
+const SYSTEM: [&str; 2] = ["/run/current-system", "/run/wrappers"];
+
+/// The container engines' folders and sockets, hidden in every jail: an engine starts a container
+/// with the host's network and its files.
+const ENGINE_FOLDERS: [&str; 6] = [
+    "/run/docker",
+    "/run/containerd",
+    "/run/podman",
+    "/var/run/docker",
+    "/var/run/containerd",
+    "/var/run/podman",
+];
+const ENGINE_SOCKETS: [&str; 2] = ["/run/docker.sock", "/var/run/docker.sock"];
+
+/// What a path is on the host, for the walls the jail puts over the services' sockets.
+#[derive(Debug, PartialEq)]
+enum Found {
+    Folder,
+    /// A file or a socket.
+    File,
+    /// A link, to the path it holds.
+    Link(PathBuf),
+    /// A path a link in a parent folder leads to, which the walls reach by its real path.
+    Through,
+    Missing,
+}
+
+fn found(path: &Path) -> Found {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Found::Missing;
+    };
+    if meta.is_symlink() {
+        return std::fs::read_link(path).map_or(Found::Missing, Found::Link);
+    }
+    let parent = path.parent().unwrap_or(Path::new("/"));
+    if real(parent) != parent {
+        return Found::Through;
+    }
+    if meta.is_dir() {
+        Found::Folder
+    } else {
+        Found::File
+    }
+}
+
+/// The arguments that hide the host's services from the jail, before its binds. Every jail hides
+/// the container engines. A jail with a network list empties `SERVICES` too, then binds `SYSTEM`
+/// back read-only.
+fn walls(network: bool, found: impl Fn(&Path) -> Found) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut emptied = Vec::new();
+    if network {
+        for dir in SERVICES {
+            if found(Path::new(dir)) == Found::Folder {
+                args.extend(["--tmpfs".to_owned(), dir.to_owned()]);
+                emptied.push(dir);
+            }
+        }
+        if emptied.contains(&"/run") {
+            for path in SYSTEM {
+                match found(Path::new(path)) {
+                    Found::Link(target) => args.extend([
+                        "--symlink".to_owned(),
+                        target.display().to_string(),
+                        path.to_owned(),
+                    ]),
+                    Found::Folder => args.extend(["--ro-bind", path, path].map(str::to_owned)),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let hidden = |path: &str| emptied.iter().any(|dir| Path::new(path).starts_with(dir));
+    for dir in ENGINE_FOLDERS.into_iter().filter(|dir| !hidden(dir)) {
+        if found(Path::new(dir)) == Found::Folder {
+            args.extend(["--tmpfs".to_owned(), dir.to_owned()]);
+        }
+    }
+    for socket in ENGINE_SOCKETS.into_iter().filter(|socket| !hidden(socket)) {
+        if found(Path::new(socket)) == Found::File {
+            args.extend(["--ro-bind", "/dev/null", socket].map(str::to_owned));
+        }
+    }
+    args
+}
+
+/// Whether this host can start a jail: `bwrap --ro-bind / / true` exits 0, with
+/// `--unshare-net` when `network` holds, as a sandbox with a network list starts. The error is the
 /// reason a jailed task blocks with.
-pub fn probe() -> Result<(), String> {
+pub fn probe(network: bool) -> Result<(), String> {
     if !cfg!(target_os = "linux") {
         return Err("bubblewrap needs Linux".to_owned());
     }
+    let words: &[&str] = if network {
+        &["--unshare-net", "--ro-bind", "/", "/", "true"]
+    } else {
+        &["--ro-bind", "/", "/", "true"]
+    };
+    let shown = format!("bwrap {}", words.join(" "));
     let mut command = Command::new("bwrap");
-    command.args(["--ro-bind", "/", "/", "true"]);
+    command.args(words);
     let output = fed_within(&mut command, None, Duration::from_secs(30))
         .map_err(|error| format!("bwrap could not run: {error}"))?
-        .ok_or_else(|| "bwrap --ro-bind / / true timed out after 30s".to_owned())?;
+        .ok_or_else(|| format!("{shown} timed out after 30s"))?;
     if output.status.success() {
         return Ok(());
     }
     let stderr = one_line(&String::from_utf8_lossy(&output.stderr));
     Err(if stderr.is_empty() {
-        format!("bwrap --ro-bind / / true exited with {}", output.status)
+        format!("{shown} exited with {}", output.status)
     } else {
         stderr
     })
@@ -183,6 +282,7 @@ impl Jail {
         if self.network.is_some() {
             args.insert(4, "--unshare-net".to_owned());
         }
+        args.extend(walls(self.network.is_some(), found));
         for dir in HIDDEN.iter().filter(|dir| Path::new(dir).is_dir()) {
             args.extend(["--tmpfs".to_owned(), (*dir).to_owned()]);
         }
@@ -257,8 +357,12 @@ impl Jail {
         let socket_folder = socket.parent().expect("the socket has a folder");
         // A run with a network list has a socket of its own, bound last and read-only in place of
         // the daemon's folder, so its clients find it at the daemon's socket path.
-        let own = match self.network {
-            Some(_) => Some(crate::runtime::bind_run(launch.home, launch.session)?),
+        let own = match &self.network {
+            Some(network) => {
+                let own = crate::runtime::bind_run(launch.home, launch.session)?;
+                crate::runtime::started_with(&own, network)?;
+                Some(own)
+            }
             None => {
                 binds.add(socket_folder, Mode::Write, true);
                 None
@@ -467,6 +571,58 @@ mod tests {
                 &profile
             ]
         );
+    }
+
+    /// A NixOS-like host: `/var/run` links to `/run`, a docker socket and a Nix daemon.
+    fn host(path: &Path) -> Found {
+        match path.to_str().unwrap() {
+            "/run"
+            | "/var/tmp"
+            | "/nix/var/nix/daemon-socket"
+            | "/run/wrappers"
+            | "/run/containerd" => Found::Folder,
+            "/run/docker.sock" => Found::File,
+            "/var/run" => Found::Link(PathBuf::from("/run")),
+            "/run/current-system" => Found::Link(PathBuf::from("/nix/store/s")),
+            path if path.starts_with("/var/run/") => Found::Through,
+            _ => Found::Missing,
+        }
+    }
+
+    #[test]
+    fn a_jail_with_a_network_list_empties_the_folders_of_the_hosts_sockets() {
+        assert_eq!(
+            walls(true, host),
+            [
+                "--tmpfs",
+                "/run",
+                "--tmpfs",
+                "/var/tmp",
+                "--tmpfs",
+                "/nix/var/nix/daemon-socket",
+                "--symlink",
+                "/nix/store/s",
+                "/run/current-system",
+                "--ro-bind",
+                "/run/wrappers",
+                "/run/wrappers"
+            ]
+        );
+    }
+
+    #[test]
+    fn every_jail_hides_the_container_engines_and_nothing_else_without_a_network_list() {
+        assert_eq!(
+            walls(false, host),
+            [
+                "--tmpfs",
+                "/run/containerd",
+                "--ro-bind",
+                "/dev/null",
+                "/run/docker.sock"
+            ]
+        );
+        assert!(walls(false, |_| Found::Missing).is_empty());
     }
 
     #[test]

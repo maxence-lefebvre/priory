@@ -241,18 +241,40 @@ impl Lines<'_> {
     }
 }
 
-/// Why a jailed run's own socket refuses `text`, sent there by run `session`: a person's write, or
-/// a line that names another run's session. The socket takes no other run's line and no person's.
+/// Why a jailed run's own socket refuses `text`, sent there by run `session`: a person's write, an
+/// outside session's call, or a line that names another run's session or another run's task. The
+/// socket takes no other run's line and no person's. The daemon checks each line of the run's own
+/// spool the same way.
 pub(crate) fn foreign(text: &str, session: &str) -> Option<String> {
+    foreign_of(text, session, run_task)
+}
+
+/// The task of the latest run of `session`, read from the database.
+fn run_task(session: &str) -> Option<i64> {
+    let db = state::read_only().ok()?;
+    db.query_row(
+        "SELECT task FROM runs WHERE session = ?1 ORDER BY id DESC LIMIT 1",
+        [session],
+        |row| row.get(0),
+    )
+    .ok()
+}
+
+/// `foreign`, with `task_of` naming the task of a run's session.
+pub(super) fn foreign_of(
+    text: &str,
+    session: &str,
+    task_of: impl Fn(&str) -> Option<i64>,
+) -> Option<String> {
     let (_, line) = calls::parts(text);
     if let Ok(input) = serde_json::from_str::<Input>(&line) {
         let kind = input.line();
         let own_comment = matches!(&input, Input::Comment(comment) if comment.session.as_deref() == Some(session));
-        let persons_tool = matches!(&input, Input::Outside(outside)
-            if OutsideTool::parse(&outside.outside.tool).is_some_and(|tool| tool.person().is_some()));
-        if (kind.sender() == lines::Sender::Person && !own_comment) || persons_tool {
+        if (kind.sender() == lines::Sender::Person && !own_comment)
+            || matches!(input, Input::Outside(_))
+        {
             return Some(format!(
-                "{}: only a person sends it, and this socket takes only run {session}'s lines. Priory changed nothing.",
+                "{}: only a person or an outside session sends it, and this socket takes only run {session}'s lines. Priory changed nothing.",
                 kind.name()
             ));
         }
@@ -260,14 +282,29 @@ pub(crate) fn foreign(text: &str, session: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(&line).ok()?;
     let object = value.as_object()?;
     let inner = object.values().filter_map(serde_json::Value::as_object);
-    let named = std::iter::once(object)
-        .chain(inner)
-        .filter_map(|fields| fields.get("session")?.as_str());
-    for other in named {
+    let fields: Vec<_> = std::iter::once(object).chain(inner).collect();
+    for other in fields
+        .iter()
+        .filter_map(|fields| fields.get("session")?.as_str())
+    {
         if other != session {
             return Some(format!(
                 "the line names run {other}, and this socket takes only run {session}'s lines. Priory changed nothing."
             ));
+        }
+    }
+    let mut tasks = fields
+        .iter()
+        .filter_map(|fields| fields.get("task"))
+        .peekable();
+    if tasks.peek().is_some() {
+        let own = task_of(session);
+        for task in tasks {
+            if own.is_none() || task.as_i64() != own {
+                return Some(format!(
+                    "the line names task {task}, and this socket takes only the lines of run {session}'s own task. Priory changed nothing."
+                ));
+            }
         }
     }
     None
@@ -517,8 +554,9 @@ mod tests {
 
     #[test]
     fn a_jailed_runs_own_socket_takes_its_own_lines_and_refuses_the_rest() {
-        let own = |line: &str| foreign(line, "s1");
+        let own = |line: &str| foreign_of(line, "s1", |session| (session == "s1").then_some(1));
         assert_eq!(own(r#"{"session":"s1","event":"Stop"}"#), None);
+        assert_eq!(own(r#"{"task":1,"progress":{"latestChange":"c"}}"#), None);
         assert_eq!(
             own(r#"{"comment":"comment","on":"r","text":"Done","session":"s1"}"#),
             None
@@ -531,9 +569,15 @@ mod tests {
             r#"{"sandbox_refused":{"session":"s2","host":"a.com","port":443,"reason":"r"}}"#,
             r#"{"act":"cancel","task":1}"#,
             r#"{"comment":"comment","on":"r","text":"Done","session":"s2"}"#,
+            r#"{"task":2,"progress":{"latestChange":"c"}}"#,
+            r#"{"task":"1","progress":{"latestChange":"c"}}"#,
+            r#"{"outside":{"tool":"progress","arguments":{}}}"#,
         ] {
             assert!(own(refused).is_some(), "{refused}");
         }
+        // A session the database lacks owns no task, so a line that names one is refused.
+        let unknown = foreign_of(r#"{"task":1,"progress":{}}"#, "s3", |_| None);
+        assert!(unknown.is_some());
     }
 
     #[test]

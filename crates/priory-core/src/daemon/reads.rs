@@ -734,6 +734,35 @@ mod tests {
     }
 
     #[test]
+    fn a_jailed_runs_spool_applies_only_its_own_runs_lines() {
+        let home = std::env::temp_dir().join(format!("priory-run-spool-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let spool = home.join("spools/s1");
+        fs::create_dir_all(&spool).unwrap();
+        let own = r#"{"event":"Stop","session":"s1"}"#;
+        let lines = [
+            own,
+            r#"{"tool":"progress","session":"s2","arguments":{"latestChange":"c"}}"#,
+            r#"{"call":"c-1","line":"{\"event\":\"Stop\",\"session\":\"s2\"}"}"#,
+            r#"{"act":"cancel","task":2}"#,
+        ];
+        fs::write(spool.join("signals.spool"), lines.join("\n") + "\n").unwrap();
+        // The daemon's own spool takes any line, as before.
+        let other = r#"{"event":"Stop","session":"s2"}"#;
+        fs::write(home.join("signals.spool"), format!("{other}\n")).unwrap();
+        runtime::check_run_lines(super::super::inputs::foreign);
+        let mut db = state::memory();
+        let mut applied = Vec::new();
+        replay_spools(&mut db, &home, |_, line| {
+            applied.push(line.to_owned());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(applied, [other, own]);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn a_stop_a_killed_daemon_took_but_never_committed_applies_from_the_spool() {
         let dir = std::env::temp_dir().join(format!("priory-killed-stop-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

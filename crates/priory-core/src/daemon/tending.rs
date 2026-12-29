@@ -37,7 +37,7 @@ pub(super) fn tend(
     share: &Share,
     home: &Path,
     scope: &[String],
-    jailing: &Result<(), String>,
+    jailing: &super::starts::Jailing,
     commands: &mut Vec<(i64, Script)>,
     recipes: &mut crate::recipe::Running,
     making: &mut super::making::Making,
@@ -397,6 +397,18 @@ pub(super) fn tend(
         }
         if admission.kept {
             let kept = crate::kept::of(db, admission.task)?;
+            // A process that started in another sandbox stops, and the next tick admits a new run
+            // in this one.
+            if kept
+                .as_ref()
+                .is_some_and(|kept| !crate::kept::same_sandbox(factory, home, kept))
+            {
+                let stop = crate::kept::Stop::Sandbox;
+                if let Some(tmux) = crate::kept::stop(db, trace, admission.task, stop, None)? {
+                    runtime::kill(&tmux);
+                }
+                continue;
+            }
             match kept.map(|kept| runtime::pane(&kept.tmux, &kept.session)) {
                 Some(runtime::Found::Live(_)) => {
                     crate::kept::wake(db, admission.task, &admission.step)?;
