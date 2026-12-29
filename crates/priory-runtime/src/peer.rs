@@ -522,7 +522,8 @@ mod tests {
         fn process(&self, pid: u32, parent: u32, environ: &[&str], cgroup: &str) -> &Proc {
             let dir = self.0.join(pid.to_string());
             fs::create_dir_all(&dir).unwrap();
-            fs::write(dir.join("stat"), format!("{pid} (a (b) c) S {parent} 1 1")).unwrap();
+            let fields = format!("S {parent} 1 1{} 100", " 0".repeat(15));
+            fs::write(dir.join("stat"), format!("{pid} (a (b) c) {fields}")).unwrap();
             let environ: Vec<u8> = environ
                 .iter()
                 .flat_map(|entry| entry.bytes().chain([0]))
@@ -765,6 +766,65 @@ mod tests {
             proc.marker(99, 10).as_deref(),
             Some("the daemon cannot read process 99")
         );
+    }
+
+    #[test]
+    fn a_peer_that_exits_while_the_daemon_reads_it_is_refused_as_hung_up() {
+        let proc = daemon("exits");
+        proc.process(20, 2, &["PATH=/bin"], USER);
+        let peer = proc.0.join("20");
+        // The cgroup read waits on a FIFO, the delay in which the peer exits as a zombie.
+        fs::remove_file(peer.join("cgroup")).unwrap();
+        let fifo =
+            std::ffi::CString::new(peer.join("cgroup").into_os_string().into_encoded_bytes());
+        // SAFETY: the path is a valid C string that outlives the call.
+        assert_eq!(unsafe { libc::mkfifo(fifo.unwrap().as_ptr(), 0o600) }, 0);
+        let exit = std::thread::spawn(move || {
+            let mut cgroup = fs::OpenOptions::new()
+                .write(true)
+                .open(peer.join("cgroup"))
+                .unwrap();
+            let fields = format!("Z 2 1 1{} 100", " 0".repeat(15));
+            fs::write(peer.join("stat"), format!("20 (a) {fields}")).unwrap();
+            std::io::Write::write_all(&mut cgroup, format!("0::{USER}\n").as_bytes()).unwrap();
+        });
+        let marker = proc.marker(20, 10);
+        exit.join().unwrap();
+        assert_eq!(
+            marker.as_deref(),
+            Some("process 20 exited while the daemon read it: it hung up")
+        );
+    }
+
+    #[test]
+    fn a_peer_whose_cgroup_is_gone_is_refused_and_a_zombie_is_unread() {
+        let proc = daemon("no-cgroup");
+        proc.process(20, 2, &["PATH=/bin"], USER)
+            .process(21, 2, &["PATH=/bin"], USER);
+        fs::remove_file(proc.0.join("20").join("cgroup")).unwrap();
+        let fields = format!("Z 2 1 1{} 100", " 0".repeat(15));
+        fs::write(proc.0.join("21").join("stat"), format!("21 (a) {fields}")).unwrap();
+        assert_eq!(
+            proc.marker(20, 10).as_deref(),
+            Some("the daemon cannot read the cgroup of process 20")
+        );
+        assert_eq!(
+            proc.marker(21, 10).as_deref(),
+            Some("the daemon cannot read process 21")
+        );
+    }
+
+    #[test]
+    fn a_persons_live_process_passes() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .env_remove("PRIORY_SESSION")
+            .spawn()
+            .unwrap();
+        let marker = refusal(Peer::Process(child.id()));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(marker, None);
     }
 
     #[test]
