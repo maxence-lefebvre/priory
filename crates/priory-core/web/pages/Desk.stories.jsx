@@ -7,7 +7,7 @@ import { fail, late } from "../.storybook/server.js";
 import { useSize } from "../hooks/useScreen.js";
 import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
-import { history as address } from "../router.js";
+import { history as address, followLink } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage } from "./Desk.jsx";
 import { seedFlows } from "../.storybook/factory.js";
 
@@ -17,12 +17,12 @@ import { seedFlows } from "../.storybook/factory.js";
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const you = (why) => ({ party: "you", why });
 const ASKS = [
-  { id: 3, task: 3, key: "ENG-224", step: "implement", state: "open", revision: 1, since: ago(180), question: "Which staging cluster should the search tests use?", options: ["staging-b", "skip the integration tests", "wait for staging-a"], recommendation: "staging-b", tradeoff: "staging-b runs an older index, so two tests may need a rerun.", dismissable: true },
-  { id: 4, task: 4, key: "ENG-231", step: "implement", state: "open", revision: 1, since: ago(13), question: "Should the order history cursor encode the order id or the created time?", options: ["order id", "created time"], recommendation: "order id", dismissable: true },
+  { id: 3, task: 3, key: "ENG-224", step: "implement", state: "open", revision: 1, since: ago(180), question: "Which staging cluster should the search tests use?", options: ["staging-b", "skip the integration tests", "wait for staging-a"], recommendation: "staging-b", tradeoff: "staging-b runs an older index, so two tests may need a rerun.", confidence: "high", rationale: "staging-b passed the same suite yesterday.", dismissable: true },
+  { id: 4, task: 4, key: "ENG-231", step: "implement", state: "open", revision: 1, since: ago(13), question: "Should the order history cursor encode the order id or the created time?", options: ["order id", "created time"], recommendation: "order id", confidence: "medium", dismissable: true },
   { id: 5, task: 5, key: "ENG-250", step: "deploy", state: "open", revision: 1, since: ago(9), question: "Deploy ENG-250 to staging?", options: ["deploy", "wait"], command: { argv: ["./deploy", "staging", "--service", "mailer"], target: "worktree", dir: "/home/me/acme/shop", runs: ["deploy"] } },
 ];
 const item = (fields) => ({ priority: "info", since: ago(30), ...fields });
-const BLOCKED = item({ kind: "blocked", id: 7, task: 7, key: "ENG-227", step: "implement", what: "The default cluster refused the connection twice", priority: "alarm", since: ago(200), turn: you("blocked") });
+const BLOCKED = item({ kind: "blocked", id: 7, task: 7, key: "ENG-227", step: "implement", what: "The default cluster refused the connection twice", priority: "alarm", why: "work stopped and waits on a person", since: ago(200), turn: you("blocked") });
 const TURNS = [
   ...ASKS.map((ask) => item({ kind: "ask", id: ask.id, task: ask.task, key: ask.key, step: ask.step, what: ask.question, since: ask.since, priority: "warning", turn: you("an ask waits") })),
   item({ kind: "todo", id: 5, what: "Renew the staging certificate", turn: you("a to-do") }),
@@ -454,3 +454,212 @@ export const AnswerEdgesAt1440 = answerEdges("desktop");
 export const AnswerEdgesAt390 = answerEdges("phone");
 export const AnswerEdgesUnderAColumnAt1440 = answerEdges("desktop", true);
 export const AnswerEdgesUnderAColumnAt390 = answerEdges("phone", true);
+
+// The deck following the router, which follows the app's links as main.jsx does, so a tap on a
+// ladder's cell or on Start stays in the story's page.
+const Linked = ({ href }) => {
+  useLayoutEffect(() => {
+    document.addEventListener("click", followLink);
+    return () => document.removeEventListener("click", followLink);
+  }, []);
+  return <Following href={href} />;
+};
+
+// The bands, Seen and Quiet (DESIGN.md, Desk): a stopped task and three asks, one put off.
+const BANDED = desk([BLOCKED, ...TURNS]);
+const asksOf = (asks) => ({ asks, bands: [], older: { answered: 0, withdrawn: 0 } });
+const reads = (read, asks = ASKS) => ({
+  "GET /api/desk": read,
+  "GET /api/asks": asksOf(asks),
+  "GET /api/queue": QUEUE,
+  "GET /api/tasks": { tasks: TASKS, older: 0 },
+});
+
+/** Every band at 1440 px: the ladder shows one band at a press, and All brings them all back. */
+export const Bands = {
+  render: ({ href }) => <Linked href={href} />,
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?list=all" },
+  parameters: { seed: seeded(BANDED) },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    const ladder = await page.findByRole("navigation", { name: "Show one band" });
+    await step("All draws Stopped then Decide then Anytime, and leaves out the empty Limits", async () => {
+      const heads = [...canvasElement.querySelectorAll(".desklist h2.band")].map((head) => head.firstChild.textContent);
+      await expect(heads).toEqual(["Stopped", "Decide", "Anytime"]);
+      await expect(canvasElement.querySelector(".desklist .turnrow").textContent).toMatch(/First: /);
+    });
+    await step("Decide shows only the asks, the agent's pips in each row", async () => {
+      await tap(within(ladder).getByRole("link", { name: "Decide 3" }));
+      await waitFor(() => expect([...canvasElement.querySelectorAll(".desklist h2.band")].map((head) => head.firstChild.textContent)).toEqual(["Decide"]));
+      await expect(page.getByRole("img", { name: "High confidence" })).toBeVisible();
+    });
+  },
+};
+
+/** A phone opens on the list, whose Start names the first turn and why it is first. */
+export const PhoneStarts = {
+  render: ({ href }) => <Linked href={href} />,
+  globals: { viewport: { value: "phone" } },
+  args: { href: "/" },
+  parameters: { seed: seeded(BANDED) },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    const start = await page.findByRole("link", { name: /Start with Index product tags/ });
+    await step("Start opens the stopped task", async () => {
+      await later(600);
+      await tap(start);
+      await page.findByRole("heading", { name: /Index product tags in the search service/ });
+    });
+  },
+};
+
+// The stopped task to mark seen, with the server's reply to the press.
+const seeing = (reply, withdraw = {}) => ({
+  render: ({ href }) => <Linked href={href} />,
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=blocked:7" },
+  parameters: { seed: seeded(desk([{ ...BLOCKED, mark: "m7" }, ...TURNS])), server: { ...reads(desk([{ ...BLOCKED, mark: "m7" }, ...TURNS])), "POST /api/ack": reply, "DELETE /api/ack/*": withdraw } },
+});
+const seenButton = async (page) => {
+  const seen = await page.findByRole("button", { name: /^Seen/ });
+  await later(600);
+  return seen;
+};
+
+/** Seen holds 5 s and the reader moves on; the strip's Undo withdraws it and opens the turn again. */
+export const SeenThenUndo = {
+  ...seeing({ ok: "held" }),
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await step("Seen sends the mark it saw and moves on to the next turn", async () => {
+      await tap(await seenButton(page));
+      await waitFor(() => expect(canvasElement.querySelector(".dstrip [data-seen]")?.textContent).toMatch(/^Seen Index product tags in the search service\. Applies in \d s\./));
+      const sent = server.sent.find((request) => request.path === "/api/ack");
+      await expect([sent.body.kind, sent.body.id, sent.body.mark, sent.body.hold_ms]).toEqual(["blocked", 7, "m7", 5000]);
+      await page.findByRole("heading", { name: /staging cluster/ });
+    });
+    await step("Undo withdraws the held Seen and opens the stopped task again", async () => {
+      await tap(within(canvasElement.querySelector(".dstrip [data-seen]")).getByRole("button", { name: /Undo/ }));
+      await waitFor(() => expect(server.sent.some((request) => request.method === "DELETE" && request.path.startsWith("/api/ack/"))).toBe(true));
+      await page.findByRole("heading", { name: /Index product tags in the search service/ });
+    });
+  },
+};
+
+/** A refused Seen says the server's sentence under the dock and moves nothing. */
+export const SeenRefused = {
+  ...seeing(fail(422, { error: "it came back as a new alarm" })),
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await step("the reader stays and says why", async () => {
+      await tap(await seenButton(page));
+      await page.findByText("Not marked seen: it came back as a new alarm.");
+      await expect(page.getByRole("heading", { name: /Index product tags in the search service/ })).toBeVisible();
+    });
+  },
+};
+
+/** Seen tapped twice while its reply waits sends one Seen. */
+export const SeenTwiceWhileItSendsSeesOnce = {
+  ...seeing(late({ ok: "held" })),
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    const seen = await seenButton(page);
+    await step("the second tap, 250 ms later, sends nothing", async () => {
+      const point = middle(seen);
+      await tap(point);
+      stopClock();
+      await wait(250);
+      await tap(point);
+      await wait(100);
+      await expect(server.sent.filter((request) => request.path === "/api/ack").length).toBe(1);
+    });
+    server.release();
+  },
+};
+
+/** Quiet 1 h, then End quiet: its label changes under the finger, so a double tap ends nothing. */
+export const QuietForAnHour = (() => {
+  let until = null;
+  const read = () => ({ ...BANDED, quiet_until: until });
+  return {
+    globals: { viewport: { value: "desktop" } },
+    args: { href: "/?list=all" },
+    parameters: {
+      seed: seeded(BANDED),
+      server: { ...reads(read), "POST /api/quiet": (request) => { until = request.body.off ? null : new Date(Date.now() + 3600_000).toISOString(); return { quiet_until: until }; } },
+    },
+    play: async ({ canvasElement, server, step }) => {
+      until = null;
+      const page = within(canvasElement);
+      const quiet = await page.findByRole("button", { name: /^Quiet 1 h/ });
+      await later(600);
+      const point = middle(quiet);
+      await step("Quiet 1 h says until when and hides nothing", async () => {
+        await tap(point);
+        await page.findByText(/^Quiet until .+\. No notification, nothing hidden\.$/);
+        await expect(canvasElement.querySelectorAll(".desklist .turnrow").length).toBe(5);
+      });
+      await step("a second tap at once lands on End quiet and ends nothing", async () => {
+        stopClock();
+        await wait(250);
+        await tap(point);
+        await wait(100);
+        await expect(server.sent.filter((request) => request.path === "/api/quiet").map((request) => request.body)).toEqual([{ for: "1h" }]);
+      });
+      await step("End quiet, once it shows, takes it back", async () => {
+        await later(600);
+        await tap(await page.findByRole("button", { name: "End quiet" }));
+        await waitFor(() => expect(page.queryByText(/^Quiet until/)).toBeNull());
+      });
+    },
+  };
+})();
+
+/** A Quiet the server refuses says why beside the button. */
+export const QuietRefused = {
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?list=all" },
+  parameters: { seed: seeded(BANDED), server: { ...reads(BANDED), "POST /api/quiet": fail(503, { error: "no daemon runs" }) } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const quiet = await page.findByRole("button", { name: /^Quiet 1 h/ });
+    await later(600);
+    await tap(quiet);
+    await page.findByText(/Not changed: no daemon runs\.|daemon/);
+  },
+};
+
+/** Low confidence: the reader says so, and the recommended option keeps its star but no fill. */
+export const LowConfidence = {
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=ask:3" },
+  parameters: { seed: (cache) => { seeded(BANDED)(cache); cache.setQueryData(keyOf("asks"), asksOf([{ ...ASKS[0], confidence: "low", rationale: "staging-b runs an older index." }, ...ASKS.slice(1)])); } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await page.findByText(/^stated by .+, so no option is filled in for you$/);
+    await expect(canvasElement.querySelector(".tdock .filled")).toBeNull();
+  },
+};
+
+/** Autopilot left the ask to the person: the reader says why beside the agent's confidence. */
+export const AutopilotLeftIt = {
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=ask:4" },
+  parameters: { seed: seeded(desk([BLOCKED, { ...TURNS[0] }, { ...TURNS[1], autopilot_left: "its confidence is medium and autopilot answers at high" }, ...TURNS.slice(2)])) },
+};
+
+/** Another device marked the stopped task seen: its strip shows here too, with Undo. */
+export const SeenOnAnotherDevice = {
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=ask:3" },
+  parameters: { seed: seeded(desk([{ ...BLOCKED, mark: "m7", pending_seen: { call: "c-1", person: "me", due: new Date(Date.now() + 4000).toISOString(), left_ms: 4000 } }, ...TURNS])) },
+};
+
+/** The answer came from another device while the reader showed the ask. */
+export const AnsweredElsewhere = {
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=ask:3" },
+  parameters: { seed: (cache) => { seeded(BANDED)(cache); cache.setQueryData(keyOf("asks"), asksOf([{ ...ASKS[0], state: "answered", answer: "staging-b", answered_by: "phone", answered_at: ago(1) }, ...ASKS.slice(1)])); } },
+};
