@@ -52,7 +52,8 @@ pub(crate) fn answer(db: &Connection, factory: &Factory, share: &Share) -> rusql
     if PARKED.with_borrow(Vec::is_empty) {
         return Ok(());
     }
-    taken::with_daemon(|taken| admit_now(db, factory, share, taken))?;
+    // A room it cannot measure grants nothing, and each poll's wait still ends.
+    let _measured = taken::with_daemon(|taken| admit_now(db, factory, share, taken))?;
     let parked = PARKED.take();
     let mut kept = Vec::new();
     for poll in parked {
