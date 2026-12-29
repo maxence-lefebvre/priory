@@ -23,7 +23,7 @@
     },
     "ScreenWanted": {
       "additionalProperties": false,
-      "description": "A machine whose page shows another runner's live run wants its screen, every 10 seconds at\nmost while the page shows it. Only that runner answers, with `priory.run.screen.sent`, and only\nwhen its factory sets `[serve] task_screens`.",
+      "description": "A machine whose page shows another runner's live run wants its screen, every 10 seconds at\nmost while the page shows it. Only that runner answers, with `priory.run.screen.sent`, and only\nwhen its factory sets `[log] task_screens`.",
       "properties": {
         "from": {
           "description": "The log consumer of the machine that wants it, which alone keeps the reply.",
@@ -53,7 +53,7 @@
       "type": "object"
     }
   },
-  "description": "A machine whose page shows another runner's live run wants its screen, every 10 seconds at\nmost while the page shows it. Only that runner answers, with `priory.run.screen.sent`, and only\nwhen its factory sets `[serve] task_screens`.",
+  "description": "A machine whose page shows another runner's live run wants its screen, every 10 seconds at\nmost while the page shows it. Only that runner answers, with `priory.run.screen.sent`, and only\nwhen its factory sets `[log] task_screens`.",
   "properties": {
     "data": {
       "$ref": "#/definitions/ScreenWanted"

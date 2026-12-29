@@ -5,10 +5,10 @@
   "definitions": {
     "DetailSent": {
       "additionalProperties": false,
-      "description": "A runner sends the parts of a task's page that its post leaves out to the machine that wanted\nthem: its queued and held prompts, its checks, its scores, its waits and what it spent. Each\ntext is cut at 4 KB, each list keeps its newest 40, and a text that holds a secret's value or\nshape crosses as `withheld`. A runner that holds no task of the key sends `reason`.",
+      "description": "A runner sends the parts of a task's page that its post leaves out to the machine that wanted\nthem, as far as the web view draws them: its queued and held prompts, its scores, its\ncompactions and what it spent. Each string is cut at 4 KB, each list keeps its newest 40, the\nwhole stays under 64 KB, and a string that holds a secret's value or shape crosses as null with\n`withheld`. A runner that holds no task of the key sends `reason`.",
       "properties": {
         "detail": {
-          "description": "The task's parts: `prompts`, `checks`, `scores`, `held_scores`, `context`, `kept_stops`,\n`waits`, `usage`, `spent_usd` and `runs`, each run's id and `usage`, and `dropped`, the\ncount of each list's items left out. Absent with `reason`."
+          "description": "The task's parts: `prompts`, `scores`, `context` and `spent_usd`, as `GET /api/tasks/{id}`\nnames them, and `dropped`, the count of each list's items left out. Absent with `reason`."
         },
         "key": {
           "description": "The task's key.",
@@ -61,7 +61,7 @@
       "type": "object"
     }
   },
-  "description": "A runner sends the parts of a task's page that its post leaves out to the machine that wanted\nthem: its queued and held prompts, its checks, its scores, its waits and what it spent. Each\ntext is cut at 4 KB, each list keeps its newest 40, and a text that holds a secret's value or\nshape crosses as `withheld`. A runner that holds no task of the key sends `reason`.",
+  "description": "A runner sends the parts of a task's page that its post leaves out to the machine that wanted\nthem, as far as the web view draws them: its queued and held prompts, its scores, its\ncompactions and what it spent. Each string is cut at 4 KB, each list keeps its newest 40, the\nwhole stays under 64 KB, and a string that holds a secret's value or shape crosses as null with\n`withheld`. A runner that holds no task of the key sends `reason`.",
   "properties": {
     "data": {
       "$ref": "#/definitions/DetailSent"

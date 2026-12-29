@@ -5,7 +5,7 @@
   "definitions": {
     "DetailWanted": {
       "additionalProperties": false,
-      "description": "A machine whose page shows another runner's task wants the parts of its page that its post\nleaves out, once a minute at most while the page is open. Only that runner answers, with\n`priory.task.detail.sent`, and only when its factory sets `[serve] task_details`.",
+      "description": "A machine whose page shows another runner's task wants the parts of its page that its post\nleaves out, once a minute at most while the page is open. Only that runner answers, with\n`priory.task.detail.sent`, and only when its factory sets `[log] task_details`.",
       "properties": {
         "from": {
           "description": "The log consumer of the machine that wants it, which alone keeps the reply.",
@@ -52,7 +52,7 @@
       "type": "object"
     }
   },
-  "description": "A machine whose page shows another runner's task wants the parts of its page that its post\nleaves out, once a minute at most while the page is open. Only that runner answers, with\n`priory.task.detail.sent`, and only when its factory sets `[serve] task_details`.",
+  "description": "A machine whose page shows another runner's task wants the parts of its page that its post\nleaves out, once a minute at most while the page is open. Only that runner answers, with\n`priory.task.detail.sent`, and only when its factory sets `[log] task_details`.",
   "properties": {
     "data": {
       "$ref": "#/definitions/DetailWanted"
