@@ -160,10 +160,17 @@ first good read of its watch, and again when the commit is watched anew.
 of an environment, on the first after it was unreadable, and when the watched commits GitHub does
 not know change, after the statuses of that read. A commit leaves that list once a compare of it
 succeeds, and a commit that one compare found never joins it, since a 404 may mean that the
-deployed commit is gone. A list that is empty asks once whether the environment exists.
+deployed commit is gone. A list that is empty asks whether the environment exists: once while
+the intake runs, and again an hour after GitHub said it does not.
 A 401, 403 or 404, or no such environment, publishes
 [`github.deployment.unreadable`](../reference/events.md#githubdeploymentunreadable) when the
-environment turns unreadable, then once a UTC day while it stays so, and fails nothing else. At a
+environment turns unreadable, then once a UTC day while it stays so, and again when its cause
+changes. It fails nothing else. Its `cause` comes from GitHub's answer: `token` for a 401,
+`permission` for a 403, with the permission the refused call needs, `repository` for a 404, and
+`environment` when the environment does not exist. The `read` event, and the `unreadable` event of
+the `environment` cause, list the repository's environments: one page of
+`repos/<owner>/<name>/environments`, 100 names at most, read at most once an hour per repository.
+A refused list leaves them out and fails nothing. At a
 start, the intake reads back the newest `read` or `unreadable` event of each environment, 7 days at
 most. A restart, or a run with `--once`, during an outage continues it and publishes nothing new
 that day. A rate limit, primary or secondary, and any other failure fail the
@@ -230,6 +237,37 @@ path, never a token.
 A GitHub App token reads as the app's bot, not as the login the runners post as. So an intake that
 reads as an app must set `[intake] github_login` to that login. Otherwise an agent's comment is not
 marked `own` and starts a feedback task on itself.
+
+### Permissions
+
+A GitHub App, or a fine-grained token, needs these repository permissions for each feature. Most
+reads of a public repository work without them, so a missing read permission shows only on a
+private one: GitHub answers 403, `Resource not accessible by integration` for an app or `by
+personal access token` for a token. A repository the token cannot see answers 404.
+
+| Permission | Feature | Without it |
+| ---------- | ------- | ---------- |
+| Metadata: read | every call, and a commenter's write access | nothing reads a private repository, and every comment reads as an outsider's |
+| Pull requests: read | the pull request poll, its comments and reviews, the review requests, a runner's own pull request | no pull request event, comment or review |
+| Issues: read | the issue poll, and the close of a pull request | no issue event, and no close |
+| Checks: read | the checks of a branch tip and their first error line, a merge commit's checks | branch checks stay unknown, and a red check names no error. A fine-grained token cannot hold it, so only an app reads them on a private repository |
+| Actions: read | the workflow of each check suite, and a deploy hold's environments | suites count apart. A deploy hold on an environment with no deployment yet is unreadable, and no refusal names the real environments |
+| Deployments: read | deploy holds | every deploy hold on the repository is unreadable, and asks after an hour |
+| Contents: read | a deploy hold's compare of commits, and the merge and red-tip checks | no deploy hold sees its commit live |
+| Contents: write | a runner's push | no branch, so no pull request |
+| Pull requests: write | a runner's pull request, comments and reviews | the runner cannot open or comment |
+| Issues: write | the `open-issue` action | no issue opens |
+| Commit statuses: write | the commit status Priory sets | no status |
+| Workflows: write | a push that changes `.github/workflows/` | that push is refused |
+
+`GET /user`, which tells the intake its own login, needs no permission, and an installation token
+cannot call it: set `[intake] github_login`, as the section above says. The review request search needs no
+permission either. Each row comes from the call's page of GitHub's REST reference. GitHub documents
+no permission per GraphQL field, so the rows for the pull request poll follow the REST call that
+reads the same data.
+
+An installation token keeps the permissions it was made with. After a person grants a permission
+to the app, the token made before the grant still lacks it, for up to an hour: make a new one.
 
 ## Where polling stops
 
