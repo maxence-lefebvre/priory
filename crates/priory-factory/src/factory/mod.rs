@@ -53,6 +53,7 @@ impl fmt::Display for Problem {
     }
 }
 
+#[derive(Clone)]
 pub struct Loaded<T> {
     pub file: PathBuf,
     pub value: T,

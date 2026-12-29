@@ -65,6 +65,12 @@ test("J and K move along the rows, and stop at each end", () => {
   assert.deepEqual(press("j", { rows: [] }), []);
 });
 
+test("J and K leave a page whose rows none is open, such as History's, alone; the Desk's turns open their first", () => {
+  const links = [{ href: "/asks/41" }, { href: "/asks/40" }];
+  assert.deepEqual([press("j", { rows: links }), press("k", { rows: links })], [[], []]);
+  assert.deepEqual(press("j", { rows: [{ href: "/?card=ask%3A4" }, { href: "/?card=ask%3A5" }] }), ["/?card=ask%3A4"]);
+});
+
 test("Enter opens the current row only when no control has the focus", () => {
   assert.deepEqual(press("Enter"), ["/asks/2"]);
   assert.deepEqual(press("Enter", { onBody: false }), []);

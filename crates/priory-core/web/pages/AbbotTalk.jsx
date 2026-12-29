@@ -165,9 +165,11 @@ const fine = () => typeof matchMedia !== "function" || !matchMedia("(pointer: co
 // line and Send sends. The draft is kept per abbot while the page changes.
 const Composer = memo(function Composer({ panel }) {
   const text = useStore(chat).drafts.get(panel.id) ?? "";
+  // The box keeps the focus after a press of Send, so the next message needs no click: the button goes disabled.
   const send = (event) => {
     event.preventDefault();
     sendTo(panel.id);
+    event.currentTarget.querySelector("textarea")?.focus();
   };
   const onKeyDown = (event) => {
     if (sendKey(event) || !entersSend(event, fine())) return;

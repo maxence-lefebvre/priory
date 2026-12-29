@@ -44,8 +44,11 @@ export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, n
     go(next == null ? "/" : cardHref(`ask:${next}`));
     return;
   }
-  const move = (to) => to && go(to.href);
   const current = rows.findIndex((row) => row.current);
+  // J and K step from the open row. With none open, only the Desk's turns open their first: a list
+  // of links elsewhere, such as History's, is that page's, and J never leaves it.
+  const steps = current >= 0 || rows.some((row) => row.href?.startsWith("/?card="));
+  const move = (to) => to && steps && go(to.href);
   if (event.key === "g") chordAt = now;
   else if (event.key === "?") {
     event.preventDefault();

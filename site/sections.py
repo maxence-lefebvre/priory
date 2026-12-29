@@ -41,6 +41,7 @@ SECTIONS = [
             ("docs/sending-metrics.md", "sending-metrics"),
             ("docs/evaluating-a-prompt.md", "evaluating-a-prompt"),
             ("docs/measuring-speed.md", "measuring-speed"),
+            ("docs/measuring-asks.md", "measuring-asks"),
         ]),
         ("Connect", [
             ("docs/installing-the-herdr-adapter.md", "installing-the-herdr-adapter"),

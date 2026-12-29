@@ -734,6 +734,14 @@ pub(crate) fn hook(event: &str) -> ExitCode {
         .as_ref()
         .filter(|id| *id != session)
         .map(|_| session.to_owned());
+    // A subagent's API error ends no turn of the run.
+    let error = match event {
+        "StopFailure" => match priory_core::api_errors::failure(&input) {
+            Some(error) => Some(error),
+            None => return ExitCode::SUCCESS,
+        },
+        _ => None,
+    };
     let signal = state::Signal {
         event: event.to_owned(),
         session: priory.unwrap_or_else(|| session.to_owned()),
@@ -742,6 +750,7 @@ pub(crate) fn hook(event: &str) -> ExitCode {
         transcript: input["transcript_path"].as_str().map(str::to_owned),
         thread,
         source: input["source"].as_str().map(str::to_owned),
+        error,
     };
     let line = serde_json::to_string(&signal).expect("signal serializes");
     match runtime::send(&runtime::home(), &line) {
