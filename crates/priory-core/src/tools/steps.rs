@@ -370,6 +370,11 @@ pub(super) fn step_in(
             let reason =
                 format!("task reached {target} owning {resource}, but no result names a commit");
             set(tx, task, "blocked", None, Some(&reason))?;
+            // `commitless` enters `target` once every pull request of the task merged.
+            tx.execute(
+                "UPDATE tasks SET blocked_gate = ?2 WHERE id = ?1",
+                params![task, target],
+            )?;
             return finish("blocked");
         };
         let stack = crate::stack::of(tx, task)?;
@@ -633,9 +638,12 @@ pub(super) fn step_in(
     }
 }
 
-/// Whether any run of `task` ended with a result.
 /// Whether `task` came from a schedule with a fixed `key`, which names one task every firing.
-fn fixed_schedule(tx: &Transaction, task: i64, factory: &Factory) -> rusqlite::Result<bool> {
+pub(super) fn fixed_schedule(
+    tx: &Transaction,
+    task: i64,
+    factory: &Factory,
+) -> rusqlite::Result<bool> {
     let trigger: Option<String> =
         tx.query_row("SELECT trigger FROM tasks WHERE id = ?1", [task], |row| {
             row.get(0)
@@ -645,6 +653,7 @@ fn fixed_schedule(tx: &Transaction, task: i64, factory: &Factory) -> rusqlite::R
         .is_some_and(|trigger| trigger.value.source == "schedule" && trigger.value.key.is_some()))
 }
 
+/// Whether any run of `task` ended with a result.
 fn has_result(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
     tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM results WHERE task = ?1)",

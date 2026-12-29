@@ -239,3 +239,15 @@ CREATE TABLE IF NOT EXISTS fold_returns (
     "PRAGMA user_version = 268;
 "
 );
+
+// The gate a task blocked at because no result named a commit: the daemon enters it once every
+// pull request of the task merged. A change of the task's state or reason forgets it.
+pub(super) const SCHEMA_269: &str = "ALTER TABLE tasks ADD COLUMN blocked_gate TEXT;
+CREATE INDEX IF NOT EXISTS tasks_blocked_gate ON tasks (id) WHERE blocked_gate IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS tasks_blocked_gate_forgotten AFTER UPDATE OF state, reason ON tasks
+  WHEN NEW.blocked_gate IS NOT NULL AND (NEW.state IS NOT OLD.state OR NEW.reason IS NOT OLD.reason)
+BEGIN
+  UPDATE tasks SET blocked_gate = NULL WHERE id = NEW.id;
+END;
+PRAGMA user_version = 269;
+";

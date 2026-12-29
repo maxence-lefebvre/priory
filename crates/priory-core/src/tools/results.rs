@@ -86,11 +86,14 @@ pub(super) fn result(
     if let Some(refused) = crate::proof::refused(tx, run.task, step, &outcome, head)? {
         return Ok(Err(refused));
     }
+    let flow = workflows.get(&run.workflow).map(|flow| &flow.value);
+    // A cloud session has no turn to fix a refusal: past the next step its block frees itself.
     let gated = next == "done"
-        || workflows
-            .get(&run.workflow)
-            .and_then(|flow| flow.value.step(next))
-            .is_some_and(|s| s.after == Some(StepAfter::Merged));
+        || waits_for_merge(flow, next)
+        || match flow {
+            Some(flow) if !cloud => gate_ahead(flow, next, !fixed_schedule(tx, run.task, factory)?),
+            _ => false,
+        };
     if let Some(commit) = &commit
         && crate::adopt::pushes(factory, &run.workflow, &run.step)
     {
@@ -225,6 +228,35 @@ pub(super) fn result(
     Ok(Ok(format!(
         "result stored: the task moves to {next} when this turn ends"
     )))
+}
+
+fn waits_for_merge(flow: Option<&Workflow>, step: &str) -> bool {
+    flow.and_then(|flow| flow.step(step))
+        .is_some_and(|step| step.after == Some(StepAfter::Merged))
+}
+
+/// Whether a path from the step `next` reaches a gate, `done` when `done_gates` or a step that
+/// waits for the merge, with no new result on the way. A model step sends its own result, and an
+/// `open-pr` action records the commit it pushed, so either ends its path. A code step's action and
+/// a person's answer store no result: the gate would read this one.
+fn gate_ahead(flow: &Workflow, next: &str, done_gates: bool) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![next];
+    while let Some(id) = pending.pop() {
+        let Some(step) = flow.step(id).filter(|_| seen.insert(id)) else {
+            continue;
+        };
+        if step.decides == Decider::Model || step.action.as_deref() == Some("open-pr") {
+            continue;
+        }
+        for target in step.next.values() {
+            if (target == "done" && done_gates) || waits_for_merge(Some(flow), target) {
+                return true;
+            }
+            pending.push(target);
+        }
+    }
+    false
 }
 
 /// Reads each branch of the task's stack from its worktree, for its gate to judge, and ends at once
