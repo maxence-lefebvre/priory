@@ -564,6 +564,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         // the daemon, and its start recovers.
         ticks::profiled_part("undo::tick");
         pass!(locked, tools::undo::tick(&mut db, &trace, &head));
+        pass!(locked, crate::held_acts::tick(&mut db, &trace));
         ticks::profiled_part("reviews::tick");
         pass!(locked, crate::reviews::tick(&mut db, &trace));
         ticks::profiled_part("autopilot::tick");
@@ -716,6 +717,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             |db| crate::repeat::tick(db, repeat, now),
             |db| crate::repeat::next(db, repeat, now),
         )?;
+        pass!(locked, crate::returns::tick(&db, stall::clock()));
         ticks::profiled_part("push::tick");
         push::tick(&db, &home, &mut pushing)?;
         ticks::profiled_part("notify::tick");

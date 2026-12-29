@@ -3,7 +3,6 @@
 
 use crate::tools::{OWNS_NONE, SAYS, open_pull_request, say_or_hold, say_reopens};
 use crate::trace::Trace;
-use priory_factory::factory::Factory;
 use rusqlite::{OptionalExtension, Transaction, params};
 
 /// How long a say waits for its pull request after the task's newest result: ten intake polls.
@@ -19,7 +18,7 @@ pub(crate) fn say(
     wanted: Option<&str>,
 ) -> rusqlite::Result<Result<String, String>> {
     let until = match wanted {
-        None => awaited(tx, trace.factory, task)?,
+        None => awaited(tx, &trace.factory.workflows, task)?,
         Some(_) => None,
     };
     let Some(until) = until else {
@@ -35,7 +34,11 @@ pub(crate) fn say(
 }
 
 /// Until when the done `task` may still learn of a pull request, when it owns none yet.
-fn awaited(tx: &Transaction, factory: &Factory, task: i64) -> rusqlite::Result<Option<String>> {
+pub(crate) fn awaited(
+    tx: &rusqlite::Connection,
+    workflows: &crate::handover::Workflows,
+    task: i64,
+) -> rusqlite::Result<Option<String>> {
     if open_pull_request(tx, task, None)? != Err(OWNS_NONE.to_owned()) {
         return Ok(None);
     }
@@ -52,7 +55,7 @@ fn awaited(tx: &Transaction, factory: &Factory, task: i64) -> rusqlite::Result<O
         .optional()?;
     Ok(newest
         .filter(|(workflow, step, commit, _)| {
-            *commit || crate::adopt::pushes(factory, workflow, step)
+            *commit || crate::adopt::pushes_in(workflows, workflow, step)
         })
         .map(|(.., until)| until))
 }

@@ -75,6 +75,8 @@ pub(super) struct Served {
     pub(super) remote: Remote,
     /// The repositories the factory names, which a pull request's review page may read.
     pub(super) repos: Vec<String>,
+    /// The factory's workflows, which decide whether a lead may take each ask on the desk.
+    pub(super) leads: crate::handover::Workflows,
     /// The model a review guide's run uses, which a read with no guide names.
     guide_model: String,
 }
@@ -119,6 +121,7 @@ impl Served {
             },
             usage: crate::plan_usage::caps(factory),
             repos: repos(factory),
+            leads: factory.workflows.clone(),
             guide_model: crate::guide::model(factory).0.to_owned(),
             terminal,
             task_details: crate::runners::details::on(factory),
@@ -273,7 +276,12 @@ pub(super) fn route(
     });
     if matches!(
         Write::of(path),
-        Some(Write::WithdrawAnswer(..) | Write::Review(_, super::reviews::Act::Withdraw(_)))
+        Some(
+            Write::WithdrawAnswer(..)
+                | Write::WithdrawHandover(..)
+                | Write::WithdrawAck(_)
+                | Write::Review(_, super::reviews::Act::Withdraw(_))
+        )
     ) {
         return Reply {
             headers: Cow::Borrowed("Allow: DELETE\r\n"),
@@ -375,6 +383,7 @@ pub(super) fn route(
                     }
                 }
                 desk["abbots"] = served.abbots.waiting(db, &desk)?;
+                crate::handover::desk_leads(db, &mut desk, &served.leads)?;
                 Ok(Some(desk))
             })
         }
@@ -492,7 +501,7 @@ pub(super) fn route(
         },
         "/api/history" => match (crate::history::Asked::of(query), intake::now()) {
             (Ok(asked), Ok(now)) => listing::revised(db, "history", |db| {
-                crate::history::page(db, &served.book, &asked, now).map(Some)
+                crate::history::page(db, &served.book, &served.leads, &asked, now).map(Some)
             }),
             (Err(refusal), _) => return Reply::error(400, &refusal),
             (_, Err(error)) => return Reply::error(500, &error),

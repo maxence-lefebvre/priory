@@ -35,7 +35,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245, SCHEMA_246, SCHEMA_247, SCHEMA_248, SCHEMA_249,
     SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254, SCHEMA_255, SCHEMA_256, SCHEMA_257,
     SCHEMA_258, SCHEMA_259, SCHEMA_260, SCHEMA_261, SCHEMA_262, SCHEMA_263, SCHEMA_264, SCHEMA_265,
-    SCHEMA_266, SCHEMA_267, SCHEMA_268,
+    SCHEMA_266, SCHEMA_267, SCHEMA_268, SCHEMA_269,
 ];
 
 /// What a migration does to the releases before it.
@@ -404,7 +404,11 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 267 only adds `api_errors`: a release before it hooks no `StopFailure` and ignores the rows.
     Kind::Additive,
-    // 268 only adds the tables of another runner's task detail and screen: a release before it
+    // 268 only adds `pending_acts`, `ask_takebacks`, `fold_members` and `fold_returns`: a release
+    // before it applies no held Seen or hand-over and marks no return. The rows stay, and a release
+    // after it applies each waiting act late.
+    Kind::Additive,
+    // 269 only adds the tables of another runner's task detail and screen: a release before it
     // neither wants nor sends one, and leaves the rows.
     Kind::Additive,
 ];

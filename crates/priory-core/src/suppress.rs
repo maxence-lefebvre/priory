@@ -14,37 +14,93 @@ pub(crate) fn pause(db: &Connection, items: &mut Vec<Value>) -> rusqlite::Result
     let Some((line, until)) = crate::state::pause_banner(db)? else {
         return Ok(Value::Null);
     };
-    let held = db
-        .prepare(
-            "SELECT id FROM tasks
-             WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1",
-        )?
-        .query_map([PAUSED], |row| row.get(0))?
-        .collect::<rusqlite::Result<HashSet<i64>>>()?;
+    let held = waiting(db, PAUSED, "")?;
     let (folded, kept) = fold(std::mem::take(items), &held);
     *items = kept;
     Ok(json!({ "line": line, "until": until, "folded": folded }))
 }
 
-/// The desk's `spend_caps`: one entry per day or week cap reached, with its `cap` id, its `line`
-/// and the `queue` items of the tasks that wait on it, which leave `items`. A task folds by its
-/// stored reason, never by the row's text.
+/// The desk's `spend_caps`: one entry per day or week cap reached and per usage cap that holds,
+/// with its `cap` id, its `line` and the `queue` items of the tasks that wait on it, which leave
+/// `items`. A task folds by its stored reason, never by the row's text.
 pub(crate) fn caps(db: &Connection, items: &mut Vec<Value>) -> rusqlite::Result<Value> {
     let mut caps = Vec::new();
     for [cap, line, start, part] in crate::spend::reached_waits(db)? {
-        let held = db
-            .prepare(
-                "SELECT id FROM tasks
-                 WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1
-                   AND instr(reason, ?2) > 0",
-            )?
-            .query_map([&start, &part], |row| row.get(0))?
-            .collect::<rusqlite::Result<HashSet<i64>>>()?;
+        let held = waiting(db, &start, &part)?;
         let (folded, kept) = fold(std::mem::take(items), &held);
         *items = kept;
         caps.push(json!({ "cap": cap, "line": line, "folded": folded }));
     }
     Ok(Value::Array(caps))
+}
+
+/// The queued or ready tasks whose stored reason starts with `start` and holds `part`.
+fn waiting(db: &Connection, start: &str, part: &str) -> rusqlite::Result<HashSet<i64>> {
+    db.prepare_cached(
+        "SELECT id FROM tasks
+         WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1
+           AND instr(reason, ?2) > 0",
+    )?
+    .query_map([start, part], |row| row.get(0))?
+    .collect()
+}
+
+/// One cause that folds desk items now: its id, its line, and what it folds, each as the desk's
+/// kind and id. A `queue` item is named by its task, an ask by the name the desk lists.
+pub(crate) struct Cause {
+    pub(crate) id: String,
+    pub(crate) line: String,
+    pub(crate) folds: Vec<(&'static str, String)>,
+}
+
+/// Every cause that folds desk items now, by the same rules the desk folds with.
+pub(crate) fn causes(db: &Connection) -> rusqlite::Result<Vec<Cause>> {
+    let queue = |id: String, line: String, held: HashSet<i64>| Cause {
+        id,
+        line,
+        folds: held
+            .into_iter()
+            .map(|task| ("queue", task.to_string()))
+            .collect(),
+    };
+    let mut causes = Vec::new();
+    if let Some((line, _)) = crate::state::pause_banner(db)? {
+        causes.push(queue("pause".to_owned(), line, waiting(db, PAUSED, "")?));
+    }
+    for [cap, line, start, part] in crate::spend::reached_waits(db)? {
+        causes.push(queue(
+            format!("cap:{cap}"),
+            line,
+            waiting(db, &start, &part)?,
+        ));
+    }
+    if let Some(line) = crate::link::banner(db)? {
+        let held = waiting(db, crate::runners::CLAIMING, "")?;
+        causes.push(queue("log".to_owned(), line, held));
+    }
+    let mut intake: Vec<Cause> = Vec::new();
+    let folds = db
+        .prepare(&format!(
+            "SELECT folds.name, folds.report, inbox.subject || ': ' || json_extract(inbox.data, '$.line')
+             FROM ({INTAKE_FOLDS}) AS folds JOIN inbox ON inbox.seq = folds.report"
+        ))?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (name, report, line) in folds {
+        let id = format!("intake:{report}");
+        match intake.iter_mut().find(|cause| cause.id == id) {
+            Some(cause) => cause.folds.push(("ask", name)),
+            None => intake.push(Cause {
+                id,
+                line,
+                folds: vec![("ask", name)],
+            }),
+        }
+    }
+    causes.extend(intake);
+    Ok(causes)
 }
 
 /// The desk's `log`: null while this runner reaches its log, else its banner `line`, its `since`
@@ -57,13 +113,7 @@ pub(crate) fn log(db: &Connection, items: &mut Vec<Value>) -> rusqlite::Result<V
         return Ok(Value::Null);
     };
     let since: String = db.query_row("SELECT since FROM log_link", [], |row| row.get(0))?;
-    let held = db
-        .prepare(
-            "SELECT id FROM tasks
-             WHERE state IN ('queued', 'ready') AND substr(reason, 1, length(?1)) = ?1",
-        )?
-        .query_map([crate::runners::CLAIMING], |row| row.get(0))?
-        .collect::<rusqlite::Result<HashSet<i64>>>()?;
+    let held = waiting(db, crate::runners::CLAIMING, "")?;
     let (folded, kept) = fold(std::mem::take(items), &held);
     *items = kept;
     Ok(json!({ "line": line, "since": since, "folded": folded }))
