@@ -187,7 +187,8 @@ fn an_answers_priory_in_the_worktree_still_cancels_another_task_as_the_person() 
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_priory"), bin.join("priory")).unwrap();
     let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake");
     let host = std::env::var_os("PATH").unwrap();
-    let path = [bin, fake].into_iter().chain(std::env::split_paths(&host));
+    // The fakes come first, as each finds the real program past the first folder.
+    let path = [fake, bin].into_iter().chain(std::env::split_paths(&host));
     let path = std::env::join_paths(path).unwrap();
     setup.calls(&[command_ask(json!({ "argv": ["priory", "cancel", "2"] }))]);
     setup.publish(&requested(42));
