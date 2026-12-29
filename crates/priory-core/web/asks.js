@@ -171,10 +171,33 @@ export const APPROVES_NOTE = "Approves the plan as shown. The task will not ask 
 export const HOLD_MS = 5000;
 
 /**
- * Whether `option` goes out on one tap, held for Undo: not for irreversible risk, a command, a
- * review ask or another runner's ask. The daemon refuses a hold for the rest it cannot undo.
+ * Whether `option` goes out on one tap, held for Undo: not for an irreversible ask's option the
+ * server leaves out of `undoable`, a command, a review ask or another runner's ask. With no
+ * `undoable`, as from an older server, no option of an irreversible ask holds. The daemon refuses
+ * a hold for the rest it cannot undo.
  */
-export const holdable = (ask, option) => !runnerOf(ask) && !ask.review && !ask.risk?.includes("irreversible") && !runsCommand(ask, option);
+export const holdable = (ask, option) =>
+  !runnerOf(ask) && !ask.review && !runsCommand(ask, option) && (!ask.risk?.includes("irreversible") || (Array.isArray(ask.undoable) && ask.undoable.includes(option)));
+
+/**
+ * The option written `words` answer as the daemon reads them: words equal to an option, case and
+ * outer spaces aside, or `OPTION: NOTE`, which a step's ask reads as that option. Null for other
+ * words. @param {any} ask @param {string} words
+ */
+export function typedOption(ask, words) {
+  const options = ask.options ?? [];
+  const same = (/** @type {string} */ text) => options.find((/** @type {string} */ option) => option.toLowerCase() === text.trim().toLowerCase()) ?? null;
+  const whole = same(words);
+  const at = words.indexOf(":");
+  if (whole != null || at < 0 || !words.slice(at + 1).trim()) return whole;
+  return same(words.slice(0, at));
+}
+
+/** Whether written `words` answer an option that takes two taps, so Send takes two presses too. */
+export const twoPresses = (ask, words) => {
+  const option = typedOption(ask, words);
+  return option != null && !holdable(ask, option);
+};
 
 /**
  * Where `/asks/<id>` sends a person who arrived from outside the app, as an older notification

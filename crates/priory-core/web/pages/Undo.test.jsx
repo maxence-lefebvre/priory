@@ -133,6 +133,15 @@ for (const order of [[3, 8], [8, 3]]) {
   });
 }
 
+test("Z brings the card back with the focus on the option it took back, as a press of Undo does", PRESSED, async (t) => {
+  const { host } = await answerOnDesk(t, [3]);
+  assert.equal(document.activeElement, host.querySelector("#card-q"), "the answer moved the focus to the next card's title");
+  await key(deskKey, "z");
+  await wait(50);
+  assert.equal(history.location.search, "?card=ask%3A3");
+  assert.equal(document.activeElement, host.querySelector('.card .card-opts [data-answer="0"]'), "the focus is on a3, not the page");
+});
+
 test("three held answers: Z, Z and Z take them back newest first, and a fourth Z takes nothing", PRESSED, async (t) => {
   const { writes } = await answerOnDesk(t, [12, 3, 8]);
   for (let at = 0; at < 4; at += 1) {

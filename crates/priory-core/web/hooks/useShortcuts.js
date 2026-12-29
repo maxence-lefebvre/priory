@@ -3,6 +3,7 @@ import { openAdd } from "../components/AddSheet.jsx";
 import { keysOn, openKeys } from "../components/KeysSheet.jsx";
 import { openSearch } from "../components/SearchButton.jsx";
 import { first } from "../registry.js";
+import { stepped } from "../pages/deck.js";
 import { go } from "../router.js";
 import { inField, rowsOf, shortcut } from "../shortcuts.js";
 
@@ -17,6 +18,12 @@ function find() {
   return true;
 }
 
+// A move to a Desk turn hands its title the focus, so Enter never acts on a control the page left focused.
+const step = (href) => {
+  if (href.startsWith("/?card=")) stepped();
+  go(href);
+};
+
 /**
  * The keydown listener of the shortcuts. A key typed into a field, or a character key while
  * single-key shortcuts are off, asks no entry whether it is held: no shortcut would act on it.
@@ -25,7 +32,7 @@ export const pressed = (ask, listUrl, next) => (event) => {
   if (document.querySelector("dialog[open]") || event.metaKey || event.ctrlKey || event.altKey || inField(event)) return;
   const on = keysOn();
   if ((!on && event.key.length === 1) || first("held", event)) return;
-  shortcut(event, { at: { ask, listUrl }, rows: drawnRows(), onBody: document.activeElement === document.body, go, add: openAdd, find, help: openKeys, next, on, keys: (key) => first("key", key) });
+  shortcut(event, { at: { ask, listUrl }, rows: drawnRows(), onBody: document.activeElement === document.body, go: step, add: openAdd, find, help: openKeys, next, on, keys: (key) => first("key", key) });
 };
 
 /** Listens for the shortcuts while the person is signed in. `next` is the id of the ask that ranks first, or null. */

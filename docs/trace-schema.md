@@ -452,6 +452,17 @@ A person handed an open ask to its task's lead (see
 { "ask": "1", "revision": 1, "lead": "lead", "by": "me", "task": "1", "key": "cli:1" }
 ```
 
+## `factory.desk.taken_back`
+
+A person took a routed ask back from its lead. Its lead tasks with no live run were dropped, and a
+running one goes on to an answer that is refused (see
+[tools.md](daemon/tools.md#hand-an-ask-to-the-lead)). It has the fields of
+`factory.desk.handed_over`: `lead` is the lead that no longer answers it.
+
+```json
+{ "ask": "1", "revision": 1, "lead": "lead", "by": "me", "task": "1", "key": "cli:1" }
+```
+
 ## `factory.task.progressed`
 
 A task's progress changed, through the `progress` tool or `priory progress`. Carries the task
@@ -566,14 +577,18 @@ A short model call that wrote, or failed to write, a new task's TL;DR. Carries t
 
 ## `factory.guide.called`
 
-A run that wrote, or failed to write, the review guide of a task's pull request. Carries the task
-fields, `harness`, `model` and `tokens`. It is priced as a summarizer call is, so costs, spend caps
-and usage count it. Priory writes these as [guides](daemon/guides.md) describes.
+A run that wrote, or failed to write, a review guide. For a task's pull request it carries the task
+fields; for a pull request no task holds, `repo` and `pull_request` in their place. Both carry
+`harness`, `model` and `tokens`. It is priced as a summarizer call is, so costs, spend caps and
+usage count it. A record with no task counts against the factory's caps, not a lane's or a
+trigger's. Priory writes these as [guides](daemon/guides.md) describes.
 
 | Field      | Required | Meaning |
 | ---------- | -------- | ------- |
 | `status`   | yes      | `written`; `refused` when the guide failed its checks; `failed` when the run failed or was stopped. Why stays on the guide, since it quotes the run's text |
 | `cost_usd` | no       | The cost the harness reported for the run |
+| `repo`     | no       | The pull request's repository, `owner/name`, when no task holds it |
+| `pull_request` | no   | The pull request's number, when no task holds it |
 
 ```json
 { "status": "written", "cost_usd": 0.0041 }

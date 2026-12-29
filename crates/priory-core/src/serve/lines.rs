@@ -2,8 +2,8 @@
 
 use super::{
     AckBody, ActBody, AnswerBody, DismissBody, Empty, FollowBody, HandoverBody, LabelBody,
-    MoveBody, PlanCommentBody, SeenBody, SnoozeBody, SnoozeId, UnfollowBody, Unsubscribe, Write,
-    choice_of, remark_of,
+    MoveBody, OverturnBody, PlanCommentBody, QuietBody, SeenBody, SnoozeBody, SnoozeId,
+    TakeBackBody, UnfollowBody, Unsubscribe, Write, choice_of, remark_of,
 };
 use crate::{autopilot, listing, push, snooze, state, todo, tools};
 use priory_runtime::http::Reply;
@@ -15,6 +15,10 @@ pub(super) enum Sent {
     Ask(i64, i64),
     /// The ask and the call id of the held answer to withdraw.
     Withdraw(i64, String),
+    /// The kind and the id of the desk item a Seen names.
+    Seen(String, String),
+    /// The call id of a held Seen or hand-over to withdraw, and a hand-over's ask.
+    WithdrawAct(String, Option<i64>),
     /// The task of a desk action, and the state's revision it was made on, if any.
     Task(i64, Option<i64>),
     /// The pick, the option and the report's revision the body sent.
@@ -35,11 +39,23 @@ pub(super) fn write_line(
     match write {
         Write::Answer(ask) => {
             let body: AnswerBody = serde_json::from_slice(body).map_err(bad)?;
+            let written = body.text.is_some();
             let text = match (body.option, body.text) {
                 (Some(text), None) | (None, Some(text)) => text,
                 _ => return Err(Reply::error(400, "send one of option and text")),
             };
             let ask = ask_id(db, ask)?;
+            // A held answer of such words gets the hold's own refusal instead.
+            if written
+                && body.hold_ms.is_none()
+                && let Some(option) = tools::undo::two_taps(db, ask, &text)
+                    .map_err(|error| Reply::error(500, &error.to_string()))?
+            {
+                let refused = format!(
+                    "ask {ask}: these words answer {option}, which cannot be undone: send them as the option, as its second tap does"
+                );
+                return Err(Reply::error(422, &refused));
+            }
             let revision = body.revision;
             let answer = tools::Answer {
                 ask,
@@ -105,13 +121,72 @@ pub(super) fn write_line(
         Write::Handover(ask) => {
             let body: HandoverBody = serde_json::from_slice(body).map_err(bad)?;
             let ask = ask_id(db, ask)?;
-            let handover = crate::handover::Handover {
-                handover: ask,
-                revision: Some(body.revision),
-                person: body.person.unwrap_or_else(|| listing::ME.to_owned()),
-            };
-            Ok((line(&handover), Sent::Ask(ask, body.revision)))
+            handover_line(ask, body)
         }
+        Write::WithdrawHandover(ask, call) => {
+            let call = call_id(call)?;
+            let ask = ask_id(db, ask)?;
+            let withdraw = crate::held_acts::WithdrawLine {
+                withdraw_act: crate::held_acts::Withdraw {
+                    act: "handover".to_owned(),
+                    ask: Some(ask),
+                    call,
+                },
+            };
+            Ok((
+                line(&withdraw),
+                Sent::WithdrawAct(call.to_string(), Some(ask)),
+            ))
+        }
+        Write::WithdrawAck(call) => {
+            let call = call_id(call)?;
+            let withdraw = crate::held_acts::WithdrawLine {
+                withdraw_act: crate::held_acts::Withdraw {
+                    act: "ack".to_owned(),
+                    ask: None,
+                    call,
+                },
+            };
+            Ok((line(&withdraw), Sent::WithdrawAct(call.to_string(), None)))
+        }
+        Write::TakeBack(ask) => {
+            let body: TakeBackBody = serde_json::from_slice(body).map_err(bad)?;
+            let ask = ask_id(db, ask)?;
+            let take_back = tools::Called {
+                write: crate::handover::TakeBack {
+                    take_back: ask,
+                    revision: body.revision,
+                    person: person(body.person)?,
+                },
+                call: body.call,
+            };
+            Ok((line(&take_back), Sent::Ask(ask, body.revision)))
+        }
+        Write::Overturn(ask) => {
+            let body: OverturnBody = serde_json::from_slice(body).map_err(bad)?;
+            let ask = ask_id(db, ask)?;
+            let overturn = crate::overturn::Line {
+                overturn: ask,
+                text: body.text,
+            };
+            Ok((line(&overturn), Sent::Nothing))
+        }
+        Write::Quiet => {
+            let body: QuietBody = serde_json::from_slice(body).map_err(bad)?;
+            let to = match (body.span.as_deref(), body.until.as_deref(), body.off) {
+                (None, None, true) => crate::quiet::To::Off,
+                (span, at, false) if span.is_some() != at.is_some() => {
+                    let now =
+                        priory_intake::intake::now().map_err(|error| Reply::error(500, &error))?;
+                    let end = autopilot::until(span, at, now, jiff::tz::TimeZone::system())
+                        .map_err(|error| Reply::error(400, &error))?;
+                    crate::quiet::To::Until(end.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+                }
+                _ => return Err(Reply::error(400, "send one of for, until and off: true")),
+            };
+            Ok((line(&crate::quiet::Line { quiet: to }), Sent::Nothing))
+        }
+        Write::Handovers => Err(Reply::error(500, "hand-overs in bulk are sent one by one")),
         Write::PlanComment(ask) => {
             let body: PlanCommentBody = serde_json::from_slice(body).map_err(bad)?;
             let ask = ask_id(db, ask)?;
@@ -182,10 +257,21 @@ pub(super) fn write_line(
                 ack: crate::ack::Item {
                     kind: body.kind,
                     id,
+                    mark: body.mark,
                 },
-                person: body.person.unwrap_or_else(|| listing::ME.to_owned()),
+                person: person(body.person)?,
             };
-            Ok((line(&ack), Sent::Nothing))
+            let sent = Sent::Seen(
+                ack.ack.kind.clone(),
+                ack.ack
+                    .id
+                    .as_str()
+                    .map_or_else(|| ack.ack.id.to_string(), str::to_owned),
+            );
+            let Some(hold_ms) = body.hold_ms else {
+                return Ok((line(&ack), sent));
+            };
+            held(crate::held_acts::Act::Ack(ack), hold_ms, body.call, sent)
         }
         Write::Comment(remark) => Ok((line(&remark_of(*remark, body)?), Sent::Nothing)),
         Write::Pick => {
@@ -395,6 +481,74 @@ fn not_a_resource(resource: &str) -> Reply {
     )
 }
 
+/// The line of a hand-over of ask `ask`, held when the body sends `hold_ms`.
+pub(super) fn handover_line(ask: i64, body: HandoverBody) -> Result<(String, Sent), Reply> {
+    let handover = crate::handover::Handover {
+        handover: ask,
+        revision: Some(body.revision),
+        person: person(body.person)?,
+    };
+    let sent = Sent::Ask(ask, body.revision);
+    match body.hold_ms {
+        None => Ok((line(&handover), sent)),
+        Some(hold_ms) => held(
+            crate::held_acts::Act::Handover(handover),
+            hold_ms,
+            body.call,
+            sent,
+        ),
+    }
+}
+
+/// The line of `act` held for `hold_ms`, which needs the `call` its undo names.
+fn held(
+    act: crate::held_acts::Act,
+    hold_ms: u64,
+    call: Option<uuid::Uuid>,
+    sent: Sent,
+) -> Result<(String, Sent), Reply> {
+    if call.is_none() {
+        return Err(Reply::error(
+            400,
+            "send call with hold_ms: an undo names it",
+        ));
+    }
+    let bounds = tools::undo::HOLD_MS;
+    if !bounds.contains(&hold_ms) {
+        let wrong = format!(
+            "hold_ms is {hold_ms}: send {} to {}",
+            bounds.start(),
+            bounds.end()
+        );
+        return Err(Reply::error(400, &wrong));
+    }
+    let held = tools::Called {
+        write: crate::held_acts::HeldAct {
+            held_act: act,
+            hold_ms,
+        },
+        call,
+    };
+    Ok((line(&held), sent))
+}
+
+/// Who a write names, `me` by default. A blank name names nobody, so it is refused.
+fn person(person: Option<String>) -> Result<String, Reply> {
+    match person {
+        None => Ok(listing::ME.to_owned()),
+        Some(person) if person.trim().is_empty() => Err(Reply::error(
+            400,
+            "person is blank: name who it is, or leave it out for me",
+        )),
+        Some(person) => Ok(person),
+    }
+}
+
+fn call_id(call: &str) -> Result<uuid::Uuid, Reply> {
+    uuid::Uuid::parse_str(call)
+        .map_err(|_| Reply::error(400, &format!("{call:?} is not a call id")))
+}
+
 pub(super) fn line(message: &impl serde::Serialize) -> String {
     serde_json::to_string(message).expect("a socket line serializes")
 }
@@ -417,6 +571,7 @@ pub(super) fn refusal(db: &Connection, sent: Sent, refused: &str) -> Reply {
     let (id, sent) = match sent {
         Sent::Ask(id, sent) => (id, sent),
         Sent::Withdraw(id, call) => return withdraw_refusal(db, id, &call, refused),
+        Sent::WithdrawAct(call, ask) => return withdraw_act_refusal(db, &call, ask, refused),
         Sent::Task(task, expected) => {
             let found = db
                 .query_row("SELECT 1 FROM tasks WHERE id = ?1", [task], |_| Ok(()))
@@ -447,12 +602,27 @@ pub(super) fn refusal(db: &Connection, sent: Sent, refused: &str) -> Reply {
                 Err(error) => Reply::error(500, &error.to_string()),
             };
         }
+        Sent::Seen(kind, item) => {
+            // Another device's Seen of the same item waits for its undo.
+            return match held_act(db, "ack", &kind, &item) {
+                Ok(true) => Reply::error(409, refused),
+                Ok(false) => Reply::error(422, refused),
+                Err(error) => Reply::error(500, &error.to_string()),
+            };
+        }
         Sent::Nothing => return Reply::error(422, refused),
+    };
+    let handing = match held_act(db, "handover", "ask", &id.to_string()) {
+        Ok(handing) => handing,
+        Err(error) => return Reply::error(500, &error.to_string()),
     };
     match listing::listed_ask(db, id) {
         Ok(None) => Reply::error(404, refused),
         Ok(Some(ask))
-            if ask["state"] != "open" || ask["revision"] != sent || !ask["pending"].is_null() =>
+            if ask["state"] != "open"
+                || ask["revision"] != sent
+                || !ask["pending"].is_null()
+                || handing =>
         {
             Reply::json(
                 409,
@@ -480,6 +650,40 @@ fn withdraw_refusal(db: &Connection, id: i64, call: &str, refused: &str) -> Repl
             serde_json::json!({ "error": refused, "ask": ask }).to_string(),
         ),
         (Ok(_), Ok(_)) => Reply::error(404, refused),
+        (Err(error), _) | (_, Err(error)) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// Whether a held `act` waits on the desk item `kind` `item`.
+fn held_act(db: &Connection, act: &str, kind: &str, item: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pending_acts
+           WHERE act = ?1 AND kind = ?2 AND item = ?3 AND outcome IS NULL)",
+        params![act, kind, item],
+        |row| row.get(0),
+    )
+}
+
+/// The reply to an undo of a held act the daemon refused: `404` when no held act has its call,
+/// else `409`, with the ask for a hand-over, since the act already applied or was refused.
+fn withdraw_act_refusal(db: &Connection, call: &str, ask: Option<i64>, refused: &str) -> Reply {
+    let held = db
+        .query_row(
+            "SELECT 1 FROM pending_acts WHERE call = ?1 AND person != ''",
+            [call],
+            |_| Ok(()),
+        )
+        .optional();
+    let listed = ask.map(|ask| listing::listed_ask(db, ask)).transpose();
+    match (held, listed) {
+        (Ok(Some(())), Ok(ask)) => {
+            let mut body = serde_json::json!({ "error": refused });
+            if let Some(Some(ask)) = ask {
+                body["ask"] = ask;
+            }
+            Reply::json(409, body.to_string())
+        }
+        (Ok(None), Ok(_)) => Reply::error(404, refused),
         (Err(error), _) | (_, Err(error)) => Reply::error(500, &error.to_string()),
     }
 }

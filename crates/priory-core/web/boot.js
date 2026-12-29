@@ -10,3 +10,11 @@ if (root.dataset.theme === "cobalt") {
     document.head.append(link);
   }
 }
+// The reads every page makes, and the Desk's, start with the page, while the bundle still parses.
+// session.js takes each answer once.
+{
+  const token = localStorage.getItem("priory.token");
+  const paths = ["/api/views", "/api/links", "/api/desk", ...(location.pathname === "/" ? ["/api/asks", "/api/queue", "/api/tasks"] : [])];
+  const read = (path) => fetch(path, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
+  if (token) globalThis.prioryEarly = { token, at: Date.now(), reads: new Map(paths.map((path) => [path, read(path)])) };
+}

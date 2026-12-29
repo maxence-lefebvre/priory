@@ -33,6 +33,7 @@ the words match.
 | `SessionStart` | The harness is up. Its input may read keys a moment later | idle |
 | `UserPromptSubmit` | A prompt was submitted | busy; may confirm the attempted prompt |
 | `Stop` | The turn ended | idle; the task moves on by the run's result, ask or wait |
+| `StopFailure` | An API error ended Claude's turn, in place of `Stop` | idle; the daemon carries on, waits or blocks the task ([health.md](health.md#api-errors)) |
 | `PostCompact` | Codex finished a `/compact` | idle |
 | `PermissionPrompt` | Claude shows a permission prompt | ends the run ([health.md](health.md)) |
 

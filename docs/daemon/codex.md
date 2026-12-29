@@ -21,6 +21,7 @@ KiB. `UserPromptSubmit` confirms it, and every later prompt is [pasted](outbox.m
 | Tokens | the transcript | the session file's `token_count` events ([trace.md](trace.md)) |
 | `idleCompactAt` | `/compact` after the resume's `SessionStart` | none: a resumed session sends no `SessionStart` first |
 | A permission prompt shown anyway | `Notification` hook | none: it stalls the turn until the step `timeout` blocks the task |
+| A turn an API error ends | `StopFailure` hook ([health.md](health.md#api-errors)) | none: Codex 0.172 retries a cut stream itself and has no such hook; if its `Stop` does not fire, the turn stalls |
 | Permission policy (R7.2) | `--permission-mode`, rules, `PermissionRequest` deny hook | the table below, and the same deny hook |
 | Built-in question tool (R6.4) | `PreToolUse` deny on `AskUserQuestion` | `PreToolUse` deny on `request_user_input` |
 | Tool guard ([guard.md](guard.md)) | `PreToolUse` on `Bash`, `mcp__.*` and the file tools | `PreToolUse` on every tool |
@@ -59,5 +60,8 @@ Known limits:
   the deny hook, the shell tool and MCP calls reach `PreToolUse`, and `enabled = false` turns a
   server off comes from Codex's documentation, unchecked. So `priory check --explain` lists a Codex
   agent's MCP calls as reachable with no human decision.
+- Whether Codex fires `Stop` after a turn that ends in an API error is unchecked: Codex runs only
+  hooks a person trusted, so a headless test sees none. If it does not, the run's stall report is
+  the only sign, with no cause, since Priory reads an API error only from Claude's transcript.
 - A server from a Codex profile, or from a config above the worktree, still starts. An agent whose
   harness changes mid-task starts a new session.

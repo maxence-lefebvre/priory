@@ -191,6 +191,9 @@ that writes the line to the socket itself."#,
 the daemon as a usage cap's reading of the run in `PRIORY_SESSION`, and sends nothing without one.
 It prints nothing and always exits 0.
 
+`StopFailure` is the hook Claude Code fires in place of `Stop` when an API error ends a turn. It
+sends the error, such as `server_error`, and sends nothing for a subagent's error.
+
 `PreToolUse --outside` is the `PreToolUse` hook of a person's own session. It denies a shell call
 that runs a verb only a person runs, and asks no daemon.
 
@@ -203,6 +206,7 @@ In a run, where `PRIORY_SESSION` is set, `SessionEnd --outside` does nothing, an
 process too."#,
         see: &[
             "daemon/signals.md",
+            "daemon/health.md#api-errors",
             "daemon/spend.md#where-the-reading-comes-from",
             "daemon/tools.md#the-outside-hook",
         ],

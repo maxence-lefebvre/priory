@@ -153,6 +153,7 @@ pub(crate) fn ack(args: Vec<String>) -> ExitCode {
         ack: ack::Item {
             kind: kind.clone(),
             id,
+            mark: None,
         },
         person: person.to_owned(),
     })

@@ -33,7 +33,14 @@ export const resort = () => { seen = null; };
 export const cardOf = (search) => new URLSearchParams(search).get("card");
 const shownCard = () => cardOf(new URL(hrefOf(history.location), "http://here").search);
 
+// What takes the focus once the next turn draws: true for its title, or the selector of a control in its reader.
 let titleFocus = false;
+
+/**
+ * A step the person takes to another turn: J or K, or the reader's Previous or Next. The new turn's
+ * control at `selector` takes the focus once it draws, else its title, so the focus never falls to the page.
+ */
+export const stepped = (selector = null) => { titleFocus = selector ?? true; };
 
 /**
  * Moves the reader on from `key` after the person's own act on it, to the turn after it in `order`,
@@ -54,8 +61,10 @@ export function moveOn(key, order) {
 export function useTitleFocus() {
   useLayoutEffect(() => {
     if (!titleFocus) return;
+    const selector = titleFocus;
     titleFocus = false;
-    document.querySelector(".deck #card-q, .deck .dhero")?.focus({ preventScroll: true });
+    const control = selector === true ? null : document.querySelector(`.deck ${selector}`);
+    (control ?? document.querySelector(".deck #card-q, .deck .dhero"))?.focus({ preventScroll: true });
   }, []);
 }
 

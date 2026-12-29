@@ -141,6 +141,13 @@ pub enum SocketLine {
     /// A person's start, stop or quiz answer of a review guide, from the web view.
     Guide,
     Handover,
+    /// A person's Seen or hand-over that waits for an undo before it applies, and its undo.
+    HeldAct,
+    WithdrawAct,
+    /// A person takes an ask back from its lead.
+    TakeBack,
+    /// A person's quiet, from the web view.
+    Quiet,
     Deliver,
     Keyboard,
     KeyboardReturn,
@@ -149,7 +156,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 51] = [
+    pub const ALL: [SocketLine; 55] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -196,6 +203,10 @@ impl SocketLine {
         SocketLine::Move,
         SocketLine::Guide,
         SocketLine::Handover,
+        SocketLine::HeldAct,
+        SocketLine::WithdrawAct,
+        SocketLine::TakeBack,
+        SocketLine::Quiet,
         SocketLine::Deliver,
         SocketLine::Keyboard,
         SocketLine::KeyboardReturn,
@@ -252,6 +263,10 @@ impl SocketLine {
             SocketLine::Move => "move",
             SocketLine::Guide => "guide",
             SocketLine::Handover => "handover",
+            SocketLine::HeldAct => "held_act",
+            SocketLine::WithdrawAct => "withdraw_act",
+            SocketLine::TakeBack => "take_back",
+            SocketLine::Quiet => "quiet",
             SocketLine::Deliver => "deliver",
             SocketLine::Keyboard => "keyboard",
             SocketLine::KeyboardReturn => "keyboard_return",
@@ -313,6 +328,10 @@ impl SocketLine {
             | SocketLine::Move
             | SocketLine::Guide
             | SocketLine::Handover
+            | SocketLine::HeldAct
+            | SocketLine::WithdrawAct
+            | SocketLine::TakeBack
+            | SocketLine::Quiet
             | SocketLine::Deliver
             | SocketLine::Keyboard
             | SocketLine::KeyboardReturn
