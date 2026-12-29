@@ -253,11 +253,10 @@ fn seal_cases(flags: BTreeMap<String, Vec<String>>, words: Vec<String>) -> ExitC
             .collect();
         entries.sort();
         for folder in entries {
-            let Ok(text) = fs::read_to_string(folder.join("case.toml")) else {
+            if !folder.join("case.toml").is_file() {
                 continue;
-            };
-            let case: Case =
-                toml::from_str(&text).map_err(|error| format!("{}: {error}", folder.display()))?;
+            }
+            let case = priory_factory::case::load(&folder)?.case;
             if !seal::sealed(&salt, &case.key, share) {
                 open += 1;
                 continue;

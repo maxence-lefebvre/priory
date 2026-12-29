@@ -16,9 +16,22 @@ fn commit(repo: &Path, files: &[(&str, &str)], subject: &str) {
     }
     for args in [
         &["add", "-A"][..],
-        &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", subject],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-qm",
+            subject,
+        ],
     ] {
-        let status = harness::command("git").arg("-C").arg(repo).args(args).status().unwrap();
+        let status = harness::command("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .status()
+            .unwrap();
         assert!(status.success(), "git {args:?}");
     }
 }
@@ -34,14 +47,28 @@ fn cases_mine_keeps_the_commits_whose_added_tests_fail_before_and_pass_after() {
     let dir = outside("cases-mine");
     let repo = dir.join("repo");
     fs::create_dir_all(&repo).unwrap();
-    assert!(harness::command("git").args(["init", "-q"]).arg(&repo).status().unwrap().success());
-    commit(&repo, &[("Cargo.toml", MANIFEST), ("src/lib.rs", ONE)], "Start");
+    assert!(
+        harness::command("git")
+            .args(["init", "-q"])
+            .arg(&repo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    commit(
+        &repo,
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", ONE)],
+        "Start",
+    );
     commit(&repo, &[("src/lib.rs", TWO)], "Add two");
     commit(
         &repo,
         &[
             ("src/lib.rs", ELEVEN),
-            ("tests/one.rs", "#[test]\nfn one_is_eleven() {\n    assert_eq!(tiny::one(), 11);\n}\n"),
+            (
+                "tests/one.rs",
+                "#[test]\nfn one_is_eleven() {\n    assert_eq!(tiny::one(), 11);\n}\n",
+            ),
         ],
         "Make one eleven",
     );
@@ -49,7 +76,10 @@ fn cases_mine_keeps_the_commits_whose_added_tests_fail_before_and_pass_after() {
         &repo,
         &[
             ("src/lib.rs", MOVED),
-            ("tests/two.rs", "#[test]\nfn two_is_two() {\n    assert_eq!(tiny::two(), 2);\n}\n"),
+            (
+                "tests/two.rs",
+                "#[test]\nfn two_is_two() {\n    assert_eq!(tiny::two(), 2);\n}\n",
+            ),
         ],
         "Move a test",
     );
@@ -73,21 +103,39 @@ fn cases_mine_keeps_the_commits_whose_added_tests_fail_before_and_pass_after() {
     assert!(first.status.success(), "{first:?}");
     assert_eq!(String::from_utf8_lossy(&first.stdout), summary);
     assert_eq!(String::from_utf8_lossy(&again.stdout), summary);
-    assert!(String::from_utf8_lossy(&again.stderr).is_empty(), "{again:?}");
+    assert!(
+        String::from_utf8_lossy(&again.stderr).is_empty(),
+        "{again:?}"
+    );
     let cases: Vec<String> = fs::read_dir(&out)
         .unwrap()
         .filter_map(|entry| fs::read_to_string(entry.unwrap().path().join("case.toml")).ok())
         .collect();
     assert_eq!(cases.len(), 2);
-    let two = cases.iter().find(|case| case.contains("two_is_two")).unwrap();
-    assert!(two.contains("kind = \"compile\"") && two.contains("\"--lib\""), "{two}");
-    let one = cases.iter().find(|case| case.contains("one_is_eleven")).unwrap();
-    assert!(one.contains("kind = \"fails\"") && one.contains("\"one\""), "{one}");
+    let two = cases
+        .iter()
+        .find(|case| case.contains("two_is_two"))
+        .unwrap();
+    assert!(
+        two.contains("kind = \"compile\"") && two.contains("\"--lib\""),
+        "{two}"
+    );
+    let one = cases
+        .iter()
+        .find(|case| case.contains("one_is_eleven"))
+        .unwrap();
+    assert!(
+        one.contains("kind = \"fails\"") && one.contains("\"one\""),
+        "{one}"
+    );
     let patches: Vec<String> = fs::read_dir(&out)
         .unwrap()
         .filter_map(|entry| fs::read_to_string(entry.unwrap().path().join("hidden.patch")).ok())
         .collect();
-    assert!(patches.iter().all(|patch| !patch.contains("    11")), "{patches:?}");
+    assert!(
+        patches.iter().all(|patch| !patch.contains("    11")),
+        "{patches:?}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
