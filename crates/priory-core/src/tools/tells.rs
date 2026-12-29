@@ -52,6 +52,30 @@ pub(crate) fn tell_ask(tx: &Transaction, task: i64, line: &str) -> rusqlite::Res
     Ok(true)
 }
 
+/// The words that wait in `task`'s queued prompts for its next run, as a new step ask shows them:
+/// a `While this waited: ` line each, the ones past `TOLD` only counted.
+pub(crate) fn waited(tx: &Transaction, task: i64) -> rusqlite::Result<Option<String>> {
+    let said: Vec<String> = tx
+        .prepare(
+            "SELECT says.said FROM says CROSS JOIN outbox ON outbox.id = says.outbox
+             WHERE outbox.task = ?1 AND outbox.state = 'queued' ORDER BY outbox.id",
+        )?
+        .query_map([task], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if said.is_empty() {
+        return Ok(None);
+    }
+    let mut parts: Vec<String> = said
+        .iter()
+        .take(TOLD)
+        .map(|said| format!("{WAITED}{said}"))
+        .collect();
+    if said.len() > TOLD {
+        parts.push(format!("{WAITED}and {} more.", said.len() - TOLD));
+    }
+    Ok(Some(parts.join("\n\n")))
+}
+
 /// Returns ask `ask` to the person at its new revision: its lead was called for the earlier one, so
 /// the lead's answer would be refused.
 pub(super) fn unroute(tx: &Transaction, ask: i64) -> rusqlite::Result<()> {
@@ -334,6 +358,54 @@ mod tests {
             started.elapsed() < std::time::Duration::from_secs(1),
             "{:?}",
             started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_revive_into_a_human_step_shows_the_says_its_task_kept_on_the_new_ask() {
+        let dir = std::env::temp_dir().join(format!("priory-tells-revive-{}", std::process::id()));
+        let files = [
+            ("factory.toml", "name = \"demo\"\n"),
+            (
+                "agents/implementer/agent.md",
+                "+++\ndescription = \"Implements.\"\nharness = \"claude-code\"\n+++\nWork.\n",
+            ),
+            (
+                "workflows/build.toml",
+                "start = \"implement\"\n\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\nagent = \"implementer\"\nprompt = \"Do it.\"\neffect = \"reversible\"\nnext = { passed = \"approve\", failed = \"stop\" }\n\n[[steps]]\nid = \"approve\"\ndecides = \"human\"\neffect = \"none\"\noptions = [\"yes\", \"no\"]\nnext = { yes = \"done\", no = \"stop\" }\n",
+            ),
+        ];
+        for (path, text) in files {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let factory = priory_factory::factory::load(&dir).0;
+        std::fs::remove_dir_all(&dir).unwrap();
+        let mut db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks
+               (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+             VALUES ('cli:a', 'build', 'approve', 'failed', 'now', 'cli', 0, 'cli', 'a', 'now');
+             INSERT INTO outbox (task, text, wakes) VALUES (1, 'A person says: Merge main in.', 1);
+             INSERT INTO says (outbox, said) SELECT id, text FROM outbox;",
+        )
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        let act: Act = serde_json::from_value(json!({ "act": "revive", "task": 1 })).unwrap();
+
+        revive(&tx, &act, &factory).unwrap().unwrap();
+
+        let text: Option<String> = tx
+            .query_row(
+                "SELECT text FROM asks WHERE task = 1 AND answer IS NULL AND withdrawn IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            text.as_deref(),
+            Some("While this waited: A person says: Merge main in.")
         );
     }
 }

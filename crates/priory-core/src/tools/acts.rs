@@ -268,11 +268,12 @@ fn resume(tx: &Transaction, task: i64, reason: Option<&str>) -> rusqlite::Result
     Ok(format!("task {task} is ready"))
 }
 
-/// Whether `text` is still in a prompt of `task` that no run has taken.
+/// Whether `text` is still in a prompt of `task` that no run has taken, or that a run typed and
+/// never submitted: a run that ends before the submit queues a copy of it, which carries the text.
 fn still_queued(tx: &Transaction, task: i64, text: &str) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM outbox WHERE task = ?1 AND state IN ('queued', 'held')
-           AND instr(text, ?2) > 0)",
+        "SELECT EXISTS (SELECT 1 FROM outbox WHERE task = ?1
+           AND state IN ('queued', 'held', 'attempted') AND instr(text, ?2) > 0)",
         params![task, text],
         |row| row.get(0),
     )

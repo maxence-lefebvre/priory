@@ -72,6 +72,8 @@ pub(super) struct Served {
     pub(super) remote: Remote,
     /// The repositories the factory names, which a pull request's review page may read.
     pub(super) repos: Vec<String>,
+    /// The model a review guide's run uses, which a read with no guide names.
+    guide_model: String,
 }
 
 impl Served {
@@ -114,6 +116,7 @@ impl Served {
             },
             usage: crate::plan_usage::caps(factory),
             repos: repos(factory),
+            guide_model: crate::guide::model(factory).0.to_owned(),
             terminal,
             secrets: screen::secrets(&factory.secret_envs()),
             snapshots,
@@ -503,11 +506,9 @@ pub(super) fn route(
         {
             return remote_task(db, home, &path["/api/tasks/".len()..]);
         }
-        _ if let Some((task, "guide")) = path
-            .strip_prefix("/api/tasks/")
-            .and_then(|rest| rest.split_once('/')) =>
-        {
-            return super::guides::read(db, home, task, query);
+        _ if let Some((owner, super::guides::Act::Start)) = super::guides::Act::under(path) => {
+            let model = &served.guide_model;
+            return super::guides::read(db, home, &served.repos, &owner, query, model);
         }
         _ if let Some(rest) = path.strip_prefix("/api/pulls/") => {
             return super::pulls::route(db, home, &served.repos, rest, query);

@@ -344,7 +344,7 @@ fn an_answer_that_cannot_be_undone_takes_no_hold_and_the_server_says_so() {
     let address = setup.start(&["daemon", &setup.factory()]);
 
     for (ask, text, why) in [
-        (2, "wait", "irreversible step or a command"),
+        (2, "deploy", "irreversible step or a command"),
         (3, "ok", "review ask"),
         (4, "rejected", "drops its task"),
         (5, "release", "held before an irreversible step"),
@@ -371,6 +371,79 @@ fn an_answer_that_cannot_be_undone_takes_no_hold_and_the_server_says_so() {
         .unwrap();
     assert_ne!(state, "dropped");
     assert_eq!(listed(&address, 5)["state"], "open");
+}
+
+#[test]
+fn an_irreversible_ask_holds_only_the_options_that_let_nothing_irreversible_run() {
+    let mut setup = Setup::new("undo-per-option", SERVE);
+    let workflow = GATED.replace(
+        "options = [\"open\", \"stop\"]\nnext = { open = \"open-pr\", stop = \"stop\" }",
+        "options = [\"open\", \"wait\", \"stop\"]\nnext = { open = \"open-pr\", wait = \"approve-pr\", stop = \"stop\" }",
+    );
+    assert_ne!(workflow, GATED);
+    fs::write(setup.dir.join("factory/workflows/implement.toml"), workflow).unwrap();
+    setup.asleep_on_ask();
+    setup
+        .db()
+        .execute_batch(
+            "INSERT INTO asks (task, step, kind, revision, question, options, command)
+             VALUES (1, 'implement', 'agent', 1, 'Deploy?', '[\"deploy\",\"wait\"]',
+               json_object('argv', json_array('deploy'), 'target', 'prod', 'dir', '/tmp',
+                 'runs', json_array('deploy')));
+             UPDATE tasks SET step = 'approve-pr', state = 'asleep' WHERE id = 2;
+             INSERT INTO asks (task, step, kind, revision, question, options)
+             VALUES (2, 'approve-pr', 'step', 1, 'Open it?', '[\"open\",\"wait\",\"stop\"]');
+             INSERT INTO asks (task, step, kind, revision, question, options, command)
+             VALUES (1, 'implement', 'agent', 1, 'Deploy now?', '[\"deploy\",\"wait\"]',
+               json_object('argv', json_array('deploy'), 'target', 'prod', 'dir', '/tmp',
+                 'runs', json_array('deploy')));",
+        )
+        .unwrap();
+    let address = setup.start(&["daemon", &setup.factory()]);
+
+    assert_eq!(listed(&address, 2)["undoable"], json!(["wait"]));
+    assert_eq!(listed(&address, 3)["undoable"], json!(["wait", "stop"]));
+    for (ask, text) in [(2, "deploy"), (3, "open")] {
+        let call = format!("0a1b2c3d-0000-4000-8000-0000000004{ask:02}");
+        let refused = post(
+            &address,
+            &format!("/api/asks/{ask}/answer"),
+            "",
+            &held(text, 1, 5000, &call),
+        );
+        assert_eq!(refused.0, 422, "ask {ask}: {}", refused.1);
+        assert!(
+            refused.1.contains("irreversible step or a command"),
+            "ask {ask}: {}",
+            refused.1
+        );
+    }
+    // Words that answer an option a tap arms first need its second press, which sends the option.
+    for (ask, words, option) in [
+        (3, " Open ", "open"),
+        (3, "open: after the release", "open"),
+        (4, "Deploy", "deploy"),
+    ] {
+        let path = format!("/api/asks/{ask}/answer");
+        let written = json!({ "text": words, "revision": 1 }).to_string();
+        let refused = post(&address, &path, "", &written);
+        assert_eq!(refused.0, 422, "{words}: {}", refused.1);
+        let why = format!("these words answer {option}, which cannot be undone");
+        assert!(refused.1.contains(&why), "{words}: {}", refused.1);
+    }
+    let other = json!({ "text": "Not yet: check the logs.", "revision": 1 }).to_string();
+    let sent = post(&address, "/api/asks/4/answer", "", &other);
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    for ask in [2, 3] {
+        let call = format!("0a1b2c3d-0000-4000-8000-0000000005{ask:02}");
+        let path = format!("/api/asks/{ask}/answer");
+        let held = post(&address, &path, "", &held("wait", 1, 1000, &call));
+        assert_eq!(held.0, 200, "ask {ask}: {}", held.1);
+        eventually("the held wait to apply", || {
+            outcome(&setup, &call).as_deref() == Some("applied")
+        });
+        assert_eq!(listed(&address, ask)["answer"], "wait");
+    }
 }
 
 #[test]

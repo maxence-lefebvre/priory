@@ -214,6 +214,29 @@ export const SixtyFilesPhone = {
   },
 };
 
+/** On a phone a tab opens as a sheet with an entry of its own: Back closes it and stays on the review, and so does its Close. */
+export const PhoneBackClosesTheSheet = {
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelector(".dfile")).not.toBeNull());
+    await step("Files opens its sheet, and Back closes it on the review", async () => {
+      await tap(await canvas.findByRole("button", { name: /^Files/ }));
+      await waitFor(() => expect(panelOf(canvasElement)).not.toBeNull());
+      address.back();
+      await waitFor(() => expect(panelOf(canvasElement)).toBeNull());
+      await expect(address.location.pathname).toBe("/review/1");
+    });
+    await step("Description opens, and its Close leaves no entry for Back to open again", async () => {
+      await tap(await canvas.findByRole("button", { name: /^Description/ }));
+      await waitFor(() => expect(panelOf(canvasElement)).not.toBeNull());
+      await tap(within(panelOf(canvasElement)).getByRole("button", { name: "Close the panel" }));
+      await waitFor(() => expect(panelOf(canvasElement)).toBeNull());
+      await expect(new URLSearchParams(address.location.search).get("place")).toBeNull();
+    });
+  },
+};
+
 const stripTop = (canvasElement) => Math.round(canvasElement.querySelector(".rvstrip").getBoundingClientRect().bottom);
 const firstFileTop = (canvasElement) => Math.round(canvasElement.querySelector(".dfile").getBoundingClientRect().top);
 

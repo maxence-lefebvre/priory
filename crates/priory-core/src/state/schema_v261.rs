@@ -146,9 +146,53 @@ pub(super) const SCHEMA_264: &str = concat!(
 "
 );
 
+// The options of each human step in `irreversible_asks` whose answer lets no irreversible step
+// run, so a server holds those for undo. A release before it writes none, which holds nothing. A
+// side table, unlike ADD COLUMN, runs again on a file the upgrade tests set back. The Desk reads
+// `says` too, to keep a person's uncertain say until it or its copy is confirmed.
+pub(super) const SCHEMA_265: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS undoable_options (
+  workflow TEXT NOT NULL,
+  step     TEXT NOT NULL,
+  option   TEXT NOT NULL,
+  PRIMARY KEY (workflow, step, option)
+) WITHOUT ROWID;
+",
+    counts!("undoable_options", "says"),
+    "PRAGMA user_version = 265;
+"
+);
+
+// With `[daemon] skip_quiet`, a pass skips a part while the tables it read count the same, so the
+// tables those parts read count their changes too. The start of answer commands reads only the
+// unstarted ones, which no pass needs to find by reading every action.
+pub(super) const SCHEMA_266: &str = concat!(
+    "CREATE INDEX IF NOT EXISTS actions_unstarted_answers ON actions (id)
+  WHERE action = 'answer' AND ended IS NULL AND pid IS NULL;
+",
+    counts!("push_subscriptions", "repeats", "summaries"),
+    "PRAGMA user_version = 266;
+"
+);
+
+// Each task whose last turn an API error ended, with no turn that ended well since: its run, the
+// error, how many such turns in a row, when the daemon types its carry-on prompt, or the reason
+// it blocks the task with. A release before it never fires `StopFailure`, so it writes no row.
+// No foreign key, so a release before it may delete a task or run the row names.
+pub(super) const SCHEMA_267: &str = "CREATE TABLE IF NOT EXISTS api_errors (
+  task     INTEGER PRIMARY KEY,
+  run      INTEGER NOT NULL,
+  error    TEXT NOT NULL,
+  count    INTEGER NOT NULL DEFAULT 1,
+  retry_at TEXT,
+  blocks   TEXT
+);
+PRAGMA user_version = 267;
+";
+
 // How each `record` command's run before the change went: the merge-base it checked out, and its
 // state and reason as `evidence_records` holds the head's (docs/daemon/evidence.md#before-and-after).
-pub(super) const SCHEMA_265: &str = concat!(
+pub(super) const SCHEMA_268: &str = concat!(
     "CREATE TABLE IF NOT EXISTS evidence_befores (
   run        INTEGER PRIMARY KEY,
   commit_sha TEXT,
@@ -157,14 +201,14 @@ pub(super) const SCHEMA_265: &str = concat!(
 );
 ",
     bumps!("evidence_befores"),
-    "PRAGMA user_version = 265;
+    "PRAGMA user_version = 268;
 "
 );
 
 // Each preview a person started with `priory preview`: its task, the digest of its secret, the
 // process group of its app with the group leader's start time, its systemd scope, and why it
 // stopped (docs/daemon/previews.md). At most one is live.
-pub(super) const SCHEMA_266: &str = concat!(
+pub(super) const SCHEMA_269: &str = concat!(
     "CREATE TABLE IF NOT EXISTS previews (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
   task    INTEGER NOT NULL,
@@ -180,6 +224,6 @@ pub(super) const SCHEMA_266: &str = concat!(
 );
 ",
     bumps!("previews"),
-    "PRAGMA user_version = 266;
+    "PRAGMA user_version = 269;
 "
 );
