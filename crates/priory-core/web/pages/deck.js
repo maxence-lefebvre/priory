@@ -174,7 +174,8 @@ export async function unsee(call, key) {
     return false;
   }
   forget(call);
-  await refresh();
+  // The turn never left its band, so the reader opens it before the read lands.
   backTo(key);
+  refresh();
   return true;
 }
