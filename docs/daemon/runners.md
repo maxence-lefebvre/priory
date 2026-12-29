@@ -463,7 +463,8 @@ copying them on every post.
    for each machine. Each string is cut at 4 KB, each list keeps its newest 40, and the detail
    stays under 64 KB, dropping the oldest prompts, then scores and compactions. Every string, at
    any depth, that holds one of the factory's secret values or a secret's shape, by the rules of
-   [doing.md](doing.md), crosses as null with `withheld` on its item.
+   [doing.md](doing.md), crosses as null with `withheld` on its item. The scan reads only the part
+   that crosses, the first 4 KB and 512 bytes more, so a long prompt costs no more than a short one.
 3. Only the machine that wanted it keeps the detail, the newest by `read`. It keeps only a detail
    of the shape above, with a `read` that parses, and drops a part of another shape. The page shows
    it over the post's fields, and `detail` says what it is: `kept` with `read`, `fetching` before
@@ -471,8 +472,8 @@ copying them on every post.
    when its alive message names no `task-details`, or `off` without the key. An `older` or `off`
    page shows no detail, so a runner that turned its key off leaves none in view. A read wants
    nothing from a runner that is `away` or `older`, so neither gets a want it cannot answer.
-4. The daemon's hourly pass deletes the details of tasks no runner posts any more, and those
-   received over a week ago.
+4. The daemon's hourly pass, on a view-only machine too, deletes the details of tasks no runner
+   posts any more, and those received over a week ago.
 
 Each runner names `task-details` in its alive message's `features` while its factory sets the key.
 An older runner never names it, so it gets no want, and its page shows the post alone. An older
@@ -499,21 +500,28 @@ wanted screens a pass, outside any transaction, as [serve.md](serve.md) reads on
 scrollback, the factory's secret values and secret shapes replaced with `[redacted]`, and no screen
 at all when a secret stays visible after redaction. It sends
 [`priory.run.screen.sent`](../reference/events.md#prioryrunscreensent) to that machine, with its
-top rows cut to keep 48 KB. Before it sends one, it joins the rows with no space between them and
-checks them as the detail's strings are checked: a secret an application broke across rows itself
-sends the reason instead of the screen. A screen the same as the last one sent to that machine goes
-as its hash alone. The machine that wanted it keeps only a screen whose rows are strings, under
+top rows cut to keep 48 KB. Before it sends one, it looks for a secret an application broke across
+rows itself, and sends its reason instead of the screen when it finds one:
+
+- It strips each row's colours, and at both ends its box borders and the spaces beside them. It
+  joins the rows with no space between them and checks them as the detail's strings are checked.
+- A row that ends in `[redacted]` before a row that starts with a token's characters counts as a
+  token cut in two: redaction hid its first half, so the joined rows no longer show it whole.
+
+A screen the same as the last one sent to that machine goes as its hash alone. The machine that wanted it keeps only a screen whose rows are strings, under
 48 KB.
 
 Redaction is best effort. It misses a token in a shape it does not know, a value under 8 bytes, a
-secret in a variable the factory does not name, and a password in plain words. Neither check hides
+secret in a variable the factory does not name, and a password in plain words. Of the secrets broken
+across rows, it misses one whose parts sit in two columns side by side, as in a split pane, and one
+with other text between its parts. Neither check hides
 what is no secret but still private: a prompt or a screen can name a file path, a machine, another
 task or a person. The log keeps each screen and detail it carries as it keeps every message, and
 `priory log compact` never removes them, since it deletes journal messages only. So every reader of
 the log may read what got through, for as long as the log keeps it. So both keys are off by default,
 and a factory whose log must not hold them leaves them unset. The machine that wanted a screen
 shows only the newest of each run for 10 minutes, and its daemon's hourly pass deletes older
-ones.
+ones, on a view-only machine too.
 
 The task's detail follows the same checks text by text: a text that holds a secret value or a
 secret's shape crosses as `withheld`, with no text. The same misses apply: a password in plain

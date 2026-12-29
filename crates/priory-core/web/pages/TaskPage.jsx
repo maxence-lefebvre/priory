@@ -94,7 +94,9 @@ export function screenNote(task, away, read, error) {
   if (status === 404) return `No screen here: ${body.error ?? `${task.runner} has none`}.`;
   if (status === 503 && body.refused) return `${task.runner} sends no screen now: ${body.error}.`;
   if (away) return `Its screen shows here when ${task.runner} is back.`;
-  if (error || (status && status !== 503)) return `Could not read the screen from ${task.runner}: ${error?.message ?? body.error ?? `it answered ${status}`}.`;
+  // Only a 503 that says `fetching` waits for the runner: any other, such as a log this machine
+  // cannot reach, says what went wrong.
+  if (error || (status && !(status === 503 && body.fetching))) return `Could not read the screen from ${task.runner}: ${error?.message ?? body.error ?? `it answered ${status}`}.`;
   return `Reading the screen from ${task.runner}…`;
 }
 

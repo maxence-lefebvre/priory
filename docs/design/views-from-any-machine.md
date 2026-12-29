@@ -63,7 +63,7 @@ Built: [runners.md](../daemon/runners.md#every-runners-asks) describes it.
 
 This section designs the rest of later slice 4. Any row of the Desk, Work, History or Search opens
 the task's page on the machine that serves the view, wherever the task runs. That page is the one
-a local task has. It shows steps, last result, prompts, asks, plan, checks and costs, and the
+a local task has. It shows steps, last result, prompts, asks, plan, scores and costs, and the
 diff when this machine can read it. It shows the run's screen with its age.
 
 ### What the page lacks today
@@ -86,7 +86,7 @@ report rows, and Search, which reads only this machine's tasks.
 
 ### Copies or reads on request
 
-| Way | Prompts, checks, scores, waits, costs | A live run's screen |
+| Way | Prompts, scores, compactions, costs | A live run's screen |
 | --- | ------------------------------------- | ------------------- |
 | Always, on each post | +1.2 KB a post, +24 KB a task: about 42 MB over the 34,905 posts above. A queued or sent prompt must post again, so posts grow in number too | Every live run's screen every 15 s, for nobody: 5 live runs cost 6 to 15 MB an hour |
 | On request, while a page is open | A want of about 400 bytes and a reply of 1.2 KB, at most once a minute a page. A page nobody opens costs nothing | A want and a screen of 5 to 12 KB, at most every 10 s a page: 2 to 4 MB an hour for an open page, less when the screen holds still |

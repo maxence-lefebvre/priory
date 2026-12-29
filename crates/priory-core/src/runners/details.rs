@@ -124,7 +124,7 @@ fn withhold(value: &mut Value, secrets: &[String]) {
         Value::Array(items) => {
             for item in items {
                 if let Value::String(text) = item
-                    && crate::doing::holds_secret(text, secrets)
+                    && secret_in(text, secrets)
                 {
                     *item = json!({ "withheld": WITHHELD });
                     continue;
@@ -136,7 +136,7 @@ fn withhold(value: &mut Value, secrets: &[String]) {
             let mut held = false;
             for (_, field) in fields.iter_mut() {
                 match field {
-                    Value::String(text) if crate::doing::holds_secret(text, secrets) => {
+                    Value::String(text) if secret_in(text, secrets) => {
                         *field = Value::Null;
                         held = true;
                     }
@@ -150,6 +150,20 @@ fn withhold(value: &mut Value, secrets: &[String]) {
         Value::String(text) => cut(text),
         _ => {}
     }
+}
+
+/// Bytes past the cut that the scan also reads, so a secret the cut splits is still seen whole.
+const OVERLAP: usize = 512;
+
+/// Whether `text` holds a secret within the part of it that crosses. The scan reads only the first
+/// `TEXT` bytes and `OVERLAP` more, since the rest is cut: a long prompt costs no more than a short
+/// one, inside the transaction that sends it.
+fn secret_in(text: &str, secrets: &[String]) -> bool {
+    let mut end = text.len().min(TEXT + OVERLAP);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    crate::doing::holds_secret(&text[..end], secrets)
 }
 
 fn cut(text: &mut String) {

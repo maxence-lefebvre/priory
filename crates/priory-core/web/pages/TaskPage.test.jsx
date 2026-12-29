@@ -485,7 +485,7 @@ test("an away runner's task says what it was and when once, with no live state, 
   assert.doesNotMatch(draw(t, away), /acts-note/, "no act sent, no note");
   const pending = { submission: "s1", act: "resume", generation: 2, sent: before(121), outcome: null, why: null };
   const html = draw(t, { ...away, submissions: [pending] });
-  assert.match(html, /<p class="note acts-note" role="status">.*<span class="">laptop is away since 2 h\. It applies this when it is back\.<\/span><\/p>/);
+  assert.match(html, /<p class="note acts-note" role="status">.*<span class="">laptop has been away for 2 h\. It applies this when it is back\.<\/span><\/p>/);
   assert.match(html, /<span class="meta"><span class="was">was running, 2 h ago<\/span><\/span>/, "the terminal says it too");
 });
 
@@ -511,6 +511,7 @@ test("another runner's terminal says why it shows no screen, in each case's own 
   assert.equal(words({ status: 503, body: { fetching: true } }), "Reading the screen from laptop…");
   assert.equal(words({ status: 503, body: {} }, true), "Its screen shows here when laptop is back.");
   assert.equal(words(null, false, new Error("offline")), "Could not read the screen from laptop: offline.");
+  assert.equal(words({ status: 503, body: { error: "the log is unreachable. Nothing was sent: try again" } }), "Could not read the screen from laptop: the log is unreachable. Nothing was sent: try again.");
 });
 
 test("another runner's task takes its open asks from the asks listing too, when its post names none", () => {

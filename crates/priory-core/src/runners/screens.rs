@@ -143,12 +143,30 @@ pub(crate) fn answer(
 /// Why a screen whose joined rows hold a secret does not cross.
 const SPLIT: &str = "a secret on this screen spans its rows, so it is not shown";
 
-/// Whether `screen`'s rows, joined with no space between them, hold one of `secrets` or a secret's
-/// shape, as the detail's texts are checked.
+/// Whether `screen`'s rows may hold a secret an application broke across them. Each row loses its
+/// colours and, at both ends, its box borders and the spaces beside them. The rows then join and
+/// are checked as the detail's texts are. A row that ends in `[redacted]` before a row that starts
+/// with a token's characters counts too: redaction hid a token's first half, so the join no longer
+/// shows the whole token.
 fn split_secret(screen: &Value, secrets: &[String]) -> bool {
     let lines = screen["lines"].as_array().into_iter().flatten();
-    let joined: Vec<&str> = lines.filter_map(Value::as_str).collect();
-    crate::doing::holds_secret(&joined.join("\n"), secrets)
+    let rows: Vec<String> = lines
+        .filter_map(Value::as_str)
+        .map(|line| crate::screen::plain(line).trim_matches(border).to_owned())
+        .collect();
+    let cut = rows.windows(2).any(|pair| {
+        pair[0].ends_with(HIDDEN)
+            && pair[1].starts_with(|c: char| c.is_alphanumeric() || "-_./+=".contains(c))
+    });
+    cut || crate::doing::holds_secret(&rows.join("\n"), secrets)
+}
+
+/// What redaction leaves in place of a secret.
+const HIDDEN: &str = "[redacted]";
+
+/// Whether `c` frames a row: a space, a box-drawing character or an ASCII border.
+fn border(c: char) -> bool {
+    c.is_whitespace() || ('\u{2500}'..='\u{259F}').contains(&c) || "|+".contains(c)
 }
 
 /// The parts of `screen` that cross: its size, cursor and lines, with its top rows cut to keep the

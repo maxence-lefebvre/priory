@@ -1937,13 +1937,14 @@ holds the actions below, under its open asks.
 
 Its title is its request's TL;DR, else its source's title or first line of text, as a task here.
 
-- **Actions** follow the hold, since the state stays on its runner: Resume, Cancel and Release for a
-  `kept` task, Cancel only for a `waiting` one, which has no run to resume, release or say to. They
+- **Actions** follow the hold, since the state stays on its runner: Cancel and Release for a `kept`
+  task, with Resume too while it is `blocked`, since its runner refuses to resume any other. Cancel
+  only for a `waiting` one, which has no run to resume, release or say to. They
   reuse the task page's `.btn secondary` buttons, and Cancel arms on the first tap. A `kept` task
   adds the Say box. There is no Revive, since an ended task leaves the list, and no Hold.
 - **Note**, under them, with the `corner-down-right` icon, only when there is something to say:
   the newest act sent, below. While laptop is away and that act is still on its way, it says
-  "laptop is away since 2 h. It applies this when it is back." A refused or applied act says what
+  "laptop has been away for 2 h. It applies this when it is back." A refused or applied act says what
   became of it, away or not. The state line already says "on laptop", so a page with no act sent
   has no note.
 - **Away**: once laptop was last seen more than 3 minutes ago, or never, nothing on the page looks

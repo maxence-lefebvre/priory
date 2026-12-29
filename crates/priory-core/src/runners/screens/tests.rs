@@ -101,6 +101,31 @@ fn a_secret_an_application_broke_across_rows_keeps_the_screen_on_its_runner() {
 }
 
 #[test]
+fn a_secret_broken_across_rows_inside_box_borders_keeps_the_screen_on_its_runner() {
+    let exact = vec!["s3cret-serve-token-41".to_owned()];
+    let text = "\u{256d}\u{2500}\u{2500}\u{256e}\n\u{2502} the token is s3cret-serve \u{2502}\n\u{2502} -token-41 here         \u{2502}\n| ascii s3cret-ser |";
+    let (shown, _) = crate::screen::redact(text, &exact, Some(80)).unwrap();
+    let screen = json!({ "lines": shown.split('\n').collect::<Vec<_>>() });
+    assert!(split_secret(&screen, &exact), "{shown:?}");
+}
+
+#[test]
+fn a_row_that_ends_in_a_redacted_half_before_token_characters_keeps_the_screen_on_its_runner() {
+    let cut =
+        json!({ "lines": ["\u{2502} key: [redacted]", "\u{2502} mnopqrstuvwxyz0123 \u{2502}"] });
+    assert!(split_secret(&cut, &[]));
+    let coloured = json!({ "lines": ["key: \u{1b}[31m[redacted]\u{1b}[0m", "Zk9-rest"] });
+    assert!(split_secret(&coloured, &[]));
+    let apart = json!({ "lines": ["TOKEN=[redacted]", "", "$ ls"] });
+    assert!(!split_secret(&apart, &[]), "a blank row between them");
+    let prose = json!({ "lines": ["TOKEN=[redacted] set", "next line"] });
+    assert!(
+        !split_secret(&prose, &[]),
+        "the row goes on past the redaction"
+    );
+}
+
+#[test]
 fn a_screen_of_the_wrong_shape_is_not_kept() {
     let mut db = crate::state::memory();
     let tx = db.transaction().unwrap();

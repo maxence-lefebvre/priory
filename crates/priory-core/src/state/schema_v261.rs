@@ -271,3 +271,6 @@ CREATE TABLE IF NOT EXISTS screen_wants (
 ",
     bumps!("remote_task_details"),
     counts!("remote_task_details"),
+    "PRAGMA user_version = 269;
+"
+);

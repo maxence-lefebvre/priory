@@ -60,6 +60,8 @@ test("another runner's task offers the actions its hold allows, sent to its key 
   const remote = { id: null, key: "github:acme/shop#42", runner: "a", hold: "kept", generation: 2, submissions: [] };
   assert.deepEqual(remoteActs(remote), ["resume", "cancel", "release"]);
   assert.deepEqual(remoteActs({ ...remote, hold: "waiting" }), ["cancel"], "no run yet: nothing to resume, release or say to");
+  assert.deepEqual(remoteActs({ ...remote, state: "running" }), ["cancel", "release"], "its runner refuses to resume a task that is not blocked");
+  assert.deepEqual(remoteActs({ ...remote, state: "blocked" }), ["resume", "cancel", "release"]);
   assert.deepEqual(remoteActs(tasks[0]), [], "a task of this runner acts on its page");
   assert.equal(remoteId(remote), "a:github%3Aacme%2Fshop%2342", "its id in /api/tasks/{id}/{act}");
   assert.deepEqual(remoteActs({ ...remote, hold: "ended", state: "done" }), [], "an ended task takes no action");
@@ -101,7 +103,7 @@ test("an away runner's task says once that it applies an act when back, and its 
   assert.equal(clockOf(away, now), Date.parse("2026-12-28T09:59:00Z"));
   assert.equal(remoteNote(online, age, now), null, "an online runner's page says nothing until an act is sent");
   assert.deepEqual(remoteNote({ ...online, submissions: [sent] }, age, now), { text: "On its way to a: resume", tone: "action" });
-  assert.deepEqual(remoteNote({ ...away, submissions: [sent] }, age, now), { text: "a is away since 2 h. It applies this when it is back", tone: "quiet" });
+  assert.deepEqual(remoteNote({ ...away, submissions: [sent] }, age, now), { text: "a has been away for 2 h. It applies this when it is back", tone: "quiet" });
 });
 
 test("an away runner's page says it applies an act when back only while that act is on its way", () => {

@@ -320,7 +320,7 @@ export const RemoteAway = {
     await expect(canvasElement.querySelector(".thead .note").textContent).toBe("As laptop sent it, 2 h ago.");
     await expect(canvasElement.querySelector('[aria-current="step"] .rword').textContent).toBe("was running, 2 h ago");
     await expect(terminalOf(canvasElement).querySelector(".meta").textContent).toBe("was running, 2 h ago");
-    await expect(canvasElement.querySelector(".acts-note").textContent).toBe("laptop is away since 2 h. It applies this when it is back.");
+    await expect(canvasElement.querySelector(".acts-note").textContent).toBe("laptop has been away for 2 h. It applies this when it is back.");
     await expect(canvasElement.textContent).not.toMatch(/for 2 h/);
   },
 };

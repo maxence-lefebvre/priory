@@ -94,6 +94,37 @@ fn a_detail_of_long_scores_and_compactions_still_fits_in_64_kb() {
 }
 
 #[test]
+fn a_long_prompt_is_scanned_only_where_it_crosses_and_a_secret_at_the_cut_is_still_withheld() {
+    let key = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+    let at_cut = format!(
+        "{}{key}{}",
+        "a ".repeat((TEXT - 10) / 2),
+        "b ".repeat(100_000)
+    );
+    let mut prompts = json!([{ "id": 1, "text": at_cut }]);
+    withhold(&mut prompts, &[]);
+    assert_eq!(prompts[0]["text"], Value::Null, "a secret the cut splits");
+    let past = format!("{}{key}", "a ".repeat(TEXT));
+    let mut prompts = json!([{ "id": 2, "text": past }]);
+    withhold(&mut prompts, &[]);
+    let sent = prompts[0]["text"].as_str().unwrap();
+    assert!(
+        !sent.contains("ghp_") && sent.ends_with(CUT),
+        "a secret past the cut never crosses"
+    );
+
+    let long: Vec<Value> = (0..NEWEST)
+        .map(|n| json!({ "id": n, "text": "word ".repeat(250 * 1024 / 5) }))
+        .collect();
+    let mut prompts = Value::Array(long);
+    let started = std::time::Instant::now();
+    withhold(&mut prompts, &[]);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    assert!(prompts.to_string().len() < NEWEST * (TEXT + CUT.len() + 64));
+}
+
+#[test]
 fn a_secret_in_any_string_at_any_depth_is_withheld() {
     let key = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
     let mut value =

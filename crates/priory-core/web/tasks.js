@@ -82,7 +82,9 @@ export function staleSeen(task, ago, now = Date.now()) {
  */
 export function remoteActs(task) {
   if (task.id != null || !task.runner || task.hold === "ended" || ENDED.includes(task.state)) return [];
-  return task.hold === "kept" ? ["resume", "cancel", "release"] : ["cancel"];
+  if (task.hold !== "kept") return ["cancel"];
+  // Its runner resumes only a blocked task and refuses any other, so a page offers Resume only then.
+  return task.state && task.state !== "blocked" ? ["cancel", "release"] : ["resume", "cancel", "release"];
 }
 
 /** Another runner's task's id in `/api/tasks/{id}/{act}`: its runner and key, percent-encoded. @param {any} task */
@@ -141,7 +143,7 @@ export function remoteNote(task, age, now = Date.now()) {
   if (task.id != null) return null;
   const last = task.submissions?.at(-1);
   // Only an act still on its way waits for an away runner: a refused or applied one says what became of it.
-  if (last && !last.outcome && ownerAway(task, now)) return { text: `${task.runner} is away${task.last_seen ? ` since ${age(task.last_seen)}` : ""}. It applies this when it is back`, tone: "quiet" };
+  if (last && !last.outcome && ownerAway(task, now)) return { text: `${task.runner} has been away${task.last_seen ? ` for ${age(task.last_seen)}` : ""}. It applies this when it is back`, tone: "quiet" };
   return remoteSent(task);
 }
 
