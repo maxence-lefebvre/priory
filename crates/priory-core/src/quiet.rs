@@ -45,3 +45,27 @@ pub(crate) fn end(db: &Connection) -> rusqlite::Result<Option<Timestamp>> {
 pub(crate) fn until(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<Timestamp>> {
     Ok(end(db)?.filter(|until| *until > now))
 }
+
+/// `{"quiet": {"until": TIME}}` or `{"quiet": "off"}`: `POST /api/quiet`'s line, which does what
+/// `priory quiet` does.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Line {
+    pub quiet: To,
+}
+
+/// The end a quiet line sets, or `off`.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+pub enum To {
+    Until(String),
+    Off,
+}
+
+/// Applies a quiet line at `now`.
+pub(crate) fn apply(db: &Connection, line: &Line, now: Timestamp) -> rusqlite::Result<String> {
+    match &line.quiet {
+        To::Until(until) => set(db, until),
+        To::Off => off(db, now),
+    }
+}
