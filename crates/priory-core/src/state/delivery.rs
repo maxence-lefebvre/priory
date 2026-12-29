@@ -125,6 +125,43 @@ pub struct Signal {
     /// Why `SessionStart` fired, such as `startup` or `compact`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The API error that ended the turn of a `StopFailure`, such as `server_error`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// After a turn that ended well: forgets its API errors, then ends a run marked for a hold or an
+/// urgent wake, leaves a graded run idle, or moves the task by the run's result, ask or wait.
+/// Returns a tmux session to kill.
+fn turn_ended(
+    tx: &Transaction,
+    trace: &Trace,
+    run: i64,
+    session: &str,
+    context: &crate::trace::Context,
+    watched: &dyn Fn(&str) -> bool,
+) -> rusqlite::Result<Option<String>> {
+    crate::api_errors::cleared(tx, run)?;
+    // A run marked for a hold or an urgent wake ends here; its resumed session compacts instead.
+    if crate::hold::stops(tx, run, trace.factory)? {
+        return crate::tools::stop_marked(tx, session, trace, crate::tools::Stopped::Held);
+    }
+    if let Some(head) = crate::preempt::due(tx, run, watched)? {
+        return crate::tools::stop_marked(tx, session, trace, crate::tools::Stopped::For(head));
+    }
+    // The run settles its ask or wait once its compact is typed, so it never sleeps past it.
+    // A result carried into the next step on this process compacts there. A run whose gate
+    // grades waits, idle, for the verdict, which settles it and compacts from its reading.
+    if crate::gates::grading(tx, run)?.is_some() {
+        crate::gauge::keep(tx, session, context)?;
+        return crate::tools::held_stop(tx, session, trace);
+    }
+    if crate::tools::overflow(tx, session, context, trace)? {
+        return Ok(None);
+    }
+    let kill = crate::tools::stop(tx, session, trace)?;
+    crate::tools::overflow(tx, session, context, trace)?;
+    Ok(kill)
 }
 
 /// Applies a hook signal: the run is idle after `SessionStart` or `Stop`, and busy after
@@ -178,35 +215,21 @@ pub(crate) fn signal(
             // A resumed session may already be past `compactAt`, as when every task ends in one result.
             crate::tools::overflow(&tx, &signal.session, &context, trace)?;
         }
-        "Stop" => {
+        "Stop" | "StopFailure" => {
             tx.execute("UPDATE runs SET idle = 1, turn = NULL WHERE id = ?1", [run])?;
             let context = crate::trace::account(&tx, trace, run, signal.transcript.as_deref())?;
             crate::gauge::after(&tx, trace, run, context.0)?;
-            // A run marked for a hold or an urgent wake ends here; its resumed session compacts instead.
-            if crate::hold::stops(&tx, run, trace.factory)? {
-                kill = crate::tools::stop_marked(
-                    &tx,
-                    &signal.session,
-                    trace,
-                    crate::tools::Stopped::Held,
-                )?;
-            } else if let Some(head) = crate::preempt::due(&tx, run, watched)? {
-                kill = crate::tools::stop_marked(
-                    &tx,
-                    &signal.session,
-                    trace,
-                    crate::tools::Stopped::For(head),
-                )?;
-            // The run settles its ask or wait once its compact is typed, so it never sleeps past it.
-            // A result carried into the next step on this process compacts there. A run whose gate
-            // grades waits, idle, for the verdict, which settles it and compacts from its reading.
-            } else if crate::gates::grading(&tx, run)?.is_some() {
-                crate::gauge::keep(&tx, &signal.session, &context)?;
-                kill = crate::tools::held_stop(&tx, &signal.session, trace)?;
-            } else if !crate::tools::overflow(&tx, &signal.session, &context, trace)? {
-                kill = crate::tools::stop(&tx, &signal.session, trace)?;
-                crate::tools::overflow(&tx, &signal.session, &context, trace)?;
-            }
+            let failed = match signal.event.as_str() {
+                "StopFailure" => {
+                    let error = signal.error.as_deref().unwrap_or("unknown");
+                    crate::api_errors::ended(&tx, trace, &signal.session, error)?
+                }
+                _ => None,
+            };
+            kill = match failed {
+                Some(kill) => kill,
+                None => turn_ended(&tx, trace, run, &signal.session, &context, watched)?,
+            };
             tx.execute("UPDATE runs SET nudgeable = 0 WHERE id = ?1", [run])?;
         }
         "UserPromptSubmit" => {
@@ -637,6 +660,7 @@ mod tests {
             transcript: None,
             thread: None,
             source: None,
+            error: None,
         };
         super::signal(db, &signal, None, &trace, &|_| false).unwrap();
     }

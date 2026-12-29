@@ -26,6 +26,12 @@ pub(super) enum Step {
     AskOn {
         task: u8,
     },
+    /// An API error ends the turn of task `task`'s live run: one that passes, a usage limit or a
+    /// login that ended, by `error`.
+    ApiError {
+        task: u8,
+        error: u8,
+    },
     /// The daemon cannot read the branch of pull request `pull` of task `task` in its worktree at
     /// the task's next result.
     Unread {
@@ -172,6 +178,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         2 => task().prop_map(|task| Step::Ask { task }),
         1 => (task(), pull()).prop_map(|(task, pull)| Step::Unread { task, pull }),
         2 => task().prop_map(|task| Step::AskOn { task }),
+        1 => (task(), 0..3u8).prop_map(|(task, error)| Step::ApiError { task, error }),
         2 => (task(), pull()).prop_map(|(task, pull)| Step::Push { task, pull }),
         10 => (task(), pull(), check()).prop_map(|(task, pull, check)| Step::Green { task, pull, check }),
         5 => (task(), pull()).prop_map(|(task, pull)| Step::AllGreen { task, pull }),
