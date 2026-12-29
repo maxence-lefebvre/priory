@@ -1508,7 +1508,7 @@ See [Benchmark cases](../daemon/bench.md).
 
 Names the weakest step of a workflow, with the runs that show it.
 
-`evidence` prints a report in the shape `priory report put` stores: the step whose tasks were judged wrong most often, how sure that is, the runs that show it and what they share. With too few runs, or no step that stands out, it names no step and says why. `--out` writes the same evidence as JSON, and `--task` holds the chosen step for that improver task while it is active.
+`evidence` prints a report in the shape `priory report put` stores: the step whose wrong tasks luck explains least, among the steps it chose from, how sure that is, the runs that show it and what they share. With too few runs, or no step that stands out, it names no step and says why. `--out` writes the same evidence as JSON, and `--task` holds the chosen step for that improver task while it is active.
 
 | Flag | Meaning |
 | ---- | ------- |
