@@ -90,11 +90,13 @@ Each component's rules are under [Components](#components), in this order:
 7. **One structure, many themes.** A theme changes colors and the three font roles, nothing else.
 8. **Never answer by accident.** No gesture answers an ask. Wherever an ask's options draw, an
    answer that can be undone goes out on one tap, held 5 s on the server for Undo. An answer
-   that cannot be undone needs a second, deliberate tap: an irreversible ask's, a command's, a
-   review ask's, a drop's, a cancel's, a give's and another runner's. A written answer is held
-   5 s for Undo too, wherever a tapped option of its ask would be. Words to an ask whose options
-   take two taps send on Send at once, with no hold. New options take no tap for 600 ms, and a key
-   held down presses nothing.
+   that cannot be undone needs a second, deliberate tap: an irreversible ask's option the server
+   does not list in `undoable`, a command's, a review ask's, a drop's, a cancel's, a give's and
+   another runner's. A written answer is held 5 s for Undo too, wherever a tapped option of its
+   ask would be. Words that answer an option a tap arms first, as the option itself or
+   `OPTION: NOTE`, arm on Send and go on a second press. Other words to an ask whose options
+   take two taps send on Send at once, with no hold.
+   New options take no tap for 600 ms, and a key held down presses nothing.
 9. **Agent text is untrusted.** Render questions, options, summaries and terminal output as text
    or sanitized Markdown. Never as HTML.
 10. **Offline is normal.** Show the last known state with its age when the connection drops.
@@ -666,7 +668,7 @@ A filter steps through its own rows.
 
 <a id="quick-run"></a>**Quick run**, at `/?view=run`, answers short asks one after another. It
 takes the asks of the Quick filter whose every option `holdable` in `asks.js` sends on one tap
-with Undo: never a merge or another irreversible ask, another runner's ask, a review ask or an
+with Undo: never a merge or another irreversible option, another runner's ask, a review ask or an
 option that runs a command. It takes the page's whole width, with no reader beside it.
 
 - **Bar.** Desk, which goes back, "Quick run" at `--type-page` with "3 left" in `--text-3`, the
@@ -1328,7 +1330,7 @@ otherwise.
   tap on an armed option or "Send".
 - **An option that cannot be undone arms first.** [Principle 8](#principles) is the rule: an
   answer that can be undone goes out on one tap, held 5 s for Undo. Only an irreversible ask's
-  option, a command's, a review ask's and another runner's arm first. The first tap arms it: it turns solid `--emph` with a 3 px
+  option outside its `undoable`, such as Merge beside Wait, a command's, a review ask's and another runner's arm first. The first tap arms it: it turns solid `--emph` with a 3 px
   `--action` ring, reads "Tap again to send" over "Confirm: Merge" and "This press lapses in 4 s", and a
   24 px ring, the `Countdown` of `components/Countdown.jsx`, empties over the 4 s. In a dock the
   armed option keeps the size it had before the tap: its words stay the option's, "Tap again to
@@ -2830,8 +2832,8 @@ the Desk's rows do. The page sits on `--surface`.
   or an entry grows, unless the person scrolled up.
 - **Dock**: the task page's dock over the message box. It answers the oldest open ask not snoozed,
   or the one `?ask=ID` or `#ask-ID` names, with its options: a normal answer goes out on one tap,
-  held 5 s by the server with Undo; an irreversible one, a review or a command keeps its second
-  tap. It names the ask it answers as the task's dock does: with two open asks or more, and once
+  held 5 s by the server with Undo; an irreversible option outside the ask's `undoable`, a review
+  or a command keeps its second tap. It names the ask it answers as the task's dock does: with two open asks or more, and once
   its options took the place of the ask it answered first. "1 more waits: show the next" puts
   that ask in the query, so the view keeps the hash, and shows its question; the link is 44 px
   tall. A held Enter answers once and does not go on to press Undo.

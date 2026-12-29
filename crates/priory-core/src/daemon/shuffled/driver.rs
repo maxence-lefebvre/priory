@@ -468,10 +468,10 @@ impl Shuffle {
                         |row| row.get(0),
                     )
                     .expect("the task reads");
+                // At its model step, or at `approve-pr`, whose new ask shows the says it kept.
+                let step = if id % 2 == 0 { "approve-pr" } else { "implement" };
                 match ended {
-                    // At its model step: a revive into `approve-pr` asks again without the
-                    // says its task kept, which the rules count as unheard.
-                    true => self.act(task, json!({ "act": "revive", "step": "implement" })),
+                    true => self.act(task, json!({ "act": "revive", "step": step })),
                     false => skipped(),
                 }
             }
