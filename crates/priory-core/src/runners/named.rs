@@ -45,3 +45,25 @@ pub fn named(db: &Connection, name: &str) -> rusqlite::Result<Option<Named>> {
     }
     Ok(remote_task(db, &runner, key)?.map(Named::Remote))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_names_the_task_that_holds_its_claim_not_a_newer_done_one() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'github:owner/repo#7', 'w', 's', 'running', 'cli', 'a'),
+                      (2, 'github:owner/repo#7', 'w', 's', 'done', 'cli', 'b');",
+        )
+        .unwrap();
+        for name in ["github:owner/repo#7", "desktop:github:owner/repo#7"] {
+            assert!(
+                matches!(named(&db, name), Ok(Some(Named::Local(1)))),
+                "{name}"
+            );
+        }
+    }
+}
