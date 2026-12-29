@@ -193,7 +193,7 @@ impl Miner {
             ],
         )?;
         self.checkout(commit)?;
-        let mut hidden: Vec<(diff::File, Vec<usize>)> = Vec::new();
+        let mut hidden: Vec<(diff::File, Vec<diff::Hunk>)> = Vec::new();
         let mut groups: BTreeMap<(String, Vec<String>), BTreeSet<String>> = BTreeMap::new();
         let mut moved = false;
         for file in diff::parse(&text) {
@@ -203,24 +203,16 @@ impl Miner {
             let new = fs::read_to_string(self.work.join(&file.path)).unwrap_or_default();
             let whole = rust::test_file(&file.path);
             let regions = rust::test_regions(&new);
-            let inside = |hunk: &diff::Hunk| {
-                whole
-                    || regions.iter().any(|region| {
-                        let first = hunk.new_start.max(1);
-                        let last = (hunk.new_start + hunk.new_len).saturating_sub(1).max(first);
-                        region.contains(&first) && region.contains(&last)
-                    })
-            };
-            let picked: Vec<usize> = (0..file.hunks.len())
-                .filter(|&index| inside(&file.hunks[index]))
+            let inside = |line: usize| whole || regions.iter().any(|region| region.contains(&line));
+            let picked: Vec<diff::Hunk> = file
+                .hunks
+                .iter()
+                .filter_map(|hunk| test_part(hunk, &inside))
                 .collect();
             if picked.is_empty() {
                 continue;
             }
-            let added: BTreeSet<usize> = picked
-                .iter()
-                .flat_map(|&index| file.hunks[index].new_lines())
-                .collect();
+            let added: BTreeSet<usize> = picked.iter().flat_map(diff::Hunk::new_lines).collect();
             let Some((name, folder)) = package(&self.work, &file.path) else {
                 continue;
             };
@@ -280,7 +272,7 @@ impl Miner {
                 true => String::new(),
                 false => git(&self.repo, &["show", &format!("{parent}:{}", file.path)])?,
             };
-            let hunks: Vec<&diff::Hunk> = picked.iter().map(|&index| &file.hunks[index]).collect();
+            let hunks: Vec<&diff::Hunk> = picked.iter().collect();
             let path = self.work.join(&file.path);
             if let Some(folder) = path.parent() {
                 fs::create_dir_all(folder).map_err(|error| error.to_string())?;
@@ -314,5 +306,56 @@ impl Miner {
             }),
             None => Err("passes on the parent".to_owned()),
         })
+    }
+}
+
+/// The part of `hunk` whose new lines `inside` keeps: all of it when every line is inside, the
+/// lines inside when the hunk only adds lines, and nothing when it changes lines and is partly out.
+fn test_part(hunk: &diff::Hunk, inside: &dyn Fn(usize) -> bool) -> Option<diff::Hunk> {
+    let kept: Vec<usize> = hunk.new_lines().filter(|&line| inside(line)).collect();
+    if kept.len() == hunk.new_len && (hunk.new_len > 0 || inside(hunk.new_start.max(1))) {
+        return Some(hunk.clone());
+    }
+    if hunk.old_len > 0 || kept.is_empty() || kept.windows(2).any(|pair| pair[1] != pair[0] + 1) {
+        return None;
+    }
+    let first = kept[0] - hunk.new_start;
+    Some(diff::Hunk {
+        old_start: hunk.old_start,
+        old_len: 0,
+        new_start: kept[0],
+        new_len: kept.len(),
+        added: hunk.added[first..first + kept.len()].to_vec(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn added(new_start: usize, lines: &[&str]) -> diff::Hunk {
+        diff::Hunk {
+            old_start: 3,
+            old_len: 0,
+            new_start,
+            new_len: lines.len(),
+            added: lines.iter().map(|line| (*line).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn an_added_hunk_keeps_only_its_lines_inside_a_test_region() {
+        let hunk = added(
+            4,
+            &["", "pub fn two() {}", "", "#[cfg(test)]", "mod tests {}"],
+        );
+
+        let part = test_part(&hunk, &|line| line >= 7).unwrap();
+
+        assert_eq!(part, added(7, &["#[cfg(test)]", "mod tests {}"]));
+        assert_eq!(test_part(&hunk, &|_| true), Some(hunk.clone()));
+        assert_eq!(test_part(&hunk, &|_| false), None);
+        let changed = diff::Hunk { old_len: 1, ..hunk };
+        assert_eq!(test_part(&changed, &|line| line >= 7), None);
     }
 }
