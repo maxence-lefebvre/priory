@@ -150,9 +150,23 @@ checks the line's sender too. On Linux it reads
 the sending process from the socket (`SO_PEERCRED`) and refuses the call when that process is a
 run's:
 
-- the process, or a process above it, holds `PRIORY_SESSION` in the environment it started with,
-  or
+- the process, or a process above it, holds `PRIORY_SESSION` or `PRIORY_COMMAND` in the
+  environment it started with, or
 - the process runs in the [agents slice](room.md#agents-slice), in a cgroup other than the daemon's own.
+
+The daemon sets `PRIORY_COMMAND` on each command it starts in a task's folder, since those run what
+an agent wrote: a repository's recipes, a code step in the task's worktree, a step's `record`
+command and a gate's scorer. It starts each in its own scope of the agents slice too, so a child
+that clears its environment and detaches from its parents is still refused. An answer's command, a
+delivery, the `attach` command and a code step in the factory folder run what the factory's author
+wrote, and act as a person.
+
+Where the agents slice is missing, the sender's environment and parents are all the daemon reads:
+
+- On Linux with no systemd user manager, a child that clears its environment and leaves its
+  parents, as `setsid` and a double fork do, shares the daemon's cgroup and acts as a person. A
+  run's child has the same gap there.
+- On macOS the daemon cannot read the sending process, so every line acts as a person.
 
 The walk up stops at the daemon's own parents, and the daemon's own cgroup does not count, since
 what the daemon shares tells no run from a person. The walk reads past a process whose environment

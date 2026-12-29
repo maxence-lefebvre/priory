@@ -213,7 +213,7 @@ fn start(
     let env =
         match crate::secrets::command_env(home, factory, task, &format!("recipe {id}"), None, None)
         {
-            Ok(env) => env,
+            Ok(env) => env.agents(format!("recipe {id}")),
             Err(error) => {
                 ended(db, factory, id, &format!("cannot start: {error}"), "")?;
                 return Ok(Err(()));

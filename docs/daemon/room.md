@@ -392,6 +392,12 @@ scope. `--expand-environment=no` keeps `${NAME}` in the agent's body, prompt and
 written. systemd 254 added the option, and older releases expand nothing, so the daemon omits it
 there.
 
+Each command the daemon starts in a task's folder, such as a recipe or a step's `record`
+command, gets its own scope in the agents slice through the same `systemd-run` command. When the
+command's environment lacks `XDG_RUNTIME_DIR` or `DBUS_SESSION_BUS_ADDRESS`, `systemd-run` gets the
+daemon's to reach the user manager, and `env -u` drops them again before the command starts. See
+[Who calls a person's tool](tools.md#who-calls-a-persons-tool) for why.
+
 The tmux server gets a scope of its own, in the top-level slice `priory.slice`. tmux forks the
 server from the first `tmux new-session`, so without it the server would stay in the daemon's
 cgroup, and stopping the daemon's unit would end every run's pane. The daemon runs each `tmux

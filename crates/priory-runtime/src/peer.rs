@@ -1,11 +1,19 @@
 //! Which process sent a line on the daemon's socket, and what shows that a process runs inside a
-//! run: its `PRIORY_SESSION`, an ancestor's, or the agents slice every run starts in.
+//! run: its `PRIORY_SESSION` or `PRIORY_COMMAND`, an ancestor's, or the agents slice every run and
+//! every command of a task's folder starts in.
 
 use std::collections::HashSet;
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+
+/// The variables a run's processes carry: a run's pane sets the first, and the daemon sets the
+/// second on each command it starts in a task's folder.
+pub const MARKERS: [&str; 2] = ["PRIORY_SESSION", COMMAND];
+
+/// The variable that marks a command the daemon starts in a task's folder, a run's own.
+pub const COMMAND: &str = "PRIORY_COMMAND";
 
 /// Where a line on the socket came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,11 +77,11 @@ fn slices() -> [String; 2] {
 }
 
 /// What shows that this process runs inside a run, which may unset its own variables: its own
-/// `PRIORY_SESSION`, an ancestor's, which it cannot change, or the agents slice every run starts in.
+/// `PRIORY_SESSION` or `PRIORY_COMMAND`, an ancestor's, which it cannot change, or the agents slice every run starts in.
 /// It reads `/proc` first, since a run can set `PRIORY_PROC` and `PRIORY_SLICE` to hide.
 pub fn run_marker() -> Option<String> {
-    if std::env::var_os("PRIORY_SESSION").is_some() {
-        return Some("PRIORY_SESSION is set".to_owned());
+    if let Some(name) = MARKERS.iter().find(|name| std::env::var_os(name).is_some()) {
+        return Some(format!("{name} is set"));
     }
     let real = PathBuf::from("/proc");
     let stand_in = Some(crate::room::proc()).filter(|proc| *proc != real);
@@ -95,8 +103,8 @@ fn test_bound() -> Option<u32> {
 /// cgroup.
 fn marker_in(proc: &Path, own: &str, bound: Option<u32>, slices: &[String]) -> Option<String> {
     let stop = bound.map(|pid| ancestors(proc, pid)).unwrap_or_default();
-    if session_from(proc, parent(proc, own), &stop).is_some() {
-        return Some("a parent process sets PRIORY_SESSION".to_owned());
+    if let Some((_, name)) = marked_from(proc, parent(proc, own), &stop) {
+        return Some(format!("a parent process sets {name}"));
     }
     let path = crate::cgroup::path_in(proc, own)?;
     let shared = bound.and_then(|pid| crate::cgroup::path_in(proc, &pid.to_string()));
@@ -118,9 +126,9 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
         return Some(format!("the daemon cannot read process {peer}"));
     }
     let daemons = ancestors(proc, own);
-    match session_from(proc, Some(peer), &daemons) {
-        Some(pid) if pid == peer => return Some("it sets PRIORY_SESSION".to_owned()),
-        Some(_) => return Some("a parent process sets PRIORY_SESSION".to_owned()),
+    match marked_from(proc, Some(peer), &daemons) {
+        Some((pid, name)) if pid == peer => return Some(format!("it sets {name}")),
+        Some((_, name)) => return Some(format!("a parent process sets {name}")),
         None => {}
     }
     let path = crate::cgroup::path_in(proc, &id)?;
@@ -270,6 +278,18 @@ fn session_value(proc: &Path, pid: u32) -> Option<Vec<u8>> {
         .find_map(|entry| entry.strip_prefix(b"PRIORY_SESSION=").map(<[u8]>::to_vec))
 }
 
+/// The first of `MARKERS` in the environment process `pid` started with.
+fn marker_of(proc: &Path, pid: u32) -> Option<&'static str> {
+    let environ = fs::read(proc.join(pid.to_string()).join("environ")).ok()?;
+    environ.split(|byte| *byte == 0).find_map(|entry| {
+        MARKERS.into_iter().find(|name| {
+            entry
+                .strip_prefix(name.as_bytes())
+                .is_some_and(|rest| rest.first() == Some(&b'='))
+        })
+    })
+}
+
 /// Process `own` and its parents up to init, which a walk from a peer stops at.
 fn ancestors(proc: &Path, own: u32) -> HashSet<u32> {
     let mut daemons = HashSet::new();
@@ -286,15 +306,19 @@ fn ancestors(proc: &Path, own: u32) -> HashSet<u32> {
 /// How many processes up a walk reads at most, since a stand-in `/proc` may hold a loop.
 const DEPTH: usize = 64;
 
-/// The first process from `start` up, before init or one of `stop`, whose environment holds
-/// `PRIORY_SESSION`. It reads past a process whose environment it cannot read: a run can make its
+/// The first process from `start` up, before init or one of `stop`, whose environment holds one
+/// of `MARKERS`, with that marker. It reads past a process whose environment it cannot read: a run can make its
 /// own process non-dumpable, and a person's shell over SSH runs under `sshd` processes no user reads.
-fn session_from(proc: &Path, start: Option<u32>, stop: &HashSet<u32>) -> Option<u32> {
+fn marked_from(
+    proc: &Path,
+    start: Option<u32>,
+    stop: &HashSet<u32>,
+) -> Option<(u32, &'static str)> {
     let mut pid = start;
     for _ in 0..DEPTH {
         let id = pid.filter(|id| *id > 1 && !stop.contains(id))?;
-        if session_value(proc, id).is_some() {
-            return Some(id);
+        if let Some(name) = marker_of(proc, id) {
+            return Some((id, name));
         }
         pid = parent(proc, &id.to_string());
     }
@@ -724,6 +748,33 @@ mod tests {
             proc.marker(30, 10).as_deref(),
             Some("it runs in priory-agents.slice")
         );
+    }
+
+    #[test]
+    fn a_command_of_a_tasks_folder_and_its_children_are_a_runs_but_a_detached_one_only_by_its_slice()
+     {
+        let proc = daemon("command");
+        let shared = format!("{USER}/priory.service");
+        // The daemon's command 30 and its child 31 with an empty environment, then a child each
+        // detached to init with an empty environment: 40 in the command's scope, 41 in no scope.
+        proc.process(30, 10, &["PRIORY_COMMAND=record"], &scope("run-c"))
+            .process(31, 30, &[], &scope("run-c"))
+            .process(40, 1, &[], &scope("run-c"))
+            .process(41, 1, &[], &shared);
+        assert_eq!(
+            proc.marker(30, 10).as_deref(),
+            Some("it sets PRIORY_COMMAND")
+        );
+        assert_eq!(
+            proc.marker(31, 10).as_deref(),
+            Some("a parent process sets PRIORY_COMMAND")
+        );
+        assert_eq!(
+            proc.marker(40, 10).as_deref(),
+            Some("it runs in priory-agents.slice")
+        );
+        // With no slice it shares the daemon's cgroup, which tells no run from a person.
+        assert_eq!(proc.marker(41, 10), None);
     }
 
     #[test]

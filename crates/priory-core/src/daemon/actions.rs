@@ -349,6 +349,8 @@ fn start_command(
         step.secrets.as_deref(),
         repo_of(factory, &due.trigger, due.repo.as_deref()),
     ) {
+        // In the task's worktree it runs what the agent wrote; in the factory folder, the author's.
+        Ok(env) if due.worktree.is_some() => env.agents(format!("step {}", step.id)),
         Ok(env) => env,
         Err(error) => {
             tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;

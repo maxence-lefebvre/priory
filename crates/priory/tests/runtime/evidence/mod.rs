@@ -205,6 +205,7 @@ fn a_record_command_runs_in_a_checkout_of_the_results_commit_with_a_short_enviro
         "PRIORY_EVIDENCE",
         "PRIORY_TASK",
         "PRIORY_COMMIT",
+        "PRIORY_COMMAND",
         // What sh sets for itself.
         "PWD",
         "OLDPWD",
