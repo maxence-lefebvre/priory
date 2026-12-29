@@ -35,7 +35,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_242, SCHEMA_243, SCHEMA_244, SCHEMA_245, SCHEMA_246, SCHEMA_247, SCHEMA_248, SCHEMA_249,
     SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254, SCHEMA_255, SCHEMA_256, SCHEMA_257,
     SCHEMA_258, SCHEMA_259, SCHEMA_260, SCHEMA_261, SCHEMA_262, SCHEMA_263, SCHEMA_264, SCHEMA_265,
-    SCHEMA_266, SCHEMA_267, SCHEMA_268,
+    SCHEMA_266, SCHEMA_267, SCHEMA_268, SCHEMA_269,
 ];
 
 /// What a migration does to the releases before it.
@@ -407,6 +407,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 268 only adds `pending_acts`, `ask_takebacks`, `fold_members` and `fold_returns`: a release
     // before it applies no held Seen or hand-over and marks no return. The rows stay, and a release
     // after it applies each waiting act late.
+    Kind::Additive,
+    // 269 only adds `subagent_reads`, `step_tokens_1h` and the triggers that keep it: a release
+    // before it reads no subagent transcripts and prices every cache write at the 5 minute price.
     Kind::Additive,
 ];
 
