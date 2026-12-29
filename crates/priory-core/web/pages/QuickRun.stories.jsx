@@ -13,7 +13,8 @@ import { DeskDrawer, DeskList, DeskPage, deskKey } from "./Desk.jsx";
 // Quick run over a deck that holds three quick asks, a merge ask, another runner's ask, an ask with
 // a long text and a stopped task: only the three quick asks show, and each answer keeps its strip.
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
-const ask = (id, task, fields) => ({ id, task, key: `ENG-${task}`, step: "implement", state: "open", revision: 1, since: ago(60 - task), dismissable: true, ...fields });
+// Each agent states high confidence, so its recommended option is filled (DESIGN.md, confidence).
+const ask = (id, task, fields) => ({ id, task, key: `ENG-${task}`, step: "implement", state: "open", revision: 1, since: ago(60 - task), dismissable: true, confidence: "high", ...fields });
 const QUICK = [
   ask(11, 305, { question: "Keep old collection links?", options: ["Redirect", "Show archive"], recommendation: "Redirect", rationale: "I'd redirect archived collections to their nearest in-stock category.", tradeoff: "A redirect keeps bookmarks working but loses the original selection." }),
   ask(12, 306, { step: "plan", question: "How often should stock sync retry?", options: ["Exponential, capped at 10 min", "Every minute", "Wait for a manual retry"], recommendation: "Exponential, capped at 10 min", rationale: "I'd double the wait after each failed request, up to ten minutes.", tradeoff: "A fixed delay catches up sooner after a brief outage, but adds load during a long one." }),
