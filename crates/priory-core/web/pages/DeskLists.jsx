@@ -103,7 +103,7 @@ export const Ladder = memo(function Ladder({ lists, list }) {
   const rungs = [{ key: "all", name: "All", count: lists.all.length }, ...lists.bands.map((band) => ({ key: band.key, name: band.name, count: lists[band.key].length }))];
   return (
     <nav className="rungs" aria-label="Show one band">{rungs.map((rung) => (
-      <a key={rung.key} href={`/?list=${rung.key}`} aria-current={list === rung.key ? "true" : "false"} aria-label={`${rung.name}, ${rung.count}`}><b className="num">{rung.count}</b>{rung.name}</a>
+      <a key={rung.key} href={`/?list=${rung.key}`} aria-current={list === rung.key ? "true" : "false"}><span>{rung.name}</span> <b className="num">{rung.count}</b></a>
     ))}</nav>
   );
 });

@@ -388,9 +388,9 @@ const QuietButton = memo(function QuietButton({ desk, phone = false }) {
   const failed = Boolean(useStore(session).failed);
   const takes = useShownGuard(on);
   const off = busy || failed;
-  const label = on ? "End quiet" : "Quiet for an hour: no notification, nothing hidden";
+  const label = on ? "End quiet" : "Quiet 1 h: no notification for an hour, nothing hidden";
   return (
-    <button type="button" className={`ghost quiet${phone ? " pq" : ""}`} data-action="quiet" aria-pressed={on ? "true" : "false"} aria-label={label} aria-keyshortcuts="Q" title={failed ? "Reconnect to change Quiet" : `${label} (Q)`} aria-disabled={off ? "true" : "false"} aria-busy={busy ? "true" : undefined}
+    <button type="button" className={`ghost qbtn${phone ? " pq" : ""}`} data-action="quiet" aria-pressed={on ? "true" : "false"} aria-label={label} aria-keyshortcuts="Q" title={failed ? "Reconnect to change Quiet" : `${label} (Q)`} aria-disabled={off ? "true" : "false"} aria-busy={busy ? "true" : undefined}
       onClick={(event) => { if (!off && takes(event)) setQuiet(!on); }}><Icon name={on ? "bell-off" : "bell"} size={phone ? "s20" : "s15"} /><span className="qt">{quietName(on)}</span></button>
   );
 });
@@ -410,7 +410,7 @@ const QuietLine = memo(function QuietLine({ desk }) {
 const QuickRunLink = memo(function QuickRunLink({ data }) {
   const count = quickAsks(waitingIn(data), data.listing.asks).length;
   if (!count) return null;
-  return <a className="btn secondary qlink" href="/?view=run" title="Answer the asks whose every option can be undone, one press each"><Icon name="zap" size="s15" />Quick run<span className="num">{count}</span></a>;
+  return <a className="btn secondary qlink" href="/?view=run" title="Answer the asks whose every option can be undone, one press each"><Icon name="zap" size="s15" /><span className="qt">Quick run</span><span className="num">{count}</span></a>;
 });
 
 // A new visit to the Desk takes the server's order again.

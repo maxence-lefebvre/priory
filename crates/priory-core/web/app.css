@@ -2314,7 +2314,7 @@ a.setrow:hover { background: var(--raised); box-shadow: -12px 0 0 var(--raised),
 .turnrow:focus-visible { outline: 2px solid var(--action-text); outline-offset: -2px; }
 /* The Desk's ladder of counts above its bands (DESIGN.md, Desk): All and the four bands, the current one filled in --emph. */
 .rungs { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 0 var(--gutter) 10px; }
-.rungs a { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 46px; min-width: 0; border-radius: var(--radius-md); font: 500 12px/16px var(--font-ui); color: var(--text-2); white-space: nowrap; overflow: hidden; text-decoration: none; }
+.rungs a { display: flex; flex-direction: column-reverse; align-items: center; justify-content: center; height: 46px; min-width: 0; border-radius: var(--radius-md); font: 500 12px/16px var(--font-ui); color: var(--text-2); white-space: nowrap; overflow: hidden; text-decoration: none; }
 .rungs a > b { font: 600 15px/20px var(--font-mono); color: var(--text); }
 .rungs a:hover { background: color-mix(in srgb, var(--raised) 55%, transparent); }
 .rungs a[aria-current="true"] { background: var(--emph); color: var(--on-emph); }
@@ -2865,22 +2865,28 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .pips > i.on { background: var(--text-3); }
 .conf { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .conf .pips { margin: 0; }
-.confline { display: grid; gap: 4px; margin-top: 12px; }
-.confline .conf-says { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
-.confline .conf-says > .said { color: var(--text); }
+.confline { display: grid; gap: 6px; margin-top: 10px; }
+.confline .conf-says { flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.confline .conf-says > .conf { color: var(--text-2); }
 .pri { display: flex; align-items: flex-start; gap: 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); }
 .pri > .ico { flex: none; margin-top: 2px; }
 .seenline { margin-top: 12px; }
 .ctx > .why { color: var(--text-3); }
 /* Quiet (docs/daemon/desk.md, Quiet): a ghost in the list's head, its line under the ladder while it holds. */
-.lhead .quiet { margin-left: auto; align-self: center; gap: 6px; min-height: 36px; padding: 0 10px; font: 500 var(--type-small) var(--font-ui); color: var(--text); }
-.lhead .quiet + .qlink { margin-left: 0; }
+.desklist .lhead { gap: 8px; }
+.desklist .lhead h1 { white-space: nowrap; }
+.lhead .qbtn { margin-left: auto; align-self: center; gap: 6px; min-height: 36px; padding: 0 8px; font: 500 var(--type-small) var(--font-ui); color: var(--text); white-space: nowrap; }
+.lhead .qbtn + .qlink { margin-left: 0; padding-inline: 10px; }
 .qline { flex: none; display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px var(--gutter); border-top: 1px solid var(--line); background: var(--raised); font: 400 13px/18px var(--font-ui); color: var(--text); }
 .qline > span { flex: 1; min-width: 0; }
 .qnote { margin: 4px var(--gutter); }
-@container (max-width: 376px) { .lhead .quiet .qt { display: none; } .lhead .quiet { width: 38px; padding: 0; justify-content: center; } .desklist .keys .x { display: none; } }
+@container (max-width: 399px) { .lhead .qlink > .num { display: none; } }
+.flat .band > small { display: none; }
+@container (max-width: 376px) { .lhead .qlink .qt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .lhead .qlink, .lhead .qbtn + .qlink { width: 38px; padding: 0; } .lhead .qbtn .qt { display: none; } .lhead .qbtn { width: 38px; padding: 0; justify-content: center; } .desklist .keys .x { display: none; } }
 .desklist { container-type: inline-size; }
 .medium .desklist .keys .x { display: none; }
+.desklist .keys { flex-wrap: nowrap; gap: 4px 10px; white-space: nowrap; }
+.desklist .keys > button { margin-left: auto; }
 /* The turns that came in since the person looked wait below the bands, behind the line that says so. */
 .desklist .newturn, .turnsheet .newturn { margin: 8px var(--gutter); }
 .newturn > button.ghost { flex: none; min-height: var(--control); padding: 0 10px; font: 600 var(--type-small) var(--font-ui); color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
@@ -2892,5 +2898,5 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .start > .btn.primary { flex: 1; min-width: 0; height: 52px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding: 0 14px; }
 .start > .btn.primary > span, .start > .btn.primary > small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .start > .btn.primary > small { font: 400 12px/16px var(--font-ui); opacity: 0.85; }
-.start > .quiet { flex: none; flex-direction: column; gap: 0; width: 62px; height: 52px; padding: 0; font: 500 11.5px/14px var(--font-ui); color: var(--text); white-space: nowrap; }
+.start > .qbtn { flex: none; flex-direction: column; gap: 0; width: 62px; height: 52px; padding: 0; font: 500 11.5px/14px var(--font-ui); color: var(--text); white-space: nowrap; }
 .flat .rungs a { height: 50px; }

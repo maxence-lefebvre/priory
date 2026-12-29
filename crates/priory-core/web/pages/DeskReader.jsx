@@ -60,20 +60,17 @@ const Context = ({ item, ask, kind, at, count }) => {
 };
 
 /**
- * How sure the agent is, under its words (docs/design/approve-by-confidence.md, slice 5): its pips
- * and their word with its rationale, or that it stated none, and why autopilot left the ask to the
- * person. The pips and rationale are the agent's; the rest is Priory's, in muted text.
+ * How sure the agent is, under its sentence (docs/design/approve-by-confidence.md, slice 5): its
+ * pips and their word, who stated it, or that it stated none, and why autopilot left the ask to
+ * the person. It is Priory's line, in muted text; the rationale stays in the agent's sentence.
  */
 const ConfidenceLine = ({ ask, item, agent }) => {
   const confidence = ask.confidence ?? item.confidence ?? null;
-  const rationale = ask.rationale ?? item.rationale ?? null;
   const left = item.autopilot_left ?? null;
-  const who = agent ?? "The agent";
   if (!ask.recommendation && !confidence && !left) return null;
   return (
     <div className="confline">
-      {confidence ? <p className="conf-says"><Pips confidence={confidence} word />{rationale ? <span className="said">{rationale}</span> : null}</p> : null}
-      <p className="pri">{confidence ? `Stated by ${who}${pipsOf(confidence) < 2 ? ", so no option is filled in for you." : "."}` : `${who} stated no confidence, so no option is filled in for you.`}</p>
+      <p className="pri conf-says">{confidence ? <><Pips confidence={confidence} word /><span>{`stated by ${agent ?? "the agent"}${pipsOf(confidence) < 2 ? ", so no option is filled in for you" : ""}`}</span></> : <span>{`${agent ?? "The agent"} stated no confidence, so no option is filled in for you.`}</span>}</p>
       {left ? <p className="pri"><Icon name="bot" size="s15" /><span>{`Autopilot left this to you: ${left}.`}</span></p> : null}
     </div>
   );
@@ -193,7 +190,7 @@ const DockMore = memo(function DockMore({ item, ask, order, title, writing, setW
     <>
       <span className="cmore">
         {!phone && write ? ghost("Write an answer", write) : null}
-        {seenButton ? ghost(<><Icon name="eye" size="s15" />Seen{phone ? null : <kbd>A</kbd>}</>, seen, { "data-action": "seen", "aria-label": "Seen: it stays, stops repeating, and sorts under what no one saw", "aria-keyshortcuts": "A" }) : null}
+        {seenButton ? ghost(<><Icon name="eye" size="s15" />Seen{phone ? null : <kbd>A</kbd>}</>, seen, { "data-action": "seen", title: "Seen: it stays, stops repeating, and sorts under what no one saw (A)", "aria-keyshortcuts": "A" }) : null}
         {!phone && putsLater ? ghost("Later", putsLater, { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
         {review ? <a hidden data-action="review" aria-keyshortcuts="R" href={review}>Review the diff</a> : null}
         {items.length ? <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} side="top" align="end">{items}</PopMenu> : null}
@@ -315,7 +312,7 @@ export const Reader = memo(function Reader({ item, ask, data, order, place, next
             <Context item={item} ask={ask} kind={kind} at={place.at} count={place.count} />
             {/* A long title is cut in its row and whole here. */}
             <h2 className="q" id="card-q" tabIndex={-1}>{item.kind === "todo" ? <TodoText item={item} /> : <Linked text={title} repo={repo} />}</h2>
-            {ask ? <><AskPanel ask={ask} by={by} />{gone ? null : <ConfidenceLine ask={ask} item={item} agent={agent} />}</> : <ItemBody item={item} tasks={tasks} title={title} by={by} />}
+            {ask ? <AskPanel ask={ask} by={by} sure={gone ? null : <ConfidenceLine ask={ask} item={item} agent={agent} />} /> : <ItemBody item={item} tasks={tasks} title={title} by={by} />}
             <SeenLine item={item} />
             {next && !gone ? <p className="then"><span>Then</span><KindIcon kind={turnKind(next, next.kind === "ask" ? data.listing?.asks?.find((each) => String(each.id) === String(next.id)) : null)} /><span>{turnTitle(next, null, tasks)}</span></p> : null}
           </div>

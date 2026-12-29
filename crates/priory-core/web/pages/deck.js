@@ -138,6 +138,9 @@ const forget = (call) => {
   seens.set(left);
 };
 
+// The turns whose Seen waits on its reply.
+const seeing = new Set();
+
 /**
  * Seen on a turn (docs/daemon/desk.md, Acknowledge): the daemon holds it for SEEN_HOLD_MS with its
  * `mark`, so it applies only to the alarm the person saw, and the reader moves on. The turn stays in
@@ -145,8 +148,11 @@ const forget = (call) => {
  */
 export async function see(item, order, title) {
   const key = cardKey(item);
+  // A second press while the first waits on its reply sends nothing.
+  if (seeing.has(key)) return false;
+  seeing.add(key);
   const call = crypto.randomUUID();
-  const { status, body } = await post("/api/ack", { kind: item.kind, id: item.id, mark: item.mark, call, hold_ms: SEEN_HOLD_MS }).catch(() => ({ status: 0, body: {} }));
+  const { status, body } = await post("/api/ack", { kind: item.kind, id: item.id, mark: item.mark, call, hold_ms: SEEN_HOLD_MS }).catch(() => ({ status: 0, body: {} })).finally(() => seeing.delete(key));
   if (status === 401) return refuse();
   noteOn(key, status === 200 ? null : writeRefusal(status, body, () => `Not marked seen: ${body.error || `the server answered ${status}`}.`));
   if (status !== 200) return false;

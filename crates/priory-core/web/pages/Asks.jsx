@@ -917,7 +917,7 @@ const AnswerSheet = memo(function AnswerSheet({ ask, task, locked, bound }) {
 });
 
 /** The Desk card's scroll part for `ask`: what the ask's page shows under its question, from the same parts. */
-export const AskPanel = memo(function AskPanel({ ask, by = null }) {
+export const AskPanel = memo(function AskPanel({ ask, by = null, sure = null }) {
   const { data: task, error: taskError } = useAskTask(ask);
   const { batch, read, error: batchError } = useGoBatch(ask);
   const owner = runnerOf(ask);
@@ -927,7 +927,7 @@ export const AskPanel = memo(function AskPanel({ ask, by = null }) {
       {sentNote(ask) ? <p className="sentline"><SentLine ask={ask} /></p> : null}
       {routedNote(ask) ? <p className="routednote"><Icon name="corner-down-right" size="s15" />{routedNote(ask)}</p> : null}
       <RiskLine ask={ask} /><Recommended ask={ask} card />
-      <AskSections ask={ask} task={task} taskError={taskError} batch={batch} batchRead={read} batchError={batchError} card by={by} notes={notes} />
+      <AskSections ask={ask} task={task} taskError={taskError} batch={batch} batchRead={read} batchError={batchError} card by={by} sure={sure} notes={notes} />
     </div>
   );
 });

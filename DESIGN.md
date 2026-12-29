@@ -619,11 +619,12 @@ open the row under it. A band steps through its own rows.
   opens with a byline in place of a heading: the agent's pixel face from the Work floor, its name,
   and "Agent on desktop", the run's agent from the task and the machine that holds it. When the ask gives a rationale, the
   agent's pick reads as its own sentence under the byline: "I recommend merge. CI is green." With
-  none, no line repeats the starred option. <a id="confidence"></a>Under the agent's words its
-  confidence: three 5 by 10 px pips filled to its level, high 3, medium 2 and low 1, then the word,
-  "Medium confidence", and its rationale in `--text`. Under it, in `--text-3`, "Stated by Builder."
-  At low confidence, or with none stated, it adds ", so no option is filled in for you", and the
-  recommended option keeps its star but not its fill. When autopilot left the ask to the person, a
+  none, no line repeats the starred option. <a id="confidence"></a>Under that sentence, in
+  `--text-3`, the agent's confidence: three 5 by 10 px pips filled to its level, high 3, medium 2
+  and low 1, the word, "Medium confidence", in `--text-2`, then "stated by Builder". At low
+  confidence it adds ", so no option is filled in for you"; with none stated the line says
+  "Builder stated no confidence, so no option is filled in for you." Then the recommended option
+  keeps its star but not its fill. When autopilot left the ask to the person, a
   line with the bot icon says why: "Autopilot left this to you: its confidence is medium and
   autopilot answers at high." A row shows the pips alone, before its sentence. A turn someone saw
   says "Seen by you 3 min ago. It stays here until it ends, and repeats no more." Words whose agent is unknown, such as an outside
