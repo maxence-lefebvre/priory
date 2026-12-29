@@ -1775,6 +1775,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
    page sits on the white ground; a wide page puts coverage, shares and tasks in a column beside it. */
 :is(.list, .panel):has(.hbody), :is(.list, .panel):has(.hbody) .titlebar, .scroll:has(> .hbody) { background: var(--surface); }
 .no-drawer > .list:has(.hbody) { flex: 1; }
+/* The feed holds its rows' screen-reader words, so they never stretch the page past its scroller. */
+.hbody { position: relative; }
 .htabs, .ctabs { display: flex; gap: 4px; height: auto; padding: 0; background: none; }
 .htabs button, .ctabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 11px; border-radius: var(--radius-md); font: 550 var(--type-small) var(--font-ui); color: var(--text); }
 .htabs button[aria-checked="true"], .ctabs button[aria-checked="true"] { background: var(--action-soft); color: var(--action-text); }

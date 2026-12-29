@@ -35,7 +35,7 @@ function draw(t, { size = "wide", flows = FLOWS, error = null } = {}) {
 
 test("each workflow draws its diagram, its history, its unattended paths and its steps as text", (t) => {
   const html = draw(t);
-  assert.match(html, /^<div class="list"><header class="titlebar"><div class="tbrow"><a class="tback" href="\/menu\?group=workflows">.*?Settings<\/a><h1>Flows<\/h1><span class="meta">\d+ workflows?<\/span><\/div><\/header><div class="panel" role="region" aria-label="Flows"><div class="scroll"><section class="sect flegend" aria-labelledby="legend-title">/);
+  assert.match(html, /^<div class="list"><header class="titlebar"><div class="tbrow"><a class="tback" href="\/menu\?group=workflows">.*?Settings<\/a><h1>Workflows<\/h1><span class="meta">\d+ workflows?<\/span><\/div><\/header><div class="panel" role="region" aria-label="Workflows"><div class="scroll"><section class="sect flegend" aria-labelledby="legend-title">/);
   assert.match(html, /<section class="sect flow" aria-labelledby="flow-ship_it"><h2 class="sh" id="flow-ship_it">ship it<span class="meta num">2 steps<\/span><\/h2><svg class="diagram"/);
   assert.match(html, /<g transform="translate\([\d.]+ [\d.]+\)" class="fnode k-irreversible"><title>merge: irreversible write, no approval<\/title>.*?<text x="75" y="39" text-anchor="middle" class="fl2">no approval<\/text>/);
   assert.match(html, /<svg class="ico flock" x="[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" viewBox="0 0 24 24" aria-hidden="true">/);
@@ -47,12 +47,12 @@ test("each workflow draws its diagram, its history, its unattended paths and its
 
 test("a phone draws Back to Settings over the page's head, and a factory with no workflow says where to add one", (t) => {
   const html = draw(t, { size: "compact", flows: { workflows: [], paths: [], irreversible: [] } });
-  assert.match(html, /^<div class="flat"><div class="top"><a class="back" href="\/menu\?group=workflows">.*Settings<\/a><span class="sp"><\/span><button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"[^>]*>.*?<\/button><\/div><div class="lhead"><h1>Flows<\/h1><\/div>/);
+  assert.match(html, /^<div class="flat"><div class="top"><a class="back" href="\/menu\?group=workflows">.*Settings<\/a><span class="sp"><\/span><button type="button" class="iconbtn srchbtn" data-action="search-open" aria-label="Search"[^>]*>.*?<\/button><\/div><div class="lhead"><h1>Workflows<\/h1><\/div>/);
   assert.match(html, /<p class="empty">This factory has no workflows\. Add one under <code>workflows\/<\/code>\.<\/p>/);
 });
 
 test("flows not read yet draw the page's head, and a failed first read names the flows with a Retry", (t) => {
-  assert.match(draw(t, { flows: null }), /^<div class="list"><header class="titlebar"><div class="tbrow"><a class="tback" href="\/menu\?group=workflows">.*?<\/a><h1>Flows<\/h1><\/div><\/header><div class="panel" role="region" aria-label="Flows"><\/div><\/div>$/);
+  assert.match(draw(t, { flows: null }), /^<div class="list"><header class="titlebar"><div class="tbrow"><a class="tback" href="\/menu\?group=workflows">.*?<\/a><h1>Workflows<\/h1><\/div><\/header><div class="panel" role="region" aria-label="Workflows"><\/div><\/div>$/);
   const html = draw(t, { flows: null, error: Object.assign(new Error("/api/flows answered 500"), { path: "/api/flows", status: 500 }) });
-  assert.match(html, /<div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the flows<\/h2><p>The server answered 500\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/flows, 500\.<\/p><\/div>/);
+  assert.match(html, /<div class="pagestate" role="alert"><svg[^]*?<\/svg><h2>Could not load the workflows<\/h2><p>The server answered 500\. Check that <code>priory serve<\/code> or the daemon runs, then retry\.<\/p><div class="acts"><button type="button" class="btn primary">Retry<\/button><a class="btn secondary" href="\/">Open the Desk<\/a><\/div><p class="more">Details: GET \/api\/flows, 500\.<\/p><\/div>/);
 });

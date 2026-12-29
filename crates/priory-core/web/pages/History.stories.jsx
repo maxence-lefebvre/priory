@@ -288,3 +288,15 @@ export const UnroutedPhone = { args: { href: "/history?kind=unrouted" }, globals
 
 /** Unrouted on a wide screen. */
 export const UnroutedWide = { args: { href: "/history?kind=unrouted" }, globals: { viewport: { value: "wide" } }, parameters: { seed: seeded(page(ITEMS)) }, play: routeLine };
+
+/** On a phone the feed scrolls inside its panel: its rows' screen-reader words never make the page taller than the screen. */
+export const PhoneFits = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { seed: seeded(page(ITEMS, true)) },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll(".hfeed .hrow").length).toBeGreaterThan(3));
+    const scroller = canvasElement.querySelector(".scroll:has(> .hbody)");
+    await expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    await expect(document.documentElement.scrollHeight).toBeLessThanOrEqual(innerHeight + 1);
+  },
+};
