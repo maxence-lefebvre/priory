@@ -202,6 +202,7 @@ Each item:
 | `planned` | string | A `held` item whose hold is [planned](../daemon/desk.md#planned-holds): the `root` of its chain in the desk's `planned`. Such an item never ranks. Other items have none |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The item's [snooze](#snooze) |
 | `acknowledged_by`, `acknowledged_at` | string or null | Who [acknowledged](../daemon/desk.md#acknowledge) the item and when, as RFC 3339 UTC, or null while no one did since it last came back |
+| `mark` | string | An alarm's or a warning's occurrence: it changes each time the item comes back. `POST /api/ack` takes it back as `mark`. Other items have none |
 | `pending_seen` | object | While a Seen of an alarm or a warning is held, as `pending_handover`. Other items have none |
 | `returned` | object | An item that came back when the cause that folded it cleared: `cause` and `at`, as the desk's `returned` lists them. Other items have none |
 | `turn` | object | [Whose turn it is](#turn): an `ask` item's from its ask; a `blocked`, `failed`, `held`, `batch`, `queue`, `retired` or `worktree` item's from its task; a `report` item's `you` for the newest unread report of its source and `nobody` for an older one; any other item's from its kind. Folded items carry none |

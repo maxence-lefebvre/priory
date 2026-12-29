@@ -217,7 +217,8 @@ The daemon answers an ask with its recommendation when all of these hold:
    has.
 3. `--lane` names its task's lane, or no lane was named.
 4. Its task is not held, nor to be held after this turn.
-5. It is neither snoozed nor with a lead. A new ask is answered before a lead is called.
+5. It is neither snoozed nor with a lead, and no person took it back from its lead at its revision.
+   A new ask is answered before a lead is called.
 6. Its agent did not set `review`.
 7. Its recommended option does not start with `I `, as in `I closed #8`: such an option says that a
    person did something, which only that person knows.

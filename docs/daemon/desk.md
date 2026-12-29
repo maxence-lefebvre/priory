@@ -562,7 +562,8 @@ it in `pending_acts` and applies it at its deadline, also after a restart, unles
 `DELETE /api/ack/{call}` withdraws it first. Until then the item's `pending_seen` holds its `call`,
 `person`, `due` and `left_ms`, so every device shows the undo. A Seen that the item can no longer
 take at its deadline, such as one whose item left the desk, is refused and posts a report line
-([serve-writes.md](../reference/serve-writes.md#held-seen-and-hand-over)).
+([serve-writes.md](../reference/serve-writes.md#held-seen-and-hand-over)). A held Seen keeps the item's `mark`, so an
+alarm that came back as a new one before the deadline is refused too: the person never saw it.
 
 ## Returned from a fold
 

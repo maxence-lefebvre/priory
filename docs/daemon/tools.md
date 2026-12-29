@@ -566,10 +566,11 @@ from the same check, so the web view disables the button with the reason. `POST 
 hands several asks over, each answered alone, and a hand-over with `hold_ms` waits for its undo, as
 [serve-writes.md](../reference/serve-writes.md#held-seen-and-hand-over) says.
 
-`POST /api/asks/{id}/takeback` takes a routed ask back. The daemon clears the ask's lead, ends the
-lead task, and records `factory.desk.taken_back`
+`POST /api/asks/{id}/takeback` takes a routed ask back. The daemon clears the ask's lead, drops
+each lead task of the ask that has no live run, refuses a hand-over held on it, and records `factory.desk.taken_back`
 ([trace-schema.md](../trace-schema.md#factorydesktaken_back)). The ask keeps its revision, so it
-does not jump up the desk. A lead that answers it after that is refused, and ends `skipped`.
+does not jump up the desk. A lead task that was running goes on, and its answer is refused, so it
+ends `skipped`. Autopilot leaves the ask to the person until it is handed over again.
 
 Only a person runs `handover`: a run's shell is refused. Another runner's ask is refused too, since
 only that runner routes it.

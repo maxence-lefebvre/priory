@@ -437,7 +437,8 @@ A person handed an open ask to its task's lead (see
 
 ## `factory.desk.taken_back`
 
-A person took a routed ask back from its lead, whose task then ended (see
+A person took a routed ask back from its lead. Its lead tasks with no live run were dropped, and a
+running one goes on to an answer that is refused (see
 [tools.md](daemon/tools.md#hand-an-ask-to-the-lead)). It has the fields of
 `factory.desk.handed_over`: `lead` is the lead that no longer answers it.
 
