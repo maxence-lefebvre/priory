@@ -454,48 +454,42 @@ fn resume_say_cancel_and_revive_through_their_endpoints_do_what_their_cli_verbs_
 }
 
 #[test]
-fn a_say_that_resumes_gives_no_second_copy_of_words_a_cut_run_typed_or_its_copy_carries() {
+fn a_say_that_resumes_gives_no_second_copy_of_words_a_cut_runs_copy_carries() {
     let mut setup = Setup::new("web-say-resume-copy", SERVE);
     setup.seed();
     succeeded(&setup.priory(&["pause"]));
-    // Task 1's say was typed and its run ended before the submit, so its copy waits. Task 2's
-    // say is still typed into a run whose end the daemon has not read yet.
+    // Task 1's say was typed and its run ended before the submit, so its copy waits.
     setup
         .db()
         .execute_batch(&format!(
-            "UPDATE tasks SET state = 'blocked', reason = 'run 1 exited' WHERE id IN (1, 2);
+            "UPDATE tasks SET state = 'blocked', reason = 'run 1 exited' WHERE id = 1;
              INSERT INTO runs (task, step, tmux, session, ready, ended, ended_as)
-               VALUES (1, 'implement', 'priory-1', 's1', 1, '2026-11-17T10:00:00Z', 'exited'),
-                      (2, 'implement', 'priory-2', 's2', 1, '2026-11-17T10:00:00Z', 'exited');
+               VALUES (1, 'implement', 'priory-1', 's1', 1, '2026-11-17T10:00:00Z', 'exited');
              INSERT INTO outbox (task, text, state) VALUES
                (1, 'A person says: rebase on main', 'uncertain'),
-               (1, '{RESENT}A person says: rebase on main', 'queued'),
-               (2, 'A person says: rebase on main', 'attempted');
+               (1, '{RESENT}A person says: rebase on main', 'queued');
              INSERT INTO outbox_resent (outbox, copy)
                SELECT min(id), max(id) FROM outbox WHERE task = 1;",
             RESENT = "Priory typed the prompt below once already. "
         ))
         .unwrap();
     let address = setup.start(&["daemon", &setup.factory()]);
-    let queued = |task: i64| -> i64 {
-        setup
-            .db()
-            .query_row(
-                "SELECT count(*) FROM outbox WHERE task = ?1 AND state IN ('queued', 'attempted')
-                   AND instr(text, 'rebase on main') > 0",
-                [task],
-                |row| row.get(0),
-            )
-            .unwrap()
-    };
     let rebase = r#"{"text": "rebase on main", "resume": true}"#;
 
-    for task in [1, 2] {
-        let said = post(&address, &format!("/api/tasks/{task}/say"), "", rebase);
-        assert_eq!(said.0, 200, "{}", said.1);
-        assert!(said.1.contains("already has this say queued"), "{}", said.1);
-        assert_eq!(queued(task), 1, "task {task}");
-    }
+    let said = post(&address, "/api/tasks/1/say", "", rebase);
+
+    assert_eq!(said.0, 200, "{}", said.1);
+    assert!(said.1.contains("already has this say queued"), "{}", said.1);
+    let queued: i64 = setup
+        .db()
+        .query_row(
+            "SELECT count(*) FROM outbox WHERE task = 1 AND state = 'queued'
+               AND instr(text, 'rebase on main') > 0",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(queued, 1);
 }
 
 #[test]

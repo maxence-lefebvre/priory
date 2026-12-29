@@ -540,6 +540,50 @@ mod tests {
     }
 
     #[test]
+    fn a_say_that_resumes_queues_no_second_copy_of_words_typed_and_not_submitted() {
+        let (mut db, mut entering) = pasted_into_a_gone_session("A person says: rebase.", false);
+        db.execute_batch(
+            "INSERT INTO says (outbox, said) VALUES (1, 'A person says: rebase.');
+             INSERT INTO outbox_typed (outbox, step) VALUES (1, 'implement');
+             UPDATE tasks SET state = 'blocked', reason = 'run 1 exited';",
+        )
+        .unwrap();
+        let factory = Factory::default();
+        let trace = crate::trace::Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: None,
+            usage: |_, _| None,
+        };
+        let rebase: crate::tools::Act =
+            serde_json::from_str(r#"{"act": "say", "task": 1, "text": "rebase.", "resume": true}"#)
+                .unwrap();
+        let copies = |db: &Connection| -> i64 {
+            db.query_row(
+                "SELECT count(*) FROM outbox WHERE state IN ('queued', 'attempted')
+                   AND instr(text, 'rebase.') > 0",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+
+        // Pressed while the cut run's end is unread, and again once its copy waits.
+        let typed = crate::tools::act(&mut db, &rebase, &trace).unwrap().0;
+        assert!(typed.unwrap().contains("already has this say queued"));
+        db.execute("UPDATE tasks SET state = 'blocked'", [])
+            .unwrap();
+        end_run(&db);
+        due(&mut entering);
+        entering.tick(&db, &factory).unwrap();
+        let copied = crate::tools::act(&mut db, &rebase, &trace).unwrap().0;
+
+        assert!(copied.unwrap().contains("already has this say queued"));
+        assert_eq!(copies(&db), 1, "only the copy carries the words");
+    }
+
+    #[test]
     fn a_compact_whose_enter_fails_turns_uncertain_once_its_run_ends() {
         let (db, mut entering) = pasted_into_a_gone_session("/compact the plan", true);
 
