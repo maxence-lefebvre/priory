@@ -509,7 +509,8 @@ See [previews.md](../daemon/previews.md) for what a preview does, and
 <!-- /keys -->
 
 `priory check` refuses a `listen` that is neither loopback nor tailnet, one with port 0, and one
-that shares its port with `[serve] listen`, since the app would then share the web view's origin.
+that shares its port with `[serve] listen`, since the app would then share the web view's origin, and a
+`secrets` name that `factory.toml` does not declare.
 It refuses a `command` as it refuses a step's `record` command.
 
 ## `[webhooks.github]`
@@ -1330,6 +1331,8 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[preview] listen` <address> names no port: a person opens it at a fixed one `` | `listen` has port 0 |
 | `` `[preview] listen` <address> shares its port with `[serve] listen`: the app would share the web view's origin `` | `listen` has the port of `[serve] listen` |
 | `` `[preview] command`: <path> is not a file in the factory folder `` | As for a step's `record` command, which [workflows.md](workflows.md#errors-from-priory-check) lists |
+| `` `[preview]` names secret `<secret>`, which `factory.toml` does not declare `` | `[preview] secrets` names no `[secrets.<name>]` |
+| `` `[preview]` gets `<variable>` from both secret `<a>` and secret `<b>` `` | Two names of `[preview] secrets` share an `as` |
 | `` `[slack.shortcut] users` is empty, so nobody could use the shortcut `` | `users = []` |
 | `` `[slack.shortcut] users` `<id>` is not a Slack user id such as U0123ABCD `` | A `users` entry that is not `U` or `W` then capital letters and digits, such as a display name |
 | `` `[links]` `<regex>` is not a regex: <reason> `` | A `[links]` key the regex crate refuses |

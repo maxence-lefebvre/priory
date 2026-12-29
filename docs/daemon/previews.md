@@ -1,7 +1,8 @@
 # Previews
 
 A preview runs a task's app so a person can try the change, such as from a phone, before reading
-the diff. `priory preview TASK` starts it, and the daemon stops it by itself. The design is later
+the diff. `priory preview TASK` starts it and waits until the app runs, or prints why it did not and exits
+1. The daemon stops it by itself. The design is later
 slice 2 of [reviewer-evidence.md](../design/reviewer-evidence.md). To set one up, see
 [How to preview a task's app](../previewing-a-task.md).
 
@@ -13,6 +14,14 @@ Only a person starts or stops a preview. Three checks keep it from a run, each o
 2. The [tool guard](guard.md) denies `priory preview` in an agent's shell command.
 3. The daemon reads which process sent the line, and refuses one that runs inside a run, as it
    refuses an answer. So a run that unsets its variables is refused too.
+
+The app is no person either. It runs with `PRIORY_PREVIEW` set, in a systemd scope of the agents'
+slice. The `priory` command refuses every person's verb where `PRIORY_PREVIEW` is set. The daemon
+refuses a person's line from the app, from a process under it, and from any process in its scope,
+even one that cleared its environment and left its process group.
+
+A runner with no systemd user manager has no such scope, so it starts no preview, and says why.
+A task whose workflow has a `sandbox` gets no preview either: the app would run outside the jail.
 
 No MCP tool and no hook line starts a preview, and the server has no endpoint for one. So an agent
 cannot start a process that outlives its turn.
@@ -38,8 +47,12 @@ the secret's SHA-256, and the address an earlier start printed stops working.
 Opening the address sets an `HttpOnly`, `SameSite=Strict` cookie that holds the secret, and goes to
 `/`. Every other request needs that cookie, or it gets `403`. The proxy takes the cookie out
 before the request reaches the app. It refuses `CONNECT` and a target that is not a path, so a
-request cannot name another host or port. It checks the cookie once per connection: a client that
-keeps its connection open sends its next requests on it unchecked, as the same client.
+request cannot name another host or port. It serves one request per connection, and asks the app to
+close the connection after it, so every request is checked. Only a connection that upgrades, such as
+a WebSocket, stays open, and a new secret closes it.
+
+The proxy serves at most 64 connections at once and closes the ones past that. A client gets 10
+seconds for its whole request head, or it gets `408`.
 
 `listen` must be a loopback or a tailnet address, never a wider one, so the tailnet decides who
 reaches it and the secret decides who gets in. Its port must differ from `[serve] listen`'s.
@@ -54,6 +67,12 @@ An agent wrote the app, so the preview assumes it is hostile. Here is what it ca
 - The web view's server on loopback. Without the token it gets `401` on every `/api` path, and a
   write from its page gets `403` from the Origin rule.
 - What its page does in the person's browser, on the preview's own origin.
+- The cookies the browser holds for the same host, as other services on the machine set them.
+  Cookies ignore ports, so the browser sends them to the app too.
+- The secret. Count it as known to the app: the app can set and read cookies on the same host,
+  and the person's browser sends the preview's cookie to any port of it.
+- The agent's live folder. The app runs in the task's worktree, so a file it writes there can end
+  up in the run's next commit. Read the diff after a preview.
 
 Here is what keeps the web view's token and origin out of its reach:
 
@@ -63,20 +82,28 @@ Here is what keeps the web view's token and origin out of its reach:
 - The web view sends no cookie, so a cookie the app sets on the same host carries nothing of the
   view's.
 
+Previews share one origin, the `[preview] listen` address. A service worker, a cached page or a
+local storage value that one task's app leaves in the browser meets the next task's app. Clear the
+site's data in the browser between previews of untrusted changes.
+
 ## When it stops
 
 The daemon stops a preview when:
 
 - 15 minutes pass without a request through the proxy;
 - the task is `done`, `failed` or `dropped`, or its worktree is gone;
-- the app's command exits;
+- the app's command exits, with its last line of output in the reason;
 - a person runs `priory preview TASK --stop`;
 - the factory no longer has a `[preview]` table.
 
 The app runs in a process group of its own, led by a shell that reads a pipe from the daemon. When
 the daemon ends, even by a crash, the pipe closes and the shell kills the whole group. A daemon that
-starts again also kills the group each preview it finds in its state left, and marks the preview
-stopped. A process of the app that leaves its group, such as with `setsid`, escapes both.
+starts again also kills the group each preview it finds in its state left, when its leader is still
+the process that started then, and marks the preview stopped. A stop also kills every process left
+in the preview's scope.
+
+The app's empty home is `previews/<id>.home` in Priory's home, and its output goes to
+`previews/<id>.log`, which keeps the first 1 MB. The daemon removes both when the preview stops.
 
 ## Limits
 

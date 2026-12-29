@@ -4,7 +4,7 @@ use super::*;
 use std::io::{Read as _, Write as _};
 
 /// An app that records its process and environment, then serves its worktree on `PORT`.
-const APP: &str = "#!/bin/sh\nhere=$(dirname \"$0\")\necho $$ > \"$here/app.pid\"\nenv > \"$here/app.env\"\n\
+const APP: &str = "#!/bin/sh\nhere=$(dirname \"$0\")\nenv > \"$here/app.env\"\necho $$ > \"$here/app.pid\"\n\
 exec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n";
 
 const TOKEN_VALUE: &str = "fake-serve-token-for-previews";
@@ -12,7 +12,15 @@ const TOKEN_VALUE: &str = "fake-serve-token-for-previews";
 impl Setup {
     /// A factory with a preview on a free loopback port, and task 1 running, held at its turn.
     fn previewing(name: &str) -> (Setup, u16) {
+        Setup::previewing_with(name, APP, false)
+    }
+
+    /// As `previewing`, with the app `script`, and with no systemd user manager when `bare`.
+    fn previewing_with(name: &str, script: &str, bare: bool) -> (Setup, u16) {
         let mut setup = Setup::new(name);
+        if bare {
+            fs::write(setup.dir.join("fake/no-systemd"), "").unwrap();
+        }
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -26,7 +34,11 @@ impl Setup {
         )
         .unwrap();
         let app = setup.dir.join("factory/app");
-        fs::write(&app, APP).unwrap();
+        let script = script
+            .replace("@PRIORY@", env!("CARGO_BIN_EXE_priory"))
+            .replace("@HOME@", &setup.dir.join("home").display().to_string())
+            .replace("@DB@", &setup.dir.join("priory.db").display().to_string());
+        fs::write(&app, script).unwrap();
         fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
         setup.calls(&[result("passed")]);
         setup.hold("hold-call");
@@ -161,9 +173,18 @@ fn a_preview_serves_its_app_only_behind_its_secret_and_stops_on_request() {
     ask_until(port, &get("/README.md", Some(&again)), 200);
     assert_eq!(setup.app(), app, "a second start keeps the app");
 
+    let files = setup.dir.join("home/previews");
+    assert!(files.join("1.home").is_dir());
+    assert!(files.join("1.log").is_file());
+
     let stopped = setup.priory(&["preview", "1", "--stop"]);
     assert!(stopped.status.success(), "{stopped:?}");
     until_gone(app);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while files.join("1.home").exists() || files.join("1.log").exists() {
+        assert!(Instant::now() < deadline, "the preview's home or log stays");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let deadline = Instant::now() + Duration::from_secs(60);
     while std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
         assert!(Instant::now() < deadline, "the preview still listens");
@@ -272,5 +293,80 @@ fn a_factory_without_a_preview_table_previews_nothing() {
         String::from_utf8_lossy(&refused.stderr),
         "priory preview: the factory has no `[preview]` table: add one to factory.toml to preview a task\n"
     );
+    setup.release("hold-call");
+}
+
+/// An app that, before it serves, sends a person's line as itself, and again from a child with an
+/// empty environment but for the daemon's home.
+const PERSON: &str = "#!/bin/sh\nhere=$(dirname \"$0\")\n\
+PRIORY_HOME=@HOME@ PRIORY_DB=@DB@ @PRIORY@ cancel 1 > \"$here/itself.out\" 2>&1\n\
+env -i PRIORY_HOME=@HOME@ PRIORY_DB=@DB@ @PRIORY@ cancel 1 > \"$here/cleared.out\" 2>&1\n\
+env > \"$here/app.env\"\necho $$ > \"$here/app.pid\"\n\
+exec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n";
+
+#[test]
+fn the_app_and_a_child_with_an_empty_environment_are_no_person() {
+    let (setup, port) = Setup::previewing_with("preview-no-person", PERSON, false);
+
+    let secret = setup.preview();
+    setup.app();
+
+    let itself = fs::read_to_string(setup.dir.join("factory/itself.out")).unwrap();
+    assert_eq!(
+        itself,
+        "priory cancel: only a person runs it, and this shell is a preview's app (PRIORY_PREVIEW is set)\n"
+    );
+    let cleared = fs::read_to_string(setup.dir.join("factory/cleared.out")).unwrap();
+    assert!(
+        cleared.starts_with(
+            "priory cancel: cancel: only a person calls it, and this call comes from a run"
+        ),
+        "{cleared}"
+    );
+    assert!(
+        cleared.contains("(it runs in a preview's app)"),
+        "{cleared}"
+    );
+    ask_until(port, &get("/README.md", Some(&secret)), 200);
+    assert_ne!(
+        setup.rows("tasks")[0][4],
+        "dropped",
+        "the app dropped the task"
+    );
+    // The fake systemd-run passes the slice it was given to the app, as a scope would put it there.
+    let env = fs::read_to_string(setup.dir.join("factory/app.env")).unwrap();
+    assert!(env.lines().any(|line| line == "PRIORY_PREVIEW=1"), "{env}");
+    assert!(
+        env.lines().any(|line| line.starts_with("FAKE_SCOPE=") && line.ends_with(".slice")),
+        "{env}"
+    );
+    setup.release("hold-call");
+}
+
+#[test]
+fn a_runner_without_systemd_starts_no_preview_and_says_why() {
+    let (setup, port) = Setup::previewing_with("preview-no-systemd", APP, true);
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let refused = loop {
+        let output = setup.priory(&["preview", "1"]);
+        let listens = !String::from_utf8_lossy(&output.stderr).contains("no priory daemon");
+        if listens || Instant::now() > deadline {
+            break output;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.starts_with("priory preview: task 1's preview did not start: this runner has no systemd user manager"),
+        "{stderr}"
+    );
+    assert!(
+        !setup.dir.join("factory/app.pid").exists(),
+        "an app started"
+    );
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
     setup.release("hold-call");
 }
