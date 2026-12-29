@@ -103,8 +103,14 @@ fn a_runner_that_names_no_detail_feature_gets_no_want_and_its_page_says_so() {
     let (a, _b, address) = waiting_on_a("older-details", ["", ON]);
     logged(&a, "priory.runner.alive", json!({ "runner": "a" }));
 
-    let page = until_page(&address, NAMED, |page| page["detail"]["state"] == "older");
+    // The claim can show before the post: wait for both, so the page is the one a person reads.
+    let page = until_page(&address, NAMED, |page| {
+        page["detail"]["state"] == "older" && page["posted"].is_string()
+    });
 
-    assert!(page["posted"].is_string(), "the post still shows: {page}");
+    assert!(
+        page["prompts"].is_null(),
+        "no detail from an older runner: {page}"
+    );
     assert!(on_log(&a, "priory.task.detail.wanted").is_empty());
 }
