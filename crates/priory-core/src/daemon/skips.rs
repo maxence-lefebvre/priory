@@ -85,11 +85,30 @@ impl Skips {
         db: &mut Connection,
         name: &'static str,
         busy: bool,
+        now: Timestamp,
         step: impl FnOnce(&mut Connection) -> Result<T, E>,
         due: impl FnOnce(&Connection) -> rusqlite::Result<Option<Timestamp>>,
     ) -> Result<T, E> {
+        let (value, miss) = self.attempt(db, name, busy, now, step, due)?;
+        if let Some(miss) = miss {
+            eprintln!("{miss}");
+        }
+        Ok(value)
+    }
+
+    /// Runs part `name` as `run` does, and returns the line that names a miss, if it found one.
+    fn attempt<T: Default, E: From<rusqlite::Error>>(
+        &mut self,
+        db: &mut Connection,
+        name: &'static str,
+        busy: bool,
+        now: Timestamp,
+        step: impl FnOnce(&mut Connection) -> Result<T, E>,
+        due: impl FnOnce(&Connection) -> rusqlite::Result<Option<Timestamp>>,
+    ) -> Result<(T, Option<String>), E> {
+        let _ = now;
         let Some(running) = self.begin(db, name, busy)? else {
-            return Ok(T::default());
+            return Ok((T::default(), None));
         };
         let value = match step(db) {
             Ok(value) => value,
@@ -102,8 +121,8 @@ impl Skips {
             true => due(db)?,
             false => None,
         };
-        self.end(db, running, due)?;
-        Ok(value)
+        let miss = self.end(db, running, due)?;
+        Ok((value, miss))
     }
 
     /// Drops what part `running` read, as after an error: it runs again in the next pass.
@@ -155,17 +174,17 @@ impl Skips {
         db: &Connection,
         running: Running,
         due: Option<Timestamp>,
-    ) -> rusqlite::Result<()> {
+    ) -> rusqlite::Result<Option<String>> {
         let Some((recording, marks)) = running.recording else {
-            return Ok(());
+            return Ok(None);
         };
         let read = recording.finish(db);
-        if running.skippable && db.total_changes() != running.changes {
-            eprintln!(
+        let miss = (running.skippable && db.total_changes() != running.changes).then(|| {
+            format!(
                 "priory daemon: a full pass found work in {} that the passes before it skipped",
                 running.name
-            );
-        }
+            )
+        });
         let used = match &read {
             Some(read) => marks.used(db, read)?,
             None => None,
@@ -188,16 +207,27 @@ impl Skips {
                 self.kept.remove(running.name);
             }
         }
-        Ok(())
+        Ok(miss)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::SignedDuration;
+
+    fn seconds(at: Timestamp, seconds: i64) -> Timestamp {
+        at + SignedDuration::from_secs(seconds)
+    }
 
     /// A part that counts the open snoozes, and how often it ran.
-    fn snoozes(skips: &mut Skips, db: &mut Connection, ran: &mut u32, due: Option<Timestamp>) {
+    fn snoozes(
+        skips: &mut Skips,
+        db: &mut Connection,
+        ran: &mut u32,
+        now: Timestamp,
+        due: Option<Timestamp>,
+    ) {
         let read = |db: &mut Connection| {
             *ran += 1;
             db.query_row(
@@ -207,7 +237,7 @@ mod tests {
             )
         };
         skips
-            .run(db, "snoozes", false, read, |_| Ok(due))
+            .run(db, "snoozes", false, now, read, |_| Ok(due))
             .expect("the part runs");
     }
 
@@ -221,6 +251,27 @@ mod tests {
         .expect("a snooze is stored");
     }
 
+    /// A part that stores a snooze when `write` says so, a change no count shows, and the line
+    /// of the miss it found, if any.
+    fn writes(
+        skips: &mut Skips,
+        db: &mut Connection,
+        write: bool,
+        now: Timestamp,
+        due: Option<Timestamp>,
+    ) -> Option<String> {
+        let step = |db: &mut Connection| {
+            if write {
+                snooze(db);
+            }
+            db.query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
+        };
+        let (_, miss) = skips
+            .attempt(db, "writes", false, now, step, |_| Ok(due))
+            .expect("the part runs");
+        miss
+    }
+
     #[test]
     fn a_part_runs_again_only_after_a_write_to_a_table_it_read() {
         let mut db = state::memory();
@@ -229,18 +280,18 @@ mod tests {
         let mut ran = 0;
         for second in 0..3 {
             skips.pass(true, start + Duration::from_secs(second), at);
-            snoozes(&mut skips, &mut db, &mut ran, None);
+            snoozes(&mut skips, &mut db, &mut ran, at, None);
         }
         assert_eq!(ran, 1, "the passes after the first skip it");
 
         snooze(&db);
         skips.pass(true, start + Duration::from_secs(3), at);
-        snoozes(&mut skips, &mut db, &mut ran, None);
+        snoozes(&mut skips, &mut db, &mut ran, at, None);
         assert_eq!(ran, 2, "a new snooze makes it run");
 
         skips.pass(true, start + Duration::from_secs(4), at);
         snooze(&db);
-        snoozes(&mut skips, &mut db, &mut ran, None);
+        snoozes(&mut skips, &mut db, &mut ran, at, None);
         assert_eq!(ran, 3, "a write earlier in the same pass makes it run");
     }
 
@@ -248,19 +299,110 @@ mod tests {
     fn a_part_runs_at_its_due_time_with_nothing_changed() {
         let mut db = state::memory();
         let (start, at) = (Instant::now(), Timestamp::now());
-        let due = at + jiff::SignedDuration::from_secs(10);
+        let due = seconds(at, 10);
         let mut skips = Skips::default();
         let mut ran = 0;
         for second in [0, 5, 9] {
-            let later = at + jiff::SignedDuration::from_secs(second);
+            let later = seconds(at, second);
             skips.pass(true, start + Duration::from_secs(second as u64), later);
-            snoozes(&mut skips, &mut db, &mut ran, Some(due));
+            snoozes(&mut skips, &mut db, &mut ran, later, Some(due));
         }
         assert_eq!(ran, 1);
 
         skips.pass(true, start + Duration::from_secs(10), due);
-        snoozes(&mut skips, &mut db, &mut ran, None);
+        snoozes(&mut skips, &mut db, &mut ran, due, None);
         assert_eq!(ran, 2, "it runs at its due time");
+    }
+
+    #[test]
+    fn a_part_due_after_its_pass_began_runs_in_that_pass() {
+        let mut db = state::memory();
+        let (start, at) = (Instant::now(), Timestamp::now());
+        let due = seconds(at, 10);
+        let mut skips = Skips::default();
+        let mut ran = 0;
+        skips.pass(true, start, at);
+        snoozes(&mut skips, &mut db, &mut ran, at, Some(due));
+
+        // The pass began a second before the due time, and reached the part 2 s later.
+        skips.pass(true, start + Duration::from_secs(9), seconds(at, 9));
+        snoozes(&mut skips, &mut db, &mut ran, seconds(at, 11), None);
+        assert_eq!(ran, 2, "the part's own clock says it is due");
+    }
+
+    #[test]
+    fn a_full_pass_names_no_miss_for_work_that_came_due_after_the_pass_began() {
+        let mut db = state::memory();
+        let (start, at) = (Instant::now(), Timestamp::now());
+        let due = seconds(at, 29);
+        let mut skips = Skips::default();
+        skips.pass(true, start, at);
+        writes(&mut skips, &mut db, false, at, Some(due));
+
+        skips.pass(true, start + FULL, seconds(at, 28));
+        let miss = writes(&mut skips, &mut db, true, seconds(at, 30), None);
+        assert_eq!(miss, None);
+    }
+
+    #[test]
+    fn a_full_pass_names_the_miss_of_a_change_no_count_shows() {
+        let mut db = state::memory();
+        let (start, at) = (Instant::now(), Timestamp::now());
+        let due = seconds(Timestamp::now(), 3600);
+        let mut skips = Skips::default();
+        skips.pass(true, start, at);
+        writes(&mut skips, &mut db, false, at, Some(due));
+
+        skips.pass(true, start + FULL, seconds(at, 30));
+        let miss = writes(&mut skips, &mut db, true, seconds(at, 30), None);
+        assert!(
+            miss.is_some_and(|miss| miss.contains(&due.to_string())),
+            "the line names the due time it kept"
+        );
+    }
+
+    #[test]
+    fn a_full_pass_names_no_miss_for_a_dialog_that_joins_the_desk_during_the_tick() {
+        let mut db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 'a', 'running', 'cli', 's');
+             INSERT INTO runs (id, task, step, tmux, session) VALUES (1, 1, 'a', 't', 's');
+             INSERT INTO outbox (task, run, text, state) VALUES (1, 1, 'go on', 'queued');",
+        )
+        .unwrap();
+        let wall = Timestamp::now();
+        let due = Timestamp::from_second(wall.as_second() + 2).unwrap();
+        let since = seconds(due, -30).strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
+        db.execute(
+            "INSERT INTO run_dialogs (run, since) VALUES (1, ?1)",
+            [since],
+        )
+        .unwrap();
+        let every = Duration::from_secs(30 * 60);
+        let tick = |skips: &mut Skips, db: &mut Connection, now: Timestamp| {
+            let step = |db: &mut Connection| crate::repeat::tick(db, every, now);
+            let next = |db: &Connection| crate::repeat::next(db, every, now);
+            skips
+                .attempt(db, "repeat::tick", false, now, step, next)
+                .unwrap()
+                .1
+        };
+        let (start, mut skips) = (Instant::now(), Skips::default());
+        skips.pass(true, start, wall);
+        assert_eq!(tick(&mut skips, &mut db, wall), None);
+        while Timestamp::now() < due {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        // The tick read its clock just before the dialog's due second, and its statements after.
+        let now = due - SignedDuration::from_millis(1);
+        skips.pass(true, start + FULL, now);
+        assert_eq!(tick(&mut skips, &mut db, now), None);
+        let told: i64 = db
+            .query_row("SELECT count(*) FROM repeats", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(told, 1, "the tick began the dialog's repeat");
     }
 
     #[test]
@@ -271,7 +413,7 @@ mod tests {
         let mut ran = 0;
         for second in 0..5 {
             skips.pass(false, start + Duration::from_secs(second), at);
-            snoozes(&mut skips, &mut db, &mut ran, None);
+            snoozes(&mut skips, &mut db, &mut ran, at, None);
         }
         assert_eq!(ran, 5);
     }
@@ -284,7 +426,7 @@ mod tests {
         let mut ran = 0;
         for second in [0, 1, FULL.as_secs() - 1, FULL.as_secs()] {
             skips.pass(true, start + Duration::from_secs(second), at);
-            snoozes(&mut skips, &mut db, &mut ran, None);
+            snoozes(&mut skips, &mut db, &mut ran, at, None);
         }
         assert_eq!(
             ran, 2,
@@ -308,7 +450,7 @@ mod tests {
                 })
             };
             skips
-                .run(&mut db, "uncounted", false, read, |_| Ok(None))
+                .run(&mut db, "uncounted", false, at, read, |_| Ok(None))
                 .unwrap();
         }
         assert_eq!(ran, 3);

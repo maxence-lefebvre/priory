@@ -670,6 +670,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             &mut db,
             "summarize",
             busy,
+            stall::clock(),
             |db| summarize(db, &trace, &summaries, &mut summarizing, counter),
             |_| Ok(None),
         )?;
@@ -710,6 +711,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             &mut db,
             "repeat::tick",
             false,
+            now,
             |db| crate::repeat::tick(db, repeat, now),
             |db| crate::repeat::next(db, repeat, now),
         )?;
