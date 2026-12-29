@@ -209,7 +209,7 @@ test("Seen holds the stopped task's mark for 5 s and moves on, its strip's Undo 
   await answer("/api/ack", 200, { ok: "held" });
   await wait(0);
   assert.match(host.querySelector("#card-q").textContent, /Task ENG-2/, "the reader moved on; the turn stays in its band");
-  const strip = host.querySelector(".dstrip [data-seen]");
+  const strip = host.querySelector(".dstrip [data-held]");
   assert.match(strip.textContent, /Seen Task ENG-1\. Applies in 5 s\./);
   await press(strip.querySelector(".btn"));
   await wait(0);

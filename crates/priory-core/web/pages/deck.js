@@ -15,6 +15,17 @@ export const deck = store({ notices: new Map(), said: null });
 let seen = null;
 let drawn = [];
 
+/** The group and cause rows the person unfolded, by card key: their members show under them. */
+export const unfolded = store(new Set());
+
+/** Folds or unfolds the row `key`, by its chevron or X. */
+export function toggleFold(key) {
+  const next = new Set(unfolded.get());
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  unfolded.set(next);
+}
+
 /** The asks this tab sent an answer to from the reader, by id, until it stored or their turn shows again. */
 export const tried = new Map();
 
@@ -84,7 +95,8 @@ function backTo(key) {
   go(cardHref(key));
 }
 
-const noteOn = (key, notice) => deck.set({ ...deck.get(), notices: new Map(deck.get().notices).set(key, notice) });
+/** Shows `notice` under the dock of turn `key`, or clears it with null. */
+export const noteOn = (key, notice) => deck.set({ ...deck.get(), notices: new Map(deck.get().notices).set(key, notice) });
 
 const LATER = ["blocked", "failed", "prompt"];
 /** Whether Later puts `item` off: an ask that can snooze, or a stopped task or prompt. */
@@ -178,4 +190,69 @@ export async function unsee(call, key) {
   backTo(key);
   refresh();
   return true;
+}
+
+// Holds a hand-over strip in this tab until its daemon hold ends: `calls` the asks' ids and calls it undoes.
+function holdHandover(key, title, verb, calls) {
+  const call = calls[0].call;
+  const due = Date.now() + SEEN_HOLD_MS;
+  seens.set(new Map(seens.get()).set(call, { key, title, due, verb, covers: calls.map((each) => each.call), undo: () => unhand(call, key, calls) }));
+  setTimeout(() => forget(call), SEEN_HOLD_MS + 1000);
+}
+
+/**
+ * Hands the open ask to its lead (docs/daemon/tools.md, Hand an ask to the lead), held for
+ * SEEN_HOLD_MS with an Undo, and moves the reader on. Resolves true once it is held.
+ */
+export async function handOver(item, ask, order, title) {
+  const key = cardKey(item);
+  if (seeing.has(key)) return false;
+  seeing.add(key);
+  const call = crypto.randomUUID();
+  const { status, body } = await post(`/api/asks/${encodeURIComponent(item.id)}/handover`, { revision: ask?.revision ?? item.revision, call, hold_ms: SEEN_HOLD_MS }).catch(() => ({ status: 0, body: {} })).finally(() => seeing.delete(key));
+  if (status === 401) return refuse();
+  noteOn(key, status === 200 ? null : writeRefusal(status, body, () => `Not handed over: ${body.error || `the server answered ${status}`}.`));
+  if (status !== 200) return false;
+  holdHandover(key, title, `Handed to ${item.lead}`, [{ id: item.id, call }]);
+  refresh();
+  moveOn(key, order);
+  return true;
+}
+
+/**
+ * Hands several asks over at once (`POST /api/handovers`), each held with one Undo for all of them.
+ * `asks` are `{ item, ask }`. Resolves the daemon's reply, or `{ error }` when nothing was sent.
+ */
+export async function handMany(asks, from, lead) {
+  const calls = asks.map(({ item, ask }) => ({ id: item.id, revision: ask?.revision ?? item.revision, call: crypto.randomUUID() }));
+  const { status, body } = await post("/api/handovers", { asks: calls, hold_ms: SEEN_HOLD_MS }).catch(() => ({ status: 0, body: {} }));
+  if (status === 401) return refuse();
+  refresh();
+  if (status !== 200) return { error: writeRefusal(status, body, () => `Not handed over: ${body.error || `the server answered ${status}`}.`) };
+  const handed = new Set((body.handed ?? []).map((each) => String(each.id)));
+  const held = calls.filter((each) => handed.has(String(each.id)));
+  if (held.length) holdHandover(from, held.length === 1 ? "1 ask" : `${held.length} asks`, `Handed to ${lead}`, held);
+  return { reply: { handed: body.handed ?? [], refused: body.refused ?? [], unknown: body.unknown ?? [], unsent: body.unsent ?? [] } };
+}
+
+/** Undo of a held hand-over: the daemon withdraws each one, and the page that sent them opens again. */
+export async function unhand(call, key, calls) {
+  const replies = await Promise.all(calls.map((each) => post(`/api/asks/${encodeURIComponent(each.id)}/handover/${each.call}`, undefined, "DELETE").catch(() => ({ status: 0, body: {} }))));
+  if (replies.some((reply) => reply.status === 401)) return refuse();
+  forget(call);
+  const late = replies.filter((reply) => reply.status !== 200);
+  if (late.length) noteOn(key, late.length === calls.length ? "Too late to undo: the lead has it." : `Too late to undo ${late.length} of ${calls.length}: the lead has them.`);
+  if (late.length < calls.length) backTo(key);
+  refresh();
+  return !late.length;
+}
+
+/** Takes a handed ask back from its lead (`POST /api/asks/{id}/takeback`), until the lead answered. Resolves true once taken back. */
+export async function takeBack(item, ask) {
+  const key = cardKey(item);
+  const { status, body } = await post(`/api/asks/${encodeURIComponent(item.id)}/takeback`, { revision: ask?.revision ?? item.revision }).catch(() => ({ status: 0, body: {} }));
+  if (status === 401) return refuse();
+  noteOn(key, status === 200 ? null : writeRefusal(status, body, () => `Not taken back: ${body.error || `the server answered ${status}`}.`));
+  await refresh();
+  return status === 200;
 }

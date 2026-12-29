@@ -4,6 +4,7 @@
 import { memo, useState } from "react";
 import { askGroups } from "../asks.js";
 import { TURN_KINDS, bandsOf, cardHref, cardKey, deckOf, listNamed, othersOf, plural, seenBy, turnKind } from "../desk.js";
+import { causesOf, drawnOf, groupsOf } from "../folds.js";
 import { refresh } from "../data.js";
 import { post, refuse, writeRefusal } from "../session.js";
 import { clock, date, today } from "../times.js";
@@ -14,7 +15,9 @@ import { Time } from "../components/Text.jsx";
 import { GroupHeader } from "../components/Turn.jsx";
 import { AskRow } from "./Asks.jsx";
 import { ItemRow, PlannedRow, TodoText, turnLine, turnTitle, useLeft } from "./DeskActs.jsx";
-import { deck, resort } from "./deck.js";
+import { deck, resort, unfolded } from "./deck.js";
+import { BriefRows, CauseRow, Fold, FoldLines, GroupRow, WithLead } from "./DeskFolds.jsx";
+import { useStore } from "../hooks/useData.js";
 
 /** The list an address names: a band, `all` or `later`, an old filter's band, or null for none. @param {string} search */
 export const listOf = (search) => listNamed(new URLSearchParams(search).get("list"));
@@ -39,20 +42,25 @@ const BandHead = ({ name, count, hint }) => <h2 className="band">{name}<span cla
  * age, then one sentence: why it comes first, the agent's pick with its pips, or why it stopped. A
  * turn someone saw reads lighter and says who.
  */
-const TurnRow = memo(function TurnRow({ item, ask, tasks, current, list, first }) {
+const TurnRow = memo(function TurnRow({ item, ask, tasks, current, list, first, inside = false }) {
   const key = cardKey(item);
   const left = useLeft(`${item.kind}-${item.id}`);
+  const open = useStore(unfolded).has(key);
   const title = turnTitle(item, ask, tasks);
   const line = first && item.why ? `First: ${item.why}` : turnLine(item, ask, tasks, title);
   const seen = item.acknowledged_by ? `seen by ${seenBy(item.acknowledged_by)}` : null;
   const stopped = item.priority === "alarm" && !first;
   const confidence = !first && ask?.recommendation ? ask.confidence ?? item.confidence : null;
-  return (
-    <a className={`turnrow${ask?.changed ? " changed" : ""}${seen ? " seen" : ""}`} href={`${cardHref(key)}${list === "all" ? "" : `&list=${list}`}`} aria-current={current ? "true" : "false"} inert={left} title={title}>
-      <KindIcon kind={turnKind(item, ask)} />
+  // A failing source's report holds its timed-out waits, which unfold under it.
+  const folded = item.folded?.length ? item.folded : null;
+  const row = (
+    <a className={`turnrow${ask?.changed ? " changed" : ""}${seen ? " seen" : ""}${inside ? " in" : ""}`} href={`${cardHref(key)}${list === "all" ? "" : `&list=${list}`}`} aria-current={current ? "true" : "false"} inert={left} title={title}>
+      {inside ? null : <KindIcon kind={turnKind(item, ask)} />}
       <span className="ti">{item.kind === "todo" ? <TodoText item={item} /> : title}</span><span className="age"><Time iso={item.since} /></span>
-      <span className={`turn${stopped ? " t-danger" : ""}`}><span><Pips confidence={confidence} />{line}{line && seen ? ", " : null}{seen}</span></span></a>
+      <span className={`turn${stopped ? " t-danger" : ""}`}><span><Pips confidence={confidence} />{folded ? `${plural(folded.length, "timed-out wait")} under it` : line}{(line || folded) && seen ? ", " : null}{seen}</span></span></a>
   );
+  if (!folded) return row;
+  return <><div className="rw">{row}<Fold rowKey={key} label="the waits under it" /></div>{open ? <FoldLines items={folded} tasks={tasks} /> : null}</>;
 });
 
 // A stopped task or prompt put off with Later, and Bring back, which ends its snooze now.
@@ -124,25 +132,30 @@ const NewRows = ({ fresh, children }) => (fresh.length ? <>
  * saw them, `fresh` those that came in since, `current` the turn in the reader, `selected` the ask
  * open beside the list. `ladder` false leaves the ladder to the caller, which keeps it in view.
  */
-export const DeskLists = memo(function DeskLists({ list, deck: turns, fresh = [], desk, listing, tasks, current, selected, ladder = true }) {
+export const DeskLists = memo(function DeskLists({ list, deck: turns, fresh = [], desk, listing, tasks, current, selected, ladder = true, faceOf = null }) {
   const lists = bandsOf(turns, fresh);
   const later = laterCount(desk, listing);
-  const byId = new Map(listing.asks.map((ask) => [ask.id, ask]));
+  const byId = new Map(listing.asks.map((ask) => [String(ask.id), ask]));
   const first = lists.all[0] ? cardKey(lists.all[0]) : null;
-  const row = (item) => <TurnRow key={cardKey(item)} item={item} ask={item.kind === "ask" ? byId.get(item.id) ?? null : null} tasks={tasks} current={cardKey(item) === current} list={list} first={cardKey(item) === first} />;
-  const bands = lists.bands.filter((band) => (list === "all" ? band.items.length : band.key === list));
+  const drawn = drawnOf(lists, list, groupsOf(desk), causesOf(desk, clock), useStore(unfolded));
+  const row = ({ item, inside }) => (item.kind === "group"
+    ? <GroupRow key={cardKey(item)} group={item} asks={byId} current={cardKey(item) === current} list={list} />
+    : <TurnRow key={cardKey(item)} item={item} ask={item.kind === "ask" ? byId.get(String(item.id)) ?? null : null} tasks={tasks} current={cardKey(item) === current} list={list} first={cardKey(item) === first} inside={inside} />);
   // An ask whose answer is held is still the person's: it waits on no one else.
   const others = list === "all" ? othersOf(desk, deckOf(desk)) : [];
-  const newer = list === "all" ? lists.fresh : lists.fresh.filter((item) => lists[list]?.includes(item));
+  const empty = !(lists[list] ?? []).length && !drawn.bands.some((band) => band.causes.length);
   return (
     <>
       {ladder ? <Ladder lists={lists} list={list} /> : null}
       {list === "later" ? <><BandHead name="Later" count={later} hint="Put off by you" /><Later desk={desk} listing={listing} tasks={tasks} selected={selected} /></> : <>
-        {bands.map((band) => <section key={band.key} className="bandsec" aria-label={band.name}><BandHead name={band.name} count={band.items.length} hint={band.hint} />
-          {band.items.length ? <div className="turns">{band.items.map(row)}</div> : null}</section>)}
-        {(lists[list] ?? []).length ? null : <p className="empty">{EMPTY_WORDS[list]}</p>}
-        <NewRows fresh={newer}><div className="turns">{newer.map(row)}</div></NewRows>
+        {list === "all" && turns.length ? <div className="turns brief"><BriefRows deck={turns} current={current} faceOf={faceOf} /></div> : null}
+        {drawn.bands.map((band) => <section key={band.key} className="bandsec" aria-label={band.name}><BandHead name={band.name} count={band.items.length} hint={band.hint} />
+          {band.causes.length ? <><p className="sub">Holding work, not a turn</p><div className="turns">{band.causes.map((cause) => <CauseRow key={cardKey(cause)} cause={cause} tasks={tasks} current={cardKey(cause) === current} list={list} />)}</div></> : null}
+          {band.rows.length ? <div className="turns">{band.rows.map(row)}</div> : null}</section>)}
+        {empty ? <p className="empty">{EMPTY_WORDS[list]}</p> : null}
+        <NewRows fresh={drawn.fresh}><div className="turns">{drawn.fresh.map(row)}</div></NewRows>
         {list === "all" && later ? <section className="bandsec" aria-label="Later"><BandHead name="Later" count={later} hint="Put off by you" /><Later desk={desk} listing={listing} tasks={tasks} selected={selected} /></section> : null}
+        {list === "all" ? <WithLead desk={desk} asks={byId} current={current} BandHead={BandHead} /> : null}
         {others.length ? <><GroupHeader title="Waiting on others" count={others.filter((item) => item.kind !== "planned").length || null} />{others.map((item) => (item.kind === "planned"
           ? <PlannedRow key={`planned-${item.id}`} chain={item} tasks={tasks} revision={desk.revision} />
           : <ItemRow key={`${item.kind}-${item.id}`} item={item} tasks={tasks} revision={desk.revision} />))}</> : null}
