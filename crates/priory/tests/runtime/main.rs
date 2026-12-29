@@ -65,6 +65,7 @@ mod cloud_feedback;
 mod cloud_start;
 mod codex;
 mod command_asks;
+mod commitless;
 mod compact;
 mod conflicts;
 mod crashes;

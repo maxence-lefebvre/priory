@@ -280,6 +280,7 @@ fn main() -> ExitCode {
         },
         Some("search") => search(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("memory") => memory(args.collect()),
+        Some("sandbox") => runs::sandbox::sandbox(args.collect()),
         Some("cloud") => cloud(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("log") => log(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("memories") => memories(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),

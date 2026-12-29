@@ -1245,6 +1245,17 @@
           ],
           "description": "`bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program."
         },
+        "network": {
+          "default": null,
+          "description": "The hosts the run reaches, each a name such as `api.anthropic.com`, or `*.` and a name for\nevery name under it, with `:port` when not 443. Set, even empty, the jail has no network of\nits own and reaches these hosts only, through Priory's proxy. Unset, the run shares the\nhost's network.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "read": {
           "default": [],
           "description": "Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when\nunset.",

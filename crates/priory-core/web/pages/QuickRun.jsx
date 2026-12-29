@@ -218,7 +218,7 @@ export const QuickRun = memo(function QuickRun({ data, phone }) {
   const off = useStore(session).failed;
   const { desk, listing, tasks } = data;
   const asks = listing.asks;
-  const order = runOrder(state.order, quickAsks(deckOf(desk, asks), asks));
+  const order = runOrder(state.order, quickAsks(deckOf(desk), asks));
   const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
   const flows = useFlows().data;
   const agents = useMemo(() => agentsOf(flows), [flows]);

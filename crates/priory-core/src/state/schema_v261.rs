@@ -240,10 +240,62 @@ CREATE TABLE IF NOT EXISTS fold_returns (
 "
 );
 
+// Where each run's read of its session's subagent transcripts stopped, as a JSON object of byte
+// offsets by file name (docs/daemon/spend.md). A run that started before has no row and counts no
+// subagent turns. And the 1 hour part of each step's cache writes, as `step_tokens` keeps the
+// rest, which `prices.toml` may price apart. Side tables, unlike ADD COLUMN, run again on a file
+// the upgrade tests set back.
+pub(super) const SCHEMA_269: &str = "CREATE TABLE IF NOT EXISTS subagent_reads (
+  run     INTEGER PRIMARY KEY,
+  offsets TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS step_tokens_1h (
+  task           INTEGER NOT NULL,
+  time           TEXT NOT NULL,
+  cache_write_1h INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS step_tokens_1h_by_task ON step_tokens_1h (task);
+CREATE TRIGGER IF NOT EXISTS step_tokens_1h_cleared AFTER UPDATE OF tokens ON tasks
+  WHEN NEW.tokens IS NULL AND OLD.tokens IS NOT NULL
+BEGIN
+  DELETE FROM step_tokens_1h WHERE task = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS step_tokens_1h_settled AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped')
+BEGIN
+  DELETE FROM step_tokens_1h WHERE task = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS step_tokens_1h_added AFTER UPDATE OF tokens ON tasks
+  WHEN NEW.tokens IS NOT NULL AND NEW.tokens IS NOT OLD.tokens
+    AND coalesce(json_extract(NEW.tokens, '$.cache_write_1h'), 0)
+      IS NOT coalesce(json_extract(OLD.tokens, '$.cache_write_1h'), 0)
+BEGIN
+  INSERT INTO step_tokens_1h (task, time, cache_write_1h)
+  VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    coalesce(json_extract(NEW.tokens, '$.cache_write_1h'), 0)
+      - coalesce(json_extract(OLD.tokens, '$.cache_write_1h'), 0));
+END;
+PRAGMA user_version = 269;
+";
+
+// The gate each task blocked at because no result named a commit: the daemon enters it once every
+// pull request of the task merged. A change of the task's state or reason forgets it.
+pub(super) const SCHEMA_270: &str = "CREATE TABLE IF NOT EXISTS commitless_gates (
+  task INTEGER PRIMARY KEY,
+  gate TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS commitless_gates_forgotten AFTER UPDATE OF state, reason ON tasks
+  WHEN NEW.state IS NOT OLD.state OR NEW.reason IS NOT OLD.reason
+BEGIN
+  DELETE FROM commitless_gates WHERE task = NEW.id;
+END;
+PRAGMA user_version = 270;
+";
+
 // What another runner sent of its task's page and of its live run's screen, which only this machine
 // wanted, and on the runner, each machine's want of one of its live runs' screens with the hash it
 // sent last (docs/daemon/runners.md#a-tasks-detail-on-request).
-pub(super) const SCHEMA_269: &str = concat!(
+pub(super) const SCHEMA_271: &str = concat!(
     "CREATE TABLE IF NOT EXISTS remote_task_details (
   runner   TEXT NOT NULL,
   key      TEXT NOT NULL,
@@ -271,6 +323,6 @@ CREATE TABLE IF NOT EXISTS screen_wants (
 ",
     bumps!("remote_task_details"),
     counts!("remote_task_details"),
-    "PRAGMA user_version = 269;
+    "PRAGMA user_version = 271;
 "
 );

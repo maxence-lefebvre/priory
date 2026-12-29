@@ -156,7 +156,10 @@ harness. GitHub is a local HTTP server, the network's stand-in:
 2. Not built. Network policy, and with it the wall. On a systemd host, a run starts in its own scope
    ([room.md](../daemon/room.md#agents-slice)). An agent gains `network`, a list of hosts. The
    run reaches the network only through a local proxy that allows those hosts, and the same change
-   hides the person's `~/.ssh` and `gh` login from a `push = false` run. See open question 2.
+   hides the person's `~/.ssh` and `gh` login from a `push = false` run. See open question 2. A
+   jailed run gets this wall from its sandbox's `network`
+   ([sandboxes.md](../daemon/sandboxes.md#what-a-jailed-run-reaches)): the jail has no network, so
+   the proxy is a limit and not a request. An unjailed run still has none.
 3. Built. `priory check --tokens`
    ([secrets.md](../daemon/secrets.md#what-a-token-may-do)).
 4. Built. Secrets for a step's `record` command and a `run` action

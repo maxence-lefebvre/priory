@@ -42,12 +42,17 @@ const AskHistory = memo(function AskHistory({ ask }) {
   return <section className="sect" id="history"><div className="sh"><Icon name="history" size="s15" />Answer history</div><ol className="hist">{items}</ol></section>;
 });
 
-/** What the agent asks, on the ask's page and as the open ask's entry of its task's thread, after `head`. */
-export const Why = memo(function Why({ ask, id = "why", head, quiet = false, by = null, children }) {
+/**
+ * What the agent asks, on the ask's page and as the open ask's entry of its task's thread, after `head`.
+ * In the reader, `sure` follows the agent's sentence: how sure it is, and why autopilot left the ask.
+ */
+export const Why = memo(function Why({ ask, id = "why", head, quiet = false, by = null, sure = null, children }) {
   const body = askBody(ask);
-  const says = by && ask.recommendation && ask.rationale ? <Says ask={ask} /> : null;
+  const pick = by && ask.recommendation && ask.rationale ? <Says ask={ask} /> : null;
+  const says = pick || sure ? <>{pick}{sure}</> : null;
   // On the Desk's card the title is the question, so a Why with nothing more is left out.
-  if (quiet && !(body || head || ask.text || ask.tradeoff || ask.what_waits || children || says)) return null;
+  // With no words of the agent's, how sure it is stands alone, under no byline or heading.
+  if (quiet && !(body || head || ask.text || ask.tradeoff || ask.what_waits || children || pick)) return sure;
   // The reader opens the agent's words with who says them, in place of a heading.
   const Wrap = by ? Said : Section;
   return (
@@ -141,7 +146,7 @@ const historyShown = (ask) => (ask.revisions?.length ?? 1) > 1 || (ask.refused?.
  * history and its command. The Desk's card draws the same, with `notes` after what the agent asks,
  * no second copy of its title, and the history once there is more than one revision.
  */
-export const AskSections = memo(function AskSections({ ask, task, taskError, batch, batchRead, batchError, editable = false, card = false, by = null, notes = null }) {
+export const AskSections = memo(function AskSections({ ask, task, taskError, batch, batchRead, batchError, editable = false, card = false, by = null, sure = null, notes = null }) {
   const planError = (ask.approves_plan ? taskError : batchError)?.message;
   const waits = ask.state === "open" && planLocked(ask, task, batchRead);
   // Why leads, then the plan; the task's thread holds the rest of the task.
@@ -157,7 +162,7 @@ export const AskSections = memo(function AskSections({ ask, task, taskError, bat
   ) : null;
   return (
     <>
-      <Why ask={ask} quiet={card} by={by} />{notes}{plan}{unread}{waits ? <PlanWait ask={ask} error={planError} /> : null}{lead ? <TaskSections task={task} only={["plan"]} ask={ask} /> : null}
+      <Why ask={ask} quiet={card} by={by} sure={sure} />{notes}{plan}{unread}{waits ? <PlanWait ask={ask} error={planError} /> : null}{lead ? <TaskSections task={task} only={["plan"]} ask={ask} /> : null}
       {card && !historyShown(ask) ? null : <AskHistory ask={ask} />}<Command ask={ask} owner={runnerOf(ask)} />
     </>
   );

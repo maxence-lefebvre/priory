@@ -94,6 +94,14 @@ impl Factory {
         Some((name.as_str(), sandbox))
     }
 
+    /// Whether any workflow turns on a sandbox with a network list.
+    pub fn networked(&self) -> bool {
+        self.workflows
+            .keys()
+            .filter_map(|name| self.sandbox_of(name))
+            .any(|(_, sandbox)| sandbox.network.is_some())
+    }
+
     /// Whether any workflow turns a sandbox on.
     pub fn sandboxed(&self) -> bool {
         self.workflows
