@@ -183,11 +183,7 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
     exit("cases mine", done)
 }
 
-fn write_case(
-    out: &Path,
-    found: &mine::Found,
-    flags: &Flags,
-) -> Result<(), String> {
+fn write_case(out: &Path, found: &mine::Found, flags: &Flags) -> Result<(), String> {
     let case = Case {
         workflow: one(flags, "--workflow").unwrap_or_else(|| "implement".to_owned()),
         key: format!("commit:{}", found.commit),

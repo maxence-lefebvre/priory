@@ -113,6 +113,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory score`](#priory-score) | Grades a task's runs with the factory's scorers |
 | [`priory calibrate`](#priory-calibrate) | Measures a decision model against labeled cases |
 | [`priory bench`](#priory-bench) | Captures, replays and compares benchmark cases |
+| [`priory cases`](#priory-cases) | Mines cases from a repository's past commits, and seals a share of them |
 | [`priory improve`](#priory-improve) | Names a workflow's weakest step, with the runs that show it |
 | [`priory eval`](#priory-eval) | Runs a prompt evaluation against a real model |
 | [`priory evidence`](#priory-evidence) | Adds or prints a run's evidence |
@@ -1501,6 +1502,35 @@ Captures, replays and compares benchmark cases.
 | `--post OWNER/NAME#N` | Posts the result on this pull request |
 
 See [Benchmark cases](../daemon/bench.md).
+
+### `priory cases`
+
+- `priory cases mine [REPO] --out DIR [--commit SHA]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]`
+- `priory cases seal BANK --sealed DIR --salt FILE [--share FRACTION]`
+
+Mines cases from a repository's past commits, and seals a share of them.
+
+`mine` tries each commit that is not a merge or a release, newest first. A commit whose added Rust tests pass 3 times at the commit, and fail or do not compile on its parent with only the tests applied, becomes a case folder in DIR, with its tests in `hidden.patch`. No model runs. It logs each commit tried in `DIR/mined.jsonl`, skips those already there, and prints how many it tried, the valid cases by kind and the others by reason.
+
+`seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default, from BANK to DIR. It makes DIR with mode 700 and refuses one inside a git work tree. It makes the salt FILE with mode 600 when it is missing.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--out DIR` | Where the cases and the log go |
+| `--commit SHA` | A commit to try, instead of the history |
+| `--since REV` | Try only the commits after REV |
+| `--stop-at N` | Stop once DIR holds N valid cases |
+| `--minutes N` | How long one cargo test may run, 20 by default |
+| `--work DIR` | The worktree to build in, DIR/.work by default |
+| `--target DIR` | The cargo target folder, DIR/.target by default |
+| `--workflow NAME` | The workflow a case names, implement by default |
+| `--ends-at STEP` | The step a replay ends at, open-pr by default |
+| `--repo OWNER/NAME` | The repository a case names |
+| `--sealed DIR` | Where the sealed cases go |
+| `--salt FILE` | The salt of the hash |
+| `--share FRACTION` | The share of cases to seal, 0.3 by default |
+
+See [Benchmark cases: Mined cases](cases.md#mined-cases).
 
 ### `priory improve`
 
