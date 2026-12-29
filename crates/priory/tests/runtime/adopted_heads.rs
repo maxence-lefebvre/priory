@@ -275,7 +275,14 @@ fn a_stack_on_a_pull_request_pushed_only_to_origin_starts_from_its_commits() {
 fn a_stack_on_an_adopted_pull_request_says_where_it_starts() {
     let setup = stacked_on_cleanup("adopted-stack-line", true);
 
-    let typed = setup.typed();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let typed = loop {
+        let typed = setup.typed();
+        if typed.len() > 1 || std::time::Instant::now() > deadline {
+            break typed;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
     let line = format!("You start from task 1's branch {CLEANUP}");
     assert!(typed.iter().any(|text| text.contains(&line)), "{typed:?}");
 }
