@@ -157,6 +157,8 @@ A task gets one repair per run. When the run a repair restarted exits too, befor
 result, ask or wait, the task stays `failed`: `it failed again after its repair, so Priory did not
 restart the agent`. A run that a loss restarted gets its repair ([Interrupted
 twice](#interrupted-twice)). A later run's exit, or the first after a revive, gets a repair again.
+A resumed Claude run whose session's transcript is gone gets the action `new session` instead, as
+[sessions.md](sessions.md#when-the-sessions-transcript-is-gone) says.
 `priory revive` restarts a failed task; `priory resume` refuses one. Each repair appends a
 [`factory.task.repaired`](../trace-schema.md#factorytaskrepaired) record.
 

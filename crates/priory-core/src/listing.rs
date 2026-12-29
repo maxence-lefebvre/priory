@@ -164,15 +164,13 @@ fn risk_estimates(db: &Connection, asks: &mut [Value]) {
     }
 }
 
-/// An open ask's order inside the warnings (see `ASKS`), null for every other item.
+/// An open ask's order inside the warnings (see `ASKS`), null for every other item, over the
+/// item joined to its open ask and that ask's task.
 fn ask_order() -> String {
     format!(
-        "CASE WHEN desk.kind = 'ask' THEN (SELECT CASE WHEN {IRREVERSIBLE} THEN 'irreversible'
+        "CASE WHEN desk.kind = 'ask' THEN CASE WHEN {IRREVERSIBLE} THEN 'irreversible'
                WHEN tasks.key GLOB '*:review:*' THEN 'review'
-               WHEN asks.kind = 'step' THEN 'plan' ELSE 'ask' END
-             FROM asks LEFT JOIN tasks ON tasks.id = asks.task
-             WHERE {ASK_ID} = desk.id
-               AND asks.answer IS NULL AND asks.withdrawn IS NULL) END AS ask_order"
+               WHEN asks.kind = 'step' THEN 'plan' ELSE 'ask' END END AS ask_order"
     )
 }
 
@@ -197,14 +195,9 @@ const PRIORITY: &str = "CASE
 /// has none, since a question can hold a result's summary; a task's key and kind; a report's
 /// source, never its line, which can quote an error.
 const DESK_TITLE: &str = concat!(
-    "CASE WHEN desk.kind = 'ask' THEN (SELECT coalesce(asks.title, ",
+    "CASE WHEN desk.kind = 'ask' THEN coalesce(asks.title, ",
     task_name!(),
     " || ' asks at ' || asks.step, 'ask ' || asks.name)
-           FROM asks LEFT JOIN tasks ON tasks.id = asks.task
-           WHERE ",
-    ask_id!(),
-    " = desk.id
-             AND asks.answer IS NULL AND asks.withdrawn IS NULL)
          WHEN desk.kind = 'memories' THEN 'memory candidates wait for a person'
          WHEN desk.kind = 'pattern' THEN 'tasks stopped for one reason'
          WHEN desk.kind = 'base' THEN 'a base branch is red'
@@ -248,24 +241,27 @@ const DESK_TITLE: &str = concat!(
 /// blocked or failed task also its count of state changes, as `since` has one-second resolution.
 /// An acknowledgement holds only for its occurrence.
 const MARK: &str = "coalesce(desk.since, '') || CASE WHEN desk.kind = 'ask'
-       THEN ' r' || (SELECT revision FROM asks WHERE coalesce(asks.name, asks.id) = desk.id)
+       THEN ' r' || asks.revision
        WHEN desk.kind IN ('blocked', 'failed') THEN coalesce(' s' ||
          (SELECT changes FROM task_state_changes WHERE task_state_changes.task = desk.id), '')
        ELSE '' END";
 
 /// Asks, blocked tasks and uncertain prompts oldest first, then the queue in start order, each with
 /// its snooze, its acknowledgement, its priority, an ask's order inside the warnings and its title.
+/// Each item joins its task, and an ask item its open ask and that ask's task, once.
 pub(crate) fn desk_items() -> String {
     format!(
-        "{} SELECT desk.since, desk.kind, desk.id, desk.task,
-           (SELECT key FROM tasks WHERE tasks.id = desk.task) AS key,
-           (SELECT step FROM tasks WHERE tasks.id = desk.task) AS step, desk.lane, desk.what,
-           (SELECT generation FROM tasks WHERE tasks.id = desk.task) AS generation, {},
+        "{} SELECT desk.since, desk.kind, desk.id, desk.task, item_task.key AS key,
+           item_task.step AS step, desk.lane, desk.what, item_task.generation AS generation, {},
            acks.by AS acknowledged_by, acks.at AS acknowledged_at, {MARK} AS mark,
            {}, {PRIORITY}, {DESK_TITLE}
          FROM ({DESK}) AS desk
+         LEFT JOIN tasks AS item_task ON item_task.id = desk.task
+         LEFT JOIN asks ON desk.kind = 'ask' AND {ASK_ID} = desk.id
+           AND asks.answer IS NULL AND asks.withdrawn IS NULL
+         LEFT JOIN tasks ON tasks.id = asks.task
          LEFT JOIN snoozes ON snoozes.item = CASE WHEN typeof(desk.id) = 'integer' THEN desk.id
-             WHEN desk.kind = 'ask' THEN (SELECT id FROM asks WHERE asks.name = desk.id) END
+             WHEN desk.kind = 'ask' THEN asks.id END
            AND snoozes.kind =
            CASE WHEN desk.kind IN ('blocked', 'failed') THEN 'task' ELSE desk.kind END
          LEFT JOIN acks ON acks.kind = desk.kind AND acks.item = CAST(desk.id AS TEXT)

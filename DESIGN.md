@@ -2111,7 +2111,9 @@ person scrolls, touches or types. With no entry named, it opens at its top.
 - **Rebase and resolve conflicts**: a `.btn secondary` that puts "Update #212 to the latest main
   and resolve the conflicts. Rebase, or merge main if this repository forbids force-pushes. Then run
   the checks again." in Say, on a line of its own after any draft, and moves the focus there. It
-  sends nothing, and a second tap adds nothing. An open pull request that conflicts with its base
+  sends nothing, and a second tap adds nothing. On this machine's blocked task it sends the line
+  and resumes the task in one act instead, and leaves the draft as it is: a say alone would wait
+  there. A second tap before the run takes the line queues nothing. An open pull request that conflicts with its base
   draws "Conflicts with main" in `--warn-text` with `triangle-alert` under the pin, and the button
   beside it. Once the daemon woke the agent for that conflict, the line adds "The agent was woken
   to resolve it." and the button moves to the dock. Without a conflict it is one of the dock's

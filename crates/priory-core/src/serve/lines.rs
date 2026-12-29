@@ -41,7 +41,9 @@ pub(super) fn write_line(
                 _ => return Err(Reply::error(400, "send one of option and text")),
             };
             let ask = ask_id(db, ask)?;
+            // A held answer of such words gets the hold's own refusal instead.
             if written
+                && body.hold_ms.is_none()
                 && let Some(option) = tools::undo::two_taps(db, ask, &text)
                     .map_err(|error| Reply::error(500, &error.to_string()))?
             {
@@ -222,17 +224,18 @@ pub(super) fn write_line(
                         && body.step.is_none()
                         && body.revision.is_none()
                         && body.pull_request.is_none()
+                        && !body.resume
                 }
                 _ if body.prompt.is_some() => false,
                 "say" => body.text.is_some() && body.step.is_none() && body.revision.is_none(),
-                _ if body.pull_request.is_some() => false,
+                _ if body.pull_request.is_some() || body.resume => false,
                 "revive" => body.text.is_none() && body.revision.is_none(),
                 "cancel" | "release" => body.text.is_none() && body.step.is_none(),
                 _ => body.text.is_none() && body.step.is_none() && body.revision.is_none(),
             };
             if !takes {
                 let fields = match *act {
-                    "say" => "text and an optional pull_request",
+                    "say" => "text, an optional pull_request and an optional resume",
                     "unsay" => "a prompt",
                     "revive" => "an optional step",
                     "cancel" | "release" => "an optional revision",
@@ -250,6 +253,7 @@ pub(super) fn write_line(
                 hold: None,
                 text: body.text,
                 pull_request: body.pull_request,
+                resume: body.resume,
                 expected: body.revision,
                 now: false,
                 prompt: body.prompt,
