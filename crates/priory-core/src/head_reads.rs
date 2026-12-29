@@ -25,6 +25,25 @@ pub(crate) const HEAD_READ: &str = "priory.pull_request.head_read";
 /// poll later they show as running.
 const RERUN_WAIT_SECONDS: i64 = 90;
 
+/// How long after a failed read of a head the daemon reads it again.
+const RETRY_SECONDS: i64 = 30;
+
+/// Reads the head `head` of `resource` again for its red check `seq`, `RETRY_SECONDS` from now,
+/// since its last read failed and so decided nothing.
+pub(crate) fn retry(
+    tx: &Transaction,
+    resource: &str,
+    head: &str,
+    seq: i64,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO head_reads (resource, head_sha, seq, after) VALUES (?1, ?2, ?3, unixepoch() + ?4)
+         ON CONFLICT (resource, head_sha) DO NOTHING",
+        params![resource, head, seq, RETRY_SECONDS],
+    )
+    .map(drop)
+}
+
 /// The read of the head of `resource` since its check `seq` at `head`, and after the inbox entry
 /// `after`. When there is none, records a read for the daemon to start, after `RERUN_WAIT_SECONDS`
 /// when the check was `cancelled`.

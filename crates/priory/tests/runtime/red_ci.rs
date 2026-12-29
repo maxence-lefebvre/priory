@@ -66,13 +66,24 @@ pub(super) fn prompts(setup: &Setup, task: &str) -> Vec<String> {
         .collect()
 }
 
-/// Publishes `messages`, waits until the inbox holds them, then gives the daemon time to act.
+/// Publishes `messages`, waits until the inbox holds them, then gives the daemon time to act. The
+/// daemon adds rows of its own, such as a head it read, so the wait looks for each message's type.
 pub(super) fn publish_routed(setup: &Setup, messages: &[Message]) {
     let before = setup.rows("inbox").len();
     for message in messages {
         setup.publish(message);
     }
-    setup.until("inbox", |rows| rows.len() == before + messages.len());
+    setup.until("inbox", |rows| {
+        let mut later: Vec<&str> = rows
+            .iter()
+            .skip(before)
+            .map(|row| row[1].as_str())
+            .collect();
+        messages.iter().all(|message| {
+            let found = later.iter().position(|kind| *kind == message.kind);
+            found.map(|at| later.remove(at)).is_some()
+        })
+    });
     std::thread::sleep(Duration::from_millis(1500));
 }
 

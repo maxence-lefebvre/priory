@@ -242,7 +242,7 @@ fn a_pull_request_merged_with_a_merge_commit_and_first_opened_after_shows_its_di
     fs::write(setup.dir.join("fake/pull"), read.to_string()).unwrap();
     let address = serve(&mut setup);
 
-    let merged = api(&address, "/api/pulls/owner/repo/12");
+    let merged = fetched(&address, "/api/pulls/owner/repo/12");
 
     assert_eq!(merged["state"], "merged", "{merged}");
     assert_eq!(merged["diff"]["state"], "ready", "{merged}");

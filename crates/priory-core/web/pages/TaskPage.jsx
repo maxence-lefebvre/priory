@@ -97,6 +97,9 @@ const PullPin = memo(function PullPin({ pr }) {
 export const sayId = (task) => (task.id == null ? (task.hold === "kept" ? remoteId(task) : null)
   : !ENDED.includes(task.state) || (task.state === "done" && openPulls(task).length) ? task.id : null);
 
+// Whether the rebase button sends its line and resumes the task: this machine's blocked task.
+const resumes = (task) => task.id != null && task.state === "blocked";
+
 // Each open pull request that conflicts with its base, beside the pin: what the daemon did about it,
 // else the button that puts the line in Say.
 const Conflicts = memo(function Conflicts({ task }) {
@@ -104,7 +107,7 @@ const Conflicts = memo(function Conflicts({ task }) {
   const say = sayId(task);
   return pulls.filter((pull) => pull.conflict).map((pull) => (
     <p key={pull.url ?? pull.number} className="conflict"><Icon name="triangle-alert" size="s15" /><span>{`${pulls.length > 1 ? `${pullName(pull, task.repo)} conflicts` : "Conflicts"} with ${pull.conflict.base ?? "its base"}`}{pull.conflict.woken ? ". The agent was woken to resolve it." : ""}</span>
-      {say == null || pull.conflict.woken ? null : <Rebase id={say} pull={pull} repo={task.repo} named={pulls.length > 1} />}</p>
+      {say == null || pull.conflict.woken ? null : <Rebase id={say} pull={pull} repo={task.repo} named={pulls.length > 1} blocked={resumes(task)} />}</p>
   ));
 });
 
@@ -114,7 +117,7 @@ const QuietRebase = memo(function QuietRebase({ task }) {
   const say = sayId(task);
   const quiet = pulls.filter((pull) => !pull.conflict || pull.conflict.woken);
   if (say == null || !quiet.length) return null;
-  return <span className="task-acts">{quiet.map((pull) => <Rebase key={pull.url ?? pull.number} id={say} pull={pull} repo={task.repo} named={pulls.length > 1} />)}</span>;
+  return <span className="task-acts">{quiet.map((pull) => <Rebase key={pull.url ?? pull.number} id={say} pull={pull} repo={task.repo} named={pulls.length > 1} blocked={resumes(task)} />)}</span>;
 });
 
 /** The task's workflow steps as a rail: done, the current one in its turn's colour, and a lock on each irreversible one. */

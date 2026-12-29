@@ -209,6 +209,29 @@ test("a done task keeps Say while a pull request is open, so a say reopens it, a
   assert.deepEqual(rebases(dock(draw(t, { state: "failed", pull_request: PULL }))), [], "no Say, no button");
 });
 
+test("on a blocked task the button sends the line with resume, keeps the draft, and a second tap in flight sends nothing", async (t) => {
+  const sent = [];
+  let answer;
+  globalThis.fetch = (path, init) => {
+    sent.push([path, JSON.parse(init.body)]);
+    return new Promise((resolve) => { answer = resolve; });
+  };
+  t.after(() => {
+    draft(7, "");
+    delete globalThis.fetch;
+  });
+  draft(7, "Keep the API.");
+  const press = () => Rebase.type({ id: 7, pull: PULL, repo: "acme/shop", blocked: true }).props.onClick();
+  const first = press();
+  press();
+  answer({ status: 200, json: async () => ({ ok: "task 7 is ready" }) });
+  await first;
+  const line = "Update #212 to the latest main and resolve the conflicts. Rebase, or merge main if this repository forbids force-pushes. Then run the checks again.";
+  assert.deepEqual(sent, [["/api/tasks/7/say", { text: line, resume: true }]]);
+  assert.equal(acts.get().drafts.get(7), "Keep the API.");
+  assert.match(dock(draw(t, { pull_request: PULL, pull_requests: [PULL] })), /Rebase and resolve conflicts/, "a blocked task shows the button");
+});
+
 test("the button puts the line after the draft, focuses Say and sends nothing, and a second tap adds nothing", (t) => {
   const focused = [];
   Object.assign(element, { focus: () => focused.push("focus"), setSelectionRange: (start) => focused.push(start) });

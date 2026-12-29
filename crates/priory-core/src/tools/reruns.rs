@@ -105,8 +105,13 @@ pub(super) fn same_head(
     let Some(read) = read(newest)? else {
         return hold();
     };
-    // A failed read is not known yet, never red: the rerun's own event or `ci_timeout` decides.
+    // A failed read is not known yet, never red: a new read, the rerun's own event or
+    // `ci_timeout` decides.
     let Some(head) = read["head_sha"].as_str() else {
+        crate::head_reads::retry(tx, resource, commit, newest)?;
+        if !workflows.is_empty() {
+            crate::head_reads::list_runs(tx, resource, commit)?;
+        }
         return hold();
     };
     if head != commit {
