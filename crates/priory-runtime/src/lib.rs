@@ -7,6 +7,7 @@ pub mod eval;
 pub mod http;
 pub mod jail;
 pub mod mcp;
+pub mod mine;
 pub mod owner;
 pub mod peer;
 pub mod protection;

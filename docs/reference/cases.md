@@ -32,6 +32,13 @@ Each file starts with a `#:schema` line, so an editor validates it as you fill a
 | `spent[].model` | string | no | The model the run reported | `"claude-sonnet-5-5"` |
 | `spent[].minutes` | integer | yes | How long the step took, in whole minutes rounded up, at least 1 | `4` |
 | `spent[].tokens` | table | no | The step's `input`, `output`, `cache_read` and `cache_write` tokens. Absent when Priory could not read them | `{ input = 3, output = 812, cache_read = 40210, cache_write = 2210 }` |
+| `mined` | table | no | For a case `priory cases mine` made: the commit and the tests it hides. Absent in a captured case | |
+| `mined.commit` | string | yes | The commit whose tests the case hides. `start` is its parent | `"9f1c..."` |
+| `mined.kind` | string | yes | `fails` when a hidden test fails at `start`, `compile` when `start` does not build them | `"compile"` |
+| `mined.tests` | array of tables | yes | The hidden tests, one entry per cargo target | |
+| `mined.tests[].package` | string | yes | The cargo package | `"priory-core"` |
+| `mined.tests[].target` | array of strings | yes | The flags that pick the target | `["--test", "runtime"]` |
+| `mined.tests[].names` | array of strings | yes | The test functions' names | `["a_held_task_waits"]` |
 
 ## `gh/<n>.toml`
 
@@ -49,6 +56,58 @@ Each file starts with a `#:schema` line, so an editor validates it as you fill a
 | `answers` | array of tables | yes | One entry per answered ask of a human step, in order | |
 | `answers[].step` | string | yes | The human step | `"approve-plan"` |
 | `answers[].answer` | string | yes | The option or text the person answered | `"approved"` |
+
+## Mined cases
+
+`priory cases mine` ([cli.md](cli.md#priory-cases)) makes a case from a past commit that added
+Rust tests. No model runs. The case's folder holds `case.toml` and `hidden.patch`: the commit's
+test lines as a patch on `start`. A replay's worktree never holds them, and only a scorer applies
+them.
+
+The hidden lines are the commit's changes to test files, and its changes inside `#[cfg(test)]`
+items of other Rust files. A test file is under a `tests` folder or is named `tests.rs`,
+`*_tests.rs` or `*_test.rs`. The named tests are the `#[test]` functions the commit added and the
+parent did not define in the same package, so a commit that only moves tests is no case.
+
+A commit is a valid case when both checks hold:
+
+1. At the commit, the named tests run and pass 3 times. A run that ran 0 tests, or did not run a
+   named test, is invalid.
+2. On the parent with only `hidden.patch` applied, a named test fails (`fails`), or the tests do
+   not compile (`compile`).
+
+Each commit it tried is a line of `mined.jsonl` in the output folder, with its `kind` or the `why`
+of an invalid case:
+
+| `why` | Cause |
+| ----- | ----- |
+| `adds no Rust test` | The commit added no `#[test]` function |
+| `only moves tests` | Every test it added was already defined on the parent |
+| `broken at the commit` | The commit does not compile its tests |
+| `0 tests ran` | The filter ran nothing, such as a test behind a feature |
+| `a named test did not run` | One named test ran on neither target |
+| `fails at the commit` | A test failed on the first run |
+| `flaky at the commit` | A test failed on the second or third run |
+| `passes on the parent` | Every named test passed with only the tests applied |
+| `a named test did not run on the parent` | The tests applied to the parent ran nothing |
+| `timeout` | One `cargo test` ran past `--minutes` |
+| `has no parent` | The repository's first commit |
+
+A mined case has no `request`, no `spent` and no `gh` answers, and its `gaps` says so. The
+commit's pull request body is not a request: it was written after the work, and it tells the
+answer.
+
+### The sealed slice
+
+`priory cases seal BANK --sealed DIR --salt FILE` moves each case whose salted hash falls in the
+sealed share, 30% by default, to DIR. The hash is SHA-256 of the salt, a newline and the case's
+`key`. So a case keeps its side as the bank grows, and a new case lands on either side by the
+same rule. DIR gets mode 700, the salt file mode 600, and a DIR inside a git work tree or inside
+BANK is refused.
+
+The folder hides the cases only from an agent that runs in a
+[sandbox](../daemon/sandboxes.md), whose jail binds no path that the sandbox does not name. Every
+agent of a factory runs as the same user, so an agent outside a jail can read DIR.
 
 ## Gaps
 

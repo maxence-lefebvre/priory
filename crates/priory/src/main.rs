@@ -210,6 +210,10 @@ fn main() -> ExitCode {
         Some("calibrate") => calibrate(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("score") => score(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("bench") => bench(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("cases") => crate::inspect::cases::cases(
+            args.map(|arg| arg.to_string_lossy().into_owned())
+                .collect(),
+        ),
         Some("improve") => crate::inspect::improve::improve(
             args.map(|arg| arg.to_string_lossy().into_owned())
                 .collect(),

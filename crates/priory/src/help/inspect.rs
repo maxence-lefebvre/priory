@@ -260,6 +260,59 @@ compares two commits of the factory on a benchmark."#,
         ],
     },
     Command {
+        verb: "cases",
+        summary: "Mines cases from a repository's past commits, and seals a share of them",
+        usage: &[
+            "priory cases mine [REPO] --out DIR [--commit SHA]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]",
+            "priory cases seal BANK --sealed DIR --salt FILE [--share FRACTION]",
+        ],
+        about: r#"Mines cases from a repository's past commits, and seals a share of them.
+
+`mine` tries each commit that is not a merge or a release, newest first. A commit whose added
+Rust tests pass 3 times at the commit, and fail or do not compile on its parent with only the
+tests applied, becomes a case folder in DIR, with its tests in `hidden.patch`. No model runs. It
+logs each commit tried in `DIR/mined.jsonl`, skips those already there, and prints how many it
+tried, the valid cases by kind and the others by reason.
+
+`seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default,
+from BANK to DIR. It makes DIR with mode 700 and refuses one inside a git work tree. It makes the
+salt FILE with mode 600 when it is missing."#,
+        see: &["reference/cases.md#mined-cases"],
+        flags: &[
+            ("--out DIR", "where the cases and the log go"),
+            ("--commit SHA", "a commit to try, instead of the history"),
+            ("--since REV", "try only the commits after REV"),
+            ("--stop-at N", "stop once DIR holds N valid cases"),
+            (
+                "--minutes N",
+                "how long one cargo test may run, 20 by default",
+            ),
+            (
+                "--work DIR",
+                "the worktree to build in, DIR/.work by default",
+            ),
+            (
+                "--target DIR",
+                "the cargo target folder, DIR/.target by default",
+            ),
+            (
+                "--workflow NAME",
+                "the workflow a case names, implement by default",
+            ),
+            (
+                "--ends-at STEP",
+                "the step a replay ends at, open-pr by default",
+            ),
+            ("--repo OWNER/NAME", "the repository a case names"),
+            ("--sealed DIR", "where the sealed cases go"),
+            ("--salt FILE", "the salt of the hash"),
+            (
+                "--share FRACTION",
+                "the share of cases to seal, 0.3 by default",
+            ),
+        ],
+    },
+    Command {
         verb: "improve",
         summary: "Names a workflow's weakest step, with the runs that show it",
         usage: &[

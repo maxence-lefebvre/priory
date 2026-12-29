@@ -1,0 +1,147 @@
+use super::*;
+
+/// A new empty folder outside every git work tree, which the target folder is not.
+fn outside(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("priory-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn commit(repo: &Path, files: &[(&str, &str)], subject: &str) {
+    for (path, text) in files {
+        let path = repo.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    for args in [
+        &["add", "-A"][..],
+        &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", subject],
+    ] {
+        let status = harness::command("git").arg("-C").arg(repo).args(args).status().unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+}
+
+const MANIFEST: &str = "[package]\nname = \"tiny\"\nedition = \"2021\"\n\n[workspace]\n";
+const ONE: &str = "pub fn one() -> u32 {\n    1\n}\n";
+const TWO: &str = "pub fn one() -> u32 {\n    1\n}\n\npub fn two() -> u32 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn two_is_two() {\n        assert_eq!(two(), 2);\n    }\n}\n";
+const ELEVEN: &str = "pub fn one() -> u32 {\n    11\n}\n\npub fn two() -> u32 {\n    2\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn two_is_two() {\n        assert_eq!(two(), 2);\n    }\n}\n";
+const MOVED: &str = "pub fn one() -> u32 {\n    11\n}\n\npub fn two() -> u32 {\n    2\n}\n";
+
+#[test]
+fn cases_mine_keeps_the_commits_whose_added_tests_fail_before_and_pass_after() {
+    let dir = outside("cases-mine");
+    let repo = dir.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    assert!(harness::command("git").args(["init", "-q"]).arg(&repo).status().unwrap().success());
+    commit(&repo, &[("Cargo.toml", MANIFEST), ("src/lib.rs", ONE)], "Start");
+    commit(&repo, &[("src/lib.rs", TWO)], "Add two");
+    commit(
+        &repo,
+        &[
+            ("src/lib.rs", ELEVEN),
+            ("tests/one.rs", "#[test]\nfn one_is_eleven() {\n    assert_eq!(tiny::one(), 11);\n}\n"),
+        ],
+        "Make one eleven",
+    );
+    commit(
+        &repo,
+        &[
+            ("src/lib.rs", MOVED),
+            ("tests/two.rs", "#[test]\nfn two_is_two() {\n    assert_eq!(tiny::two(), 2);\n}\n"),
+        ],
+        "Move a test",
+    );
+    commit(&repo, &[("README.md", "tiny\n")], "Say what it is");
+    commit(&repo, &[("VERSION", "1\n")], "Release 1.0.0");
+    let out = dir.join("bank");
+    let mine = || {
+        harness::priory()
+            .args(["cases", "mine"])
+            .arg(&repo)
+            .arg("--out")
+            .arg(&out)
+            .output()
+            .unwrap()
+    };
+
+    let first = mine();
+    let again = mine();
+
+    let summary = "tried 5\nvalid 2: compile 1, fails 1\ninvalid 3: adds no Rust test 1, has no parent 1, only moves tests 1\n";
+    assert!(first.status.success(), "{first:?}");
+    assert_eq!(String::from_utf8_lossy(&first.stdout), summary);
+    assert_eq!(String::from_utf8_lossy(&again.stdout), summary);
+    assert!(String::from_utf8_lossy(&again.stderr).is_empty(), "{again:?}");
+    let cases: Vec<String> = fs::read_dir(&out)
+        .unwrap()
+        .filter_map(|entry| fs::read_to_string(entry.unwrap().path().join("case.toml")).ok())
+        .collect();
+    assert_eq!(cases.len(), 2);
+    let two = cases.iter().find(|case| case.contains("two_is_two")).unwrap();
+    assert!(two.contains("kind = \"compile\"") && two.contains("\"--lib\""), "{two}");
+    let one = cases.iter().find(|case| case.contains("one_is_eleven")).unwrap();
+    assert!(one.contains("kind = \"fails\"") && one.contains("\"one\""), "{one}");
+    let patches: Vec<String> = fs::read_dir(&out)
+        .unwrap()
+        .filter_map(|entry| fs::read_to_string(entry.unwrap().path().join("hidden.patch")).ok())
+        .collect();
+    assert!(patches.iter().all(|patch| !patch.contains("    11")), "{patches:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cases_seal_moves_a_salted_share_outside_every_checkout_and_keeps_it_there() {
+    let dir = outside("cases-seal");
+    let bank = dir.join("bank");
+    for n in 0..40 {
+        let case = bank.join(format!("c{n}"));
+        fs::create_dir_all(&case).unwrap();
+        fs::write(
+            case.join("case.toml"),
+            format!("workflow = \"implement\"\nkey = \"commit:{n}\"\nstart = \"a\"\nends_at = \"open-pr\"\npartial = true\ngaps = []\n\n[reference]\npath = []\nlabels = []\n"),
+        )
+        .unwrap();
+    }
+    let sealed = dir.join("sealed");
+    let salt = dir.join("salt");
+    let seal = |into: &Path| {
+        harness::priory()
+            .args(["cases", "seal"])
+            .arg(&bank)
+            .arg("--sealed")
+            .arg(into)
+            .arg("--salt")
+            .arg(&salt)
+            .output()
+            .unwrap()
+    };
+
+    let first = seal(&sealed);
+    let again = seal(&sealed);
+    let inside = seal(Path::new(env!("CARGO_TARGET_TMPDIR")));
+
+    assert!(first.status.success(), "{first:?}");
+    let moved = fs::read_dir(&sealed).unwrap().count();
+    let open = fs::read_dir(&bank).unwrap().count();
+    assert_eq!(moved + open, 40);
+    assert!((4..=20).contains(&moved), "{moved}");
+    assert_eq!(
+        String::from_utf8_lossy(&first.stdout),
+        format!("sealed {moved} now, {moved} in all; {open} open\n")
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&again.stdout),
+        format!("sealed 0 now, {moved} in all; {open} open\n")
+    );
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&sealed), 0o700);
+    assert_eq!(mode(&salt), 0o600);
+    assert!(!inside.status.success(), "{inside:?}");
+    assert!(
+        String::from_utf8_lossy(&inside.stderr).contains("is inside the git work tree"),
+        "{inside:?}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

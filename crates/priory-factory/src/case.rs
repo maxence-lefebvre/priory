@@ -40,6 +40,33 @@ pub struct Case {
     /// What each model step before `ends_at` spent, in order, for a replay's estimate.
     #[serde(default)]
     pub spent: Vec<Spent>,
+    /// For a case `priory cases mine` made from a past commit: that commit and the tests it hides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mined: Option<Mined>,
+}
+
+/// The commit a mined case comes from, and the tests `hidden.patch` adds, which only a scorer runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Mined {
+    /// The commit whose tests the case hides. `start` is its parent.
+    pub commit: String,
+    /// `fails` when a hidden test fails at `start`, `compile` when `start` does not build them.
+    pub kind: String,
+    /// The hidden tests, by the cargo target that runs them.
+    pub tests: Vec<MinedTests>,
+}
+
+/// The hidden tests of one cargo target.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MinedTests {
+    /// The cargo package.
+    pub package: String,
+    /// The flags that pick the target: `--lib`, `--bins`, or `--test` and its name.
+    pub target: Vec<String>,
+    /// The test functions' names.
+    pub names: Vec<String>,
 }
 
 /// What one model step of the task spent before the first irreversible step.
@@ -294,6 +321,21 @@ pub fn files(
     Ok(files)
 }
 
+/// The files of a case `priory cases mine` made: `case.toml`, and `hidden.patch`, the tests the
+/// case hides as a patch on its `start`.
+pub fn mined_files(case: &Case, patch: &str) -> Result<Vec<(String, String)>, String> {
+    let text = toml::to_string(case).map_err(|error| error.to_string())?;
+    Ok(vec![
+        (
+            "case.toml".to_owned(),
+            format!(
+                "#:schema {SCHEMAS}case.json\n# Mined from a past commit by priory cases mine.\n{text}"
+            ),
+        ),
+        ("hidden.patch".to_owned(), patch.to_owned()),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,6 +370,15 @@ mod tests {
                     cache_write: 4,
                 }),
             }],
+            mined: Some(Mined {
+                commit: "def".to_owned(),
+                kind: "compile".to_owned(),
+                tests: vec![MinedTests {
+                    package: "app".to_owned(),
+                    target: vec!["--test".to_owned(), "cli".to_owned()],
+                    names: vec!["a_new_flag_parses".to_owned()],
+                }],
+            }),
         };
         let gh = GhAnswer {
             run: 1,
