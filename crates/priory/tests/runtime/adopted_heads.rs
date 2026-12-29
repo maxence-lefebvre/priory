@@ -5,7 +5,7 @@ use super::red_ci::{an_hour, publish_routed, red};
 use super::*;
 
 /// One step that may push, as a nightly cleanup's: its result's commit is the head it pushed.
-const PUSHES: &str = r#"
+pub(super) const PUSHES: &str = r#"
 start = "implement"
 overlap = false
 
