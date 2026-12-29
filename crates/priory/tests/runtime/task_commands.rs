@@ -122,10 +122,13 @@ fn a_setup_a_record_and_a_code_step_cannot_cancel_another_task_as_a_person() {
     for row in &tasks[..3] {
         assert_eq!(row[4], "held", "{tasks:?}");
     }
+    // The record starts with an empty environment, so the fake systemd-run logs only the others.
     let scopes = fs::read_to_string(setup.dir.join("fake/systemd-run.log")).unwrap();
-    for what in ["recipe setup", "record", "step check"] {
-        let description = format!("--description=priory {what} ");
-        assert!(scopes.contains(&description), "{what}: {scopes}");
+    for what in ["recipe 1", "step check"] {
+        assert!(
+            scopes.contains(&format!("--description=priory {what}\n")),
+            "{what}: {scopes}"
+        );
     }
 }
 
