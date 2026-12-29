@@ -566,7 +566,7 @@ pub(crate) struct Uses<'a> {
 }
 
 fn measured_room() -> Result<Room, String> {
-    room::measure(&priory_runtime::runtime::home())
+    priory_runtime::room::measure(&priory_runtime::runtime::home())
 }
 
 const MEASURED: Uses = Uses {
@@ -1357,6 +1357,10 @@ mod tests {
             wait: false,
         };
         let limit = Some(Duration::from_secs(600));
+        let unmeasured = Uses {
+            room: &|| Err("no meter".to_owned()),
+            ..TEST
+        };
 
         let reply = gate(
             &mut db,
@@ -1365,7 +1369,7 @@ mod tests {
             &Factory::default(),
             &share(),
             limit,
-            || Err("no meter".to_owned()),
+            &mut Taken::new(&unmeasured),
         );
 
         assert_eq!(
