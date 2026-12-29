@@ -282,10 +282,12 @@ pub(super) fn lead_answer(
         return Ok(Ok(()));
     };
     let text = arguments["summary"].as_str().unwrap_or_default().trim();
+    // A take-back keeps the revision the lead was called for; a return to the person bumps it.
     let (options, taken_back): (String, bool) = tx.query_row(
-        "SELECT options, routed IS NULL AND answer IS NULL AND withdrawn IS NULL
+        "SELECT options,
+           routed IS NULL AND answer IS NULL AND withdrawn IS NULL AND revision = ?2
          FROM asks WHERE id = ?1",
-        [ask],
+        params![ask, revision],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     if taken_back {
