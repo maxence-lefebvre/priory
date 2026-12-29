@@ -184,6 +184,7 @@ mod tests {
             ack: Item {
                 kind: "stall".to_owned(),
                 id: json!(1),
+                mark: None,
             },
             person: "ana".to_owned(),
         };
