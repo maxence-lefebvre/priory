@@ -94,7 +94,7 @@ test("an away runner's task says once that it applies an act when back, and its 
   const away = { ...online, last_seen: "2026-12-28T10:00:00Z", posted: "2026-12-28T09:58:00Z", detail: { read: "2026-12-28T09:59:00Z" } };
   assert.equal(ownerAway(online, now), false);
   assert.equal(ownerAway(away, now), true);
-  assert.equal(ownerAway({ ...online, last_seen: null }, now), false, "a post that names no sighting says nothing of one");
+  assert.equal(ownerAway({ ...online, last_seen: null }, now), true, "a runner never seen alive is not online");
   assert.equal(ownerAway({ id: 3, key: "ENG-1" }, now), false, "this runner's own task");
   assert.equal(sentAt(away), "2026-12-28T09:59:00Z", "the detail's read is newer than the post");
   assert.equal(clockOf(online, now), now);
@@ -102,6 +102,19 @@ test("an away runner's task says once that it applies an act when back, and its 
   assert.equal(remoteNote(online, age, now), null, "an online runner's page says nothing until an act is sent");
   assert.deepEqual(remoteNote({ ...online, submissions: [sent] }, age, now), { text: "On its way to a: resume", tone: "action" });
   assert.deepEqual(remoteNote({ ...away, submissions: [sent] }, age, now), { text: "a is away since 2 h. It applies this when it is back", tone: "quiet" });
+});
+
+test("an away runner's page says it applies an act when back only while that act is on its way", () => {
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  const age = () => "2 h";
+  const sent = { submission: "s1", act: "cancel", generation: 2, sent: "2026-12-28T09:59:00Z", outcome: null, why: null };
+  const away = { id: null, key: "ENG-250", runner: "laptop", last_seen: "2026-12-28T10:00:00Z", posted: "2026-12-28T09:58:00Z", submissions: [] };
+  assert.equal(remoteNote(away, age, now), null, "no act, no note");
+  const refused = { ...away, submissions: [{ ...sent, outcome: "refused", why: "task 2 is running, not blocked" }] };
+  assert.deepEqual(remoteNote(refused, age, now), remoteSent(refused));
+  assert.doesNotMatch(remoteNote(refused, age, now).text, /when it is back/);
+  const applied = { ...away, submissions: [{ ...sent, outcome: "applied" }] };
+  assert.deepEqual(remoteNote(applied, age, now), remoteSent(applied));
 });
 
 test("a task is named by its key without its source", () => {

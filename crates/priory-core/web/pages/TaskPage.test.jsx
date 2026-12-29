@@ -14,7 +14,7 @@ const { acts, draft, pressTask, disarmTask } = await import("../acts.js");
 const { threadOf } = await import("../activity.js");
 const { client, keyOf } = await import("../queries.js");
 const { Thread } = await import("../components/Thread.jsx");
-const { Dock, Steer, TaskHead, TaskMore, TaskPage, Terminal, detailNote, openOf, turnWords } = await import("./TaskPage.jsx");
+const { Dock, Steer, TaskHead, TaskMore, TaskPage, Terminal, detailNote, openOf, screenNote, turnWords } = await import("./TaskPage.jsx");
 const { Place } = await import("./place.js");
 const { answers, CardOptions, pressOption, undo } = await import("./Asks.jsx");
 const { heldUntil } = await import("../asks.js");
@@ -477,17 +477,35 @@ test("an away runner's task says what it was and when once, with no live state, 
   assert.match(top, /aria-label="elsewhere".*<span class="was">was running, 2 h ago<\/span>/);
   assert.doesNotMatch(top, /aria-label="running"/, "no live dot");
   assert.equal(top.match(/As laptop sent it/g).length, 1);
-  const html = draw(t, away);
+  assert.doesNotMatch(draw(t, away), /acts-note/, "no act sent, no note");
+  const pending = { submission: "s1", act: "resume", generation: 2, sent: before(121), outcome: null, why: null };
+  const html = draw(t, { ...away, submissions: [pending] });
   assert.match(html, /<p class="note acts-note" role="status">.*<span class="">laptop is away since 2 h\. It applies this when it is back\.<\/span><\/p>/);
   assert.match(html, /<span class="meta"><span class="was">was running, 2 h ago<\/span><\/span>/, "the terminal says it too");
 });
 
 test("a detail another runner does not share says so once with the key that turns it on", () => {
   const off = { ...REMOTE, detail: { state: "off" } };
-  assert.equal(renderToStaticMarkup(<>{detailNote(off)}</>), "laptop keeps this task&#x27;s prompts, checks and costs. They show here once both machines run a release that sends them and set <code>[log] task_details = true</code>.");
+  assert.equal(renderToStaticMarkup(<>{detailNote(off)}</>), "laptop keeps this task&#x27;s prompts, scores and costs. They show here once both machines run a release that sends them and set <code>[log] task_details = true</code>.");
   assert.deepEqual(detailNote({ ...REMOTE, detail: { state: "older" } }), detailNote(off), "an older release reads the same");
   assert.equal(detailNote({ ...REMOTE, detail: { state: "kept", read: at(0) } }), null);
-  assert.equal(detailNote({ ...REMOTE, detail: { state: "fetching" } }), "Reading the prompts, checks and costs from laptop…");
+  assert.equal(detailNote({ ...REMOTE, detail: { state: "fetching" } }), "Reading the prompts, scores and costs from laptop…");
+  assert.equal(detailNote({ ...REMOTE, detail: { state: "kept", reason: "laptop holds no task of key ENG-262" } }), "laptop sent no prompts, scores or costs: laptop holds no task of key ENG-262.");
+  const late = renderToStaticMarkup(<>{detailNote({ ...REMOTE, posted: at(30), detail: { state: "kept", read: at(0) } })}</>);
+  assert.match(late, /^Its prompts and costs are as laptop read them, <time[^>]*>[^<]*<\/time>\.$/, "a detail older than the post says its own age");
+});
+
+test("another runner's terminal says why it shows no screen, in each case's own words", () => {
+  const words = (read, away = false, error = null) => renderToStaticMarkup(<>{screenNote(REMOTE, away, read, error)}</>);
+  assert.equal(screenNote(REMOTE, false, { status: 200, body: { lines: [] } }), null);
+  assert.match(words({ status: 404, body: { unshared: true } }), /set <code>\[log\] task_screens = true<\/code>/);
+  assert.equal(words({ status: 404, body: { error: "run 31 ended on laptop" } }), "No screen here: run 31 ended on laptop.");
+  assert.equal(words({ status: 404, body: { error: "[serve] terminal = \"off\" on this machine serves no screen" } }), "No screen here: [serve] terminal = &quot;off&quot; on this machine serves no screen.");
+  const reason = "a secret on this screen stays visible after redaction, so it is not shown";
+  assert.equal(words({ status: 503, body: { error: reason, refused: true } }), `laptop sends no screen now: ${reason}.`);
+  assert.equal(words({ status: 503, body: { fetching: true } }), "Reading the screen from laptop…");
+  assert.equal(words({ status: 503, body: {} }, true), "Its screen shows here when laptop is back.");
+  assert.equal(words(null, false, new Error("offline")), "Could not read the screen from laptop: offline.");
 });
 
 test("another runner's task takes its open asks from the asks listing too, when its post names none", () => {
@@ -592,7 +610,7 @@ test("on a phone the terminal and About follow the ladder, before the thread, un
 });
 
 test("another machine's task with no workflow this machine knows draws the step it is at, and says the rest stays on its runner", (t) => {
-  const html = whole(t, { id: undefined, key: "ENG-9", runner: "laptop", hold: "kept", workflow: "triage", step: "inspect", state: "running", runs: undefined });
+  const html = whole(t, { id: undefined, key: "ENG-9", runner: "laptop", last_seen: new Date().toISOString(), hold: "kept", workflow: "triage", step: "inspect", state: "running", runs: undefined });
   assert.match(html, /<ol class="ladder" aria-label="Steps of triage"><li class="rung" data-state="running" aria-current="step">.*inspect.*Running/);
   assert.match(html, /laptop keeps each run&#x27;s model, tokens and time\./);
   assert.doesNotMatch(html, /<dt>Spent<\/dt>/);

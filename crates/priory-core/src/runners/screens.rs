@@ -104,6 +104,12 @@ pub(crate) fn answer(
         let read = crate::screen::read(db, &crate::state::Attach::Run(run), &secrets, 0);
         let taken = Timestamp::now();
         let mut sent = json!({ "runner": me, "run": run, "to": desk, "taken": taken.to_string() });
+        // Redaction joins only rows the pane wrapped: a secret an application broke across rows
+        // itself shows whole once the rows are joined, so such a screen goes as its reason alone.
+        let read = read.and_then(|screen| match split_secret(&screen, &secrets) {
+            true => Err(crate::screen::Unread::Unreadable(SPLIT.to_owned())),
+            false => Ok(screen),
+        });
         let hash = match read {
             Ok(screen) => {
                 let hash = screen["hash"].as_str().map(str::to_owned);
@@ -132,6 +138,17 @@ pub(crate) fn answer(
         tx.commit()?;
     }
     Ok(())
+}
+
+/// Why a screen whose joined rows hold a secret does not cross.
+const SPLIT: &str = "a secret on this screen spans its rows, so it is not shown";
+
+/// Whether `screen`'s rows, joined with no space between them, hold one of `secrets` or a secret's
+/// shape, as the detail's texts are checked.
+fn split_secret(screen: &Value, secrets: &[String]) -> bool {
+    let lines = screen["lines"].as_array().into_iter().flatten();
+    let joined: Vec<&str> = lines.filter_map(Value::as_str).collect();
+    crate::doing::holds_secret(&joined.join("\n"), secrets)
 }
 
 /// The parts of `screen` that cross: its size, cursor and lines, with its top rows cut to keep the
@@ -183,10 +200,9 @@ pub(crate) fn received(
         )?;
         return Ok(());
     }
-    let kept = match (&data["screen"], &data["reason"]) {
-        (Value::Object(_), _) if data["screen"]["lines"].is_array() => {
-            let mut screen = data["screen"].clone();
-            screen["hash"] = data["hash"].clone();
+    let kept = match (shaped(&data["screen"]), &data["reason"]) {
+        (Some(mut screen), _) => {
+            screen["hash"] = json!(data["hash"].as_str());
             screen
         }
         (_, Value::String(reason)) => {
@@ -203,6 +219,35 @@ pub(crate) fn received(
         params![runner, run, kept.to_string(), taken],
     )?;
     Ok(())
+}
+
+/// A sent screen as this machine keeps it, or none when its shape is not one a runner sends: rows
+/// that are strings, under `MOST` in all, with whole numbers for its size, cut and redactions.
+fn shaped(screen: &Value) -> Option<Value> {
+    let lines = screen["lines"].as_array()?;
+    if !lines.iter().all(Value::is_string) || screen.to_string().len() > MOST + 1024 {
+        return None;
+    }
+    let number = |name: &str| screen[name].as_u64().map_or(Value::Null, |n| json!(n));
+    let cursor = match &screen["cursor"] {
+        Value::Object(at) if at["x"].is_u64() && at["y"].is_u64() => {
+            json!({ "x": at["x"], "y": at["y"] })
+        }
+        _ => Value::Null,
+    };
+    Some(json!({
+        "width": number("width"), "height": number("height"), "cursor": cursor, "lines": lines,
+        "cut": number("cut"), "redacted": number("redacted"),
+    }))
+}
+
+/// Deletes the screens this machine kept longer than `KEEP`, in the hourly prune, since one goes
+/// only when another arrives.
+pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
+    db.execute(
+        "DELETE FROM remote_screens WHERE received < unixepoch('now') - ?1",
+        [KEEP],
+    )
 }
 
 /// The screen this machine keeps of runner `runner`'s run `run`, with `taken`, when that runner

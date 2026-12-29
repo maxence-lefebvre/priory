@@ -36,7 +36,7 @@ import { Rows, TerminalPane, terminalRun } from "../components/TerminalPane.jsx"
 import { backTo, visitDue, visitSince } from "../pages.js";
 import { where } from "../frame.js";
 import { history, hrefOf, replace } from "../router.js";
-import { api, post, session } from "../session.js";
+import { post, session } from "../session.js";
 import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
@@ -63,14 +63,40 @@ const wasWords = (task) => {
 const StateTile = ({ task }) => <Tile state={ownerAway(task) ? "elsewhere" : task.state ?? "elsewhere"} size="sm" />;
 const StateWords = ({ task }) => (ownerAway(task) ? <span className="was">{wasWords(task)}</span> : <span>{task.state ?? task.hold}</span>);
 
-// When another runner sent what the page shows, said once under the state line.
+// When another runner posted what the page shows, said once under the state line. Its detail, read
+// on its own, says its own age where it differs.
 const SentLine = ({ task }) => {
-  const sent = task.id == null ? sentAt(task) : null;
+  const sent = task.id == null ? task.posted : null;
   return sent ? <p className="note"><span>{`As ${task.runner} sent it, `}<Time iso={sent} text={ago(sent)} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</span></p> : null;
 };
 
+// A read of another runner's screen, with the body of a refusal too, since it says why.
+async function readScreen(path, signal) {
+  const { token } = session.get();
+  const response = await fetch(path, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal });
+  // A refused token goes to sign-in, as every other read's does.
+  if (response.status === 401) throw Object.assign(new Error("the token was refused"), { status: 401, token, path });
+  return { status: response.status, body: await response.json().catch(() => ({})) };
+}
+
 // Another runner's screen: why it stays there, or how to watch it on its runner.
 const ATTACH = <>{" Or run "}<code>{"priory attach TASK --read-only"}</code>{" there."}</>;
+
+/**
+ * What the terminal says in place of another runner's screen, or null when it shows one: that a key
+ * or a release keeps it there, the runner's reason for sending none, that it waits for the runner,
+ * or what else went wrong. @param {any} task @param {boolean} away @param {{ status: number, body: any } | null} read
+ */
+export function screenNote(task, away, read, error) {
+  const { status, body = {} } = read ?? {};
+  if (status === 200) return null;
+  if (status === 404 && body.unshared) return <>{`This terminal runs on ${task.runner}, and its screen stays there. It shows here once both machines run a release that sends it and set `}<code>{"[log] task_screens = true"}</code>{"."}{ATTACH}</>;
+  if (status === 404) return `No screen here: ${body.error ?? `${task.runner} has none`}.`;
+  if (status === 503 && body.refused) return `${task.runner} sends no screen now: ${body.error}.`;
+  if (away) return `Its screen shows here when ${task.runner} is back.`;
+  if (error || (status && status !== 503)) return `Could not read the screen from ${task.runner}: ${error?.message ?? body.error ?? `it answered ${status}`}.`;
+  return `Reading the screen from ${task.runner}…`;
+}
 
 /**
  * Another runner's live run's screen, read over the log while the page shows it, with its age. A
@@ -80,19 +106,15 @@ const RemoteScreen = memo(function RemoteScreen({ task, run }) {
   useMinute();
   const away = ownerAway(task);
   const path = `/api/runs/${task.runner}:${run.id}/screen`;
-  const { data: screen, error } = useQuery({ queryKey: ["screen", task.runner, run.id], queryFn: ({ signal }) => api(path, signal), enabled: useReads(), refetchInterval: 3000, retry: false });
-  const shared = !(error?.status === 404);
+  const { data: read, error } = useQuery({ queryKey: ["screen", task.runner, run.id], queryFn: ({ signal }) => readScreen(path, signal), enabled: useReads(), refetchInterval: 3000, retry: false });
+  const { status, body = {} } = read ?? {};
+  const screen = status === 200 ? body : null;
   const meta = away ? <span className="was">{wasWords(task)}</span> : <StateWord state="running" />;
-  const note = !shared
-    ? <>{`This terminal runs on ${task.runner}, and its screen stays there. It shows here once both machines run a release that sends it and set `}<code>{"[log] task_screens = true"}</code>{"."}{ATTACH}</>
-    : screen ? null
-    : away ? `Its screen shows here when ${task.runner} is back.`
-    : error && error.status !== 503 ? `Could not read the screen from ${task.runner}: ${error.message}.`
-    : `Reading the screen from ${task.runner}…`;
+  const note = screenNote(task, away, read ? { status, body } : null, error);
   return (
     <Section id="terminal" icon="terminal" title="Terminal" meta={meta}>
       {note ? <p className="note"><span>{note}</span></p> : null}
-      {screen && shared ? (
+      {screen ? (
         <div className="termbox">
           {screen.redacted ? <p className="note warn" role="status"><Icon name="shield" size="s15" /><span>{`${screen.redacted} ${screen.redacted === 1 ? "secret" : "secrets"} hidden on this screen`}</span></p> : null}
           <div className="term" role="region" aria-label={`Terminal of run ${run.id} on ${task.runner}`}>
@@ -389,16 +411,21 @@ function useSameRungs(rungs) {
 }
 
 /**
- * What the page says of the prompts, checks and costs another runner keeps, or null once they are
+ * What the page says of the prompts, scores and costs another runner keeps, or null once they are
  * here: that its runner does not share them, its key unset or its release older, or that they come.
  */
+const DETAIL_LAG_MS = 2 * 60 * 1000;
+
 export function detailNote(task) {
   const detail = task.detail;
   if (!detail) return `${task.runner} keeps each run's model, tokens and time. This page shows what it posted.`;
-  if (detail.error) return `Could not ask ${task.runner} for its prompts, checks and costs: ${detail.error}.`;
-  if (detail.state === "off" || detail.state === "older") return <>{`${task.runner} keeps this task's prompts, checks and costs. They show here once both machines run a release that sends them and set `}<code>{"[log] task_details = true"}</code>{"."}</>;
-  if (detail.state === "fetching") return `Reading the prompts, checks and costs from ${task.runner}…`;
-  if (detail.state === "away" && !detail.read) return `${task.runner} sent no prompts, checks or costs before it went away.`;
+  if (detail.error) return `Could not ask ${task.runner} for its prompts, scores and costs: ${detail.error}.`;
+  if (detail.reason) return `${task.runner} sent no prompts, scores or costs: ${detail.reason}.`;
+  if (detail.state === "off" || detail.state === "older") return <>{`${task.runner} keeps this task's prompts, scores and costs. They show here once both machines run a release that sends them and set `}<code>{"[log] task_details = true"}</code>{"."}</>;
+  if (detail.state === "fetching") return `Reading the prompts, scores and costs from ${task.runner}…`;
+  if (detail.state === "away" && !detail.read) return `${task.runner} sent no prompts, scores or costs before it went away.`;
+  // The detail is read apart from the post, so an older one says its own age.
+  if (detail.read && task.posted && Date.parse(task.posted) - Date.parse(detail.read) > DETAIL_LAG_MS) return <>{`Its prompts and costs are as ${task.runner} read them, `}<Time iso={detail.read} text={ago(detail.read)} />{"."}</>;
   return null;
 }
 

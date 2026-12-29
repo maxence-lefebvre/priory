@@ -1930,17 +1930,23 @@ Its title is its request's TL;DR, else its source's title or first line of text,
   reuse the task page's `.btn secondary` buttons, and Cancel arms on the first tap. A `kept` task
   adds the Say box. There is no Revive, since an ended task leaves the list, and no Hold.
 - **Note**, under them, with the `corner-down-right` icon, only when there is something to say:
-  the newest act sent, below, or, while laptop is away, "laptop is away since 2 h. It applies this
-  when it is back." The state line already says "on laptop", so an online runner's page has no note
-  until an act is sent.
-- **Away**: once laptop was last seen more than 3 minutes ago, nothing on the page looks live. The
+  the newest act sent, below. While laptop is away and that act is still on its way, it says
+  "laptop is away since 2 h. It applies this when it is back." A refused or applied act says what
+  became of it, away or not. The state line already says "on laptop", so a page with no act sent
+  has no note.
+- **Away**: once laptop was last seen more than 3 minutes ago, or never, nothing on the page looks
+  live. The
   state line, the current rung and the terminal's meta read "was running, 2 h ago" in `--text-3`,
   with the muted `elsewhere` tile instead of the state's dot, and every clock stops at what laptop
   last sent. One line under the state line says when: "As laptop sent it, 2 h ago."
-- **Detail and screen**: with `[log] task_details`, the page shows laptop's prompts, checks and
-  costs as a task here does. With `[log] task_screens`, the terminal pane shows laptop's screen,
-  read-only, with no Type and its age at the head's end. A runner that shares neither, its key
-  unset or its release older, says so in one `.note` line each, naming the key that turns it on.
+- **Detail and screen**: with `[log] task_details`, the page shows laptop's prompts, scores and
+  costs as a task here does. A detail read over 2 minutes before the post says its own age in one
+  `.note`. With `[log] task_screens`, the terminal pane shows laptop's screen, read-only, with no
+  Type and its age at the head's end. A runner that shares neither, its key unset or its release
+  older, says so in one `.note` line each, naming the key that turns it on. A screen laptop refuses
+  says laptop's reason, such as "a secret on this screen stays visible after redaction"; an ended
+  run and `[serve] terminal = "off"` say so. A prompt laptop withheld reads "A prompt kept on its
+  runner: it may hold a secret".
 - **Give**: once the task's machine was last seen more than 10 minutes ago, or never, the dock
   offers Give to each machine that answers, this one first unless it is view-only. A first tap arms
   it, "Tap again to give to laptop", and a second sends `POST /api/tasks/{runner}:{key}/give` with

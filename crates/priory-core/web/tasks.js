@@ -123,8 +123,8 @@ const AWAY_MS = 3 * 60 * 1000;
 /** When another runner last sent anything of its task: its detail's read or its post, else null. @param {any} task */
 export const sentAt = (task) => [task.detail?.read, task.posted].filter(Boolean).sort().at(-1) ?? null;
 
-/** Whether another runner's task's runner is away: seen, then quiet past 3 minutes. @param {any} task */
-export const ownerAway = (task, now = Date.now()) => task.id == null && Boolean(task.runner && task.last_seen) && now - Date.parse(task.last_seen) > AWAY_MS;
+/** Whether another runner's task's runner is away: quiet past 3 minutes, or never seen alive. @param {any} task */
+export const ownerAway = (task, now = Date.now()) => task.id == null && Boolean(task.runner) && (!task.last_seen || now - Date.parse(task.last_seen) > AWAY_MS);
 
 /** The time a page reads a task's ages at: when an away runner last sent it, so no age grows past what is known. @param {any} task */
 export function clockOf(task, now = Date.now()) {
@@ -133,13 +133,15 @@ export function clockOf(task, now = Date.now()) {
 }
 
 /**
- * The note under another runner's task's acts, or null: that an away runner applies an act once
- * back, else what became of the newest act sent, while it is on its way or once refused or applied.
+ * The note under another runner's task's acts, or null when none was sent: that an away runner
+ * applies the act still on its way once back, else what became of it, refused or applied.
  * @param {any} task @param {(iso: string) => string} age @returns {{ text: string, tone: "action" | "warn" | "quiet" } | null}
  */
 export function remoteNote(task, age, now = Date.now()) {
   if (task.id != null) return null;
-  if (ownerAway(task, now)) return { text: `${task.runner} is away${task.last_seen ? ` since ${age(task.last_seen)}` : ""}. It applies this when it is back`, tone: "quiet" };
+  const last = task.submissions?.at(-1);
+  // Only an act still on its way waits for an away runner: a refused or applied one says what became of it.
+  if (last && !last.outcome && ownerAway(task, now)) return { text: `${task.runner} is away${task.last_seen ? ` since ${age(task.last_seen)}` : ""}. It applies this when it is back`, tone: "quiet" };
   return remoteSent(task);
 }
 

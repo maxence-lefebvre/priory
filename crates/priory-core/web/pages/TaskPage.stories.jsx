@@ -39,6 +39,9 @@ function earlier(task, minutes) {
   return { ...task, turn: { ...task.turn, since: before(task.turn.since) }, doing: { ...task.doing, time: before(task.doing.time) },
     runs: task.runs.map((each) => ({ ...each, started: before(each.started), ended: before(each.ended) })), results: task.results.map((each) => ({ ...each, created: before(each.created) })) };
 }
+// Another runner's task as it sent it 2 h ago, its runner quiet since, and an act sent to it.
+const AWAY = { ...earlier(BASE, 122), id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(120), posted: ago(123), detail: { state: "away", read: ago(122) }, submissions: [] };
+const RESUME = { submission: "8b1d6f0e-4c2a-5e7b-9a3d-1f0e2c4b6a8d", act: "resume", generation: 1, text: null, step: null, outcome: null, why: null, applied: null };
 const TASKS = {
   running: BASE,
   yours: waiting(ASK),
@@ -49,7 +52,10 @@ const TASKS = {
   column: waiting(COLUMN_ASK),
   remote: { id: undefined, key: "ENG-264", runner: "laptop", hold: "kept", workflow: "triage", step: "inspect", state: "running", lane: "shop/api", tldr: "Find why checkout slows on Mondays", turn: { party: "agent", why: "inspect", since: ago(12) }, last_seen: ago(1) },
   online: { ...BASE, id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(0.5), posted: ago(1), detail: { state: "kept", read: ago(0.7) } },
-  away: { ...earlier(BASE, 122), id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(120), posted: ago(123), detail: { state: "away", read: ago(122) } },
+  away: { ...AWAY, submissions: [{ ...RESUME, sent: ago(5) }] },
+  awayRefused: { ...AWAY, submissions: [{ ...RESUME, sent: ago(125), outcome: "refused", why: "task 320 is running, not kept" }] },
+  awayIdle: AWAY,
+  refused: { ...BASE, id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(0.5), posted: ago(1), detail: { state: "kept", read: ago(0.7) } },
   unshared: { ...BASE, id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(0.5), posted: ago(1), spent_usd: undefined, detail: { state: "off" } },
   done: { ...BASE, state: "done", step: "done", turn: null, doing: null, runs: [...RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(4), end: "moved" })), run(7, "open-pr", 3, 2)] },
   blocked: { ...BASE, state: "blocked", reason: "run 6 exited: claude no longer runs in tmux session priory-320", turn: { party: "you", why: "blocked", since: ago(6) }, doing: null, runs: RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(6), end: "exited" })), pull_request: CONFLICTED, pull_requests: [CONFLICTED] },
@@ -83,7 +89,10 @@ const LAPTOP_SCREEN = (taken) => ({ ...SCREEN["/api/runs/6/screen"], run: 6, tas
 const SERVERS = {
   online: { ...SCREEN, "/api/runs/laptop:6/screen": () => LAPTOP_SCREEN(0.15) },
   away: { ...SCREEN, "/api/runs/laptop:6/screen": () => LAPTOP_SCREEN(122) },
-  unshared: { ...SCREEN, "/api/runs/laptop:6/screen": fail(404, { error: "the screen of run 6 stays on laptop: [log] task_screens is unset" }) },
+  awayRefused: { ...SCREEN, "/api/runs/laptop:6/screen": () => LAPTOP_SCREEN(122) },
+  awayIdle: { ...SCREEN, "/api/runs/laptop:6/screen": () => LAPTOP_SCREEN(122) },
+  refused: { ...SCREEN, "/api/runs/laptop:6/screen": fail(503, { error: "a secret on this screen stays visible after redaction, so it is not shown", refused: true }) },
+  unshared: { ...SCREEN, "/api/runs/laptop:6/screen": fail(404, { error: "the screen of run 6 stays on laptop: [log] task_screens is unset", unshared: true }) },
 };
 
 const story = (name, viewport) => ({
@@ -288,7 +297,7 @@ export const RemoteOnline = {
 };
 export const RemoteOnlinePhone = { ...story("online", "phone"), play: RemoteOnline.play };
 
-/** Its runner away 2 h: no live state anywhere, the age said once, and the wait said once under Say. */
+/** Its runner away 2 h with an act on its way: no live state anywhere, the age said once, and the wait said once under Say. */
 export const RemoteAway = {
   ...story("away", "desktop"),
   play: async ({ canvasElement }) => {
@@ -304,6 +313,38 @@ export const RemoteAway = {
 };
 export const RemoteAwayPhone = { ...story("away", "phone"), play: RemoteAway.play };
 
+/** Its runner away 2 h after it refused the act: the refusal, not a wait. */
+export const RemoteAwayRefused = {
+  ...story("awayRefused", "desktop"),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".acts-note")).not.toBeNull());
+    await expect(canvasElement.querySelector(".acts-note").textContent).toBe("laptop refused resume: task 320 is running, not kept.");
+    await expect(canvasElement.querySelector(".thead .ctx").textContent).toMatch(/^was running, 2 h ago/);
+  },
+};
+export const RemoteAwayRefusedPhone = { ...story("awayRefused", "phone"), play: RemoteAwayRefused.play };
+
+/** Its runner away 2 h, no act sent: the state says it all, with no note under Say. */
+export const RemoteAwayIdle = {
+  ...story("awayIdle", "desktop"),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(terminalOf(canvasElement).querySelector("pre")).not.toBeNull());
+    await expect(canvasElement.querySelector(".thead .ctx").textContent).toMatch(/^was running, 2 h ago/);
+    await expect(canvasElement.querySelector(".acts-note")).toBeNull();
+  },
+};
+export const RemoteAwayIdlePhone = { ...story("awayIdle", "phone"), play: RemoteAwayIdle.play };
+
+/** A screen its runner refuses: its reason, in one line, and no screen. */
+export const RemoteScreenRefused = {
+  ...story("refused", "desktop"),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(terminalOf(canvasElement).textContent).toMatch(/laptop sends no screen now: a secret on this screen stays visible after redaction, so it is not shown\./));
+    await expect(terminalOf(canvasElement).querySelector("pre")).toBeNull();
+  },
+};
+export const RemoteScreenRefusedPhone = { ...story("refused", "phone"), play: RemoteScreenRefused.play };
+
 /** A runner that shares neither its detail nor its screen: one line each, with the key that turns it on. */
 export const RemoteUnshared = {
   ...story("unshared", "desktop"),
@@ -313,6 +354,7 @@ export const RemoteUnshared = {
     await expect(terminalOf(canvasElement).querySelector("pre")).toBeNull();
   },
 };
+export const RemoteUnsharedPhone = { ...story("unshared", "phone"), play: RemoteUnshared.play };
 /** A blocked task whose pull request conflicts: the rebase button sends its line and resumes it, once. */
 const rebases = async ({ canvasElement, server }) => {
   // An earlier story's act may still be in flight for the same task.

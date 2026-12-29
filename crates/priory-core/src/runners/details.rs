@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
 
 /// What a runner names in its alive message's `features` when its factory sets
-/// `[serve] task_details`: it answers a want of its tasks' details.
+/// `[log] task_details`: it answers a want of its tasks' details.
 pub(crate) const FEATURE: &str = "task-details";
 /// Seconds between two wants of the same task from one machine.
 pub(crate) const AGAIN: i64 = 60;
@@ -22,22 +22,14 @@ const TEXT: usize = 4 * 1024;
 const NEWEST: usize = 40;
 const MOST: usize = 64 * 1024;
 const MARGIN: usize = 1024;
-/// What a detail carries of the task's page, as `listing::task` names the parts.
-const PARTS: [&str; 9] = [
-    "prompts",
-    "checks",
-    "scores",
-    "held_scores",
-    "context",
-    "kept_stops",
-    "waits",
-    "usage",
-    "spent_usd",
-];
-/// The lists a detail drops its oldest items from, in this order, while it is over `MOST`.
-const DROPS: [&str; 4] = ["prompts", "checks", "scores", "waits"];
-/// The text fields a secret's value or shape keeps from crossing.
-const TEXTS: [&str; 6] = ["text", "said", "title", "reason", "why", "withdrawn_reason"];
+/// Seconds this machine keeps a detail it received: a week.
+const KEPT: i64 = 7 * 24 * 3600;
+/// What a detail carries of the task's page, as `listing::task` names the parts: only those the
+/// web view draws, the prompts in What happened, each run's scores and compactions, and the spend.
+const PARTS: [&str; 4] = ["prompts", "scores", "context", "spent_usd"];
+/// The lists a detail drops its oldest items from, in this order, while it is over `MOST`: every
+/// list it carries, so a detail always fits.
+const DROPS: [&str; 3] = ["prompts", "scores", "context"];
 /// What a withheld text says instead.
 const WITHHELD: &str = "it may hold a secret";
 const CUT: &str = "\n\n[cut: the rest is on its runner]";
@@ -117,11 +109,6 @@ fn detail(db: &Connection, id: i64, factory: &Factory) -> rusqlite::Result<Value
         withhold(&mut value, &secrets);
         detail.insert(part.to_owned(), value);
     }
-    let runs = task["runs"].as_array().into_iter().flatten();
-    let runs: Vec<Value> = runs
-        .map(|run| json!({ "id": run["id"], "usage": run["usage"] }))
-        .collect();
-    detail.insert("runs".to_owned(), json!(runs));
     let mut detail = Value::Object(detail);
     fit(&mut detail, &mut dropped);
     if !dropped.is_empty() {
@@ -130,28 +117,37 @@ fn detail(db: &Connection, id: i64, factory: &Factory) -> rusqlite::Result<Value
     Ok(detail)
 }
 
-/// Cuts each text of `value` at `TEXT` bytes, and withholds each one that holds one of `secrets`
-/// or a secret's shape: it crosses as `withheld` and null.
+/// Cuts every string of `value`, at any depth, at `TEXT` bytes, and withholds each one that holds
+/// one of `secrets` or a secret's shape: it crosses as null, and its object says `withheld`.
 fn withhold(value: &mut Value, secrets: &[String]) {
     match value {
-        Value::Array(items) => items.iter_mut().for_each(|item| withhold(item, secrets)),
-        Value::Object(fields) => {
-            let mut held = false;
-            for name in TEXTS {
-                let Some(Value::String(text)) = fields.get_mut(name) else {
-                    continue;
-                };
-                if crate::doing::holds_secret(text, secrets) {
-                    fields.insert(name.to_owned(), Value::Null);
-                    held = true;
+        Value::Array(items) => {
+            for item in items {
+                if let Value::String(text) = item
+                    && crate::doing::holds_secret(text, secrets)
+                {
+                    *item = json!({ "withheld": WITHHELD });
                     continue;
                 }
-                cut(text);
+                withhold(item, secrets);
+            }
+        }
+        Value::Object(fields) => {
+            let mut held = false;
+            for (_, field) in fields.iter_mut() {
+                match field {
+                    Value::String(text) if crate::doing::holds_secret(text, secrets) => {
+                        *field = Value::Null;
+                        held = true;
+                    }
+                    _ => withhold(field, secrets),
+                }
             }
             if held {
                 fields.insert("withheld".to_owned(), json!(WITHHELD));
             }
         }
+        Value::String(text) => cut(text),
         _ => {}
     }
 }
@@ -205,11 +201,11 @@ pub(crate) fn received(
     else {
         return Ok(());
     };
-    if data["to"] != consumer {
+    if data["to"] != consumer || read.parse::<Timestamp>().is_err() {
         return Ok(());
     }
-    let kept = match (&data["detail"], &data["reason"]) {
-        (Value::Object(_), _) => data["detail"].clone(),
+    let kept = match (shaped(&data["detail"]), &data["reason"]) {
+        (Some(detail), _) => detail,
         (_, Value::String(reason)) => {
             json!({ "reason": reason.chars().take(200).collect::<String>() })
         }
@@ -220,10 +216,52 @@ pub(crate) fn received(
          VALUES (?1, ?2, ?3, ?4, unixepoch('now'))
          ON CONFLICT (runner, key) DO UPDATE SET data = excluded.data, read = excluded.read,
            received = excluded.received
-         WHERE julianday(excluded.read) >= julianday(remote_task_details.read)",
+         WHERE julianday(remote_task_details.read) IS NULL
+           OR julianday(excluded.read) >= julianday(remote_task_details.read)",
         params![runner, key, kept.to_string(), read],
     )?;
     Ok(())
+}
+
+/// A sent detail as this machine keeps it, or none when it is not one a runner sends: an object
+/// under `MOST` bytes, with each list part a list of objects, the spend a number, and the drops
+/// whole numbers. A part of another shape is left out.
+fn shaped(detail: &Value) -> Option<Value> {
+    let parts = detail.as_object()?;
+    if detail.to_string().len() > MOST + MARGIN {
+        return None;
+    }
+    let mut kept = Map::new();
+    for part in DROPS {
+        if let Some(Value::Array(items)) = parts.get(part)
+            && items.iter().all(Value::is_object)
+        {
+            kept.insert(part.to_owned(), json!(items));
+        }
+    }
+    if let Some(spent) = parts.get("spent_usd").filter(|spent| spent.is_number()) {
+        kept.insert("spent_usd".to_owned(), spent.clone());
+    }
+    if let Some(Value::Object(dropped)) = parts.get("dropped") {
+        let counts = dropped.iter().filter(|(_, count)| count.is_u64());
+        let counts: Map<String, Value> = counts
+            .map(|(part, count)| (part.clone(), count.clone()))
+            .collect();
+        kept.insert("dropped".to_owned(), Value::Object(counts));
+    }
+    Some(Value::Object(kept))
+}
+
+/// Deletes the details this machine kept of tasks no runner posts any more, and those it received
+/// more than `KEPT` ago, in the hourly prune.
+pub(crate) fn prune(db: &Connection) -> rusqlite::Result<usize> {
+    db.execute(
+        "DELETE FROM remote_task_details WHERE received < unixepoch('now') - ?1
+           OR NOT EXISTS (SELECT 1 FROM remote_task_posts AS posts
+                          WHERE posts.runner = remote_task_details.runner
+                            AND posts.key = remote_task_details.key)",
+        [KEPT],
+    )
 }
 
 /// What this machine can show of runner `runner`'s task `key` past its post, and whether a page
@@ -273,6 +311,9 @@ pub(crate) fn kept(
         detail = Value::Null;
         "off"
     } else if !super::wants::has(db, runner, FEATURE)? {
+        // A runner that turned its key off, or runs an older release, sends no more: what it
+        // sent before is not shown as if it were current.
+        detail = Value::Null;
         "older"
     } else if quiet(db, runner, now)? {
         "away"
@@ -303,7 +344,7 @@ pub(crate) fn quiet(db: &Connection, runner: &str, now: Timestamp) -> rusqlite::
 }
 
 /// Puts a detail this machine keeps on `task`, another runner's task as its post shows it: each
-/// part over the post's, each run's usage on its run, and `detail` with its state and `read`.
+/// part over the post's, and `detail` with its state and `read`.
 pub(crate) fn attach(task: &mut Value, kept: Kept) {
     let Kept { detail, state, .. } = kept;
     if let Value::Object(parts) = &detail
@@ -312,17 +353,6 @@ pub(crate) fn attach(task: &mut Value, kept: Kept) {
         for part in PARTS {
             if let Some(value) = parts.get(part) {
                 task[part] = value.clone();
-            }
-        }
-        let usages = parts.get("runs").and_then(Value::as_array);
-        for run in task["runs"].as_array_mut().into_iter().flatten() {
-            let usage = usages
-                .into_iter()
-                .flatten()
-                .find(|each| each["id"] == run["id"])
-                .map(|each| each["usage"].clone());
-            if let Some(usage) = usage {
-                run["usage"] = usage;
             }
         }
     }

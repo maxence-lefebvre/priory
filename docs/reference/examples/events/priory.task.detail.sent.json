@@ -18,26 +18,9 @@
           "text": "A person says: Read the design note first."
         }
       ],
-      "checks": [],
       "scores": [],
-      "held_scores": [],
       "context": [],
-      "kept_stops": [],
-      "waits": [],
-      "usage": {
-        "cpu_usec": 1200000,
-        "memory_peak": 524288000
-      },
-      "spent_usd": 0.42,
-      "runs": [
-        {
-          "id": 3,
-          "usage": {
-            "cpu_usec": 1200000,
-            "memory_peak": 524288000
-          }
-        }
-      ]
+      "spent_usd": 0.42
     }
   },
   "links": []

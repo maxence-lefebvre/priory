@@ -443,8 +443,8 @@ submission.
 ### A task's detail on request
 
 With `[log] task_details = true`, another runner's task page also shows the parts its post leaves
-out: the queued and held prompts, the checks it left for later, its scores, its waits, its
-compactions and what it spent, with each run's CPU and memory. The [design
+out, as far as the web view draws them: the queued and held prompts, each run's scores and
+compactions, and what it spent. The [design
 note](../design/views-from-any-machine.md#a-tasks-whole-page-on-any-machine) weighs this against
 copying them on every post.
 
@@ -457,20 +457,27 @@ copying them on every post.
    a want under 2 minutes old: a want it reads late, after a cut-off, gets nothing. It reads the
    task's newest generation and sends
    [`priory.task.detail.sent`](../reference/events.md#priorytaskdetailsent), at most once a minute
-   for each machine. Each text is cut at 4 KB, each list keeps its newest 40, and the detail stays
-   under 64 KB, dropping the oldest prompts, then checks, scores and waits. A text that holds one
-   of the factory's secret values or a secret's shape, by the rules of [doing.md](doing.md),
-   crosses as null with `withheld` on its item.
-3. Only the machine that wanted it keeps the detail, the newest by `read`. The page shows it over
-   the post's fields, and `detail` says what it is: `kept` with `read`, `fetching` before the first
-   reply, `away` when the runner is quiet past 3 minutes, `older` when its alive message names no
-   `task-details`, or `off` without the key. A read wants nothing from a runner that is `away` or
-   `older`, so neither gets a want it cannot answer.
+   for each machine. Each string is cut at 4 KB, each list keeps its newest 40, and the detail
+   stays under 64 KB, dropping the oldest prompts, then scores and compactions. Every string, at
+   any depth, that holds one of the factory's secret values or a secret's shape, by the rules of
+   [doing.md](doing.md), crosses as null with `withheld` on its item.
+3. Only the machine that wanted it keeps the detail, the newest by `read`. It keeps only a detail
+   of the shape above, with a `read` that parses, and drops a part of another shape. The page shows
+   it over the post's fields, and `detail` says what it is: `kept` with `read`, `fetching` before
+   the first reply, `away` when the runner is quiet past 3 minutes or was never seen alive, `older`
+   when its alive message names no `task-details`, or `off` without the key. An `older` or `off`
+   page shows no detail, so a runner that turned its key off leaves none in view. A read wants
+   nothing from a runner that is `away` or `older`, so neither gets a want it cannot answer.
+4. The daemon's hourly pass deletes the details of tasks no runner posts any more, and those
+   received over a week ago.
 
 Each runner names `task-details` in its alive message's `features` while its factory sets the key.
 An older runner never names it, so it gets no want, and its page shows the post alone. An older
 machine records each detail message it reads as an `ignored` inbox row, as it does a picture's
 want.
+
+An older release refuses a factory that sets either key, since it does not know the key. Set
+`task_details` and `task_screens` once every machine of the factory runs this release.
 
 ### Another runner's screen
 
@@ -479,27 +486,35 @@ reads `/api/runs/<runner>:<run>/screen` as it reads a local run's. That read ans
 screen this machine received last and `taken`, when the runner read it, and publishes
 [`priory.run.screen.wanted`](../reference/events.md#prioryrunscreenwanted) once that screen is 10
 seconds old. Until the first screen comes, it answers `503` with `Fetching the screen from
-<runner>`. It answers `404` for a run that ended, for a runner whose alive message names no
-`run-screens`, and without the key.
+<runner>`. While the runner sends a reason instead of a screen, it answers `503` with that reason
+and `refused`. It answers `404` for a run that ended and with `[serve] terminal = "off"`, and
+`404` with `unshared` for a runner whose alive message names no `run-screens` and without the key.
+The page says each case in its own words.
 
 The runner that holds the run notes each want under a minute old, and its daemon reads up to 4
 wanted screens a pass, outside any transaction, as [serve.md](serve.md) reads one: with no
 scrollback, the factory's secret values and secret shapes replaced with `[redacted]`, and no screen
 at all when a secret stays visible after redaction. It sends
 [`priory.run.screen.sent`](../reference/events.md#prioryrunscreensent) to that machine, with its
-top rows cut to keep 48 KB. A screen the same as the last one sent to that machine goes as its
-hash alone.
+top rows cut to keep 48 KB. Before it sends one, it joins the rows with no space between them and
+checks them as the detail's strings are checked: a secret an application broke across rows itself
+sends the reason instead of the screen. A screen the same as the last one sent to that machine goes
+as its hash alone. The machine that wanted it keeps only a screen whose rows are strings, under
+48 KB.
 
-Redaction is best effort. It misses a secret the application broke across two rows, a wrapped row
-that holds wide characters, a token in a shape it does not know, a value under 8 bytes, a secret in
-a variable the factory does not name, and a password in plain words. The log keeps each screen it
-carries as it keeps every message, so every reader of the log may read what got through. So the key
-is off by default, and a factory whose log must not hold screens leaves it unset. The machine that
-wanted a screen keeps only the newest of each run, for 10 minutes.
+Redaction is best effort. It misses a token in a shape it does not know, a value under 8 bytes, a
+secret in a variable the factory does not name, and a password in plain words. Neither check hides
+what is no secret but still private: a prompt or a screen can name a file path, a machine, another
+task or a person. The log keeps each screen and detail it carries as it keeps every message, and
+`priory log compact` never removes them, since it deletes journal messages only. So every reader of
+the log may read what got through, for as long as the log keeps it. So both keys are off by default,
+and a factory whose log must not hold them leaves them unset. The machine that wanted a screen
+shows only the newest of each run for 10 minutes, and its daemon's hourly pass deletes older
+ones.
 
 The task's detail follows the same checks text by text: a text that holds a secret value or a
 secret's shape crosses as `withheld`, with no text. The same misses apply: a password in plain
-words in a prompt or a check crosses.
+words in a prompt or a score's reason crosses.
 
 ## Every runner's reports
 

@@ -89,6 +89,66 @@ fn a_runner_without_the_key_notes_no_want() {
     assert_eq!(wants, 0);
 }
 
+#[test]
+fn a_secret_an_application_broke_across_rows_keeps_the_screen_on_its_runner() {
+    let exact = vec!["s3cret-serve-token-41".to_owned()];
+    let text = "  the token is s3cret-serve\n  -token-41 here";
+    let (shown, _) = crate::screen::redact(text, &exact, Some(80)).unwrap();
+    let screen = json!({ "lines": shown.split('\n').collect::<Vec<_>>() });
+    assert!(split_secret(&screen, &exact), "{shown:?}");
+    let plain = json!({ "lines": ["cargo build", "   Compiling priory"] });
+    assert!(!split_secret(&plain, &exact));
+}
+
+#[test]
+fn a_screen_of_the_wrong_shape_is_not_kept() {
+    let mut db = crate::state::memory();
+    let tx = db.transaction().unwrap();
+    let odd = sent(
+        "2026-12-28T10:00:00Z",
+        json!({ "hash": "h1", "screen": { "lines": [7, "two"] } }),
+    );
+    received(&tx, &odd, Some("b"), CONSUMER, &factory()).unwrap();
+    assert!(kept(&tx, "a", 3).unwrap().0.is_none());
+    let big = json!({ "lines": ["z".repeat(MOST + 2048)] });
+    let big = sent(
+        "2026-12-28T10:00:01Z",
+        json!({ "hash": "h2", "screen": big }),
+    );
+    received(&tx, &big, Some("b"), CONSUMER, &factory()).unwrap();
+    assert!(kept(&tx, "a", 3).unwrap().0.is_none());
+    let odd = json!({ "width": "wide", "cursor": { "x": "a" }, "lines": ["ok"], "extra": 1 });
+    let odd = sent(
+        "2026-12-28T10:00:02Z",
+        json!({ "hash": "h3", "screen": odd }),
+    );
+    received(&tx, &odd, Some("b"), CONSUMER, &factory()).unwrap();
+    let screen = kept(&tx, "a", 3).unwrap().0.unwrap();
+    assert_eq!(screen["lines"], json!(["ok"]));
+    assert_eq!(screen["width"], Value::Null);
+    assert_eq!(screen["cursor"], Value::Null);
+    assert!(screen.get("extra").is_none(), "{screen}");
+}
+
+#[test]
+fn the_hourly_prune_drops_a_screen_kept_past_10_minutes() {
+    let mut db = crate::state::memory();
+    let tx = db.transaction().unwrap();
+    let screen = json!({ "width": 80, "height": 2, "lines": ["one", "two"] });
+    let first = sent(
+        "2026-12-28T10:00:00Z",
+        json!({ "hash": "h1", "screen": screen }),
+    );
+    received(&tx, &first, Some("b"), CONSUMER, &factory()).unwrap();
+    assert_eq!(prune(&tx).unwrap(), 0);
+    tx.execute(
+        "UPDATE remote_screens SET received = received - ?1",
+        [KEEP + 1],
+    )
+    .unwrap();
+    assert_eq!(prune(&tx).unwrap(), 1);
+}
+
 thread_local! {
     // One state database for every case: each case's transaction rolls back when it drops.
     static DB: std::cell::RefCell<rusqlite::Connection> = std::cell::RefCell::new(crate::state::memory());

@@ -1982,7 +1982,7 @@ pub struct PictureSent {
 
 /// A machine whose page shows another runner's task wants the parts of its page that its post
 /// leaves out, once a minute at most while the page is open. Only that runner answers, with
-/// `priory.task.detail.sent`, and only when its factory sets `[serve] task_details`.
+/// `priory.task.detail.sent`, and only when its factory sets `[log] task_details`.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DetailWanted {
@@ -1998,9 +1998,10 @@ pub struct DetailWanted {
 }
 
 /// A runner sends the parts of a task's page that its post leaves out to the machine that wanted
-/// them: its queued and held prompts, its checks, its scores, its waits and what it spent. Each
-/// text is cut at 4 KB, each list keeps its newest 40, and a text that holds a secret's value or
-/// shape crosses as `withheld`. A runner that holds no task of the key sends `reason`.
+/// them, as far as the web view draws them: its queued and held prompts, its scores, its
+/// compactions and what it spent. Each string is cut at 4 KB, each list keeps its newest 40, the
+/// whole stays under 64 KB, and a string that holds a secret's value or shape crosses as null with
+/// `withheld`. A runner that holds no task of the key sends `reason`.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DetailSent {
@@ -2012,9 +2013,8 @@ pub struct DetailSent {
     pub to: String,
     /// When the runner read the task.
     pub read: String,
-    /// The task's parts: `prompts`, `checks`, `scores`, `held_scores`, `context`, `kept_stops`,
-    /// `waits`, `usage`, `spent_usd` and `runs`, each run's id and `usage`, and `dropped`, the
-    /// count of each list's items left out. Absent with `reason`.
+    /// The task's parts: `prompts`, `scores`, `context` and `spent_usd`, as `GET /api/tasks/{id}`
+    /// names them, and `dropped`, the count of each list's items left out. Absent with `reason`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<serde_json::Value>,
     /// Why the runner sends no detail, such as `a holds no task of key cli:7`.
@@ -2024,7 +2024,7 @@ pub struct DetailSent {
 
 /// A machine whose page shows another runner's live run wants its screen, every 10 seconds at
 /// most while the page shows it. Only that runner answers, with `priory.run.screen.sent`, and only
-/// when its factory sets `[serve] task_screens`.
+/// when its factory sets `[log] task_screens`.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScreenWanted {

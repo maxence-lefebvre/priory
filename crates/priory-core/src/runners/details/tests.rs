@@ -39,11 +39,11 @@ fn a_text_with_a_token_shape_crosses_as_withheld_and_a_long_one_is_cut() {
 
 #[test]
 fn a_text_that_holds_one_of_the_factorys_secret_values_is_withheld() {
-    let mut checks =
-        json!([{ "title": "Compare the counts", "text": "log in with hunter2-plain" }]);
-    withhold(&mut checks, &["hunter2-plain".to_owned()]);
-    assert_eq!(checks[0]["text"], Value::Null);
-    assert_eq!(checks[0]["title"], "Compare the counts");
+    let mut scores =
+        json!([{ "scorer": "Compare the counts", "reason": "log in with hunter2-plain" }]);
+    withhold(&mut scores, &["hunter2-plain".to_owned()]);
+    assert_eq!(scores[0]["reason"], Value::Null);
+    assert_eq!(scores[0]["scorer"], "Compare the counts");
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn a_detail_over_64_kb_drops_its_oldest_prompts_first_and_counts_them() {
     let prompts: Vec<Value> = (0..40)
         .map(|n| json!({ "id": n, "text": "y".repeat(3 * 1024) }))
         .collect();
-    let mut detail = json!({ "prompts": prompts, "checks": [{ "key": "later:1" }] });
+    let mut detail = json!({ "prompts": prompts, "scores": [{ "run": 1, "verdict": "pass" }] });
     let mut dropped = Map::new();
     fit(&mut detail, &mut dropped);
     let size = serde_json::to_vec(&detail).unwrap().len();
@@ -60,10 +60,164 @@ fn a_detail_over_64_kb_drops_its_oldest_prompts_first_and_counts_them() {
     assert_eq!(kept.last().unwrap()["id"], 39, "the newest stay");
     assert_eq!(dropped["prompts"], json!(40 - kept.len()));
     assert_eq!(
-        detail["checks"].as_array().unwrap().len(),
+        detail["scores"].as_array().unwrap().len(),
         1,
-        "checks go only after prompts"
+        "scores go only after prompts"
     );
+}
+
+#[test]
+fn a_detail_of_long_scores_and_compactions_still_fits_in_64_kb() {
+    let long = "y".repeat(TEXT);
+    let scores: Vec<Value> = (0..NEWEST)
+        .map(|n| json!({ "run": n, "reason": long }))
+        .collect();
+    let context: Vec<Value> = (0..NEWEST)
+        .map(|n| json!({ "run": n, "why": long }))
+        .collect();
+    let mut detail =
+        json!({ "prompts": [{ "id": 1, "text": "mine" }], "scores": scores, "context": context });
+    let mut dropped = Map::new();
+    fit(&mut detail, &mut dropped);
+    let size = serde_json::to_vec(&detail).unwrap().len();
+    assert!(size + MARGIN <= MOST, "{size}");
+    assert!(dropped["scores"].as_u64() > Some(0), "{dropped:?}");
+}
+
+#[test]
+fn a_secret_in_any_string_at_any_depth_is_withheld() {
+    let key = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut value =
+        json!([{ "target": key, "deep": { "line": key, "fine": "ok" }, "list": [key, "ok"] }]);
+    withhold(&mut value, &[]);
+    assert_eq!(value[0]["target"], Value::Null, "{value}");
+    assert_eq!(value[0]["withheld"], WITHHELD);
+    assert_eq!(value[0]["deep"]["line"], Value::Null, "{value}");
+    assert_eq!(value[0]["deep"]["fine"], "ok");
+    assert_eq!(value[0]["list"][0]["withheld"], WITHHELD, "{value}");
+    assert_eq!(value[0]["list"][1], "ok");
+    assert!(!value.to_string().contains(key));
+}
+
+#[test]
+fn a_detail_of_the_wrong_shape_or_an_unreadable_read_is_not_kept_and_blocks_nothing() {
+    let mut db = crate::state::memory();
+    let tx = db.transaction().unwrap();
+    let read = |tx: &Transaction| {
+        kept(tx, true, "a", "cli:7", Timestamp::now())
+            .unwrap()
+            .detail
+    };
+    received(
+        &tx,
+        &sent("zzz", json!({ "prompts": [] })),
+        Some("b"),
+        CONSUMER,
+        &factory(),
+    )
+    .unwrap();
+    assert_eq!(read(&tx), Value::Null, "an unreadable read is not kept");
+    let odd = json!({ "prompts": { "id": 1 }, "scores": [7], "spent_usd": "a lot", "checks": [{ "text": "x" }] });
+    received(
+        &tx,
+        &sent("2026-12-28T10:00:00Z", odd),
+        Some("b"),
+        CONSUMER,
+        &factory(),
+    )
+    .unwrap();
+    let detail = read(&tx);
+    assert_eq!(detail["prompts"], Value::Null, "{detail}");
+    assert_eq!(detail["scores"], Value::Null, "{detail}");
+    assert_eq!(detail["spent_usd"], Value::Null, "{detail}");
+    assert_eq!(
+        detail["checks"],
+        Value::Null,
+        "a part the page does not draw is dropped"
+    );
+    let big = json!({ "prompts": [{ "text": "y".repeat(MOST + MARGIN) }] });
+    received(
+        &tx,
+        &sent("2026-12-28T10:01:00Z", big),
+        Some("b"),
+        CONSUMER,
+        &factory(),
+    )
+    .unwrap();
+    assert_eq!(
+        read(&tx)["read"],
+        "2026-12-28T10:00:00Z",
+        "an oversized detail is not kept"
+    );
+    let good = json!({ "prompts": [{ "id": 2, "text": "go on" }] });
+    received(
+        &tx,
+        &sent("2026-12-28T10:02:00Z", good),
+        Some("b"),
+        CONSUMER,
+        &factory(),
+    )
+    .unwrap();
+    assert_eq!(read(&tx)["prompts"][0]["id"], 2);
+}
+
+#[test]
+fn a_runner_that_turned_its_key_off_leaves_no_detail_in_view() {
+    let mut db = crate::state::memory();
+    let tx = db.transaction().unwrap();
+    let now = Timestamp::now();
+    let prompt = json!({ "prompts": [{ "id": 1, "state": "queued", "text": "an old plan" }] });
+    received(
+        &tx,
+        &sent("2026-12-01T10:00:00Z", prompt),
+        Some("b"),
+        CONSUMER,
+        &factory(),
+    )
+    .unwrap();
+    tx.execute(
+        "INSERT INTO leases (runner, alive) VALUES ('a', ?1)",
+        [now.as_second()],
+    )
+    .unwrap();
+    let older = kept(&tx, true, "a", "cli:7", now).unwrap();
+    assert_eq!(older.state, "older");
+    let mut task = json!({ "id": null, "runs": [] });
+    attach(&mut task, older);
+    assert_eq!(task["prompts"], Value::Null, "{task}");
+    assert_eq!(task["detail"]["read"], Value::Null, "{task}");
+}
+
+#[test]
+fn the_hourly_prune_drops_old_details_and_those_of_tasks_no_runner_posts() {
+    let mut db = crate::state::memory();
+    let tx = db.transaction().unwrap();
+    for key in ["cli:7", "cli:8", "cli:9"] {
+        let mut detail = sent("2026-12-28T10:00:00Z", json!({ "prompts": [] }));
+        detail["key"] = json!(key);
+        received(&tx, &detail, Some("b"), CONSUMER, &factory()).unwrap();
+    }
+    for key in ["cli:7", "cli:8"] {
+        tx.execute(
+            "INSERT INTO remote_task_posts (runner, key, version, data) VALUES ('a', ?1, 1, '{}')",
+            [key],
+        )
+        .unwrap();
+    }
+    tx.execute(
+        "UPDATE remote_task_details SET received = received - ?1 WHERE key = 'cli:8'",
+        [KEPT + 1],
+    )
+    .unwrap();
+    assert_eq!(prune(&tx).unwrap(), 2);
+    let left: String = tx
+        .query_row(
+            "SELECT group_concat(key) FROM remote_task_details",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, "cli:7");
 }
 
 #[test]
@@ -119,12 +273,11 @@ fn a_page_wants_nothing_from_a_runner_without_the_feature_or_quiet_past_3_minute
 }
 
 #[test]
-fn a_kept_detail_puts_each_part_and_each_runs_usage_on_the_post() {
+fn a_kept_detail_puts_each_part_on_the_post() {
     let mut task = json!({ "key": "cli:7", "runs": [{ "id": 3, "step": "build" }] });
     let detail = json!({
         "prompts": [{ "id": 9, "state": "queued", "text": "go on" }],
         "spent_usd": 1.25,
-        "runs": [{ "id": 3, "usage": { "cpu_usec": 5 } }],
         "read": "2026-12-28T10:00:00Z",
     });
     attach(
@@ -137,7 +290,6 @@ fn a_kept_detail_puts_each_part_and_each_runs_usage_on_the_post() {
     );
     assert_eq!(task["prompts"][0]["text"], "go on");
     assert_eq!(task["spent_usd"], 1.25);
-    assert_eq!(task["runs"][0]["usage"]["cpu_usec"], 5);
     assert_eq!(task["runs"][0]["step"], "build");
     assert_eq!(task["detail"]["state"], "kept");
     assert_eq!(task["detail"]["read"], "2026-12-28T10:00:00Z");

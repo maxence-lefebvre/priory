@@ -122,19 +122,19 @@ Without the two keys, no machine sends or keeps anything new, and the page is to
 
 ### What crosses, and why each field is safe
 
-The detail follows the post's rules: each text is cut at 4 KB, each list keeps its newest 40, and
-a detail stays under 64 KB. It drops the oldest prompts, then checks, then scores, past that. It
-also follows the rules of [`doing`](../daemon/doing.md): a text that holds one of the factory's
-secret values or a token's shape crosses as `withheld` and no text.
+The detail carries only what the web view draws. The local page's checks, waits, held scores,
+kept stops and usage have no reader in the web view, so they stay on the owner. The detail follows
+the post's rules: each string is cut at 4 KB, each list keeps its newest 40, and a detail stays
+under 64 KB. It drops the oldest prompts, then scores, then compactions, past that. It also follows
+the rules of [`doing`](../daemon/doing.md): every string, at any depth, that holds one of the
+factory's secret values or a token's shape crosses as `withheld` and no text.
 
 | Field | What it holds | Why it is safe |
 | ----- | ------------- | -------------- |
 | `prompts` | The queued and held prompts: id, state, created, said and text | Priory writes them from the request, the comments and the says, which already cross. A CI log or a pasted value may hold a secret, so the text check applies |
-| `checks` | The checks the task left for later: title, when, state and text | The agent's own words; the text check applies |
-| `scores`, `held_scores` | Each scorer's verdict and reason | A judge's reason is a model's text; the text check applies |
-| `context`, `kept_stops` | Each compaction's percent and tokens, and why a kept session stopped | Numbers and fixed lines; the text check applies to `why` |
-| `waits` | Each wait's kind, resource, target and times | Names of issues, pull requests and threads that the post's events already name |
-| `usage`, `spent_usd`, each run's `usage` | CPU, memory, disk and the dollars spent | Numbers |
+| `scores` | Each scorer's verdict and reason, by run | A judge's reason is a model's text; the text check applies |
+| `context` | Each compaction's run, percent and tokens | Numbers and fixed lines; the text check applies |
+| `spent_usd` | The dollars spent | A number |
 
 A screen can hold a secret, and its redaction is best effort: [serve.md](../daemon/serve.md)
 hides known values and secret shapes, and misses a secret that is a plain word. So a screen

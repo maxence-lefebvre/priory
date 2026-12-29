@@ -2058,10 +2058,10 @@ Subject: `<runner>:<key>`.
 ### `priory.task.detail.sent`
 
 The runner that holds a task sends the parts of its page that its post leaves out to the machine
-that wanted them, which alone keeps them: its queued and held prompts, its checks, scores, waits
-and what it spent. Each text is cut at 4 KB, each list keeps its newest 40, and the whole stays
-under 64 KB. A text that holds one of the factory's secret values or a secret's shape crosses as
-null, with `withheld` on its item. A runner that holds no task of the key sends `reason`. Subject:
+that wanted them, which alone keeps them: what the web view draws of them, its queued and held
+prompts, its scores, its compactions and what it spent. Each string is cut at 4 KB, each list keeps
+its newest 40, and the whole stays under 64 KB. A string that holds one of the factory's secret
+values or a secret's shape crosses as null, with `withheld` on its item. A runner that holds no task of the key sends `reason`. Subject:
 `<runner>:<key>`.
 
 | Field | Type | Meaning |
@@ -2070,7 +2070,7 @@ null, with `withheld` on its item. A runner that holds no task of the key sends 
 | `key` | string | The task's key |
 | `to` | string | The log consumer of the machine that wanted it |
 | `read` | string | When the runner read the task |
-| `detail` | object, optional | `prompts`, `checks`, `scores`, `held_scores`, `context`, `kept_stops`, `waits`, `usage`, `spent_usd`, and `runs`, each run's `id` and `usage`, as `GET /api/tasks/{id}` names them, and `dropped`, the count of each list's items left out. Absent with `reason` |
+| `detail` | object, optional | `prompts`, `scores`, `context` and `spent_usd`, as `GET /api/tasks/{id}` names them, and `dropped`, the count of each list's items left out. Absent with `reason` |
 | `reason` | string, optional | Why the runner sends no detail, such as `desktop holds no task of key cli:7` |
 
 ```json
@@ -2083,15 +2083,9 @@ null, with `withheld` on its item. A runner that holds no task of the key sends 
     "prompts": [
       { "id": 41, "state": "held", "created": "2026-12-28T10:04:00Z", "said": "Read the design note first.", "text": "A person says: Read the design note first." }
     ],
-    "checks": [],
     "scores": [],
-    "held_scores": [],
     "context": [],
-    "kept_stops": [],
-    "waits": [],
-    "usage": { "cpu_usec": 1200000, "memory_peak": 524288000 },
-    "spent_usd": 0.42,
-    "runs": [{ "id": 3, "usage": { "cpu_usec": 1200000, "memory_peak": 524288000 } }]
+    "spent_usd": 0.42
   }
 }
 ```
