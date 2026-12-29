@@ -9,6 +9,7 @@
 //! PRIORY_SHUFFLE_SEED=7 PRIORY_SHUFFLE_CASES=2000 cargo test -p priory-core --release --lib shuffled -- --nocapture
 //! ```
 
+mod claims_trace;
 mod clock;
 mod driver;
 mod github;
@@ -72,6 +73,7 @@ fn play_in(mut shuffle: Shuffle, steps: &[Step]) -> Result<Shuffle, String> {
             ));
         }
     }
+    claims_trace::write(&mut shuffle);
     if std::env::var_os("PRIORY_SHUFFLE_STATS").is_some() {
         eprintln!(
             "reached: {} steps, {skipped} skipped, {released_asleep} asleep releases, {} builds, {}",

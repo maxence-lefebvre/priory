@@ -83,6 +83,8 @@ const tops = (canvas) => [...canvas.querySelectorAll("main h1, main h2, main li,
 /** A refresh with a new revision and the same facts moves no line of the page. */
 async function steady(canvasElement, step, key) {
   await step("a refresh moves nothing", async () => {
+    // The run's screen arrives after the page, and its rows push down the lines under it.
+    await within(canvasElement).findByText(/multi-page receipt/);
     const before = tops(canvasElement);
     const old = cache.getQueryData(["task", key]);
     cache.setQueryData(["task", key], { ...old, revision: (old.revision ?? 1) + 1 });

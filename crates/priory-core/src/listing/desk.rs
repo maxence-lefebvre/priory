@@ -1,12 +1,12 @@
 //! The desk: its items, their ranking, and what comes next.
 
 use super::{
-    LETS, before_day, desk_items, dropped_requests, outsider_events, owner, parse_back_early,
-    risk_estimates, rows, unheard_events, unrouted_resources,
+    ASK_ID, LETS, before_day, by_id, desk_items, dropped_requests, outsider_events, owner,
+    parse_back_early, risk_estimates, rows, unheard_events, unrouted_resources,
 };
 use crate::{post, stall, state, sweep};
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -84,8 +84,7 @@ pub(crate) fn next(db: &Connection, now: Timestamp) -> rusqlite::Result<Option<V
     let items = items.as_array_mut().expect("rows are an array");
     stall::escalate(items, now);
     crate::jam::words(db, items, now)?;
-    routed_to(db, items)?;
-    acts(db, items)?;
+    ask_facts(db, items)?;
     crate::suppress::intake(db, items)?;
     Ok(rank(items).into_iter().find(can_be_next))
 }
@@ -110,9 +109,16 @@ pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Va
     stall::escalate(items, now);
     crate::jam::words(db, items, now)?;
     crate::suppress::intake(db, items)?;
-    let mut routed = db.prepare(
-        "SELECT routed IS NOT NULL FROM asks
-         WHERE id = ?1 AND name IS NULL OR name = ?2",
+    let routed = by_id(
+        db,
+        concat!(
+            "SELECT ",
+            ask_id!(),
+            " AS id, routed IS NOT NULL AS routed FROM asks WHERE ",
+            ask_id!(),
+            " IN (SELECT value FROM json_each(?1)) ORDER BY asks.id"
+        ),
+        &ask_ids(items),
     )?;
     let mut unseen = Vec::new();
     for item in items.drain(..) {
@@ -120,12 +126,9 @@ pub(crate) fn unseen(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Va
             continue;
         }
         let ask = item["kind"] == "ask"
-            && !routed
-                .query_row(params![item["id"].as_i64(), item["id"].as_str()], |row| {
-                    row.get(0)
-                })
-                .optional()?
-                .unwrap_or(false);
+            && routed
+                .get(&item["id"].to_string())
+                .is_none_or(|row| row["routed"] != 1);
         if item["priority"] == "alarm" || ask {
             unseen.push(item);
         }
@@ -161,25 +164,43 @@ pub(crate) fn alarm(
         }))
 }
 
-/// Gives each `ask` item `acts`: what its answer does, when it runs a command or lets an
-/// irreversible step run, or null. The command's `runs` is non-empty for an ask that runs one (see
-/// `IRREVERSIBLE`).
-fn acts(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
-    let mut asked = db.prepare(&format!(
-        "SELECT asks.command, {LETS}
-             FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1"
-    ))?;
+/// Gives each `ask` item, from one read, its `question` alone, as `what` ends with the options
+/// for the command line. A numbered ask also gains the lead it is routed to, the confidence and
+/// rationale its agent stated, why autopilot left it, and `acts`: what its answer does, when it
+/// runs a command or lets an irreversible step run. Each is null when it has none. The command's
+/// `runs` is non-empty for an ask that runs one (see `IRREVERSIBLE`).
+fn ask_facts(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
+    let facts = by_id(
+        db,
+        &format!(
+            "SELECT {ASK_ID} AS id, asks.question, asks.routed, {} AS confidence,
+               {} AS rationale, {} AS autopilot_left, asks.command, {LETS} AS lets
+             FROM asks LEFT JOIN tasks ON tasks.id = asks.task
+             WHERE {ASK_ID} IN (SELECT value FROM json_each(?1)) ORDER BY asks.id",
+            crate::audit::hidden("confidence"),
+            crate::audit::hidden("rationale"),
+            autopilot_left!(),
+        ),
+        &ask_ids(items),
+    )?;
     for item in items.iter_mut().filter(|item| item["kind"] == "ask") {
-        let (command, lets) = match item["id"].as_i64() {
-            Some(ask) => asked.query_row([ask], |row| Ok((row.get(0)?, row.get(1)?)))?,
-            None => (None::<String>, None::<String>),
-        };
-        item["lets"] = json!(lets);
+        let row = facts.get(&item["id"].to_string());
+        item["question"] = row.map_or(Value::Null, |row| row["question"].clone());
+        let numbered = row.filter(|_| item["id"].is_i64());
+        let field = |name: &str| numbered.map_or(Value::Null, |row| row[name].clone());
+        item["routed_to"] = field("routed");
+        item["confidence"] = field("confidence");
+        item["rationale"] = field("rationale");
+        item["autopilot_left"] = field("autopilot_left");
+        let (command, lets) = (field("command"), field("lets"));
+        item["lets"] = lets.clone();
         let lets = lets
-            .and_then(|lets| serde_json::from_str::<(String, String)>(&lets).ok())
+            .as_str()
+            .and_then(|lets| serde_json::from_str::<(String, String)>(lets).ok())
             .map(|(_, step)| step);
         item["acts"] = command
-            .and_then(|command| serde_json::from_str::<Value>(&command).ok())
+            .as_str()
+            .and_then(|command| serde_json::from_str::<Value>(command).ok())
             .filter(|command| {
                 command["runs"]
                     .as_array()
@@ -192,35 +213,6 @@ fn acts(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
             })
             .or_else(|| lets.map(|step| json!(format!("it lets step `{step}` run"))))
             .unwrap_or(Value::Null);
-    }
-    Ok(())
-}
-
-/// Gives each `ask` item the lead it is routed to, and the confidence and rationale its agent
-/// stated, and why autopilot left it, each or null.
-fn routed_to(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
-    let mut routed = db.prepare(&format!(
-        "SELECT routed, {}, {}, {} FROM asks WHERE id = ?1",
-        crate::audit::hidden("confidence"),
-        crate::audit::hidden("rationale"),
-        autopilot_left!(),
-    ))?;
-    for item in items.iter_mut().filter(|item| item["kind"] == "ask") {
-        let [to, confidence, rationale, left] = match item["id"].as_i64() {
-            Some(ask) => routed.query_row([ask], |row| {
-                Ok([
-                    row.get::<_, Option<String>>(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                ])
-            })?,
-            None => [None, None, None, None],
-        };
-        item["routed_to"] = json!(to);
-        item["confidence"] = json!(confidence);
-        item["rationale"] = json!(rationale);
-        item["autopilot_left"] = json!(left);
     }
     Ok(())
 }
@@ -246,22 +238,13 @@ fn unrouted_item(db: &Connection, count: usize) -> rusqlite::Result<Option<Value
     Ok(Some(item))
 }
 
-/// Gives each `ask` item its `question` alone, as `what` ends with the options for the command line.
-fn questions(db: &Connection, items: &mut [Value]) -> rusqlite::Result<()> {
-    let mut read = db.prepare_cached(concat!(
-        "SELECT question FROM asks WHERE ",
-        ask_id!(),
-        " = ?1"
-    ))?;
-    for item in items.iter_mut().filter(|item| item["kind"] == "ask") {
-        let question: Option<String> = match &item["id"] {
-            Value::Number(id) => read.query_row([id.as_i64()], |row| row.get(0)),
-            id => read.query_row([id.as_str()], |row| row.get(0)),
-        }
-        .optional()?;
-        item["question"] = json!(question);
-    }
-    Ok(())
+/// The ids of `items`' asks, numbers and names.
+fn ask_ids(items: &[Value]) -> Vec<Value> {
+    items
+        .iter()
+        .filter(|item| item["kind"] == "ask")
+        .map(|item| item["id"].clone())
+        .collect()
 }
 
 /// The pause's line, a stalled queue's banner, the intake's banner, the asleep and snoozed counts, what waits on a person, the queue, then
@@ -279,13 +262,12 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
     }
     list.retain(|item| item["kind"] != "batch" || !item["what"].is_null());
     crate::notes::attach(db, list)?;
-    questions(db, list)?;
+    ask_facts(db, list)?;
     let snoozed = list
         .iter()
         .filter(|item| !item["snoozed_until"].is_null())
         .count();
-    routed_to(db, list)?;
-    acts(db, list)?;
+
     risk_estimates(db, list);
     if let Some(me) = crate::runners::me(db)? {
         for item in list.iter_mut().filter(|item| item["kind"] == "ask") {
@@ -431,6 +413,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::params;
 
     #[test]
     fn a_request_no_trigger_took_ranks_last_as_one_turn_of_the_person() {
@@ -503,6 +486,62 @@ mod tests {
                 (json!("Deploy? [\"go\"]"), json!("Deploy?"))
             ]
         );
+    }
+
+    #[test]
+    fn each_ask_on_the_desk_carries_its_own_routing_and_what_its_answer_runs() {
+        let db = state::memory();
+        let home = std::env::temp_dir().join(format!("priory-routed-{}", std::process::id()));
+        db.execute_batch(
+            r#"INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('k', 'w', 'build', 'running', 't', 'e');
+             INSERT INTO asks (task, kind, question, options, routed, confidence, command)
+               VALUES (1, 'agent', 'Deploy?', '["go"]', 'lead', 'high',
+                 '{"argv": ["deploy.sh"], "runs": ["go"], "target": "prod"}');
+             INSERT INTO asks (task, kind, question, options) VALUES (1, 'agent', 'Split?', '[]');
+             INSERT INTO asks (kind, name, question, options, routed)
+               VALUES ('outside', 'n1', 'Merge?', '[]', 'lead');"#,
+        )
+        .unwrap();
+        let now = Timestamp::now();
+        let desk = desk(&db, &home, false, now).unwrap();
+        let fields = |list: &str| -> Vec<_> {
+            desk[list]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| {
+                    (
+                        item["id"].clone(),
+                        item["routed_to"].clone(),
+                        item["confidence"].clone(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(
+            fields("items"),
+            [
+                (json!(1), json!("lead"), json!("high")),
+                (json!(2), Value::Null, Value::Null),
+                (json!("n1"), Value::Null, Value::Null),
+            ],
+            "a named ask's routing is not read, as before"
+        );
+        let why: Vec<_> = desk["ranked"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["why"].clone())
+            .collect();
+        assert_eq!(why[0], "it runs `deploy.sh` in prod");
+        assert_eq!(why[1], WAITS);
+        let unseen: Vec<_> = unseen(&db, now)
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].clone())
+            .collect();
+        assert_eq!(unseen, [json!(2)], "a routed ask is the lead's to see");
     }
 
     #[test]
