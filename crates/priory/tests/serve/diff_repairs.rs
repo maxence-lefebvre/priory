@@ -172,15 +172,23 @@ fn a_mirror_git_cannot_open_is_rebuilt_once_a_day() {
     fs::write(repo.mirror.join("HEAD"), "").unwrap();
     push_again(&setup, &repo, "two");
 
-    let second = fetched(&address, "/api/tasks/1")["diff"].clone();
+    // The reads before the fetch ends use the pins from before the restart.
+    let reason = "the mirror of this repository is damaged again within 24 h of its rebuild: \
+                  delete it to fetch it again";
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let second = loop {
+        let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
+        if diff["reason"] == reason || std::time::Instant::now() > deadline {
+            break diff;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
 
     assert_eq!(
         (&first["head"], &first["fetched"]["error"]),
         (&json!(rebuilt), &json!(null)),
         "{first}"
     );
-    let reason = "the mirror of this repository is damaged again within 24 h of its rebuild: \
-                  delete it to fetch it again";
     assert_eq!(second, json!({ "state": "failed", "reason": reason }));
     assert_eq!(fs::read(repo.mirror.join("HEAD")).unwrap(), b"");
 }
