@@ -22,13 +22,14 @@ const { keyOf } = await import("../queries.js");
 const { Place } = await import("./place.js");
 const { DeskDrawer, DeskPage, deskKey } = await import("./Desk.jsx");
 const { answers } = await import("./Asks.jsx");
+const { resort } = await import("./deck.js");
 const { history } = await import("../router.js");
 // React DOM reads the window's event as it schedules; the router read the address as it loaded.
 globalThis.window = document.defaultView;
 
 const you = { party: "you", why: "a turn" };
 const todo = (id, what) => ({ kind: "todo", id, what, since: "2026-11-25T08:00:00Z", priority: "info", turn: you });
-const askItem = (id, question) => ({ kind: "ask", id, task: id, key: `ENG-${id}`, step: "implement", what: question, question, since: "2026-11-25T09:00:00Z", priority: "ask", turn: you });
+const askItem = (id, question) => ({ kind: "ask", id, task: id, key: `ENG-${id}`, step: "implement", what: question, question, since: "2026-11-25T09:00:00Z", priority: "warning", turn: you });
 const ask = (id, question, extra = {}) => ({ id, task: id, key: `ENG-${id}`, step: "implement", state: "open", revision: 1, since: "2026-11-25T09:00:00Z", question, options: ["a", "b"], recommendation: "a", ...extra });
 // A press test that fails leaves a countdown's timers behind: it ends at its timeout, not CI's.
 const PRESSED = { timeout: 20_000 };
@@ -55,6 +56,8 @@ function serve(t, held = []) {
 
 // `wide` draws the reader beside the list, where Write an answer and Later stand in its row; a phone keeps them behind More.
 async function draw(t, desk, href, asks = [], wide = false) {
+  // Each draw is a new visit, whose order is the server's.
+  resort();
   history.push(href);
   answers.set({ ...answers.get(), pending: null, notices: new Map(), drafts: new Map(), writing: new Set() });
   cache.setQueryData(keyOf("links"), []);
@@ -182,15 +185,58 @@ test("the reader counts and J step through the rows in the order the list shows 
   serve(t);
   const alarm = (id, what) => ({ kind: "failed", id, task: id, key: `ENG-${id}`, what, since: "2026-11-25T07:00:00Z", priority: "alarm", turn: you });
   const read = (id, question) => ({ ...askItem(id, question), priority: "warning" });
-  // The server ranks by priority and age, so its order interleaves the list's groups.
+  // An order that interleaves the bands: the list draws each band in the order it came.
   const items = [alarm(1, "Tests failed"), read(11, "Read the plan"), alarm(2, "Disk full"), askItem(12, "Pick a name"), todo(13, "Call the bank"), askItem(14, "Pick a port"), alarm(3, "Deploy red"), askItem(15, "Pick a cursor"), read(16, "Read the diff")];
   const asks = [ask(11, "Read the plan", { approves_plan: true }), ask(12, "Pick a name"), ask(14, "Pick a port"), ask(15, "Pick a cursor"), ask(16, "Read the diff", { options: [] })];
   const { host } = await draw(t, deskOf(items), "/?list=all", asks);
   const rows = [...host.querySelectorAll("a.turnrow")].map((row) => decodeURIComponent(row.getAttribute("href")).replace("/?card=", ""));
-  assert.deepEqual(rows, ["failed:1", "failed:2", "failed:3", "ask:12", "ask:14", "ask:15", "ask:11", "ask:16", "todo:13"]);
+  assert.deepEqual(rows, ["failed:1", "failed:2", "failed:3", "ask:11", "ask:12", "ask:14", "ask:15", "ask:16", "todo:13"]);
   await act(async () => history.push(`/?card=${encodeURIComponent(rows[5])}`));
   await wait(0);
   assert.equal(host.querySelector(".rbar .pos").textContent, "6 of 9", "the sixth row is the sixth turn");
   const next = host.querySelector('.rbar a[aria-label="Next turn (J)"]');
   assert.equal(decodeURIComponent(next.getAttribute("href")), `/?card=${rows[6]}`, "J opens the seventh row");
+});
+
+test("Seen holds the stopped task's mark for 5 s and moves on, its strip's Undo withdraws it, and a refused Seen says why", PRESSED, async (t) => {
+  const { sent, answer } = serve(t, ["/api/ack"]);
+  const failed = (id, what) => ({ kind: "failed", id, task: id, key: `ENG-${id}`, what, since: "2026-11-25T07:00:00Z", priority: "alarm", mark: `m${id}`, turn: you });
+  const { host } = await draw(t, deskOf([failed(1, "Tests failed"), failed(2, "Disk full")]), "/?card=failed%3A1", [], true);
+  await press(host.querySelector('.tdock [data-action="seen"]'));
+  const [method, path, body] = sent.at(-1);
+  assert.deepEqual([method, path, body.kind, body.id, body.mark, body.hold_ms], ["POST", "/api/ack", "failed", 1, "m1", 5000], "the press holds the mark the person saw");
+  assert.match(body.call, /^[0-9a-f-]{36}$/);
+  await answer("/api/ack", 200, { ok: "held" });
+  await wait(0);
+  assert.match(host.querySelector("#card-q").textContent, /Task ENG-2/, "the reader moved on; the turn stays in its band");
+  const strip = host.querySelector(".dstrip [data-seen]");
+  assert.match(strip.textContent, /Seen Task ENG-1\. Applies in 5 s\./);
+  await press(strip.querySelector(".btn"));
+  await wait(0);
+  assert.deepEqual(sent.at(-1).slice(0, 2), ["DELETE", `/api/ack/${body.call}`], "Undo withdraws the held Seen");
+  assert.match(host.querySelector("#card-q").textContent, /Task ENG-1/, "Undo opens the turn again");
+  await wait(650);
+  await press(host.querySelector('.tdock [data-action="seen"]'));
+  await answer("/api/ack", 422, { error: "it came back as a new alarm" });
+  assert.match(host.querySelector(".tdock .acts-note").textContent, /Not marked seen: it came back as a new alarm\./, "the server's sentence under the dock");
+  assert.match(host.querySelector("#card-q").textContent, /Task ENG-1/, "a refused Seen moves nothing");
+});
+
+test("Quiet 1 h stops every notification, End quiet takes it back, and a double tap ends nothing", PRESSED, async (t) => {
+  const { sent } = serve(t);
+  const desk = deskOf([todo(5, "Call the bank")]);
+  const { host } = await draw(t, desk, "/?list=all");
+  const quiet = () => host.querySelector('[data-action="quiet"]');
+  assert.equal(quiet().textContent, "Quiet 1 h");
+  await press(quiet());
+  assert.deepEqual(sent.filter(([, path]) => path === "/api/quiet").map(([, , body]) => body), [{ for: "1h" }]);
+  await act(async () => cache.setQueryData(keyOf("desk"), { ...desk, revision: 5, quiet_until: "2026-11-25T11:00:00Z" }));
+  await wait(0);
+  assert.equal(quiet().textContent, "End quiet");
+  assert.match(host.querySelector(".qline").textContent, /^Quiet until .+\. No notification, nothing hidden\.$/);
+  await press(quiet());
+  assert.equal(sent.filter(([, path]) => path === "/api/quiet").length, 1, "a second tap lands on End quiet within 600 ms and sends nothing");
+  await wait(650);
+  await press(quiet());
+  assert.deepEqual(sent.filter(([, path]) => path === "/api/quiet").map(([, , body]) => body).at(-1), { off: true });
 });

@@ -1214,7 +1214,8 @@ struct Record {
     workflow: Option<String>,
     agent: Option<String>,
     model: Option<String>,
-    tokens: [i64; 4],
+    /// `TOKEN_TYPES`, then the 1 hour part of `cache_write`, which only prices.
+    tokens: [i64; 5],
 }
 
 /// What the state file says of the factory's work.
@@ -1285,8 +1286,9 @@ fn work_state(db: &Connection, after: i64) -> rusqlite::Result<WorkState> {
            coalesce(json_extract(trace.event, '$.data.tokens.output'), 0),
            coalesce(json_extract(trace.event, '$.data.tokens.cache_read'), 0),
            coalesce(json_extract(trace.event, '$.data.tokens.cache_write'), 0),
+           coalesce(json_extract(trace.event, '$.data.tokens.cache_write_1h'), 0),
            trace.type IN ('factory.handler.called', 'factory.summarizer.called',
-               'factory.guide.called', 'factory.debate.turn_ended')
+               'factory.guide.called', 'factory.debate.turn_ended', 'factory.subagent.called')
              OR (trace.type = 'factory.step.ended'
              AND json_extract(trace.event, '$.data.decider') = 'model'
              AND json_extract(trace.event, '$.data.debate') IS NULL)
@@ -1297,7 +1299,7 @@ fn work_state(db: &Connection, after: i64) -> rusqlite::Result<WorkState> {
     let mut rows = statement.query([after])?;
     while let Some(row) = rows.next()? {
         traced = Some(row.get::<_, i64>(0)?);
-        let (has_tokens, priced): (bool, bool) = (row.get(4)?, row.get(9)?);
+        let (has_tokens, priced): (bool, bool) = (row.get(4)?, row.get(10)?);
         if !has_tokens || !priced {
             continue;
         }
@@ -1305,7 +1307,13 @@ fn work_state(db: &Connection, after: i64) -> rusqlite::Result<WorkState> {
             workflow: row.get(1)?,
             agent: row.get(2)?,
             model: row.get(3)?,
-            tokens: [row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?],
+            tokens: [
+                row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
+                row.get(8)?,
+                row.get(9)?,
+            ],
         });
     }
     Ok(WorkState {

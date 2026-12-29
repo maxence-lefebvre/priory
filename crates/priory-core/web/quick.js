@@ -1,7 +1,7 @@
 // Quick run's pure parts (DESIGN.md, Quick run): which asks it takes, the order it keeps, and what
 // each of its rows shows. No drawing, no IO.
 import { heldOf, holdable } from "./asks.js";
-import { filtersOf } from "./desk.js";
+import { quickAsk } from "./desk.js";
 
 /**
  * Whether Quick run takes `ask`: every option goes out on one tap with Undo, by `holdable`, the one
@@ -10,14 +10,14 @@ import { filtersOf } from "./desk.js";
 export const takes = (ask) => Boolean(ask) && (ask.state ?? "open") === "open" && ask.options.every((/** @type {string} */ option) => holdable(ask, option));
 
 /**
- * The asks Quick run takes from the deck, in its order: the Desk's Quick filter, so an ask that
- * needs reading stays out, then only the asks `takes` allows.
+ * The asks Quick run takes from the deck, in the bands' order: the quick asks, so an ask that needs
+ * reading stays out, then only the asks `takes` allows.
  * @param {any[]} deck @param {any[]} asks the asks listing's asks
  * @returns {any[]} the asks
  */
 export function quickAsks(deck, asks) {
   const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
-  return filtersOf(deck, asks).quick.map((item) => byId.get(String(item.id))).filter(takes);
+  return deck.filter((item) => item.kind === "ask").map((item) => byId.get(String(item.id))).filter((ask) => quickAsk(ask) && takes(ask));
 }
 
 /**
