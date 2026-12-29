@@ -98,6 +98,9 @@ fn marker_in(proc: &Path, own: &str, bound: Option<u32>, slices: &[String]) -> O
     if session_from(proc, parent(proc, own), &stop).is_some() {
         return Some("a parent process sets PRIORY_SESSION".to_owned());
     }
+    if previewed(proc, parent(proc, own), &stop) {
+        return Some(format!("a parent process sets {PREVIEW}"));
+    }
     let path = crate::cgroup::path_in(proc, own)?;
     let shared = bound.and_then(|pid| crate::cgroup::path_in(proc, &pid.to_string()));
     if shared.as_deref() == Some(path.as_str()) {
@@ -122,6 +125,9 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
         Some(pid) if pid == peer => return Some("it sets PRIORY_SESSION".to_owned()),
         Some(_) => return Some("a parent process sets PRIORY_SESSION".to_owned()),
         None => {}
+    }
+    if previewed(proc, Some(peer), &daemons) {
+        return Some("it runs in a preview's app".to_owned());
     }
     let path = crate::cgroup::path_in(proc, &id)?;
     if crate::cgroup::path_in(proc, &own.to_string()).as_deref() == Some(path.as_str()) {
@@ -264,10 +270,35 @@ pub fn session_in(
 
 /// The value of `PRIORY_SESSION` in the environment process `pid` started with, when it holds one.
 fn session_value(proc: &Path, pid: u32) -> Option<Vec<u8>> {
+    value_of(proc, pid, b"PRIORY_SESSION=")
+}
+
+/// The variable a preview's app starts with, which marks it and every process below it as no
+/// person's.
+pub const PREVIEW: &str = "PRIORY_PREVIEW";
+
+/// The value of the variable `prefix` names, `NAME=`, in the environment process `pid` started with.
+fn value_of(proc: &Path, pid: u32, prefix: &[u8]) -> Option<Vec<u8>> {
     let environ = fs::read(proc.join(pid.to_string()).join("environ")).ok()?;
     environ
         .split(|byte| *byte == 0)
-        .find_map(|entry| entry.strip_prefix(b"PRIORY_SESSION=").map(<[u8]>::to_vec))
+        .find_map(|entry| entry.strip_prefix(prefix).map(<[u8]>::to_vec))
+}
+
+/// Whether process `start` or a parent, before init or one of `stop`, started with `PREVIEW` set.
+fn previewed(proc: &Path, start: Option<u32>, stop: &HashSet<u32>) -> bool {
+    let prefix = format!("{PREVIEW}=");
+    let mut pid = start;
+    for _ in 0..DEPTH {
+        let Some(id) = pid.filter(|id| *id > 1 && !stop.contains(id)) else {
+            return false;
+        };
+        if value_of(proc, id, prefix.as_bytes()).is_some() {
+            return true;
+        }
+        pid = parent(proc, &id.to_string());
+    }
+    false
 }
 
 /// Process `own` and its parents up to init, which a walk from a peer stops at.
@@ -587,6 +618,22 @@ mod tests {
         assert_eq!(
             proc.marker(22, 10).as_deref(),
             Some("a parent process sets PRIORY_SESSION")
+        );
+    }
+
+    #[test]
+    fn a_preview_app_its_cleared_child_and_an_orphan_in_its_scope_are_no_persons() {
+        let proc = daemon("preview");
+        let app = scope("priory-preview-1");
+        proc.process(30, 10, &["PRIORY_PREVIEW=1", "PATH=/bin"], &app)
+            .process(31, 30, &[], &app)
+            .process(32, 1, &[], &app);
+        let refused = |pid| proc.marker(pid, 10);
+        assert_eq!(refused(30).as_deref(), Some("it runs in a preview's app"));
+        assert_eq!(refused(31).as_deref(), Some("it runs in a preview's app"));
+        assert_eq!(
+            refused(32).as_deref(),
+            Some("it runs in priory-agents.slice")
         );
     }
 

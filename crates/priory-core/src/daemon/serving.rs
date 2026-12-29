@@ -254,7 +254,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     }
     let mut summarizing = Vec::new();
     crate::guide::adopt(&db, &home)?;
-    crate::preview::adopt(&db)?;
+    crate::preview::adopt(&db, &home)?;
     let mut guiding = None;
     let mut stalls = Stalls::default();
     let mut export = factory.otlp().map(|endpoint| Export {
@@ -564,7 +564,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("evidence");
         crate::evidence::tick(&mut db, factory, &home, &mut records)?;
-        crate::preview::tick(&mut db, factory, &home, &mut previews)?;
+        crate::preview::tick(&mut db, factory, &home, &scope, &mut previews)?;
         crate::reviews::post(&mut db, &home, &mut posts)?;
         if runtime::stopping() {
             continue;

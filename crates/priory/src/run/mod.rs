@@ -74,8 +74,48 @@ pub(crate) fn preview(args: Vec<String>) -> ExitCode {
     if stop {
         asked["stop"] = serde_json::json!(true);
     }
-    crate::send(
-        "preview",
-        &serde_json::json!({ "preview": asked }).to_string(),
+    let line = serde_json::json!({ "preview": asked }).to_string();
+    let reply = priory_runtime::runtime::call_through_restart(
+        &priory_runtime::runtime::home(),
+        &line,
+        priory_runtime::runtime::REPLY,
     )
+    .and_then(|reply| {
+        serde_json::from_str::<Result<String, String>>(&reply)
+            .map_err(|error| format!("unreadable reply {reply:?}: {error}"))?
+    });
+    let started = match reply {
+        Ok(text) if stop => Ok(text),
+        Ok(text) => started(task).map(|()| text),
+        Err(error) => Err(error),
+    };
+    crate::reply("preview", started)
+}
+
+/// How long `priory preview` waits for the daemon to start the app.
+const STARTS: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Waits until the daemon started `task`'s newest preview, or says why it did not.
+fn started(task: i64) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + STARTS;
+    loop {
+        let db = state::open()?;
+        let newest = priory_core::preview::newest(&db, task).map_err(|error| error.to_string())?;
+        match newest {
+            Some((state, _)) if state == "running" => return Ok(()),
+            Some((state, reason)) if state == "stopped" || state == "stopping" => {
+                return Err(format!(
+                    "task {task}'s preview did not start: {}",
+                    reason.unwrap_or_else(|| "it was stopped".to_owned())
+                ));
+            }
+            _ if std::time::Instant::now() > deadline => {
+                return Err(format!(
+                    "task {task}'s preview has not started after {} seconds: run `priory preview {task}` again",
+                    STARTS.as_secs()
+                ));
+            }
+            _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
 }

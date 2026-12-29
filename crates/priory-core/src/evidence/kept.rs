@@ -78,11 +78,12 @@ pub(super) fn keep(
                 (_, Recorded::Ended(state, why)) => (HashMap::new(), state, Some(why)),
                 (None, Recorded::Files(..)) => (HashMap::new(), "failed", None),
                 (Some(base), Recorded::Files(made, mut skipped)) => {
-                    let (paired, alone): (Vec<Made>, Vec<Made>) = made
-                        .into_iter()
-                        .partition(|made| stored.contains_key(&made.name));
-                    for made in alone {
-                        skipped.push(format!("{}: no item of that name at the head", made.name));
+                    let mut paired = Vec::new();
+                    for made in made {
+                        match unpaired(&made, &files, &stored) {
+                            Some(why) => skipped.push(format!("{}: {why}", made.name)),
+                            None => paired.push(made),
+                        }
                     }
                     let befores = at.store_all(base, &paired, &mut skipped)?;
                     for made in &paired {
@@ -107,6 +108,22 @@ pub(super) fn keep(
     tx.commit()?;
     let why = (!left.is_empty()).then(|| left.join("; "));
     ended(db, run, "recorded", why.as_deref())
+}
+
+/// Why the item `before` made before the change is no before of the head's item of its name, if
+/// it is not: the head made none, or one of another kind, or one whose `.shot` names its own.
+fn unpaired(before: &Made, files: &[Made], stored: &Stored) -> Option<&'static str> {
+    let Some(&(_, kind)) = stored.get(&before.name) else {
+        return Some("no item of that name at the head");
+    };
+    if super::sniff(&before.bytes).map(|sniffed| sniffed.kind) != Ok(kind) {
+        return Some("the head's item of that name is of another kind");
+    }
+    let head = files.iter().find(|made| made.name == before.name);
+    if head.is_some_and(|made| made.shot.replaces.is_some()) {
+        return Some("the head's item of that name names its own before in its .shot file");
+    }
+    None
 }
 
 fn write_before(

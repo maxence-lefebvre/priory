@@ -65,18 +65,27 @@ pub(crate) fn apply(
             _ => Ok(format!("task {task}'s preview stops")),
         });
     }
-    let found: Option<(String, Option<String>)> = db
+    let found: Option<(String, Option<String>, String)> = db
         .query_row(
-            "SELECT state, worktree FROM tasks WHERE id = ?1",
+            "SELECT state, worktree, workflow FROM tasks WHERE id = ?1",
             [task],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((state, worktree)) = found else {
+    let Some((state, worktree, workflow)) = found else {
         return Ok(Err(format!("no task {task}")));
     };
     if let Some(why) = ended(&state, worktree.as_deref()) {
         return Ok(Err(format!("task {task} {why}")));
+    }
+    let jailed = factory
+        .workflows
+        .get(&workflow)
+        .is_some_and(|workflow| workflow.value.sandbox.is_some());
+    if jailed {
+        return Ok(Err(format!(
+            "task {task}'s workflow {workflow} runs in a sandbox, and a preview has no jail: it would run the app outside it"
+        )));
     }
     let live: Option<(i64, i64)> = db
         .query_row(
@@ -161,16 +170,58 @@ struct Live {
     key: String,
     app: App,
     proxy: Proxy,
+    /// Its systemd scope, which holds every process of the app, even one that left its group.
+    unit: String,
+    /// Its empty home and its log, removed once it stops.
+    files: [PathBuf; 2],
 }
 
-/// A preview a person asked for: its id, task and key, and the task's worktree and repo.
-type Wanted = (i64, i64, String, Option<String>, Option<String>);
+/// Why a preview whose command exited stopped.
+const ENDED: &str = "its command ended";
 
-/// Stops the preview that should end, and starts the one a person asked for.
+impl Live {
+    /// Ends the app and the proxy, removes the preview's files, and records why it stopped. The
+    /// reason ends with the app's last line when its command ended, unless it holds a secret.
+    fn end(self, db: &Connection, factory: &Factory, why: &str) -> rusqlite::Result<()> {
+        let mut why = why.to_owned();
+        if why == ENDED
+            && let Some(line) = self.app.last_line()
+            && crate::evidence::holds(&[line.as_bytes()], &crate::evidence::secrets(factory))
+                .is_none()
+        {
+            why = format!("{why}: {line}");
+        }
+        self.app.stop();
+        let _ = priory_runtime::slice::signal(&self.unit, "KILL");
+        drop(self.proxy);
+        let [home, log] = &self.files;
+        let _ = std::fs::remove_dir_all(home);
+        let _ = std::fs::remove_file(log);
+        stopped(db, self.id, &why)
+    }
+}
+
+/// A preview a person asked for, as its row reads: its id, task and key, and the task's worktree
+/// and repo.
+type Row = (i64, i64, String, Option<String>, Option<String>);
+
+/// A preview to start.
+struct Wanted<'a> {
+    id: i64,
+    task: i64,
+    key: &'a str,
+    worktree: Option<String>,
+    repo: Option<&'a str>,
+}
+
+/// Stops the preview that should end, and starts the one a person asked for. `scope` is the
+/// command that starts a process in a scope of the agents' slice, empty with no systemd user
+/// manager, when no preview starts.
 pub(crate) fn tick(
     db: &mut Connection,
     factory: &Factory,
     home: &Path,
+    scope: &[String],
     previews: &mut Previews,
 ) -> rusqlite::Result<()> {
     if let Some(live) = previews.live.as_mut() {
@@ -190,7 +241,7 @@ pub(crate) fn tick(
         let why = match () {
             _ if state == "stopping" => Some("a person stopped it".to_owned()),
             _ if factory.preview().is_none() => Some("the factory has no `[preview]`".to_owned()),
-            _ if live.app.ended() => Some("its command ended".to_owned()),
+            _ if live.app.ended() => Some(ENDED.to_owned()),
             _ => match ended(&task_state, worktree.as_deref()) {
                 Some(why) => Some(format!("task {} {why}", live.task)),
                 None => idle(live.proxy.last(), Instant::now()),
@@ -198,15 +249,13 @@ pub(crate) fn tick(
         };
         if let Some(why) = why {
             let live = previews.live.take().expect("a live preview");
-            live.app.stop();
-            drop(live.proxy);
-            stopped(db, live.id, &why)?;
+            live.end(db, factory, &why)?;
         }
     }
     if previews.live.is_some() {
         return Ok(());
     }
-    let wanted: Option<Wanted> = db
+    let wanted: Option<Row> = db
         .query_row(
             "SELECT previews.id, previews.task, previews.key, tasks.worktree, tasks.repo
              FROM previews JOIN tasks ON tasks.id = previews.task
@@ -226,13 +275,22 @@ pub(crate) fn tick(
     let Some((id, task, key, worktree, repo)) = wanted else {
         return Ok(());
     };
-    match start(factory, home, id, task, &key, worktree, repo.as_deref()) {
+    let wanted = Wanted {
+        id,
+        task,
+        key: &key,
+        worktree,
+        repo: repo.as_deref(),
+    };
+    match start(factory, home, scope, wanted) {
         Ok(live) => {
+            let pid = live.app.pid();
             db.execute(
                 &format!(
-                    "UPDATE previews SET state = 'running', pid = ?2, started = {NOW} WHERE id = ?1"
+                    "UPDATE previews SET state = 'running', pid = ?2, pid_started = ?3, unit = ?4,
+                       started = {NOW} WHERE id = ?1"
                 ),
-                params![id, live.app.pid()],
+                params![id, pid, crate::memory::start_time(pid), live.unit],
             )?;
             previews.live = Some(live);
         }
@@ -241,23 +299,38 @@ pub(crate) fn tick(
     Ok(())
 }
 
-/// Why a preview whose proxy last let a request through at `last` ends at `now`, if it does.
+/// Why a preview whose proxy last let bytes through at `last` ends at `now`, if it does.
 fn idle(last: Instant, now: Instant) -> Option<String> {
     (now.saturating_duration_since(last) >= IDLE)
         .then(|| "no request came for 15 minutes".to_owned())
 }
 
-/// Ends each preview an earlier daemon left: its app's group, if any of it is left. The daemon
-/// calls it before it reads a line, so a new start never takes the row of a preview that is gone.
-pub(crate) fn adopt(db: &Connection) -> rusqlite::Result<()> {
-    let left: Vec<(i64, Option<u32>)> = db
-        .prepare("SELECT id, pid FROM previews WHERE state IN ('wanted', 'running', 'stopping')")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+/// Ends each preview an earlier daemon left: its app's group, when its leader is still the
+/// process that started then, and its scope. The daemon calls it before it reads a line, so a new
+/// start never takes the row of a preview that is gone.
+pub(crate) fn adopt(db: &Connection, home: &Path) -> rusqlite::Result<()> {
+    type Left = (i64, Option<u32>, Option<i64>, Option<String>);
+    let left: Vec<Left> = db
+        .prepare(
+            "SELECT id, pid, pid_started, unit FROM previews
+             WHERE state IN ('wanted', 'running', 'stopping')",
+        )?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
-    for (id, pid) in left {
-        if let Some(pid) = pid {
+    for (id, pid, started, unit) in left {
+        if let (Some(pid), Some(started)) = (pid, started)
+            && crate::memory::started(pid) == Ok(Some(started))
+        {
             script::kill(pid);
         }
+        if let Some(unit) = unit {
+            let _ = priory_runtime::slice::signal(&unit, "KILL");
+        }
+        let folder = home.join(DIR);
+        let _ = std::fs::remove_dir_all(folder.join(format!("{id}.home")));
+        let _ = std::fs::remove_file(folder.join(format!("{id}.log")));
         stopped(db, id, "the daemon stopped")?;
     }
     Ok(())
@@ -271,16 +344,21 @@ fn stopped(db: &Connection, id: i64, why: &str) -> rusqlite::Result<()> {
     .map(drop)
 }
 
-fn start(
-    factory: &Factory,
-    home: &Path,
-    id: i64,
-    task: i64,
-    key: &str,
-    worktree: Option<String>,
-    repo: Option<&str>,
-) -> Result<Live, String> {
+fn start(factory: &Factory, home: &Path, scope: &[String], wanted: Wanted) -> Result<Live, String> {
+    let Wanted {
+        id,
+        task,
+        key,
+        worktree,
+        repo,
+    } = wanted;
     let preview = factory.preview().ok_or("the factory has no `[preview]`")?;
+    let Some((ends, before)) = scope.split_last().filter(|(ends, _)| *ends == "--") else {
+        return Err(
+            "this runner has no systemd user manager, so the app could not run in a scope of the agents' slice, where a process it left behind could act as a person: Priory starts no preview here"
+                .to_owned(),
+        );
+    };
     let program = priory_factory::rules::recorder(&factory.dir, &preview.command)
         .map_err(|why| format!("`[preview] command`: {why}"))?;
     let worktree = PathBuf::from(worktree.ok_or("the task has no worktree")?);
@@ -291,6 +369,7 @@ fn start(
     let port = proxy::free_port().map_err(|why| format!("no free port for the app: {why}"))?;
     let folder = home.join(DIR);
     let own_home = folder.join(format!("{id}.home"));
+    let log = folder.join(format!("{id}.log"));
     std::fs::create_dir_all(&own_home).map_err(|why| format!("{}: {why}", own_home.display()))?;
     let commit = runtime::run(runtime::git(&worktree).args(["rev-parse", "HEAD"]))
         .map(|head| head.trim().to_owned())
@@ -305,15 +384,23 @@ fn start(
         .set("HOME", own_home.as_os_str())
         .set("PRIORY_TASK", task.to_string())
         .set("PRIORY_COMMIT", commit)
-        .set("PORT", port.to_string());
+        .set("PORT", port.to_string())
+        .set(priory_runtime::peer::PREVIEW, id.to_string());
     for (name, value) in &given.given {
         env = env.set(name.as_str(), value.expose());
     }
-    let app = App::start(&program, &worktree, &env, &folder.join(format!("{id}.log")))?;
+    let unit = format!("priory-preview-{}.scope", uuid::Uuid::new_v4().simple());
+    let mut scoped = before.to_vec();
+    scoped.extend([format!("--unit={unit}"), ends.clone()]);
+    let app = App::start(&scoped, &program, &worktree, &env, &log).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&own_home);
+    })?;
     let proxy = match Proxy::serve(listener, port, digest) {
         Ok(proxy) => proxy,
         Err(why) => {
             app.stop();
+            let _ = std::fs::remove_dir_all(&own_home);
+            let _ = std::fs::remove_file(&log);
             return Err(format!("cannot serve the preview: {why}"));
         }
     };
@@ -323,18 +410,73 @@ fn start(
         key: key.to_owned(),
         app,
         proxy,
+        unit,
+        files: [own_home, log],
     })
+}
+
+/// The state of `task`'s newest preview and why it stopped, as `priory preview` waits for its
+/// start.
+pub fn newest(db: &Connection, task: i64) -> rusqlite::Result<Option<(String, Option<String>)>> {
+    db.query_row(
+        "SELECT state, reason FROM previews WHERE task = ?1 ORDER BY id DESC LIMIT 1",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::CommandExt;
 
     #[test]
     fn a_preview_lives_until_15_minutes_pass_without_a_request() {
         let last = Instant::now();
         assert_eq!(idle(last, last + IDLE - Duration::from_secs(1)), None);
         assert!(idle(last, last + IDLE).is_some());
+    }
+
+    #[test]
+    fn adopt_kills_a_stored_group_only_while_its_leader_is_the_process_that_started() {
+        let db = crate::state::memory();
+        let home = Path::new("/nonexistent/priory-home");
+        let mut other = std::process::Command::new("sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = other.id();
+        let started = crate::memory::start_time(pid).expect("a start time");
+        db.execute(
+            "INSERT INTO previews (task, key, state, pid, pid_started) VALUES (1, 'k', 'running', ?1, ?2)",
+            params![pid, started - 1],
+        )
+        .unwrap();
+
+        adopt(&db, home).unwrap();
+
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            matches!(other.try_wait(), Ok(None)),
+            "a reused pid's group was killed"
+        );
+        let reason: String = db
+            .query_row("SELECT reason FROM previews WHERE pid = ?1", [pid], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(reason, "the daemon stopped");
+
+        db.execute(
+            "INSERT INTO previews (task, key, state, pid, pid_started) VALUES (1, 'k', 'running', ?1, ?2)",
+            params![pid, started],
+        )
+        .unwrap();
+        adopt(&db, home).unwrap();
+        let ended = other.wait().unwrap();
+        assert!(!ended.success(), "{ended:?}");
     }
 
     #[test]

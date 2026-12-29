@@ -58,6 +58,16 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     }
+    if std::env::var_os(priory_runtime::peer::PREVIEW).is_some()
+        && priory_factory::guard::person_verb(&words)
+    {
+        eprintln!(
+            "priory {}: only a person runs it, and this shell is a preview's app ({} is set)",
+            words[0],
+            priory_runtime::peer::PREVIEW
+        );
+        return ExitCode::from(2);
+    }
     if words.first().is_some_and(|verb| verb == "consult")
         && let Some(marker) = priory_runtime::peer::run_marker()
     {
