@@ -136,14 +136,18 @@ pub(super) fn worktree_name(
     )
 }
 
-/// The branch of the task that `task` stacks on, while that task's stack has a pull request open
-/// from it; once it merged, `task` starts from and lands on the default branch.
+/// The branch of the open pull request of its own that the task `task` stacks on has, as an
+/// adopted one from a branch of another name; once it merged, `task` starts from and lands on the
+/// default branch.
 pub(super) fn base_branch(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT base.branch FROM tasks JOIN tasks AS base ON base.id = tasks.base_task
-         WHERE tasks.id = ?1 AND EXISTS (SELECT 1 FROM pull_requests
-           WHERE pull_requests.task = base.id AND pull_requests.branch = base.branch
-           AND pull_requests.state = 'open')",
+        &format!(
+            "SELECT pr.branch FROM tasks AS child JOIN tasks ON tasks.id = child.base_task
+             JOIN pull_requests AS pr ON pr.task = tasks.id AND {own} AND pr.state = 'open'
+             WHERE child.id = ?1 ORDER BY {first}, pr.created DESC LIMIT 1",
+            own = crate::listing::OWN_PULL,
+            first = crate::listing::OWN_FIRST
+        ),
         [task],
         |row| row.get(0),
     )

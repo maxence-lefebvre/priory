@@ -1098,10 +1098,13 @@ fn record_parent(
 ) -> rusqlite::Result<()> {
     let open: Option<(String, String, Option<String>)> = tx
         .query_row(
-            "SELECT pull_requests.resource, tasks.branch, tasks.worktree FROM tasks
-             JOIN pull_requests ON pull_requests.task = tasks.id
-               AND pull_requests.branch = tasks.branch AND pull_requests.state = 'open'
-             WHERE tasks.id = ?1 ORDER BY pull_requests.created DESC LIMIT 1",
+            &format!(
+                "SELECT pr.resource, pr.branch, tasks.worktree FROM tasks
+                 JOIN pull_requests AS pr ON pr.task = tasks.id AND {own} AND pr.state = 'open'
+                 WHERE tasks.id = ?1 ORDER BY {first}, pr.created DESC LIMIT 1",
+                own = crate::listing::OWN_PULL,
+                first = crate::listing::OWN_FIRST
+            ),
             [parent],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )

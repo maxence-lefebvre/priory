@@ -424,20 +424,33 @@ pub(crate) fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Va
 }
 
 /// The pull request of task `id`'s own branch, as `owner/name#7`: the newest the task opened from
-/// it. A task of a stack owns several, so the diff, its description and the review page each read
-/// this one, and never mix two. Without one, the diff is the branch's, and there is no description
-/// and no review page.
+/// it, else the newest from a branch Priory did not name, as an adopted pull request's. A task of a
+/// stack owns several, so the diff, its description and the review page each read this one, and
+/// never mix two. Without one, the diff is the branch's, and there is no description and no review
+/// page.
 pub(crate) fn own_pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT substr(pr.resource, 8) FROM pull_requests AS pr
-         JOIN tasks ON tasks.id = pr.task AND tasks.branch = pr.branch
-         WHERE pr.task = ?1 AND pr.resource LIKE 'github:%#%'
-         ORDER BY pr.rowid DESC LIMIT 1",
+        &format!(
+            "SELECT substr(pr.resource, 8) FROM pull_requests AS pr
+             JOIN tasks ON tasks.id = pr.task AND {own}
+             WHERE pr.task = ?1 AND pr.resource LIKE 'github:%#%'
+             ORDER BY {first}, pr.rowid DESC LIMIT 1",
+            own = OWN_PULL,
+            first = OWN_FIRST
+        ),
         [id],
         |row| row.get(0),
     )
     .optional()
 }
+
+/// Whether the row `pr` of `pull_requests` is its task `tasks`'s own: from the task's branch, or
+/// from a branch Priory did not name, which the task adopted. A stack's lower branches are named
+/// `priory/...` after the task's.
+pub(crate) const OWN_PULL: &str = "(pr.branch = tasks.branch OR pr.branch NOT LIKE 'priory/%')";
+
+/// Orders a task's own pull requests with the one from its branch first.
+pub(crate) const OWN_FIRST: &str = "pr.branch = tasks.branch DESC";
 
 /// The subjects `pull_requests` reads, in its order.
 fn pull_request_subjects(db: &Connection, id: i64) -> rusqlite::Result<Vec<String>> {
