@@ -186,16 +186,28 @@ impl Command {
         }
     }
 
-    /// The `priory` this command runs, as an absolute path, when its target is the worktree and
-    /// its program is a bare `priory` that the daemon's own `PATH` finds outside the worktree. The
-    /// words the person approved are then the whole act, so it keeps the person's rights.
+    /// The `priory` this command runs, as an absolute path, when its target is the worktree, its
+    /// program is a bare `priory` that the daemon's own `PATH` finds outside the worktree, and its
+    /// verb is one only a person runs and reads no file the agent wrote. It then keeps the person's
+    /// rights, since it acts on Priory's own state as the person approved.
     pub fn persons_priory(&self) -> Option<PathBuf> {
-        if self.target != WORKTREE || self.argv[0] != "priory" {
+        let (program, words) = self.argv.split_first()?;
+        if self.target != WORKTREE || program != "priory" {
+            return None;
+        }
+        let verb = words.first()?;
+        if verb.starts_with('-')
+            || READS_FILES.contains(&verb.as_str())
+            || !priory_factory::guard::person_verb(words)
+        {
             return None;
         }
         on_path(&std::env::var_os("PATH")?, "priory").filter(|found| !inside(found, &self.dir))
     }
 }
+
+/// The person's verbs that read or start a file they name, which in a worktree the agent wrote.
+const READS_FILES: [&str; 3] = ["upgrade", "eval", "bench"];
 
 /// The first file `name` in an absolute folder of `path` that may run.
 fn on_path(path: &std::ffi::OsStr, name: &str) -> Option<PathBuf> {

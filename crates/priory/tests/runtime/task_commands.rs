@@ -179,9 +179,10 @@ fn an_answers_command_in_the_worktree_cannot_cancel_another_task_as_the_person()
     assert_eq!(setup.rows("tasks")[1][4], "held");
 }
 
-#[test]
-fn an_answers_priory_in_the_worktree_still_cancels_another_task_as_the_person() {
-    let mut setup = Setup::with_workflow("task-commands-priory", STEPS);
+/// A task asleep on an ask whose command, in the worktree, is `argv`, with a daemon whose `PATH`
+/// finds this build's `priory`, and a second task held for a person.
+fn asleep_on_a_priory_command(name: &str, argv: &[&str]) -> Setup {
+    let mut setup = Setup::with_workflow(name, STEPS);
     let bin = setup.dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_priory"), bin.join("priory")).unwrap();
@@ -190,7 +191,7 @@ fn an_answers_priory_in_the_worktree_still_cancels_another_task_as_the_person() 
     // The fakes come first, as each finds the real program past the first folder.
     let path = [fake, bin].into_iter().chain(std::env::split_paths(&host));
     let path = std::env::join_paths(path).unwrap();
-    setup.calls(&[command_ask(json!({ "argv": ["priory", "cancel", "2"] }))]);
+    setup.calls(&[command_ask(json!({ "argv": argv }))]);
     setup.publish(&requested(42));
     setup.start_with(
         Path::new(env!("CARGO_BIN_EXE_priory")),
@@ -201,9 +202,41 @@ fn an_answers_priory_in_the_worktree_still_cancels_another_task_as_the_person() 
     });
     held(&setup, "held");
     setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "held");
+    setup
+}
+
+#[test]
+fn an_answers_priory_in_the_worktree_still_cancels_another_task_as_the_person() {
+    let setup = asleep_on_a_priory_command("task-commands-priory", &["priory", "cancel", "2"]);
 
     let answered = setup.priory(&["answer", "--run", "1", "deploy", "--revision", "1"]);
 
     assert!(answered.status.success(), "{answered:?}");
     setup.until("tasks", |rows| rows.len() == 2 && rows[1][4] == "dropped");
+}
+
+#[test]
+fn an_answers_priory_that_starts_another_program_gives_it_no_persons_rights() {
+    let name = "task-commands-priory-starts";
+    let cancel = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("rt")
+        .join(name)
+        .join("factory/cancel");
+    let cancel = cancel.to_str().unwrap();
+    let argv = [
+        "priory", "memory", "acquire", "--gb", "1", "--", cancel, "started", "2",
+    ];
+    let setup = asleep_on_a_priory_command(name, &argv);
+    canceller(&setup);
+
+    let answered = setup.priory(&["answer", "--run", "1", "deploy", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    setup.until("actions", |rows| {
+        rows.first()
+            .is_some_and(|row| row[3..5] == ["answer", "failed"])
+    });
+    let tried = fs::read_to_string(setup.dir.join("fake/tries-started")).unwrap_or_default();
+    assert_eq!(tried.matches("exit 0").count(), 0, "{tried}");
+    assert_eq!(setup.rows("tasks")[1][4], "held");
 }

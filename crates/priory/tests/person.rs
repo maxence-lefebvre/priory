@@ -94,3 +94,25 @@ fn a_person_verb_refuses_in_a_command_of_a_tasks_folder() {
         "nothing wrote the state file"
     );
 }
+
+#[test]
+fn the_upgrade_probe_runs_in_a_runs_process_as_the_daemon_starts_it() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("person-probe");
+    priory_runtime::runtime::remove_sealed(&dir);
+    std::fs::create_dir_all(dir.join("factory")).unwrap();
+    std::fs::write(dir.join("factory/factory.toml"), "name = \"demo\"\n").unwrap();
+
+    let output = harness::priory()
+        .args(["upgrade", "probe"])
+        .arg(dir.join("factory"))
+        .env("PRIORY_COMMAND", "recipe setup")
+        .env("PRIORY_DB", dir.join("priory.db"))
+        .env("PRIORY_HOME", dir.join("home"))
+        .env("XDG_RUNTIME_DIR", &dir)
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("only a person runs it"), "{output:?}");
+    assert_ne!(output.status.code(), Some(2), "{output:?}");
+}

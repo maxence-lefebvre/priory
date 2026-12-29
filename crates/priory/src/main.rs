@@ -48,7 +48,10 @@ fn main() -> ExitCode {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     // A run's agent may fire a person's user-wide hook, which then does nothing and stays quiet.
+    // An upgrade's probe only opens copies of the databases, and the daemon starts it wherever the
+    // daemon runs.
     if words.first().is_none_or(|verb| verb != "hook")
+        && !words.starts_with(&["upgrade".to_owned(), "probe".to_owned()])
         && priory_factory::guard::person_verb(&words)
         && let Some(marker) = priory_runtime::peer::run_marker()
     {
