@@ -219,7 +219,9 @@ impl Shuffle {
         }
         let factory = priory_factory::rules::validated(&dir).expect("the factory loads");
         std::fs::copy(template(), dir.join("state.db")).expect("the state copies");
-        let db = state::open_at(&dir.join("state.db")).expect("the state opens");
+        let mut db = state::open_at(&dir.join("state.db")).expect("the state opens");
+        // As the daemon's start does, so the queue orders tasks by band.
+        state::bands(&mut db, &factory.bands(), None).expect("the bands store");
         if let Some(runner) = runner {
             db.execute("INSERT INTO runner (id, name) VALUES (1, ?1)", [runner])
                 .expect("the runner names itself");
