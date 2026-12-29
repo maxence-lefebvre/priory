@@ -10,6 +10,7 @@ import { pathOf, searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
 import { go, history, hrefOf, replace, toHash } from "../router.js";
+import { keepDrafts, keptDrafts } from "../keptdrafts.js";
 import { keepOpen, keysHeld, plansHeldNote, unsent } from "../plandrafts.js";
 import { onSignOut, post, refuse, session } from "../session.js";
 import { answerWithout, broken, answeredWithout, failedPictures, fetching, fetchingPictures } from "../reads/pictures.js";
@@ -38,7 +39,10 @@ import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 // armed, { id, revision, text, at, timer }; each ask's draft, note and open write form; whether the
 // answer sheet is open.
 const EMPTY = () => ({ pending: null, armed: null, drafts: new Map(), notices: new Map(), writing: new Set(), sheet: false });
-export const answers = store(EMPTY());
+// A reload gives back each draft kept on the device, with its box open.
+const keptWords = keptDrafts("answers");
+export const answers = store({ ...EMPTY(), drafts: keptWords, writing: new Set(keptWords.keys()) });
+keepDrafts("answers", answers, (value) => value.drafts);
 const set = (part) => answers.set({ ...answers.get(), ...part });
 onSignOut(() => {
   clearTimeout(answers.get().armed?.timer);
