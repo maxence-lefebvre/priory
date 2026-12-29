@@ -954,6 +954,7 @@ mod http;
 mod intercom;
 mod linear;
 mod links;
+mod pull_guides;
 mod pull_reviews;
 mod pulls;
 mod push;
