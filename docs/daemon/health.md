@@ -28,7 +28,7 @@ over its step's `budget` or whose cost Priory cannot price.
 
 Everything else that stops a task needs a person and makes it `blocked`: no `SessionStart`, an exit
 before `SessionStart`, a permission prompt, a timeout, a run lost right after another interruption,
-a code step's action that is not built, a step with no known agent, a task with no repo, and a git
+an [API error](#api-errors) that needs a person or came back four times, a code step's action that is not built, a step with no known agent, a task with no repo, and a git
 or tmux error at the start of a run. A person reads the reason on the desk, then resumes or cancels the task. An exit before
 `SessionStart` blocks, because a harness that never came up dies the same way when restarted; its
 prompt, never taken, is queued again for the next run. `open-pr`'s own failure is not an end: it is
@@ -170,12 +170,41 @@ Known limits:
 - The daemon ends the run, then repairs in a second transaction, since the sweep runs outside any
   transaction. A daemon that stops in between leaves the task `blocked` with the exit's reason.
 
+## API errors
+
+The API can stop a response in the middle, or refuse it. Claude Code then prints an `API Error`
+line, goes back to its prompt, and fires its `StopFailure` hook in place of `Stop`. The hook names
+the error, such as `server_error`. The run is idle again, and the daemon decides by the error, never
+by the screen's words, which an agent can print too:
+
+| Error | Kind | What the daemon does |
+| ----- | ---- | -------------------- |
+| `server_error` (a 5xx or an overloaded API), `unknown` (a cut stream or a network fault), `max_output_tokens`, and any value Claude Code adds later | Passes by itself | Types `Priory: an API error (<error>) cut your last response, so it may be incomplete. Check what your last calls did, then carry on.` and the step's ending line, 30 s after the first error, 2 min after the second and 8 min after the third |
+| `rate_limit` | A usage or rate limit | While a [usage cap](spend.md#usage-caps) holds new Claude runs, ends the run as `capped` and makes the task `ready` with the same prompt first. The task waits for the cap as any new run does, and its next run resumes the session. While no cap holds, it waits and retries as an error that passes |
+| `authentication_failed`, `oauth_org_not_allowed`, `account_on_hold`, `billing_error`, `cloud_credential_error`, `invalid_request`, `model_not_found` | Needs a person | Blocks the task with the cause and its fix, such as `run 4 stopped on an API error: Claude's login ended or was refused (authentication_failed). Log in again on the runner, then resume the task` |
+
+A fourth error in a row, with no turn that ended well between them, blocks the task: `an API error
+(unknown) cut run 4 4 times in a row. Resume the task to try again`. For `rate_limit` it reads
+`Claude's usage limit (rate_limit) ...`. A run at an `irreversible` step that is not `autonomous` is
+never retried in silence: any API error blocks it, since its last call may have pushed or posted.
+The person checks what the run did, then resumes the task. Each blocked run ends as `api-error`.
+
+A person's say that waited for the turn's end joins the carry-on prompt, so each goes in once. A say
+typed during the wait goes in at once, as into any idle run. The daemon keeps the count, the next
+prompt's time and the cause in its state file, so a restart types each retry once. A turn that
+already sent its result, ask or wait settles as after a `Stop`, and so does a debate's or a cloud
+session's turn. A subagent's error leaves the main turn going: the hook sends nothing for it.
+
+While a retry waits, the run is no stall. An older Claude Code fires no `StopFailure`, so its run
+stays in its turn until it stalls. Its stall report then names the error that its transcript's last
+message shows: Claude writes it there as a message of model `<synthetic>`.
+
 ## Stalls and the handler
 
 A live run is stalled when it sent no hook event and its pane did not change for the factory's
 `stalled` duration ([factory.md](../reference/factory.md)). Each tick, the daemon reads the screen
-of every live run that reached `SessionStart`, shows no permission prompt and has no open ask or
-wait, in the pane Priory tagged for the agent. A tick whose tmux gives no answer decides nothing
+of every live run that reached `SessionStart`, shows no permission prompt, has no open ask or
+wait and waits for no API error's retry, in the pane Priory tagged for the agent. A tick whose tmux gives no answer decides nothing
 about stalls and applies no handler answer, and no run counts as still from before tmux answers
 again.
 
@@ -185,7 +214,10 @@ and posts a `stall: Priory pressed Esc ...` report, marked read at the run's nex
 panel still open after the Esc goes on as any other stall.
 
 Any other stall reaches the desk as the report `stall: run <id> of task <task> sent no hook event
-and its screen did not change for <duration>; its screen ends with: <line>`. Without a handler,
+and its screen did not change for <duration>; its screen ends with: <line>`. When the run's
+transcript ends in an [API error](#api-errors), the report adds `; its transcript shows that an API
+error (<error>) ended its last turn, and Claude Code sent no StopFailure hook for it` before its
+screen's line. Without a handler,
 the report follows the stall at once. With one, it follows once the handler can no longer act: its
 answer was `leave`, its call failed or was not applied, or the run used its 3 calls. The report is
 marked read when the stall ends. The desk ranks it as an alarm ([desk.md](desk.md#the-next-thing)).

@@ -15,6 +15,10 @@ lists every code a write can get.
 | `DELETE /api/asks/{id}/answer/{call}` | | as above, for a [held answer](#held-answers) |
 | `POST /api/asks/{id}/dismiss` | `priory dismiss --expected N ID` | as above |
 | `POST /api/asks/{id}/handover` | `priory handover --revision N ID [--person NAME]` | as above |
+| `DELETE /api/asks/{id}/handover/{call}` | | as above, for a [held act](#held-seen-and-hand-over) |
+| `POST /api/asks/{id}/takeback` | | as above |
+| `POST /api/handovers` | | `{"handed": [...], "refused": [...], "unknown": [...], "unsent": [...]}`. See [Writes](#writes) |
+| `POST /api/asks/{id}/overturn` | `priory overturn ID TEXT` | `{"ok": "<what the CLI prints>"}` |
 | `POST /api/asks/{id}/comments` | | as above. See [Comments on a plan](../daemon/asks.md#comments-on-a-plan) |
 | `POST /api/asks/{id}/comments/{comment}/delete` | | as above |
 | `POST /api/tasks/{id}/review/drafts` | | `{"ok": "draft N kept on owner/repo#7"}`. See [Reviews](serve.md#reviews) |
@@ -23,8 +27,12 @@ lists every code a write can get.
 | `DELETE /api/tasks/{id}/review/{call}` | | `{"ok": "..."}`: the review is undone. See [Reviews](serve.md#reviews) |
 | `POST /api/tasks/{id}/review/{call}/retry` | | `{"ok": "..."}`: a copy that did not reach GitHub tries again. See [Reviews](serve.md#reviews) |
 | `POST /api/pulls/{owner}/{name}/{number}/review...` | | The same five writes for a pull request no task holds. See [A pull request's review](serve.md#a-pull-requests-review) |
+| `POST /api/tasks/{id}/guide`, `POST /api/tasks/{id}/guide/stop`, `POST /api/tasks/{id}/guide/answers` | | The guide's read, or the stop or the graded answer. See [Guide](serve.md#guide) |
+| `POST /api/pulls/{owner}/{name}/{number}/guide...` | | The same three writes for a pull request no task holds. See [A pull request's guide](serve.md#a-pull-requests-guide) |
 | `POST /api/snooze` | `priory snooze KIND ID (--for D \| --until T \| --clear)` | as above |
 | `POST /api/ack` | `priory ack KIND ID [--person NAME]` | as above |
+| `DELETE /api/ack/{call}` | | as above, for a [held act](#held-seen-and-hand-over) |
+| `POST /api/quiet` | `priory quiet (--for D \| --off)` | `{"ok", "quiet_until"}`. See [Writes](#writes) |
 | `POST /api/request` | `priory add TEXT` | `{"key": "<task key>", "id": <task id>, "outcome": "<what it did>"}`. See [Writes](#writes) |
 | `POST /api/tasks/{id}/resume` | `priory resume ID` | `{"ok": "<what the CLI prints>"}`. See [Writes](#writes) |
 | `POST /api/tasks/{id}/revive` | `priory revive ID [--step STEP]` | as above |
@@ -73,20 +81,26 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 
 | Endpoint | Body |
 | -------- | ---- |
-| `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask and a `plan` task's approval take one of their options, `OPTION: NOTE` or a written answer, and a score gate's ask takes one of its options or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. `call`, optional, as below. `hold_ms`, optional, an integer from 1 to 10000, with `call`: the daemon holds the answer that long before it applies it, as [Held answers](#held-answers) says |
+| `POST /api/asks/{id}/answer` | `revision`, an integer, and one of `option` or `text`, a string. Both become the answer: a human step's ask and a `plan` task's approval take one of their options, `OPTION: NOTE` or a written answer, and a score gate's ask takes one of its options or a written answer (see [waits.md](../daemon/waits.md#asks-and-answers)). `run`, a boolean, default `false`: `true` confirms an answer that runs the ask's command, as `priory answer --run` does. Without it, that answer gets `422`. A `text` that answers an option of an irreversible ask outside its `undoable`, as words equal to the option or a step's `OPTION: NOTE`, gets `422` too: the page sends it as `option` on a second press of Send, as a second tap sends the option. `call`, optional, as below. `hold_ms`, optional, an integer from 1 to 10000, with `call`: the daemon holds the answer that long before it applies it, as [Held answers](#held-answers) says |
 | `DELETE /api/asks/{id}/answer/{call}` | No body. Withdraws the held answer sent with `call`, before it applies. See [Held answers](#held-answers) |
 | `POST /api/asks/{id}/dismiss` | `revision`, an integer, and optionally `call` |
-| `POST /api/asks/{id}/handover` | `revision`, an integer, and optionally `person`, a string, `me` by default. A refusal gets `422`, and an ask whose revision moved or that closed `409`. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead) |
+| `POST /api/asks/{id}/handover` | `revision`, an integer, and optionally `person`, a string, `me` by default. A refusal gets `422`, and an ask whose revision moved or that closed `409`. `call` and `hold_ms`, optional, hold it as [Held Seen and hand-over](#held-seen-and-hand-over) says. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead) |
+| `DELETE /api/asks/{id}/handover/{call}` | No body. Withdraws the held hand-over sent with `call`, before it applies |
+| `POST /api/asks/{id}/takeback` | `revision`, an integer, and optionally `person`, `me` by default, and `call`. Takes a routed ask back from its lead. Each lead task of the ask with no live run is dropped, and a running one goes on but its answer is refused. A hand-over held on the ask is refused. The ask keeps its revision, and autopilot leaves it to the person until it is handed over again. An ask with no lead gets `422`, and one whose revision moved `409` |
+| `POST /api/handovers` | `asks`, an array of 1 to 50 `{"id", "revision", "call"}`, with `call` optional, and optionally `person` and `hold_ms`, which hold each one. Each ask is handed over as `POST /api/asks/{id}/handover` would hand it, one by one. The reply is `200` with `handed`, each `{"id", "ok"}`, and `refused`, each `{"id", "status", "error"}` with the status that endpoint would give it. No refusal stops another ask. A `504` stops the rest: its ask is in `unknown`, `{"id", "error"}`, since it may still apply. A `503` stops them too, and its ask and the rest are ids in `unsent`, which were not sent |
+| `POST /api/asks/{id}/overturn` | `text`, a string: what the ask's task hears. Only an auto answer can be overturned, once, as `priory overturn` says. A refusal gets `422`. A History item's `overturn_refusal` says the same before a press (see [serve.md](serve.md#history)) |
 | `POST /api/asks/{id}/comments` | `revision`, an integer; `file`, the path of a part of `plan_file`, or null for the result's summary; `first` and `last`, its 1-based line range; `quote`, the text of those lines joined by newlines, of at most 4 KB; and `body`, a string that is not blank, of at most 4 KB. `call`, optional, as below |
 | `POST /api/asks/{id}/comments/{comment}/delete` | `revision`, an integer, and optionally `call` |
 | `POST /api/snooze` | `kind` (`ask`, `blocked`, `failed` or `prompt`) and `id`, an integer, or for an ask also its name, such as `review-7`, then one of: `for`, a duration such as `1h`; `until`, an RFC 3339 time; or `"clear": true` |
-| `POST /api/ack` | `kind`, a string, and `id`, an integer or a name, as the desk lists the item. Optionally `person`, a string, `me` by default. See [desk.md](../daemon/desk.md#acknowledge) |
+| `POST /api/ack` | `kind`, a string, and `id`, an integer or a name, as the desk lists the item. Optionally `person`, a string, `me` by default. Optionally `mark`, the item's `mark` as the page showed it: an alarm or a warning that came back since gets `422`, so a page acknowledges only what it shows. `call` and `hold_ms`, optional, hold it as [Held Seen and hand-over](#held-seen-and-hand-over) says. See [desk.md](../daemon/desk.md#acknowledge) |
+| `DELETE /api/ack/{call}` | No body. Withdraws the held Seen sent with `call`, before it applies |
+| `POST /api/quiet` | One of `for`, a duration such as `2h`; `until`, an RFC 3339 time or `HH:MM`, the next such time in the server's zone; or `"off": true`. The reply's `quiet_until` is when the quiet ends, or null. Another combination gets `400`. See [desk.md](../daemon/desk.md#quiet) |
 | `POST /api/request` | `text`, a string, then optionally `workflow`, `band`, `lane` and `repo`, strings, `intervention`, `plan` or `hands-off`, and `auto_answer`, `high` or `medium`. Optionally `relates`, an array of `{"kind", "task"}` with `kind` one of `builds-on`, `fixes`, `takes-up` or `relates`, as `--relates KIND:TASK`, and `labels`, an array of `key=value` strings, as `--label`. What it leaves unset comes from `[request]` and the URLs in `text`, as for [`priory add`](../intake/cli.md#priory-add) |
 | `POST /api/tasks/{id}/resume` | `{}` |
 | `POST /api/tasks/{id}/revive` | optionally `step`, a string: the step to restart at, as `--step` |
 | `POST /api/tasks/{id}/cancel` | optionally `revision`, an integer: the state's revision the client showed, as `--expected`. A newer state gets `409` |
 | `POST /api/tasks/{id}/release` | optionally `revision`, an integer, as `--expected`. A newer state gets `409` |
-| `POST /api/tasks/{id}/say` | `text`, a string: what the task's agent hears. Optionally `pull_request`, a resource such as `github:owner/repo#7`: the pull request a done task reopens on. An active task ignores it. Optionally `resume`, a boolean: with `true`, a blocked task is also resumed in the same act, and a text still queued for the task is not queued again |
+| `POST /api/tasks/{id}/say` | `text`, a string: what the task's agent hears. Optionally `pull_request`, a resource such as `github:owner/repo#7`: the pull request a done task reopens on. An active task ignores it. Optionally `resume`, a boolean: with `true`, a blocked task is also resumed in the same act, and a text still queued for the task, typed and not yet submitted, or in the copy a cut run left is not queued again |
 | `POST /api/tasks/{id}/unsay` | `prompt`, an integer: the kept say to take back, as `priory unsay ID PROMPT`. Another runner's task gets `400` (see [desk.md](../daemon/desk.md#say)) |
 | `POST /api/tasks/{runner}:{key}/{act}` | `generation`, an integer: the task's `generation` the client showed. Then, as for the same action on a task here, `text` for `say` and optionally `step` for `revive`. It takes no `revision` |
 | `POST /api/tasks/{id}/move` | `revision`, an integer: the state's revision the client showed, as `--expected`. Then `band`, one of the factory's bands, a place, or both. The place is one of `"top": true`, `before` or `after`, a task's id, as `--top`, `--before` and `--after`. A body with two places, or with neither a band nor a place, gets `400`, a newer state `409`, and a band the factory lacks or a task that is not active `422` |
@@ -206,6 +220,31 @@ does. [waits.md](../daemon/waits.md#held-answers) explains what holds it and wha
 | `DELETE` after the answer applied or was refused | `409` with the ask |
 | `DELETE` before its answer arrived | `200`: the answer is refused when it arrives |
 | `DELETE` with a `call` that held an answer to another ask | `404`. A `call` that is not a UUID gets `400` |
+
+### Held Seen and hand-over
+
+A Seen or a hand-over with `hold_ms` waits in the daemon until `due`, then applies as one with no
+hold does. A stopped daemon applies it after its restart. While it waits, the desk shows it on the
+item: `pending_seen` or `pending_handover` (see [serve.md](serve.md#desk)).
+
+| Request | Reply |
+| ------- | ----- |
+| The act, with `hold_ms` and `call` | `200` with `ok`, which says what applies and when. A resend with the same `call` gets the same reply. An act the daemon would refuse now gets the refusal it would get with no hold. A Seen of an item someone already saw gets that reply, and nothing is held |
+| The same act on the same item while another device holds it | `409`: the reply names who holds it and when it applies |
+| `hold_ms` without `call`, or outside 1 to 10000 | `400` |
+| An act with a `call` that already held one, or that an undo named first | `422`, and nothing is held. A hand-over of an ask that moved gets `409` |
+| `DELETE` before the act applies | `200` with `ok`. A resend gets the same reply |
+| `DELETE` after the act applied or was refused | `409` |
+| `DELETE` before its act arrived | `200`: the act is refused when it arrives |
+| `DELETE` with a `call` that held another act, or the hand-over of another ask | `409`. A `call` that is not a UUID gets `400` |
+| An act refused at its deadline, such as a Seen of an item that left the desk | The held act ends as `refused`, and the reason goes to the report as a line |
+| A held Seen whose item came back as a new alarm or warning before its deadline | Refused at the deadline: the Seen keeps the `mark` it saw |
+| A held hand-over of an ask that a take-back or another hand-over moved first | Refused when that one applies |
+
+A blank `person` in any of these writes gets `400`: leave it out to mean `me`.
+
+Each write here, and the take-back, the overturn and the bulk hand-over, refuses another runner's
+ask, `<runner>:<ask>`, with `422`: only that runner routes and overturns its own asks.
 
 ### Runbook writes
 

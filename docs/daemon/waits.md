@@ -142,7 +142,9 @@ who sent it may have closed the page.
 The daemon refuses a hold on these answers. Send them with no hold:
 
 - an answer to an ask that is already answered, such as one autopilot answered;
-- an answer to an ask whose `risk` holds `irreversible`, which includes every ask with a command;
+- an answer to an ask whose `risk` holds `irreversible`, unless it is one of the ask's `undoable`
+  options: an option that runs no command and whose step leads to no irreversible step before a
+  person decides again, such as `wait` beside `merge`;
 - an answer to the ask of a hold on a task whose step, or the step its answer leads to, is
   irreversible;
 - an answer other than `grade again` to a gate's ask, which lets its results through;
@@ -217,7 +219,8 @@ The daemon answers an ask with its recommendation when all of these hold:
    has.
 3. `--lane` names its task's lane, or no lane was named.
 4. Its task is not held, nor to be held after this turn.
-5. It is neither snoozed nor with a lead. A new ask is answered before a lead is called.
+5. It is neither snoozed nor with a lead, and no person took it back from its lead at its revision.
+   A new ask is answered before a lead is called.
 6. Its agent did not set `review`.
 7. Its recommended option does not start with `I `, as in `I closed #8`: such an option says that a
    person did something, which only that person knows.

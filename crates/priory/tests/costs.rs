@@ -553,6 +553,47 @@ fn costs_by_lane_split_by_each_tasks_lane() {
 }
 
 #[test]
+fn costs_by_repo_count_a_guide_no_task_holds_under_the_repository_it_names() {
+    let setup = Setup::new("by-repo");
+    let db = setup.db();
+    db.execute(
+        "INSERT INTO tasks (id, key, workflow, step, state, repo, trigger, source)
+         VALUES (1, 'cli:1', 'implement', 'implement', 'done', 'owner/ours', 'cli', '-')",
+        [],
+    )
+    .unwrap();
+    setup.step("2026-11-16T09:00:00.000Z", "m1", Some([0, 1_000_000, 0, 0]));
+    let guide = json!({
+        "repo": "owner/theirs", "pull_request": 12, "status": "written", "model": "m1",
+        "machine": "box",
+        "tokens": { "input": 1_000_000, "output": 0, "cache_read": 0, "cache_write": 0 },
+    });
+    db.execute(
+        "INSERT INTO trace (id, type, time, event) VALUES
+         ('guide', 'factory.guide.called', '2026-11-16T10:00:00.000Z', json_object('data', json(?1)))",
+        [guide.to_string()],
+    )
+    .unwrap();
+
+    let costs = setup.costs_json(&["--by", "repo"]);
+
+    let split: Vec<_> = costs["split"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["repo"].clone(), row["cost_usd"].clone()))
+        .collect();
+    assert_eq!(
+        split,
+        [
+            (json!("owner/ours"), json!(2.0)),
+            (json!("owner/theirs"), json!(1.0))
+        ],
+        "{costs}"
+    );
+}
+
+#[test]
 fn costs_show_each_spend_cap_with_what_its_window_spent() {
     let setup = Setup::new("caps");
     fs::write(
