@@ -136,17 +136,16 @@ pub(super) fn worktree_name(
     )
 }
 
-/// The branch of the open pull request of its own that the task `task` stacks on has, as an
-/// adopted one from a branch of another name; once it merged, `task` starts from and lands on the
-/// default branch.
+/// The branch of the own pull request of the task that `task` stacks on, while it is open, as an
+/// adopted one from a branch of another name. Once it merged or closed, `task` starts from and
+/// lands on the default branch.
 pub(super) fn base_branch(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
         &format!(
-            "SELECT pr.branch FROM tasks AS child JOIN tasks ON tasks.id = child.base_task
-             JOIN pull_requests AS pr ON pr.task = tasks.id AND {own} AND pr.state = 'open'
-             WHERE child.id = ?1 ORDER BY {first}, pr.created DESC LIMIT 1",
-            own = crate::listing::OWN_PULL,
-            first = crate::listing::OWN_FIRST
+            "SELECT pr.branch FROM tasks AS child
+             JOIN pull_requests AS pr ON pr.rowid = {} AND pr.state = 'open'
+             WHERE child.id = ?1",
+            crate::listing::own_pull_of("child.base_task")
         ),
         [task],
         |row| row.get(0),
@@ -154,15 +153,16 @@ pub(super) fn base_branch(db: &Connection, task: i64) -> rusqlite::Result<Option
     .optional()
 }
 
-/// The line that tells a stacked task's first run where it starts, while the task it stacks on has
-/// a pull request open from its branch.
+/// The line that tells a stacked task's first run where it starts, while the own pull request of
+/// the task it stacks on is open.
 pub(super) fn stacked_line(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT base.id, base.branch, pull_requests.resource FROM tasks
-         JOIN tasks AS base ON base.id = tasks.base_task
-         JOIN pull_requests ON pull_requests.task = base.id AND pull_requests.branch = base.branch
-           AND pull_requests.state = 'open'
-         WHERE tasks.id = ?1 ORDER BY pull_requests.created DESC LIMIT 1",
+        &format!(
+            "SELECT child.base_task, pr.branch, pr.resource FROM tasks AS child
+             JOIN pull_requests AS pr ON pr.rowid = {} AND pr.state = 'open'
+             WHERE child.id = ?1",
+            crate::listing::own_pull_of("child.base_task")
+        ),
         [task],
         |row| {
             let (base, branch, resource): (i64, String, String) =
@@ -176,16 +176,21 @@ pub(super) fn stacked_line(db: &Connection, task: i64) -> rusqlite::Result<Optio
     .optional()
 }
 
-/// The branch of the task that `task` stacks on, whatever its pull request's state, and the commits
-/// `task` started from: its worktree's first one, and the parent's one it last followed.
+/// The branch of the own pull request of the task that `task` stacks on, whatever its state, else
+/// that task's branch, and the commits `task` started from: its worktree's first one, and the
+/// parent's one it last followed.
 pub(super) fn parent_branch(
     db: &Connection,
     task: i64,
 ) -> rusqlite::Result<Option<(String, Vec<String>)>> {
     db.query_row(
-        "SELECT base.branch, tasks.base_sha, tasks.parent_head
-         FROM tasks JOIN tasks AS base ON base.id = tasks.base_task
-         WHERE tasks.id = ?1 AND base.branch IS NOT NULL",
+        &format!(
+            "SELECT coalesce(pr.branch, base.branch), child.base_sha, child.parent_head
+             FROM tasks AS child JOIN tasks AS base ON base.id = child.base_task
+             LEFT JOIN pull_requests AS pr ON pr.rowid = {}
+             WHERE child.id = ?1 AND base.branch IS NOT NULL",
+            crate::listing::own_pull_of("base.id")
+        ),
         [task],
         |row| {
             let commits: [Option<String>; 2] = [row.get(1)?, row.get(2)?];
@@ -215,7 +220,7 @@ pub(super) fn parent_moved(db: &mut Connection, home: &Path, task: i64) -> rusql
     };
     // A branch that is gone refuses the start when the worktree is added.
     let Some(now) = worktree
-        .and_then(|worktree| runtime::kept_head(home, Path::new(&worktree), &branch))
+        .and_then(|worktree| runtime::kept_tip(home, Path::new(&worktree), &branch))
         .filter(|now| *now != was)
     else {
         return Ok(false);

@@ -36,6 +36,32 @@ pub fn kept_head(home: &Path, worktree: &Path, branch: &str) -> Option<String> {
     head(&home.join("repos").join(repo), branch)
 }
 
+/// The commit `branch` points to, as `kept_head` reads it, else the commit Priory's clone last
+/// pushed origin's `branch` to or fetched it at. A task's adopted pull request may come from a
+/// branch it pushed to from its own, with no local branch of that name.
+pub fn kept_tip(home: &Path, worktree: &Path, branch: &str) -> Option<String> {
+    kept_head(home, worktree, branch).or_else(|| {
+        let dir = if worktree.exists() {
+            worktree.to_owned()
+        } else {
+            let repo = worktree
+                .parent()?
+                .strip_prefix(home.join("worktrees"))
+                .ok()?;
+            home.join("repos").join(repo)
+        };
+        tracked(&dir, branch)
+    })
+}
+
+/// The commit of origin's `branch` in the clone of `dir`, as it last pushed or fetched it.
+pub(crate) fn tracked(dir: &Path, branch: &str) -> Option<String> {
+    let commit = format!("refs/remotes/origin/{branch}^{{commit}}");
+    run(git(dir).args(["rev-parse", "--verify", "--quiet", &commit]))
+        .ok()
+        .map(|head| head.trim().to_owned())
+}
+
 /// The commit Priory's clone under `home` last pushed `branch` to, or fetched it at, on origin:
 /// its remote-tracking branch, as the worktree `worktree` of that clone shares it. A git that runs
 /// past `loop_timeout` is an error.

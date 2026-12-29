@@ -442,12 +442,9 @@ pub(crate) fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Va
 pub(crate) fn own_pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
         &format!(
-            "SELECT substr(pr.resource, 8) FROM pull_requests AS pr
-             JOIN tasks ON tasks.id = pr.task AND {own}
-             WHERE pr.task = ?1 AND pr.resource LIKE 'github:%#%'
-             ORDER BY {first}, pr.rowid DESC LIMIT 1",
-            own = OWN_PULL,
-            first = OWN_FIRST
+            "SELECT substr(resource, 8) FROM pull_requests
+             WHERE rowid = {} AND resource LIKE 'github:%#%'",
+            own_pull_of("?1")
         ),
         [id],
         |row| row.get(0),
@@ -455,13 +452,18 @@ pub(crate) fn own_pull_request(db: &Connection, id: i64) -> rusqlite::Result<Opt
     .optional()
 }
 
-/// Whether the row `pr` of `pull_requests` is its task `tasks`'s own: from the task's branch, or
-/// from a branch Priory did not name, which the task adopted. A stack's lower branches are named
-/// `priory/...` after the task's.
-pub(crate) const OWN_PULL: &str = "(pr.branch = tasks.branch OR pr.branch NOT LIKE 'priory/%')";
-
-/// Orders a task's own pull requests with the one from its branch first.
-pub(crate) const OWN_FIRST: &str = "pr.branch = tasks.branch DESC";
+/// The SQL for the `rowid` in `pull_requests` of the own pull request of the task `task` names,
+/// whatever its state: the newest from the task's branch, else the newest from a branch Priory did
+/// not name, which the task adopted. A stack's lower branches are named `priory/...` after the
+/// task's. The task page, the review page, the guide and each stack read this one row, so they
+/// never name two pull requests. `task` is an SQL expression, outside the aliases `pr` and `own`.
+pub(crate) fn own_pull_of(task: &str) -> String {
+    format!(
+        "(SELECT pr.rowid FROM pull_requests AS pr JOIN tasks AS own ON own.id = pr.task
+          WHERE pr.task = {task} AND (pr.branch = own.branch OR pr.branch NOT LIKE 'priory/%')
+          ORDER BY pr.branch = own.branch DESC, pr.rowid DESC LIMIT 1)"
+    )
+}
 
 /// The subjects `pull_requests` reads, in its order.
 fn pull_request_subjects(db: &Connection, id: i64) -> rusqlite::Result<Vec<String>> {
