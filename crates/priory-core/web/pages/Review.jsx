@@ -1,6 +1,6 @@
 // The review page (DESIGN.md, Review): a task's pull request read inside Priory, or a pull request
-// no task holds, which shows no guide and no screenshots, and ends in Approve, Request changes or
-// Comment. The code takes the window. Files, Description, Guide and Screenshots are tabs of one
+// no task holds, whose guide starts only on a press, which shows no screenshots, and ends in
+// Approve, Request changes or Comment. The code takes the window. Files, Description, Guide and Screenshots are tabs of one
 // panel that opens on request: beside the code on a wide screen, a sheet over it on a phone. Its
 // address names the file, the line and the open tab. The person comments on lines and screenshots,
 // and sends the comments with the answer in one act.
@@ -33,12 +33,12 @@ import { keysOn } from "../components/KeysSheet.jsx";
 import { isPull, ownPull, reviewHeld, reviewHref, reviewKeys } from "../review.js";
 import { EMPTY, folded, isViewed, load, save, viewed } from "../reviewed.js";
 import { asideWords, countsOf, linesWords, pinsOf, rangeOf, screenName, screensOf, selectionOf, shownAt } from "../reviewdrafts.js";
-import { go, replace } from "../router.js";
+import { go, history, replace } from "../router.js";
 import { usePlace } from "./place.js";
 
 const NO_FILES = [];
-// The keys of what a pull request no task holds does not show: screenshots and the guide.
-const TEAMMATE_OFF = new Set(["s", "j", "k", "0"]);
+// The keys of what a pull request no task holds does not show: screenshots.
+const TEAMMATE_OFF = new Set(["s"]);
 // The panel's tabs, and the end, which opens in the panel too. Any other place leaves it closed.
 const PANEL = new Set(["files", "description", "guide", "shots", "send"]);
 const TITLES = { files: "Files", description: "Description", guide: "Guide", shots: "Screenshots", send: "Your review" };
@@ -84,10 +84,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     if (heldBy != null) replace(`/review/${heldBy}${searchOf(href)}`);
   }, [heldBy, href]);
   const address = useMemo(() => reviewOf(searchOf(href)), [href]);
-  // A pull request no task holds has no guide or screenshots to show.
-  const unshown = (name) => teammate && (name === "guide" || name === "shots");
+  // A pull request no task holds has no screenshots to show.
+  const unshown = (name) => teammate && name === "shots";
   const asked = address.place ?? (wide ? keptTab() : null);
   const place = asked && !unshown(asked) ? asked : "diff";
+  const sheetPushed = useRef(false);
   const [panelWidth, setPanelWidth] = usePanelWidth();
   const [at, setAt] = useState(null);
   useEffect(() => {
@@ -110,7 +111,11 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     added: files.reduce((sum, one) => sum + (one.added ?? 0), 0),
     deleted: files.reduce((sum, one) => sum + (one.deleted ?? 0), 0),
   }), [at, files]);
-  const walk = useWalk(id, { at, files: listed ? files : null, lines: shown.added + shown.deleted, pull: own, wanted: Boolean(own && at) && !teammate });
+  const description = useDescription(id, Boolean(task));
+  // Whether a pull request's description holds a guide block, which shows on open: null until it
+  // reads, and while it does not, since an unread description says nothing of a block.
+  const described = !teammate || description.data?.state !== "ready" ? null : String(description.data.body ?? "").includes("<!-- priory-guide -->");
+  const walk = useWalk(id, { at, files: listed ? files : null, lines: shown.added + shown.deleted, pull: own, wanted: Boolean(own && at), described });
   const [kept, setKept] = useState(false);
   const [treeShows, setTreeShows] = useState("all");
   const outsideSet = useMemo(() => new Set(walk.outside.files), [walk.outside.files]);
@@ -140,7 +145,6 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const [measured, roomy] = useWidth(SPLIT_WIDTH, innerWidth - BESIDE - (wide && PANEL.has(place) ? panelWidth : 0) >= SPLIT_WIDTH);
   const style = layoutOf(keptStyle, roomy);
   const [full, setFull] = useState(false);
-  const description = useDescription(id, Boolean(task));
 
   // The person's comments: drafts kept by the server, the one being written, and the send.
   const runner = String(id).includes(":") ? String(id).split(":")[0] : null;
@@ -156,7 +160,7 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
   const sender = useReviewSend({ writes, held: review?.held ?? null, sent: review?.sent ?? null, reread, agent: !teammate });
   const screens = useMemo(() => screensOf(task), [task]);
   // The open tab of the panel, or null while the code has the window.
-  const guided = Boolean(own) && !teammate;
+  const guided = Boolean(own);
   const tab = PANEL.has(place) && (place !== "shots" || screens.length > 0) && (place !== "guide" || guided) ? place : null;
   const [shotAt, setShotAt] = useState(0);
   const [picked, setPicked] = useState(null);
@@ -469,7 +473,19 @@ export const ReviewPage = memo(function ReviewPage({ id }) {
     setWriting((now) => ({ kind: "shot", evidence: item.id, x: point.x, y: point.y, head, text: carries ? now.text : "", edit: null }));
     return undefined;
   }, [cannot, setWriting]);
-  const toPlace = (next) => replace(reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next }));
+  // On a phone a tab's sheet opens over the code as an entry of its own, so Back closes it; its Close goes back to that entry.
+  const toPlace = (next) => {
+    const href = reviewHref(id, { file: address.file, line: address.line, side: address.side, place: next });
+    if (!wide && !tab && next !== "diff") {
+      sheetPushed.current = true;
+      return go(href);
+    }
+    if (!wide && tab && next === "diff" && sheetPushed.current) {
+      sheetPushed.current = false;
+      return history.back();
+    }
+    return replace(href);
+  };
   // A tab opens the panel on itself, or closes it when it is the one open. A wide screen keeps it for the next review.
   const pickTab = (name) => {
     const next = tab === name ? "diff" : name;

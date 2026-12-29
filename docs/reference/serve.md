@@ -310,6 +310,7 @@ an object: `answered` and `withdrawn`, the number of each left out, within `band
 | `revision` | integer | The question's revision. `priory answer` and `priory dismiss` take it |
 | `question` | string | The question |
 | `options` | array of strings | The options |
+| `undoable` | array of strings | The options whose answer lets no irreversible step and no command run, so the server may [hold](serve-writes.md#held-answers) them for undo. On an ask whose `risk` holds `irreversible`, the others take two taps. Absent on another runner's ask when its runner is older |
 | `dismissable` | boolean | Whether a person may dismiss the ask. False for a step's ask and a hold's ask, which need an answer. Which asks take a written answer is in [waits.md](../daemon/waits.md#asks-and-answers) |
 | `takes_text` | boolean | Whether the ask takes a person's written answer, by the rule `priory answer` applies. False for an answered or withdrawn ask, for the ask of a debate step a model decides, for the ask of a step no longer in the factory, and for a human step's ask whose task ran no model step, in its current generation, that reads one; the views then disable Write an answer and say "This ask takes only a choice." See [waits.md](../daemon/waits.md#asks-and-answers) |
 | `approves_plan` | boolean | Whether the ask approves a plan, which `plan_file` of [the task](#task-in-detail) holds. See [The plan an ask approves](../daemon/asks.md#the-plan-an-ask-approves) |
@@ -731,7 +732,7 @@ and 34 to 39 ms, on a branch of 301 files.
 ## Pull request
 
 The [review page](../design/review-any-pull-request.md) of a pull request that no task holds, such
-as a teammate's, reads four endpoints under `/api/pulls/{owner}/{name}/{number}`. Each shares its
+as a teammate's, reads five endpoints under `/api/pulls/{owner}/{name}/{number}`. Each shares its
 handler with a task's read of the same name:
 
 | Endpoint | Answers as |
@@ -740,6 +741,7 @@ handler with a task's read of the same name:
 | `GET /api/pulls/{owner}/{name}/{number}/files[?base=SHA&head=SHA]` | [`/api/tasks/{id}/files`](#get-apitasksidfilesbaseshaheadsha) |
 | `GET /api/pulls/{owner}/{name}/{number}/diff?path=PATH&base=SHA&head=SHA[&from=N]` | [`/api/tasks/{id}/diff`](#get-apitasksiddiffpathpathbaseshaheadshafromn) |
 | `GET /api/pulls/{owner}/{name}/{number}/description` | [`/api/tasks/{id}/description`](#get-apitasksiddescription), always from GitHub |
+| `GET /api/pulls/{owner}/{name}/{number}/guide` | [`/api/tasks/{id}/guide`](#get-apitasksidguide), as [A pull request's guide](#a-pull-requests-guide) says |
 
 The server checks the address before it reads the state, GitHub or git:
 
@@ -792,15 +794,16 @@ diff is on screen, a read that fails keeps it.
 
 ## Guide
 
-A task's pull request has at most one review guide per head: up to 8 steps through the diff, a
-quiz and a video read. [guides.md](../daemon/guides.md) says how the daemon writes one. `{id}` is
+A pull request has at most one review guide per head: up to 8 steps through the diff, a quiz and
+a video read. [guides.md](../daemon/guides.md) says how the daemon writes one. `{id}` is
 the task's number or its key. Another runner's task answers `404` with `the guide stays on runner
 <runner>: open the task in that runner's web view`, since no guide or diff crosses the log.
 
 ### `GET /api/tasks/{id}/guide`
 
 The guide at the diff's current head, or the newest guide of the pull request, marked `stale`. A
-read never starts a run. It answers, with `200`:
+read never starts a run. With no guide, `state` is `none`, and `model` names the model a run would
+use. It answers, with `200`:
 
 | Field | Meaning |
 | ----- | ------- |
@@ -850,6 +853,27 @@ Body `{"guide": ID, "question": "1", "option": 0}`, with `option` counted from 0
 answer in this machine's state, replacing an earlier one, and answers `right`, `answer` (the right
 option, counted from 0) and `why`. The answer goes to no log, agent, trace or GitHub. `409` for a
 guide that is not the task's or not `ready`, or a question or option it does not have.
+
+### A pull request's guide
+
+A pull request no task holds has the same four endpoints under
+`/api/pulls/{owner}/{name}/{number}/guide`, with the same bodies and replies, and the address
+checks of [Pull request](#pull-request). They differ from a task's in these ways:
+
+- A start reads the pull request from GitHub afresh, so it writes the guide of the newest head. The
+  run reads the diff and the description only: there is no task's request or result. When GitHub
+  does not answer, a start answers `503` with `state` `none` and `reason`
+  `GitHub did not answer. Try again in a minute.`, and starts nothing.
+- Body `{"only": "block"}` stores the description's [block](../adapters/github.md#the-review-guide-block)
+  for this head when it passes the checks, and starts no run. Without a block that passes, it answers
+  the read above and changes nothing. That reply adds `block`: `another_head` when the block names
+  another head, and `refused` when it fails the checks. The page sends it once as it opens, when
+  the description holds a block.
+- A closed or merged pull request starts no run: a start answers `409` with `state` `none` and
+  `reason` `the pull request is closed, so no guide starts`. The read with no guide gives the same
+  `reason`, with no `head`.
+- Stop and answer check the guide's repository and number: a guide of another pull request answers
+  `409` with `guide N is not a guide of owner/name#12`.
 
 ## Another runner's task in detail
 

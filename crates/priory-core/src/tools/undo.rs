@@ -178,26 +178,29 @@ fn known(tx: &Transaction, call: uuid::Uuid) -> rusqlite::Result<Option<String>>
     }))
 }
 
-/// Why `answer` must not wait for an undo: its ask is answered already, its answer lets an
-/// irreversible step or a command run, or only a person answers it after reading.
+/// Why `answer` must not wait for an undo: its ask is answered already, its answer is no option
+/// of an irreversible ask's `undoable`, so it may let an irreversible step or a command run, or
+/// only a person answers it after reading.
 fn undoable(
     tx: &Transaction,
     factory: &Factory,
     answer: &Answer,
 ) -> rusqlite::Result<Option<String>> {
     let ask = answer.ask;
-    let irreversible = crate::listing::IRREVERSIBLE;
+    let (irreversible, undoable) = (crate::listing::IRREVERSIBLE, crate::listing::UNDOABLE);
     let found = tx
         .query_row(
             &format!(
-                "SELECT asks.answer IS NOT NULL, coalesce(asks.answered_by, ''), {irreversible},
+                "SELECT asks.answer IS NOT NULL, coalesce(asks.answered_by, ''),
+                   {irreversible} AND NOT EXISTS (SELECT 1 FROM json_each({undoable}) AS safe
+                     WHERE safe.value = ?2),
                    EXISTS (SELECT 1 FROM ask_reviews WHERE ask_reviews.ask = asks.id),
                    EXISTS (SELECT 1 FROM gates WHERE gates.ask = asks.id),
                    EXISTS (SELECT 1 FROM holds WHERE holds.ask = asks.id AND holds.released IS NULL),
                    coalesce(tasks.workflow, ''), coalesce(tasks.step, '')
                  FROM asks LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1"
             ),
-            [ask],
+            params![ask, answer.text.trim()],
             |row| {
                 Ok((
                     [
@@ -244,6 +247,36 @@ fn undoable(
         true => format!("ask {ask} {why}"),
         false => format!("ask {ask} {why}: answer it without hold_ms"),
     }))
+}
+
+/// The option that written words `text` answer on ask `ask` when a tap on that option takes two,
+/// as it lets an irreversible step or a command run: words equal to it, case and outer spaces
+/// aside, or a step's `OPTION: NOTE`. The page sends such words as the option on a second press.
+pub(crate) fn two_taps(db: &Connection, ask: i64, text: &str) -> rusqlite::Result<Option<String>> {
+    let (irreversible, undoable) = (crate::listing::IRREVERSIBLE, crate::listing::UNDOABLE);
+    let found: Option<(String, String, String)> = db
+        .query_row(
+            &format!(
+                "SELECT asks.kind, asks.options, {undoable} FROM asks
+                 LEFT JOIN tasks ON tasks.id = asks.task WHERE asks.id = ?1 AND {irreversible}"
+            ),
+            [ask],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((kind, options, undoable)) = found else {
+        return Ok(None);
+    };
+    let options: Vec<String> = serde_json::from_str(&options).unwrap_or_default();
+    let undoable: Vec<String> = serde_json::from_str(&undoable).unwrap_or_default();
+    let noted = || {
+        let (option, note) = text.split_once(':')?;
+        let noted = kind == "step" && !options.iter().any(|known| known == text);
+        (noted && !note.trim().is_empty()).then_some(option)
+    };
+    let typed = super::approvals::option_typed(text, &options)
+        .or_else(|| noted().and_then(|option| super::approvals::option_typed(option, &options)));
+    Ok(typed.filter(|option| !undoable.contains(option)).cloned())
 }
 
 /// Whether the answer just applied in `tx` dropped the task of ask `ask`.

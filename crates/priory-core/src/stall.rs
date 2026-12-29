@@ -52,7 +52,7 @@ pub(crate) fn record(db: &Connection, stall: Option<(i64, &Short)>) -> rusqlite:
 }
 
 /// How long the queue stays stalled before its desk row turns from a warning into an alarm.
-const ALARM_AFTER: SignedDuration = SignedDuration::from_mins(5);
+pub(crate) const ALARM_AFTER: SignedDuration = SignedDuration::from_mins(5);
 
 /// The time a stall's age is measured at: `PRIORY_NOW` when set, so a test can stand at any time.
 pub(crate) fn clock() -> Timestamp {

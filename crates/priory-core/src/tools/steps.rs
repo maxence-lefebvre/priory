@@ -586,7 +586,18 @@ pub(super) fn step_in(
                     return finish("blocked");
                 }
             };
-            let lead = lead_of(tx, task, target, command.is_some(), workflows)?;
+            // Words kept for the task's next run show on the ask, and a person answers it.
+            let waited = waited(tx, task)?;
+            if let Some(waited) = &waited {
+                text = Some(match text {
+                    Some(text) if !text.is_empty() => format!("{text}\n\n{waited}"),
+                    _ => waited.clone(),
+                });
+            }
+            let lead = match waited {
+                Some(_) => None,
+                None => lead_of(tx, task, target, command.is_some(), workflows)?,
+            };
             tx.execute(
                 "INSERT INTO asks (task, step, kind, question, options, routed, command, text)
                  VALUES (?1, ?2, 'step', ?3, ?4, ?5, ?6, ?7)",

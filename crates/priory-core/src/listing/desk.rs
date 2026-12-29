@@ -582,6 +582,42 @@ mod tests {
     }
 
     #[test]
+    fn a_persons_uncertain_say_stays_on_the_desk_after_its_task_moved_on_until_its_copy_is_confirmed()
+     {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+               VALUES ('k', 'w', 'watch', 'running', 't', 'e');
+             INSERT INTO runs (task, step, tmux, session, ended)
+               VALUES (1, 'review', 't', 's', '2026-01-01T00:05:00Z');
+             INSERT INTO outbox (task, run, text, state, attempted)
+               VALUES (1, 1, 'A person says: Hold on.', 'uncertain', '2026-01-01T00:00:00Z');
+             INSERT INTO says (outbox, said) VALUES (1, 'A person says: Hold on.');",
+        )
+        .unwrap();
+        let prompts = || {
+            rows(&db, &desk_items(), [])
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "prompt")
+                .count()
+        };
+
+        assert_eq!(prompts(), 1);
+        db.execute_batch(
+            "INSERT INTO outbox (task, text) VALUES (1, 'A person says: Hold on.');
+             INSERT INTO outbox_resent (outbox, copy) VALUES (1, 2);",
+        )
+        .unwrap();
+        assert_eq!(prompts(), 1, "its copy is still queued");
+        db.execute_batch("UPDATE outbox SET state = 'confirmed' WHERE id = 2")
+            .unwrap();
+        assert_eq!(prompts(), 0);
+    }
+
+    #[test]
     fn an_uncertain_prompt_leaves_the_desk_once_its_run_ended_and_the_task_moved_on() {
         let db = state::memory();
         db.execute_batch(

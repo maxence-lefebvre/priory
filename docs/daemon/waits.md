@@ -142,7 +142,9 @@ who sent it may have closed the page.
 The daemon refuses a hold on these answers. Send them with no hold:
 
 - an answer to an ask that is already answered, such as one autopilot answered;
-- an answer to an ask whose `risk` holds `irreversible`, which includes every ask with a command;
+- an answer to an ask whose `risk` holds `irreversible`, unless it is one of the ask's `undoable`
+  options: an option that runs no command and whose step leads to no irreversible step before a
+  person decides again, such as `wait` beside `merge`;
 - an answer to the ask of a hold on a task whose step, or the step its answer leads to, is
   irreversible;
 - an answer other than `grade again` to a gate's ask, which lets its results through;

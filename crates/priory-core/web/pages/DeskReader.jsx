@@ -22,7 +22,7 @@ import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { AskDock, AskNotice, AskPanel, HeldAnswer, answers, dismiss, snooze, useShownGuard, useWordsFocus, writeAnswer } from "./Asks.jsx";
-import { deck, later, moveOn, putOff, putsOff, tried, useTitleFocus } from "./deck.js";
+import { deck, later, moveOn, putOff, putsOff, stepped, tried, useTitleFocus } from "./deck.js";
 import { TodoText, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { KindIcon } from "./DeskLists.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
@@ -35,7 +35,7 @@ const now = () => Date.now();
 const Bar = memo(function Bar({ item, ask, at, count, previous, next, list, phone }) {
   const own = ask ? (ask.task != null && !runnerOf(ask) ? ask.task : null) : item.task ?? null;
   const href = (to) => `${cardHref(cardKey(to))}${list && list !== "all" ? `&list=${list}` : ""}`;
-  const link = (to, label, name) => (to ? <a className="iconbtn" href={href(to)} aria-label={label} title={label}><Icon name={name} size="s20" /></a> : <span className="iconbtn" role="link" aria-disabled="true" aria-label={label}><Icon name={name} size="s20" /></span>);
+  const link = (to, label, name) => (to ? <a className="iconbtn" href={href(to)} aria-label={label} title={label} onClick={() => stepped(`.rbar a[aria-label="${label}"]`)}><Icon name={name} size="s20" /></a> : <span className="iconbtn" role="link" aria-disabled="true" aria-label={label}><Icon name={name} size="s20" /></span>);
   const key = item.key ? taskLabel(item.key) : null;
   const opens = own != null ? `/tasks/${own}${ask ? `#ask-${ask.id}` : ""}` : item.kind === "batch" ? `/batches/${item.id}` : ask ? `/asks/${encodeURIComponent(ask.id)}` : null;
   return (
