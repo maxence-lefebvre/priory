@@ -10,7 +10,7 @@ the fault once, fixes the factory, and checks the fix on the tasks that showed i
 
 ## Finding patterns
 
-`priory patterns find` reads four kinds of evidence from a window, the last `24h` by default:
+`priory patterns find` reads five kinds of evidence from a window, the last `24h` by default:
 
 | Kind | Evidence | Step | Text |
 | ---- | -------- | ---- | ---- |
@@ -18,6 +18,7 @@ the fault once, fixes the factory, and checks the fix on the tasks that showed i
 | `blocked` | A task that stopped as `blocked` in the window, even if it was resumed since | The step it stopped at | Its reason |
 | `repaired` | A `factory.task.repaired` record of the window | The record's step | Its cause |
 | `marked-wrong` | A `priory label TASK wrong` mark of the window that no `--clear` withdrew | The step that graded the task, else the step it sits at | `marked wrong by a person` |
+| `commented-wrong` | A comment verdict of the window that no `--clear` withdrew ([verdicts.md](verdicts.md)) | The step the verdict judges, else the step it sits at | `commented wrong by a person` |
 
 It groups the evidence by workflow, step and signature. The signature is the text's first line in
 lower case, with each number and each hex word of 7 or more characters with a digit replaced by

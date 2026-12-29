@@ -1,0 +1,6 @@
+#:schema https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/factory.json
+name = "improver"
+
+# A person's review comment that says the work was wrong labels the step that wrote it.
+[patterns]
+comments = true

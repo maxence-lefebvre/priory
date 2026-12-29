@@ -77,10 +77,22 @@ fn main() -> ExitCode {
         }
         Some("check") => check(args.collect()),
         Some("draw") => {
-            let args: Vec<_> = args.collect();
-            match &args[..] {
-                [workflow] => draw(&factory::folder(None), workflow),
-                [dir, workflow] => draw(Path::new(dir), workflow),
+            let mut words: Vec<String> = Vec::new();
+            let mut since = None;
+            let mut args = args.map(|arg| arg.to_string_lossy().into_owned());
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--since" => match args.next() {
+                        Some(window) => since = Some(window),
+                        None => return usage(),
+                    },
+                    _ if arg.starts_with("--") => return usage(),
+                    _ => words.push(arg),
+                }
+            }
+            match &words[..] {
+                [workflow] => draw(&factory::folder(None), workflow, since.as_deref()),
+                [dir, workflow] => draw(Path::new(dir), workflow, since.as_deref()),
                 _ => usage(),
             }
         }
@@ -198,6 +210,10 @@ fn main() -> ExitCode {
         Some("calibrate") => calibrate(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("score") => score(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("bench") => bench(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("improve") => crate::inspect::improve::improve(
+            args.map(|arg| arg.to_string_lossy().into_owned())
+                .collect(),
+        ),
         Some("move") => move_task(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("preview") => run::preview(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some(verb @ ("resume" | "cancel" | "revive" | "release" | "say")) => act(

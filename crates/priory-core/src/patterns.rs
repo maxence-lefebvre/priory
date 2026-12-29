@@ -1,7 +1,8 @@
 //! `priory patterns`: failure patterns, the tasks that stopped at one step for the same reason.
-//! `find` groups the window's failed, blocked, repaired and marked-wrong tasks by workflow, step and
-//! the shape of their reason, and appends one `factory.pattern.matched` record per new piece of
-//! evidence. A pattern is the records of one group, so it needs no table and its count only grows.
+//! `find` groups the window's failed, blocked, repaired, marked-wrong and commented-wrong tasks by
+//! workflow, step and the shape of their reason, and appends one `factory.pattern.matched` record
+//! per new piece of evidence. A pattern is the records of one group, so it needs no table and its
+//! count only grows.
 
 use crate::trace::{self, Trace};
 use jiff::Timestamp;
@@ -16,6 +17,8 @@ use std::sync::LazyLock;
 pub const SINCE: &str = "24h";
 /// The text of a person's `priory label TASK wrong`, which carries a URL and no reason.
 const MARKED: &str = "marked wrong by a person";
+/// The text of a person's comment verdict: its words would make each comment its own pattern.
+const COMMENTED: &str = "commented wrong by a person";
 /// The most characters of a signature.
 const LONGEST: usize = 120;
 
@@ -181,18 +184,26 @@ fn evidence(
         "SELECT labeled.id, labeled.time, json_extract(labeled.event, '$.data.task'),
            tasks.key, tasks.generation, tasks.workflow,
            coalesce((SELECT json_extract(ended.event, '$.data.step') FROM trace AS ended
-             WHERE ended.id = json_extract(labeled.event, '$.data.step_event')), tasks.step)
+             WHERE ended.id = json_extract(labeled.event, '$.data.step_event')), tasks.step),
+           json_extract(labeled.event, '$.data.label')
          FROM trace AS labeled
          JOIN tasks ON tasks.id = CAST(json_extract(labeled.event, '$.data.task') AS INTEGER)
          WHERE labeled.type = 'factory.step.labeled'
-           AND json_extract(labeled.event, '$.data.label') = ?3 AND {}
+           AND json_extract(labeled.event, '$.data.label') IN (?3, ?4) AND {}
            AND NOT EXISTS (SELECT 1 FROM trace AS cleared WHERE cleared.type = 'factory.step.unlabeled'
              AND json_extract(cleared.event, '$.data.task') = json_extract(labeled.event, '$.data.task')
-             AND json_extract(cleared.event, '$.data.label') = ?3 AND cleared.seq > labeled.seq)
+             AND json_extract(cleared.event, '$.data.label') = json_extract(labeled.event, '$.data.label')
+             AND cleared.seq > labeled.seq)
          ORDER BY labeled.seq",
         within("labeled.time")
     ))?;
-    let rows = marked.query_map(params![start, now, crate::label::MARKED_WRONG], |row| {
+    let labels = params![
+        start,
+        now,
+        crate::label::MARKED_WRONG,
+        crate::label::COMMENTED_WRONG
+    ];
+    let rows = marked.query_map(labels, |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
@@ -201,12 +212,17 @@ fn evidence(
             row.get::<_, i64>(4)?,
             row.get::<_, String>(5)?,
             row.get::<_, String>(6)?,
+            row.get::<_, String>(7)?,
         ))
     })?;
     for row in rows {
-        let (source, happened, task, key, generation, workflow, step) = row?;
+        let (source, happened, task, key, generation, workflow, step, label) = row?;
         let Ok(task) = task.parse() else {
             continue;
+        };
+        let (kind, text) = match label.as_str() {
+            crate::label::COMMENTED_WRONG => (crate::label::COMMENTED_WRONG, COMMENTED),
+            _ => (crate::label::MARKED_WRONG, MARKED),
         };
         found.push(Evidence {
             task,
@@ -214,8 +230,8 @@ fn evidence(
             generation,
             workflow,
             step,
-            kind: "marked-wrong",
-            text: MARKED.to_owned(),
+            kind,
+            text: text.to_owned(),
             happened,
             source,
         });

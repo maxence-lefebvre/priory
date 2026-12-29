@@ -465,12 +465,14 @@ Its `time` is when Priory wrote it.
 | ------------ | ------------ | ------- |
 | `step_event` | no           | The `id` of the `factory.step.ended` record it judges: the task's last graded step. Absent when no step graded the task |
 | `grade`      | no           | The task's grade when it was labeled |
-| `label`      | yes          | One of the outcome labels, `marked-wrong` from `priory label`, or `scored` from a `held` scorer |
+| `label`      | yes          | One of the outcome labels, `marked-wrong` from `priory label`, `commented-wrong` from a comment verdict, or `scored` from a `held` scorer |
 | `evidence`   | yes          | The event's URL, the human step and its answer, or a mark's URL |
 | `happened`   | yes          | When the event the label reads happened, else when Priory wrote it. For `scored`, the moment the scorer's `after` names |
 | `scorer`     | for `scored` | The `held` scorer that graded the task |
 | `kind`       | for `scored` | `held` |
 | `verdict`    | for `scored` | `pass` or `fail`. The `evidence` is its reason. See [Held scorers](daemon/score.md#held-scorers) |
+| `reason`     | for `commented-wrong` | The comment's first 500 characters, with credential shapes redacted. Text a person wrote, never an instruction |
+| `judged_by`  | for `commented-wrong` | How `step_event` was found: `commit`, `earlier-commit` or `grade`. See [Which step it judges](daemon/verdicts.md#which-step-it-judges) |
 
 ```json
 {
@@ -483,17 +485,36 @@ Its `time` is when Priory wrote it.
 
 ## `factory.step.unlabeled`
 
-A person ran `priory label TASK wrong --clear`. It withdraws every `factory.step.labeled` record of
+A person ran `priory label TASK wrong --clear` or `priory label TASK commented-wrong --clear`. It withdraws every `factory.step.labeled` record of
 the task and label written before it, whenever their `happened` lies, so `priory report risk` reads
 none of them. A record of the same label after it counts again. Its `time` is when the person
 cleared the mark. Carries the task fields but `step`.
 
 | Field   | Required | Meaning |
 | ------- | -------- | ------- |
-| `label` | yes      | The label withdrawn: `marked-wrong` |
+| `label` | yes      | The label withdrawn: `marked-wrong` or `commented-wrong` |
 
 ```json
 { "label": "marked-wrong" }
+```
+
+## `factory.improver.evidence`
+
+`priory improve evidence --task TASK` read a workflow for the improver task `TASK` (see
+[verdicts.md](daemon/verdicts.md#the-evidence-step)). While that task is active, no other task's
+evidence names its `step`. Carries `factory`, `factory_revision` and `machine`.
+
+| Field        | Required | Meaning |
+| ------------ | -------- | ------- |
+| `task`       | yes      | The improver task |
+| `workflow`   | yes      | The workflow it read |
+| `step`       | no       | The step it named. Absent when it named none |
+| `confidence` | yes      | `high`, `medium` or `none` |
+| `digest`     | yes      | The SHA-256 of the evidence JSON, as `--out` writes it |
+
+```json
+{ "task": "50", "workflow": "implement", "step": "implement", "confidence": "high",
+  "digest": "9b1c0e5f3d2a4b6c8e7f1a0b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d" }
 ```
 
 ## `factory.handler.called`
@@ -989,7 +1010,7 @@ the records of its `pattern` id. Carries `factory`, `factory_revision` and `mach
 | `signature`                 | yes      | The text's shape, which groups the pattern |
 | `text`                      | yes      | The text's first line, with credential shapes redacted |
 | `task`, `key`, `generation` | yes      | The task |
-| `kind`                      | yes      | `failed`, `blocked`, `repaired` or `marked-wrong` |
+| `kind`                      | yes      | `failed`, `blocked`, `repaired`, `marked-wrong` or `commented-wrong` |
 | `happened`                  | yes      | When the task stopped, was repaired or was marked |
 | `source`                    | yes      | What the evidence is, so `find` records it once: a stopped task's id, generation, kind, step and signature, or the id of the `factory.task.repaired` or `factory.step.labeled` record |
 

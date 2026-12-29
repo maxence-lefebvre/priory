@@ -1,7 +1,7 @@
 //! Aggregates on the desk: two or more open asks at one human step of one workflow show as one row
 //! (docs/daemon/desk.md#aggregates).
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 /// The workflow, the human step and the ask's order among the warnings that its members share.
@@ -17,38 +17,40 @@ const SHORT: usize = 60;
 /// whose answer lets an irreversible step run, an ask that runs a command, and an ask at a step
 /// `explain::undelegable` refuses, as the daemon recorded in `undelegable_asks`.
 pub(crate) fn aggregates(db: &Connection, items: &[Value]) -> rusqlite::Result<Vec<Value>> {
-    let mut step = db.prepare(
-        "SELECT tasks.workflow, asks.step, asks.question FROM asks
+    let joins = |item: &&Value| {
+        item["kind"] == "ask"
+            && item["id"].is_i64()
+            && item["task"].is_i64()
+            && item["snoozed_until"].is_null()
+            && item["ask_order"] != "irreversible"
+    };
+    let ids: Vec<Value> = items
+        .iter()
+        .filter(joins)
+        .map(|item| item["id"].clone())
+        .collect();
+    let steps = crate::listing::by_id(
+        db,
+        "SELECT asks.id, tasks.workflow, asks.step, asks.question FROM asks
          JOIN tasks ON tasks.id = asks.task
-         WHERE asks.id = ?1 AND asks.name IS NULL AND asks.kind = 'step'
-           AND tasks.batch_entry IS NULL AND asks.command IS NULL
+         WHERE asks.id IN (SELECT value FROM json_each(?1)) AND asks.name IS NULL
+           AND asks.kind = 'step' AND tasks.batch_entry IS NULL AND asks.command IS NULL
            AND NOT EXISTS (SELECT 1 FROM undelegable_asks AS person
              WHERE person.workflow = tasks.workflow AND person.step = asks.step)",
+        &ids,
     )?;
     let mut groups: Vec<(Key, Vec<(&Value, String)>)> = Vec::new();
-    for item in items {
-        let Some(ask) = item["id"].as_i64().filter(|_| {
-            item["kind"] == "ask"
-                && item["task"].is_i64()
-                && item["snoozed_until"].is_null()
-                && item["ask_order"] != "irreversible"
-        }) else {
+    for item in items.iter().filter(joins) {
+        let Some(step) = steps.get(&item["id"].to_string()) else {
             continue;
         };
-        let Some((workflow, at, question)) = step
-            .query_row([ask], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?))
-            })
-            .optional()?
-        else {
-            continue;
-        };
+        let text = |name: &str| step[name].as_str().unwrap_or_default().to_owned();
         let key = (
-            workflow,
-            at,
+            text("workflow"),
+            text("step"),
             item["ask_order"].as_str().unwrap_or("ask").to_owned(),
         );
-        let member = (item, short(&question));
+        let member = (item, short(&text("question")));
         match groups.iter_mut().find(|(group, _)| *group == key) {
             Some((_, members)) => members.push(member),
             None => groups.push((key, vec![member])),
