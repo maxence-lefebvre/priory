@@ -86,7 +86,10 @@ variable to `env`, and resume the task.
 
 A jailed run reaches any host until its sandbox sets `network`.
 
-1. Add the hosts the agents need to the sandbox. Start from the lists below, one per tool the
+1. Upgrade every runner to a release that knows `network`. An older runner refuses the factory and
+   keeps its last good one, whose sandbox has no list, so its runs keep the full network.
+
+2. Add the hosts the agents need to the sandbox. Start from the lists below, one per tool the
    workflow's steps run:
 
    ```toml
@@ -108,13 +111,14 @@ A jailed run reaches any host until its sandbox sets `network`.
    `mcp-proxy.anthropic.com` for connectors and a telemetry host. It answers without them, so list
    them only if you want those.
 
-2. Run `priory check`. It refuses an address, a port outside 1 to 65535 and `*.` before a
+3. Run `priory check`. It refuses an address, a port outside 1 to 65535 and `*.` before a
    top-level domain. `priory check --explain` shows each sandbox's list in its `network` column.
 
    The daemon reloads the factory, so the next run starts with the list. A run that started before
-   keeps the network it started with.
+   keeps the network it started with until it ends. A kept process stops at its task's next wake,
+   and a new run starts with the list.
 
-3. When a run fails on a host it could not reach, read its task:
+4. When a run fails on a host it could not reach, read its task:
 
    ```sh
    priory task <task>
