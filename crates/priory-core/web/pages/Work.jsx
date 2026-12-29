@@ -90,7 +90,16 @@ function pickMove(task, label, seen) {
   if (placeOf(task.id) !== seen) return change({ seen: placeOf(task.id) });
   const option = moveOptions(task, drawn.bands, drawn.factoryBands, drawn.revision).find((each) => each.label === label);
   change({ open: null });
-  if (option) moveTask(task, option.body, null, true);
+  if (option) moveTask(task, option.body, menuPending(task, option.body, drawn), true);
+}
+
+/** Where a move the menu sends draws until the queue reads it back: its band, and its index once its row left. A band alone puts it last. */
+export function menuPending(task, body, { bands, revision }) {
+  const band = body.band ?? task.band;
+  const rows = (bands.find((group) => group.band === band)?.tasks ?? []).filter((each) => each.id !== task.id);
+  const by = (id) => rows.findIndex((each) => each.id === id);
+  const index = body.top ? 0 : body.before != null ? by(body.before) : body.after != null ? by(body.after) + 1 : rows.length;
+  return index < 0 ? null : { id: task.id, band, index, revision };
 }
 
 const MoveMenu = memo(function MoveMenu({ task }) {
@@ -240,9 +249,28 @@ export function placed(groups, pending) {
   if (!pending) return groups;
   const row = groups.flatMap((group) => group.rows).find((each) => each.task.id === pending.id);
   if (!row) return groups;
-  return groups.map((group) => {
+  return behind(groups.map((group) => {
     const rows = group.rows.filter((each) => each !== row);
     if (group.band === pending.band) rows.splice(pending.index, 0, row);
+    return { ...group, rows };
+  }));
+}
+
+// The queue's words for where a task starts, which the daemon writes in start order across the bands.
+const STARTS = /^(behind \S+(, band \S+)?|starts when a runner has room)$/;
+/** The bands with each row's "behind" line said again from the order drawn, as the daemon will say it once it reads the move. */
+function behind(groups) {
+  let before = null;
+  return groups.map((group) => {
+    if (group.band === null) return group;
+    const rows = group.rows.map((row) => {
+      const was = before;
+      before = { key: row.task.key, band: group.band };
+      const why = row.task.turn?.why;
+      if (!why || !STARTS.test(why)) return row;
+      const now = !was ? "starts when a runner has room" : `behind ${taskLabel(was.key)}${was.band === group.band ? "" : `, band ${was.band ?? "none"}`}`;
+      return now === why ? row : { ...row, task: { ...row.task, turn: { ...row.task.turn, why: now } } };
+    });
     return { ...group, rows };
   });
 }
