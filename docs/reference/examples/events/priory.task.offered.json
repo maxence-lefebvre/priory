@@ -1,0 +1,20 @@
+{
+  "id": "0196f1c2-7a3e-7c41-9b2d-5e8f0a1b2c40",
+  "type": "priory.task.offered",
+  "subject": "github:acme/widgets#42",
+  "time": "2026-11-21T10:12:00Z",
+  "data": {
+    "key": "github:acme/widgets#42",
+    "runner": "desktop",
+    "to": "laptop",
+    "want": "6f1d2c3b-4a59-5e8f-9a0b-1c2d3e4f5a6b",
+    "generation": 1,
+    "request": "0196f1c2-7a3e-7c41-9b2d-5e8f0a1b2c11",
+    "reason": "load 108.00 on 22 CPUs, keeps it under 19.80",
+    "waited": 720,
+    "band": "today",
+    "placed": false,
+    "queued": "2026-11-21T09:58:00Z"
+  },
+  "links": []
+}

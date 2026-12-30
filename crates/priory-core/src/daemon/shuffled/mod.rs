@@ -15,6 +15,7 @@ mod driver;
 mod found;
 mod github;
 mod grants;
+mod moves;
 mod relayed;
 mod rules;
 mod steps;
@@ -32,7 +33,16 @@ fn play(steps: &[Step]) -> Result<(), String> {
 
 /// Plays `steps` on a daemon that is `runner` of a factory with runners, or has none.
 fn play_on(steps: &[Step], runner: Option<&'static str>) -> Result<(), String> {
-    let mut shuffle = Shuffle::on(0, runner);
+    play_in(Shuffle::on(0, runner), steps).map(drop)
+}
+
+/// Plays `steps` on runner `a` of a factory with `[moves]`, beside runner `b` that the steps play.
+fn play_moving(steps: &[Step]) -> Result<(), String> {
+    play_in(Shuffle::moving(0), steps).map(drop)
+}
+
+/// Plays `steps` on `shuffle`, and returns it once every rule held.
+fn play_in(mut shuffle: Shuffle, steps: &[Step]) -> Result<Shuffle, String> {
     let mut applied = BTreeMap::new();
     let (mut skipped, mut released_asleep) = (0, 0);
     for (at, step) in steps.iter().enumerate() {
@@ -76,7 +86,7 @@ fn play_on(steps: &[Step], runner: Option<&'static str>) -> Result<(), String> {
             reached(&shuffle)
         );
     }
-    Ok(())
+    Ok(shuffle)
 }
 
 /// Plays `steps` on a daemon whose passes skip the quiet parts, as with `[daemon] skip_quiet`, and
@@ -149,6 +159,8 @@ fn reached(shuffle: &Shuffle) -> String {
         ("head reads", "SELECT count(*) FROM inbox WHERE type = 'priory.pull_request.head_read'"),
         ("carried plans", "SELECT count(*) FROM plan_carries WHERE broken IS NULL"),
         ("broken carries", "SELECT count(*) FROM plan_carries WHERE broken IS NOT NULL"),
+        ("moves", "SELECT count(*) FROM tasks WHERE reason LIKE 'moved to runner b: no room%'"),
+        ("offers", "SELECT count(*) FROM inbox WHERE type = 'priory.task.offered'"),
     ]
     .map(|(name, sql)| format!("{name} {}", count(sql)))
     .join(", ")
@@ -205,6 +217,73 @@ proptest! {
             prop_assert!(false, "PRIORY_SHUFFLE_SEED={} on runner {runner:?}: {}", seed(), broken);
         }
     }
+
+    #[test]
+    fn shuffled_moves_keep_the_rules(steps in moving_sequence()) {
+        if let Err(broken) = play_moving(&steps) {
+            prop_assert!(false, "PRIORY_SHUFFLE_SEED={} with moves: {}", seed(), broken);
+        }
+    }
+}
+
+/// A full machine and two requests, then steps that fill or free it, send `b`'s wants and answer
+/// offers among the rest, so the tasks wait for room and some move.
+fn moving_sequence() -> impl Strategy<Value = Vec<Step>> {
+    prop::collection::vec(steps::moves_chunk(), 1..50).prop_map(|chunks| {
+        let mut steps = vec![
+            Step::Full { on: true },
+            Step::Request { issue: 0 },
+            Step::Request { issue: 1 },
+        ];
+        steps.extend(chunks.into_iter().flatten());
+        steps
+    })
+}
+
+#[test]
+fn a_task_moves_once_a_late_claim_moves_nothing_and_a_silent_taker_gives_it_back() {
+    let steps = vec![
+        Step::Full { on: true },
+        Step::Request { issue: 0 },
+        Step::Elapse { seconds: 660 },
+        Step::Want,
+        Step::Reply { how: 2 },
+        Step::Request { issue: 1 },
+        Step::Elapse { seconds: 660 },
+        Step::Want,
+        Step::Elapse { seconds: 3_700 },
+        Step::Reply { how: 0 },
+        Step::Again { back: 0 },
+        Step::Full { on: false },
+        Step::Elapse { seconds: 11 },
+    ];
+    let shuffle = play_in(Shuffle::moving(0), &steps).unwrap();
+
+    // The first task moved. The second, whose claim came after its want's life, stays and runs.
+    // Runner `b` never said it kept the first, so once its lease ended this runner took it back.
+    let tasks: Vec<(String, String, Option<String>)> = shuffle
+        .db
+        .prepare("SELECT key, state, reason FROM tasks ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(tasks.len(), 3, "{tasks:?}");
+    assert_eq!(
+        (tasks[0].1.as_str(), tasks[0].2.as_deref()),
+        (
+            "dropped",
+            Some("moved to runner b: no room on a for 11 minutes")
+        ),
+        "{tasks:?}"
+    );
+    assert_eq!(tasks[1].1, "running", "{tasks:?}");
+    assert_eq!(
+        (&tasks[2].0, tasks[2].1.as_str()),
+        (&tasks[0].0, "running"),
+        "{tasks:?}"
+    );
 }
 
 proptest! {
