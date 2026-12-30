@@ -59,22 +59,29 @@ pub(super) fn account(
     Ok(same)
 }
 
+/// The key, among a run's offsets, that says its reads list a Workflow's agent files too. A run
+/// whose offsets lack it started before Priory read them: its next read starts each at its end.
+const WORKFLOWS_LISTED: &str = "workflows/";
+
 /// Reads each subagent transcript of the session at `path` from its offset in `saved`, or skips
 /// to its end when `saved` is `None`. Returns what each read that held a message, and every file's
 /// new offset. An unreadable file keeps its offset.
 fn read(trace: &Trace, path: &Path, saved: Option<&Offsets>) -> (Vec<Usage>, Offsets) {
     let mut read = Vec::new();
     let mut ends = saved.cloned().unwrap_or_default();
+    let listed = saved.is_some_and(|saved| saved.contains_key(WORKFLOWS_LISTED));
     for (name, file) in transcript::subagents(path) {
-        let from = saved.map_or(0, |saved| saved.get(&name).copied().unwrap_or(0));
+        let counted = saved.filter(|_| listed || !name.starts_with(WORKFLOWS_LISTED));
+        let from = counted.map_or(0, |saved| saved.get(&name).copied().unwrap_or(0));
         let Some(usage) = (trace.usage)(&file, from) else {
             continue;
         };
         ends.insert(name, usage.end);
-        if saved.is_some() && usage.messages > 0 {
+        if counted.is_some() && usage.messages > 0 {
             read.push(usage);
         }
     }
+    ends.insert(WORKFLOWS_LISTED.to_owned(), 0);
     (read, ends)
 }
 
