@@ -126,7 +126,9 @@ pub struct Settings {
     #[serde(default)]
     pub keep: KeepRuns,
     /// When a task that waits for room moves to a runner that has some; no task moves when unset.
-    /// A runner file's own `[moves]` replaces it for that machine.
+    /// A runner file's own `[moves]` replaces it for that machine. Set it only once every machine
+    /// of the factory runs this release, view-only ones too: an older release refuses the unknown
+    /// key and so the whole factory.
     pub moves: Option<super::Moves>,
     /// The defaults of `priory add` and `POST /api/request`; `priory add` needs `--workflow` when
     /// unset.

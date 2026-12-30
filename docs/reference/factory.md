@@ -40,7 +40,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `mcp` | table of tables | no | What a person states about each MCP server or connector an investigator names, by its name. |
 | `memories` | table | no | The memories repository whose memories every run gets, after the kit's and before the factory's own. |
 | `memory` | table | no | How long a gated command waits for memory; no limit when unset. |
-| `moves` | table | no | When a task that waits for room moves to a runner that has some; no task moves when unset. A runner file's own `[moves]` replaces it for that machine. |
+| `moves` | table | no | When a task that waits for room moves to a runner that has some; no task moves when unset. A runner file's own `[moves]` replaces it for that machine. Set it only once every machine of the factory runs this release, view-only ones too: an older release refuses the unknown key and so the whole factory. |
 | `name` | string | yes | The factory's name. |
 | `notify` | table | no | Notifications besides Web Push; no desktop notification when unset. |
 | `patterns` | table | no | When a failure pattern shows on the desk, and whether review comments judge steps; from 2 tasks, and no comment verdicts, when unset. |

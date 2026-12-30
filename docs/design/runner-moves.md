@@ -396,7 +396,7 @@ line names it: `keep busy: runner b picks by itself: upgrade it`. Rolling back i
   lease is live lists `offers` in the `features` of its newest alive message. A runner file whose
   machine sends no alive message, or whose lease ended, does not hold offers off, so a machine that
   was retired without its file being removed does not turn moves off for good. When a live runner
-  lacks `offers`, the desk says `moves are off: runner b runs a build without offers`.
+  lacks `offers`, the desk says `moves are off: runner b does not read offers`.
 - **A rollback.** A runner that rolls back to an old build stops sending `offers`, and owners stop
   offering from its next alive message. An offer it made before the rollback moves nothing: the
   rolled back owner never sends `moved`, so the destination never starts the task, and the old

@@ -855,10 +855,15 @@ A runner never offers a task that cannot run elsewhere or must stay:
 - a task that other runner declined in the last hour.
 
 No runner offers while a runner whose last alive message names no `offers` feature has a runner
-file: an older build would read the move as the task's end. A runner whose lease ended holds moves
-off too, since it may wake with that build and read the log since. The desk then says `moves are
-off: runner laptop runs a build without offers`. Delete the runner file of a machine that will not
-come back before moves can work. A runner file with no alive message does not hold moves off.
+file: an older build would read the move as the task's end. A runner sends no `offers` either
+when its own copy of the factory has no `[moves]`. A runner whose lease ended holds moves off too,
+since it may wake with that build and read the log since. The desk then says `moves are off:
+runner laptop does not read offers`. Delete the runner file of a machine that will not come back
+before moves can work. A runner file with no alive message does not hold moves off. A view-only
+machine sends no alive message, so the gate cannot see its build: run the release with moves on
+every view-only machine before you set `[moves]`, or it reads a move as the task's end and does not
+show the task on its new runner. Once `[moves]` is gone from a runner's factory, it forgets the
+desk's line and every wait for room, so that a later `[moves]` starts each wait over.
 
 The first offer of a want that a runner reads takes the want, so no other task is offered to it.
 The runner the offer names checks it on its own state. It answers each want once, its want must

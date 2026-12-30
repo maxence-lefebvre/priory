@@ -345,7 +345,7 @@ fn a_runner_of_an_older_release_holds_moves_off_even_asleep_until_it_says_offers
     want(&mut pair, 10);
 
     assert!(pass(&mut pair, 10).is_empty());
-    let off = ["moves are off: runner b runs a build without offers"];
+    let off = ["moves are off: runner b does not read offers"];
     assert_eq!(off_lines(&pair.dbs[0]).unwrap(), off);
 
     // Its lease ends: it may wake with that build and read the log since.

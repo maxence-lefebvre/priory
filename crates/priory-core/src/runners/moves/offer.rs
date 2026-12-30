@@ -53,7 +53,7 @@ pub(crate) fn offer(
         return Ok(());
     }
     let Some(moves) = factory.moves(me) else {
-        return Ok(());
+        return forget(db);
     };
     track(db, at)?;
     let tx = db.transaction()?;
@@ -92,6 +92,20 @@ pub(crate) fn offer(
         )?;
     }
     tx.commit()
+}
+
+/// Without `[moves]`: drops the desk's note that moves are off and every wait for room, so that
+/// `[moves]` set again starts each wait over. It reads first, so a pass with neither writes nothing.
+fn forget(db: &Connection) -> rusqlite::Result<()> {
+    let held: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM moves_off) OR EXISTS (SELECT 1 FROM room_waits)",
+        [],
+        |row| row.get(0),
+    )?;
+    if held {
+        db.execute_batch("DELETE FROM moves_off; DELETE FROM room_waits;")?;
+    }
+    Ok(())
 }
 
 /// Keeps since when each task waits for room: a task that stops waiting, even once, starts over.

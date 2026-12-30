@@ -2238,7 +2238,7 @@
           "type": "null"
         }
       ],
-      "description": "When a task that waits for room moves to a runner that has some; no task moves when unset.\nA runner file's own `[moves]` replaces it for that machine."
+      "description": "When a task that waits for room moves to a runner that has some; no task moves when unset.\nA runner file's own `[moves]` replaces it for that machine. Set it only once every machine\nof the factory runs this release, view-only ones too: an older release refuses the unknown\nkey and so the whole factory."
     },
     "name": {
       "description": "The factory's name.",

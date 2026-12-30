@@ -184,6 +184,11 @@ The model is simpler than the code in these ways:
   question, a stack on another task and the intake's decision. So are a pause, a usage cap or a
   spend cap since a want, the want an offer takes, and a pick of a shared pool. `races.rs` tests
   each.
+- Since no task ends here, an `ended` hold in flight as the owner reads the claim is left out: a
+  cancel the owner flushes after the claim landed, then a revive or a new request of the key
+  before the consent. The code refuses the consent while its last hold says `ended`, and a task
+  that comes back after the consent keeps the says the consent did not carry as a note.
+  `races.rs` tests both.
 - A config with `Beats = FALSE` has no alive messages, so no lease ends there: a person's forced
   give is its one takeover. Its states stay within minutes with an offer, a say and a give.
 - A message delivered twice is the same message here. The code records each inbox id once, which

@@ -362,7 +362,7 @@ fn an_older_build_whose_lease_ended_still_holds_moves_off() {
     assert!(pass(&mut pair, 45).is_empty());
     assert_eq!(
         off_lines(&pair.dbs[0]).unwrap(),
-        ["moves are off: runner b runs a build without offers"]
+        ["moves are off: runner b does not read offers"]
     );
 }
 
@@ -490,4 +490,167 @@ fn exactly_offer_after_of_waiting_moves_the_task() {
     let late = at(10) + jiff::SignedDuration::from_millis(1);
     offer(&mut pair.dbs[0], &pair.factories[0], "a", late).unwrap();
     assert_eq!(sent(&pair, 0).len(), 1);
+}
+
+/// A person's `act` on runner `a`, as the web view or a tool sends it.
+fn act_on_a(pair: &mut Pair, act: Value) {
+    let trace = Trace {
+        factory: &pair.factories[0],
+        revision: None,
+        machine: None,
+        runner: Some("a".to_owned()),
+        usage: |_, _| None,
+    };
+    let act: crate::tools::Act = serde_json::from_value(act).unwrap();
+    let tx = pair.dbs[0].transaction().unwrap();
+    crate::tools::act_in_tx(&tx, &act, &trace)
+        .unwrap()
+        .0
+        .unwrap();
+    tx.commit().unwrap();
+}
+
+/// A new request of the key, read by both.
+fn requested_again(pair: &mut Pair) {
+    let request = json!({ "workflow": "implement", "key": KEY, "trigger": "cli", "source": "" });
+    read(pair, &Message::new(TASK_REQUESTED, request).time(at(10)));
+}
+
+#[test]
+fn an_ended_hold_in_flight_as_the_owner_reads_the_claim_keeps_a_task_that_came_back() {
+    for again in [false, true] {
+        let mut pair = waiting();
+        held_at_start(&mut pair);
+        let offer = offered_at_ten(&mut pair);
+        read(&mut pair, &offer);
+        let claim = sent(&pair, 1).remove(0);
+        let id = task(&pair.dbs[0]).0;
+        // a cancels and queues `ended`, which lands after b's claim.
+        act_on_a(&mut pair, json!({ "act": "cancel", "task": id }));
+        let ended = helds(&mut pair, 0, 10);
+        assert_eq!(ended[0].data["hold"], "ended");
+        match again {
+            true => requested_again(&mut pair),
+            false => act_on_a(&mut pair, json!({ "act": "revive", "task": id })),
+        }
+        read(&mut pair, &claim);
+        let consent = sent(&pair, 0);
+        assert!(
+            consent.iter().all(|message| message.data["to"].is_null()),
+            "again {again}"
+        );
+        for message in ended.iter().chain(&consent) {
+            read(&mut pair, message);
+        }
+        for minute in 11..14 {
+            for who in [0, 1] {
+                for held in helds(&mut pair, who, minute) {
+                    read(&mut pair, &held);
+                }
+            }
+        }
+        assert_eq!(pair.dbs.each_ref().map(active), [1, 0], "again {again}");
+    }
+}
+
+#[test]
+fn a_say_to_a_task_that_came_back_before_the_consent_is_read_reaches_the_person() {
+    for again in [false, true] {
+        let mut pair = waiting();
+        held_at_start(&mut pair);
+        let offer = offered_at_ten(&mut pair);
+        read(&mut pair, &offer);
+        let claim = sent(&pair, 1).remove(0);
+        read(&mut pair, &claim);
+        let consent = sent(&pair, 0);
+        assert_eq!(consent.len(), 1);
+        let dropped = task(&pair.dbs[0]).0;
+        match again {
+            true => requested_again(&mut pair),
+            false => act_on_a(&mut pair, json!({ "act": "revive", "task": dropped })),
+        }
+        let id = task(&pair.dbs[0]).0;
+        act_on_a(
+            &mut pair,
+            json!({ "act": "say", "task": id, "text": "Use the new API." }),
+        );
+        let after = helds(&mut pair, 0, 11);
+        for message in consent.iter().chain(&after) {
+            read(&mut pair, message);
+        }
+        assert_eq!(pair.dbs.each_ref().map(active), [0, 1], "again {again}");
+        assert!(kept_says(&pair.dbs[1]).is_empty(), "again {again}");
+        assert_eq!(
+            noted(&pair.dbs[0], "Use the new API.").len(),
+            1,
+            "again {again}"
+        );
+    }
+}
+
+#[test]
+fn a_say_a_takeover_carries_past_a_consent_gets_no_note() {
+    let mut pair = waiting();
+    say(&pair.dbs[0], "Use the new API.");
+    held_at_start(&mut pair);
+    let offer = offered_at_ten(&mut pair);
+    read(&mut pair, &offer);
+    let claim = sent(&pair, 1).remove(0);
+    read_on(&mut pair, 1, &claim);
+    let data = json!({ "runner": "b", "jam": false, "features": OFFERS });
+    let alive = Message::new(ALIVE, data).time(at(45));
+    read_on(&mut pair, 1, &alive);
+    let takeover = sent(&pair, 1).remove(0);
+    read_on(&mut pair, 1, &takeover);
+    read_on(&mut pair, 0, &claim);
+    let consent = sent(&pair, 0);
+    read_on(&mut pair, 0, &alive);
+    read_on(&mut pair, 0, &takeover);
+    for message in &consent {
+        read(&mut pair, message);
+    }
+    assert_eq!(kept_says(&pair.dbs[1]), [SAID]);
+    assert!(noted(&pair.dbs[0], "Use the new API.").is_empty());
+}
+
+#[test]
+fn a_takeover_of_a_pick_without_moves_runs_on_its_taker() {
+    let mut pair = pair_with("", true);
+    let data = json!({ "workflow": "implement", "key": KEY, "trigger": "cli", "source": "",
+        "labels": { "pool": "free" }, "picked": true, "runner": "a" });
+    pair.publish(Message::new(TASK_REQUESTED, data), 0);
+    assert_eq!(pair.keyed(KEY), [1, 0]);
+    pair.dbs[0]
+        .execute("UPDATE tasks SET state = 'queued', reason = ?1", [WAITS])
+        .unwrap();
+    held_at_start(&mut pair);
+    let data = json!({ "runner": "b", "jam": false, "features": OLD });
+    read(&mut pair, &Message::new(ALIVE, data).time(at(45)));
+    for message in sent(&pair, 1) {
+        read(&mut pair, &message);
+    }
+    assert_eq!(owners(&pair)[0].0, "b");
+    assert_eq!(pair.dbs.each_ref().map(active), [0, 1]);
+}
+
+#[test]
+fn without_moves_a_runner_forgets_its_waits_and_the_desk_line() {
+    let mut pair = waiting();
+    alive(&mut pair, 0, OFFERS);
+    pass(&mut pair, 0);
+    pair.dbs[0]
+        .execute("INSERT INTO moves_off (id, runner) VALUES (1, 'b')", [])
+        .unwrap();
+    let rows = |db: &Connection| -> i64 {
+        db.query_row(
+            "SELECT (SELECT count(*) FROM room_waits) + (SELECT count(*) FROM moves_off)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(rows(&pair.dbs[0]), 2);
+    let off = pair_with("", true);
+    offer(&mut pair.dbs[0], &off.factories[0], "a", at(1)).unwrap();
+    assert_eq!(rows(&pair.dbs[0]), 0);
 }

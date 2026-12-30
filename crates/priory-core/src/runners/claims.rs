@@ -188,12 +188,17 @@ pub(super) fn take(
         Some(from) => carried::carry(tx, key, from, seq)?,
         None => Vec::new(),
     };
-    // An owner that consents to a move already told the person what stayed behind.
-    if runner != me && left_by == Some(me) && taking.offer.is_none() {
+    if runner != me && left_by == Some(me) {
+        // A task back here since its owner's consent keeps says the consent did not carry.
+        let moving: Option<Vec<String>> = taking
+            .offer
+            .map(|_| says.iter().map(|(id, _)| id.clone()).collect());
         if let Some(task) = holder(tx, key)? {
-            carried::left(tx, trace, me, key, runner, task, seq, None)?;
+            carried::left(tx, trace, me, key, runner, task, seq, moving.as_deref())?;
         }
-        super::moves::overtaken(tx, trace, me, key, runner, seq)?;
+        if taking.offer.is_none() {
+            super::moves::overtaken(tx, trace, me, key, runner, seq)?;
+        }
     }
     tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM claim_says WHERE key = ?1", [key])?;

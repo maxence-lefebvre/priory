@@ -300,8 +300,9 @@ struct Consenting {
 
 /// The owner's consent to the claim at `seq` that answered its offer `id`: it drops its copy and
 /// says the task `ended`, `moved` to the claimant, with its hold and says. It refuses when its
-/// task started, it said `kept`, anything of the key still waits to go out, or the want the offer
-/// answered is no longer live: then it says its hold again, which voids the offer everywhere.
+/// task started, it said `kept` or `ended`, anything of the key still waits to go out, or the want
+/// the offer answered is no longer live: then it says its hold again, which voids the offer
+/// everywhere.
 fn consent(
     tx: &Transaction,
     offer: &Value,
@@ -320,6 +321,7 @@ fn consent(
                    tasks.position IS NOT NULL, coalesce(tasks.changed, tasks.created)
                  FROM claims JOIN tasks ON tasks.id = {HOLDER}
                  WHERE claims.key = ?1 AND claims.runner = ?2 AND claims.published IS NOT 'kept'
+                   AND claims.published IS NOT 'ended'
                    AND tasks.state IN ('queued', 'ready')
                    AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
                    AND NOT EXISTS (SELECT 1 FROM sends
@@ -644,7 +646,7 @@ pub(crate) fn off_lines(db: &Connection) -> rusqlite::Result<Vec<String>> {
             row.get::<_, String>(0)
         })
         .optional()?
-        .map(|runner| format!("moves are off: runner {runner} runs a build without offers"))
+        .map(|runner| format!("moves are off: runner {runner} does not read offers"))
         .into_iter()
         .collect())
 }
