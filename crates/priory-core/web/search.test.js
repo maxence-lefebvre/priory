@@ -67,9 +67,9 @@ test("the rows come by group, tasks first and commands last, and a filter keeps 
 
 test("with nothing typed the search offers the pages, the settings and the commands", () => {
   const found = findLocal(localItems({ layout: LAYOUT }), "  ");
-  assert.deepEqual(found.map((item) => item.title), ["Desk", "Work", "Flows", "Runbooks", "Journals", "Memories", "Settings", "Appearance", "Factory", "Notifications", "Sign out", "Add a task", "Switch theme", "Keyboard shortcuts"]);
+  assert.deepEqual(found.map((item) => item.title), ["Desk", "Work", "Workflows", "Runbooks", "Journals", "Memories", "Settings", "Appearance", "Factory", "Notifications", "Sign out", "Add a task", "Switch theme", "Keyboard shortcuts"]);
   assert.equal(found.find((item) => item.title === "Appearance").href, "/menu?group=appearance", "a setting opens its group of Settings");
-  assert.equal(found.find((item) => item.title === "Flows").href, "/menu/workflows", "the Flows tab and Settings' Workflows are one page");
+  assert.equal(found.find((item) => item.title === "Workflows").href, "/menu/workflows", "the Workflows tab and Settings' Workflows are one page");
 });
 
 test("a page or setting is found by its old name, and says so", () => {
@@ -83,7 +83,7 @@ test("a page or setting is found by its old name, and says so", () => {
   assert.deepEqual(titled("reports"), [["Reports, in History", undefined]]);
   assert.deepEqual(titled("costs"), [["Costs, in History", undefined]]);
   assert.deepEqual(titled("changed"), [["What changed, in History", undefined]]);
-  assert.deepEqual(findLocal(items, "flows").filter((item) => !item.act).map((item) => [item.title, item.href]), [["Flows", "/menu/workflows"]]);
+  assert.deepEqual(findLocal(items, "flows").filter((item) => !item.act).map((item) => [item.title, item.href]), [["Workflows", "/menu/workflows"]]);
   assert.deepEqual(findLocal(items, "inbox").filter((item) => !item.act).map((item) => item.href), ["/history?kind=unrouted"]);
 });
 
@@ -109,9 +109,9 @@ test("a long text is cut by characters, as the server counts them, so an emoji i
   assert.doesNotThrow(() => encodeURIComponent(asked.q));
 });
 
-test("a page is found by the name the menu gives it too: Workflows finds the Flows tab", () => {
+test("a page is found by the name the menu gives it too: Workflows finds the Workflows tab", () => {
   const found = findLocal(localItems({ layout: LAYOUT }), "workflows").filter((item) => !item.act);
-  assert.deepEqual(found.map((item) => [item.title, item.href]), [["Flows", "/menu/workflows"]]);
+  assert.deepEqual(found.map((item) => [item.title, item.href]), [["Workflows", "/menu/workflows"]]);
 });
 
 test("Add a task promises the text typed only when no draft waits in the Add sheet", () => {
