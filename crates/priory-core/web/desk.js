@@ -133,16 +133,17 @@ export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 
  * the green trust while green labels are trusted from any setter. The pause says when it began in
  * the page's words: "paused 12 min ago", not "paused since <time>". A stalled queue is its `stall`
  * row, so the desk's `banner` is not one. A `loud` banner says that nothing starts: the pause, the
- * intake down and a spend cap reached. The others are one line each.
+ * intake down and a spend cap reached. The others are one line each. A desk that carries `pause`
+ * and `spend_caps` draws those as cause rows in the list, so they are no banner.
  * @param {any} desk `/api/desk` @param {(iso: string) => string} ago
  */
 export function deskBanners(desk, ago) {
   const began = (/** @type {string | null | undefined} */ text) => text?.replace(/^paused since (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)/, (_, iso) => `paused ${ago(iso)}`);
   return [
-    { text: began(desk.paused), icon: "pause", intake: false, loud: true },
+    { text: desk.pause ? null : began(desk.paused), icon: "pause", intake: false, loud: true },
     { text: desk.intake, icon: "unplug", intake: true, loud: true },
     { text: desk.reclaim, icon: "hard-drive", intake: false, loud: false },
-    ...(desk.caps ?? []).map((/** @type {string} */ text) => ({ text, icon: "hourglass", intake: false, loud: true })),
+    ...(desk.spend_caps ? [] : desk.caps ?? []).map((/** @type {string} */ text) => ({ text, icon: "hourglass", intake: false, loud: true })),
     { text: desk.keep_busy?.green === "any" ? "Green labels are trusted from any setter." : null, icon: "shield", intake: false, loud: false },
   ].filter((banner) => banner.text);
 }
@@ -262,10 +263,15 @@ export function waitingOf(deck, asks = []) {
 /** The queue jams of the desk, of this runner and the others, which Work shows above the queue. @param {any} desk */
 export const jamsOf = (desk) => (desk?.items ?? []).filter((/** @type {any} */ item) => item.kind === "jam");
 
-/** What the Desk lists that is not the person's turn: every other item but the queue, planned holds folded. @param {any} desk @param {any[]} deck */
+/**
+ * What the Desk lists that is not the person's turn: every other item but the queue and the asks
+ * with this runner's lead, which have a list of their own, planned holds folded.
+ * @param {any} desk @param {any[]} deck
+ */
 export function othersOf(desk, deck) {
   const mine = new Set(deck.map(cardKey));
-  return alsoWaiting(desk.items.filter((/** @type {any} */ item) => item.kind !== "queue" && !mine.has(cardKey(item))), desk.planned ?? []);
+  const withLead = (/** @type {any} */ item) => item.kind === "ask" && item.routed_to && !item.runner;
+  return alsoWaiting(desk.items.filter((/** @type {any} */ item) => item.kind !== "queue" && !mine.has(cardKey(item)) && !withLead(item)), desk.planned ?? []);
 }
 
 /**
