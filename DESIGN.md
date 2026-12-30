@@ -820,12 +820,15 @@ unfolds the open group, cause or failing source, or the group of the open member
   each member under its agent's face and name, with the agent's recommendation, its pips and their
   word, and "Read the plan" or "Open it". Nothing on the page answers: a plan is opened before
   it can be approved, so its approving option is on its own card. Its dock is "Read the first plan"
-  then an outlined "Hand all 3 to foreman".
+  then an outlined "Hand all 3 to foreman", on one row; a phone says "First plan" and "Hand all 3",
+  beside the lead's face. Hand all hands only the members the page first drew: one that came in
+  since waits below the line until it is read.
 - A **cause** is a row in Limits, under the muted line "Holding work, not a turn", in
   `--text-3`: the pause, each spend or usage cap, a log the runner cannot reach. Its title is the
   daemon's line, and its subtitle says how many tasks wait under it. A failing source's report
-  row folds the timed-out waits under it the same way. Its page says what waits, one line per
-  task, and what clears it, such as "The pause ends at 14:00." or "It clears with a higher ceiling
+  row folds the timed-out waits under it the same way. Its page gives the daemon's line in the
+  page's clock, "Paused since 00:33 until 04:08: moving the till database.", then what waits, one
+  line per task from the text's edge, and what clears it, such as "The pause ends at 14:00." or "It clears with a higher ceiling
   (`priory budget set`), a lower reading, or the end of its window." It has nothing to decide, so
   its dock says so. A cause that cleared stays one row, "Cleared: <line>", with the `rotate-ccw`
   tile, and its page lists what came back, each linking to its turn. Causes count in no band.
@@ -834,7 +837,8 @@ unfolds the open group, cause or failing source, or the group of the open member
 
 - "**foreman can take 6**", with the lead's face, when it can take two or more: "Of 9 decisions,
   3 stay with you". Its page has a tick per ask the lead would take, unticked below medium
-  confidence, then "3 stay with you", each with "Only you answer: <the daemon's reason>." One
+  confidence, and an ask that came in since the page opened waits below the line, unticked whatever
+  its confidence, then "3 stay with you", each with "Only you answer: <the daemon's reason>." One
   primary "Hand 6 to foreman" sends them in one `POST /api/handovers`, held 5 s in one strip with
   one Undo. A reply that took some names which went, which the daemon refused and why, which may
   still apply, and which were not sent: "Handed 2 of 5 to foreman. Not handed: “…”, <why>."

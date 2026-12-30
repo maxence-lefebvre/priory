@@ -27,7 +27,7 @@ export const Fold = ({ rowKey, label }) => {
 
 /** What a cause or a failing source holds, one line each under its row: the key and the title. */
 export const FoldLines = ({ items, tasks }) => (
-  <div className="folds">{items.map((item) => <a key={cardKey(item)} className="fold" href={item.task != null ? `/tasks/${item.task}` : cardHref(cardKey(item))}>{item.key ? <span className="mono">{taskLabel(item.key)}</span> : null}<span>{turnTitle(item, null, tasks)}</span></a>)}</div>
+  <div className="flines">{items.map((item) => <a key={cardKey(item)} className="fline" href={item.task != null ? `/tasks/${item.task}` : cardHref(cardKey(item))}>{item.key ? <span className="mono">{taskLabel(item.key)}</span> : null}<span>{turnTitle(item, null, tasks)}</span></a>)}</div>
 );
 
 const href = (key, list) => `${cardHref(key)}${list === "all" ? "" : `&list=${list}`}`;

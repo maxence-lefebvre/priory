@@ -2,7 +2,7 @@
 // asks at one human step, a cause and what it holds, what the lead can take, and what was answered
 // for the person while away. Each keeps the rows it first drew: one that comes later waits behind a
 // line that says so, and one that leaves stays drawn with what became of it.
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { cache } from "../data.js";
 import { agentOf, cardHref, cardKey, pipsOf, plural } from "../desk.js";
 import { faceIndex, faces } from "../faces.js";
@@ -99,14 +99,15 @@ export const GroupPage = memo(function GroupPage({ group, data, deckList, place,
   const { first, fresh } = useFirstKeys(group.members);
   const plan = group.members.some((member) => byId.get(member.slice(4))?.approves_plan || byId.get(member.slice(4))?.plan_file);
   const open = [...first, ...fresh].filter((member) => onDesk.has(member));
-  const lead = leadOf(open.map((member) => onDesk.get(member)));
+  // Hand all hands only the members this page first drew: one that came in since is read before it goes.
+  const lead = leadOf(first.filter((member) => onDesk.has(member)).map((member) => onDesk.get(member)));
   const member = (key) => <Member key={key} itemKey={key} ask={byId.get(key.slice(4)) ?? null} item={onDesk.get(key) ?? null} faceOf={faceOf} plan={plan} />;
   return (
     <Page pageKey={cardKey(group)} label={group.step} place={place} list={list} phone={phone} title={`${plural(group.members.length, plan ? "plan" : "ask")} wait at ${group.step}`}
       chip={{ tone: plan ? "agent" : "warn", icon: "layers", name: plan ? "Plans" : "Asks" }}
       context={<><span>Oldest waits</span><Time iso={group.since} /><span>{`${open.length} left`}</span></>}
-      dock={<><ListButton onList={onList} />{open.length ? <a className="btn primary" href={cardHref(open[0])} data-action="group-first">{plan ? "Read the first plan" : "Open the first"}</a> : <span className="calm">No ask of this group is left here.</span>}
-        <span className="drowgap" />{lead.takes.length && lead.lead ? <HandButton asks={lead.takes} lead={lead.lead} from={cardKey(group)} data={data} label={`Hand ${lead.takes.length === 1 ? "it" : `all ${lead.takes.length}`} to ${lead.lead}`} faceOf={faceOf} outline /> : null}</>}>
+      dock={<><ListButton onList={onList} />{open.length ? <a className="btn primary" href={cardHref(open[0])} data-action="group-first">{plan ? (phone ? "First plan" : "Read the first plan") : (phone ? "First ask" : "Open the first")}</a> : <span className="calm">No ask of this group is left here.</span>}
+        <span className="drowgap" />{lead.takes.length && lead.lead ? <HandButton asks={lead.takes} lead={lead.lead} from={cardKey(group)} data={data} label={<>{`Hand ${lead.takes.length === 1 ? "it" : `all ${lead.takes.length}`}`}<span className={phone ? "visually-hidden" : undefined}>{` to ${lead.lead}`}</span></>} faceOf={faceOf} outline /> : null}</>}>
       <p className="pri">{plan ? "Each plan is its own ask. Open one to read its plan, then approve it there." : "Each ask is its own. Open one to read it and answer it there."}</p>
       <div className="members">{first.map(member)}<Since count={fresh.length} what={plan ? "plan" : "ask"} />{fresh.map(member)}</div>
     </Page>
@@ -178,16 +179,17 @@ export const LeadPage = memo(function LeadPage({ deckList, data, place, list, ph
   const onDesk = new Map(deckList.map((item) => [cardKey(item), item]));
   const routed = new Map((data.desk.items ?? []).filter((item) => item.kind === "ask" && item.routed_to).map((item) => [cardKey(item), item]));
   const { first, fresh } = useFirstKeys(takes.map(cardKey));
-  const [unticked, setUnticked] = useState(() => new Set(takes.filter((item) => pipsOf(item.confidence) < 2).map(cardKey)));
+  // The ticks the page drew first: an ask stated at medium or high. One that came in since starts unticked, whatever its confidence.
+  const [ticks, setTicks] = useState(() => new Set(takes.filter((item) => pipsOf(item.confidence) >= 2).map(cardKey)));
   const [said, setSaid] = useState(null);
   const byId = new Map(data.listing.asks.map((ask) => [String(ask.id), ask]));
   const name = lead ?? "the lead";
-  const ticked = takes.filter((item) => !unticked.has(cardKey(item)));
+  const ticked = takes.filter((item) => ticks.has(cardKey(item)));
   const tick = (key) => {
-    const next = new Set(unticked);
+    const next = new Set(ticks);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    setUnticked(next);
+    setTicks(next);
   };
   const row = (key) => {
     const item = onDesk.get(key);
@@ -197,7 +199,7 @@ export const LeadPage = memo(function LeadPage({ deckList, data, place, list, ph
     if (!takenNow) return <li key={key} className="gone"><div><b>{title}</b><p className="pri">{routed.has(key) ? `With ${routed.get(key).routed_to}.` : item?.pending_handover ? "Handed over. It applies in a moment." : "It left the Desk."}</p></div></li>;
     const confidence = ask?.confidence ?? item.confidence;
     return (
-      <li key={key}><label><input type="checkbox" checked={!unticked.has(key)} onChange={() => tick(key)} /><div><b>{title}</b>
+      <li key={key}><label><input type="checkbox" checked={ticks.has(key)} onChange={() => tick(key)} /><div><b>{title}</b>
         <p className="pri"><Pips confidence={confidence} />{ask?.recommendation ? <span>{`Recommends ${ask.recommendation}${confidence ? `, ${confidence} confidence` : ", no confidence stated"}`}</span> : null}</p></div></label></li>
     );
   };
@@ -212,6 +214,7 @@ export const LeadPage = memo(function LeadPage({ deckList, data, place, list, ph
       <ul className="lines picks">{first.map(row)}</ul>
       <Since count={fresh.length} what="ask" />
       {fresh.length ? <ul className="lines picks">{fresh.map(row)}</ul> : null}
+      {fresh.length ? <p className="pri">An ask that came in since you opened this page starts unticked: read it before it goes.</p> : null}
       {takes.some((item) => pipsOf(item.confidence) < 2) ? <p className="pri">An ask stated with no confidence starts unticked: the agent did not say how sure it is.</p> : null}
       {stays.length ? <><h3 className="ph">{`${stays.length} stay with you`}</h3>
         <div className="lines">{stays.map(({ item, why }) => <a key={cardKey(item)} className="line" href={cardHref(cardKey(item))}><div><b>{byId.get(String(item.id))?.question ?? item.what}</b><p className="pri">{`Only you answer: ${why}.`}</p></div><Icon name="chevron-right" size="s15" /></a>)}</div></> : null}
@@ -222,6 +225,8 @@ export const LeadPage = memo(function LeadPage({ deckList, data, place, list, ph
 // Overturn of one auto answer: a field for what its task hears, and Overturn, so it takes two acts.
 const Overturn = memo(function Overturn({ item }) {
   const [state, setState] = useState({ open: false, text: "", busy: false, notice: null, done: null });
+  // The field takes the focus once, as it opens; a refresh of History draws it again without taking it back.
+  const focusOnce = useCallback((node) => node?.focus({ preventScroll: true }), []);
   const failed = Boolean(useStore(session).failed);
   if (state.done) return <p className="pri" role="status">{state.done}</p>;
   if (!state.open) return <button type="button" className="btn secondary" aria-disabled={failed ? "true" : "false"} onClick={() => { if (!failed) setState({ ...state, open: true }); }}>Overturn</button>;
@@ -237,7 +242,7 @@ const Overturn = memo(function Overturn({ item }) {
   };
   return (
     <form className="overturn" onSubmit={send}><label htmlFor={`over-${item.ask}`}>What should its task hear?</label>
-      <textarea id={`over-${item.ask}`} ref={(node) => node?.focus({ preventScroll: true })} rows="2" value={state.text} onChange={(event) => setState({ ...state, text: event.target.value })} />
+      <textarea id={`over-${item.ask}`} ref={focusOnce} rows="2" value={state.text} onChange={(event) => setState({ ...state, text: event.target.value })} />
       <span><button type="submit" className="btn primary" aria-disabled={state.busy || failed || !state.text.trim() ? "true" : "false"} aria-busy={state.busy ? "true" : undefined}>{state.busy ? "Overturning…" : "Overturn"}</button><button type="button" className="ghost" onClick={() => setState({ ...state, open: false })}>Keep the answer</button></span>
       {state.notice ? <p className="note acts-note" role="status">{state.notice}</p> : null}
     </form>

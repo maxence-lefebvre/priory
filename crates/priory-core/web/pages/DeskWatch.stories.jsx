@@ -8,6 +8,7 @@ import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
 import { history as address, followLink } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage, deskKey } from "./Desk.jsx";
+import { resort } from "./deck.js";
 import { seedFlows } from "../.storybook/factory.js";
 
 // The Desk as a watch (docs/design/desk-alerts.md, slices 18 to 20): three plans at one step as one
@@ -132,8 +133,16 @@ export const Group = {
   },
 };
 
-/** A phone: the group's page fills the screen, and its plans stack. */
-export const GroupAt390 = { globals: { viewport: { value: "phone" } } };
+/** A phone: the group's page fills the screen, its plans stack, and its dock keeps one row, with no key hint on touch. */
+export const GroupAt390 = {
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const hand = await page.findByRole("button", { name: "Hand all 3 to foreman" });
+    const first = page.getByRole("link", { name: "First plan" });
+    await expect(Math.round(hand.getBoundingClientRect().top)).toBe(Math.round(first.getBoundingClientRect().top));
+  },
+};
 
 /** The pause holds three tasks: its row in Limits, its page with what waits and what clears it. */
 export const Cause = {
@@ -142,6 +151,7 @@ export const Cause = {
   play: async ({ canvasElement, step }) => {
     const page = within(canvasElement);
     await page.findByRole("heading", { name: /^Paused until \d\d:\d\d: moving the till database$/ });
+    await expect(page.getByText(/^Paused since \d\d:\d\d until \d\d:\d\d: moving the till database\.$/)).toBeVisible();
     await step("the page lists what waits and says what clears it", async () => {
       await expect(page.getByText("3 tasks wait under it", { selector: "h3" })).toBeVisible();
       await expect(page.getByText(/^The pause ends at \d\d:\d\d\. Each task then starts in its place/)).toBeVisible();
@@ -150,7 +160,12 @@ export const Cause = {
       const chevron = page.getByRole("button", { name: /^Unfold what waits under Paused/ });
       chevron.scrollIntoView({ block: "center" });
       await tap(chevron);
-      await waitFor(() => expect(canvasElement.querySelectorAll(".desklist .fold")).toHaveLength(3));
+      await waitFor(() => expect(canvasElement.querySelectorAll(".desklist .fline")).toHaveLength(3));
+    });
+    await step("the page's lines start at the text's edge and take its width", async () => {
+      const text = canvasElement.querySelector(".deck .rtext").getBoundingClientRect();
+      const line = canvasElement.querySelector(".deck .rtext .fline").getBoundingClientRect();
+      await expect([Math.round(line.left), Math.round(line.width)]).toEqual([Math.round(text.left), Math.round(text.width)]);
     });
     await step("no banner repeats the pause above the reader", async () => {
       await expect(canvasElement.querySelector(".deck .banner")).toBeNull();
@@ -319,5 +334,51 @@ export const AnsweredElsewhere = {
     await page.findByRole("heading", { name: "Round discounts per item or per order?" });
     server.refresh();
     await page.findByText("Answered: per item.");
+  },
+};
+
+// A fourth plan, at high confidence, that comes in while a page is open.
+const LATE = ask(44, { step: "approve-plan", since: ago(1), question: "Approve the plan for a kiln calendar?", options: ["approve", "ask for changes"], recommendation: "approve", rationale: "It reuses the date picker.", confidence: "high", approves_plan: true });
+const LATER_DESK = deskOf({ items: [...deskOf().items, asked(LATE)], ranked: [...deskOf().ranked, asked(LATE)], aggregates: [{ ...AGGREGATE, count: 4, members: [...AGGREGATE.members, 44], questions: [...AGGREGATE.questions, LATE.question] }] });
+const LATER_READS = { ...reads(LATER_DESK), "GET /api/asks": { asks: [...ASKS, LATE], bands: [], older: { answered: 0, withdrawn: 0 } }, "POST /api/handovers": { handed: [], refused: [], unknown: [], unsent: [] } };
+const handedIds = (server) => server.sent.find((request) => request.path === "/api/handovers")?.body.asks.map((each) => each.id);
+
+/** An ask that comes in while the lead's page is open waits below the line, unticked whatever its confidence, and the press hands only what was ticked. */
+export const HandLeavesALateAsk = {
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=lead%3Aall" },
+  parameters: { server: LATER_READS },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await page.findByRole("heading", { name: "What foreman can take" });
+    server.refresh();
+    await step("the late ask is drawn below the line, unticked", async () => {
+      await expect(await page.findByRole("checkbox", { name: /kiln calendar/ })).not.toBeChecked();
+      await expect(page.getByText("1 ask came in since you opened this page.")).toBeVisible();
+    });
+    await step("Hand counts and sends only the ticked ones", async () => {
+      await later(600);
+      await tap(page.getByRole("button", { name: "Hand 5 to foreman" }));
+      await waitFor(() => expect(handedIds(server)).toEqual([41, 42, 43, 51, 52]));
+    });
+  },
+};
+
+/** A plan that joins the group while its page is open is listed below the line, and Hand all hands only the plans the page first drew. */
+export const GroupLeavesALatePlan = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { server: LATER_READS },
+  play: async ({ canvasElement, server, step }) => {
+    const page = within(canvasElement);
+    await page.findByRole("heading", { name: "3 plans wait at approve-plan" });
+    // The person's own act takes the server's order again, so the late plan joins the group.
+    resort();
+    server.refresh();
+    await page.findByText("1 plan came in since you opened this page.");
+    await step("Hand all counts and sends the three first drawn", async () => {
+      await later(600);
+      await tap(page.getByRole("button", { name: /^Hand all 3 to foreman/ }));
+      await waitFor(() => expect(handedIds(server)).toEqual([41, 42, 43]));
+    });
   },
 };

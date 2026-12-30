@@ -35,6 +35,7 @@ test("each cause says what holds work, what waits under it and what clears it, a
   assert.deepEqual(causes.map((cause) => cause.clears), ["The pause ends at 14:00.", "It clears when the next day begins, or once the cap is raised in the factory's files.", "It clears with a higher ceiling (`priory budget set`), a lower reading, or the end of its window.", null]);
   assert.deepEqual(causes.map(causeLine), ["1 task waits under it", "0 tasks wait under it", "1 task waits under it", "2 came back to the desk"]);
   assert.equal(causesOf({ pause: { line: "paused since 2026-12-28T10:25:00Z: budget", until: null, folded: [] } }, clock)[0].clears, "It clears with `priory unpause`.");
+  assert.deepEqual(causes.map((cause) => cause.line).slice(0, 2), ["Paused since 10:25 until 14:00: moving the till database.", "Spend cap reached: lane shop/orders spent $12.40 of its day cap of $10.00; its new runs wait for the next day."], "the page says the daemon's line in its own clock, never a raw timestamp");
 });
 
 test("the rows a reader steps through are those drawn: the causes in Limits first, each group once, then the new turns", () => {

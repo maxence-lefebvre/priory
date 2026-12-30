@@ -56,21 +56,23 @@ function capClears(cap) {
  * @param {any} desk `/api/desk` @param {(iso: string) => string} clock
  */
 export function causesOf(desk, clock) {
+  // The daemon's line in the page's clock: "paused since 2026-12-29T23:33:39Z" reads "Paused since 00:33".
+  const spoken = (line) => upper(String(line ?? "").replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z/g, (iso) => clock(iso)).replace(/([^.])$/, "$1."));
   const held = [];
   const pause = desk?.pause;
   if (pause) {
     const reason = /^paused since \S+(?: until \S+)?(?:: (.*))?$/.exec(pause.line ?? "")?.[1] ?? null;
-    held.push({ id: "pause", icon: "pause", title: `Paused${pause.until ? ` until ${clock(pause.until)}` : ""}${reason ? `: ${reason}` : ""}`, line: pause.line, since: /^paused since (\S+)/.exec(pause.line ?? "")?.[1] ?? null, folded: pause.folded ?? [],
+    held.push({ id: "pause", icon: "pause", title: `Paused${pause.until ? ` until ${clock(pause.until)}` : ""}${reason ? `: ${reason}` : ""}`, line: spoken(pause.line), since: /^paused since (\S+)/.exec(pause.line ?? "")?.[1] ?? null, folded: pause.folded ?? [],
       clears: pause.until ? `The pause ends at ${clock(pause.until)}.` : "It clears with `priory unpause`." });
   }
   for (const cap of desk?.spend_caps ?? []) {
     const usage = cap.cap.startsWith("usage.");
-    held.push({ id: `cap:${cap.cap}`, icon: usage ? "trending-up" : "hourglass", title: upper(String(cap.line).split(";")[0]), line: cap.line, since: null, folded: cap.folded ?? [], clears: capClears(cap.cap) });
+    held.push({ id: `cap:${cap.cap}`, icon: usage ? "trending-up" : "hourglass", title: upper(String(cap.line).split(";")[0]), line: spoken(cap.line), since: null, folded: cap.folded ?? [], clears: capClears(cap.cap) });
   }
-  if (desk?.log) held.push({ id: "log", icon: "unplug", title: "This runner cannot reach its log", line: desk.log.line, since: desk.log.since ?? null, folded: desk.log.folded ?? [], clears: "It clears once the log answers again." });
+  if (desk?.log) held.push({ id: "log", icon: "unplug", title: "This runner cannot reach its log", line: spoken(desk.log.line), since: desk.log.since ?? null, folded: desk.log.folded ?? [], clears: "It clears once the log answers again." });
   const holding = held.map((cause) => ({ ...cause, kind: "cause", priority: "caution", cleared: null }));
   const cleared = (desk?.returned ?? []).filter((entry) => !holding.some((cause) => cause.id === entry.cause)).map((entry) => ({
-    kind: "cause", id: entry.cause, priority: "caution", icon: "rotate-ccw", title: `Cleared: ${upper(String(entry.line).split(";")[0])}`, line: entry.line, since: entry.at, folded: [], clears: null, cleared: { at: entry.at, items: entry.items ?? [] },
+    kind: "cause", id: entry.cause, priority: "caution", icon: "rotate-ccw", title: `Cleared: ${spoken(String(entry.line).split(";")[0]).replace(/\.$/, "")}`, line: spoken(entry.line), since: entry.at, folded: [], clears: null, cleared: { at: entry.at, items: entry.items ?? [] },
   }));
   return [...holding, ...cleared];
 }
