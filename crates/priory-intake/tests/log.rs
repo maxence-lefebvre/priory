@@ -501,6 +501,7 @@ fn postgres_log(url_env: &str) -> EventLog {
         backend: Backend::Postgres,
         url_env: Some(url_env.into()),
         timeout: None,
+        ..EventLog::default()
     }
 }
 

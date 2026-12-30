@@ -66,6 +66,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/pulls/{owner}/{name}/{number}/review/merges` | | `{"merges"}`: why an approval may merge the pull request at once, read fresh from GitHub, or null. See [A pull request's review](#a-pull-requests-review) |
 | `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them, or of another runner's ask `<runner>:<ask>` once this machine fetched them. See [An ask's pictures](#an-asks-pictures) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
+| `/api/runs/{runner}:{run}/screen?have=HASH` | | another runner's live run's screen as this machine last received it, with `taken`, when that runner read it, and `runner`, with no scrollback. `503` with `fetching` while the first screen is on its way, with `refused` and the runner's reason while it sends none, and with the error when the log cannot be reached. `404` for an ended run, and with `unshared` without `[log] task_screens` or with a runner that sends no screen. See [runners.md](../daemon/runners.md#another-runners-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](serve-web.md#notifications) |
 | any other path | | the web view, with `web = true`: see [Web view files](serve-web.md#web-view-files) |
@@ -896,6 +897,8 @@ post's [limits](events.md#priorytaskposted) apply. Then:
 | `runs` | The runs that runner posted for the key, oldest first, as [Runs](#runs) lists them, each with `id`, its run number there |
 | `asks` | Each ask's `id` is `<runner>:<ask>`, which the ask writes take, and its `task` is null |
 | `diff` | `{"state": "remote", "reason": "the diff stays on runner <runner>"}`: no diff crosses the log. [`/files` and `/diff`](#diff) answer `404` with that sentence |
+| `detail` | What this machine holds of the parts the post leaves out: `{state, read, reason, dropped, error}`. `state` is `kept`, `fetching`, `away`, `older` or `off`, as [runners.md](../daemon/runners.md#a-tasks-detail-on-request) says, and `read` when the runner read them. `error` says why a want could not go |
+| `prompts`, `scores`, `context`, `spent_usd` | With `detail.state` `kept` or `away`, as in [Task in detail](#task-in-detail), each string cut at 4 KB and each list at its newest 40. A string that held a secret is null, with `withheld` on its item |
 
 Before the first post it serves the claim alone, as Tasks lists it. With `{runner}` this runner, it
 serves the task's own detail. See [runners.md](../daemon/runners.md#every-runners-tasks).
@@ -1366,8 +1369,9 @@ merges and journal entries.
 
 ## Search
 
-`/api/search` finds what a person's text names, quick enough to ask on each keystroke. It reads
-this machine's tasks only: another runner's tasks are not in its index.
+`/api/search` finds what a person's text names, quick enough to ask on each keystroke. Its index
+holds this machine's tasks. Another runner's tasks come from their newest
+[posts](#another-runners-task-in-detail), after this machine's.
 
 | Parameter | Value |
 | --------- | ----- |
@@ -1387,7 +1391,9 @@ Tasks come first, in this order:
 4. The tasks the index ranks by bm25: every word, the last one as a prefix, so `invo` matches
    `invoices` while a person types. When no task holds every word, any word.
 
-Newer tasks come first within each of the first three. Up to 5 abbots, then 5 open runbooks, then 5
+Newer tasks come first within each of the first three. Then, up to the limit, come other runners'
+tasks whose key is the text or whose key and title hold every word, newest post first. Their
+`href` opens `/tasks/{runner}:{key}`, their `task` is null and they add `runner`. Up to 5 abbots, then 5 open runbooks, then 5
 workflows follow the tasks: each one whose id or name holds every word, in any case.
 
 | Field | Value |
@@ -1398,7 +1404,7 @@ Each result has `kind`, `title` and `href`, the web view address it opens. A `ta
 
 | Field | Value |
 | ----- | ----- |
-| `task` | This machine's task number |
+| `task` | This machine's task number, or null for another runner's task |
 | `key` | Its key, such as `linear:ENG-212` |
 | `state` | Its state |
 | `at` | Its last change, or null |

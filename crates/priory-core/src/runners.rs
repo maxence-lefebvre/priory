@@ -14,6 +14,7 @@ mod asks;
 mod carried;
 mod claims;
 mod costs;
+pub(crate) mod details;
 mod drops;
 mod leases;
 #[cfg(test)]
@@ -27,6 +28,7 @@ mod posts;
 mod remote;
 pub(crate) mod reports;
 mod requests;
+pub(crate) mod screens;
 mod settled;
 pub(crate) mod stories;
 pub mod wants;
@@ -165,6 +167,19 @@ fn viewed(tx: &Transaction, message: &Message, viewer: &str, trace: &Trace) -> R
     }
     if message.kind == intake::PICTURE_SENT {
         pictures::received(tx, &message.data, None, trace.factory)?;
+        return Ok(());
+    }
+    if message.kind == intake::DETAIL_WANTED || message.kind == intake::SCREEN_WANTED {
+        return Ok(());
+    }
+    if message.kind == intake::SCREEN_SENT {
+        let consumer = view_consumer(viewer);
+        screens::received(tx, &message.data, None, &consumer, trace.factory)?;
+        return Ok(());
+    }
+    if message.kind == intake::DETAIL_SENT {
+        let consumer = view_consumer(viewer);
+        details::received(tx, &message.data, None, &consumer, trace.factory)?;
         return Ok(());
     }
     if message.kind == intake::ABBOT_STATUS {

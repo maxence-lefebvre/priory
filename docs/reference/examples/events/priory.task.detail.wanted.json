@@ -1,0 +1,13 @@
+{
+  "id": "3c0d8a5e-9b1f-5d27-8e46-1a2b3c4d5e6f",
+  "type": "priory.task.detail.wanted",
+  "subject": "desktop:github:acme/shop#212",
+  "time": "2026-12-28T10:04:58Z",
+  "data": {
+    "key": "github:acme/shop#212",
+    "from": "priory.laptop",
+    "runner": "desktop",
+    "submission": "3c0d8a5e-9b1f-5d27-8e46-1a2b3c4d5e6f"
+  },
+  "links": []
+}

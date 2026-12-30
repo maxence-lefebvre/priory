@@ -195,16 +195,9 @@ fn at(
     }))
 }
 
-/// The repository and number of task `id`'s own pull request, the one its branch opened.
+/// The repository and number of task `id`'s own pull request.
 fn own_pull(db: &Connection, id: i64) -> rusqlite::Result<Option<(String, i64)>> {
-    let pull: Option<String> = db
-        .query_row(
-            "SELECT substr(resource, 8) FROM pull_requests JOIN tasks ON tasks.id = task
-             WHERE task = ?1 AND pull_requests.branch = tasks.branch ORDER BY pull_requests.rowid DESC LIMIT 1",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()?;
+    let pull = crate::listing::own_pull_request(db, id)?;
     Ok(pull
         .as_deref()
         .and_then(|pull| pull.rsplit_once('#'))

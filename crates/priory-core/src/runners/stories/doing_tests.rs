@@ -268,3 +268,16 @@ fn the_task_list_carries_doing_for_this_runners_tasks_and_anothers() {
         Some(doing_of("2026-12-27T10:01:00Z", "Tests pass."))
     );
 }
+
+#[test]
+fn a_revived_task_beside_a_newer_done_one_posts_its_doing() {
+    let mut db = runner("Running `cargo test`");
+    db.execute(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (2, 'cli:a', 'build', 'code', 'done', 'cli', 'e2')",
+        [],
+    )
+    .unwrap();
+    post_doings(&mut db, 0);
+    assert_eq!(sent(&db).len(), 1);
+}

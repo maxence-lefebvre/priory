@@ -874,9 +874,14 @@ pub(crate) fn busy(db: &Connection, none_live: bool) -> rusqlite::Result<Option<
     }
     // A stop while a thread makes a worktree makes it again: the release waits for it.
     let making: Option<i64> = db
-        .query_row("SELECT task FROM starts ORDER BY task LIMIT 1", [], |row| {
-            row.get(0)
-        })
+        .query_row(
+            &format!(
+                "SELECT task FROM starts WHERE {} ORDER BY task LIMIT 1",
+                state::LIVE_START
+            ),
+            [],
+            |row| row.get(0),
+        )
         .optional()?;
     if let Some(task) = making {
         return Ok(Some(format!("task {task} makes its worktree")));
@@ -1179,6 +1184,19 @@ fn note_once(db: &Connection, home: &Path, key: &str, line: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ended_tasks_kept_start_row_holds_no_upgrade() {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+               VALUES (1, 'k', 'w', 's', 'dropped', 't', 's');
+             INSERT INTO starts (task, agent, repo, folder) VALUES (1, 'a', 'o/n', '1');",
+        )
+        .unwrap();
+
+        assert_eq!(busy(&db, false).unwrap(), None);
+    }
 
     #[test]
     fn a_new_floor_alone_changes_the_schema() {

@@ -1196,8 +1196,8 @@ fn after_merge(
     ask_person(tx, id, task, &question)
 }
 
-/// Records on the entry `task` the open pull request, branch and head of `parent`, the task it
-/// stacks on, so that its start can tell whether that branch moved since.
+/// Records on the entry `task` the own pull request of `parent`, the task it stacks on, while it is
+/// open, and its branch and head, so that its start can tell whether that branch moved since.
 fn record_parent(
     tx: &Transaction,
     task: i64,
@@ -1206,10 +1206,12 @@ fn record_parent(
 ) -> rusqlite::Result<()> {
     let open: Option<(String, String, Option<String>)> = tx
         .query_row(
-            "SELECT pull_requests.resource, tasks.branch, tasks.worktree FROM tasks
-             JOIN pull_requests ON pull_requests.task = tasks.id
-               AND pull_requests.branch = tasks.branch AND pull_requests.state = 'open'
-             WHERE tasks.id = ?1 ORDER BY pull_requests.created DESC LIMIT 1",
+            &format!(
+                "SELECT pr.resource, pr.branch, tasks.worktree FROM tasks
+                 JOIN pull_requests AS pr ON pr.rowid = {} AND pr.state = 'open'
+                 WHERE tasks.id = ?1",
+                crate::listing::own_pull_of("tasks.id")
+            ),
             [parent],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )

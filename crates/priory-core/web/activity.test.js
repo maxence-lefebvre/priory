@@ -130,4 +130,10 @@ test("the Say box lists the queued and held prompts oldest first, a say in the p
 test("a task with no waiting prompt lists none", () => {
   assert.deepEqual(queuedPrompts({ prompts: [] }), []);
   assert.deepEqual(queuedPrompts({ id: 7 }), [], "a listing from before the field had none");
+  assert.deepEqual(queuedPrompts({ prompts: { id: 1 } }), [], "another runner's detail of the wrong shape");
+});
+
+test("a prompt its runner withheld says so in place of its words", () => {
+  const [row] = queuedPrompts({ prompts: [{ id: 2, state: "held", said: null, text: null, withheld: "it may hold a secret" }] });
+  assert.equal(row.words, "A prompt kept on its runner: it may hold a secret");
 });

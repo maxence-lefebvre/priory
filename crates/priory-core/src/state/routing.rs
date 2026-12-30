@@ -100,6 +100,28 @@ pub(crate) fn handle_in(
         crate::runners::pictures::received(tx, &message.data, me, trace.factory)?;
         return Ok(Vec::new());
     }
+    if message.kind == priory_intake::intake::DETAIL_WANTED {
+        let me = trace.runner.as_deref();
+        crate::runners::details::wanted(tx, message, me, trace.factory)?;
+        return Ok(Vec::new());
+    }
+    if message.kind == priory_intake::intake::DETAIL_SENT {
+        let me = trace.runner.as_deref();
+        let consumer = crate::runners::consumer(me);
+        crate::runners::details::received(tx, &message.data, me, &consumer, trace.factory)?;
+        return Ok(Vec::new());
+    }
+    if message.kind == priory_intake::intake::SCREEN_WANTED {
+        let me = trace.runner.as_deref();
+        crate::runners::screens::wanted(tx, message, me, trace.factory)?;
+        return Ok(Vec::new());
+    }
+    if message.kind == priory_intake::intake::SCREEN_SENT {
+        let me = trace.runner.as_deref();
+        let consumer = crate::runners::consumer(me);
+        crate::runners::screens::received(tx, &message.data, me, &consumer, trace.factory)?;
+        return Ok(Vec::new());
+    }
     if message.kind == priory_intake::intake::REPORT_POSTED {
         let me = trace.runner.as_deref();
         crate::runners::reports::mirror(tx, &message.data, me, trace.factory)?;

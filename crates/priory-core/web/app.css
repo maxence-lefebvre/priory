@@ -464,6 +464,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tside .sect { padding: 0; }
 .ctx { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .ctx .mono { color: var(--text); }
+/* Another runner's task while its runner is away: what it last was, muted, with no live colour. */
+.was { color: var(--text-3); font-weight: 400; }
 /* A long key stays beside its state tile and wraps inside the line, never alone under it. */
 .ctx > .tile + .mono { max-width: calc(100% - 28px); overflow-wrap: anywhere; }
 .ctx a.mono { text-decoration: underline; text-underline-offset: 2px; }

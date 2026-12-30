@@ -261,3 +261,35 @@ fn a_task_waits_for_the_merge_of_a_pull_request_whose_maker_still_works_on_it() 
         [["2", "pull_request", "github:owner/repo#7"]]
     );
 }
+
+#[test]
+fn a_comment_on_a_pull_request_a_task_only_waits_on_reaches_its_next_prompt() {
+    let mut setup = Setup::new("waiter-alone-comment");
+    setup.calls(&[wait(on_pull_7("pull_request")), an_hour()]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| {
+        rows.first().is_some_and(|row| row[7] == "asleep")
+    });
+    let comment = on_pull(
+        "github.pull_request.comment",
+        json!({ "actor": "ana", "body": "Please rename the flag.", "github_id": 701, "open": true }),
+    );
+
+    publish_routed(&setup, &[comment]);
+    let inbox = setup.rows("inbox");
+    assert!(
+        inbox
+            .iter()
+            .any(|row| row[1] == "github.pull_request.comment" && row[3..5] == ["1", "kept"]),
+        "{inbox:?}"
+    );
+    setup.publish(&closed());
+
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    let typed = setup.typed();
+    assert!(
+        typed.last().unwrap().contains("Please rename the flag."),
+        "{typed:?}"
+    );
+}

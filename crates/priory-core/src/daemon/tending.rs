@@ -265,7 +265,7 @@ pub(super) fn tend(
     crate::cloud::tick(db, trace, kit)?;
     ticks::profiled_part("tend: state::due");
     state::due(db, factory, &|worktree, branch| {
-        runtime::kept_head(home, Path::new(worktree), branch)
+        runtime::kept_tip(home, Path::new(worktree), branch)
     })?;
     ticks::profiled_part("tend: late_says");
     crate::late_says::tick(db, trace)?;
