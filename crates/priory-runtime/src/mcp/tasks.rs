@@ -91,7 +91,7 @@ impl Seen {
     /// it says `working` from now on: that promises no answer, and the daemon's next reply corrects
     /// it, with `-32602` for an id it does not know.
     fn waiting(&self, id: &str) -> Value {
-        let now = jiff::Timestamp::now()
+        let now = crate::clock::wall()
             .strftime("%Y-%m-%dT%H:%M:%SZ")
             .to_string();
         let mut task = self.0.borrow().get(id).cloned().unwrap_or_else(
