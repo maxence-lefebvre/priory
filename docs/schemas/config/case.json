@@ -29,6 +29,63 @@
       ],
       "type": "object"
     },
+    "Mined": {
+      "additionalProperties": false,
+      "description": "The commit a mined case comes from, and the tests `hidden.patch` adds, which only a scorer runs.",
+      "properties": {
+        "commit": {
+          "description": "The commit whose tests the case hides. `start` is its parent.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`fails` when a hidden test fails at `start`, `compile` when `start` does not build them.",
+          "type": "string"
+        },
+        "tests": {
+          "description": "The hidden tests, by the cargo target that runs them.",
+          "items": {
+            "$ref": "#/definitions/MinedTests"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "commit",
+        "kind",
+        "tests"
+      ],
+      "type": "object"
+    },
+    "MinedTests": {
+      "additionalProperties": false,
+      "description": "The hidden tests of one cargo target.",
+      "properties": {
+        "names": {
+          "description": "The test functions' names.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "package": {
+          "description": "The cargo package.",
+          "type": "string"
+        },
+        "target": {
+          "description": "The flags that pick the target: `--lib`, `--bins`, or `--test` and its name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "package",
+        "target",
+        "names"
+      ],
+      "type": "object"
+    },
     "Reference": {
       "additionalProperties": false,
       "description": "The task's real history.",
@@ -143,6 +200,17 @@
     "key": {
       "description": "What the task worked on, prefixed by its source, such as `github:owner/repo#42`.",
       "type": "string"
+    },
+    "mined": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Mined"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "For a case `priory cases mine` made from a past commit: that commit and the tests it hides."
     },
     "partial": {
       "description": "Whether the capture left a gap: a `gh` call it could not keep, or a transcript it could not\nread. A person fills each gap by hand or leaves it.",

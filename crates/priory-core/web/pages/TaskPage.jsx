@@ -41,13 +41,21 @@ import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { reviewHref, reviewable } from "../review.js";
-import { clockOf, ownerAway, remoteActs, remoteId, sentAt, taskLabel, workStep } from "../tasks.js";
+import { clockOf, isStopped, ownerAway, remoteActs, remoteId, sentAt, stateWord, stoppedSince, taskLabel, workStep } from "../tasks.js";
 import { ago } from "../times.js";
 import { AskDock, AskPanel, TookBack, undoLast } from "./Asks.jsx";
 
 /** Z on a task's page undoes this tab's last held answer. */
 export function taskKey(event) {
-  if (where(hrefOf(history.location)).here !== "tasks" || (event.key !== "z" && event.key !== "Z")) return false;
+  if (where(hrefOf(history.location)).here !== "tasks") return false;
+  // S focuses Say, as it does on Work.
+  const say = event.key === "s" ? document.getElementById("say") : null;
+  if (say) {
+    event.preventDefault();
+    say.focus();
+    return true;
+  }
+  if (event.key !== "z" && event.key !== "Z") return false;
   if (!event.repeat) undoLast();
   return true;
 }
@@ -61,7 +69,8 @@ const wasWords = (task) => {
 
 // The state line's tile and word: muted with no live dot while another runner is away.
 const StateTile = ({ task }) => <Tile state={ownerAway(task) ? "elsewhere" : task.state ?? "elsewhere"} size="sm" />;
-const StateWords = ({ task }) => (ownerAway(task) ? <span className="was">{wasWords(task)}</span> : <span>{task.state ?? task.hold}</span>);
+// A stopped task says Stopped and when it stopped, as its card on Work does.
+const StateWords = ({ task }) => (ownerAway(task) ? <span className="was">{wasWords(task)}</span> : <><span>{stateWord(task)}</span>{isStopped(task) && stoppedSince(task) ? <Time iso={stoppedSince(task)} /> : null}</>);
 
 // When another runner posted what the page shows, said once under the state line. Its detail, read
 // on its own, says its own age where it differs.
@@ -225,7 +234,7 @@ export const TaskHead = memo(function TaskHead({ task }) {
         <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
       </div>
       <div className="tstick">
-        {turn ? <div className="tturn"><Mark kind={PARTY_MARK[turn.party]} /><TurnSentence party={turn.party} why={turn.why} /></div> : null}
+        {turn ? <div className="tturn"><Mark kind={isStopped(task) ? "stopped" : PARTY_MARK[turn.party]} /><TurnSentence party={isStopped(task) ? "stopped" : turn.party} why={turn.why} /></div> : null}
         {task.reason && task.reason !== turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
         <SentLine task={task} />
         <PullPin pr={task.pull_request} />

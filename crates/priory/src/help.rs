@@ -269,3 +269,93 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     }
     lines
 }
+
+#[cfg(test)]
+mod tests {
+    use super::commands;
+
+    /// The words a usage line starts with before its first placeholder or flag, once for each
+    /// alternative of a group such as `(accept | drop)`.
+    fn verbs(line: &str) -> Vec<Vec<String>> {
+        let literal = |word: &str| {
+            word.starts_with(|c: char| c.is_ascii_alphabetic())
+                && word.chars().any(|c| c.is_ascii_lowercase())
+                && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        };
+        let mut verbs = vec![Vec::new()];
+        let mut rest = line.strip_prefix("priory ").unwrap_or_default();
+        loop {
+            rest = rest.trim_start();
+            if let Some(group) = rest.strip_prefix('(') {
+                let Some((inside, after)) = group.split_once(')') else {
+                    break;
+                };
+                let firsts: Vec<&str> = inside
+                    .split('|')
+                    .map(|alternative| alternative.split_whitespace().next().unwrap_or_default())
+                    .collect();
+                if !firsts.iter().all(|first| literal(first)) {
+                    break;
+                }
+                verbs = verbs
+                    .iter()
+                    .flat_map(|verb| {
+                        firsts
+                            .iter()
+                            .map(move |first| [verb.clone(), vec![first.to_string()]].concat())
+                    })
+                    .collect();
+                rest = after;
+                continue;
+            }
+            let (word, after) = rest.split_once(' ').unwrap_or((rest, ""));
+            if !literal(word) {
+                break;
+            }
+            for verb in &mut verbs {
+                verb.push(word.to_owned());
+            }
+            rest = after;
+        }
+        verbs
+    }
+
+    #[test]
+    fn every_persons_verb_of_the_table_keeps_or_loses_its_rights() {
+        let mut tries: Vec<(String, Vec<String>)> = Vec::new();
+        for line in commands().flat_map(|command| command.usage.iter()) {
+            let flags: Vec<&str> = line
+                .split_whitespace()
+                .map(|token| token.trim_matches(|c| "[]()|".contains(c)))
+                .filter(|token| token.starts_with("--"))
+                .map(|flag| flag.split('=').next().unwrap_or(flag))
+                .collect();
+            for verb in verbs(line) {
+                for flag in std::iter::once(None).chain(flags.iter().map(Some)) {
+                    let mut words = verb.clone();
+                    words.extend(flag.map(|flag| flag.to_string()));
+                    words.extend(["1".to_owned(), "1".to_owned()]);
+                    tries.push((line.to_string(), words));
+                }
+            }
+        }
+        for verb in priory_factory::guard::PERSON_VERBS {
+            tries.push((verb.to_string(), vec![verb.to_string(), "1".to_owned()]));
+        }
+
+        let unlisted: Vec<String> = tries
+            .into_iter()
+            .filter(|(_, words)| {
+                priory_factory::guard::person_verb(words)
+                    && priory_core::command::rights(words).is_none()
+            })
+            .map(|(line, words)| format!("{line}: {words:?}"))
+            .collect();
+
+        assert!(
+            unlisted.is_empty(),
+            "a person's verb in neither KEEPS_RIGHTS nor LOSES_RIGHTS of priory-core's command.rs:\n{}",
+            unlisted.join("\n")
+        );
+    }
+}

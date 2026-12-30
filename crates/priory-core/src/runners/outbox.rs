@@ -206,6 +206,9 @@ fn features(factory: &Factory) -> Vec<&'static str> {
     if screens::on(factory) {
         features.push(screens::FEATURE);
     }
+    if factory.moves_set() {
+        features.push(super::moves::FEATURE);
+    }
     features
 }
 

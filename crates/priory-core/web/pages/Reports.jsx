@@ -322,7 +322,7 @@ const Report = memo(function Report({ read, reports, tasks }) {
           {model.found == null ? null : <span className="num" role="status">{`${model.found} found`}</span>}</div>
       )}
       <div className="scroll" data-sections="" ref={scroller}>
-        <header className="rhead"><p className="greet">{model.greeting}</p><p className="meta">{`${model.date}, `}<a className="mono" href={runner ? taskHref(null, key, runner) : `/tasks/${model.task}`} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
+        <header className="rhead"><p className="greet">{model.greeting}</p><p className="meta"><a className="mono" href={runner ? taskHref(null, key, runner) : `/tasks/${model.task}`} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
           {held.flash ? <p className="warnline" role="status">{held.flash}</p> : null}
           {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /></header>
         <div className="rbody"><nav className="jump" aria-label="Sections" ref={strip}>{model.sections.map((section, i) => <a key={section.id} href={`#report-${i}`} aria-current={i === lit ? "true" : "false"}>{section.title}<span className="num">{section.count}</span></a>)}</nav>

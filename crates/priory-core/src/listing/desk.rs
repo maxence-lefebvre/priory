@@ -392,6 +392,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         crate::spend::desk_lines(db)?,
         crate::starts::desk_lines(db)?,
         crate::abbots::caps::desk_lines(db)?,
+        crate::runners::moves::off_lines(db)?,
     ]
     .concat();
     Ok(json!({
@@ -405,6 +406,7 @@ pub fn desk(db: &Connection, home: &Path, all: bool, now: Timestamp) -> rusqlite
         "caps": caps,
         "spend_caps": spend_caps,
         "reviews": crate::review::desk_lines(db)?,
+        "moves": crate::runners::moves::desk_lines(db)?,
         "keep_busy": crate::keep_busy::desk(db)?,
         "banner": stall::banner(db)?,
         "intake": outside,

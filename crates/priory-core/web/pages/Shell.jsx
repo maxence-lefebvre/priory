@@ -10,6 +10,7 @@ import { SHIPPED_LAYOUT, parts, pathOf, placed, shellOf, where } from "../frame.
 import { useDesk, useKeptAsks, useKeptTask, useKeptTasks, useLinks, useStore, useViews } from "../hooks/useData.js";
 import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
 import { useOwners } from "../hooks/useJournals.js";
+import { useBatch } from "../hooks/useBatch.js";
 import { useShortcuts } from "../hooks/useShortcuts.js";
 import { useBottomBar, useSize } from "../hooks/useScreen.js";
 import { pageTitle } from "../pages.js";
@@ -68,14 +69,16 @@ const Signed = memo(function Signed() {
   const at = useMemo(() => where(place.href), [place.href]);
   const task = useKeptTask(at.task);
   const tasks = useKeptTasks();
+  // A batch's tab says the heading its page says, from the read its page makes.
+  const batch = useBatch(at.batch ?? null).data;
   useAnnounce(desk);
   useShortcuts(at, place.trail.listUrl, firstAsk(desk));
   useEffect(() => {
     if (place.replace) replace(place.replace);
   }, [place]);
   useEffect(() => {
-    document.title = pageTitle(pathOf(place.href), { tasks: [...(tasks ?? []), task].filter(Boolean), abbots: views?.abbots });
-  }, [place.href, tasks, task, views]);
+    document.title = pageTitle(pathOf(place.href), { tasks: [...(tasks ?? []), task].filter(Boolean), abbots: views?.abbots, batch });
+  }, [place.href, tasks, task, views, batch]);
   // The frame draws at once: with the view Priory ships until the views are read, and no count until the desk is.
   const named = views?.views.default.layout;
   const layout = useMemo(() => (named ? placed(named) : SHIPPED_LAYOUT), [named]);
