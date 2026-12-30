@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub mod blocks;
 pub mod remote;
 
 /// A report a workflow writes for its task: ordered sections of rows. The latest one per task is
@@ -20,6 +21,12 @@ pub struct Report {
     pub since: String,
     /// The line the report opens with.
     pub greeting: String,
+    /// The report's title in a list, of at most 120 characters. The list falls back to `greeting`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headline: Option<String>,
+    /// One line that sums the report up, of at most 280 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
     /// The sections, in the order a front end draws them.
     pub sections: Vec<Section>,
     /// Up to 10 links to what the report's agent made for a person to read, drawn under the
@@ -37,7 +44,24 @@ pub struct Section {
     /// The number a front end shows beside the title, when it is not the number of rows.
     #[serde(default)]
     pub count: Option<u64>,
+    /// What the section holds in place of rows. Without one it holds rows. With one, `rows` is
+    /// empty in a write, and Priory fills it with rows that stand in for the block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<blocks::Kind>,
+    #[serde(default)]
     pub rows: Vec<Row>,
+    /// A stats section's numbers, at most 8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<Vec<blocks::Stat>>,
+    /// A chart section's bars or line, at most 60 points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<blocks::Chart>,
+    /// A table section's columns and cells: at most 12 columns and 2,000 cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<blocks::Table>,
+    /// A prose section's Markdown, at most 20,000 characters, untrusted like all agent text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -67,6 +91,23 @@ pub struct Row {
     #[serde(default)]
     #[schemars(length(max = 0))]
     pub comments: Vec<Value>,
+}
+
+impl Row {
+    /// A row with only `text`, as one that stands in for a block.
+    fn stand_in(text: String) -> Row {
+        Row {
+            id: None,
+            key: None,
+            text,
+            meta: None,
+            state: None,
+            owner: None,
+            time: None,
+            pick: None,
+            comments: Vec::new(),
+        }
+    }
 }
 
 /// A choice a person makes with `priory report pick`.
@@ -129,11 +170,18 @@ fn check(report: &Report) -> Result<(), String> {
         .since
         .parse::<jiff::Timestamp>()
         .map_err(|error| format!("since {:?}: {error}", report.since))?;
+    if let Some(headline) = &report.headline {
+        blocks::most("headline", headline, 120)?;
+    }
+    if let Some(line) = &report.line {
+        blocks::most("line", line, 280)?;
+    }
     let (mut sections, mut picks) = (HashSet::new(), HashSet::new());
     for section in &report.sections {
         if !sections.insert(&section.id) {
             return Err(format!("two sections have the id {:?}", section.id));
         }
+        blocks::check(section)?;
         for row in &section.rows {
             if !row.comments.is_empty() {
                 return Err(format!(
@@ -246,6 +294,11 @@ pub fn put(db: &mut Connection, task: i64, mut report: Report) -> Result<String,
             ));
         }
     }
+    for section in &mut report.sections {
+        if section.kind.is_some() {
+            section.rows = blocks::stand_ins(section);
+        }
+    }
     let text = serde_json::to_string(&report).expect("a report serializes");
     let revision: i64 = tx
         .query_row(
@@ -317,19 +370,23 @@ pub(crate) fn show_local(db: &Connection, task: Option<i64>) -> rusqlite::Result
 }
 
 /// Every task's report on any runner, newest first in the order `show` picks the latest: its
-/// task, date, greeting and when it was written. Another runner's report has the task
+/// task, date, greeting, headline (its greeting when it has none), line and when it was written. Another runner's report has the task
 /// `<runner>:<number>`, and its `runner` and `key`.
 pub fn list(db: &Connection) -> rusqlite::Result<Value> {
     crate::listing::rows(
         db,
         &format!(
-            "SELECT task, date, greeting, put, runner, key FROM (
+            "SELECT task, date, greeting, coalesce(headline, greeting) AS headline, line, put,
+               runner, key FROM (
                SELECT task, json_extract(report, '$.date') AS date,
-                 json_extract(report, '$.greeting') AS greeting, put, NULL AS runner, NULL AS key,
+                 json_extract(report, '$.greeting') AS greeting,
+                 json_extract(report, '$.headline') AS headline,
+                 json_extract(report, '$.line') AS line, put, NULL AS runner, NULL AS key,
                  task AS number
                FROM reports
                UNION ALL SELECT runner || ':' || task, json_extract(report, '$.date'),
-                 json_extract(report, '$.greeting'), put, runner, key, task
+                 json_extract(report, '$.greeting'), json_extract(report, '$.headline'),
+                 json_extract(report, '$.line'), put, runner, key, task
                FROM remote_reports)
              ORDER BY {}",
             remote::NEWEST

@@ -12,7 +12,17 @@ const now = Date.parse("2026-11-20T08:30:00Z");
 const rows = (view) => view.sections.flatMap((section) => section.rows);
 
 test("sections keep the report's own order", () => {
-  assert.deepEqual(dossier(read, { now }).sections.map((section) => section.id), ["reading", "slack", "sentry", "agree", "blocked", "moved"]);
+  assert.deepEqual(dossier(read, { now }).sections.map((section) => section.id), ["reading", "slack", "sentry", "agree", "blocked", "moved", "numbers", "ci", "spend", "notes"]);
+});
+
+test("a block section that this view does not draw shows the rows that stand in for it", () => {
+  const blocks = dossier(read, { now }).sections.slice(6).map((section) => [section.id, section.count, section.rows.map((row) => row.text)]);
+  assert.deepEqual(blocks, [
+    ["numbers", 2, ["Open PRs: 41 (was 35)", "CI median: 9 min (was 12 min)"]],
+    ["ci", 4, ["Mon: 12 min (was 11 min)", "Tue: 10 min (was 12 min)", "Wed: 9 min (was 10 min)", "Median run of the main branch"]],
+    ["spend", 2, ["web · $12.40", "api · $3.50"]],
+    ["notes", 1, ["The cache review waits on **one** answer: ship it today or after the freeze."]],
+  ]);
 });
 
 test("a pick is open with its options, agreed once chosen, and applied once the workflow says so", () => {

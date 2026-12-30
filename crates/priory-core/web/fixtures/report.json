@@ -2,6 +2,8 @@
   "report": {
     "date": "2026-11-20",
     "greeting": "Bonjour, Sam",
+    "headline": "Two fixes ship today, one pick waits",
+    "line": "CI is faster than Monday and the cache review is the one thing to decide.",
     "revision": 3,
     "sections": [
       {
@@ -212,6 +214,196 @@
           }
         ],
         "title": "Moved"
+      },
+      {
+        "count": null,
+        "id": "numbers",
+        "kind": "stats",
+        "rows": [
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "Open PRs: 41 (was 35)",
+            "time": null
+          },
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "CI median: 9 min (was 12 min)",
+            "time": null
+          }
+        ],
+        "stats": [
+          {
+            "better": "down",
+            "label": "Open PRs",
+            "previous": 35,
+            "unit": null,
+            "value": 41
+          },
+          {
+            "better": "down",
+            "label": "CI median",
+            "previous": 12,
+            "unit": "min",
+            "value": 9
+          }
+        ],
+        "title": "Numbers"
+      },
+      {
+        "chart": {
+          "form": "bars",
+          "labels": [
+            "Mon",
+            "Tue",
+            "Wed"
+          ],
+          "note": "Median run of the main branch",
+          "previous": [
+            11,
+            12,
+            10
+          ],
+          "unit": "min",
+          "values": [
+            12,
+            10,
+            9
+          ]
+        },
+        "count": null,
+        "id": "ci",
+        "kind": "chart",
+        "rows": [
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "Mon: 12 min (was 11 min)",
+            "time": null
+          },
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "Tue: 10 min (was 12 min)",
+            "time": null
+          },
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "Wed: 9 min (was 10 min)",
+            "time": null
+          },
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "Median run of the main branch",
+            "time": null
+          }
+        ],
+        "title": "CI time"
+      },
+      {
+        "count": null,
+        "id": "spend",
+        "kind": "table",
+        "rows": [
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "web · $12.40",
+            "time": null
+          },
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "api · $3.50",
+            "time": null
+          }
+        ],
+        "table": {
+          "cells": [
+            [
+              "web",
+              "$12.40"
+            ],
+            [
+              "api",
+              "$3.50"
+            ]
+          ],
+          "columns": [
+            {
+              "align": null,
+              "title": "Repo"
+            },
+            {
+              "align": "right",
+              "title": "Cost"
+            }
+          ]
+        },
+        "title": "Spend"
+      },
+      {
+        "count": null,
+        "id": "notes",
+        "kind": "prose",
+        "rows": [
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
+            "text": "The cache review waits on **one** answer: ship it today or after the freeze.",
+            "time": null
+          }
+        ],
+        "text": "The cache review waits on **one** answer: ship it today or after the freeze.",
+        "title": "Notes"
       }
     ],
     "since": "2026-11-19T17:00:00Z",

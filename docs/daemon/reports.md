@@ -13,7 +13,7 @@ comments on them, as [runners.md](runners.md#every-runners-reports) explains.
 ## Write a report
 
 An agent step calls the `report` tool
-([tools.md](../reference/tools.md#reportdate-since-greeting-sections-links)). A code step or a script
+([tools.md](../reference/tools.md#reportdate-since-greeting-headline-line-sections-links)). A code step or a script
 runs `priory report put TASK FILE`, or `-` for stdin. `docs/schemas/report.json` is the JSON Schema
 of the shape. A short example:
 
@@ -52,11 +52,68 @@ Priory checks the shape first and refuses a bad one with the reason, storing not
 - a pick that keeps a choice its new options drop;
 - a pick with no options, or whose `recommended`, `requests` or `asks` key is not one of its
   options, or an option that both requests a task and acts on an ask;
-- a row whose `comments` is not empty: Priory fills it with the row's threads.
+- a row whose `comments` is not empty: Priory fills it with the row's threads;
+- a block that breaks a rule of [Blocks](#blocks), or a `headline` over 120 characters or a `line`
+  over 280.
+
+A report may carry a `headline`, its title in the list of reports, and a `line` that sums it up.
+`priory report list` and `GET /api/reports` return both, with the `greeting` as the headline of a
+report that has none.
 
 Each write replaces the task's report and raises its revision by one. A write keeps the choice
 already made on each pick, by pick id, whatever `chosen` it carries, and keeps its `applied` when
 the write leaves `applied` empty.
+
+## Blocks
+
+A section holds rows, or one block named by its `kind`: `stats`, `chart`, `table` or `prose`. A
+section without a `kind` holds rows, so every report written before blocks reads the same.
+
+```json
+{ "id": "ci", "title": "CI time", "kind": "chart",
+  "chart": { "form": "bars", "labels": ["Mon", "Tue"], "values": [12, 9], "previous": [10, 11],
+             "unit": "min", "note": "Median run of the main branch" } }
+```
+
+| Kind | Field | Holds | Limit |
+| ---- | ----- | ----- | ----- |
+| `stats` | `stats` | numbers, each `{label, value, previous?, unit?, better?}` | 1 to 8 numbers |
+| `chart` | `chart` | `{form, labels, values, previous?, unit?, note?}`, `form` `bars` or `line` | 1 to 60 points |
+| `table` | `table` | `{columns: [{title, align?}], cells: [[text]]}` | 1 to 12 columns, 2,000 cells of 500 characters |
+| `prose` | `text` | Markdown | 20,000 characters |
+
+A label or a column title holds at most 80 characters, a chart's label 40, a unit 16 and a note
+280. `previous` holds the last report's values, or null when there is none. `better` is `up` or
+`down` when a rise or a fall of the number is good, and null when neither is. `align` is `left`,
+`right` or `center`, and `left` when unset.
+
+Each limit stands for a reason. Eight numbers still read at a glance. Sixty bars of at least 4 px
+fit a 390 px phone. Twelve columns are what a phone shows before a table scrolls sideways. The cell
+and prose limits keep a report of several blocks well under the 512 KB that another runner's report
+carries whole ([runners.md](runners.md#every-runners-reports)). A longer text belongs in a link.
+
+Priory refuses, naming the section:
+
+- a `kind` it does not know;
+- a block over its limit;
+- a value that is not a finite number, and a `values` or `previous` list whose length is not the
+  number of `labels`;
+- a table row whose number of cells is not the number of columns;
+- a block field in a section of another kind, or in one without a `kind`;
+- a block section whose `rows` is not empty.
+
+Values are numbers and cells are text, never a picture or markup. Prose is Markdown that an agent
+wrote, so a web view draws it as untrusted agent text ([markdown.md](markdown.md)).
+
+### Older readers
+
+Priory fills a block section's `rows` with rows that stand in for it: a row per number or chart
+point, such as `Open PRs: 41 (was 35)`, a row per table row with its cells joined by ` · `, and one
+row with the prose. A web view that knows blocks draws the block and leaves those rows out. An older
+web view, and an older runner that mirrors the report, read only `rows`, so they show the stand-ins
+and the rest of the report as before. The stand-ins have no `id`, so they take no pick and no
+comment. `priory report show` prints a block as text: each number or point on a line, a table in
+aligned columns, and prose line by line.
 
 ## Pick an option
 

@@ -59,7 +59,13 @@ fn stderr(exit: &Exit) -> String {
 #[test]
 fn a_report_put_on_a_runner_shows_on_a_view_only_machine_whose_pick_lands_on_the_runner() {
     let (a, _laptop, ask, address) = asked_on_a_viewed("view-only-reports");
-    put(&a, &report(&ask, "Ship the cache today?"));
+    let mut written = report(&ask, "Ship the cache today?");
+    written["headline"] = json!("The cache ships");
+    written["sections"].as_array_mut().unwrap().push(json!({
+        "id": "ci", "title": "CI", "kind": "chart",
+        "chart": { "form": "bars", "labels": ["Mon", "Tue"], "values": [3, 4] }
+    }));
+    put(&a, &written);
 
     let shown = viewed(&address, |report| report["revision"] == 1);
     let (_, listed) = runner_http(&address, "GET", "/api/reports", "");
@@ -96,6 +102,9 @@ fn a_report_put_on_a_runner_shows_on_a_view_only_machine_whose_pick_lands_on_the
         own["report"]["sections"][0]["rows"][0]["pick"]["chosen"],
         "Not today"
     );
+    assert_eq!(mirrored["sections"][1], own["report"]["sections"][1]);
+    assert_eq!(mirrored["sections"][1]["rows"][1]["text"], "Tue: 4");
+    assert_eq!(listed["reports"][0]["headline"], "The cache ships");
 }
 
 #[test]
