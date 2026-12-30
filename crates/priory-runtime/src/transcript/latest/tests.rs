@@ -271,7 +271,7 @@ fn latest_cost() {
     let timed = |name: &str, read: &mut dyn FnMut()| {
         let best = (0..3)
             .map(|_| {
-                let started = std::time::Instant::now();
+                let started = crate::clock::stopwatch();
                 read();
                 started.elapsed()
             })
