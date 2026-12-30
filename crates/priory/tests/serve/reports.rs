@@ -17,6 +17,13 @@ fn a_report_put_from_a_file_reads_back_in_its_order_with_its_task_and_revision()
     let mut expected = report();
     expected["task"] = json!(1);
     expected["revision"] = json!(1);
+    expected["writer"] =
+        json!({ "abbot": null, "trigger": "cli", "source": "cli", "workflow": "implement" });
+    expected["series"] = json!(null);
+    expected["picks"] = json!({ "open": 1, "total": 1 });
+    expected["comments_open"] = json!(0);
+    expected["older"] = json!(null);
+    expected["newer"] = json!(null);
     assert_eq!(setup.shown(&[])["report"], expected);
     assert_eq!(setup.shown(&["1"])["report"], expected);
 }
@@ -132,6 +139,48 @@ fn report_list_names_every_report_newest_first_as_its_endpoint_returns_them() {
     );
     assert!(listed["revision"].is_i64());
     assert_eq!(api(&address, "/api/reports"), listed);
+}
+
+#[test]
+fn report_list_keeps_one_series_or_one_abbot_as_its_endpoint_does() {
+    let mut setup = Setup::new("report-list-filters", SERVE);
+    setup.seed();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute(
+        "UPDATE tasks SET trigger = 'morning', labels = '{\"abbot\":\"wren\"}' WHERE id = 2",
+        [],
+    )
+    .unwrap();
+    succeeded(&setup.put("2", &report()));
+    let mut other = report();
+    other["sections"][0]["rows"][0]["pick"]["id"] = json!("2026-11-20_sentry_other");
+    succeeded(&setup.put("1", &other));
+    let address = setup.start(&["serve", &setup.factory()]);
+    let listed = |args: &[&str]| -> Value {
+        let listed = setup.priory(&[&["report", "list", "--json"], args].concat());
+        succeeded(&listed);
+        serde_json::from_slice(&listed.stdout).unwrap()
+    };
+    let tasks = |listed: &Value| -> Vec<Value> {
+        let reports = listed["reports"].as_array().unwrap();
+        reports.iter().map(|head| head["task"].clone()).collect()
+    };
+
+    let series = listed(&["--series", "trigger/morning"]);
+    let abbot = listed(&["--abbot", "wren"]);
+
+    assert_eq!(
+        (tasks(&series), tasks(&abbot)),
+        (vec![json!(2)], vec![json!(2)])
+    );
+    assert_eq!(series["reports"][0]["writer"]["abbot"]["id"], "wren");
+    assert_eq!(
+        api(&address, "/api/reports?series=trigger%2Fmorning"),
+        series
+    );
+    assert_eq!(api(&address, "/api/reports?abbot=wren"), abbot);
+    assert_eq!(tasks(&listed(&["--abbot", "nobody"])), Vec::<Value>::new());
+    assert_eq!(get(&address, "/api/reports?unread=1", Some(TOKEN)).0, 400);
 }
 
 #[test]

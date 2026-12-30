@@ -78,10 +78,10 @@ const Flow = memo(function Flow({ workflow, paths, irreversible }) {
 export const Flows = memo(function Flows() {
   const { size } = usePlace();
   const { data: flows, error, refetch } = useFlows();
-  const head = size === "compact" ? <><BackTop href="/menu?group=workflows" label="Settings" /><div className="lhead"><h1>Flows</h1></div></>
-    : <TitleBar title="Flows" back={{ href: "/menu?group=workflows", label: "Settings" }}>{flows ? <span className="meta">{plural(flows.workflows.length, "workflow")}</span> : null}</TitleBar>;
+  const head = size === "compact" ? <><BackTop href="/menu?group=workflows" label="Settings" /><div className="lhead"><h1>Workflows</h1></div></>
+    : <TitleBar title="Workflows" back={{ href: "/menu?group=workflows", label: "Settings" }}>{flows ? <span className="meta">{plural(flows.workflows.length, "workflow")}</span> : null}</TitleBar>;
   let body;
-  if (!flows) body = <Panel label="Flows"><PageState what="the flows" error={error} onRetry={() => refetch()} /></Panel>;
-  else body = <Panel label="Flows"><div className="scroll">{flows.workflows.length ? <><Legend />{flows.workflows.map((workflow) => <Flow key={workflow.name} workflow={workflow} paths={flows.paths} irreversible={flows.irreversible} />)}</> : <p className="empty">This factory has no workflows. Add one under <code>workflows/</code>.</p>}</div></Panel>;
+  if (!flows) body = <Panel label="Workflows"><PageState what="the workflows" error={error} onRetry={() => refetch()} /></Panel>;
+  else body = <Panel label="Workflows"><div className="scroll">{flows.workflows.length ? <><Legend />{flows.workflows.map((workflow) => <Flow key={workflow.name} workflow={workflow} paths={flows.paths} irreversible={flows.irreversible} />)}</> : <p className="empty">This factory has no workflows. Add one under <code>workflows/</code>.</p>}</div></Panel>;
   return <div className={listClass(size, "list")}>{head}{body}</div>;
 });

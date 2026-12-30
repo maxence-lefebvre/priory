@@ -6,6 +6,7 @@ import { HOLD } from "../hold.js";
 import { keyOf } from "../queries.js";
 import { liveRuns } from "../reads/live.js";
 import { runbooks } from "../reads/runbooks.js";
+import { history } from "../router.js";
 import { Work, moving } from "./Work.jsx";
 
 // Work By turn over seeded reads, whose reads never answer: each party's tasks with long titles and
@@ -63,6 +64,33 @@ export const ByTurn = {};
 
 /** A held task picked: its turn, its conditions and its acts in the reader. */
 export const Picked = { args: { href: "/work?view=turn&task=73" } };
+
+const LONG = "Ship the VAT number on every invoice, credit note and receipt that leaves the payments service";
+/** The reader's title stops short of Close, and Esc closes the reader with the focus on the page itself. */
+export const PickedEsc = {
+  args: { href: "/work?view=turn&task=73" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { seed: seeded(TASKS.map((each) => (each.id === 73 ? { ...each, title: LONG } : each))) },
+  play: async ({ canvasElement }) => {
+    const pane = await waitFor(() => {
+      const found = canvasElement.querySelector(".wpane h1");
+      expect(found?.textContent).toBe(LONG);
+      return found.closest(".wpane");
+    });
+    const close = pane.querySelector(".wclose").getBoundingClientRect();
+    for (const line of pane.querySelectorAll(".ask.task > *")) {
+      const box = line.getBoundingClientRect();
+      const below = box.top >= close.bottom || box.bottom <= close.top;
+      await expect(below || box.right <= close.left).toBe(true);
+    }
+    history.replace("/work?view=turn&task=73");
+    document.activeElement?.blur?.();
+    await expect(document.activeElement).toBe(document.body);
+    await userEvent.keyboard("{Escape}");
+    // The story's frame keeps its address, so the close shows in the router's.
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("task")).toBeNull());
+  },
+};
 
 export const Empty = { parameters: { seed: seeded([], { queue: { ...QUEUE, ended: [], up_next: [], lanes: [] } }) } };
 

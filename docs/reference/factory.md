@@ -40,6 +40,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `mcp` | table of tables | no | What a person states about each MCP server or connector an investigator names, by its name. |
 | `memories` | table | no | The memories repository whose memories every run gets, after the kit's and before the factory's own. |
 | `memory` | table | no | How long a gated command waits for memory; no limit when unset. |
+| `moves` | table | no | When a task that waits for room moves to a runner that has some; no task moves when unset. A runner file's own `[moves]` replaces it for that machine. Set it only once every machine of the factory runs this release, view-only ones too: an older release refuses the unknown key and so the whole factory. |
 | `name` | string | yes | The factory's name. |
 | `notify` | table | no | Notifications besides Web Push; no desktop notification when unset. |
 | `patterns` | table | no | When a failure pattern shows on the desk, and whether review comments judge steps; from 2 tasks, and no comment verdicts, when unset. |
@@ -365,7 +366,7 @@ the diocese, where the intake runs apart from the runners.
 | Publish | the source events, `factory.*` messages and `priory.task.requested.cli`. Never an answer, claim, give, hold, alive message or other `priory.*` message |
 | Move the cursor of | `priory.intake` only |
 | Insert into | the `output`, `id`, `published` and `message` columns, never `seq` |
-| Hold | at most 3 connections at once: the intake's one, and two spare for a restart |
+| Hold | at most 3 connections at once: the poll's, the one its `pre` scripts publish on in turn, and one spare for a restart |
 
 The SQL turns on row security on both tables, adds a policy that leaves every other role's access
 as it was, and adds restrictive policies for `ROLE`. The tables' owner skips row security. Running it again
@@ -696,6 +697,20 @@ See [sessions.md](../daemon/sessions.md#kept-runs).
 | --- | ---- | -------- | ------- |
 | `idle` | duration | no | How long a kept run may stay idle before its process stops, such as `8h`; 8 hours when unset. |
 | `max` | integer, at least 0 | no | The most kept runs a runner holds at once; past it, the longest idle process stops. 2 when unset. |
+<!-- /keys -->
+
+## `[moves]`
+
+With several runner files, a queued task that never started and waits for room on its runner moves
+to a runner with room. Without the table, no task moves. A runner file's `[moves]` replaces this
+one on that machine. See [runners.md](../daemon/runners.md#moving-a-task-to-a-runner-with-room).
+
+<!-- keys: Moves -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `offer` | boolean | no | Whether this runner offers its tasks at all; true when unset. Set it to false in a runner file to keep that machine's tasks where they are, while it still takes others' offers. |
+| `offer_after` | duration | no | How long a task that never started waits for room without a break before its runner offers it to a runner with room; `"10m"` when unset. |
+| `prefer_clones` | boolean | no | Whether a runner that has a clone of the task's repository gets the offer before one that has none; true when unset. |
 <!-- /keys -->
 
 ## `[links]`
