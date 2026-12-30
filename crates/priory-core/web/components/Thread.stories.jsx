@@ -1,3 +1,5 @@
+import { expect, waitFor, within } from "storybook/test";
+import { tap } from "../.storybook/hands.js";
 import { threadOf } from "../activity.js";
 import { Thread } from "./Thread.jsx";
 import { Dock, TaskHead, openOf } from "../pages/TaskPage.jsx";
@@ -110,5 +112,23 @@ export const CarriedApproval = {
       results: [{ run: 101, step: "plan", outcome: "passed", summary: "Plan the retry queue: a table and one column.", created: ago(12), links: [] }],
       plan_carried: [{ step: "approve-plan", target: "implement", ask_id: "893", ask: 893, at: ago(12), line: "Plan approved in ask 893 on 26 Dec, unchanged", broken: false }],
     },
+  },
+};
+
+const SLOW = Array.from({ length: 7 }, (_, at) => ({ path: `/api/v1/item/${at}`, p95_ms: 300 + at * 17, budget_ms: 250 }));
+const PROBE = { id: 9, step: "probe", action: "run", status: "found", created: ago(5), result: { outcome: "found", summary: "Eleven endpoints answer slower than their budget. <b>not bold</b>", slow: SLOW } };
+const CLEAN = { id: 10, step: "probe-docs", action: "run", status: "clean", created: ago(4), result: { outcome: "clean", checked: 148 } };
+
+/** A run step's JSON result: its summary as plain text, and the object in a closed fold that opens to scroll inside its box. */
+export const CodeStepResult = {
+  args: { width: 390, task: { ...TASK, steps: [PROBE, CLEAN, { id: 11, step: "open-pr", action: "open-pr", status: "opened", created: ago(3), result: null }] } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getByText("Eleven endpoints answer slower than their budget. <b>not bold</b>")).toBeVisible();
+    await expect(page.getByText("4 lines, 4 words")).toBeVisible();
+    const fold = page.getAllByText("JSON result")[0];
+    await tap(fold);
+    await waitFor(() => expect(page.getByLabelText("JSON result of probe")).toBeVisible());
+    await expect(page.queryByText(/open-pr, opened/)).toBeNull();
   },
 };

@@ -2256,6 +2256,12 @@ person scrolls, touches or types. With no entry named, it opens at its top.
   says. It opens with the issue and the brief, then each run, result, answered ask and event, in
   time order, then the progress and the pull request, the terminal, the prompts not typed yet, and
   the open asks last.
+- A code step that stored a JSON result is an entry at its time: its state tile, "probe, found"
+  and "Code step" after a `terminal` icon in `--text-3`, with no box. The object's `summary` string
+  follows as plain text, never Markdown, since a program wrote it. The whole object sits in a closed
+  fold drawn as a `:::details` row, "JSON result" with "4 lines, 4 words", which opens to the
+  object as indented JSON in mono on `--raised`, at most 24 lines tall, scrolling inside its box.
+  A step that stored no object has no entry: a stopped task's card shows its error.
 - An answered entry's question links its ask's page. An answer a person gave takes the "Yours"
   mark, "Answered by a person"; auto's, autopilot's, a lead agent's and a session's take the double
   chevron. An answer with no recorded author reads "Answered". A withdrawn ask is an entry too:
