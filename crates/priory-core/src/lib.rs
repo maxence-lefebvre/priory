@@ -12,6 +12,7 @@ pub mod breaker;
 pub mod bulk;
 mod calls;
 pub mod capture;
+pub mod clock;
 mod closed_issue;
 pub mod cloud;
 pub mod command;
