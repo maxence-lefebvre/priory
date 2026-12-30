@@ -6,7 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 // The data modules read the device's storage and the page as they load.
 const sheet = { addEventListener() {}, scrollIntoView() {}, open: false };
 Object.assign(globalThis, {
-  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  localStorage: { kept: new Map([["priory.drafts.answers", JSON.stringify([[7, "use staging-c"]])]]), getItem(key) { return this.kept.get(key) ?? null; }, setItem(key, value) { this.kept.set(key, value); }, removeItem(key) { this.kept.delete(key); } },
   document: { hidden: false, addEventListener() {}, getElementById: () => sheet, querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {} } },
   addEventListener() {},
   location: { origin: "http://localhost" },
@@ -483,4 +483,22 @@ test("an open ask with links asks to open them first, and a decided one shows th
     assert.match(html, /<span class="ltitle">Review<\/span>/, id);
     assert.doesNotMatch(html, /Open these before you answer/, id);
   }
+});
+
+test("a written draft comes back after a reload with its box open, and goes once it is sent", () => {
+  assert.equal(answers.get().drafts.get(7), "use staging-c");
+  assert.equal(answers.get().writing.has(7), true);
+  answers.set({ ...answers.get(), drafts: new Map(answers.get().drafts).set(8, "skip it") });
+  assert.equal(localStorage.getItem("priory.drafts.answers"), JSON.stringify([[7, "use staging-c"], [8, "skip it"]]));
+  answers.set({ ...answers.get(), drafts: new Map(), writing: new Set() });
+  assert.equal(localStorage.getItem("priory.drafts.answers"), null);
+});
+
+test("L puts the open ask off for 1 h, as Later does on the Desk, and S is left to Say", async () => {
+  const { go } = await import("../router.js");
+  go("/asks/3");
+  assert.equal(asksKey({ key: "s" }), false, "S is not the ask's");
+  assert.equal(asksKey({ key: "l" }), true, "L is the ask's Later");
+  go("/work");
+  assert.equal(asksKey({ key: "l" }), false, "with no ask on screen L is not the ask's");
 });

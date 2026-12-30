@@ -644,8 +644,8 @@ fn a_file_at_243_gains_one_guide_per_head_and_the_release_before_still_opens_it(
 }
 
 #[test]
-fn a_file_at_273_gains_action_results_and_the_release_before_still_opens_it() {
-    let mut db = at(273);
+fn a_file_at_274_gains_action_results_and_the_release_before_still_opens_it() {
+    let mut db = at(274);
     db.execute_batch(
         "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
            VALUES (1, 'k', 'w', 'probe', 'ready', 'cli', 'e');
@@ -656,9 +656,9 @@ fn a_file_at_273_gains_action_results_and_the_release_before_still_opens_it() {
     apply(&mut db, false).unwrap();
 
     assert_eq!(
-        floor_after(273, 230),
+        floor_after(274, 230),
         230,
-        "274 keeps the oldest schema that opens it"
+        "275 keeps the oldest schema that opens it"
     );
     db.execute(
         "INSERT INTO action_results (action, generation, object) VALUES (5, 0, '{\"outcome\":\"found\"}')",

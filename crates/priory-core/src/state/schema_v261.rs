@@ -366,9 +366,64 @@ pub(super) const SCHEMA_273: &str = concat!(
 "
 );
 
+// Moves of a task that waits for room (docs/daemon/runners.md#moving-a-task-to-a-runner-with-room):
+// the open offer of each key every runner read and the claim that answered it, the wants this
+// runner answered, the declines it got, since when each of its tasks waits for room, and each
+// move a task of this runner made, out or in.
+pub(super) const SCHEMA_274: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS task_offers (
+  key        TEXT PRIMARY KEY,
+  offer      TEXT NOT NULL,
+  owner      TEXT NOT NULL,
+  dest       TEXT NOT NULL,
+  generation INTEGER,
+  at         TEXT NOT NULL,
+  claim      INTEGER,
+  data       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS offer_answers (
+  want  TEXT PRIMARY KEY,
+  offer TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS offer_consents (
+  key   TEXT PRIMARY KEY,
+  task  INTEGER NOT NULL,
+  offer TEXT NOT NULL,
+  says  TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS offer_declines (
+  key    TEXT NOT NULL,
+  runner TEXT NOT NULL,
+  at     TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  PRIMARY KEY (key, runner)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS room_waits (
+  task  INTEGER PRIMARY KEY,
+  since TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_moves (
+  task   INTEGER PRIMARY KEY,
+  key    TEXT NOT NULL,
+  src    TEXT NOT NULL,
+  dst    TEXT NOT NULL,
+  waited INTEGER NOT NULL,
+  why    TEXT NOT NULL,
+  at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS moves_off (
+  id     INTEGER PRIMARY KEY CHECK (id = 1),
+  runner TEXT NOT NULL
+);
+",
+    counts!("task_moves", "moves_off"),
+    "PRAGMA user_version = 274;
+"
+);
+
 // The JSON object a `run` action with `result = "json"` printed as its last line, by action, and
 // the task's generation it belongs to (docs/daemon/tools.md#a-json-result).
-pub(super) const SCHEMA_274: &str = concat!(
+pub(super) const SCHEMA_275: &str = concat!(
     "CREATE TABLE IF NOT EXISTS action_results (
   action     INTEGER PRIMARY KEY,
   generation INTEGER NOT NULL,
@@ -376,6 +431,6 @@ pub(super) const SCHEMA_274: &str = concat!(
 );
 ",
     bumps!("action_results"),
-    "PRAGMA user_version = 274;
+    "PRAGMA user_version = 275;
 "
 );

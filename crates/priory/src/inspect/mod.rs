@@ -1,6 +1,7 @@
 //! The inspect commands: trace, recap, costs, grades, runs, eval and evidence.
 
 pub(super) mod bench;
+pub(super) mod cases;
 pub(super) mod improve;
 pub(super) mod reports;
 pub(super) mod score;
