@@ -2,7 +2,6 @@
 
 use super::{DEBATE_TURN, SUBAGENT, Trace};
 use herdr_bus::Message;
-use jiff::Timestamp;
 use priory_intake::intake::{self, STEP_COST};
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Value, json};
@@ -122,7 +121,7 @@ pub(crate) fn send(
     });
     let message = Message::new(STEP_COST, cost)
         .id(id)
-        .time(intake::now().unwrap_or_else(|_| Timestamp::now()))
+        .time(intake::now().unwrap_or_else(|_| priory_runtime::clock::wall()))
         .subject(key.unwrap_or(runner));
     crate::runners::send(tx, &message)
 }
