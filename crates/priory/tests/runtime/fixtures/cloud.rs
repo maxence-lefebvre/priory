@@ -616,7 +616,7 @@ impl Setup {
 
 pub(crate) fn an_ask() -> serde_json::Value {
     json!({ "question": "Ship the widget?", "options": ["yes", "no"], "recommendation": "yes",
-        "tradeoff": "It adds a box." })
+        "tradeoff": "It adds a box.", "rationale": "The person knows the page." })
 }
 
 impl Setup {

@@ -40,6 +40,9 @@ fn checked(
     Ok((confidence, rationale))
 }
 
+/// Why the tool refuses an ask with options that states neither a confidence nor a rationale.
+const UNSTATED: &str = "an ask with options needs a confidence: add confidence (high, medium or low) and a one-line rationale on why. With no preference, leave confidence out, and say why in rationale";
+
 /// What may follow an option, then a space, to start the why an agent wrote after it. An em
 /// dash or a bracket after a space starts one too.
 const SEPARATORS: [&str; 5] = [":", ",", ";", ".", " -"];
@@ -160,6 +163,9 @@ pub(super) fn ask(
             stated,
             why,
         } = confidence(arguments, &options, text(arguments, "recommendation")?)?;
+        if !options.is_empty() && stated == (None, None) {
+            return Err(UNSTATED.to_owned());
+        }
         let links = crate::links::check(&arguments["links"], &crate::evidence::secrets(factory))?;
         let review = match &arguments["review"] {
             Value::Null => false,
