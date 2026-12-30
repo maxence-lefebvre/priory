@@ -1333,19 +1333,9 @@ impl Shuffle {
     }
 }
 
-/// A new state file, made once in the process, since its schema takes a second to create.
+/// A new state file, made once for every test process, since its schema takes a second to create.
 fn template() -> &'static Path {
-    static TEMPLATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    TEMPLATE.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("priory-shuffled-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("a folder");
-        let path = dir.join("template.db");
-        let _ = std::fs::remove_file(&path);
-        let db = state::open_at(&path).expect("the template opens");
-        db.pragma_update(None, "journal_mode", "DELETE")
-            .expect("the template leaves WAL");
-        path
-    })
+    state::template()
 }
 
 /// A hook line of the run in `session`, with no text.

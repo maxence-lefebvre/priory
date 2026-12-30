@@ -37,3 +37,4 @@ brotli.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+rusqlite = { workspace = true, features = ["backup"] }

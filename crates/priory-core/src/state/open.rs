@@ -460,10 +460,77 @@ pub(crate) fn in_memory() -> Result<Connection, String> {
     Ok(db)
 }
 
-/// A state in memory with every migration applied, for unit tests.
+/// A state in memory with every migration applied, for unit tests: a copy of the template.
 #[cfg(test)]
 pub(crate) fn memory() -> Connection {
-    in_memory().expect("an in-memory state opens and migrates")
+    let mut db = Connection::open_in_memory().expect("an in-memory state opens");
+    let copied = db.restore(
+        rusqlite::MAIN_DB,
+        template(),
+        None::<fn(rusqlite::backup::Progress)>,
+    );
+    // A run of another build may have removed a template it judged a day old.
+    if copied.is_err() {
+        return in_memory().expect("an in-memory state opens and migrates");
+    }
+    db.set_transaction_behavior(TransactionBehavior::Immediate);
+    db
+}
+
+/// A new state file with every migration applied, which the first test process of this schema
+/// makes and every later one copies, so a test pays only for its own work.
+#[cfg(test)]
+pub(crate) fn template() -> &'static std::path::Path {
+    static TEMPLATE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        use std::hash::{Hash, Hasher};
+        let mut schema = std::hash::DefaultHasher::new();
+        (VERSION, MIGRATIONS).hash(&mut schema);
+        let name = format!("priory-state-template-{:016x}.db", schema.finish());
+        let path = std::env::temp_dir().join(name);
+        if Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .and_then(|db| db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0)))
+            .is_ok_and(|version| version != 0)
+        {
+            let _ = std::fs::File::options()
+                .append(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(priory_runtime::clock::system()));
+            return path;
+        }
+        let made = path.with_extension(format!("{}.new", std::process::id()));
+        let _ = std::fs::remove_file(&made);
+        let mut db = Connection::open(&made).expect("the template opens");
+        apply(&mut db, true).expect("the template migrates");
+        drop(db);
+        std::fs::rename(&made, &path).expect("the template takes its name");
+        // Another schema's template that no run touched for a day is a build long gone.
+        let day = std::time::Duration::from_secs(86_400);
+        for entry in std::fs::read_dir(std::env::temp_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let old = entry
+                .metadata()
+                .and_then(|file| file.modified())
+                .is_ok_and(|at| {
+                    priory_runtime::clock::system()
+                        .duration_since(at)
+                        .unwrap_or_default()
+                        > day
+                });
+            if old
+                && entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("priory-state-template-")
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        path
+    })
 }
 
 /// The steps of SQLite's plan for `sql`, for unit tests.
