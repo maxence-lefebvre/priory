@@ -8,8 +8,13 @@ pub(crate) const OWN_GIT: &str = "PRIORY_GIT";
 /// Git in `dir`, as Priory runs it on a clone or a worktree. It runs no hook and no file system
 /// monitor, since a jailed agent can write both into the clone it shares with the host. A program
 /// the clone's configuration names, such as a content filter, is a run's own on the daemon's socket.
+/// It takes no repository from its environment, as git sets one for an alias or a hook it runs:
+/// such a variable wins over `-C`, and would point a checkout at another repository's files.
 pub fn git(dir: &Path) -> Command {
     let mut command = Command::new("git");
+    for name in ANOTHER_REPOSITORY {
+        command.env_remove(name);
+    }
     command
         .env(OWN_GIT, std::process::id().to_string())
         .env(crate::peer::COMMAND, "git")

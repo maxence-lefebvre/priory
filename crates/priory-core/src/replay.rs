@@ -834,6 +834,7 @@ mod tests {
                 labels: vec![],
             },
             spent,
+            mined: None,
         }
     }
 

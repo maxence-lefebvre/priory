@@ -20,7 +20,12 @@ impl Shuffle {
             memory_total: 64 * GB,
             disk_free: 1 << 40,
             disk_total: 1 << 40,
-            load: 0.0,
+            // A full runner of a move shuffle has no room: its load is past any ceiling.
+            load: if self.moving.as_ref().is_some_and(|moving| moving.full) {
+                1_000.0
+            } else {
+                0.0
+            },
             cpus: 64,
         }
     }

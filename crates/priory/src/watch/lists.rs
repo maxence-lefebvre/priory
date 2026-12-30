@@ -434,6 +434,9 @@ pub(crate) fn listed(verb: &str, mut args: Vec<String>) -> ExitCode {
                 for review in value["reviews"].as_array().into_iter().flatten() {
                     banner(review.as_str().unwrap_or_default());
                 }
+                for moved in value["moves"].as_array().into_iter().flatten() {
+                    banner(moved.as_str().unwrap_or_default());
+                }
                 for line in value["keep_busy"]["lines"].as_array().into_iter().flatten() {
                     banner(line.as_str().unwrap_or_default());
                 }

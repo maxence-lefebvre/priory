@@ -318,7 +318,7 @@ test("each abbot's turn says what waits on the person, why it waits, what it doe
   const asleep = { ...ASLEEP, automations: [STANDUP, { ...STANDUP, trigger: "abbot-bonjour-compact", next: "2026-12-19T04:00:00Z" }] };
   assert.equal(turnOf(asleep, now).words, `It has not woken yet. Next wake ${new Date(STANDUP.next).toLocaleDateString("en", { weekday: "short" })} ${new Date(STANDUP.next).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })}.`, "its compaction is no wake");
   assert.equal(turnOf({ ...ASLEEP, wakes: [{ what: "Sent the standup.", trigger: "standup" }] }, now).words, "Last: Sent the standup. No schedule: a message or a trigger wakes it.");
-  assert.deepEqual(turnOf({ ...ASLEEP, needs: [ASK] }, now), { word: "1 yours", yours: 1, words: "Post the summary to the team channel?", at: ASK.since });
+  assert.deepEqual(turnOf({ ...ASLEEP, needs: [ASK] }, now), { word: "1 ask", yours: 1, words: "Post the summary to the team channel?", at: ASK.since });
   assert.equal(turnOf({ ...PAUSED, needs: [ASK] }, now).word, "paused", "a breaker's pause comes first");
   assert.equal(turnOf({ ...BUSY, needs: [], wakes: [{ what: "Rolling back the API." }] }, now).words, "Awake: Rolling back the API.");
   assert.equal(turnOf({ ...ASLEEP, state: "capped", state_until: null }, now).words, "It spent its day.");

@@ -25,6 +25,10 @@ Schema: [`config/runner.json`](../schemas/config/runner.json).
 | `filters.when.timezone` | string | with two or more runner files | the machine's | The IANA zone the days and hours are read in | `"Europe/Paris"` |
 | `memory` | table | no | the factory's `[memory]` | The memory gate on this machine | `{ give_up_after = "20m" }` |
 | `memory.give_up_after` | duration, below `"1h"` | no | the factory's | Replaces the factory's [`[memory] give_up_after`](factory.md#memory) on this machine | `"20m"` |
+| `moves` | table | no | the factory's `[moves]` | Replaces the factory's [`[moves]`](factory.md#moves) on this machine, with the same keys | `{ offer = false }` |
+| `moves.offer` | boolean | no | `true` | Whether this machine offers its tasks. It takes other runners' offers either way | `false` |
+| `moves.offer_after` | duration | no | `"10m"` | How long a task that never started waits for room before this machine offers it | `"30m"` |
+| `moves.prefer_clones` | boolean | no | `true` | Whether a runner with a clone of the task's repository gets the offer first | `false` |
 
 A share is a number followed by `%`, above 0 and at most 100, such as `"60%"`.
 

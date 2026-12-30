@@ -4,7 +4,7 @@
 import { memo } from "react";
 import { runHref } from "../runs.js";
 import { prStack } from "../stack.js";
-import { hits, remoteSent, staleSeen, taskHref, taskLabel } from "../tasks.js";
+import { hits, isStopped, remoteSent, staleSeen, stateWord, stoppedSince, taskHref, taskLabel } from "../tasks.js";
 import { ago } from "../times.js";
 import { Icon, Tile } from "./Icon.jsx";
 import { Mark, PARTY_MARK } from "./Mark.jsx";
@@ -66,7 +66,7 @@ const Runner = ({ task }) => {
 // tile. A server from before `turn` sends none: the row keeps its state's tile and the daemon's reason.
 const markOf = (turn, state) => (["failed", "blocked"].includes(state) ? "stopped" : PARTY_MARK[turn.party]);
 const Lead = ({ task, size }) => (task.turn && task.state !== "dropped" ? <Mark kind={markOf(task.turn, task.state)} /> : <Tile state={task.id == null ? "elsewhere" : task.state} size={size} />);
-const Why = ({ task }) => (task.turn ? <TurnSentence party={task.turn.party} why={task.turn.why} /> : task.reason ? <p className="turn">{task.reason}</p> : null);
+const Why = ({ task }) => (task.turn ? <TurnSentence party={isStopped(task) ? "stopped" : task.turn.party} why={task.turn.why} /> : task.reason ? <p className="turn">{task.reason}</p> : null);
 
 /** A task's row in a list, this runner's or another's. `stack` is its pull requests, from the tasks
  * listing; `place` leads its meta line, and `children` follow, as Work's Move. `open` names it for
@@ -76,8 +76,8 @@ export const TaskListRow = memo(function TaskListRow({ task, stack = task.stack,
   const href = taskHref(task.id, task.key, task.runner);
   return (
     <div className={`row trow${task.changed ? " changed" : ""}${task.id == null ? " remote" : ""}`} data-href={href} data-pane={open} aria-current={current ? "true" : undefined}><Changed task={task} /><Lead task={task} />
-      <Title task={task} query={query} className="ti" /><span className="age"><Time iso={task.since} /></span>
-      <span className="meta">{place}<KeyLink task={task} href={href} query={query} /><span className="ws"><WorkStep task={task} query={query} /></span><span className="xs">{task.state ?? task.hold}</span><PrsTag stack={stack} /><span className="fit"><BatchTag task={task} /></span>{task.lane ? <span className="xs"><Hit text={task.lane} query={query} /></span> : null}{task.band ? <span className="xs">{task.band}</span> : null}{task.runner ? <span className="rn"><Runner task={task} /></span> : null}</span>
+      <Title task={task} query={query} className="ti" /><span className="age"><Time iso={isStopped(task) ? stoppedSince(task) : task.since} /></span>
+      <span className="meta">{place}<KeyLink task={task} href={href} query={query} /><span className="ws"><WorkStep task={task} query={query} /></span><span className="xs">{stateWord(task)}</span><PrsTag stack={stack} /><span className="fit"><BatchTag task={task} /></span>{task.lane ? <span className="xs"><Hit text={task.lane} query={query} /></span> : null}{task.band ? <span className="xs">{task.band}</span> : null}{task.runner ? <span className="rn"><Runner task={task} /></span> : null}</span>
       <Why task={task} /><Sent task={task} />{children}</div>
   );
 });

@@ -1439,6 +1439,62 @@ pub struct TaskClaimed {
     /// not ended holds one of them. Absent from older binaries, and for a request without subjects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subjects: Option<Vec<String>>,
+    /// The `id` of the `priory.task.offered` it answers, from the runner the offer names. The key
+    /// moves only at the owner's consent, an `ended` hold with outcome `moved`; until then the
+    /// claim wins only as a takeover would. Absent on every other claim.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "uuid"))]
+    pub offer: Option<String>,
+}
+
+/// The owner of a task that has waited for room offers it to a runner whose live want says it has
+/// some. Only that runner answers, with a claim that names the offer or a decline. A hold or
+/// another claim of the key before that answer voids the offer. Subject: the key.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskOffered {
+    /// The task's key.
+    pub key: String,
+    /// The runner that owns it and offers it.
+    pub runner: String,
+    /// The runner whose want it answers, and the only one that may claim it.
+    pub to: String,
+    /// The `want` of that runner's `priory.runner.wanted`.
+    pub want: String,
+    /// The task's generation.
+    pub generation: i64,
+    /// The `id` of the task request its new owner creates the task from.
+    #[schemars(extend("format" = "uuid"))]
+    pub request: String,
+    /// What the owner lacks, such as `load 108.00 on 22 CPUs`.
+    pub reason: String,
+    /// How long the task has waited for room, in seconds.
+    pub waited: u64,
+    /// The task's band, which a person may have changed since its request.
+    pub band: Option<String>,
+    /// Whether a person placed it in its band, so it starts before the tasks no person ordered.
+    pub placed: bool,
+    /// When it entered the queue, RFC 3339, so its new runner keeps its age.
+    #[schemars(extend("format" = "date-time"))]
+    pub queued: String,
+}
+
+/// The runner an offer names refuses it, with why, so its owner offers the task to the next want.
+/// Subject: the key.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskDeclined {
+    /// The task's key.
+    pub key: String,
+    /// The runner that declines.
+    pub runner: String,
+    /// The runner that offered it.
+    pub from: String,
+    /// The `id` of the `priory.task.offered` it declines.
+    #[schemars(extend("format" = "uuid"))]
+    pub offer: String,
+    /// Why, such as `want taken` or a filter's refusal.
+    pub reason: String,
 }
 
 /// What another runner may do with a task, as its owner says it each time it changes: `waiting`
@@ -1483,6 +1539,24 @@ pub struct TaskHeld {
     /// runner that takes the task over keeps them for its first run. A build before it sends none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub says: Option<Vec<HeldSay>>,
+    /// On the owner's consent to a move, an `ended` hold with outcome `moved`: the runner whose
+    /// claim answered its offer, which owns the key from this message on. A build before offers
+    /// reads the consent as the task's end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// On the owner's consent: the `id` of the `priory.task.offered` that claim answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("format" = "uuid"))]
+    pub offer: Option<String>,
+    /// On the owner's consent: the task's band then, which it keeps on its new runner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub band: Option<String>,
+    /// On the owner's consent: whether a person had placed it in its band then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placed: Option<bool>,
+    /// On the owner's consent: when it entered its owner's queue, RFC 3339.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queued: Option<String>,
 }
 
 /// A person's say a task keeps for its next run, as the runner it moves to takes it.

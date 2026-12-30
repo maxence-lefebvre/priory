@@ -287,7 +287,7 @@ export const NoScreenshots = {
     await waitFor(() => expect(canvasElement.querySelector(".dfile")).not.toBeNull());
     await expect(canvas.queryByRole("button", { name: /^Screenshots/ })).toBeNull();
     document.activeElement?.blur?.();
-    await userEvent.keyboard("s");
+    await userEvent.keyboard("p");
     await wait(300);
     await expect(panelOf(canvasElement)).toBeNull();
   },
