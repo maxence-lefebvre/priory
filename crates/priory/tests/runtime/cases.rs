@@ -312,3 +312,111 @@ fn cases_mine_from_a_git_alias_in_a_submodule_leaves_the_persons_files() {
     assert!(sub.join("notes.txt").exists());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cases_mine_stops_at_the_cases_in_the_bank_and_skips_the_sealed_ones() {
+    let dir = outside("cases-sealed");
+    let repo = dir.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    git_in(&repo, &["init", "-q"]);
+    commit(
+        &repo,
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", ONE)],
+        "Start",
+    );
+    for (value, name) in [(2, "two"), (3, "three")] {
+        commit(
+            &repo,
+            &[
+                (
+                    "src/lib.rs",
+                    &format!("pub fn one() -> u32 {{\n    {value}\n}}\n"),
+                ),
+                (
+                    &format!("tests/{name}.rs"),
+                    &format!(
+                        "#[test]\nfn one_is_{name}() {{\n    assert_eq!(tiny::one(), {value});\n}}\n"
+                    ),
+                ),
+            ],
+            &format!("Make one {name}"),
+        );
+    }
+    let (bank, sealed) = (dir.join("bank"), dir.join("sealed"));
+    let mine = |state: &str, more: &[&str]| {
+        harness::priory()
+            .args(["cases", "mine"])
+            .arg(&repo)
+            .arg("--out")
+            .arg(&bank)
+            .arg("--state")
+            .arg(dir.join(state))
+            .args(more)
+            .output()
+            .unwrap()
+    };
+    let cases = || -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&bank)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let three = git_in(&repo, &["rev-parse", "HEAD"])[..12].to_owned();
+    let two = git_in(&repo, &["rev-parse", "HEAD~1"])[..12].to_owned();
+
+    let first = mine("state", &["--stop-at", "1"]);
+    let after_first = cases();
+    fs::create_dir_all(&sealed).unwrap();
+    fs::rename(bank.join(&three), sealed.join(&three)).unwrap();
+    let lost = mine(
+        "new-state",
+        &["--stop-at", "2", "--sealed", &sealed.to_string_lossy()],
+    );
+
+    assert!(first.status.success(), "{first:?}");
+    assert_eq!(after_first, std::slice::from_ref(&three));
+    assert!(lost.status.success(), "{lost:?}");
+    assert_eq!(cases(), [two]);
+    assert_eq!(
+        String::from_utf8_lossy(&lost.stdout),
+        "tried 1\nvalid 1: fails 1\ninvalid 0: \n"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cases_seal_drops_a_bank_copy_of_a_case_already_sealed() {
+    let dir = outside("cases-sealed-copy");
+    let (bank, sealed) = (dir.join("bank"), dir.join("sealed"));
+    let case = "workflow = \"implement\"\nkey = \"commit:1\"\nstart = \"a\"\nends_at = \"open-pr\"\npartial = true\ngaps = []\n\n[reference]\npath = []\nlabels = []\n";
+    for folder in [bank.join("c1"), sealed.join("c1")] {
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("case.toml"), case).unwrap();
+    }
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o700)).unwrap();
+    let salt = dir.join("salt");
+    fs::write(&salt, "0123456789abcdef0123456789abcdef\n").unwrap();
+    fs::set_permissions(&salt, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let sealing = harness::priory()
+        .args(["cases", "seal"])
+        .arg(&bank)
+        .arg("--sealed")
+        .arg(&sealed)
+        .arg("--salt")
+        .arg(&salt)
+        .args(["--share", "0.99"])
+        .output()
+        .unwrap();
+
+    assert!(sealing.status.success(), "{sealing:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&sealing.stdout),
+        "sealed 0 now, 1 in all; 0 open; dropped 1 already sealed\n"
+    );
+    assert!(!bank.join("c1").exists());
+    assert!(sealed.join("c1/case.toml").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -38,8 +38,11 @@ pub fn read(output: &str) -> Run {
             }
         })
         .collect();
-    let early =
-        compiled && tests.is_empty() && output.lines().any(|line| line.starts_with("error:"));
+    // A test binary that started and then died, such as on an abort, is no early error.
+    let early = compiled
+        && tests.is_empty()
+        && !output.lines().any(|line| line.starts_with("running "))
+        && output.lines().any(|line| line.starts_with("error:"));
     let fault = output.lines().any(|line| {
         line.contains("process didn't exit successfully") && line.contains("(signal: ")
             || line.contains("No space left on device")
@@ -140,5 +143,15 @@ mod tests {
 
         assert_eq!(killed.refuses(&["a".to_owned()]), Some(FAULT));
         assert_eq!(full.refuses(&["a".to_owned()]), Some(FAULT));
+    }
+
+    #[test]
+    fn a_test_binary_that_aborts_is_no_early_cargo_error() {
+        let aborted = read(
+            "running 1 test\nerror: test failed, to rerun pass `--lib`\n\nCaused by:\n  process didn't exit successfully: `/t/deps/tiny-1` (signal: 6, SIGABRT: process abort signal)\n",
+        );
+
+        assert!(!aborted.early);
+        assert_eq!(aborted.refuses(&["a".to_owned()]), Some(FAULT));
     }
 }

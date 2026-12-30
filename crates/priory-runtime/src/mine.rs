@@ -4,8 +4,12 @@
 
 pub mod cargo;
 pub mod diff;
+mod phases;
+pub mod pin;
 pub mod rust;
 pub mod seal;
+
+pub use phases::{CUT, Mined};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -39,24 +43,32 @@ pub struct Found {
     pub patch: Vec<u8>,
 }
 
-/// Where the miner works: one worktree of `repo` and one cargo target folder, reused by each case.
+/// Where the miner works: one worktree of `repo`, reused by each case, and one cargo target folder
+/// for each side, so that neither side rebuilds the crates the other side changed.
 pub struct Miner {
     pub repo: PathBuf,
     pub work: PathBuf,
+    /// Holds the target folders `commit` and `parent`.
     pub target: PathBuf,
-    /// How long one `cargo test` may run.
-    pub timeout: Duration,
+    /// Holds what each commit's phases did, and the version pin.
+    pub state: PathBuf,
+    /// When this run started.
+    pub began: Instant,
+    /// How long this run may work. Once it passes, the phase underway is cut and runs again on
+    /// the next run.
+    pub limit: Duration,
+    /// How many tries a commit gets before a cut, a fault of the machine or an early cargo error
+    /// is its verdict.
+    pub tries: u32,
     /// How many times the hidden tests must pass at the commit.
     pub runs: usize,
     /// Set when the miner must stop: its cargo and the tests cargo runs are killed.
     pub stop: Arc<AtomicBool>,
 }
 
-/// Why a commit is not a case when it changes a fixture outside a `tests` folder.
-pub const OUTSIDE_TESTS: &str = "changes a fixture outside a tests folder";
-
-/// Refuses `state` inside a git work tree, and `state` or one of `paths` inside `bank`: committed
-/// with the bank, the log in `state` would tell which cases were sealed.
+/// Refuses `state` inside a git work tree, `state` or one of `paths` inside `bank`, and `bank`
+/// inside one of `paths`: committed with the bank, the log in `state` would tell which cases were
+/// sealed, and a clean of the worktree would delete the bank.
 pub fn state(state: &Path, bank: &Path, paths: &[&Path]) -> Result<(), String> {
     let whole = full(state)?;
     if let Some(tree) = seal::work_tree(&whole) {
@@ -66,12 +78,32 @@ pub fn state(state: &Path, bank: &Path, paths: &[&Path]) -> Result<(), String> {
             tree.display()
         ));
     }
+    let bank_whole = full(bank)?;
+    for path in paths {
+        if bank_whole.starts_with(full(path)?) {
+            return Err(format!(
+                "the case bank {} is inside {}: keep it outside the miner's worktree and target",
+                bank.display(),
+                path.display()
+            ));
+        }
+    }
     let mut all = vec![state];
     all.extend(paths);
     outside(bank, &all)
 }
 
 const STOPPED: &str = "stopped by a signal: cargo and its tests were killed";
+
+/// How one cargo of a phase ended.
+enum Ran {
+    Done(cargo::Run),
+    /// The run's time ran out first. `counts` is true when the cut counts as one of the
+    /// commit's tries.
+    Cut {
+        counts: bool,
+    },
+}
 
 /// What a commit hides: the test hunks of each Rust file, and the targets whose tests they add.
 pub struct Selection {
@@ -81,8 +113,16 @@ pub struct Selection {
     pub moved: bool,
     /// The fixtures the commit changes, each with true when it deletes it.
     pub fixtures: Vec<(String, bool)>,
-    /// The files other than Rust the commit changes in a fixture folder outside `tests`.
-    pub outside_tests: Vec<String>,
+    /// True when a fixture is a submodule, which a patch cannot carry.
+    pub submodule: bool,
+}
+
+/// One file a commit changes, from `git diff --raw`.
+struct Change {
+    path: String,
+    status: char,
+    /// True when either side of the file is a submodule.
+    submodule: bool,
 }
 
 /// A flag that SIGINT, SIGTERM and SIGHUP set, for [`Miner::stop`].
@@ -145,7 +185,8 @@ pub fn outside(bank: &Path, paths: &[&Path]) -> Result<(), String> {
 const MARK: &str = "priory-cases-mine";
 
 /// The settings each diff needs, whatever the repository's config says.
-const DIFF: [&str; 7] = [
+const DIFF: [&str; 8] = [
+    "--inter-hunk-context=0",
     "--no-ext-diff",
     "--no-textconv",
     "--no-relative",
@@ -231,30 +272,35 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("{}: {error}", path.display()))
 }
 
-/// True when `path` is a file the tests read rather than Rust: a non-`.rs` file under a `tests`
-/// folder.
+/// True when `path` is a file the tests read rather than Rust, whatever the commit's tests name:
+/// a file under a `tests` folder, or a snapshot.
 fn fixture(path: &str) -> bool {
-    !path.ends_with(".rs") && Path::new(path).iter().any(|part| part == "tests")
-}
-
-/// True when `path` is a file other than Rust in a folder that holds fixtures, outside `tests`:
-/// `examples`, `fixtures` or `testdata`. The hidden patch does not hold such a file.
-fn fixture_outside_tests(path: &str) -> bool {
     !path.ends_with(".rs")
-        && !fixture(path)
-        && Path::new(path)
-            .iter()
-            .any(|part| part == "examples" || part == "fixtures" || part == "testdata")
+        && (path.ends_with(".snap")
+            || Path::new(path)
+                .iter()
+                .any(|part| part == "tests" || part == "snapshots"))
 }
 
-/// The cargo package that holds `path`, a file of the worktree, with the folder of its manifest.
-fn package(work: &Path, path: &str) -> Option<(String, PathBuf)> {
-    let file = work.join(path);
-    for folder in file.ancestors().skip(1) {
-        if !folder.starts_with(work) {
-            break;
-        }
-        let Ok(text) = fs::read_to_string(folder.join("Cargo.toml")) else {
+/// True when the hidden lines name the file name of `path`, which the commit adds.
+fn named(path: &str, hidden: &[(diff::File, Vec<diff::Hunk>)]) -> bool {
+    let Some(name) = Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy())
+    else {
+        return false;
+    };
+    hidden
+        .iter()
+        .flat_map(|(_, hunks)| hunks.iter().flat_map(|hunk| hunk.added.iter()))
+        .any(|line| line.contains(name.as_ref()))
+}
+
+/// The cargo package that holds `path`, a file of the repository, with the folder of its manifest
+/// from the repository's root. `read` reads a file of the commit.
+fn package(read: &dyn Fn(&Path) -> Option<String>, path: &str) -> Option<(String, PathBuf)> {
+    for folder in Path::new(path).ancestors().skip(1) {
+        let Some(text) = read(&folder.join("Cargo.toml")) else {
             continue;
         };
         let manifest: toml::Table = text.parse().ok()?;
@@ -270,7 +316,7 @@ fn package(work: &Path, path: &str) -> Option<(String, PathBuf)> {
 }
 
 /// The flags that pick the cargo target `path` is compiled into, from its package's folder.
-fn flags(folder: &Path, relative: &Path) -> Vec<String> {
+fn flags(read: &dyn Fn(&Path) -> Option<String>, folder: &Path, relative: &Path) -> Vec<String> {
     let mut parts = relative
         .iter()
         .map(|part| part.to_string_lossy().into_owned());
@@ -279,7 +325,7 @@ fn flags(folder: &Path, relative: &Path) -> Vec<String> {
         return vec!["--test".to_owned(), name.trim_end_matches(".rs").to_owned()];
     }
     let binary = relative == Path::new("src/main.rs") || relative.starts_with("src/bin");
-    match !binary && folder.join("src/lib.rs").exists() {
+    match !binary && read(&folder.join("src/lib.rs")).is_some() {
         true => vec!["--lib".to_owned()],
         false => vec!["--bins".to_owned()],
     }
@@ -291,7 +337,13 @@ impl Miner {
         let range = since.map_or("HEAD".to_owned(), |since| format!("{since}..HEAD"));
         let log = git(
             &self.repo,
-            &["log", "--no-merges", "--format=%H %s", &range],
+            &[
+                "log",
+                "--no-merges",
+                "--no-show-signature",
+                "--format=%H %s",
+                &range,
+            ],
         )?;
         Ok(log
             .lines()
@@ -325,7 +377,8 @@ impl Miner {
                 .is_ok_and(|dir| Path::new(dir.trim()).join(MARK).is_file())
     }
 
-    fn checkout(&self, commit: &str) -> Result<(), String> {
+    /// Makes the miner's worktree at `commit` in an empty folder, or checks that `work` is one.
+    fn ready(&self, commit: &str) -> Result<(), String> {
         let shown = self.work.display();
         let empty = match fs::read_dir(&self.work) {
             Ok(mut entries) => entries.next().is_none(),
@@ -334,7 +387,11 @@ impl Miner {
         };
         if empty {
             let work = self.work.to_string_lossy();
-            git(&self.repo, &["worktree", "add", "--detach", &work, commit])?;
+            // `--force` adds it again when a removed folder left git's entry for this path.
+            git(
+                &self.repo,
+                &["worktree", "add", "--force", "--detach", &work, commit],
+            )?;
             let dir = git(&self.work, &["rev-parse", "--absolute-git-dir"])?;
             fs::write(Path::new(dir.trim()).join(MARK), "")
                 .map_err(|error| format!("{}: {error}", dir.trim()))?;
@@ -350,6 +407,16 @@ impl Miner {
                 self.target.display()
             ));
         }
+        Ok(())
+    }
+
+    /// Puts the worktree at `commit`. A worktree already there, whose only changes are files in
+    /// `own`, is kept as it is, so a phase that runs again rebuilds nothing.
+    fn checkout(&self, commit: &str, own: &BTreeSet<String>) -> Result<(), String> {
+        self.ready(commit)?;
+        if self.at(commit, own)? {
+            return Ok(());
+        }
         git(
             &self.work,
             &["checkout", "--quiet", "--detach", "--force", commit],
@@ -358,9 +425,36 @@ impl Miner {
         Ok(())
     }
 
-    /// Runs one target's hidden tests, or None when the run passed the timeout.
-    /// The `cargo test` of `target`'s hidden tests.
-    pub(crate) fn cargo(&self, target: &Target) -> Command {
+    /// True when the worktree is at `commit` with no change but to files in `own`.
+    fn at(&self, commit: &str, own: &BTreeSet<String>) -> Result<bool, String> {
+        let head = git(&self.work, &["rev-parse", "HEAD"])?;
+        if head.trim() != commit {
+            return Ok(false);
+        }
+        let status = git(
+            &self.work,
+            &[
+                "-c",
+                "status.renames=false",
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--ignored=matching",
+            ],
+        )?;
+        Ok(status
+            .split('\0')
+            .filter(|entry| !entry.is_empty())
+            .all(|entry| entry.get(3..).is_some_and(|path| own.contains(path))))
+    }
+
+    fn side(&self, side: &str) -> PathBuf {
+        self.target.join(side)
+    }
+
+    /// The `cargo test` of `target`'s hidden tests on `side`, or its build alone.
+    pub(crate) fn cargo(&self, side: &str, target: &Target, build: bool) -> Command {
         let mut command = Command::new("cargo");
         // Old tests run git too: none may reach the repository a caller's git named.
         for name in crate::runtime::ANOTHER_REPOSITORY {
@@ -369,33 +463,42 @@ impl Miner {
         command
             .current_dir(&self.work)
             .args(["test", "--color", "never", "-p", &target.package])
-            .args(&target.flags)
-            .arg("--")
-            .args(&target.names)
-            .env("CARGO_TARGET_DIR", &self.target)
+            .args(&target.flags);
+        match build {
+            true => command.arg("--no-run"),
+            false => command.arg("--").args(&target.names),
+        };
+        command
+            .env("CARGO_TARGET_DIR", self.side(side))
             .env("CARGO_INCREMENTAL", "0")
             .env("CARGO_PROFILE_DEV_DEBUG", "0")
             .env("CARGO_PROFILE_TEST_DEBUG", "0");
         command
     }
 
-    fn test(&self, target: &Target) -> Result<Option<cargo::Run>, String> {
+    /// Runs one cargo of `side`, or tells that the run's time ran out first.
+    fn run(&self, side: &str, target: &Target, build: bool) -> Result<Ran, String> {
         if self.stop.load(Ordering::SeqCst) {
             return Err(STOPPED.to_owned());
         }
-        let log = self.target.join("mine.log");
-        fs::create_dir_all(&self.target).map_err(|error| error.to_string())?;
+        let until = self.began + self.limit;
+        let started = Instant::now();
+        if started >= until {
+            return Ok(Ran::Cut { counts: false });
+        }
+        let folder = self.side(side);
+        fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+        let log = folder.join(if build { "build.log" } else { "test.log" });
         let out = fs::File::create(&log).map_err(|error| error.to_string())?;
         let err = out.try_clone().map_err(|error| error.to_string())?;
         let mut child = self
-            .cargo(target)
+            .cargo(side, target, build)
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err)
             .process_group(0)
             .spawn()
             .map_err(|error| format!("cargo: {error}"))?;
-        let started = Instant::now();
         loop {
             if child
                 .try_wait()
@@ -409,52 +512,35 @@ impl Miner {
                 let _ = child.wait();
                 return Err(STOPPED.to_owned());
             }
-            if started.elapsed() > self.timeout {
+            if Instant::now() >= until {
                 crate::script::kill(child.id());
                 let _ = child.wait();
-                return Ok(None);
+                // A phase that started late in the run is no sign that the commit is slow.
+                return Ok(Ran::Cut {
+                    counts: started.duration_since(self.began) <= self.limit / 2,
+                });
             }
             std::thread::sleep(Duration::from_millis(250));
         }
         let output = fs::read(&log).map_err(|error| error.to_string())?;
-        Ok(Some(cargo::read(&String::from_utf8_lossy(&output))))
+        Ok(Ran::Done(cargo::read(&String::from_utf8_lossy(&output))))
     }
 
-    /// Checks out `commit` and picks the hunks it hides from `parent`.
+    /// Picks the hunks `commit` hides from `parent`.
     pub fn select(&self, parent: &str, commit: &str) -> Result<Selection, String> {
         let mut args = vec!["diff", "-U0"];
         args.extend(DIFF);
         // `:(top)`, so a repository named by a subfolder reads every folder's files.
         args.extend([parent, commit, "--", ":(top)*.rs"]);
         let text = git(&self.repo, &args)?;
-        let names = git(
-            &self.repo,
-            &[
-                "diff",
-                "--name-status",
-                "--no-renames",
-                "--no-relative",
-                "-z",
-                parent,
-                commit,
-            ],
-        )?;
-        let words: Vec<&str> = names.split('\0').collect();
-        let fixtures = words
-            .chunks(2)
-            .filter_map(|pair| match pair {
-                [status, path] if fixture(path) => Some(((*path).to_owned(), *status == "D")),
-                _ => None,
-            })
-            .collect();
-        let outside_tests = words
-            .chunks(2)
-            .filter_map(|pair| match pair {
-                [_, path] if fixture_outside_tests(path) => Some((*path).to_owned()),
-                _ => None,
-            })
-            .collect();
-        self.checkout(commit)?;
+        let changes = self.changes(parent, commit)?;
+        let read = |path: &Path| {
+            git(
+                &self.repo,
+                &["cat-file", "blob", &format!("{commit}:{}", path.display())],
+            )
+            .ok()
+        };
         let mut hidden: Vec<(diff::File, Vec<diff::Hunk>)> = Vec::new();
         let mut groups: BTreeMap<(String, Vec<String>), BTreeSet<String>> = BTreeMap::new();
         let mut moved = false;
@@ -462,7 +548,7 @@ impl Miner {
             if file.deleted {
                 continue;
             }
-            let new = fs::read_to_string(self.work.join(&file.path)).unwrap_or_default();
+            let new = read(Path::new(&file.path)).unwrap_or_default();
             let whole = rust::test_file(&file.path);
             let regions = rust::test_regions(&new);
             let inside = |line: usize| whole || regions.iter().any(|region| region.contains(&line));
@@ -475,16 +561,15 @@ impl Miner {
                 continue;
             }
             let added: BTreeSet<usize> = picked.iter().flat_map(diff::Hunk::new_lines).collect();
-            let Some((name, folder)) = package(&self.work, &file.path) else {
+            let Some((name, folder)) = package(&read, &file.path) else {
                 continue;
             };
-            let relative = self.work.join(&file.path);
-            let relative = relative.strip_prefix(&folder).unwrap_or(&relative);
-            let crate_dir = folder.strip_prefix(&self.work).unwrap_or(&folder);
+            let relative = Path::new(&file.path);
+            let relative = relative.strip_prefix(&folder).unwrap_or(relative);
             // `:(top)` alone names the whole repository, and `:(top).` names nothing.
-            let crate_dir = match crate_dir.as_os_str().is_empty() {
+            let crate_dir = match folder.as_os_str().is_empty() {
                 true => ":(top)".to_owned(),
-                false => format!(":(top){}", crate_dir.to_string_lossy()),
+                false => format!(":(top){}", folder.to_string_lossy()),
             };
             for test in rust::tests_named(&new, &added) {
                 let pattern = format!("fn {test}\\b");
@@ -497,7 +582,7 @@ impl Miner {
                     continue;
                 }
                 groups
-                    .entry((name.clone(), flags(&folder, relative)))
+                    .entry((name.clone(), flags(&read, &folder, relative)))
                     .or_default()
                     .insert(test);
             }
@@ -511,143 +596,60 @@ impl Miner {
                 names: names.into_iter().collect(),
             })
             .collect();
+        // A file the commit adds and a hidden line names is a fixture too, wherever it is.
+        let picked: Vec<&Change> = changes
+            .iter()
+            .filter(|change| !change.path.ends_with(".rs"))
+            .filter(|change| {
+                fixture(&change.path) || change.status == 'A' && named(&change.path, &hidden)
+            })
+            .collect();
         Ok(Selection {
+            submodule: picked.iter().any(|change| change.submodule),
+            fixtures: picked
+                .iter()
+                .map(|change| (change.path.clone(), change.status == 'D'))
+                .collect(),
             hidden,
             targets,
             moved,
-            fixtures,
-            outside_tests,
         })
     }
 
-    /// Mines `commit`: the case, or why it is not one. An error is a fault of the miner's own work.
-    pub fn mine(&self, commit: &str) -> Result<Result<Found, String>, String> {
-        if self.stop.load(Ordering::SeqCst) {
-            return Err(STOPPED.to_owned());
-        }
-        // A git that fails, as on a stop, is the miner's fault and no verdict on the commit.
-        let parents = git(
+    /// Each file `commit` changes from `parent`, with its status and whether it is a submodule.
+    fn changes(&self, parent: &str, commit: &str) -> Result<Vec<Change>, String> {
+        let raw = git(
             &self.repo,
             &[
-                "rev-list",
-                "--parents",
-                "-n",
-                "1",
-                "--end-of-options",
+                "diff",
+                "--raw",
+                "--no-renames",
+                "--no-relative",
+                "--no-ext-diff",
+                "-z",
+                parent,
                 commit,
             ],
         )?;
-        let Some(parent) = parents.split_whitespace().nth(1).map(str::to_owned) else {
-            return Ok(Err("has no parent".to_owned()));
-        };
-        let Selection {
-            hidden,
-            targets,
-            moved,
-            fixtures,
-            outside_tests,
-        } = self.select(&parent, commit)?;
-        if targets.is_empty() {
-            let why = match moved {
-                true => "only moves tests",
-                false => "adds no Rust test",
-            };
-            return Ok(Err(why.to_owned()));
-        }
-        if !outside_tests.is_empty() {
-            return Ok(Err(OUTSIDE_TESTS.to_owned()));
-        }
-        for target in &targets {
-            for run in 0..self.runs {
-                let Some(result) = self.test(target)? else {
-                    return Ok(Err("timeout".to_owned()));
+        let words: Vec<&str> = raw.split('\0').collect();
+        Ok(words
+            .chunks(2)
+            .filter_map(|pair| {
+                let [meta, path] = pair else {
+                    return None;
                 };
-                if let Some(why) = result.refuses(&target.names) {
-                    let settled = run == 0 || why == cargo::FAULT || why == cargo::EARLY;
-                    let why = if settled { why } else { "flaky at the commit" };
-                    return Ok(Err(why.to_owned()));
-                }
-            }
-        }
-        self.checkout(&parent)?;
-        for (file, picked) in &hidden {
-            let old = match file.added {
-                true => String::new(),
-                false => git(
-                    &self.repo,
-                    &["cat-file", "blob", &format!("{parent}:{}", file.path)],
-                )?,
-            };
-            let hunks: Vec<&diff::Hunk> = picked.iter().collect();
-            let path = match writable(&self.work, &file.path)? {
-                Ok(path) => path,
-                Err(why) => return Ok(Err(why)),
-            };
-            write(&path, diff::splice(&old, &hunks).as_bytes())?;
-        }
-        for (fixture, deleted) in &fixtures {
-            let path = match writable(&self.work, fixture)? {
-                Ok(path) => path,
-                Err(why) => return Ok(Err(why)),
-            };
-            if *deleted {
-                if fs::symlink_metadata(&path).is_ok() {
-                    fs::remove_file(&path)
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                }
-                continue;
-            }
-            // Checked out from the commit, so it keeps its mode, its link and its bytes.
-            git(
-                &self.work,
-                &[
-                    "checkout",
-                    "--quiet",
-                    commit,
-                    "--",
-                    &format!(":(top,literal){fixture}"),
-                ],
-            )?;
-        }
-        // `-f`, so a fixture that `.gitignore` covers is in the patch too.
-        git(&self.work, &["add", "-A", "-f"])?;
-        let mut args = vec!["diff", "--cached", "--binary"];
-        args.extend(DIFF);
-        let patch = command(&self.work, &args)?;
-        let mut kind = None;
-        for target in &targets {
-            let Some(result) = self.test(target)? else {
-                return Ok(Err("timeout".to_owned()));
-            };
-            if result.early || result.fault {
-                git(&self.work, &["reset", "--quiet"])?;
-                let why = if result.fault {
-                    cargo::FAULT
-                } else {
-                    cargo::EARLY
+                // `:<old mode> <new mode> <old blob> <new blob> <status>`
+                let parts: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
+                let [old, new, _, _, status] = parts[..] else {
+                    return None;
                 };
-                return Ok(Err(why.to_owned()));
-            }
-            if !result.compiled {
-                kind = Some("compile");
-            } else if result.fails(&target.names) {
-                kind = kind.or(Some("fails"));
-            } else if result.refuses(&target.names).is_some() {
-                git(&self.work, &["reset", "--quiet"])?;
-                return Ok(Err("a named test did not run on the parent".to_owned()));
-            }
-        }
-        git(&self.work, &["reset", "--quiet"])?;
-        Ok(match kind {
-            Some(kind) => Ok(Found {
-                commit: commit.to_owned(),
-                parent,
-                kind,
-                targets,
-                patch,
-            }),
-            None => Err("passes on the parent".to_owned()),
-        })
+                Some(Change {
+                    path: (*path).to_owned(),
+                    status: status.chars().next()?,
+                    submodule: old == "160000" || new == "160000",
+                })
+            })
+            .collect())
     }
 }
 

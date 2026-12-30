@@ -68,24 +68,55 @@ patch on `start`. A replay's worktree never holds them, and only a scorer applie
 
 The hidden lines are the commit's changes to test files, and its changes inside `#[cfg(test)]`
 items of other Rust files. A test file is under a `tests` folder or is named `tests.rs`,
-`*_tests.rs` or `*_test.rs`. `hidden.patch` also holds every file other than Rust that the
-commit changes under a `tests` folder, such as a fixture a test reads, as a binary patch. The
-miner checks each such file out of the commit, so it keeps its mode, a link stays a link, a file
-that `.gitignore` covers is kept, and its bytes are not changed. A commit that changes a file
-other than Rust in an `examples`, `fixtures` or `testdata` folder outside `tests` is no case,
-since the patch does not hold that file. The named tests are the `#[test]` functions the commit added and the parent did not define in the
-same package, so a commit that only moves tests is no case.
+`*_tests.rs` or `*_test.rs`. `hidden.patch` also holds the fixtures, as a binary patch: every
+file other than Rust that the commit changes under a `tests` folder, every snapshot (a `.snap`
+file or a file in a `snapshots` folder), and every new file whose name a hidden line holds, such
+as `examples/n.txt`. The miner checks each fixture out of the commit, so it keeps its mode, a
+link stays a link, a file that `.gitignore` covers is kept, and its bytes are not changed. Any
+other file the commit changes, such as an example that no hidden test names, is left to the
+solution. The named tests are the `#[test]` functions the commit added and the parent did not
+define in the same package, so a commit that only moves tests is no case.
 
 REPO may be any folder of the repository. The miner keeps its log, its worktree and its cargo
-target in the `--state` folder, and refuses one inside the case bank or inside a git work tree:
+targets in the `--state` folder, and refuses one inside the case bank or inside a git work tree:
 the log names every valid commit, so with the bank, or committed beside it, it would tell which
-cases were sealed. A path with a `..` after a folder that does not exist is refused too. The miner
-makes the worktree in a new folder, marks it, and refuses a `--work` folder it did not make. Its
-git and cargo take no `GIT_DIR`, `GIT_WORK_TREE` or other repository variable from the
-environment, as git sets one for an alias or a hook it runs. So it never checks out or cleans a
-person's checkout. The worktree stays registered in the repository: `git worktree remove` drops
-it. Git runs no hook of the repository. The miner fixes the diff settings it relies on, but
-`diff.interHunkContext` and `log.showSignature` can still change what it reads.
+cases were sealed. It also refuses a bank inside its worktree or its target. A path with a `..`
+after a folder that does not exist is refused too. The miner makes the worktree in a new folder,
+marks it, and refuses a `--work` folder it did not make. When the folder was removed, it makes
+the worktree again over git's stale entry for that path. Its git and cargo take no `GIT_DIR`,
+`GIT_WORK_TREE` or other repository variable from the environment, as git sets one for an
+alias or a hook it runs. So it never checks out or cleans a person's checkout. The worktree
+stays registered in the repository: `git worktree remove` drops it. Git runs no hook of the
+repository, and the repository's diff and log settings do not change what the miner reads.
+
+### Phases
+
+Each commit goes through four phases: build the commit's tests, run them, build them on the
+parent with `hidden.patch` applied, and run them there. The commit side and the parent side
+each build in their own target folder under `--target`, `commit` and `parent`, so neither
+rebuilds the crates the other side changed. Each phase that ends is noted in `doing/<commit>.json`
+in the `--state` folder. A phase that a cut, a stop or a fault interrupted is never noted, and the
+next run does it again; cargo keeps what it already built.
+
+A run works for `--minutes`, 9 by default, so that it ends inside a 10 minute memory grant. Then
+it kills the phase underway, prints its summary and exits 75. Run it again until it exits 0:
+
+```sh
+until priory memory acquire --gb 3 -- priory cases mine --out BANK --state STATE; [ $? -ne 75 ]; do :; done
+```
+
+A cut counts as one of the commit's tries when its phase started in the run's first half. A fault
+of the machine counts too, and so does a cargo that failed before any test ran. After `--tries` of them,
+3 by default, the commit is logged with `timeout`, or with that fault, and a `tries` count.
+Before that, each one prints a line with `again` on stderr and logs nothing. A line whose commit
+took more than one try has its `tries` too.
+
+A release commit changes the workspace version, and a new version rebuilds every crate. So the
+miner pins `workspace.package.version` in its worktree, with the path dependencies of
+`[workspace.dependencies]` and the workspace's packages in `Cargo.lock`, to the first version it
+built, kept in `pin` in the `--state` folder. Only the hidden files are staged for
+`hidden.patch`, so the patch never holds the pin, and a case's `start` is the parent's commit. A
+test that compares `CARGO_PKG_VERSION` with a file sees the pinned version.
 
 A commit is a valid case when both checks hold:
 
@@ -104,22 +135,24 @@ Commits whose subject starts with `Release ` are skipped. Each commit it tried i
 | `broken at the commit` | The commit does not compile its tests |
 | `0 tests ran` | The filter ran nothing, such as a test behind a feature |
 | `a named test did not run` | One named test did not run in its target |
-| `cargo failed before any test ran` | Cargo stopped on an error before it built, such as a dependency it cannot fetch. This line is not logged, so the next run tries the commit again |
+| `cargo failed before any test ran` | Cargo stopped on an error before it built, such as a dependency it cannot fetch, on each of `--tries` runs |
 | `a symlink on the parent's path to a hidden file` | A folder on the way to a hidden file is a link on the parent. The miner never writes through it |
 | `a file on the parent's path to a hidden file` | A folder on the way to a hidden file is a file on the parent |
+| `a submodule among the hidden files` | A fixture is a submodule, which a patch cannot hold |
+| `a fixture git cannot check out on the parent` | Git refused to put a fixture of the commit in place |
 | `fails at the commit` | A test failed on the first run |
 | `flaky at the commit` | A test failed on the second or third run |
 | `passes on the parent` | Every named test passed with only the tests applied |
-| `a named test did not run on the parent` | The tests applied to the parent compiled, and a named test did not run |
-| `changes a fixture outside a tests folder` | The commit changes a file other than Rust in an `examples`, `fixtures` or `testdata` folder outside `tests`, which the patch does not hold |
-| `a fault of the machine` | A signal killed a compiler, or the disk was full. This line is not logged, so the next run tries the commit again |
-| `timeout` | One `cargo test` ran past `--minutes` |
+| `a named test did not run on the parent` | The tests applied to the parent compiled, and a named test did not run, though other tests may have |
+| `a fault of the machine` | A signal killed a compiler or a test binary, or the disk was full, on each of `--tries` runs |
+| `timeout` | A phase was cut at the end of the run on each of `--tries` runs |
 | `has no parent` | The repository's first commit |
 
 A `--commit` that names no commit of the repository is an error, and so is a git that fails while
 the miner reads a commit's parents. A signal, such as Ctrl-C, stops the miner with cargo and the
-tests cargo runs, and logs nothing for the commit it was on. A `timeout` is logged, so a rerun
-with a larger `--minutes` skips the commit.
+tests cargo runs, and logs nothing for the commit it was on. `--stop-at N` stops once the bank and
+the `--sealed` folder hold N cases. With `--sealed`, the miner skips each commit whose case is
+sealed, so a new or lost `--state` does not mine it back into the bank.
 
 A mined case has no `request`, no `spent` and no `gh` answers, and its `gaps` says so. The
 commit's pull request body is not a request: it was written after the work, and it tells the
@@ -133,7 +166,8 @@ sealed share, 30% by default, to DIR. The hash is SHA-256 of the salt, a newline
 same rule. DIR gets mode 700 and the salt file mode 600. A DIR or a salt inside a git work tree or
 inside BANK is refused, and a refused DIR is not made. Once DIR holds a case, a missing salt is an
 error rather than a new salt, since a new salt would split the bank again. DIR must be on BANK's
-file system, since `seal` moves each folder.
+file system, since `seal` moves each folder. A case of BANK that DIR already holds under the same key, as when a
+lost `--state` mined it again, is dropped from BANK.
 
 Seal a bank before you commit it. A commit made before the seal keeps the sealed cases in the
 repository's history.
