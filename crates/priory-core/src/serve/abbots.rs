@@ -161,7 +161,6 @@ mod tests {
     use priory_runtime::http::Request;
     use serde_json::{Value, json};
     use std::sync::Arc;
-    use std::time::Instant;
 
     fn loaded<T>(file: &str, value: T) -> Loaded<T> {
         Loaded {
@@ -225,7 +224,7 @@ mod tests {
         .unwrap();
         let shared = Shared::default();
         let read = |now: Timestamp| -> Value {
-            let request = Request::get("/api/abbots/lookout", Instant::now());
+            let request = Request::get("/api/abbots/lookout", priory_runtime::clock::stopwatch());
             let key = shared_key(&request, now).unwrap();
             let reply = shared.read(&db, &factory, (&key.0, key.1), &request, || {
                 let body = abbots.show(&db, std::path::Path::new("/nonexistent"), "lookout", now);

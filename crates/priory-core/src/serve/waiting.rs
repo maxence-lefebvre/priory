@@ -34,7 +34,7 @@ impl Waiting {
         if let Some((_, revision)) = last.filter(|(at, _)| *at >= after) {
             return Ok(revision);
         }
-        let now = Instant::now();
+        let now = priory_runtime::clock::stopwatch();
         let db = self.db.lock().unwrap_or_else(PoisonError::into_inner);
         let db = db.as_ref().map_err(Clone::clone)?;
         let revision = state::revision(db).map_err(|error| error.to_string())?;
@@ -72,7 +72,7 @@ impl Waiting {
             }
             Err(error) => Reply::error(500, &error),
         };
-        let deadline = Instant::now() + Duration::from_secs(timeout);
+        let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(timeout);
         match self.revision(request.arrived) {
             Ok(revision) if revision == since && timeout > 0 => {}
             ready => return answer(ready),
@@ -88,8 +88,9 @@ impl Waiting {
         let _slot = Slot(&self.held);
         loop {
             std::thread::sleep(LOOK);
-            match self.revision(Instant::now() - LOOK / 2) {
-                Ok(revision) if revision == since && Instant::now() < deadline => {}
+            match self.revision(priory_runtime::clock::stopwatch() - LOOK / 2) {
+                Ok(revision)
+                    if revision == since && priory_runtime::clock::stopwatch() < deadline => {}
                 ready => return answer(ready),
             }
         }

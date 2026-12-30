@@ -157,7 +157,7 @@ fn stored(db: &Connection, subject: &str, pull: &Value) -> rusqlite::Result<Opti
 pub(super) fn read_github(repo: &str, number: u64, key: &str) -> Result<PullBody, String> {
     let key = format!("{repo}#{number}{key}");
     let kept = || {
-        let now = Instant::now();
+        let now = priory_runtime::clock::stopwatch();
         READS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -199,7 +199,7 @@ pub(super) fn keep(repo: &str, number: u64, read: &PullBody) {
     let key = format!("{repo}#{number}");
     let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
     reads.retain(|(kept, _, _)| *kept != key);
-    reads.push((key, Instant::now(), Ok(read.clone())));
+    reads.push((key, priory_runtime::clock::stopwatch(), Ok(read.clone())));
     if reads.len() > KEPT {
         drop(reads.remove(0));
     }
@@ -207,7 +207,7 @@ pub(super) fn keep(repo: &str, number: u64, read: &PullBody) {
 
 /// One read of GitHub for `key`, kept for the reads after it.
 fn fetch(repo: &str, number: u64, key: &str) -> Result<PullBody, String> {
-    let now = Instant::now();
+    let now = priory_runtime::clock::stopwatch();
     let read = pull_body::read(repo, number).inspect_err(|error| {
         eprintln!("priory: read pull request {repo}#{number}: {error}");
     });

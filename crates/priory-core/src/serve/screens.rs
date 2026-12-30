@@ -68,7 +68,7 @@ fn read(
         let why = format!("{runner} sends no screen: its release or its [log] task_screens");
         return Ok(unshared(&why));
     }
-    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let away = details::quiet(db, runner, now)?;
     let (kept, due) = screens::kept(db, runner, run)?;
     if due && !away {
@@ -110,12 +110,11 @@ fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::Timestamp;
 
     /// A machine that holds runner `a`'s live run 3, with the feature, alive now.
     fn db_with_run() -> Connection {
         let db = crate::state::memory();
-        let now = Timestamp::now();
+        let now = priory_runtime::clock::wall();
         db.execute(
             "INSERT INTO remote_runs (runner, run, key, started, data)
              VALUES ('a', 3, 'k', '2026-12-28T10:00:00Z', '{}')",
@@ -146,7 +145,7 @@ mod tests {
     #[test]
     fn a_screen_the_runner_refuses_answers_its_reason() {
         let db = db_with_run();
-        let now = Timestamp::now();
+        let now = priory_runtime::clock::wall();
         let reason = "a secret on this screen stays visible after redaction, so it is not shown";
         db.execute(
             "INSERT INTO remote_screens (runner, run, data, taken, received)

@@ -37,7 +37,7 @@ const MISSING: Duration = Duration::from_secs(5);
 /// The login `gh` posts as, asked again when `fresh` or when the kept answer is older than it
 /// lasts. One read asks `gh` at a time, without the lock, and the reads that wait share its answer.
 fn login(fresh: bool) -> Option<String> {
-    let start = Instant::now();
+    let start = priory_runtime::clock::stopwatch();
     let mut state = LOGIN.lock().unwrap_or_else(PoisonError::into_inner);
     loop {
         if let Some((at, login)) = &state.kept {
@@ -65,7 +65,7 @@ fn login(fresh: bool) -> Option<String> {
     let asking = Asking;
     let login = priory_intake::intake::github_login_now();
     LOGIN.lock().unwrap_or_else(PoisonError::into_inner).kept =
-        Some((Instant::now(), login.clone()));
+        Some((priory_runtime::clock::stopwatch(), login.clone()));
     drop(asking);
     login
 }
@@ -86,7 +86,7 @@ pub(super) fn subject(repos: &[String], rest: &str) -> Result<Pull, Reply> {
 /// The gates of `pull`, from GitHub when `fresh` or when the kept read is older than a minute.
 fn gates(pull: &Pull, fresh: bool) -> Result<Gates, String> {
     let key = format!("{}#{}", pull.repo, pull.number);
-    let now = Instant::now();
+    let now = priory_runtime::clock::stopwatch();
     if !fresh {
         let kept = GATES.lock().unwrap_or_else(PoisonError::into_inner);
         let found = kept
