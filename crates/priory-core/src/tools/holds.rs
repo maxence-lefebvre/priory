@@ -90,8 +90,19 @@ pub(crate) fn hold_idle(
     let Some(run) = run(&tx, session)? else {
         return Ok(None);
     };
-    if !crate::hold::stops(&tx, run.id, trace.factory)? {
+    // A timed hold whose time passed while the task was marked stops nothing.
+    if !crate::hold::lapse_passed(&tx, run.task)? {
+        tx.commit()?;
         return Ok(None);
+    }
+    match crate::hold::stops_idle(&tx, run.id, trace.factory)? {
+        crate::hold::Idle::Stops => {}
+        crate::hold::Idle::Waits => return Ok(None),
+        crate::hold::Idle::Protected(why) => {
+            crate::hold::show_protected(&tx, run.task, &why)?;
+            tx.commit()?;
+            return Ok(None);
+        }
     }
     trace::account(&tx, trace, run.id, None)?;
     let kill = stop_marked(&tx, session, trace, Stopped::Idle)?;

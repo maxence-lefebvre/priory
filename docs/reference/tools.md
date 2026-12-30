@@ -735,7 +735,7 @@ The tool adds 1,993 bytes, about 500 tokens, to each run's tool list.
 | `check_later takes title, text and when = {"until": TIME} or {"deployed": ...}: ...` | A field is missing or unknown, or `when` holds another key |
 | `deployed takes one of commit or pull_request`, `deployed commit takes 7 to 40 hexadecimal digits ...`, `deployed repo takes owner/name ...` | `deployed` names no commit, two, or a malformed one or repository |
 | `deployed then is more than 90 days ...`, `deployed give_up_days takes 1 to 90 ...` | A delay or wait past its limit |
-| `cannot read deployments of <environment> in <repo>: <why>` | The intake said in the last 26 hours that it cannot read that environment, and has not read it since |
+| `<repo> has no environment <environment>: wait on one of <names>` | The intake said that the repository has no environment of that name, or its newest full list of them, from the last 26 hours, lacks it (see [runs.md](../daemon/runs.md#waiting-for-a-deploy)). Any other reason the intake cannot read it refuses nothing |
 | `title must be one line of 1 to 200 bytes`, `text must be 1 to 8000 bytes` | A title or text past its limit |
 | `workflow <name> names no workflow for later checks: a person adds check_later = "<workflow>" to workflows/<name>.toml ...` | The caller's workflow sets no `check_later` |
 | `task <key> is a later check left by a later check, and such a check leaves none: ...` | A check may leave one check, and that one none |

@@ -848,20 +848,50 @@ The task's reason follows each phase:
 daemon asks a person once: `Commit acme/shop 18e5f79 is still not live in production after 14
 days, and task 12 waits on it: <reason>. It keeps waiting until you answer. Release the task, or
 drop it?` The task stays held, so a deploy before the answer still releases it. A pull request
-closed without a merge asks the same way. So does a hold whose delay ended while its environment is
-unreadable, once the environment has been unreadable for an hour: it names the deploy and why the
-intake cannot read the environment, and the task stays held until the intake reads it again or the
-person answers. When the intake reads it again and the commit is no longer live, as after a
-rollback, the daemon withdraws that ask, and the give-up ask can still come later.
+closed without a merge asks the same way.
 
-An environment the intake cannot read shows on the reason: a missing repository or environment,
-or a token that may not read deployments. A rate limit is not one: it fails the intake's GitHub
-health, and the next poll tries again. The reason stays while the intake keeps saying so, for 26
-hours after it last did, and until it reads the environment again, which only its
+An environment the intake cannot read shows on the reason. The intake says why, as its
+[`github.deployment.unreadable`](../reference/events.md#githubdeploymentunreadable) event's
+`cause` (see [github-polling.md](../intake/github-polling.md#deployments)):
+
+| Cause | GitHub's answer | Fix the ask names |
+| ----- | --------------- | ----------------- |
+| `permission` | 403 | Grant the permission the event names, such as `Deployments: read`, then make a new installation token |
+| `repository` | 404 on the repository | Check the repository's name, and that the token's repository access includes it |
+| `token` | 401 | Make a new token, and check the variable or file `[intake] github_tokens` names |
+| `environment` | an empty list, and 404 on the environment | Wait on one of the repository's real environments |
+
+A rate limit, a 429, a 5xx or a timeout is not a cause: it fails the intake's GitHub health, the
+next poll tries again, and no hold shows it. The reason stays while the intake keeps saying so, for
+26 hours after it last did, and until it reads the environment again, which only its
 `github.deployment.read` event says.
-A new hold on that environment is refused while it shows. A hold whose delay ended stays held while
-it shows, since a rollback may have gone unseen, and is released once the intake reads the
-environment again and the commit is still live.
+
+Once an environment has stayed unreadable for an hour, the daemon asks a person once, whether or
+not the commit was ever seen live. Every open hold on that repository and environment shares that
+one ask, named `deploy-unreadable-<task>-<hold>`, and a hold made later joins it. The question
+names the cause and its fix, then the tasks that wait, at most 10, then how many more it acts on.
+For a hold whose commit was deployed it adds `so a rollback would go unseen`. Its options are
+`release` and `drop`, which apply to every hold that shares it.
+
+The question always names the holds that the answer acts on, and the newest cause. A hold that
+joins or leaves, or a cause that changes, rewrites it and raises its revision, so an answer to the
+older text is refused. A hold that leaves, released by hand, met, or as its task is cancelled or
+dropped, leaves the ask open for the others, and moves it to a task that still waits when the
+ask was its task's. When the ask closes in another way, as when its task ends by itself, the next
+pass asks again about the holds that still wait. An answer that is none of its options reaches its
+task as text, and the ask stays open for every hold. For the `environment` cause it also offers `wait on <name>` for up to
+5 of the repository's environments: that answer moves each hold to that environment, and the hold
+waits there as a new one would. Every task stays held until the answer. When the intake reads the
+environment again, the daemon withdraws the ask, and each hold goes on by itself: a hold whose
+delay ended and whose commit is still live is released.
+
+A new hold is refused with `<repo> has no environment <name>: wait on one of <names>` when the
+intake said that the environment does not exist, or when its newest full list of the repository's
+environments, from the last 26 hours, lacks the name. The refusal names at most 20, then how many
+more, and leaves out `: wait on ...` when the intake listed none. A list cut at 100, or empty,
+refuses nothing, and the case of a name does not count. Any other cause lets the
+hold wait, and its reason says why. A hold whose delay ended stays held while the environment is
+unreadable, since a rollback may have gone unseen.
 
 The daemon judges every phase from the inbox again, so a restart in any phase finds the same
 state. When its delay ends, it judges the hold once more on what the inbox holds then, and on each
@@ -913,6 +943,19 @@ a keyboard a person holds is not stopped: `--now` refuses it, and a hold keeps i
 next turn end at which none of those is true. A run whose gate grades, one with an unconfirmed
 prompt and one that took no prompt yet also keep the mark. A tmux client attached to the run does
 not keep it from being held.
+
+A marked run that sits idle between turns, with no prompt queued, typed or uncertain and no recipe
+running, is held in the next pass, since no later turn end may come: a turn a person typed into the
+pane ends with no nudge. At an `irreversible` step it keeps its run until its result moves the
+task on. A subagent, a background shell or a tool's task can still run after the turn ended, with
+no sign of it in the agent's processes, and a push stopped there would lose its pull request. The
+task's reason then says so, as `holds after this turn: ...; task 4 is at irreversible step ship and
+Priory cannot tell whether its agent's work still runs, so the hold waits for its result`, or names
+the memory grant its task's command still holds. A keyboard a person holds, a shared, cloud or
+debate session, and a gate that grades also keep the run.
+
+A hold until a time that passes while the task is marked is met then: the turn's end or the next
+pass stops nothing, and the mark leaves the task's reason.
 
 When a task's Linear issue leaves the watched view or project before the task's first run, the daemon
 holds the task and asks whether to drop it, since the view may have said "not this one": `ENG-7 left
