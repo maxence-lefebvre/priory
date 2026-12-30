@@ -297,7 +297,7 @@ pub(crate) fn over_budget_in_turn(
     peeked
         .0
         .retain(|id, _| turning.iter().any(|(run, ..)| run.id == *id));
-    let now = std::time::Instant::now();
+    let now = priory_runtime::clock::instant();
     let mut killed = Vec::new();
     for (run, transcript, read, tokens, model, keyboard_held) in turning {
         let Some(budget) =
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn a_turning_runs_transcript_is_read_once_it_grows_then_once_a_minute() {
         let mut peeked = Peeked::default();
-        let start = std::time::Instant::now();
+        let start = priory_runtime::clock::stopwatch();
         assert!(!peeked.due(1, 100, 100, start), "nothing past the count");
         assert!(
             peeked.due(1, 200, 100, start),
