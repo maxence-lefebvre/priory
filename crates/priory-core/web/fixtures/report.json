@@ -346,6 +346,17 @@
             "owner": null,
             "pick": null,
             "state": null,
+            "text": "Repo · Cost",
+            "time": null
+          },
+          {
+            "comments": [],
+            "id": null,
+            "key": null,
+            "meta": null,
+            "owner": null,
+            "pick": null,
+            "state": null,
             "text": "web · $12.40",
             "time": null
           },

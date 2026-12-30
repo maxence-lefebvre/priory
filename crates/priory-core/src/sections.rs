@@ -94,6 +94,21 @@ pub struct Row {
 }
 
 impl Row {
+    /// Whether the row holds only `text`, as the rows that stand in for a block do.
+    fn stands_in(&self) -> bool {
+        let others = [
+            &self.id,
+            &self.key,
+            &self.meta,
+            &self.state,
+            &self.owner,
+            &self.time,
+        ];
+        others.iter().all(|other| other.is_none())
+            && self.pick.is_none()
+            && self.comments.is_empty()
+    }
+
     /// A row with only `text`, as one that stands in for a block.
     fn stand_in(text: String) -> Row {
         Row {

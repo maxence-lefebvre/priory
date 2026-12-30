@@ -99,8 +99,16 @@ fn a_block_over_its_limit_is_refused_with_the_section_and_the_limit() {
             "cell holds 501 characters, more than 500",
         ),
         (
-            section("prose", "text", json!("x".repeat(PROSE + 1))),
-            "text holds 20001 characters, more than 20000",
+            section("prose", "text", json!("x".repeat(TEXT + 1))),
+            "the block holds 20001 characters of text, more than 20000",
+        ),
+        (
+            section(
+                "table",
+                "table",
+                json!({ "columns": vec![json!({ "title": "c" }); 12], "cells": vec![texts(12, 40); 50] }),
+            ),
+            "the block holds 24012 characters of text, more than 20000",
         ),
     ];
     for (section, why) in cases {
@@ -157,10 +165,10 @@ fn a_value_that_is_not_finite_is_refused() {
 fn an_unknown_kind_rows_in_a_block_or_a_block_field_out_of_its_kind_are_refused() {
     assert!(refused(section("pie", "text", json!("x"))).contains("unknown variant `pie`"));
     let mut written = section("prose", "text", json!("x"));
-    written["rows"] = json!([{ "text": "mine" }]);
+    written["rows"] = json!([{ "text": "stand-in" }, { "id": "r", "text": "mine" }]);
     assert_eq!(
         refused(written),
-        r#"section "b": a prose section's rows must be empty; Priory fills them for older readers"#
+        r#"section "b": a prose section takes no row of its own; Priory fills its rows for older readers"#
     );
     assert_eq!(
         refused(json!({ "id": "b", "title": "t", "rows": [], "text": "x" })),
@@ -223,7 +231,7 @@ fn each_block_prints_as_text_and_stands_in_as_rows() {
                 "Tue: 4.5 min (was 6 min)",
                 "Median run"
             ],
-            vec!["web · $12", "api · $3.50"],
+            vec!["Repo · Cost", "web · $12", "api · $3.50"],
             vec!["**Ship** the cache.\nThen rest."],
         ]
     );
@@ -249,4 +257,45 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn a_block_read_back_with_its_stand_ins_is_accepted_as_written() {
+    let mut report = parse(BLOCKS).unwrap();
+    for section in &mut report.sections {
+        section.rows = stand_ins(section);
+    }
+    let read_back = serde_json::to_string(&report).unwrap();
+    let again = parse(&read_back).unwrap();
+    for (section, before) in again.sections.iter().zip(&report.sections) {
+        let texts = |rows: Vec<crate::sections::Row>| {
+            rows.into_iter().map(|row| row.text).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            texts(stand_ins(section)),
+            texts(stand_ins(before)),
+            "{}",
+            section.id
+        );
+    }
+}
+
+#[test]
+fn a_long_table_stands_in_as_its_titles_its_first_rows_and_how_many_more() {
+    let cells: Vec<Vec<String>> = (1..=25).map(|row| vec![format!("r{row}")]).collect();
+    let table = section(
+        "table",
+        "table",
+        json!({ "columns": [{ "title": "Repo" }], "cells": cells }),
+    );
+    let report = parsed(table).unwrap();
+    let texts: Vec<String> = stand_ins(&report.sections[0])
+        .into_iter()
+        .map(|row| row.text)
+        .collect();
+    assert_eq!(texts.len(), 1 + STAND_INS + 1);
+    assert_eq!(
+        [&texts[0], &texts[20], &texts[21]],
+        ["Repo", "r20", "5 more rows"]
+    );
 }

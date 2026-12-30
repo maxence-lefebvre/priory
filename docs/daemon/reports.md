@@ -82,15 +82,21 @@ section without a `kind` holds rows, so every report written before blocks reads
 | `table` | `table` | `{columns: [{title, align?}], cells: [[text]]}` | 1 to 12 columns, 2,000 cells of 500 characters |
 | `prose` | `text` | Markdown | 20,000 characters |
 
-A label or a column title holds at most 80 characters, a chart's label 40, a unit 16 and a note
-280. `previous` holds the last report's values, or null when there is none. `better` is `up` or
+A block holds at most 20,000 characters of text in all: its labels, units, note, column titles,
+cells or prose together. A label or a column title holds at most 80 characters, a chart's label
+40, a unit 16 and a note 280. `previous` holds the last report's values, or null when there is none. `better` is `up` or
 `down` when a rise or a fall of the number is good, and null when neither is. `align` is `left`,
 `right` or `center`, and `left` when unset.
 
 Each limit stands for a reason. Eight numbers still read at a glance. Sixty bars of at least 4 px
-fit a 390 px phone. Twelve columns are what a phone shows before a table scrolls sideways. The cell
-and prose limits keep a report of several blocks well under the 512 KB that another runner's report
-carries whole ([runners.md](runners.md#every-runners-reports)). A longer text belongs in a link.
+fit a 390 px phone. Twelve columns are what a phone shows before a table scrolls sideways. The
+20,000 characters of text keep a block, with its stand-in rows, small enough to post whole to
+another runner, which takes a report of up to 512 KB
+([runners.md](runners.md#every-runners-reports)). The largest block of each kind, its text in
+characters that JSON escapes in six bytes, stores in at most 238 KB with its stand-ins and a
+headline and line at their limits: 243,199 bytes, for a prose block. A report of several large
+blocks can still pass 512 KB, and another runner then shows it without its sections, as any report
+that size. A longer text belongs in a link.
 
 Priory refuses, naming the section:
 
@@ -100,7 +106,7 @@ Priory refuses, naming the section:
   number of `labels`;
 - a table row whose number of cells is not the number of columns;
 - a block field in a section of another kind, or in one without a `kind`;
-- a block section whose `rows` is not empty.
+- a block section with a row of its own, one that holds more than `text`.
 
 Values are numbers and cells are text, never a picture or markup. Prose is Markdown that an agent
 wrote, so a web view draws it as untrusted agent text ([markdown.md](markdown.md)).
@@ -108,8 +114,11 @@ wrote, so a web view draws it as untrusted agent text ([markdown.md](markdown.md
 ### Older readers
 
 Priory fills a block section's `rows` with rows that stand in for it: a row per number or chart
-point, such as `Open PRs: 41 (was 35)`, a row per table row with its cells joined by ` · `, and one
-row with the prose. A web view that knows blocks draws the block and leaves those rows out. An older
+point, such as `Open PRs: 41 (was 35)`, and one row with the prose. A table stands in as its
+titles' row, then its first 20 rows, each with its cells joined by ` · `, then `N more rows`.
+Each write drops the rows of a block section that hold only `text` and fills them again, so a
+report read back with `priory report show --json` and written again, without its `task` and
+`revision`, stores the same rows. A web view that knows blocks draws the block and leaves those rows out. An older
 web view, and an older runner that mirrors the report, read only `rows`, so they show the stand-ins
 and the rest of the report as before. The stand-ins have no `id`, so they take no pick and no
 comment. `priory report show` prints a block as text: each number or point on a line, a table in

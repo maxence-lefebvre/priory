@@ -15,8 +15,11 @@ pub const COLUMNS: usize = 12;
 pub const CELLS: usize = 2_000;
 /// Most characters in a table cell.
 pub const CELL: usize = 500;
-/// Most characters in a prose block: about four pages, past which a doc belongs in a link.
-pub const PROSE: usize = 20_000;
+/// Most characters of text in one block, its labels, units, note, titles, cells or prose
+/// together: about four pages. With its stand-in rows such a block stays well under a post's 512 KB.
+pub const TEXT: usize = 20_000;
+/// Most of a table's rows that stand in for it, after the titles' row.
+pub const STAND_INS: usize = 20;
 /// Most characters in a stat's label or a column's title.
 pub const LABEL: usize = 80;
 /// Most characters in a chart's label, which sits under one bar.
@@ -150,9 +153,9 @@ pub(super) fn check(section: &Section) -> Result<(), String> {
     if let Some((field, _)) = held.iter().find(|(field, set)| *set && *field != own) {
         return Err(at(format!("a {} section takes no {field}", kind.name())));
     }
-    if !section.rows.is_empty() {
+    if !section.rows.iter().all(Row::stands_in) {
         return Err(at(format!(
-            "a {} section's rows must be empty; Priory fills them for older readers",
+            "a {} section takes no row of its own; Priory fills its rows for older readers",
             kind.name()
         )));
     }
@@ -161,9 +164,35 @@ pub(super) fn check(section: &Section) -> Result<(), String> {
         Kind::Stats => stats(section.stats.as_deref().ok_or_else(missing)?),
         Kind::Chart => chart(section.chart.as_ref().ok_or_else(missing)?),
         Kind::Table => table(section.table.as_ref().ok_or_else(missing)?),
-        Kind::Prose => most("text", section.text.as_deref().ok_or_else(missing)?, PROSE),
+        Kind::Prose => section.text.as_ref().map(|_| ()).ok_or_else(missing),
     }
-    .map_err(at)
+    .map_err(at)?;
+    let text = characters(section);
+    match text > TEXT {
+        true => Err(at(format!(
+            "the block holds {text} characters of text, more than {TEXT}"
+        ))),
+        false => Ok(()),
+    }
+}
+
+/// The characters of every text of `section`'s block.
+fn characters(section: &Section) -> usize {
+    let count = |text: &String| text.chars().count();
+    let stats = section.stats.iter().flatten();
+    let stats = stats.flat_map(|stat| std::iter::once(&stat.label).chain(&stat.unit));
+    let chart = section.chart.iter();
+    let chart = chart.flat_map(|chart| chart.labels.iter().chain(&chart.unit).chain(&chart.note));
+    let table = section.table.iter().flat_map(|table| {
+        let titles = table.columns.iter().map(|column| &column.title);
+        titles.chain(table.cells.iter().flatten())
+    });
+    stats
+        .chain(chart)
+        .chain(table)
+        .chain(&section.text)
+        .map(count)
+        .sum()
 }
 
 fn stats(stats: &[Stat]) -> Result<(), String> {
@@ -286,16 +315,34 @@ pub fn lines(section: &Section) -> Option<Vec<String>> {
 pub(super) fn stand_ins(section: &Section) -> Vec<Row> {
     let texts: Vec<String> = match section.kind {
         None => return Vec::new(),
-        Some(Kind::Table) => section
-            .table
-            .iter()
-            .flat_map(|table| &table.cells)
-            .map(|cells| cells.join(" · "))
-            .collect(),
+        Some(Kind::Table) => section.table.iter().flat_map(table_stand_ins).collect(),
         Some(Kind::Prose) => section.text.clone().into_iter().collect(),
         Some(_) => lines(section).unwrap_or_default(),
     };
     texts.into_iter().map(Row::stand_in).collect()
+}
+
+/// The titles' row, the first rows of cells, and how many more rows the table holds.
+fn table_stand_ins(table: &Table) -> Vec<String> {
+    let titles: Vec<&str> = table
+        .columns
+        .iter()
+        .map(|column| column.title.as_str())
+        .collect();
+    let rows = table
+        .cells
+        .iter()
+        .take(STAND_INS)
+        .map(|cells| cells.join(" · "));
+    let more = match table.cells.len().saturating_sub(STAND_INS) {
+        0 => None,
+        1 => Some("1 more row".to_owned()),
+        more => Some(format!("{more} more rows")),
+    };
+    std::iter::once(titles.join(" · "))
+        .chain(rows)
+        .chain(more)
+        .collect()
 }
 
 fn stat(stat: &Stat) -> String {

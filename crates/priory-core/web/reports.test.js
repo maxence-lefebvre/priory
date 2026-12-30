@@ -20,7 +20,7 @@ test("a block section that this view does not draw shows the rows that stand in 
   assert.deepEqual(blocks, [
     ["numbers", 2, ["Open PRs: 41 (was 35)", "CI median: 9 min (was 12 min)"]],
     ["ci", 4, ["Mon: 12 min (was 11 min)", "Tue: 10 min (was 12 min)", "Wed: 9 min (was 10 min)", "Median run of the main branch"]],
-    ["spend", 2, ["web · $12.40", "api · $3.50"]],
+    ["spend", 3, ["Repo · Cost", "web · $12.40", "api · $3.50"]],
     ["notes", 1, ["The cache review waits on **one** answer: ship it today or after the freeze."]],
   ]);
 });

@@ -217,11 +217,21 @@ fn a_report_of_blocks_prints_each_block_stands_in_as_rows_and_lists_its_headline
         .iter()
         .map(|section| section["rows"].as_array().unwrap().len())
         .collect();
-    assert_eq!(rows, [1, 2, 2, 1]);
+    assert_eq!(rows, [1, 2, 3, 1]);
     assert_eq!(
-        json["report"]["sections"][2]["rows"][1]["text"],
-        "api · $3.50"
+        json["report"]["sections"][2]["rows"][0]["text"],
+        "Repo · Cost"
     );
+    let mut read_back = json["report"].clone();
+    for added in ["task", "revision"] {
+        read_back.as_object_mut().unwrap().remove(added);
+    }
+    read_back["sections"][0]["stats"][0]["value"] = json!(42);
+    succeeded(&setup.put("1", &read_back));
+    let rewritten = setup.shown(&["1"])["report"]["sections"].clone();
+    let (rewritten, read) = (rewritten.as_array().unwrap(), sections_of(&json));
+    assert_eq!(rewritten[0]["rows"][0]["text"], "Open PRs: 42 (was 35)");
+    assert_eq!(rewritten[1..], read[1..]);
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(
         [
@@ -233,4 +243,8 @@ fn a_report_of_blocks_prints_each_block_stands_in_as_rows_and_lists_its_headline
             &json!("CI is green and one pick waits")
         ]
     );
+}
+
+fn sections_of(shown: &Value) -> &Vec<Value> {
+    shown["report"]["sections"].as_array().unwrap()
 }
