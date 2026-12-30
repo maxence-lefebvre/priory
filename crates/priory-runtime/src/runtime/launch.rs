@@ -61,6 +61,15 @@ pub fn one_line(stderr: &str) -> String {
     lines.join("; ")
 }
 
+/// The first `fatal:` line of git's `stderr`, which names the cause where a warning may come first,
+/// else all of `stderr` as one line.
+pub fn fatal_line(stderr: &str) -> String {
+    match stderr.lines().find(|line| line.contains("fatal:")) {
+        Some(line) => line.trim().to_owned(),
+        None => one_line(stderr),
+    }
+}
+
 /// Runs the rest under `direnv exec "$1"`, with direnv's stderr in `$0/direnv.error`. When direnv
 /// failed before the harness started, which no `$0/direnv.started` tells, it marks
 /// `$0/direnv.failed` and runs the rest without the `.envrc`.

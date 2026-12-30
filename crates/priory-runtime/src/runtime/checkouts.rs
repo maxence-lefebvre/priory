@@ -213,6 +213,7 @@ pub fn checkout(home: &Path, repo: &str, session: &str, sha: &str) -> Result<Pat
     let folder = checkouts(home);
     fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let path = folder.join(session);
+    fill_partial(&home.join("repos").join(repo))?;
     run(Command::new("git")
         .args(["clone", "--quiet", "--shared", "--no-checkout"])
         .arg(home.join("repos").join(repo))

@@ -153,3 +153,107 @@ fn a_failed_start_names_the_fetch_error_and_the_ask_error() {
     assert!(fetch.contains("refs/heads/main"), "{reason}");
     assert!(ask.contains("ls-remote"), "{reason}");
 }
+
+/// Makes the clone partial as an agent's filtered fetch in its worktree does, then fetches a commit
+/// on `branch` whose blob the clone lacks. Returns that commit.
+fn filtered(github: &Github, branch: &str) -> String {
+    let origin = github.origin();
+    sh(&origin, &["config", "uploadpack.allowFilter", "true"]);
+    sh(
+        &origin,
+        &["config", "uploadpack.allowAnySHA1InWant", "true"],
+    );
+    let worktree = github.dir.join("home/worktrees/o/n/1");
+    sh(
+        &worktree,
+        &["fetch", "--quiet", "--filter=blob:none", "origin"],
+    );
+    let head = github.push("main", "late.txt");
+    sh(&github.clone(), &["fetch", "--quiet", "origin"]);
+    sh(&github.clone(), &["branch", branch, &head]);
+    head
+}
+
+fn isolate(github: &Github, branch: &str, head: &str, folder: &str) -> Result<PathBuf, String> {
+    let home = github.dir.join("home");
+    let start = crate::cloud::Start {
+        tmux: "t".into(),
+        home: home.clone(),
+        repo: "o/n".into(),
+        worktree: home.join("worktrees/o/n/1"),
+        branch: branch.into(),
+        head: head.into(),
+        prompt: String::new(),
+        session: None,
+        env: crate::script::Env::cleared(),
+    };
+    let dir = github.dir.join(folder);
+    crate::cloud::isolate(&start, &dir).map(|()| dir)
+}
+
+fn partial_keys(clone: &Path) -> String {
+    let keys = git(clone)
+        .args(["config", "--local", "--get-regexp", "promisor|partialclone"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&keys.stdout).into_owned()
+}
+
+#[test]
+fn a_cloud_start_after_an_agents_filtered_fetch_gets_the_branchs_blobs() {
+    let github = Github::new("filtered");
+    let head = filtered(&github, "priory/2");
+    assert_ne!(partial_keys(&github.clone()), "");
+
+    let dir = isolate(&github, "priory/2", &head, "cloud").unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join("late.txt")).unwrap(),
+        "late.txt\n"
+    );
+    assert_eq!(partial_keys(&github.clone()), "");
+}
+
+#[test]
+fn two_cloud_starts_on_one_partial_clone_both_start() {
+    let github = Github::new("filtered-twice");
+    let head = filtered(&github, "priory/2");
+
+    std::thread::scope(|scope| {
+        let starts = ["one", "two"].map(|folder| {
+            let (github, head) = (&github, &head);
+            scope.spawn(move || isolate(github, "priory/2", head, folder))
+        });
+        for start in starts {
+            start.join().unwrap().unwrap();
+        }
+    });
+}
+
+#[test]
+fn a_checkout_of_a_partial_clone_gets_the_blobs_it_lacks() {
+    let github = Github::new("filtered-checkout");
+    let head = filtered(&github, "priory/2");
+
+    let path = checkout(&github.dir.join("home"), "o/n", "s", &head).unwrap();
+    assert_eq!(
+        fs::read_to_string(path.join("late.txt")).unwrap(),
+        "late.txt\n"
+    );
+}
+
+#[test]
+fn a_failed_clone_is_named_by_its_first_fatal_line() {
+    let stderr = "remote: warning: lazy fetching disabled; some objects may not be available\n\
+        remote: fatal: could not fetch 0264b57e from promisor remote\n\
+        error: git upload-pack: git-pack-objects died with error.\n\
+        fatal: git upload-pack: aborting due to possible repository corruption on the remote side.\n";
+
+    assert_eq!(
+        fatal_line(stderr),
+        "remote: fatal: could not fetch 0264b57e from promisor remote"
+    );
+    assert_eq!(
+        fatal_line("error: one\nerror: two\n"),
+        "error: one; error: two"
+    );
+}
