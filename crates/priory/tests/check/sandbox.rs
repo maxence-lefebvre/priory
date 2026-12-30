@@ -7,6 +7,7 @@ kind = "bwrap"
 read = ["~/.cargo", "/opt/toolchain"]
 write = ["~/.cache/sccache"]
 env = ["RUSTC_WRAPPER"]
+network = ["api.anthropic.com", "*.github.com"]
 "#;
 
 /// The tests' fake programs, a `bwrap` among them, first on `PATH`.
@@ -54,14 +55,14 @@ fn a_sandboxed_workflow_passes_where_bwrap_is_installed_and_explain_lists_its_bi
     let table: Vec<&str> = explained
         .stdout
         .lines()
-        .skip_while(|line| *line != "workflow\tsandbox\tkind\tread\twrite\tenv")
+        .skip_while(|line| *line != "workflow\tsandbox\tkind\tread\twrite\tenv\tnetwork")
         .take_while(|line| !line.is_empty())
         .collect();
     assert_eq!(
         table,
         [
-            "workflow\tsandbox\tkind\tread\twrite\tenv",
-            "implement\tjail\tbwrap\t~/.cargo, /opt/toolchain\t~/.cache/sccache\tRUSTC_WRAPPER",
+            "workflow\tsandbox\tkind\tread\twrite\tenv\tnetwork",
+            "implement\tjail\tbwrap\t~/.cargo, /opt/toolchain\t~/.cache/sccache\tRUSTC_WRAPPER\tapi.anthropic.com, *.github.com",
         ]
     );
 }
@@ -99,6 +100,7 @@ kind = "bwrap"
 read = ["relative/path", "~"]
 write = ["~/"]
 env = ["PRIORY_TOKEN", "NOT-A-NAME", "FINE"]
+network = ["api.anthropic.com", "169.254.169.254", "*.com", "github.com:0", "under_score.com"]
 "#;
     let dir = sandboxed("sandbox-rules", factory_toml);
     let mut files = with("factory.toml", SANDBOXED_FACTORY);
@@ -116,7 +118,11 @@ env = ["PRIORY_TOKEN", "NOT-A-NAME", "FINE"]
          factory.toml:6: sandbox `jail` has `read` path `~`, which is the home itself, which would undo the jail\n\
          factory.toml:6: sandbox `jail` has `write` path `~/`, which is the home itself, which would undo the jail\n\
          factory.toml:6: sandbox `jail` keeps `PRIORY_TOKEN` in `env`, which holds a secret of the factory\n\
-         factory.toml:6: sandbox `jail` keeps `NOT-A-NAME` in `env`, which is not a variable name\n"
+         factory.toml:6: sandbox `jail` keeps `NOT-A-NAME` in `env`, which is not a variable name\n\
+         factory.toml:6: sandbox `jail` has `network` entry `169.254.169.254`, which is an address, and the proxy allows names only\n\
+         factory.toml:6: sandbox `jail` has `network` entry `*.com`, which is `*.` and a top-level domain, which allows too much\n\
+         factory.toml:6: sandbox `jail` has `network` entry `github.com:0`, which is a port `0` outside 1 to 65535\n\
+         factory.toml:6: sandbox `jail` has `network` entry `under_score.com`, which is not a host name\n"
     );
     assert_eq!(undeclared.code, 1);
     assert_eq!(
