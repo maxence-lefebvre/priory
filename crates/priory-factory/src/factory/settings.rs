@@ -483,6 +483,18 @@ pub struct EventLog {
     #[serde(default, deserialize_with = "duration")]
     #[schemars(with = "String", regex(pattern = r"^0*[1-9][0-9]*[smhd]$"))]
     pub timeout: Option<Duration>,
+    /// Whether a page of another runner's task reads that task's prompts, scores, compactions
+    /// and costs from its runner over the log, while a person has the page open; false when
+    /// unset. A runner answers only when its own factory sets it. An older release refuses a
+    /// factory that sets it, so set it once every machine runs this one.
+    #[serde(default)]
+    pub task_details: bool,
+    /// Whether a page of another runner's task shows that runner's live screen, read over the
+    /// log with its secrets hidden as `[serve] terminal = "watch"` hides them, while a person has
+    /// the page open; false when unset. The log keeps each screen it carries. An older release
+    /// refuses a factory that sets it, so set it once every machine runs this one.
+    #[serde(default)]
+    pub task_screens: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]

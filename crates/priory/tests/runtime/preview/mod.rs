@@ -315,7 +315,7 @@ fn the_app_and_a_child_with_an_empty_environment_are_no_person() {
     let itself = fs::read_to_string(setup.dir.join("factory/itself.out")).unwrap();
     assert_eq!(
         itself,
-        "priory cancel: only a person runs it, and this shell is a preview's app (PRIORY_PREVIEW is set)\n"
+        "priory cancel: only a person runs it, and this shell is a run's (PRIORY_COMMAND is set)\n"
     );
     let cleared = fs::read_to_string(setup.dir.join("factory/cleared.out")).unwrap();
     assert!(
@@ -323,7 +323,7 @@ fn the_app_and_a_child_with_an_empty_environment_are_no_person() {
         "{cleared}"
     );
     assert!(
-        cleared.contains("(it runs in a preview's app)"),
+        cleared.contains("(a parent process sets PRIORY_COMMAND)"),
         "{cleared}"
     );
     ask_until(port, &get("/README.md", Some(&secret)), 200);
@@ -334,7 +334,10 @@ fn the_app_and_a_child_with_an_empty_environment_are_no_person() {
     );
     // The fake systemd-run passes the slice it was given to the app, as a scope would put it there.
     let env = fs::read_to_string(setup.dir.join("factory/app.env")).unwrap();
-    assert!(env.lines().any(|line| line == "PRIORY_PREVIEW=1"), "{env}");
+    assert!(
+        env.lines().any(|line| line == "PRIORY_COMMAND=preview 1"),
+        "{env}"
+    );
     for bus in ["XDG_RUNTIME_DIR=", "DBUS_SESSION_BUS_ADDRESS="] {
         assert!(!env.lines().any(|line| line.starts_with(bus)), "{env}");
     }

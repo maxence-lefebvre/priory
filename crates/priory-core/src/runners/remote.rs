@@ -302,9 +302,7 @@ pub(crate) fn request_title(request: &str) -> String {
 /// `<runner>:<ask>`. This runner's own task is its detail. None when no post or claim names it.
 pub fn remote_task(db: &Connection, runner: &str, key: &str) -> rusqlite::Result<Option<Value>> {
     if me(db)?.as_deref() == Some(runner) {
-        let id = db.query_row("SELECT max(id) FROM tasks WHERE key = ?1", [key], |row| {
-            row.get::<_, Option<i64>>(0)
-        })?;
+        let id = super::claims::holder(db, key)?;
         return id.map_or(Ok(None), |id| crate::listing::task(db, id));
     }
     let mut listed = json!([]);

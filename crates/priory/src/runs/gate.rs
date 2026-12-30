@@ -117,6 +117,7 @@ fn acquire(args: &[OsString], lease: bool) -> ExitCode {
                 &Gate::Poll {
                     grant,
                     waited: gives_up.then(|| began.elapsed().as_secs()),
+                    wait: true,
                 },
                 through_restart,
             ),

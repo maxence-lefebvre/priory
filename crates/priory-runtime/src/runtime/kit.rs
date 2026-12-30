@@ -440,19 +440,19 @@ pub fn kit_pull_request(
     title: &str,
     body: &str,
 ) -> Result<u64, String> {
-    let open = run(Command::new("gh").args([
+    let open = run(gh().args([
         "pr", "list", "-R", repo, "--head", branch, "--state", "open", "--json", "number",
     ]))?;
     let open: Vec<serde_json::Value> = serde_json::from_str(&open)
         .map_err(|error| format!("gh pr list printed {open:?}: {error}"))?;
     if let Some(number) = open.first().and_then(|pull| pull["number"].as_u64()) {
         let shown = number.to_string();
-        run(Command::new("gh").args([
+        run(gh().args([
             "pr", "edit", &shown, "-R", repo, "--title", title, "--body", body,
         ]))?;
         return Ok(number);
     }
-    let mut command = Command::new("gh");
+    let mut command = gh();
     command.args(["pr", "create", "-R", repo]);
     if let Some(base) = base {
         command.args(["--base", base]);

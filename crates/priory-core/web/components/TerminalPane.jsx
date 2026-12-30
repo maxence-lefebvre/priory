@@ -155,7 +155,7 @@ const Row = memo(function Row({ parts, earlier, fold }) {
 }, (before, after) => before.sig === after.sig);
 
 // The rows of the screen. The cursor shows only on a live run's screen with no earlier rows above it.
-function Rows({ screen, end }) {
+export function Rows({ screen, end }) {
   if (!screen) return null;
   const earlier = screen.earlier || 0;
   return screenRows(screen.lines, earlier || end ? null : screen.cursor).map((parts, at) => {

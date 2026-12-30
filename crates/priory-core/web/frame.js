@@ -151,13 +151,13 @@ export function step(trail, href, entry) {
 
 /**
  * The card the Desk lands on as the person arrives at `href` with no card, list or view named, else
- * null, in the list's order when `asks` holds the asks listing. It lands once: a redraw, a new
- * read or a new turn never moves the card (whose-turn.md, slice 8).
+ * null. It lands once: a redraw, a new read or a new turn never moves the card (whose-turn.md,
+ * slice 8). A phone, `compact`, lands on the list and its Start button instead.
  */
-export function arrive(desk, href, asks = []) {
-  if (where(href).here !== "desk") return null;
+export function arrive(desk, href, compact = false) {
+  if (compact || where(href).here !== "desk") return null;
   const query = new URLSearchParams(searchOf(href));
-  return query.has("card") || query.has("list") || query.has("view") ? null : landing(desk, asks);
+  return query.has("card") || query.has("list") || query.has("view") ? null : landing(desk);
 }
 
 /** What a new history entry for `href` holds. */

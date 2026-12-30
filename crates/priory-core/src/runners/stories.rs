@@ -120,18 +120,17 @@ pub(super) fn doings(tx: &Transaction, me: &str, now: Timestamp) -> rusqlite::Re
     let before = Timestamp::from_second(now.as_second() - DOING_EVERY)
         .map_or_else(|_| String::new(), |time| time.to_string());
     let due = tx
-        .prepare(
+        .prepare(&format!(
             "SELECT tasks.id, tasks.key, task_posts.version, doings.source, doings.text, doings.time
-             FROM claims JOIN tasks ON tasks.id =
-               (SELECT max(id) FROM tasks WHERE tasks.key = claims.key)
+             FROM claims JOIN tasks ON tasks.id = {HOLDER}
              JOIN task_posts ON task_posts.task = tasks.id
              JOIN doings ON doings.task = tasks.id
              LEFT JOIN doing_posts ON doing_posts.task = tasks.id
              WHERE claims.runner = ?1 AND tasks.state NOT IN ('done', 'failed', 'dropped')
                AND doing_posts.said IS NOT doings.source || '|' || doings.text || '|' || doings.time
                AND (doing_posts.posted IS NULL OR doing_posts.posted <= ?2)
-             ORDER BY tasks.id LIMIT ?3",
-        )?
+             ORDER BY tasks.id LIMIT ?3"
+        ))?
         .query_map(params![me, before, CHUNK], |row| {
             Ok((
                 row.get::<_, i64>(0)?,

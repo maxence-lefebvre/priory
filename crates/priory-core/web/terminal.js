@@ -347,7 +347,7 @@ export function screenRows(lines, cursor = null) {
   let style = { flags: new Set(), fg: null, bg: null };
   return lines.map((line, row) => {
     const parts = [];
-    line.split(/\x1b\[([0-9;:]*)m/).forEach((piece, at) => {
+    String(line ?? "").split(/\x1b\[([0-9;:]*)m/).forEach((piece, at) => {
       if (at % 2) return void (style = apply(style, piece));
       const cls = classes(style);
       for (const text of piece.split(/(\[redacted\])/)) if (text) parts.push({ text, cls, hidden: text === "[redacted]" });

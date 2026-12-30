@@ -136,29 +136,33 @@ pub(super) fn worktree_name(
     )
 }
 
-/// The branch of the task that `task` stacks on, while that task's stack has a pull request open
-/// from it; once it merged, `task` starts from and lands on the default branch.
+/// The branch of the own pull request of the task that `task` stacks on, while it is open, as an
+/// adopted one from a branch of another name. Once it merged or closed, `task` starts from and
+/// lands on the default branch.
 pub(super) fn base_branch(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT base.branch FROM tasks JOIN tasks AS base ON base.id = tasks.base_task
-         WHERE tasks.id = ?1 AND EXISTS (SELECT 1 FROM pull_requests
-           WHERE pull_requests.task = base.id AND pull_requests.branch = base.branch
-           AND pull_requests.state = 'open')",
+        &format!(
+            "SELECT pr.branch FROM tasks AS child
+             JOIN pull_requests AS pr ON pr.rowid = {} AND pr.state = 'open'
+             WHERE child.id = ?1",
+            crate::listing::own_pull_of("child.base_task")
+        ),
         [task],
         |row| row.get(0),
     )
     .optional()
 }
 
-/// The line that tells a stacked task's first run where it starts, while the task it stacks on has
-/// a pull request open from its branch.
+/// The line that tells a stacked task's first run where it starts, while the own pull request of
+/// the task it stacks on is open.
 pub(super) fn stacked_line(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT base.id, base.branch, pull_requests.resource FROM tasks
-         JOIN tasks AS base ON base.id = tasks.base_task
-         JOIN pull_requests ON pull_requests.task = base.id AND pull_requests.branch = base.branch
-           AND pull_requests.state = 'open'
-         WHERE tasks.id = ?1 ORDER BY pull_requests.created DESC LIMIT 1",
+        &format!(
+            "SELECT child.base_task, pr.branch, pr.resource FROM tasks AS child
+             JOIN pull_requests AS pr ON pr.rowid = {} AND pr.state = 'open'
+             WHERE child.id = ?1",
+            crate::listing::own_pull_of("child.base_task")
+        ),
         [task],
         |row| {
             let (base, branch, resource): (i64, String, String) =
@@ -172,16 +176,21 @@ pub(super) fn stacked_line(db: &Connection, task: i64) -> rusqlite::Result<Optio
     .optional()
 }
 
-/// The branch of the task that `task` stacks on, whatever its pull request's state, and the commits
-/// `task` started from: its worktree's first one, and the parent's one it last followed.
+/// The branch of the own pull request of the task that `task` stacks on, whatever its state, else
+/// that task's branch, and the commits `task` started from: its worktree's first one, and the
+/// parent's one it last followed.
 pub(super) fn parent_branch(
     db: &Connection,
     task: i64,
 ) -> rusqlite::Result<Option<(String, Vec<String>)>> {
     db.query_row(
-        "SELECT base.branch, tasks.base_sha, tasks.parent_head
-         FROM tasks JOIN tasks AS base ON base.id = tasks.base_task
-         WHERE tasks.id = ?1 AND base.branch IS NOT NULL",
+        &format!(
+            "SELECT coalesce(pr.branch, base.branch), child.base_sha, child.parent_head
+             FROM tasks AS child JOIN tasks AS base ON base.id = child.base_task
+             LEFT JOIN pull_requests AS pr ON pr.rowid = {}
+             WHERE child.id = ?1 AND base.branch IS NOT NULL",
+            crate::listing::own_pull_of("base.id")
+        ),
         [task],
         |row| {
             let commits: [Option<String>; 2] = [row.get(1)?, row.get(2)?];
@@ -211,7 +220,7 @@ pub(super) fn parent_moved(db: &mut Connection, home: &Path, task: i64) -> rusql
     };
     // A branch that is gone refuses the start when the worktree is added.
     let Some(now) = worktree
-        .and_then(|worktree| runtime::kept_head(home, Path::new(&worktree), &branch))
+        .and_then(|worktree| runtime::kept_tip(home, Path::new(&worktree), &branch))
         .filter(|now| *now != was)
     else {
         return Ok(false);
@@ -349,6 +358,8 @@ fn start_command(
         step.secrets.as_deref(),
         repo_of(factory, &due.trigger, due.repo.as_deref()),
     ) {
+        // In the task's worktree it runs what the agent wrote; in the factory folder, the author's.
+        Ok(env) if due.worktree.is_some() => env.agents(format!("step {}", step.id)),
         Ok(env) => env,
         Err(error) => {
             tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
@@ -414,7 +425,17 @@ pub(super) fn start_answers(
                 continue;
             }
         };
-        let program = ran.program();
+        // In the worktree the program is a file the agent may change after the person read the
+        // words, so it is a run's own, unless it is the daemon's own `priory`. A folder that
+        // `[asks.targets]` names holds the factory's own programs.
+        let (program, env) = match ran.persons_priory() {
+            Some(priory) => (priory.to_string_lossy().into_owned(), env),
+            None if ran.target == crate::command::WORKTREE => (
+                ran.program(),
+                env.agents(format!("{}{id}", priory_runtime::peer::ANSWER)),
+            ),
+            None => (ran.program(), env),
+        };
         let argv: Vec<&str> = std::iter::once(program.as_str())
             .chain(ran.argv[1..].iter().map(String::as_str))
             .collect();
@@ -490,4 +511,89 @@ pub(super) fn run_commands(
         commands.remove(index);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_stacks_on_the_branch_of_its_bases_adopted_pull_request() {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, branch)
+               VALUES (1, 'github:owner/repo#7', 'w', 's', 'done', 'cli', 'a', 'priory/1');
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source, base_task)
+               VALUES (2, 'cli:b', 'w', 's', 'queued', 'cli', 'b', 1);
+             INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:owner/repo#7', 'feature', 'main');",
+        )
+        .unwrap();
+
+        assert_eq!(base_branch(&db, 2).unwrap().as_deref(), Some("feature"));
+
+        db.execute(
+            "INSERT INTO pull_requests (task, resource, branch, base)
+               VALUES (1, 'github:owner/repo#8', 'priory/1-api', 'main')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE pull_requests SET state = 'merged' WHERE resource LIKE '%#7'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            base_branch(&db, 2).unwrap(),
+            None,
+            "a stack's lower branch is not its own"
+        );
+    }
+
+    /// Task 2 stacks on task 1, whose pull requests are `rows` of (resource, branch, state).
+    fn stacked_on(rows: &[(&str, &str, &str)]) -> Connection {
+        let db = crate::state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, branch)
+               VALUES (1, 'cli:a', 'w', 's', 'done', 'cli', 'a', 'priory/1');
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source, base_task)
+               VALUES (2, 'cli:b', 'w', 's', 'queued', 'cli', 'b', 1);",
+        )
+        .unwrap();
+        for (resource, branch, state) in rows {
+            db.execute(
+                "INSERT INTO pull_requests (task, resource, branch, base, state)
+                 VALUES (1, ?1, ?2, 'main', ?3)",
+                [resource, branch, state],
+            )
+            .unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn a_stacked_tasks_prompt_and_parent_branch_name_its_bases_adopted_pull_request() {
+        let db = stacked_on(&[("github:owner/repo#7", "feature", "open")]);
+
+        let line = stacked_line(&db, 2).unwrap().unwrap_or_default();
+        assert!(
+            line.contains("task 1's branch feature, whose pull request github:owner/repo#7"),
+            "{line:?}"
+        );
+        let parent = parent_branch(&db, 2).unwrap().map(|(branch, _)| branch);
+        assert_eq!(parent.as_deref(), Some("feature"));
+    }
+
+    #[test]
+    fn a_stack_on_a_task_whose_own_pull_request_merged_starts_from_the_default_branch() {
+        let db = stacked_on(&[
+            ("github:owner/repo#7", "feature", "open"),
+            ("github:owner/repo#8", "priory/1", "merged"),
+        ]);
+
+        let own = crate::listing::own_pull_request(&db, 1).unwrap();
+        assert_eq!(own.as_deref(), Some("owner/repo#8"));
+        assert_eq!(base_branch(&db, 2).unwrap(), None, "the own one merged");
+        assert_eq!(stacked_line(&db, 2).unwrap(), None);
+    }
 }

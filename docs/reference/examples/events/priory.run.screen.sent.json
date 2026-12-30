@@ -1,0 +1,28 @@
+{
+  "id": "2b3c4d5e-6f70-5182-93a4-b5c6d7e8f901",
+  "type": "priory.run.screen.sent",
+  "subject": "desktop:3",
+  "time": "2026-12-28T10:05:10Z",
+  "data": {
+    "runner": "desktop",
+    "run": 3,
+    "to": "priory.laptop",
+    "taken": "2026-12-28T10:05:10Z",
+    "hash": "5d41402abc4b2a76",
+    "screen": {
+      "width": 80,
+      "height": 2,
+      "cursor": {
+        "x": 2,
+        "y": 1
+      },
+      "lines": [
+        "cargo test",
+        "> "
+      ],
+      "cut": 0,
+      "redacted": 0
+    }
+  },
+  "links": []
+}

@@ -1,0 +1,121 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.run.screen.sent.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "ScreenSent": {
+      "additionalProperties": false,
+      "description": "A runner sends a live run's screen to the machine that wanted it, with no scrollback and with\nits secrets hidden as its own server hides them. A screen the same as the last one it sent to\nthat machine goes as `same` and its hash. A screen it cannot read, or whose secrets redaction\ncannot hide, goes as `reason`.",
+      "properties": {
+        "hash": {
+          "description": "The screen's hash, as `GET /api/runs/{id}/screen` gives it. Absent with `reason`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why the runner sends no screen, such as `the run ended`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "description": "The run's id on that runner.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "runner": {
+          "description": "The runner that holds the run.",
+          "type": "string"
+        },
+        "same": {
+          "description": "True when the screen is the one last sent to that machine.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "screen": {
+          "description": "The screen: `width`, `height`, `cursor`, `lines`, `cut` and `redacted`, as\n`GET /api/runs/{id}/screen` gives them. Absent with `same` and with `reason`."
+        },
+        "taken": {
+          "description": "When the runner read the screen.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The log consumer of the machine that wanted it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "run",
+        "to",
+        "taken"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runner sends a live run's screen to the machine that wanted it, with no scrollback and with\nits secrets hidden as its own server hides them. A screen the same as the last one it sent to\nthat machine goes as `same` and its hash. A screen it cannot read, or whose secrets redaction\ncannot hide, goes as `reason`.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/ScreenSent"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.run.screen.sent",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.run.screen.sent",
+  "type": "object"
+}

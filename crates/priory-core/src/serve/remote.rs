@@ -122,7 +122,14 @@ struct RemoteActBody {
 /// for that runner and answers `202` with the submission. `None` for a task of this machine, named
 /// by its number.
 /// `GET /api/tasks/<runner>:<key>`, with the key percent-encoded: that task as its page shows it.
-pub(super) fn remote_task(db: &Connection, home: &std::path::Path, named: &str) -> Reply {
+/// Another runner's task carries what this machine keeps of its detail, and the read wants it
+/// again once that is a minute old.
+pub(super) fn remote_task(
+    db: &Connection,
+    home: &std::path::Path,
+    served: &super::routes::Served,
+    named: &str,
+) -> Reply {
     let Some(named) = decode(named) else {
         return Reply::error(400, "the task is not percent-encoded UTF-8");
     };
@@ -137,6 +144,7 @@ pub(super) fn remote_task(db: &Connection, home: &std::path::Path, named: &str) 
         Some(mut task) => {
             let reason = format!("the diff stays on runner {runner}");
             task["diff"] = serde_json::json!({ "state": "remote", "reason": reason });
+            detailed(db, served, runner, key, &mut task)?;
             Ok(Some(task))
         }
         None => Ok(None),
@@ -146,6 +154,36 @@ pub(super) fn remote_task(db: &Connection, home: &std::path::Path, named: &str) 
         Ok(None) => Reply::error(404, &format!("there is no task {named}")),
         Err(error) => Reply::error(500, &error.to_string()),
     }
+}
+
+/// Puts on runner `runner`'s task `key` the detail this machine keeps, and wants it again when it
+/// is due. A want that cannot go says why under `detail.error`.
+fn detailed(
+    db: &Connection,
+    served: &super::routes::Served,
+    runner: &str,
+    key: &str,
+    task: &mut serde_json::Value,
+) -> rusqlite::Result<()> {
+    use crate::runners::details;
+    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let kept = details::kept(db, served.task_details, runner, key, now)?;
+    let due = kept.due;
+    details::attach(task, kept);
+    if !due {
+        return Ok(());
+    }
+    let (from, _) = runners::local_consumer(db)?;
+    let wanting = super::wants::Wanting {
+        log: served.remote.log.clone(),
+        key: format!("detail {runner} {key}"),
+        again: std::time::Duration::from_secs(details::AGAIN as u64),
+        message: details::want(&from, runner, key, now),
+    };
+    if let Err(why) = wanting.start() {
+        task["detail"]["error"] = serde_json::json!(why.said("task"));
+    }
+    Ok(())
 }
 
 fn remote_act(

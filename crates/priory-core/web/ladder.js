@@ -82,7 +82,8 @@ export function bookRung(status) {
 const PHRASE = { running: "is running", yours: "is your turn", stopped: "has stopped", held: "is held", waiting: "is waiting", next: "is next", skipped: "was skipped", dropped: "was dropped" };
 
 /**
- * "1 of 3 steps done, step 2 has stopped": the rungs done, then the first that is not. Rungs with
+ * "1 of 3 steps done, step 2 has stopped": the rungs done, then the first that is not, in its
+ * state's phrase, or its own word for a state with none, as "was running, 2 h ago". Rungs with
  * `counted: false`, such as a closed runbook step, count for neither.
  */
 export function ladderWords(rungs) {
@@ -90,5 +91,5 @@ export function ladderWords(rungs) {
   const done = counted.filter((rung) => rung.state === "done").length;
   const first = counted.findIndex((rung) => !["done", "skipped", "dropped"].includes(rung.state));
   const head = counted.length && done === counted.length ? `All ${done} steps done` : `${done} of ${counted.length} ${counted.length === 1 ? "step" : "steps"} done`;
-  return { done, total: counted.length, words: first < 0 ? head : `${head}, step ${rungs.indexOf(counted[first]) + 1} ${PHRASE[counted[first].state]}` };
+  return { done, total: counted.length, words: first < 0 ? head : `${head}, step ${rungs.indexOf(counted[first]) + 1} ${PHRASE[counted[first].state] ?? counted[first].word}` };
 }

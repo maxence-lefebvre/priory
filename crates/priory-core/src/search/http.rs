@@ -179,6 +179,8 @@ fn found(db: &Connection, asked: &Asked, names: &Names) -> rusqlite::Result<Valu
         // A search answers within BUDGET, so its turns name no queue place: that sorts the queue.
         crate::turn::attach_unplaced(db, &mut results, "task")?;
     }
+    let room = asked.limit.saturating_sub(results.len());
+    results.extend(mirrored(db, asked, room)?);
     results.extend(others(db, asked, names)?);
     Ok(json!({ "results": results }))
 }
@@ -212,6 +214,56 @@ fn keyed(db: &Connection, asked: &Asked) -> rusqlite::Result<Vec<i64>> {
     }
     ranked.sort_by_key(|&(rank, task)| (rank, std::cmp::Reverse(task)));
     Ok(ranked.into_iter().map(|(_, task)| task).collect())
+}
+
+/// Other runners' tasks, from their newest posts, whose key names the text or whose key and title
+/// hold every word, newest post first, at most `room`. Each opens its page on this machine.
+fn mirrored(db: &Connection, asked: &Asked, room: usize) -> rusqlite::Result<Vec<Value>> {
+    if room == 0 || asked.words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let squeezed: String = squeeze(&asked.text).collect();
+    let mut statement = db.prepare_cached(
+        "SELECT runner, key, coalesce(json_extract(data, '$.tldr'),
+           json_extract(data, '$.brief.title')), json_extract(data, '$.state'),
+           json_extract(data, '$.since')
+         FROM remote_task_posts ORDER BY version DESC",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()?
+        && found.len() < room
+    {
+        let (runner, key): (String, String) = (row.get(0)?, row.get(1)?);
+        let title: Option<String> = row.get(2)?;
+        let readable = key.split_once(':').map_or(key.as_str(), |(_, rest)| rest);
+        let named = format!("{key} {}", title.as_deref().unwrap_or_default()).to_lowercase();
+        let keyed = !squeezed.is_empty() && squeeze(readable).collect::<String>() == squeezed;
+        if !keyed && !asked.words.iter().all(|word| named.contains(word.as_str())) {
+            continue;
+        }
+        let href = format!("/tasks/{runner}:{}", component(&key));
+        let title = title.unwrap_or_else(|| readable.to_owned());
+        found.push(json!({
+            "kind": "task", "task": null, "runner": runner, "key": key, "title": title,
+            "state": row.get::<_, Option<String>>(3)?, "passage": [],
+            "at": row.get::<_, Option<String>>(4)?, "href": href,
+        }));
+    }
+    Ok(found)
+}
+
+/// `text` as JavaScript's `encodeURIComponent` writes it, so a key's address matches the page's.
+fn component(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' => out.push(byte as char),
+            b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => out.push(byte as char),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 /// `text`'s letters and digits in lower case: `ENG-212` and `eng 212` are both `eng212`.
@@ -365,6 +417,45 @@ mod tests {
         assert_eq!(trailing_number("owner/repo#212"), Some(212));
         assert_eq!(trailing_number("ENG-212"), Some(212));
         assert_eq!(trailing_number("v2"), None);
+    }
+
+    #[test]
+    fn another_runners_task_matches_by_its_key_or_title_and_opens_its_page_here() {
+        let db = crate::state::memory();
+        for (key, version, tldr) in [
+            ("github:owner/repo#212", 2, "Retry failed invoice emails"),
+            ("cli:9", 1, "Export reports"),
+        ] {
+            let data = json!({ "tldr": tldr, "state": "running", "since": "2026-12-28T10:00:00Z" });
+            db.execute(
+                "INSERT INTO remote_task_posts (runner, key, version, data) VALUES ('a', ?1, ?2, ?3)",
+                params![key, version, data.to_string()],
+            )
+            .unwrap();
+        }
+        let titled = |query: &str| -> Vec<Value> {
+            let asked = Asked::of(query).unwrap();
+            mirrored(&db, &asked, 5)
+                .unwrap()
+                .iter()
+                .map(|hit| hit["title"].clone())
+                .collect()
+        };
+        assert_eq!(
+            titled("q=invoice%20retry"),
+            [json!("Retry failed invoice emails")]
+        );
+        assert_eq!(
+            titled("q=owner%2Frepo%23212"),
+            [json!("Retry failed invoice emails")]
+        );
+        assert_eq!(titled("q=shipping"), Vec::<Value>::new());
+        let asked = Asked::of("q=export").unwrap();
+        let hit = &mirrored(&db, &asked, 5).unwrap()[0];
+        assert_eq!(hit["href"], "/tasks/a:cli%3A9");
+        assert_eq!(hit["runner"], "a");
+        assert_eq!(hit["task"], Value::Null);
+        assert!(mirrored(&db, &asked, 0).unwrap().is_empty());
     }
 
     proptest! {

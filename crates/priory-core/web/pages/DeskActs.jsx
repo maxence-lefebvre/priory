@@ -8,7 +8,7 @@ import { role } from "../icons.js";
 import { post, refuse, session } from "../session.js";
 import { prStack } from "../stack.js";
 import { store } from "../store.js";
-import { taskLabel } from "../tasks.js";
+import { taskHref, taskLabel } from "../tasks.js";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { Holders } from "../components/Jam.jsx";
 import { Line1 } from "../components/Lists.jsx";
@@ -178,7 +178,7 @@ export function turnLine(item, ask, tasks, title = turnTitle(item, ask, tasks)) 
   const sent = sentNote(ask);
   if (sent) return <span className={sent.refused ? "t-warn" : "t-action"}>{sent.text}</span>;
   if (ask?.command?.argv) return <>Runs <span className="mono">{ask.command.argv.join(" ")}</span></>;
-  if (ask?.recommendation) return `The agent recommends ${ask.recommendation}`;
+  if (ask?.recommendation) return `Recommends ${ask.recommendation}${ask.confidence === "low" ? ", unsure" : ""}`;
   if (stoppedKind(item)) return taskOf(tasks, item.task)?.reason ?? item.what;
   if (item.kind === "comment") return commentWords(item.what).line;
   // A jam's `what` lists its holders, which its card draws as a list.
@@ -215,6 +215,8 @@ export const itemTile = (item) => (["prompt", "command"].includes(item.kind) ? "
 const ItemKey = ({ item }) => {
   if (item.kind === "batch") return <a className="mono" href={`/batches/${item.id}`}>{taskLabel(item.key)}</a>;
   if (item.task != null && item.key) return <a className="mono" href={`/tasks/${item.task}`} title={`task ${item.task}`}>{taskLabel(item.key)}</a>;
+  // Another runner's ask names its task by runner and key, and opens that task's page here.
+  if (item.runner && item.key) return <a className="mono" href={taskHref(null, item.key, item.runner)} title={`task ${taskLabel(item.key)} on ${item.runner}`}>{taskLabel(item.key)}</a>;
   return item.key ? <span className="mono">{taskLabel(item.key)}</span> : null;
 };
 

@@ -37,7 +37,7 @@ pub(super) fn tend(
     share: &Share,
     home: &Path,
     scope: &[String],
-    jailing: &Result<(), String>,
+    jailing: &super::starts::Jailing,
     commands: &mut Vec<(i64, Script)>,
     recipes: &mut crate::recipe::Running,
     making: &mut super::making::Making,
@@ -265,7 +265,7 @@ pub(super) fn tend(
     crate::cloud::tick(db, trace, kit)?;
     ticks::profiled_part("tend: state::due");
     state::due(db, factory, &|worktree, branch| {
-        runtime::kept_head(home, Path::new(worktree), branch)
+        runtime::kept_tip(home, Path::new(worktree), branch)
     })?;
     ticks::profiled_part("tend: late_says");
     crate::late_says::tick(db, trace)?;
@@ -319,6 +319,8 @@ pub(super) fn tend(
     // still start.
     let faulted = std::cell::RefCell::new(std::collections::HashSet::new());
     ticks::profiled_part("tend: admission");
+    // This pass finds again whether its next start waits for the log.
+    crate::memory::waits_for_log(None);
     let (promised, waiting) = loop {
         // Each pass reads the queue again, so an answer between two starts is one it sees.
         if !people(lines, db, trace)? {
@@ -387,8 +389,12 @@ pub(super) fn tend(
                 Some(true) => {}
                 Some(false) => continue,
                 // Its claim is not on the log yet: the next tick tries again. The pass stopped
-                // short of the tasks behind it, so it counts no waiting task.
-                None => break (pass.promised, None),
+                // short of the tasks behind it, so it counts no waiting task. It waits for the
+                // log, not for room, so the memory gate's order lets builds pass it.
+                None => {
+                    crate::memory::waits_for_log(Some(admission.task));
+                    break (pass.promised, None);
+                }
             }
         }
         if crate::keep_busy::recheck(db, factory, admission.task)? {
@@ -416,6 +422,18 @@ pub(super) fn tend(
         }
         if admission.kept {
             let kept = crate::kept::of(db, admission.task)?;
+            // A process that started in another sandbox stops, and the next tick admits a new run
+            // in this one.
+            if kept
+                .as_ref()
+                .is_some_and(|kept| !crate::kept::same_sandbox(factory, home, kept))
+            {
+                let stop = crate::kept::Stop::Sandbox;
+                if let Some(tmux) = crate::kept::stop(db, trace, admission.task, stop, None)? {
+                    runtime::kill(&tmux);
+                }
+                continue;
+            }
             match kept.map(|kept| runtime::pane(&kept.tmux, &kept.session)) {
                 Some(runtime::Found::Live(_)) => {
                     crate::kept::wake(db, admission.task, &admission.step)?;
@@ -439,7 +457,7 @@ pub(super) fn tend(
         if crate::abbots::wakes::repeated(db, trace, &admission)? {
             continue;
         }
-        if let Err(reason) = start(
+        let started = start(
             db,
             trace,
             trace.runner.as_deref(),
@@ -452,7 +470,10 @@ pub(super) fn tend(
             probes,
             kit,
             attaching,
-        )? {
+        )?;
+        // The run's agent takes memory that the gate's last room read still counts as free.
+        crate::memory::forget();
+        if let Err(reason) = started {
             state::block(db, trace, admission.task, "failed", &reason)?;
         } else if let Err(error) = crate::plan::carried::started(db, admission.task) {
             eprintln!(

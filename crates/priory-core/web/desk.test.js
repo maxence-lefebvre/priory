@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, jamsOf, othersOf, deckGroups, cardIn, cardAfter, steadied, filtersOf, turnKind, TURN_KINDS, agentOf, landing, quietWords, commentWords, stoppedView } from "./desk.js";
+import { noteView, nextLink, onRoom, progressView, sectionInView, dueText, rowAction, actionNote, batchParts, memoryNote, memoryTag, deskBanners, autopilotView, plural, taskRepo, cardKey, deckOf, jamsOf, othersOf, cardIn, cardAfter, steadied, bandsOf, listNamed, seeable, seenBy, pipsOf, turnKind, TURN_KINDS, agentOf, landing, quietWords, commentWords, stoppedView } from "./desk.js";
 import { autolink } from "./links.js";
 
 const why = "work stopped and waits on a person";
@@ -257,7 +257,8 @@ const turn = (kind, id, party = "you", priority = "info") => ({ kind, id, priori
 test("the deck holds every ranked turn of the person once, and an alarm unless the room clears it", () => {
   const ranked = [turn("stall", 1, "you", "alarm"), turn("ask", 4, "you", "warning"), turn("held", 5, "world"), turn("report", 6, "nobody"), turn("todo", 2), turn("ask", 4, "you", "warning"), turn("unrouted", "events"), turn("base", 8, "world", "alarm")];
   const deck = deckOf({ ranked, items: [] });
-  assert.deepEqual(deck.map(cardKey), ["stall:1", "base:8", "ask:4", "todo:2", "unrouted:events"]);
+  assert.deepEqual(deck.map(cardKey), ["stall:1", "ask:4", "todo:2", "unrouted:events", "base:8"], "the server's order");
+  assert.deepEqual(bandsOf(deck).all.map(cardKey), ["stall:1", "base:8", "ask:4", "todo:2", "unrouted:events"], "the bands draw it by priority");
   assert.deepEqual(deckOf(undefined), []);
   assert.equal(landing({ ranked }), "stall:1");
   assert.equal(landing({ ranked: [turn("held", 5, "world")] }), null, "a Desk with no turn of the person lands on no card");
@@ -276,24 +277,51 @@ test("a jam and a stall whose sweeper works are the room's: out of the deck, its
   }
 });
 
-test("the deck runs in the list's order, so the card's place and J follow the rows the person sees", () => {
-  const ranked = [turn("todo", 2), turn("ask", 4), turn("failed", 3, "you", "alarm"), turn("ask", 5), turn("ask", 6), turn("report", 7)];
-  const asks = [4, 5, 6].map((id) => ({ id, state: "open", options: id === 5 ? [] : ["a", "b"] }));
-  const deck = deckOf({ ranked, items: [] }, asks);
-  const rows = deckGroups(deck, (item) => item.id !== 5).flatMap((group) => group.items);
-  assert.deepEqual(deck.map(cardKey), ["failed:3", "ask:4", "ask:6", "ask:5", "todo:2", "report:7"]);
-  assert.deepEqual(deck.map(cardKey), rows.map(cardKey), "the list draws the deck's order");
-  assert.equal(cardKey(cardIn(deck, "ask:6").next), "ask:5", "J from the third row opens the fourth");
-  assert.equal(landing({ ranked }, asks), "failed:3");
-  assert.equal(landing({ ranked: ranked.filter((item) => item.priority !== "alarm") }, asks), "ask:4", "with no alarm the Desk lands on the first quick ask, the list's first row");
+test("the deck keeps the server's order, which the bands draw, so the card's place and J follow the rows the person sees", () => {
+  const ranked = [turn("failed", 3, "you", "alarm"), turn("ask", 5, "you", "warning"), turn("ask", 4, "you", "warning"), turn("held", 8, "you", "caution"), turn("todo", 2), turn("report", 7)];
+  const deck = deckOf({ ranked, items: [] });
+  const lists = bandsOf(deck);
+  assert.deepEqual(deck.map(cardKey), ["failed:3", "ask:5", "ask:4", "held:8", "todo:2", "report:7"]);
+  assert.deepEqual(lists.all.map(cardKey), deck.map(cardKey), "the list draws the deck's order");
+  assert.equal(cardKey(cardIn(lists.all, "ask:4").next), "held:8", "J from the third row opens the fourth");
+  assert.equal(landing({ ranked }), "failed:3");
 });
 
-test("the All view groups the deck: stopped work, quick asks, asks to read, then the rest, each in the server's order", () => {
-  const deck = [turn("todo", 2), turn("ask", 4), turn("failed", 3, "you", "alarm"), turn("ask", 5), turn("ask", 6), turn("report", 7)];
-  const groups = deckGroups(deck, (item) => item.id !== 5);
-  assert.deepEqual(groups.map((group) => [group.title, group.items.map(cardKey)]), [
-    ["Work stopped", ["failed:3"]], ["Quick", ["ask:4", "ask:6"]], ["To read", ["ask:5"]], ["From abbots and the factory", ["todo:2", "report:7"]],
+test("the bands hold each turn by its priority: Stopped, Decide, Limits, Anytime, each in the server's order", () => {
+  const deck = [turn("failed", 3, "you", "alarm"), turn("ask", 5, "you", "warning"), turn("ask", 4, "you", "warning"), turn("held", 8, "you", "caution"), turn("todo", 2), turn("report", 7)];
+  const lists = bandsOf(deck);
+  assert.deepEqual(lists.bands.map((band) => [band.name, band.items.map(cardKey)]), [
+    ["Stopped", ["failed:3"]], ["Decide", ["ask:5", "ask:4"]], ["Limits", ["held:8"]], ["Anytime", ["todo:2", "report:7"]],
   ]);
+  assert.deepEqual(lists.decide.map(cardKey), ["ask:5", "ask:4"], "a band steps through its own rows");
+});
+
+test("a turn that came in since the person looked waits below the bands, so no row moves, and its band steps to it last", () => {
+  const deck = [turn("ask", 5, "you", "warning"), turn("todo", 2), turn("failed", 3, "you", "alarm")];
+  const lists = bandsOf(deck, [deck[2]]);
+  assert.deepEqual(lists.bands[0].items, [], "the new alarm is not drawn above the rows the person saw");
+  assert.deepEqual(lists.all.map(cardKey), ["ask:5", "todo:2", "failed:3"]);
+  assert.deepEqual(lists.stopped.map(cardKey), ["failed:3"]);
+});
+
+test("the old filters' addresses open a band, and an unknown list opens none", () => {
+  assert.deepEqual(["all", "stopped", "decide", "limits", "anytime", "later", "quick", "read", "nope", null].map(listNamed),
+    ["all", "stopped", "decide", "limits", "anytime", "later", "decide", "decide", null, null]);
+});
+
+test("Seen takes an alarm or a warning of this runner with its mark, once, and says who saw it", () => {
+  const item = { kind: "failed", id: 3, priority: "alarm", mark: "m1" };
+  assert.equal(seeable(item), true);
+  assert.equal(seeable({ ...item, priority: "caution" }), false, "a caution needs no Seen");
+  assert.equal(seeable({ ...item, mark: undefined }), false, "an item with no mark cannot be held to what the person saw");
+  assert.equal(seeable({ ...item, acknowledged_by: "me" }), false);
+  assert.equal(seeable({ ...item, pending_seen: { call: "c" } }), false, "a Seen held on another device keeps its own Undo");
+  assert.equal(seeable({ ...item, runner: "laptop" }), false, "another runner's ask cannot be seen yet");
+  assert.deepEqual([seenBy("me"), seenBy("ines")], ["you", "ines"]);
+});
+
+test("confidence draws as three pips: high 3, medium 2, low 1, none 0", () => {
+  assert.deepEqual(["high", "medium", "low", null, "unsure"].map(pipsOf), [3, 2, 1, 0, 0]);
 });
 
 test("a card keeps its place: a new turn that ranks above the open one comes after the rows the person saw, and a key that left is gone", () => {
@@ -306,15 +334,6 @@ test("a card keeps its place: a new turn that ranks above the open one comes aft
   assert.deepEqual(steadied([turn("ask", 4)], null).deck.map(cardKey), ["ask:4"], "a first look takes the server's order");
   const gone = cardIn(deck, "ask:9");
   assert.deepEqual([gone.gone, gone.item, cardKey(gone.next)], [true, null, "ask:4"]);
-});
-
-test("every turn is in All and in exactly one of Quick, Read and Stopped", () => {
-  const deck = [turn("failed", 3, "you", "alarm"), turn("ask", 4), turn("ask", 5), turn("todo", 2)];
-  const asks = [4, 5].map((id) => ({ id, state: "open", options: id === 5 ? [] : ["a", "b"] }));
-  const lists = filtersOf(deck, asks);
-  assert.deepEqual(Object.fromEntries(Object.entries(lists).map(([key, items]) => [key, items.map(cardKey)])), {
-    all: ["failed:3", "ask:4", "ask:5", "todo:2"], quick: ["ask:4"], read: ["ask:5", "todo:2"], stopped: ["failed:3"],
-  });
 });
 
 test("after an answer the deck moves to the turn after it in the order the person saw, else the first one left", () => {

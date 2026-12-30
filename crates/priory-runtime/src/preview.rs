@@ -65,48 +65,19 @@ pub struct App {
     reader: JoinHandle<()>,
 }
 
-/// What `systemd-run --user` reads to reach the user manager.
-const BUS: [&str; 2] = ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
-
 /// The shell that leads the group: it runs the program, and kills the group when the program ends
 /// or when its standard input closes.
 const GUARD: &str = "( \"$0\" </dev/null; kill -KILL 0 ) & read -r _; kill -KILL 0";
 
 impl App {
-    /// Starts `program` in `dir` with `env`, through the command `scope` names, such as
-    /// `systemd-run --scope`. Its output goes to `log`, up to 1 MB.
-    pub fn start(
-        scope: &[String],
-        program: &Path,
-        dir: &Path,
-        env: &Env,
-        log: &Path,
-    ) -> Result<App, String> {
+    /// Starts `program` in `dir` with `env`, which an `agents` environment starts in its own scope.
+    /// Its output goes to `log`, up to 1 MB.
+    pub fn start(program: &Path, dir: &Path, env: &Env, log: &Path) -> Result<App, String> {
         let at = |error: io::Error| format!("{}: {error}", log.display());
         let mut file = File::create(log).map_err(at)?;
         let (mut reader, writer) = io::pipe().map_err(at)?;
         let err = writer.try_clone().map_err(at)?;
-        let mut command = match scope.split_first() {
-            Some((first, rest)) => {
-                let mut command = env.command(first);
-                command.args(rest);
-                // systemd-run needs the bus the cleared environment drops, and the app loses it
-                // again.
-                let lent: Vec<(&str, std::ffi::OsString)> = BUS
-                    .into_iter()
-                    .filter_map(|name| Some((name, std::env::var_os(name)?)))
-                    .collect();
-                if !lent.is_empty() {
-                    command.arg("env");
-                }
-                for (name, value) in lent {
-                    command.env(name, value).args(["-u", name]);
-                }
-                command.arg("sh");
-                command
-            }
-            None => env.command("sh"),
-        };
+        let mut command = env.command("sh");
         command.arg("-c").arg(GUARD).arg(program);
         let mut child = command
             .current_dir(dir)
@@ -889,7 +860,6 @@ mod tests {
         let log = dir.join("app.log");
 
         let mut app = App::start(
-            &[],
             &program,
             &dir,
             &Env::cleared().set("PATH", std::env::var_os("PATH").unwrap()),

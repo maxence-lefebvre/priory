@@ -99,10 +99,11 @@ const on = (item) => (item.runner ? [`on ${item.runner}`] : []);
  * and where it opens, or null. What a machine answered for the person takes the double chevron.
  */
 export function rowOf(item) {
-  const task = item.task == null ? null : `/tasks/${item.task}`;
+  // Another runner's task opens its page here too, by its runner and key.
+  const task = item.task != null ? `/tasks/${item.task}` : item.runner && item.key ? taskHref(null, item.key, item.runner) : null;
   switch (item.kind) {
     case "failed": return { mark: "stopped", label: "Failed", title: item.line, parts: [item.times > 1 ? `failed ${item.times} times` : "failed"], href: task };
-    case "merge": return { mark: "done", label: "Merged", title: item.line, parts: on(item), href: task ?? (item.runner && item.key ? taskHref(null, item.key, item.runner) : null) };
+    case "merge": return { mark: "done", label: "Merged", title: item.line, parts: on(item), href: task };
     case "dossier": return { icon: "reports", title: item.line, parts: [item.date, ...on(item)].filter(Boolean), href: `/history?report=${encodeURIComponent(item.task)}` };
     case "report": return { icon: "message-text", title: item.line, parts: [item.read ? "read" : "unread"], href: task };
     case "journal": return { icon: "journal", title: item.line, parts: [item.trigger], href: `/journals/${encodeURIComponent(item.trigger)}#entry-${encodeURIComponent(item.entry)}` };

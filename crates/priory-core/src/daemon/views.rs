@@ -46,9 +46,8 @@ pub(super) fn view(
         if runtime::stopping() {
             return listening.stop(|line| seen(&mut db, factory, line));
         }
-        // A view-only machine runs no sweep, yet it keeps the copies of other runners' pictures.
         if swept.is_none_or(|at| at.elapsed() >= Duration::from_secs(3600)) {
-            runners::pictures::sweep(&db, intake::now()?)?;
+            hourly(&db, intake::now()?)?;
             swept = Some(std::time::Instant::now());
         }
         live.poll(&mut db, &trace, false)?;
@@ -72,6 +71,15 @@ pub(super) fn view(
             Err(RecvTimeoutError::Disconnected) => return Err("the signal socket closed".into()),
         }
     }
+}
+
+/// A view-only machine runs no sweep, yet it keeps copies of what other runners sent it: their
+/// pictures, screens and task details. Its hourly pass drops those past their keep.
+fn hourly(db: &Connection, now: jiff::Timestamp) -> rusqlite::Result<()> {
+    runners::pictures::sweep(db, now)?;
+    runners::screens::prune(db)?;
+    runners::details::prune(db)?;
+    Ok(())
 }
 
 /// Answers a line on a view-only machine, where since you looked, the abbots' order, a person's
@@ -167,4 +175,43 @@ fn view_drain(
         let message = runners::clocked(delivery.message.clone(), delivery.logged);
         runners::view(db, Some(consumer), &message, viewer, trace)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_view_only_machines_hourly_pass_drops_old_screens_and_details() {
+        let db = crate::state::memory();
+        db.execute(
+            "INSERT INTO remote_screens (runner, run, data, taken, received)
+             VALUES ('a', 3, '{}', '2026-12-28T10:00:00Z', unixepoch('now') - 3600)",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO remote_task_details (runner, key, data, read, received)
+             VALUES ('a', 'cli:7', '{}', '2026-12-28T10:00:00Z', unixepoch('now'))",
+            [],
+        )
+        .unwrap();
+        hourly(&db, jiff::Timestamp::now()).unwrap();
+        let left = |table: &str| -> i64 {
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            left("remote_screens"),
+            0,
+            "a screen kept past 10 minutes goes"
+        );
+        assert_eq!(
+            left("remote_task_details"),
+            0,
+            "a detail of a task no runner posts goes"
+        );
+    }
 }

@@ -20,6 +20,7 @@ const PLACES: &[(&str, &str)] = &[
     ("{id}", "99"),
     ("{runner}", "other"),
     ("{key}", "ENG-1"),
+    ("{run}", "99"),
     ("{owner}", "owner"),
     ("{name}", "repo"),
     ("{number}", "7"),

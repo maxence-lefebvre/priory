@@ -739,7 +739,9 @@ impl Job {
                 return Recorded::Ended("failed", format!("{}: {why}", folder.display()));
             }
         }
-        let mut command = script::Env::cleared().command(&self.program);
+        let mut command = script::Env::cleared()
+            .agents("record")
+            .command(&self.program);
         for name in ["PATH", "LANG", "TERM"] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);

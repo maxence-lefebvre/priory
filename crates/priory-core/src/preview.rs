@@ -379,12 +379,12 @@ fn start(factory: &Factory, home: &Path, scope: &[String], wanted: Wanted) -> Re
         repo,
     } = wanted;
     let preview = factory.preview().ok_or("the factory has no `[preview]`")?;
-    let Some((ends, before)) = scope.split_last().filter(|(ends, _)| *ends == "--") else {
+    if scope.is_empty() {
         return Err(
             "this runner has no systemd user manager, so the app could not run in a scope of the agents' slice, where a process it left behind could act as a person: Priory starts no preview here"
                 .to_owned(),
         );
-    };
+    }
     let program = priory_factory::rules::recorder(&factory.dir, &preview.command)
         .map_err(|why| format!("`[preview] command`: {why}"))?;
     let worktree = PathBuf::from(worktree.ok_or("the task has no worktree")?);
@@ -410,15 +410,13 @@ fn start(factory: &Factory, home: &Path, scope: &[String], wanted: Wanted) -> Re
         .set("HOME", own_home.as_os_str())
         .set("PRIORY_TASK", task.to_string())
         .set("PRIORY_COMMIT", commit)
-        .set("PORT", port.to_string())
-        .set(priory_runtime::peer::PREVIEW, id.to_string());
+        .set("PORT", port.to_string());
     for (name, value) in &given.given {
         env = env.set(name.as_str(), value.expose());
     }
     let unit = format!("priory-preview-{}.scope", uuid::Uuid::new_v4().simple());
-    let mut scoped = before.to_vec();
-    scoped.extend([format!("--unit={unit}"), ends.clone()]);
-    let mut app = App::start(&scoped, &program, &worktree, &env, &log).inspect_err(|_| {
+    let env = env.agents_in(format!("preview {id}"), &unit);
+    let mut app = App::start(&program, &worktree, &env, &log).inspect_err(|_| {
         let _ = std::fs::remove_dir_all(&own_home);
     })?;
     let proxy = match Proxy::serve(listener, port, digest) {

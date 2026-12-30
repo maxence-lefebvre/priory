@@ -27,6 +27,12 @@ pub struct Sandbox {
     /// `XDG_RUNTIME_DIR` and Priory's own.
     #[serde(default)]
     pub env: Vec<String>,
+    /// The hosts the run reaches, each a name such as `api.anthropic.com`, or `*.` and a name for
+    /// every name under it, with `:port` when not 443. Set, even empty, the jail has no network of
+    /// its own and reaches these hosts only, through Priory's proxy. Unset, the run shares the
+    /// host's network.
+    #[serde(default)]
+    pub network: Option<Vec<String>>,
 }
 
 /// How a sandbox is built.

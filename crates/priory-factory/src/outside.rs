@@ -98,6 +98,8 @@ pub enum SocketLine {
     Private,
     Evidence,
     ConnectorUsed,
+    /// A jailed run's proxy, which refused a host.
+    SandboxRefused,
     Usage,
     Scoped,
     News,
@@ -162,6 +164,7 @@ impl SocketLine {
         SocketLine::Private,
         SocketLine::Evidence,
         SocketLine::ConnectorUsed,
+        SocketLine::SandboxRefused,
         SocketLine::Usage,
         SocketLine::Scoped,
         SocketLine::News,
@@ -222,6 +225,7 @@ impl SocketLine {
             SocketLine::Private => "private",
             SocketLine::Evidence => "evidence",
             SocketLine::ConnectorUsed => "connector_used",
+            SocketLine::SandboxRefused => "sandbox_refused",
             SocketLine::Usage => "usage",
             SocketLine::Scoped => "scoped",
             SocketLine::News => "news",
@@ -284,6 +288,7 @@ impl SocketLine {
             | SocketLine::Private
             | SocketLine::Evidence
             | SocketLine::ConnectorUsed
+            | SocketLine::SandboxRefused
             | SocketLine::Usage
             | SocketLine::Scoped
             | SocketLine::News

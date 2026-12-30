@@ -391,3 +391,60 @@ fn a_parked_task_is_left_out_of_the_queue_and_the_task_list() {
     let found = person(&setup, "search", &["Adopted", "--state", "held"]);
     assert!(found.contains("owner/repo#7"), "{found}");
 }
+
+#[test]
+fn an_adopted_pull_request_from_a_branch_of_another_name_is_the_tasks_own_until_its_merge() {
+    let mut setup = Setup::with_workflow("adopt-own-branch", super::adopted_heads::PUSHES);
+    fs::write(setup.dir.join("factory/triggers/my-prs.toml"), MY_PRS).unwrap();
+    let pull = json!([{ "number": 7, "title": "Rename flag 7", "headRefName": "feature",
+        "isCrossRepository": false, "url": "https://github.com/owner/repo/pull/7" }]);
+    fs::write(setup.dir.join("fake/prs"), pull.to_string()).unwrap();
+    setup.hold("hold-submit");
+    setup.start();
+    adopt(&setup, &["my-prs", "7"]);
+    all_tasks_until(&setup, |rows| rows.len() == 1 && rows[0][4] == "held");
+    let comment = on_alice_pull(
+        "github.pull_request.comment",
+        json!({
+            "actor": "alice", "body": "Why this name?", "github_id": 701, "open": true,
+            "url": "https://github.com/owner/repo/pull/7#issuecomment-701"
+        }),
+    );
+    setup.publish(&comment);
+    setup.publish(&my_prs_requested(&comment));
+
+    // The first run pushes to the pull request's branch, and its result names that head.
+    setup.written("fake/pending");
+    let commit = setup.commit(1, "flag.txt");
+    setup.made(&["feature"]);
+    fs::write(setup.dir.join("fake/pr-head-7"), &commit).unwrap();
+    let mut passed = passed_at(&commit);
+    passed["arguments"]["feedback"] =
+        json!({ "https://github.com/owner/repo/pull/7#issuecomment-701": "nothing-to-do" });
+    setup.calls(&[passed]);
+    let mut green = on_alice_pull(
+        "github.check_run.completed",
+        json!({ "name": "test", "conclusion": "success", "github_id": 900, "pending": 0, "failing": 0 }),
+    );
+    green.data["head_sha"] = json!(commit);
+    super::red_ci::publish_routed(&setup, &[green]);
+    setup.release("hold-submit");
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let task = loop {
+        let task = task_json(&setup, "1");
+        if task["own_pull_request"]["number"] == 7 {
+            break task;
+        }
+        assert!(Instant::now() < deadline, "{task}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(task["pull_request"]["number"], 7, "{task}");
+    let mut merged = on_alice_pull(
+        "github.pull_request.closed",
+        json!({ "merged": true, "github_id": 400 }),
+    );
+    merged.data["head_sha"] = json!(commit);
+    setup.publish(&merged);
+    all_tasks_until(&setup, |rows| rows[0][4] == "done");
+}

@@ -48,23 +48,16 @@ fn main() -> ExitCode {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     // A run's agent may fire a person's user-wide hook, which then does nothing and stays quiet.
-    if std::env::var_os("PRIORY_SESSION").is_some()
-        && words.first().is_none_or(|verb| verb != "hook")
+    // An upgrade's probe only opens copies of the databases, and the daemon starts it wherever the
+    // daemon runs.
+    if words.first().is_none_or(|verb| verb != "hook")
+        && !words.starts_with(&["upgrade".to_owned(), "probe".to_owned()])
         && priory_factory::guard::person_verb(&words)
+        && let Some(marker) = priory_runtime::peer::run_marker()
     {
         eprintln!(
-            "priory {}: only a person runs it, and this shell is a run's (PRIORY_SESSION is set)",
+            "priory {}: only a person runs it, and this shell is a run's ({marker})",
             words[0]
-        );
-        return ExitCode::from(2);
-    }
-    if std::env::var_os(priory_runtime::peer::PREVIEW).is_some()
-        && priory_factory::guard::person_verb(&words)
-    {
-        eprintln!(
-            "priory {}: only a person runs it, and this shell is a preview's app ({} is set)",
-            words[0],
-            priory_runtime::peer::PREVIEW
         );
         return ExitCode::from(2);
     }
@@ -291,6 +284,7 @@ fn main() -> ExitCode {
         },
         Some("search") => search(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("memory") => memory(args.collect()),
+        Some("sandbox") => runs::sandbox::sandbox(args.collect()),
         Some("cloud") => cloud(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("log") => log(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("memories") => memories(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),

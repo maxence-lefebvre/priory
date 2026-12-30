@@ -14,7 +14,21 @@ pub(crate) fn promised(db: &Connection, factory: &Factory) -> rusqlite::Result<r
     let tree = |_, pid| priory_runtime::room::tree(pid, &mut seen);
     let promised = promised_with(db, factory, None, Grants::All, used, tree)?;
     crate::usage::keep(db, &live);
+    let sessions = socket_sessions(db)?;
+    priory_runtime::runtime::keep_runs(&sessions.iter().map(String::as_str).collect::<Vec<_>>());
     Ok(promised)
+}
+
+/// The sessions whose process may still run, so a jailed run's own socket stays: each live run's,
+/// and each kept run's, whose run ended while its process sleeps.
+pub(crate) fn socket_sessions(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut sessions = db.prepare_cached(
+        "SELECT session FROM runs WHERE ended IS NULL
+         UNION SELECT session FROM runs WHERE id IN (SELECT run FROM kept_runs)",
+    )?;
+    sessions
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()
 }
 
 /// Which held memory grants `promised_with` counts.
@@ -53,7 +67,7 @@ pub(crate) fn promised_with(
     mut tree: impl FnMut(i64, u32) -> u64,
 ) -> rusqlite::Result<room::Need> {
     // A nested grant is the newer one, so its processes count for it and not for its parent's.
-    let mut statement = db.prepare(
+    let mut statement = db.prepare_cached(
         "SELECT grants.id, grants.bytes, grants.pid, owner.session,
            EXISTS (SELECT 1 FROM grant_runs WHERE grant_id = grants.id)
          FROM grants LEFT JOIN grant_owners AS owner ON owner.grant_id = grants.id
@@ -89,7 +103,7 @@ pub(crate) fn promised_with(
         };
         granted = granted.saturating_add(bytes.saturating_sub(used));
     }
-    let mut statement = db.prepare(
+    let mut statement = db.prepare_cached(
         "SELECT id, agent, tmux, session FROM runs WHERE ended IS NULL AND task IS NOT ?1
          AND harness IS NOT 'claude-cloud'",
     )?;
@@ -107,7 +121,10 @@ pub(crate) fn promised_with(
         disk: 0,
     };
     // A start whose worktree a thread makes holds all its run's need.
-    let mut starts = db.prepare("SELECT agent FROM starts WHERE task IS NOT ?1")?;
+    let mut starts = db.prepare_cached(&format!(
+        "SELECT agent FROM starts WHERE task IS NOT ?1 AND {}",
+        super::LIVE_START
+    ))?;
     for agent in starts.query_map([except], |row| row.get::<_, String>(0))? {
         let agent = factory.agents.get(&agent?);
         granted = granted.plus(room::need(agent.map(|agent| &agent.value)));

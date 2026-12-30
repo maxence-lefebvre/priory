@@ -16,8 +16,10 @@ Only a person starts or stops a preview. Three checks keep it from a run, each o
 3. The daemon reads which process sent the line, and refuses one that runs inside a run, as it
    refuses an answer. So a run that unsets its variables is refused too.
 
-The app is no person either. It runs with `PRIORY_PREVIEW` set, in a systemd scope of the agents'
-slice. The `priory` command refuses every person's verb where `PRIORY_PREVIEW` is set. The daemon
+The app is no person either. It runs with `PRIORY_COMMAND` set to `preview <id>`, in a systemd
+scope of its own in the agents' slice, as each command the daemon starts in
+a task's folder does ([tools.md](tools.md)). The `priory` command refuses every person's verb where
+`PRIORY_COMMAND` is set. The daemon
 refuses a person's line from the app, from a process under it, and from any process in its scope,
 even one that cleared its environment and left its process group.
 
@@ -33,7 +35,7 @@ cannot start a process that outlives its turn.
 The factory's [`[preview] command`](../reference/factory.md#preview) runs in the task's worktree,
 with the environment of a [`record` command](evidence.md#a-steps-record-command): `PATH`, `LANG`
 and `TERM` of the daemon's, a new empty `HOME`, `PRIORY_TASK`, `PRIORY_COMMIT` (the worktree's
-head), the secrets `[preview] secrets` names, and `PORT`. `PORT` is a free port on loopback, where
+head), `PRIORY_COMMAND`, the secrets `[preview] secrets` names, and `PORT`. `PORT` is a free port on loopback, where
 the app must listen. The command gets no other variable of the daemon's, so no Priory token.
 
 A start needs 1 GB of free memory as the [room check](room.md) measures it, as a review guide does,

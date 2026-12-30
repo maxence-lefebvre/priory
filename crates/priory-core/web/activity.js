@@ -112,10 +112,11 @@ const WAITS = { queued: "queued: typed once the agent is idle", held: "held for 
  * a person's say in their own words, any other prompt by its first line.
  */
 export function queuedPrompts(task) {
-  return (task.prompts || []).filter((prompt) => WAITS[prompt.state]).map((prompt) => ({
+  return (Array.isArray(task.prompts) ? task.prompts : []).filter((prompt) => WAITS[prompt?.state]).map((prompt) => ({
     id: prompt.id,
     tile: prompt.state === "held" ? "asleep" : "queued",
-    words: prompt.said || (prompt.text || "").split("\n").find((line) => line.trim()) || "",
+    // A prompt its runner withheld, since it may hold a secret, says so in place of its words.
+    words: prompt.withheld && !prompt.said && !prompt.text ? `A prompt kept on its runner: ${prompt.withheld}` : String(prompt.said || "") || String(prompt.text || "").split("\n").find((line) => line.trim()) || "",
     note: WAITS[prompt.state],
     created: prompt.created,
   }));
