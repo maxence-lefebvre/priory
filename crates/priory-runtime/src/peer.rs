@@ -127,7 +127,7 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
     if started.is_none() || fs::read(proc.join(&id).join("environ")).is_err() {
         return Some(format!("the daemon cannot read process {peer}"));
     }
-    let marker = marker_of(proc, peer, own, slices);
+    let marker = read_marker(proc, peer, own, slices);
     // A peer that exited during the reads left nothing to read, which looks like a person's.
     if start_in(proc, peer) != started {
         return Some(format!(
@@ -138,7 +138,7 @@ pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Opt
 }
 
 /// `run_marker_of` for a peer whose environment the daemon could read.
-fn marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Option<String> {
+fn read_marker(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Option<String> {
     let id = peer.to_string();
     let daemons = ancestors(proc, own);
     match marked_from(proc, Some(peer), &daemons) {
