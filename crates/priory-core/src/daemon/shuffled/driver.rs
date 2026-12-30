@@ -205,7 +205,7 @@ impl Shuffle {
 
     fn with(case: u64, runner: Option<&'static str>, moves: bool) -> Shuffle {
         clock::install();
-        let now = jiff::Timestamp::now()
+        let now = priory_runtime::clock::wall()
             .round(jiff::Unit::Second)
             .expect("a second rounds");
         clock::set(Some(now));
@@ -678,7 +678,7 @@ impl Shuffle {
             .execute(
                 "UPDATE runs SET started = strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch')
                  WHERE task = ?1 AND step = 'plan' AND ended IS NULL",
-                rusqlite::params![task, jiff::Timestamp::now().as_second() - 60],
+                rusqlite::params![task, priory_runtime::clock::wall().as_second() - 60],
             )
             .expect("the run's start moves");
         let folder = self.worktree_of(task).join(".priory");
@@ -1084,7 +1084,8 @@ impl Shuffle {
     /// actions of code steps and the start of each run the queue admits.
     pub(super) fn pass(&mut self) {
         self.relay();
-        self.skips.pass(self.skip_quiet, Instant::now());
+        self.skips
+            .pass(self.skip_quiet, priory_runtime::clock::stopwatch());
         self.quiet_parts();
         let trace = trace(&self.factory, self.runner);
         let github = &self.github;

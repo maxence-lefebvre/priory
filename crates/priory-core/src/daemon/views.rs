@@ -46,9 +46,9 @@ pub(super) fn view(
         if runtime::stopping() {
             return listening.stop(|line| seen(&mut db, factory, line));
         }
-        if swept.is_none_or(|at| at.elapsed() >= Duration::from_secs(3600)) {
+        if swept.is_none_or(|at| priory_runtime::clock::since(at) >= Duration::from_secs(3600)) {
             hourly(&db, intake::now()?)?;
-            swept = Some(std::time::Instant::now());
+            swept = Some(priory_runtime::clock::instant());
         }
         live.poll(&mut db, &trace, false)?;
         let trace = live.trace(&trace);
@@ -196,7 +196,7 @@ mod tests {
             [],
         )
         .unwrap();
-        hourly(&db, jiff::Timestamp::now()).unwrap();
+        hourly(&db, priory_runtime::clock::wall()).unwrap();
         let left = |table: &str| -> i64 {
             db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
                 row.get(0)

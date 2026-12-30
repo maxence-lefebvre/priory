@@ -147,10 +147,10 @@ pub(super) fn handle_stalls(
         let seen = stalls
             .screens
             .entry(run.run)
-            .or_insert_with(|| (screen.clone(), Instant::now()));
+            .or_insert_with(|| (screen.clone(), priory_runtime::clock::instant()));
         let joined = screen.join("\n");
         if seen.0 != screen {
-            *seen = (screen, Instant::now());
+            *seen = (screen, priory_runtime::clock::instant());
         }
         if run
             .left
@@ -161,7 +161,7 @@ pub(super) fn handle_stalls(
         }
     }
     if std::mem::take(&mut stalls.hung) {
-        stalls.answered = Some(Instant::now());
+        stalls.answered = Some(priory_runtime::clock::instant());
     }
     for mut call in std::mem::take(&mut stalls.calls) {
         let Some((status, log)) = call.script.poll() else {
@@ -200,7 +200,9 @@ pub(super) fn handle_stalls(
         let still = stalls
             .answered
             .map_or(*changed, |answered| answered.max(*changed));
-        let stalled_for = run.silent.min(still.elapsed().as_secs() as i64);
+        let stalled_for = run
+            .silent
+            .min(priory_runtime::clock::since(still).as_secs() as i64);
         if stalled_for < stalled {
             continue;
         }
@@ -251,7 +253,7 @@ pub(super) fn handle_stalls(
                     id,
                     run: run.run,
                     script,
-                    started: Instant::now(),
+                    started: priory_runtime::clock::stopwatch(),
                 });
             }
             Err(error) => {
@@ -340,7 +342,7 @@ pub(super) fn send_spans(
             Err(error) => {
                 eprintln!("priory daemon: sending spans: {error}");
                 otlp::failed(db, &export.endpoint)?;
-                export.after = Instant::now() + EXPORT_RETRY;
+                export.after = priory_runtime::clock::instant() + EXPORT_RETRY;
                 return Ok(());
             }
         };
@@ -369,10 +371,10 @@ pub(super) fn send_spans(
             };
             eprintln!("priory daemon: sending spans to {endpoint} failed ({detail}): {stderr}");
             otlp::failed(db, endpoint)?;
-            export.after = Instant::now() + EXPORT_RETRY;
+            export.after = priory_runtime::clock::instant() + EXPORT_RETRY;
         }
     }
-    if Instant::now() < export.after {
+    if priory_runtime::clock::instant() < export.after {
         return Ok(());
     }
     let endpoint = &export.endpoint;
@@ -398,7 +400,7 @@ pub(super) fn send_spans(
         Err(error) => {
             eprintln!("priory daemon: cannot send spans to {url}: {error}");
             otlp::failed(db, &export.endpoint)?;
-            export.after = Instant::now() + EXPORT_RETRY;
+            export.after = priory_runtime::clock::instant() + EXPORT_RETRY;
         }
     }
     Ok(())

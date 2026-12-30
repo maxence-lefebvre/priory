@@ -64,13 +64,13 @@ pub(super) fn some(
     probe: bool,
     handle: &mut dyn FnMut(&log::Delivery) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    let mut probe = probe.then(Instant::now);
+    let mut probe = probe.then(priory_runtime::clock::stopwatch);
     let mut handled = 0;
     // The clock starts after the first read, so a slow log leaves a pass its time.
     let mut started = None;
     loop {
         let deliveries = read(bus, consumer, &mut probe)?;
-        let started = *started.get_or_insert_with(Instant::now);
+        let started = *started.get_or_insert_with(priory_runtime::clock::stopwatch);
         if deliveries.is_empty() {
             return Ok(true);
         }

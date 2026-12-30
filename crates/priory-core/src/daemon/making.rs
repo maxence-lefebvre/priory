@@ -135,7 +135,7 @@ impl Making {
         );
         let from = plan.from.map(str::to_owned);
         let (vouch, keep) = (plan.vouch, plan.keep);
-        let made = std::thread::spawn(move || {
+        let made = priory_runtime::clock::spawn(move || {
             let made = runtime::worktree(&home, &repo, &folder, from.as_deref(), vouch, keep);
             let bytes = match &made {
                 Ok((path, _, _)) if measure => runtime::tracked_bytes(path),
@@ -171,7 +171,7 @@ impl Making {
             vacant.insert(Job::Checkout {
                 head: head.to_owned(),
                 session: session.to_owned(),
-                made: std::thread::spawn(make),
+                made: priory_runtime::clock::spawn(make),
             });
         }
         set_reason(db, task, CHECKS_OUT)
@@ -250,7 +250,7 @@ impl Making {
         trace: &crate::trace::Trace,
         home: &Path,
     ) -> Result<(), Error> {
-        let now = std::time::Instant::now();
+        let now = priory_runtime::clock::instant();
         let due: Vec<i64> = self
             .stale
             .iter()
@@ -364,7 +364,7 @@ impl Making {
             }
             match (repo, folder) {
                 (Some(repo), Some(folder)) if !ran => {
-                    let next = std::time::Instant::now();
+                    let next = priory_runtime::clock::instant();
                     let stale = Stale {
                         repo,
                         folder,
@@ -453,7 +453,7 @@ impl Making {
             task,
             &format!("makes its worktree again once the last daemon's git ends: {reason}"),
         )?;
-        stale.next = std::time::Instant::now() + RETRY;
+        stale.next = priory_runtime::clock::instant() + RETRY;
         self.stale.insert(task, stale);
         Ok(())
     }
@@ -531,7 +531,7 @@ mod tests {
 
     /// A thread that makes nothing until `done` drops.
     fn making(done: std::sync::mpsc::Receiver<()>) -> std::thread::JoinHandle<Made> {
-        std::thread::spawn(move || {
+        priory_runtime::clock::spawn(move || {
             let _ = done.recv();
             (Err("held".to_owned()), None)
         })

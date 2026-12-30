@@ -902,7 +902,7 @@ mod tests {
             &trace,
             None,
             key,
-            Instant::now() + Duration::from_secs(5),
+            priory_runtime::clock::stopwatch() + Duration::from_secs(5),
             &mut |_| Ok(()),
         )
         .unwrap();

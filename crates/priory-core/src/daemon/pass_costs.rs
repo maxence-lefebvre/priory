@@ -174,7 +174,7 @@ fn timed(db: &mut Connection, name: &str, step: impl FnOnce(&mut Connection)) ->
         Some(profiled),
     );
     let before = read_bytes();
-    let started = Instant::now();
+    let started = priory_runtime::clock::stopwatch();
     step(db);
     let took = started.elapsed();
     let after = read_bytes();
@@ -240,7 +240,7 @@ fn state(dir: &Path) -> (Connection, PathBuf, serde_json::Value) {
     let path = dir.join("state.db");
     let db = state::open_at(&path).unwrap();
     let counts = Counts::scaled();
-    let started = Instant::now();
+    let started = priory_runtime::clock::stopwatch();
     seed(&db, &counts);
     println!(
         "seeded {} tasks, {} runs of which {} live, {} actions, {} waits, {} outbox and {} inbox rows in {:.1?}",
