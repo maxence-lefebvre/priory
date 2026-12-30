@@ -53,5 +53,5 @@ fn an_upgrade_counts_an_off_dated_ahead_as_made_now() {
         .query_row("SELECT off FROM autopilot_times", [], |row| row.get(0))
         .unwrap();
     let off: jiff::Timestamp = off.parse().unwrap();
-    assert!(off <= jiff::Timestamp::now(), "{off}");
+    assert!(off <= priory_runtime::clock::wall(), "{off}");
 }

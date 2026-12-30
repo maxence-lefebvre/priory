@@ -52,7 +52,7 @@ pub fn unpause(db: &Connection) -> rusqlite::Result<String> {
 /// The time a pause's end is compared with: `PRIORY_NOW` when set, so a test can stand at any time.
 fn pause_clock() -> String {
     priory_intake::intake::now()
-        .unwrap_or_else(|_| jiff::Timestamp::now())
+        .unwrap_or_else(|_| priory_runtime::clock::wall())
         .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string()
 }
@@ -170,7 +170,7 @@ pub fn seen(db: &Connection, visit: &Visit) -> rusqlite::Result<String> {
         &visit.person,
         visit
             .at
-            .min(jiff::Timestamp::now())
+            .min(priory_runtime::clock::wall())
             .strftime("%Y-%m-%dT%H:%M:%SZ")
             .to_string(),
     );

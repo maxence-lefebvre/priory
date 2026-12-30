@@ -264,7 +264,7 @@ fn an_additive_migration_holds_the_write_lock_briefly_on_a_large_inbox() {
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .unwrap();
-        let began = std::time::Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         tx.execute_batch(sql).unwrap();
         tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |_| {
             Ok(())
@@ -304,7 +304,7 @@ fn the_inbox_indexes_of_213_build_on_300000_inbox_rows() {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .unwrap();
-    let began = std::time::Instant::now();
+    let began = priory_runtime::clock::stopwatch();
     tx.execute_batch(SCHEMA_213).unwrap();
     tx.commit().unwrap();
     let took = began.elapsed();

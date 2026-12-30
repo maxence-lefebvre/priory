@@ -222,9 +222,9 @@ pub fn open_at(path: &std::path::Path) -> Result<Connection, String> {
                 );
                 let by = *MIGRATED_BY.get_or_init(|| {
                     eprintln!("priory: {older}: waiting up to 30 s for the daemon to migrate it");
-                    std::time::Instant::now() + MIGRATES_WITHIN
+                    priory_runtime::clock::stopwatch() + MIGRATES_WITHIN
                 });
-                if std::time::Instant::now() >= by {
+                if priory_runtime::clock::stopwatch() >= by {
                     return Err(format!(
                         "{older}: restart the daemon on this binary, or run `priory daemon --once` when no daemon runs"
                     ));
@@ -555,12 +555,12 @@ pub(super) fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
     let at = |error: rusqlite::Error| error.to_string();
     // Immediate, so two processes opening a new file do not both create its schema. The other's
     // creation can pass the busy timeout on a loaded machine, so it gets as long as a migration.
-    let until = std::time::Instant::now() + MIGRATES_WITHIN;
+    let until = priory_runtime::clock::stopwatch() + MIGRATES_WITHIN;
     let tx = loop {
         match db.transaction_with_behavior(TransactionBehavior::Immediate) {
             Err(error)
                 if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
-                    && std::time::Instant::now() < until => {}
+                    && priory_runtime::clock::stopwatch() < until => {}
             begun => break begun.map_err(at)?,
         }
     };
@@ -668,7 +668,7 @@ mod tests {
         let (done, finished) = mpsc::channel();
         for _ in 0..2 {
             let (path, done, opened) = (path.clone(), done.clone(), opened.clone());
-            std::thread::spawn(move || {
+            priory_runtime::clock::spawn(move || {
                 for _ in 0..2_000 {
                     let db = Connection::open(&path).unwrap();
                     // Retrying at once, where `connect` sleeps, meets the race more often.
@@ -710,7 +710,7 @@ mod tests {
         let (began, begun) = mpsc::channel();
         let holder = {
             let path = path.clone();
-            std::thread::spawn(move || {
+            priory_runtime::clock::spawn(move || {
                 let db = Connection::open(&path).unwrap();
                 db.pragma_update(None, "journal_mode", "WAL").unwrap();
                 db.execute_batch("BEGIN IMMEDIATE").unwrap();

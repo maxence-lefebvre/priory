@@ -482,7 +482,7 @@ pub(crate) fn refused(
         [one] => Some(one.as_str()),
         _ => None,
     })?;
-    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     crate::runners::refusal(factory, runner, labels, now)
 }
 
@@ -494,7 +494,7 @@ pub(crate) fn crowded(
     trigger: &str,
     lane: Option<&str>,
 ) -> rusqlite::Result<Option<String>> {
-    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let lane = lane.and_then(|lane| {
         let max = factory.lanes().lane.get(lane)?.cap(now)?;
         Some(("lane", lane, max))
