@@ -56,7 +56,7 @@ pub(crate) fn timed_out(
             if !still_open(tx, wait)? {
                 continue;
             }
-            let moved = read
+            let mut moved = read
                 .as_ref()
                 .and_then(|read| read["head_sha"].as_str())
                 .filter(|head| head != judged);
@@ -66,6 +66,12 @@ pub(crate) fn timed_out(
                 let again = super::clocks::overdue(tx, timeout, Some(wait))?;
                 if again.is_empty() || !still_open(tx, wait)? {
                     continue;
+                }
+                // A head an event named is on GitHub: a read that names another lags the intake.
+                if seen_on(tx, &resource)?.iter().any(|event| {
+                    event.kind != crate::head_reads::HEAD_READ && event.head == *judged
+                }) {
+                    moved = None;
                 }
             }
             // One wake for a moved head in a row: a second one asks a person.
