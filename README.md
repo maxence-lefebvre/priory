@@ -15,7 +15,7 @@ usually to a pull request that a person merges.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/web-view-desk-1440-dark.png">
-  <img src="docs/images/web-view-desk-1440-light.png" alt="The Desk on a 1440 px screen. On the left, the list of the 6 turns that wait on a person, one stopped task then 5 asks, under the filters All, Quick, Read and Stopped. On the right, the reader for the open turn, Pick the retry policy for webhooks: the agent's question under its name, a table of three retry policies with the events each lost in a replay of 10,000 deliveries, the trade-off, the facts in a rail, and one row of three options, exponential capped at 10 min filled and starred as recommended, then Write an answer, Later and More.">
+  <img src="docs/images/web-view-desk-1440-light.png" alt="The Desk on a 1440 px screen. On the left, the list of the 6 turns that wait on a person under a ladder of counts, All, Stopped, Decide, Limits and Anytime, in two bands: Stopped with one stopped task, then Decide with 5 asks, each with the agent's confidence as three pips. On the right, the reader for the open turn, Pick the retry policy for webhooks: the agent's sentence under its name, its high confidence, a table of three retry policies with the events each lost in a replay of 10,000 deliveries, the trade-off, the facts in a rail, and one row of three options, exponential capped at 10 min filled and starred as recommended, then Write an answer, Later and More.">
 </picture>
 
 ## What is different

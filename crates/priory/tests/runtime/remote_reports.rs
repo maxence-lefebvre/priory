@@ -317,12 +317,19 @@ fn a_run_whose_parent_holds_its_session_cannot_pick_comment_or_answer_on_another
              (a parent process sets PRIORY_SESSION). Priory changed nothing.\n"
         )
     };
+    // `priory` refuses a person's verb itself, and the comment where it would publish.
+    let own = |verb: &str| {
+        format!(
+            "priory {verb}: only a person runs it, and this shell is a run's \
+             (a parent process sets PRIORY_SESSION)\n"
+        )
+    };
     assert_eq!(
         [stderr(&pick), stderr(&comment), stderr(&answer)],
         [
-            refused("report pick", "choice"),
+            own("report"),
             refused("report comment", "comment"),
-            refused("answer", "answer"),
+            own("answer"),
         ]
     );
     for kind in [

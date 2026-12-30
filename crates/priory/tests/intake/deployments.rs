@@ -105,7 +105,8 @@ fn a_deploy_watch_polls_only_its_deployments_and_not_its_repository() {
             .collect::<Vec<_>>(),
         [
             "repos/acme/shop/deployments",
-            "repos/acme/shop/environments/production"
+            "repos/acme/shop/environments/production",
+            "repos/acme/shop/environments"
         ],
         "{calls}"
     );

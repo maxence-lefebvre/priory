@@ -568,8 +568,8 @@ fn quiet(db: &Connection) -> BTreeSet<i64> {
     .collect()
 }
 
-/// A quiet task on one pull request is done once a step delivers every check green at its
-/// result's commit (waits.md, Done and checks).
+/// A quiet task on one pull request is done once a step delivers a new event with every check
+/// green at its result's commit (waits.md, Done and checks).
 fn green_finishes(shuffle: &Shuffle, before: &Before) -> Option<String> {
     let states = states(&shuffle.db);
     for &task in &before.quiet {
@@ -589,7 +589,12 @@ fn green_finishes(shuffle: &Shuffle, before: &Before) -> Option<String> {
             .rev()
             .find(|message| message.data["pull_request"].as_u64() == Some(pull.number))
             .is_some_and(|message| {
-                message.data["head_sha"].as_str() == Some(pushed.commit.as_str())
+                // An event delivered again is old news, which a later check may have replaced.
+                let again = shuffle.delivered[..before.delivered]
+                    .iter()
+                    .any(|old| old.id == message.id);
+                !again
+                    && message.data["head_sha"].as_str() == Some(pushed.commit.as_str())
                     && message.data["conclusion"].as_str() == Some("success")
                     && message.data["pending"].as_u64() == Some(0)
                     && message.data["failing"].as_u64() == Some(0)

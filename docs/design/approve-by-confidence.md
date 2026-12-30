@@ -1,15 +1,15 @@
 # Approve by confidence
 
 This page explains how the daemon answers a reversible ask with the agent's own recommendation,
-when the agent states a confidence and a person set the level that is enough. It holds what the
-one slice left to build needs.
+when the agent states a confidence and a person set the level that is enough. It holds the
+slices that build it.
 
 Status: partly built. The first slice and later slices 1 to 4 are on main:
 [waits.md](../daemon/waits.md#answered-by-auto) describes the fields, the level, the auto answer,
 `priory overturn`, `priory report asks` and [the audit sample](../daemon/waits.md#the-audit-sample),
 and the task page's list of answered asks. A decision model's second confidence is built as
 [`[decisions.asks]`](../daemon/decisions.md#asks). Later slice 5, the web Desk's confidence and
-rationale on an open ask, is not built.
+rationale on an open ask, is built too: [DESIGN.md](../../DESIGN.md#confidence) describes it.
 
 The name is the scout report's. The feature answers a question. It never grants an approval.
 
@@ -54,8 +54,8 @@ Built: [waits.md](../daemon/waits.md#answered-by-auto).
 2. Built. `priory overturn` ([waits.md](../daemon/waits.md#answered-by-auto)).
 3. Built. `priory report asks` ([trace.md](../daemon/trace.md#asks)).
 4. Built. The audit sample ([waits.md](../daemon/waits.md#the-audit-sample)).
-5. Not built. The web Desk shows confidence and rationale on an open ask, from a reviewed
-   design.
+5. Built. The web Desk shows confidence and rationale on an open ask
+   ([DESIGN.md](../../DESIGN.md#confidence)).
 
 ## Open questions
 

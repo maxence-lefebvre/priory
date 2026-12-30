@@ -4,6 +4,9 @@ use super::preempt::{SAME_AGENT, SHIP, URGENT_TYPE, on};
 use super::*;
 
 const HELD: &str = "held: room for task 2, until a person releases it";
+/// How a marked task's reason ends while its idle run at an irreversible step shows no command.
+const WAITS_FOR_RESULT: &str =
+    "Priory cannot tell whether its agent's work still runs, so the hold waits for its result";
 const MARK: &str = "holds after this turn: room for task 2, until a person releases it";
 
 /// Starts task 1 and keeps it inside its first turn.
@@ -131,12 +134,14 @@ fn a_hold_whose_condition_is_met_by_the_turn_end_lets_the_task_go_on() {
 
     setup.release("hold-stop");
 
-    let runs = setup.until("runs", |rows| rows.len() == 2);
-    assert_eq!(
-        [&runs[0][7], &runs[1][4]],
-        ["held", &runs[0][4]],
-        "{runs:?}"
-    );
+    // The hold is met at the turn end, before it would stop the run.
+    setup.until("runs", |_| {
+        setup.sql("SELECT idle FROM runs WHERE id = 1") == Some("1".to_owned())
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1"), ["running", "-"]);
+    let runs = setup.rows("runs");
+    assert_eq!((runs.len(), runs[0][7].as_str()), (1, "-"), "{runs:?}");
 }
 
 #[test]
@@ -237,6 +242,25 @@ fn an_irreversible_step_refuses_hold_now_and_is_not_stopped_at_its_turn_end() {
     setup.release("hold-stop");
     // Its turn ended with no tool, so it goes on with a nudge.
     setup.until("outbox", |rows| rows.len() == 2);
+    assert_eq!(setup.rows("runs")[0][7], "-");
+}
+
+#[test]
+fn an_irreversible_step_idle_after_a_typed_turn_keeps_its_run_until_its_result() {
+    let mut setup = Setup::new("hold-irreversible-idle");
+    setup.workflow("ship", SHIP);
+    mid_turn(&mut setup, on("ship", requested(42)));
+    typed(&setup);
+    hold(&setup, &[]);
+
+    // The agent shows no command, as a subagent between two commands shows none.
+    setup.release("hold-stop");
+
+    setup.until("tasks", |_| {
+        held_as(&setup, "1")[1].ends_with(WAITS_FOR_RESULT)
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1")[0], "running");
     assert_eq!(setup.rows("runs")[0][7], "-");
 }
 
@@ -804,4 +828,78 @@ fn a_task_running_a_steps_command_is_held_before_its_next_step() {
     assert_eq!(setup.rows("tasks")[0][3], "check");
     assert_eq!(held_as(&setup, "1")[1], HELD);
     assert_eq!(setup.rows("runs").len(), 1);
+}
+
+/// Marks the run's turns as typed by a person, whose silent turn gets no nudge.
+fn typed(setup: &Setup) {
+    rusqlite::Connection::open(setup.dir.join("priory.db"))
+        .unwrap()
+        .execute("UPDATE runs SET nudgeable = 0", [])
+        .unwrap();
+}
+
+#[test]
+fn an_irreversible_step_idle_with_a_build_running_keeps_its_run_and_says_why() {
+    let mut setup = Setup::new("hold-irreversible-build");
+    setup.workflow("ship", SHIP);
+    mid_turn(&mut setup, on("ship", requested(42)));
+    typed(&setup);
+    let session = setup.rows("runs")[0][4].clone();
+    setup.hold("hold-a");
+    let mut gated = setup.command(env!("CARGO_BIN_EXE_priory"));
+    gated
+        .args([
+            "memory",
+            "acquire",
+            "--gb",
+            "1",
+            "--",
+            "sh",
+            "-c",
+            &held("a"),
+        ])
+        .current_dir(setup.dir.join("fake"));
+    let pane = setup.in_pane(&session, &gated);
+    setup.until("memory", |rows| {
+        rows.first().is_some_and(|row| row[2] == "held")
+    });
+    hold(&setup, &[]);
+
+    // The turn ends with the build still running.
+    setup.release("hold-stop");
+    setup.until("tasks", |_| {
+        held_as(&setup, "1")[1].ends_with(
+            "its agent's command still holds a memory grant, so the hold waits for its result",
+        )
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(held_as(&setup, "1")[0], "running");
+    assert_eq!(setup.rows("runs")[0][7], "-");
+
+    setup.release("hold-a");
+    assert!(pane.output().status.success());
+    setup.until("tasks", |_| {
+        held_as(&setup, "1")[1].ends_with(WAITS_FOR_RESULT)
+    });
+    assert_eq!(setup.rows("runs")[0][7], "-");
+}
+
+#[test]
+fn a_timed_hold_that_passed_during_the_turn_stops_nothing() {
+    let mut setup = Setup::new("hold-until-passed");
+    setup.workflow("ship", SHIP);
+    mid_turn(&mut setup, on("ship", requested(42)));
+    typed(&setup);
+    let until = (jiff::Timestamp::now() + jiff::SignedDuration::from_secs(2)).to_string();
+    hold(&setup, &["--until", &until]);
+    std::thread::sleep(Duration::from_secs(3));
+
+    setup.release("hold-stop");
+    setup.until("runs", |_| {
+        setup.sql("SELECT idle FROM runs WHERE id = 1") == Some("1".to_owned())
+    });
+    std::thread::sleep(Duration::from_secs(3));
+
+    assert_eq!(held_as(&setup, "1"), ["running", "-"]);
+    assert_eq!(setup.rows("runs")[0][7], "-");
 }

@@ -643,7 +643,7 @@ pub(crate) fn tools() -> Value {
                     "outcome": text("One of the outcomes the step's prompt names."),
                     "summary": text("What you did and why. Its first line is a plain title, with no Markdown: a pull request and a stopped task show it. Short Markdown paragraphs of one idea each follow."),
                     "evidence": text("How you checked it: commands, exits, links."),
-                    "commit": text("The full SHA of the commit the result is about, if any, as git rev-parse HEAD prints it. Needed when the outcome ends the task, or leads to a step that waits for the merge, while the task has an open pull request."),
+                    "commit": text("The full SHA of the commit the result is about, if any, as git rev-parse HEAD prints it. Needed when the outcome ends the task, or leads to a step that waits for the merge, directly or through code and human steps, while the task has an open pull request."),
                     "goal": text("For a plan step: what the change must achieve. Shown to the person approving the plan."),
                     "testing": text("For a plan step: the testing method, the person's or the repository's. Shown to the person approving the plan."),
                     "brief": text("For a plan step: what to change and why. Shown to the person approving the plan."),

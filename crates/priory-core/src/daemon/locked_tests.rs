@@ -244,7 +244,7 @@ fn a_persons_write_that_meets_the_lock_in_the_runs_phase_waits_for_the_next_pass
         &share,
         &setup.dir,
         &[],
-        &Ok(()),
+        &super::starts::Jailing::default(),
         &mut Vec::new(),
         &mut crate::recipe::Running::default(),
         &mut super::making::Making::default(),

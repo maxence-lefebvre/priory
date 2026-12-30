@@ -1,6 +1,6 @@
 //! A runner says on the log what each priced record of its trace spent, so every machine counts it.
 
-use super::{DEBATE_TURN, Trace};
+use super::{DEBATE_TURN, SUBAGENT, Trace};
 use herdr_bus::Message;
 use jiff::Timestamp;
 use priory_intake::intake::{self, STEP_COST};
@@ -14,10 +14,17 @@ const SUMMARIZER: &str = "factory.summarizer.called";
 const GUIDE: &str = "factory.guide.called";
 
 /// The record types a cost message can carry.
-pub(crate) const PRICED_TYPES: [&str; 5] = [STEP_ENDED, DEBATE_TURN, HANDLER, SUMMARIZER, GUIDE];
+pub(crate) const PRICED_TYPES: [&str; 6] = [
+    STEP_ENDED,
+    DEBATE_TURN,
+    HANDLER,
+    SUMMARIZER,
+    GUIDE,
+    SUBAGENT,
+];
 
 /// Whether `priory costs` prices a record of `kind` with `data`: a model step that is no debate, a
-/// debate turn, or a handler, summarizer or guide call.
+/// debate turn, or a handler, summarizer, guide or subagent call.
 fn priced(kind: &str, data: &Value) -> bool {
     match kind {
         STEP_ENDED => data["decider"] == "model" && data.get("debate").is_none(),
@@ -102,10 +109,16 @@ pub(crate) fn send(
         "machine": data["machine"],
         "repo": repo.or_else(|| data["repo"].as_str().map(str::to_owned)),
         "lane": data["lane"].as_str().map(str::to_owned).or(lane),
-        "tokens": tokens.is_object().then(|| json!({
-            "input": tokens["input"], "output": tokens["output"],
-            "cache_read": tokens["cache_read"], "cache_write": tokens["cache_write"],
-        })),
+        "tokens": tokens.is_object().then(|| {
+            let mut counts = json!({
+                "input": tokens["input"], "output": tokens["output"],
+                "cache_read": tokens["cache_read"], "cache_write": tokens["cache_write"],
+            });
+            if tokens.get("cache_write_1h").is_some() {
+                counts["cache_write_1h"] = tokens["cache_write_1h"].clone();
+            }
+            counts
+        }),
     });
     let message = Message::new(STEP_COST, cost)
         .id(id)
