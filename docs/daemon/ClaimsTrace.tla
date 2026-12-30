@@ -38,7 +38,7 @@ Outside(e) ==
     /\ pane' = [pane EXCEPT ![Me] = [k \in Keys |-> e.keys[k].task = "running"]]
     /\ UNCHANGED <<log, now, skew, up, conn, cur, kills, own, hold, pub, won, req, lease, said,
                    reqs, heard, delivered, sends, outcome, applied, refused, faults, gifts, says,
-                   lateStart, sayVars>>
+                   lateStart, sayVars, offerVars, drained>>
 
 \* runners::outbox::adopt, inside the tick: a claim for an active task whose key no claim holds,
 \* or whose claim the log holds as ended, as after a revive. The model has no revive.
@@ -51,7 +51,7 @@ Adopt(e) ==
            Queue(@, Msg("claim", e.k, Me, None, FALSE, Len(log) + 1, "none", Clock(Me)))]
     /\ UNCHANGED <<log, now, skew, up, conn, cur, kills, own, hold, pub, won, req, lease, said,
                    task, started, reqs, heard, delivered, pane, outcome, applied, refused, faults,
-                   gifts, says, lateStart, sayVars>>
+                   gifts, says, lateStart, sayVars, offerVars, drained>>
 
 Step(e) ==
     CASE e.a = "Request" -> Request(e.k)

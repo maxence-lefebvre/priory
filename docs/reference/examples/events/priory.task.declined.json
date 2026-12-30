@@ -1,0 +1,14 @@
+{
+  "id": "0196f1c2-7a3e-7c41-9b2d-5e8f0a1b2c41",
+  "type": "priory.task.declined",
+  "subject": "github:acme/widgets#42",
+  "time": "2026-11-21T10:12:03Z",
+  "data": {
+    "key": "github:acme/widgets#42",
+    "runner": "laptop",
+    "from": "desktop",
+    "offer": "0196f1c2-7a3e-7c41-9b2d-5e8f0a1b2c40",
+    "reason": "runner laptop's filters refuse it: zone=red"
+  },
+  "links": []
+}

@@ -1,0 +1,139 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.task.offered.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    },
+    "TaskOffered": {
+      "additionalProperties": false,
+      "description": "The owner of a task that has waited for room offers it to a runner whose live want says it has\nsome. Only that runner answers, with a claim that names the offer or a decline. A hold or\nanother claim of the key before that answer voids the offer. Subject: the key.",
+      "properties": {
+        "band": {
+          "description": "The task's band, which a person may have changed since its request.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generation": {
+          "description": "The task's generation.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "key": {
+          "description": "The task's key.",
+          "type": "string"
+        },
+        "placed": {
+          "description": "Whether a person placed it in its band, so it starts before the tasks no person ordered.",
+          "type": "boolean"
+        },
+        "queued": {
+          "description": "When it entered the queue, RFC 3339, so its new runner keeps its age.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "reason": {
+          "description": "What the owner lacks, such as `load 108.00 on 22 CPUs`.",
+          "type": "string"
+        },
+        "request": {
+          "description": "The `id` of the task request its new owner creates the task from.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that owns it and offers it.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The runner whose want it answers, and the only one that may claim it.",
+          "type": "string"
+        },
+        "waited": {
+          "description": "How long the task has waited for room, in seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "want": {
+          "description": "The `want` of that runner's `priory.runner.wanted`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "runner",
+        "to",
+        "want",
+        "generation",
+        "request",
+        "reason",
+        "waited",
+        "band",
+        "placed",
+        "queued"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The owner of a task that has waited for room offers it to a runner whose live want says it has\nsome. Only that runner answers, with a claim that names the offer or a decline. A hold or\nanother claim of the key before that answer voids the offer. Subject: the key.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/TaskOffered"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.task.offered",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.task.offered",
+  "type": "object"
+}

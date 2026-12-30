@@ -26,8 +26,9 @@ const NOT_PASSED: [&str; 18] = [
     "GIT_ASKPASS",
 ];
 
-/// The variables that would point git at another repository or other objects.
-const ANOTHER_REPOSITORY: [&str; 7] = [
+/// The variables that would point git at another repository or other objects. Git sets them for
+/// the aliases and hooks it runs, so [`git`] removes them, and a caller that needs one sets it.
+pub(crate) const ANOTHER_REPOSITORY: [&str; 7] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_COMMON_DIR",

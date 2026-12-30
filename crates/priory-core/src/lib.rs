@@ -14,7 +14,7 @@ mod calls;
 pub mod capture;
 mod closed_issue;
 pub mod cloud;
-mod command;
+pub mod command;
 pub mod compact;
 mod connectors;
 pub mod consult;
