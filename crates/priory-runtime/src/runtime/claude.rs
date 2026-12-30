@@ -305,7 +305,7 @@ pub fn claude_finds(
         .map_err(|error| LookupFailure::Failed(format!("cannot start: {error}")))?;
     let pid = child.id();
     let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || sender.send(child.wait_with_output()));
+    crate::clock::spawn(move || sender.send(child.wait_with_output()));
     match receiver.recv_timeout(timeout) {
         Ok(Ok(output)) if output.status.success() => Ok(Lookup::Found),
         Ok(Ok(output)) => [&output.stderr, &output.stdout]

@@ -257,7 +257,7 @@ pub(crate) fn at_risk(
     scan: usize,
     cap: usize,
 ) -> Result<usize, String> {
-    let deadline = Instant::now() + loop_left();
+    let deadline = crate::clock::stopwatch() + loop_left();
     let local: Vec<String> = branch
         .map(|branch| format!("refs/heads/{branch}"))
         .into_iter()
@@ -371,7 +371,7 @@ fn patch_ids(
 }
 
 pub(super) fn left(deadline: Instant) -> Duration {
-    deadline.saturating_duration_since(Instant::now())
+    deadline.saturating_duration_since(crate::clock::stopwatch())
 }
 
 /// As `run`, giving up at `deadline`.
@@ -396,7 +396,7 @@ pub(super) fn capped(
     let group = child.id();
     let stdout = child.stdout.take().expect("stdout is piped");
     let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
+    crate::clock::spawn(move || {
         let mut read = Vec::new();
         let done = stdout.take(cap as u64 + 1).read_to_end(&mut read);
         if read.len() > cap {

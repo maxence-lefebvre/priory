@@ -213,8 +213,8 @@ impl Listening {
         for path in std::iter::once(&self.path).chain(&runs) {
             let _ = UnixStream::connect(path);
         }
-        let deadline = Instant::now() + STOP;
-        while self.open.left.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+        let deadline = crate::clock::stopwatch() + STOP;
+        while self.open.left.load(Ordering::SeqCst) > 0 && crate::clock::stopwatch() < deadline {
             if let Ok(line) = self.lines.recv_timeout(Duration::from_millis(20)) {
                 apply(line)?;
             }
@@ -231,9 +231,9 @@ pub fn lock(home: &Path) -> Result<Lock, String> {
     fs::create_dir_all(home).map_err(at)?;
     let lock = File::create(home.join("daemon.lock")).map_err(at)?;
     // A killed daemon's lock lingers while a child it forked has not yet exec'd.
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = crate::clock::stopwatch() + Duration::from_secs(5);
     while lock.try_lock().is_err() {
-        if Instant::now() >= deadline {
+        if crate::clock::stopwatch() >= deadline {
             return Err(format!("{}: another daemon holds its lock", home.display()));
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -307,7 +307,7 @@ pub fn listen(home: &Path, lock: Lock) -> Result<Listening, String> {
 /// check answers a line it refuses there.
 fn accept(listener: UnixListener, sender: Sender<Line>, open: Arc<Open>, run: Option<String>) {
     let listening = Left::new(&open);
-    std::thread::spawn(move || {
+    crate::clock::spawn(move || {
         let _listening = listening;
         let mut closing = false;
         loop {
@@ -327,7 +327,7 @@ fn accept(listener: UnixListener, sender: Sender<Line>, open: Arc<Open>, run: Op
             // A thread each, so a line the daemon answers late holds no other connection.
             let sender = sender.clone();
             let run = run.clone();
-            std::thread::spawn(move || {
+            crate::clock::spawn(move || {
                 let _left = left;
                 // macOS hands on the listener's mode.
                 let _ = stream.set_nonblocking(false);
@@ -411,7 +411,7 @@ pub fn bind_run(home: &Path, session: &str) -> Result<PathBuf, String> {
     fs::rename(&fresh, &path).map_err(at)?;
     let _ = fs::remove_file(stopping_path(&path));
     runs.bound
-        .insert(session.to_owned(), (dir.clone(), Instant::now()));
+        .insert(session.to_owned(), (dir.clone(), crate::clock::stopwatch()));
     accept(
         listener,
         runs.sender.clone(),
@@ -461,7 +461,7 @@ pub fn keep_runs(live: &[&str]) {
     };
     for (session, (_, seen)) in runs.bound.iter_mut() {
         if live.contains(&session.as_str()) {
-            *seen = Instant::now();
+            *seen = crate::clock::stopwatch();
         }
     }
     let gone: Vec<(String, PathBuf)> = runs
@@ -499,7 +499,7 @@ pub(super) const LINE_CAP: usize = 1 << 20;
 /// The first line `stream` sends, newline included, if it ends or the stream does within `limit`
 /// and it holds at most `LINE_CAP` bytes.
 pub(super) fn line_within(mut stream: &UnixStream, limit: Duration) -> Option<String> {
-    let deadline = Instant::now() + limit;
+    let deadline = crate::clock::stopwatch() + limit;
     let mut line = Vec::new();
     let mut chunk = [0; 4096];
     loop {
@@ -508,7 +508,7 @@ pub(super) fn line_within(mut stream: &UnixStream, limit: Duration) -> Option<St
             eprintln!("priory: dropped a socket connection whose line passed {LINE_CAP} bytes");
             return None;
         }
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.saturating_duration_since(crate::clock::stopwatch());
         if left.is_zero() {
             return None;
         }
@@ -600,8 +600,8 @@ pub(super) fn drain(
 
 /// Waits a little for the lock on `file`: a run can hold its own spool's, and must not hold the daemon.
 fn locked(file: &File) {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while file.try_lock().is_err() && Instant::now() < deadline {
+    let deadline = crate::clock::stopwatch() + Duration::from_secs(2);
+    while file.try_lock().is_err() && crate::clock::stopwatch() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -750,7 +750,7 @@ pub(super) fn call_at(
     retry: Duration,
     crash: bool,
 ) -> Result<String, String> {
-    let started = Instant::now();
+    let started = crate::clock::stopwatch();
     let deadline = started + retry;
     let mut tries = 0;
     let mut sent = envelope(line);
@@ -778,13 +778,13 @@ pub(super) fn call_at(
             Err(Failed::Lost(error)) if plain => return Err(format!("{error}, {MAY_STILL_APPLY}")),
             Err(Failed::Lost(error)) => {
                 lost = true;
-                if Instant::now() >= deadline {
+                if crate::clock::stopwatch() >= deadline {
                     return Err(gave_up(&error, tries, started.elapsed()));
                 }
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
-            Err(Failed::Unsent(error)) if plain || Instant::now() >= deadline => {
+            Err(Failed::Unsent(error)) if plain || crate::clock::stopwatch() >= deadline => {
                 return Err(unsent(lost, error));
             }
             Err(Failed::Unsent(_)) => {
@@ -793,7 +793,8 @@ pub(super) fn call_at(
             }
             Err(Failed::Refused(error)) => Err(unsent(lost, error)),
         };
-        let waits = Instant::now() < deadline && (crash && path.exists() || restarting(path));
+        let waits =
+            crate::clock::stopwatch() < deadline && (crash && path.exists() || restarting(path));
         if !waits {
             return failed;
         }

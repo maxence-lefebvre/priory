@@ -101,7 +101,7 @@ pub(crate) fn move_aside(home: &Path, path: &Path) -> Result<PathBuf, String> {
     let trash = home.join("trash");
     fs::create_dir_all(&trash).map_err(|error| format!("{}: {error}", trash.display()))?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let stamp = std::time::SystemTime::now()
+    let stamp = crate::clock::system()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     let aside = trash.join(format!("{name}-{stamp}"));
