@@ -18,10 +18,10 @@ pub(super) fn skip(tx: &Transaction, trace: &Trace, run: i64, path: &Path) -> ru
     save(tx, run, &ends)
 }
 
-/// Reads the subagent turns of `run` since its last read. Returns the usage of those on `model`,
-/// the step's model, for the step's tokens, and appends a `factory.subagent.called` record for the
-/// turns of each other model, so each is priced at its own model. A run that started before Priory
-/// read subagents only starts reading here.
+/// Reads the subagent turns and side calls of `run` since its last read. Returns the usage of those
+/// on `model`, the step's model, or on no known model, for the step's tokens, and appends a
+/// `factory.subagent.called` record for those of each other model, so each is priced at its own
+/// model. A run that started before Priory read subagents only starts reading here.
 pub(super) fn account(
     tx: &Transaction,
     trace: &Trace,
@@ -59,29 +59,44 @@ pub(super) fn account(
     Ok(same)
 }
 
-/// The key, among a run's offsets, that says its reads list a Workflow's agent files too. A run
-/// whose offsets lack it started before Priory read them: its next read starts each at its end.
-const WORKFLOWS_LISTED: &str = "workflows/";
+/// The keys, among a run's offsets, that say its reads list a Workflow's agent files and the
+/// session's side calls too. A run whose offsets lack one started before Priory read the files
+/// under it: its next read starts each at its end.
+const LISTED: [&str; 2] = ["workflows/", "model-calls/"];
 
-/// Reads each subagent transcript of the session at `path` from its offset in `saved`, or skips
-/// to its end when `saved` is `None`. Returns what each read that held a message, and every file's
-/// new offset. An unreadable file keeps its offset.
+/// Reads each subagent transcript of the session at `path`, and its side calls, from its offset in
+/// `saved`, or skips to its end when `saved` is `None`. Returns what each read that held a message,
+/// and every file's new offset. An unreadable file keeps its offset.
 fn read(trace: &Trace, path: &Path, saved: Option<&Offsets>) -> (Vec<Usage>, Offsets) {
     let mut read = Vec::new();
     let mut ends = saved.cloned().unwrap_or_default();
-    let listed = saved.is_some_and(|saved| saved.contains_key(WORKFLOWS_LISTED));
     for (name, file) in transcript::subagents(path) {
-        let counted = saved.filter(|_| listed || !name.starts_with(WORKFLOWS_LISTED));
+        let counted = saved.filter(|saved| {
+            LISTED
+                .iter()
+                .all(|key| saved.contains_key(*key) || !name.starts_with(key))
+        });
         let from = counted.map_or(0, |saved| saved.get(&name).copied().unwrap_or(0));
-        let Some(usage) = (trace.usage)(&file, from) else {
-            continue;
+        let (usage, end) = if name == transcript::MODEL_CALLS {
+            let Some(calls) = transcript::model_calls(&file, from) else {
+                continue;
+            };
+            (calls.usage, calls.end)
+        } else {
+            let Some(usage) = (trace.usage)(&file, from) else {
+                continue;
+            };
+            let end = usage.end;
+            (vec![usage], end)
         };
-        ends.insert(name, usage.end);
-        if counted.is_some() && usage.messages > 0 {
-            read.push(usage);
+        ends.insert(name, end);
+        if counted.is_some() {
+            read.extend(usage.into_iter().filter(|usage| usage.messages > 0));
         }
     }
-    ends.insert(WORKFLOWS_LISTED.to_owned(), 0);
+    for key in LISTED {
+        ends.insert(key.to_owned(), 0);
+    }
     (read, ends)
 }
 

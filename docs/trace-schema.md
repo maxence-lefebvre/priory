@@ -596,7 +596,7 @@ trigger's. Priory writes these as [guides](daemon/guides.md) describes.
 
 ## `factory.subagent.called`
 
-A run's subagents spent tokens on a model other than its step's, as
+A run's subagents or Claude Code's side calls spent tokens on a model other than its step's, as
 [trace.md](daemon/trace.md#tokens) describes. The daemon writes one for each model each time it
 reads the run's transcript. Carries the task fields, `run`, `harness`, `model` and `tokens`. It is
 priced as a handler call is, so costs, spend caps and usage count it. A subagent's turns on the
