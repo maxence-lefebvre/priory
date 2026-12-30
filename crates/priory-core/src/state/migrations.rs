@@ -642,3 +642,63 @@ fn a_file_at_243_gains_one_guide_per_head_and_the_release_before_still_opens_it(
     assert!(guide("abc").is_err(), "one guide per head");
     guide("def").unwrap();
 }
+
+#[test]
+fn a_file_at_273_gains_the_head_of_each_report_it_holds() {
+    let mut db = at(273);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source, labels) VALUES
+             (1, 'schedule:morning@2026-11-20T09:00:00Z', 'bonjour', 'write', 'done', 'morning', 'e', '{"abbot":"wren"}'),
+             (2, 'cli:fix', 'bonjour', 'write', 'done', 'cli', 'e', NULL);
+           INSERT INTO reports (task, revision, report, put) VALUES
+             (1, 3, '{"date":"2026-11-20","greeting":"Hi","sections":[{"rows":[
+               {"id":"a","pick":{"id":"a","chosen":"Take"}},{"id":"b","pick":{"id":"b","chosen":null}}]}]}', 'now'),
+             (2, 1, '{"date":"2026-11-19","greeting":"Yo","sections":[]}', 'now');
+           INSERT INTO row_comments (task, row, author, text) VALUES (1, 'b', 'person', 'Why?'), (1, 'gone', 'person', 'Old');
+           INSERT INTO remote_reports (runner, task, key, revision, written, put, report) VALUES
+             ('a', 7, 'schedule:evening@2026-11-20T18:00:00Z', 1, 1, 'now', '{"date":"2026-11-20","sections":[]}');"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    type Head = (i64, i64, i64, Option<String>, Option<String>);
+    let heads: Vec<Head> = db
+        .prepare(
+            "SELECT picks_open, picks_total, comments_open, writer, series FROM report_heads
+             UNION ALL SELECT picks_open, picks_total, comments_open, writer, series
+             FROM remote_report_heads",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let writer = |abbot: &str, trigger: &str| {
+        Some(format!(
+            r#"{{"abbot":{abbot},"trigger":"{trigger}","source":null,"workflow":"bonjour"}}"#
+        ))
+    };
+    assert_eq!(
+        heads,
+        [
+            (
+                1,
+                2,
+                1,
+                writer(r#"{"id":"wren","name":null}"#, "morning"),
+                Some("trigger/morning".into())
+            ),
+            (0, 0, 0, writer("null", "cli"), None),
+            (0, 0, 0, None, Some("trigger/evening".into())),
+        ]
+    );
+}

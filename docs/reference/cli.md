@@ -1400,7 +1400,7 @@ See [Memories: priory recap](memories.md#priory-recap).
 
 - `priory report put TASK FILE|- [--link TITLE=URL]...`
 - `priory report show [TASK] [--json]`
-- `priory report list [--json]`
+- `priory report list [--series SERIES] [--abbot ABBOT] [--json]`
 - `priory report pick PICK OPTION --expected REVISION [--task TASK]`
 - `priory report comment ROW --expected REVISION TEXT [--task TASK]`
 - `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]`
@@ -1414,7 +1414,7 @@ See [Memories: priory recap](memories.md#priory-recap).
 
 Stores and reads the reports workflows write, acts on their picks and comments, or measures steps.
 
-`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's.
+`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's. `list --series` and `--abbot` keep the reports of one series or one abbot.
 
 `pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write goes to that runner through the log. A run cannot write on another runner's report.
 
@@ -1426,6 +1426,8 @@ The other forms measure: `--workflow` prints outcome counts and rates per step, 
 | `--link TITLE=URL` | Adds a link to the report put stores, checked and warned on as priory ask does |
 | `--expected REVISION` | Refuses it once the report's revision differs |
 | `--task TASK` | The report a pick or comment is on: a number here, RUNNER:TASK on another runner; needed when reports of more than one machine hold the pick or row |
+| `--series SERIES` | Lists only the reports of that series, such as trigger/morning |
+| `--abbot ABBOT` | Lists only the reports that abbot wrote, by its id |
 | `--workflow <name>` | The workflow to measure |
 | `--since <instant-or-duration>` | The window to measure |
 | `--cost` | Prints tokens and cost instead |
