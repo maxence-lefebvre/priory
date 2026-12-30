@@ -260,3 +260,53 @@ pub(super) fn linear_secret_env() -> String {
 pub(super) fn secret_env() -> String {
     "PRIORY_GITHUB_WEBHOOK_SECRET".to_owned()
 }
+
+/// A person's preview of a task's app, which `priory preview TASK` starts. No preview runs when
+/// unset.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Preview {
+    /// The factory's command that starts the app, relative to the factory folder. It must be an
+    /// executable file inside the folder. It runs in the task's worktree and serves the app on
+    /// loopback, on the port `PORT` names.
+    #[schemars(with = "String")]
+    pub command: std::path::PathBuf,
+    /// The IP address and port the preview listens on: a loopback address, or a tailnet one in
+    /// 100.64.0.0/10 or fd7a:115c:a1e0::/48, never `[serve] listen`. A host name and port 0 are
+    /// refused.
+    #[schemars(with = "String")]
+    pub listen: SocketAddr,
+    /// The secrets of `factory.toml` that the command gets, by name, each under its `as` variable.
+    /// None when unset.
+    pub secrets: Option<Vec<String>>,
+}
+
+impl Preview {
+    /// Refuses `listen` beyond loopback and the tailnet, port 0, and the server's own address.
+    pub fn allows(&self, serve: Option<&Serve>) -> Result<(), String> {
+        let listen = self.listen;
+        let tailnet = match listen.ip() {
+            std::net::IpAddr::V4(ip) => {
+                let [a, b, ..] = ip.octets();
+                a == 100 && (64..128).contains(&b)
+            }
+            std::net::IpAddr::V6(ip) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+        };
+        if !listen.ip().is_loopback() && !tailnet {
+            return Err(format!(
+                "`[preview] listen` {listen} is neither a loopback nor a tailnet address"
+            ));
+        }
+        if listen.port() == 0 {
+            return Err(format!(
+                "`[preview] listen` {listen} names no port: a person opens it at a fixed one"
+            ));
+        }
+        if serve.is_some_and(|serve| serve.listen.port() == listen.port()) {
+            return Err(format!(
+                "`[preview] listen` {listen} shares its port with `[serve] listen`: the app would share the web view's origin"
+            ));
+        }
+        Ok(())
+    }
+}

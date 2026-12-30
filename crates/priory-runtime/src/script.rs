@@ -83,6 +83,7 @@ pub struct Env {
     remove: Vec<String>,
     set: Vec<(String, OsString)>,
     agents: Option<String>,
+    unit: Option<String>,
 }
 
 impl Env {
@@ -93,6 +94,7 @@ impl Env {
             remove,
             set: Vec::new(),
             agents: None,
+            unit: None,
         }
     }
 
@@ -103,6 +105,7 @@ impl Env {
             remove: Vec::new(),
             set: Vec::new(),
             agents: None,
+            unit: None,
         }
     }
 
@@ -126,6 +129,14 @@ impl Env {
         self
     }
 
+    /// As `agents`, with the scope named `unit`, such as `priory-preview-<id>.scope`, so the daemon
+    /// can stop every process in it later.
+    pub fn agents_in(mut self, what: impl Into<String>, unit: impl Into<String>) -> Self {
+        self.agents = Some(what.into());
+        self.unit = Some(unit.into());
+        self
+    }
+
     /// A command of `program` that starts with this environment.
     pub fn command(&self, program: impl AsRef<OsStr>) -> Prepared {
         let Some(what) = &self.agents else {
@@ -145,6 +156,7 @@ impl Env {
                 command
                     .args(options)
                     .arg(format!("--description=priory {what}"))
+                    .args(self.unit.iter().map(|unit| format!("--unit={unit}")))
                     .args(rest);
                 // systemd-run needs the bus this environment drops, and the program loses it again.
                 let lent: Vec<(&str, OsString)> = BUS

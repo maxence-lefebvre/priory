@@ -23,17 +23,18 @@ import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { AskDock, AskNotice, AskPanel, HeldAnswer, answers, dismiss, snooze, useShownGuard, useWordsFocus, writeAnswer } from "./Asks.jsx";
-import { deck, later, moveOn, putOff, putsOff, see, stepped, tried, useTitleFocus } from "./deck.js";
+import { deck, handOver, later, moveOn, putOff, putsOff, see, stepped, takeBack, tried, useTitleFocus } from "./deck.js";
 import { TodoText, itemActs, itemTile, stoppedKind, turnTitle } from "./DeskActs.jsx";
 import { KindIcon } from "./DeskLists.jsx";
+import { FoldLines } from "./DeskFolds.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 
 // The time a draw compares snoozes with; useMinute draws the reader again each minute.
 const now = () => Date.now();
 
-// The reader's bar: the turn's key and its task, its place in the list, and a step back or on.
-const Bar = memo(function Bar({ item, ask, at, count, previous, next, list, phone }) {
+/** The reader's bar: the turn's key and its task, else `label`, its place in the list, and a step back or on. */
+export const Bar = memo(function Bar({ item, ask = null, label = null, at, count, previous, next, list, phone }) {
   const own = ask ? (ask.task != null && !runnerOf(ask) ? ask.task : null) : item.task ?? null;
   const href = (to) => `${cardHref(cardKey(to))}${list && list !== "all" ? `&list=${list}` : ""}`;
   const link = (to, label, name) => (to ? <a className="iconbtn" href={href(to)} aria-label={label} title={label} onClick={() => stepped(`.rbar a[aria-label="${label}"]`)}><Icon name={name} size="s20" /></a> : <span className="iconbtn" role="link" aria-disabled="true" aria-label={label}><Icon name={name} size="s20" /></span>);
@@ -42,7 +43,7 @@ const Bar = memo(function Bar({ item, ask, at, count, previous, next, list, phon
   return (
     <div className="rbar">
       {phone ? <h1 className="sr">Your turn</h1> : null}
-      {opens ? <a className="rkey" data-action="open-task" aria-keyshortcuts="T" href={opens}>{key ? <span className="mono">{key}</span> : null}<Icon name="chevron-right" size="s15" /><span>{own != null ? "Task" : item.kind === "batch" ? "Batch" : "Ask"}</span></a> : key ? <span className="rkey mono">{key}</span> : <span className="rkey" />}
+      {opens ? <a className="rkey" data-action="open-task" aria-keyshortcuts="T" href={opens}>{key ? <span className="mono">{key}</span> : null}<Icon name="chevron-right" size="s15" /><span>{own != null ? "Task" : item.kind === "batch" ? "Batch" : "Ask"}</span></a> : key || label ? <span className="rkey mono">{key ?? label}</span> : <span className="rkey" />}
       <span className="pos num">{at >= 0 ? `${at + 1} of ${count}` : null}</span>
       {link(previous, "Previous turn (K)", "chevron-up")}{link(next, "Next turn (J)", "chevron-down")}
     </div>
@@ -80,7 +81,7 @@ const ConfidenceLine = ({ ask, item, agent }) => {
 const SeenLine = ({ item }) => (item.acknowledged_by ? <p className="pri seenline"><Icon name="eye" size="s15" /><span>{`Seen by ${seenBy(item.acknowledged_by)} `}<Time iso={item.acknowledged_at} text={ago(item.acknowledged_at)} />. It stays here until it ends, and repeats no more.</span></p> : null);
 
 /** The agent whose words follow, by its face, its name and its machine: agent text never reads as Priory's own. */
-const Byline = ({ agent, face, machine }) => <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{machine ? `Agent on ${machine}` : "Agent"}</span></p>;
+export const Byline = ({ agent, face, machine }) => <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{machine ? `Agent on ${machine}` : "Agent"}</span></p>;
 
 // A stopped task: why it stopped, when, the last lines it left or its last result, and what its act does.
 const StoppedBody = memo(function StoppedBody({ item, tasks, repo, title, by }) {
@@ -100,7 +101,9 @@ const StoppedBody = memo(function StoppedBody({ item, tasks, repo, title, by }) 
 // What a turn that is not an ask rests on, under its title, each thing once.
 const ItemBody = memo(function ItemBody({ item, tasks, title, by }) {
   const repo = taskRepo(tasks, item.task);
-  if (item.kind === "report") return <div className="note-body"><Markdown text={noteView(item).text} repo={repo} /></div>;
+  if (item.kind === "report") return <><div className="note-body"><Markdown text={noteView(item).text} repo={repo} /></div>{item.folded?.length ? <>
+    <h3 className="ph">{item.folded.length === 1 ? "1 timed-out wait folds under it" : `${item.folded.length} timed-out waits fold under it`}</h3><FoldLines items={item.folded} tasks={tasks} />
+    <p className="pri">When the source polls again, each wait under it comes back as new and notifies once. Until then none of them ranks or notifies.</p></> : null}</>;
   if (item.kind === "unrouted") return <UnroutedRows />;
   if (item.kind === "comment") {
     const words = commentWords(item.what);
@@ -171,6 +174,10 @@ const DockMore = memo(function DockMore({ item, ask, order, title, writing, setW
   // Seen is a button in a stopped task's dock and sits in More for an ask, where A still presses it.
   const seen = seeable(item) && open !== false ? () => see(item, order, title) : null;
   const seenButton = seen && item.priority === "alarm";
+  // Hand to the lead, H, for an ask of this runner whose lead takes it now; a handed ask can be taken back until the lead answers.
+  const mine = open && !runnerOf(ask);
+  const hands = mine && item.lead && !item.lead_refusal && !ask.routed_to && !item.pending_handover ? () => handOver(item, ask, order, title) : null;
+  const backs = mine && ask.routed_to ? () => takeBack(item, ask) : null;
   const run = (act) => () => { if (!failed) act(); };
   const ghost = (label, act, extra = {}) => <button type="button" className="ghost" aria-disabled={failed ? "true" : "false"} onClick={run(act)} {...extra}>{label}</button>;
   const cancels = stoppedKind(item) && actsOf(item.kind).includes("cancel");
@@ -178,6 +185,8 @@ const DockMore = memo(function DockMore({ item, ask, order, title, writing, setW
   const items = [
     phone && write ? <MenuItem key="write" onClick={run(write)}>Write an answer</MenuItem> : null,
     phone && putsLater ? <MenuItem key="later" onClick={run(putsLater)}>Later, back in 1 h</MenuItem> : null,
+    phone && hands ? <MenuItem key="hand" onClick={run(hands)}>{`Hand to ${item.lead}`}</MenuItem> : null,
+    phone && backs ? <MenuItem key="back" onClick={run(backs)}>{`Take back from ${ask.routed_to}`}</MenuItem> : null,
     seen && !seenButton ? <MenuItem key="seen" onClick={run(seen)}>Seen, stop repeating</MenuItem> : null,
     review ? <MenuLink key="review" href={review}>Review the diff</MenuLink> : null,
     item.kind === "memories" ? <MenuLink key="memories" href="/menu/memories">Review the memories</MenuLink> : null,
@@ -192,6 +201,9 @@ const DockMore = memo(function DockMore({ item, ask, order, title, writing, setW
         {!phone && write ? ghost("Write an answer", write) : null}
         {seenButton ? ghost(<><Icon name="eye" size="s15" />Seen{phone ? null : <kbd>A</kbd>}</>, seen, { "data-action": "seen", title: "Seen: it stays, stops repeating, and sorts under what no one saw (A)", "aria-keyshortcuts": "A" }) : null}
         {!phone && putsLater ? ghost("Later", putsLater, { "data-action": "later", "aria-label": "Later, back in 1 h", "aria-keyshortcuts": "L" }) : null}
+        {!phone && hands ? ghost(<>{`Hand to ${item.lead}`}<kbd>H</kbd></>, hands, { "data-action": "handover", title: `Hand to ${item.lead}: it answers in your place, and yours still wins until it does (H)`, "aria-keyshortcuts": "H" }) : null}
+        {!phone && backs ? ghost(`Take back from ${ask.routed_to}`, backs, { "data-action": "take-back" }) : null}
+        {phone && hands ? <button type="button" hidden data-action="handover" aria-keyshortcuts="H" onClick={run(hands)}>Hand over</button> : null}
         {review ? <a hidden data-action="review" aria-keyshortcuts="R" href={review}>Review the diff</a> : null}
         {items.length ? <PopMenu trigger={MORE} label={<Icon name="more" size="s20" />} side="top" align="end">{items}</PopMenu> : null}
         {seen && !seenButton ? <button type="button" hidden data-action="seen" aria-keyshortcuts="A" onClick={run(seen)}>Seen</button> : null}

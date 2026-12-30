@@ -47,6 +47,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory unpause`](#priory-unpause) | Lets tasks start again |
 | [`priory autopilot`](#priory-autopilot) | Lets the daemon answer eligible asks for a while |
 | [`priory move`](#priory-move) | Moves a task to another band or place in the queue |
+| [`priory preview`](#priory-preview) | Starts a task's app for a person to try, and prints its address |
 | [`priory hold`](#priory-hold) | Holds a task back until its conditions are met |
 | [`priory release`](#priory-release) | Lets a held task go |
 | [`priory resume`](#priory-resume) | Resumes a blocked task |
@@ -675,6 +676,20 @@ With `--lane`, it moves every `queued` or `ready` task of a lane in one change, 
 | `--expected REVISION` | Refuses the move once the state's revision differs |
 
 See [Runs: A lane's tasks at once](../daemon/runs.md#a-lanes-tasks-at-once).
+
+### `priory preview`
+
+- `priory preview TASK [--stop]`
+
+Starts the factory's `[preview] command` in the task's worktree, and prints the address that opens it, such as on a phone. The daemon serves the app on `[preview] listen` behind a secret, and stops it after 15 minutes without a request, when the task ends, or with `--stop`.
+
+Each start prints a new secret, and the address an earlier start printed stops working. One preview runs at a time. Only a person starts one: the daemon refuses the command from inside a run.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--stop` | Stops the task's preview |
+
+See [Previews](../daemon/previews.md) and [`factory.toml`: \[preview\]](factory.md#preview).
 
 ### `priory hold`
 

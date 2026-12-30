@@ -108,6 +108,14 @@ pub const ASK_UNCOMMENTED: &str = "priory.ask.uncommented";
 pub const PICTURE_WANTED: &str = "priory.ask.picture.wanted";
 /// A runner sends one part of a picture's bytes that a machine wanted.
 pub const PICTURE_SENT: &str = "priory.ask.picture.sent";
+/// A machine whose page shows another runner's task wants its prompts, checks, scores and costs.
+pub const DETAIL_WANTED: &str = "priory.task.detail.wanted";
+/// A runner sends a task's prompts, checks, scores and costs to the machine that wanted them.
+pub const DETAIL_SENT: &str = "priory.task.detail.sent";
+/// A machine whose page shows another runner's live run wants its screen.
+pub const SCREEN_WANTED: &str = "priory.run.screen.wanted";
+/// A runner sends a live run's screen, its secrets hidden, to the machine that wanted it.
+pub const SCREEN_SENT: &str = "priory.run.screen.sent";
 /// A person on one runner resumes, revives, cancels, releases or says to a task of another.
 pub const TASK_ACTED: &str = "priory.task.acted";
 /// A runner applied or refused an action on one of its tasks that another machine sent.
@@ -396,6 +404,10 @@ pub fn output() -> Output {
             ASK_UNCOMMENTED,
             PICTURE_WANTED,
             PICTURE_SENT,
+            DETAIL_WANTED,
+            DETAIL_SENT,
+            SCREEN_WANTED,
+            SCREEN_SENT,
             TASK_ACTED,
             TASK_APPLIED,
             REPORT_POSTED,

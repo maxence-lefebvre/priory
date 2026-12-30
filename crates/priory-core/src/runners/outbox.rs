@@ -1,8 +1,8 @@
 //! What this runner publishes: stamped messages, the minute tick, adoption and the flush.
 
 use super::{
-    Error, HOLDER, Hold, IDS, Said, UNCLAIMED, abbots, carried, costs, hold, post, posts, reports,
-    settled, stories, wants,
+    Error, HOLDER, Hold, IDS, Said, UNCLAIMED, abbots, carried, costs, details, hold, post, posts,
+    reports, screens, settled, stories, wants,
 };
 use herdr_bus::Message;
 use jiff::{SignedDuration, Timestamp};
@@ -52,14 +52,11 @@ pub(crate) fn tick(
     posts::merges(&tx, me)?;
     let minute = now.as_second().div_euclid(60);
     if *said != Some(minute) {
-        // Without `[moves]` the message stays as a release before moves sent it.
-        let features = match factory.moves_set() {
-            true => json!([carried::FEATURE, super::moves::FEATURE]),
-            false => json!([carried::FEATURE]),
-        };
         let alive = stamped(
             ALIVE,
-            json!({ "runner": me, "jam": crate::jam::open(&tx)?, "features": features }),
+            json!({
+                "runner": me, "jam": crate::jam::open(&tx)?, "features": features(factory),
+            }),
             &format!("alive/{me}/{minute}"),
         );
         send(&tx, &alive.subject(me).time(now))?;
@@ -197,6 +194,22 @@ pub(crate) fn tick(
     tx.commit()?;
     *said = Some(minute);
     Ok(())
+}
+
+/// What this runner's build does beyond older builds, as its alive message names it: a detail or a
+/// screen it answers only while its factory sets the key.
+fn features(factory: &Factory) -> Vec<&'static str> {
+    let mut features = vec![carried::FEATURE];
+    if details::on(factory) {
+        features.push(details::FEATURE);
+    }
+    if screens::on(factory) {
+        features.push(screens::FEATURE);
+    }
+    if factory.moves_set() {
+        features.push(super::moves::FEATURE);
+    }
+    features
 }
 
 /// Why a task of this runner waits to start: the log has not given back its claim or its `kept`.

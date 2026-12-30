@@ -40,18 +40,21 @@ pub(super) fn repair(
         run.id, run.session
     );
     eprintln!("priory daemon: {reason}");
-    state::block(db, trace, run.task, "unresumed", &reason)?;
+    // One transaction, so no reader sees the task blocked on a loss that it is repairing.
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    state::block_in(&tx, trace, run.task, "unresumed", &reason)?;
     let mut cause = format!("{program} no longer has the earlier conversation, so it is lost");
-    if let Some(work) = work(db, run.task)? {
+    if let Some(work) = work(&tx, run.task)? {
         cause.push_str(&format!("; this task works on {work}"));
     }
-    let repair = (tools::interrupted_before(db, run.id)? != Some(tools::Interrupted::Repaired))
+    let repair = (tools::interrupted_before(&tx, run.id)? != Some(tools::Interrupted::Repaired))
         .then_some(Repair {
             cause,
             action: "new session",
             gone: true,
         });
-    tools::fail(db, trace, run.task, run.id, &reason, repair.as_ref())
+    tools::fail_in(&tx, trace, run.task, run.id, &reason, repair.as_ref())?;
+    tx.commit()
 }
 
 /// The task's latest pull request and its branch, else its branch, as the new session's prompt

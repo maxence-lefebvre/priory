@@ -134,14 +134,13 @@ pub fn usage(path: &Path, from: u64) -> Option<Usage> {
     Some(usage)
 }
 
-/// The transcripts of the subagents of the Claude Code session whose transcript is at `path`, by
-/// file name: the regular files `agent-*.jsonl` in `<session>/subagents/`, where Claude Code
-/// writes each subagent's turns apart from the session's own. A folder that is a symlink holds
-/// none, so an agent cannot point the daemon elsewhere.
+/// The transcripts of the subagents of the Claude Code session whose transcript is at `path`: the
+/// regular files `agent-*.jsonl` in `<session>/subagents/`, where Claude Code writes each
+/// subagent's turns apart from the session's own, by file name, and those in
+/// `<session>/subagents/workflows/<run>/`, where it writes a Workflow's agents, by
+/// `workflows/<run>/<file name>`. Only those two levels are read. A folder or file that is a
+/// symlink holds none, so an agent cannot point the daemon elsewhere.
 pub fn subagents(path: &Path) -> BTreeMap<String, PathBuf> {
-    let real_folder = |folder: &Path| {
-        std::fs::symlink_metadata(folder).is_ok_and(|metadata| metadata.file_type().is_dir())
-    };
     let session = path.with_extension("");
     let folder = session.join("subagents");
     if path
@@ -152,7 +151,34 @@ pub fn subagents(path: &Path) -> BTreeMap<String, PathBuf> {
     {
         return BTreeMap::new();
     }
-    let Ok(entries) = std::fs::read_dir(&folder) else {
+    let mut found = agent_files(&folder, "");
+    let workflows = folder.join(WORKFLOWS);
+    if real_folder(&workflows)
+        && let Ok(runs) = std::fs::read_dir(&workflows)
+    {
+        for run in runs.flatten() {
+            let Ok(name) = run.file_name().into_string() else {
+                continue;
+            };
+            if run.file_type().is_ok_and(|kind| kind.is_dir()) {
+                found.extend(agent_files(&run.path(), &format!("{WORKFLOWS}/{name}/")));
+            }
+        }
+    }
+    found
+}
+
+/// The folder under `<session>/subagents/` where Claude Code writes a Workflow's agents, one
+/// folder per Workflow run. A key that starts with it names a file there.
+const WORKFLOWS: &str = "workflows";
+
+fn real_folder(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder).is_ok_and(|metadata| metadata.file_type().is_dir())
+}
+
+/// The regular files `agent-*.jsonl` in `folder`, keyed by `prefix` and their file name.
+fn agent_files(folder: &Path, prefix: &str) -> BTreeMap<String, PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
         return BTreeMap::new();
     };
     entries
@@ -160,7 +186,8 @@ pub fn subagents(path: &Path) -> BTreeMap<String, PathBuf> {
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            (name.starts_with("agent-") && name.ends_with(".jsonl")).then(|| (name, entry.path()))
+            (name.starts_with("agent-") && name.ends_with(".jsonl"))
+                .then(|| (format!("{prefix}{name}"), entry.path()))
         })
         .collect()
 }
@@ -607,6 +634,52 @@ mod tests {
 
         assert_eq!(found.0, ["agent-a.jsonl", "agent-b.jsonl"]);
         assert!(found.1.is_empty() && found.2.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_workflows_agents_are_its_sessions_subagents_two_levels_down_and_never_behind_a_symlink() {
+        let dir = std::env::temp_dir().join(format!("priory-workflows-{}", std::process::id()));
+        let folder = dir.join("s/subagents");
+        let workflows = folder.join("workflows");
+        for run in ["wf_1", "wf_2", "wf_1/deeper"] {
+            std::fs::create_dir_all(workflows.join(run)).unwrap();
+        }
+        for name in [
+            "agent-d.jsonl",
+            "workflows/wf_1/agent-a.jsonl",
+            "workflows/wf_1/notes.jsonl",
+            "workflows/wf_2/agent-a.jsonl",
+            "workflows/wf_1/deeper/agent-x.jsonl",
+        ] {
+            std::fs::write(folder.join(name), "").unwrap();
+        }
+        let link = std::os::unix::fs::symlink;
+        link(
+            workflows.join("wf_1/agent-a.jsonl"),
+            workflows.join("wf_2/agent-l.jsonl"),
+        )
+        .unwrap();
+        link(workflows.join("wf_1"), workflows.join("wf_link")).unwrap();
+        // A session whose `workflows` folder is a symlink to the first's.
+        std::fs::create_dir_all(dir.join("t/subagents")).unwrap();
+        link(workflows.clone(), dir.join("t/subagents/workflows")).unwrap();
+
+        let names =
+            |session: &str| -> Vec<String> { subagents(&dir.join(session)).into_keys().collect() };
+        let found = (names("s.jsonl"), names("t.jsonl"));
+        let path = subagents(&dir.join("s.jsonl"))["workflows/wf_2/agent-a.jsonl"].clone();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            found.0,
+            [
+                "agent-d.jsonl",
+                "workflows/wf_1/agent-a.jsonl",
+                "workflows/wf_2/agent-a.jsonl",
+            ]
+        );
+        assert!(found.1.is_empty(), "{found:?}");
+        assert_eq!(path, workflows.join("wf_2/agent-a.jsonl"));
     }
 
     #[test]

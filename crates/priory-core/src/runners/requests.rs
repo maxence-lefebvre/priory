@@ -100,12 +100,12 @@ pub(super) fn requested(
         }
         return Ok(None);
     }
-    // A picked request is the picking runner's: its pool's items and checks are there. One whose
-    // key moved here since is this runner's to route.
+    // A picked request is the picking runner's: its pool's items and checks are there. A runner
+    // that took the key over from the picker runs it.
     if message.data["picked"] == true
         && let Some(picker) = message.data["runner"].as_str()
         && Some(picker) != trace.runner.as_deref()
-        && !(held_here(owner(tx, &key)?) && moved_here(tx, &key, &message.id.to_string())?)
+        && !held_here(owner(tx, &key)?)
     {
         return Ok(Some(("elsewhere", None)));
     }
@@ -207,17 +207,6 @@ fn watched_elsewhere(tx: &Transaction, message: &Message, key: &str) -> rusqlite
         "SELECT EXISTS (SELECT 1 FROM postings WHERE julianday(?3) - julianday(time) <= 7
            AND (resource = ?1 OR resource = ?2 OR ?2 GLOB resource || '-?*'))",
         params![key, branch, message.time.to_string()],
-        |row| row.get(0),
-    )
-}
-
-/// Whether `key` came here for its request `request` by an owner's consent to a move.
-fn moved_here(tx: &Transaction, key: &str, request: &str) -> rusqlite::Result<bool> {
-    tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM claims JOIN inbox ON inbox.seq = claims.won
-           WHERE claims.key = ?1 AND claims.request = ?2
-             AND json_extract(inbox.data, '$.offer') IS NOT NULL)",
-        [key, request],
         |row| row.get(0),
     )
 }

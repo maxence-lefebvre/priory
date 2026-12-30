@@ -178,3 +178,124 @@ fn a_run_from_before_subagents_were_read_starts_counting_them_at_its_next_read()
         json!({"input": 17, "output": 2, "cache_read": 0, "cache_write": 170, "cache_write_1h": 17})
     );
 }
+
+#[test]
+fn a_step_counts_the_turns_of_its_workflows_agents_with_an_offset_for_each_file() {
+    let (dir, main, mut db) = session("workflow-subagents");
+    let folder = dir.join("project/s/subagents");
+    let (one, two) = (folder.join("workflows/wf_1"), folder.join("workflows/wf_2"));
+    // An agent of a workflow of an earlier run of the session, which this run does not count.
+    append_to(
+        &one.join("agent-a.jsonl"),
+        &call("o1", "claude-big-5", 5000, 0),
+    );
+    let factory = factory(&dir.join("factory"));
+    let trace = trace(&factory);
+    let path = main.to_str().unwrap();
+    let tx = db.transaction().unwrap();
+    begin(&tx, &trace, 1, Some(path)).unwrap();
+    append_to(&main, &call("m1", "claude-big-5", 10, 100));
+    append_to(
+        &folder.join("agent-a.jsonl"),
+        &call("d1", "claude-big-5", 1, 10),
+    );
+    append_to(
+        &one.join("agent-a.jsonl"),
+        &call("a1", "claude-big-5", 20, 200),
+    );
+    // Another workflow's file of the same name starts at its own offset.
+    append_to(
+        &two.join("agent-a.jsonl"),
+        &call("a2", "claude-big-5", 30, 300),
+    );
+    append_to(
+        &two.join("agent-b.jsonl"),
+        &call("b1", "claude-small-5", 40, 400),
+    );
+    account(&tx, &trace, 1, None).unwrap();
+    append_to(
+        &two.join("agent-a.jsonl"),
+        &call("a3", "claude-big-5", 3, 30),
+    );
+    account(&tx, &trace, 1, None).unwrap();
+    // A third read finds nothing new, so it counts nothing twice.
+    account(&tx, &trace, 1, None).unwrap();
+    let offsets: String = tx
+        .query_row(
+            "SELECT offsets FROM subagent_reads WHERE run = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(
+        step_tokens(&db),
+        json!({"input": 64, "output": 5, "cache_read": 0, "cache_write": 640, "cache_write_1h": 64})
+    );
+    assert_eq!(
+        subagent_records(&db),
+        [(
+            json!("claude-small-5"),
+            json!({"input": 40, "output": 1, "cache_read": 0, "cache_write": 400, "cache_write_1h": 40})
+        )]
+    );
+    let offsets: Value = serde_json::from_str(&offsets).unwrap();
+    let keys: Vec<&String> = offsets.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "agent-a.jsonl",
+            "workflows/",
+            "workflows/wf_1/agent-a.jsonl",
+            "workflows/wf_2/agent-a.jsonl",
+            "workflows/wf_2/agent-b.jsonl",
+        ]
+    );
+}
+
+#[test]
+fn a_run_from_before_workflow_agents_were_read_starts_counting_them_at_its_next_read() {
+    let (dir, main, mut db) = session("workflow-subagents-upgrade");
+    let folder = dir.join("project/s/subagents");
+    let factory = factory(&dir.join("factory"));
+    let trace = trace(&factory);
+    let path = main.to_str().unwrap();
+    let tx = db.transaction().unwrap();
+    begin(&tx, &trace, 1, Some(path)).unwrap();
+    append_to(
+        &folder.join("agent-d.jsonl"),
+        &call("d1", "claude-big-5", 1, 10),
+    );
+    append_to(
+        &folder.join("workflows/wf_1/agent-a.jsonl"),
+        &call("a1", "claude-big-5", 30, 300),
+    );
+    // The offsets a daemon from before this change saved: direct files only, with no marker.
+    tx.execute(
+        "UPDATE subagent_reads SET offsets = '{\"agent-d.jsonl\":0}' WHERE run = 1",
+        [],
+    )
+    .unwrap();
+    append_to(&main, &call("m1", "claude-big-5", 10, 100));
+    account(&tx, &trace, 1, None).unwrap();
+    append_to(
+        &folder.join("workflows/wf_1/agent-a.jsonl"),
+        &call("a2", "claude-big-5", 7, 70),
+    );
+    append_to(
+        &folder.join("workflows/wf_2/agent-a.jsonl"),
+        &call("a3", "claude-big-5", 2, 20),
+    );
+    account(&tx, &trace, 1, None).unwrap();
+    tx.commit().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // The direct turn counts from its saved offset; the workflow turns from before the first
+    // read do not; those after it do.
+    assert_eq!(
+        step_tokens(&db),
+        json!({"input": 20, "output": 4, "cache_read": 0, "cache_write": 200, "cache_write_1h": 20})
+    );
+}

@@ -45,6 +45,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 | `notify` | table | no | Notifications besides Web Push; no desktop notification when unset. |
 | `patterns` | table | no | When a failure pattern shows on the desk, and whether review comments judge steps; from 2 tasks, and no comment verdicts, when unset. |
 | `pre_review` | string | no | The judge scorer that reads the lessons kept for an approval step before that step asks a person: a result that repeats one goes back to the agent once, with the lessons. It never approves anything. Without it, an approval ask reaches the desk unreviewed. |
+| `preview` | table | no | A person's preview of a task's app; none runs when unset. |
 | `private` | table | no | Terms no run may publish to the repositories it lists; no term is private when unset. |
 | `queue` | table | no | How the queue orders and holds tasks. |
 | `red_base_timeout` | duration | no | How long a done gate may wait for its red base branch to turn green before the daemon ends the gate and asks a person; `"4h"` when unset. |
@@ -332,6 +333,8 @@ Where the intake publishes its events and the daemon reads them. See
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `backend` | `herdr-bus` or `postgres` | no | The store; `herdr-bus` when unset. `herdr-bus` is the SQLite file `HERDR_BUS_DB` names. `postgres` is a database several machines share, and needs a `priory` built with `--features postgres`. |
+| `task_details` | boolean | no | Whether a page of another runner's task reads that task's prompts, scores, compactions and costs from its runner over the log, while a person has the page open; false when unset. A runner answers only when its own factory sets it. An older release refuses a factory that sets it, so set it once every machine runs this one. |
+| `task_screens` | boolean | no | Whether a page of another runner's task shows that runner's live screen, read over the log with its secrets hidden as `[serve] terminal = "watch"` hides them, while a person has the page open; false when unset. The log keeps each screen it carries. An older release refuses a factory that sets it, so set it once every machine runs this one. |
 | `timeout` | duration | no | How long one Postgres call may wait on the database before the log counts as unreachable; 10 seconds when unset. |
 | `url_env` | string | no | The environment variable that holds the Postgres connection string, a libpq URL such as `postgresql://user:password@host/db`; `PRIORY_LOG_URL` when unset. The file never holds the string itself. |
 <!-- /keys -->
@@ -504,6 +507,25 @@ screen shows. See [serve.md](../daemon/serve.md#a-runs-screen) for what it hides
 
 `public = true` exposes the factory's state to the network the address reaches. Whether a machine
 may do that is the factory owner's choice, per machine. The server speaks plain HTTP, with no TLS.
+
+## `[preview]`
+
+See [previews.md](../daemon/previews.md) for what a preview does, and
+[How to preview a task's app](../previewing-a-task.md) to set one up. With no `[preview]` table,
+`priory preview` refuses and nothing listens.
+
+<!-- keys: Preview -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `command` | string | yes | The factory's command that starts the app, relative to the factory folder. It must be an executable file inside the folder. It runs in the task's worktree and serves the app on loopback, on the port `PORT` names. |
+| `listen` | string | yes | The IP address and port the preview listens on: a loopback address, or a tailnet one in 100.64.0.0/10 or fd7a:115c:a1e0::/48, never `[serve] listen`. A host name and port 0 are refused. |
+| `secrets` | array of strings | no | The secrets of `factory.toml` that the command gets, by name, each under its `as` variable. None when unset. |
+<!-- /keys -->
+
+`priory check` refuses a `listen` that is neither loopback nor tailnet, one with port 0, and one
+that shares its port with `[serve] listen`, since the app would then share the web view's origin, and a
+`secrets` name that `factory.toml` does not declare.
+It refuses a `command` as it refuses a step's `record` command.
 
 ## `[webhooks.github]`
 
@@ -1343,6 +1365,12 @@ day = 10.0                                     # dollars the lane may spend in a
 | `` `[serve] listen` <address> is beyond this machine: set `public = true` to serve it `` | `listen` is not a loopback address and `public` is not set |
 | `` `[serve] extension_origins` <origin> is not a Chromium extension's origin, `chrome-extension://` and its 32-letter id `` | An entry of `extension_origins` that is not `chrome-extension://` and 32 letters |
 | `` `[webhooks]` needs a `[serve]` table to listen on `` | `[webhooks]` is set without `[serve]` |
+| `` `[preview] listen` <address> is neither a loopback nor a tailnet address `` | `listen` is outside 127.0.0.0/8, ::1, 100.64.0.0/10 and fd7a:115c:a1e0::/48 |
+| `` `[preview] listen` <address> names no port: a person opens it at a fixed one `` | `listen` has port 0 |
+| `` `[preview] listen` <address> shares its port with `[serve] listen`: the app would share the web view's origin `` | `listen` has the port of `[serve] listen` |
+| `` `[preview] command`: <path> is not a file in the factory folder `` | As for a step's `record` command, which [workflows.md](workflows.md#errors-from-priory-check) lists |
+| `` `[preview]` names secret `<secret>`, which `factory.toml` does not declare `` | `[preview] secrets` names no `[secrets.<name>]` |
+| `` `[preview]` gets `<variable>` from both secret `<a>` and secret `<b>` `` | Two names of `[preview] secrets` share an `as` |
 | `` `[slack.shortcut] users` is empty, so nobody could use the shortcut `` | `users = []` |
 | `` `[slack.shortcut] users` `<id>` is not a Slack user id such as U0123ABCD `` | A `users` entry that is not `U` or `W` then capital letters and digits, such as a display name |
 | `` `[links]` `<regex>` is not a regex: <reason> `` | A `[links]` key the regex crate refuses |

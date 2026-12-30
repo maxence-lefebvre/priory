@@ -1,10 +1,12 @@
 // Say, and another runner's task page's actions: those its hold allows, Say while it is kept, and a note
-// that its runner applies them when it reads the log (DESIGN.md, Task detail).
+// once an act is on its way, or while its runner is away (DESIGN.md, Task detail).
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { acts, disarmTask, draft, writeTask } from "../acts.js";
 import { namedPull } from "../rebase.js";
-import { remoteActs, remoteId, remoteSent } from "../tasks.js";
+import { remoteActs, remoteId, remoteNote } from "../tasks.js";
+import { age } from "../times.js";
 import { useStore } from "../hooks/useData.js";
+import { useMinute } from "../hooks/useScreen.js";
 import { Icon } from "./Icon.jsx";
 import { TaskActs } from "./TaskActs.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "./SendKey.jsx";
@@ -43,7 +45,8 @@ const TONE = { action: "t-action", warn: "t-warn", quiet: "" };
 export const RemoteActs = memo(function RemoteActs({ task, say = true, only }) {
   const id = remoteId(task);
   const armed = useStore(acts).armed;
-  const sent = remoteSent(task);
+  useMinute();
+  const note = remoteNote(task, age);
   // A Cancel armed on another runner's task holds for the generation the page shows.
   useEffect(() => {
     if (armed?.task === id && armed.generation !== task.generation) disarmTask();
@@ -52,7 +55,7 @@ export const RemoteActs = memo(function RemoteActs({ task, say = true, only }) {
     <>
       <TaskActs task={id} only={only ?? remoteActs(task)} generation={task.generation} />
       {say && task.hold === "kept" ? <Say id={id} generation={task.generation} /> : null}
-      <p className="note acts-note"><Icon name="corner-down-right" size="s15" /><span>{`This task runs on ${task.runner}. An action goes there through the log, and ${task.runner} applies it when it reads it.`}{sent ? <> <span className={TONE[sent.tone]}>{`${sent.text}.`}</span></> : null}</span></p>
+      {note ? <p className="note acts-note" role="status"><Icon name="corner-down-right" size="s15" /><span className={TONE[note.tone]}>{`${note.text}.`}</span></p> : null}
     </>
   );
 });

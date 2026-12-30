@@ -491,6 +491,16 @@
           ],
           "description": "The store; `herdr-bus` when unset. `herdr-bus` is the SQLite file `HERDR_BUS_DB` names.\n`postgres` is a database several machines share, and needs a `priory` built with\n`--features postgres`."
         },
+        "task_details": {
+          "default": false,
+          "description": "Whether a page of another runner's task reads that task's prompts, scores, compactions\nand costs from its runner over the log, while a person has the page open; false when\nunset. A runner answers only when its own factory sets it. An older release refuses a\nfactory that sets it, so set it once every machine runs this one.",
+          "type": "boolean"
+        },
+        "task_screens": {
+          "default": false,
+          "description": "Whether a page of another runner's task shows that runner's live screen, read over the\nlog with its secrets hidden as `[serve] terminal = \"watch\"` hides them, while a person has\nthe page open; false when unset. The log keeps each screen it carries. An older release\nrefuses a factory that sets it, so set it once every machine runs this one.",
+          "type": "boolean"
+        },
         "timeout": {
           "default": null,
           "description": "How long one Postgres call may wait on the database before the log counts as unreachable;\n10 seconds when unset.",
@@ -931,6 +941,35 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "Preview": {
+      "additionalProperties": false,
+      "description": "A person's preview of a task's app, which `priory preview TASK` starts. No preview runs when\nunset.",
+      "properties": {
+        "command": {
+          "description": "The factory's command that starts the app, relative to the factory folder. It must be an\nexecutable file inside the folder. It runs in the task's worktree and serves the app on\nloopback, on the port `PORT` names.",
+          "type": "string"
+        },
+        "listen": {
+          "description": "The IP address and port the preview listens on: a loopback address, or a tailnet one in\n100.64.0.0/10 or fd7a:115c:a1e0::/48, never `[serve] listen`. A host name and port 0 are\nrefused.",
+          "type": "string"
+        },
+        "secrets": {
+          "description": "The secrets of `factory.toml` that the command gets, by name, each under its `as` variable.\nNone when unset.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command",
+        "listen"
+      ],
       "type": "object"
     },
     "Private": {
@@ -2230,6 +2269,17 @@
         "string",
         "null"
       ]
+    },
+    "preview": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Preview"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A person's preview of a task's app; none runs when unset."
     },
     "private": {
       "allOf": [
