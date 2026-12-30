@@ -1631,7 +1631,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .aasked .aq a { color: var(--text); }
 .actx { margin-top: 4px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* Its paragraphs and lists run on as one text, so the cut ends with an ellipsis. */
-.actx :is(.md, p, ul, ol, li, pre, blockquote, h1, h2, h3, h4) { display: inline; margin: 0; padding: 0; font: inherit; white-space: normal; }
+.actx .md, .actx .md > *, .actx :is(li, ul ul, ol ol) { display: inline; margin: 0; padding: 0; font: inherit; white-space: normal; }
 .actx :is(p, li, pre, blockquote) + :is(p, ul, ol, li, pre, blockquote)::before { content: " "; }
 .aasked .who .amore-asks { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin: -12px 0 -12px auto; font-weight: 600; color: var(--action-text); }
 @media (min-width: 600px) { .actx { -webkit-line-clamp: 1; } }
