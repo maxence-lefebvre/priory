@@ -149,6 +149,14 @@ pub(crate) fn holds(
     }))
 }
 
+/// Marks a request a move brought from another runner as decided: its old runner's routing kept
+/// it already, so its new runner asks the model nothing.
+pub(crate) fn moved(data: &mut Value) {
+    if data[INTAKE].is_null() {
+        data[INTAKE] = json!(ANSWERED);
+    }
+}
+
 /// Folds the outcome the deciding runner published for a held request. Every runner marks a
 /// dropped request `dropped`, and the runner that holds a kept one routes it, in the band the
 /// model set. Returns the tmux sessions to kill, or none when `message` is no intake outcome

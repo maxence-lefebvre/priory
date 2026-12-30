@@ -14,17 +14,19 @@ use priory_intake::intake::{
     DIOCESE_ALIVE, JAM_POSTED, NOTIFY_POSTED, NOTIFY_READ, POOL_RELEASED, REPORT_APPLIED,
     REPORT_COMMENTED, REPORT_PICKED, REQUEST_SETTLED as SETTLED, RUNNER_ALIVE as ALIVE,
     TASK_ACTED as ACTED, TASK_APPLIED as ACT_APPLIED, TASK_CLAIMED as CLAIMED,
-    TASK_DROPPED as DROPPED, TASK_HELD as HELD,
+    TASK_DECLINED as DECLINED, TASK_DROPPED as DROPPED, TASK_HELD as HELD, TASK_OFFERED as OFFERED,
 };
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::json;
 
 /// The messages that name the runner they come from or go to, refused for a runner without a file.
-const NAMED: [&str; 20] = [
+const NAMED: [&str; 22] = [
     intake::RUN_POSTED,
     intake::PR_MERGED,
     ALIVE,
     HELD,
+    OFFERED,
+    DECLINED,
     POSTED,
     NOTIFY_POSTED,
     NOTIFY_READ,
@@ -94,6 +96,10 @@ pub(crate) fn handle(
             "noted"
         }
         HELD => {
+            if let Some(moved) = super::moves::consented(tx, message, me, trace, counter)? {
+                return Ok(Some(moved));
+            }
+            super::moves::voided(tx, text("key"), Some(text("runner")))?;
             tx.execute(
                 "UPDATE claims SET hold = ?3, generation = ?4 WHERE key = ?1 AND runner = ?2",
                 params![
@@ -159,6 +165,8 @@ pub(crate) fn handle(
             "noted"
         }
         CLAIMED => return claimed(tx, message, me, trace, counter).map(Some),
+        OFFERED => super::moves::offered(tx, message, me, trace)?,
+        DECLINED => super::moves::declined(tx, message, me)?,
         POOL_RELEASED => {
             crate::keep_busy::released(tx, trace.factory, message)?;
             "noted"
