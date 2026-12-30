@@ -32,7 +32,7 @@ decides = "human"
 effect = "none"
 options = ["approved", "rejected"]
 next = { approved = "implement", rejected = "stop" }
-
+rationale = "A person reads the plan first"
 [[steps]]
 id = "implement"
 decides = "model"
@@ -48,7 +48,7 @@ effect = "none"
 approves = ["open-pr"]
 options = ["open", "stop"]
 next = { open = "open-pr", stop = "stop" }
-
+rationale = "A person reads the work first"
 [[steps]]
 id = "open-pr"
 decides = "code"
@@ -73,7 +73,7 @@ decides = "human"
 effect = "none"
 options = ["approved", "rejected"]
 next = { approved = "open-pr", rejected = "stop" }
-
+rationale = "A person reads the plan first"
 [[steps]]
 id = "open-pr"
 decides = "code"
@@ -317,7 +317,7 @@ effect = "none"
 approves = ["publish"]
 options = ["go"]
 next = { go = "publish" }
-
+recommendation = "go"
 [[steps]]
 id = "publish"
 decides = "code"
@@ -332,6 +332,7 @@ effect = "none"
 approves = ["publish"]
 options = ["ok"]
 next = { ok = "done" }
+recommendation = "ok"
 "#;
     let outcome = explain(&factory("after", &[("publish", publish)]));
 

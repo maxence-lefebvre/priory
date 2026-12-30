@@ -7,6 +7,10 @@ use super::*;
 fn with_its_why(confidence: &str) -> serde_json::Value {
     let mut ask = ask();
     ask["arguments"]["confidence"] = json!(confidence);
+    ask["arguments"]
+        .as_object_mut()
+        .unwrap()
+        .remove("rationale");
     ask
 }
 
