@@ -142,6 +142,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
             Vec::new()
         });
+    script::start_agents_in(scope.clone());
     if !scope.is_empty() {
         // Outside the agents slice too, so its CPU quota never stalls the daemon's tmux calls.
         let server = slice::scope(slice::parent(&slice).as_deref());

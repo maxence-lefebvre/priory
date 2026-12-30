@@ -1,7 +1,6 @@
 //! The checks a repository's default branch requires before a merge, read with `gh`.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 
@@ -49,7 +48,7 @@ pub fn required_checks(dir: &Path, repository: &Repository) -> Result<Required, 
 
 /// A GET of `path` on GitHub's REST API, run in `dir`, with an error cut to its first line.
 fn gh(dir: &Path, path: &str) -> Result<String, String> {
-    run(Command::new("gh").current_dir(dir).args(["api", path])).map_err(|error| {
+    run(crate::runtime::gh().current_dir(dir).args(["api", path])).map_err(|error| {
         let line = error.lines().next().unwrap_or_default();
         match line.char_indices().nth(200) {
             Some((end, _)) => format!("{}...", &line[..end]),
