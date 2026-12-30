@@ -346,6 +346,23 @@ fn an_older_runners_post_has_no_writer_and_a_series_only_from_a_firings_key() {
 }
 
 #[test]
+fn a_post_whose_counts_are_no_integers_counts_from_its_sections_and_the_list_still_reads() {
+    let mut db = crate::state::memory();
+    let mut post = serde_json::to_value(report("2026-11-20", &["a", "b"])).unwrap();
+    post["sections"][0]["rows"][0]["pick"]["chosen"] = json!("Take");
+    post["picks"] = json!({ "open": "lots", "total": 2.5 });
+    post["comments_open"] = json!("none");
+    mirrored(&mut db, 7, "cli:7", 1, post);
+
+    let heads = listed(&db, &Filter::default());
+
+    assert_eq!(
+        [&heads[0]["picks"], &heads[0]["comments_open"]],
+        [&json!({ "open": 1, "total": 2 }), &json!(0)]
+    );
+}
+
+#[test]
 fn a_post_carries_its_runners_head_even_when_its_sections_are_cut() {
     let mut db = crate::state::memory();
     let factory = factory();

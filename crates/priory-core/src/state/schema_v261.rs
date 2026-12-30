@@ -443,25 +443,26 @@ macro_rules! report_head {
 }
 
 // Another runner's report head, from `NEW` of `remote_reports`. A post carries its runner's counts,
-// writer and series; one from a release before them gets counts from its sections, no writer, and
-// the series of its key's trigger when the key names a schedule's firing.
+// writer and series. A count that is no integer, or a post from a release before them, counts from
+// its sections; that post has no writer and the series of its key's trigger when the key names a
+// schedule's firing.
 macro_rules! remote_report_head {
     () => {
         "json_extract(NEW.report, '$.date'), json_extract(NEW.report, '$.greeting'),
-  coalesce(json_extract(NEW.report, '$.picks.open'),
+  CASE json_type(NEW.report, '$.picks.open') WHEN 'integer' THEN json_extract(NEW.report, '$.picks.open') ELSE
     (SELECT count(*) FROM json_each(NEW.report, '$.sections') AS section,
        json_each(section.value, '$.rows') AS row
      WHERE json_type(row.value, '$.pick') = 'object'
-       AND json_extract(row.value, '$.pick.chosen') IS NULL)),
-  coalesce(json_extract(NEW.report, '$.picks.total'),
+       AND json_extract(row.value, '$.pick.chosen') IS NULL) END,
+  CASE json_type(NEW.report, '$.picks.total') WHEN 'integer' THEN json_extract(NEW.report, '$.picks.total') ELSE
     (SELECT count(*) FROM json_each(NEW.report, '$.sections') AS section,
        json_each(section.value, '$.rows') AS row
-     WHERE json_type(row.value, '$.pick') = 'object')),
-  coalesce(json_extract(NEW.report, '$.comments_open'),
+     WHERE json_type(row.value, '$.pick') = 'object') END,
+  CASE json_type(NEW.report, '$.comments_open') WHEN 'integer' THEN json_extract(NEW.report, '$.comments_open') ELSE
     (SELECT count(DISTINCT json_extract(thread.value, '$.id'))
      FROM json_each(NEW.report, '$.sections') AS section,
        json_each(section.value, '$.rows') AS row, json_each(row.value, '$.comments') AS thread
-     WHERE NOT json_extract(thread.value, '$.resolved'))),
+     WHERE NOT json_extract(thread.value, '$.resolved')) END,
   json_extract(NEW.report, '$.writer'), json_extract(NEW.report, '$.writer.abbot.id'),
   CASE WHEN json_type(NEW.report, '$.series') IS NOT NULL THEN json_extract(NEW.report, '$.series')
     WHEN NEW.key GLOB 'schedule:?*@*'
