@@ -4,26 +4,29 @@ This page explains a simulator. It runs the real daemon loop on a fake clock, wi
 GitHub and agents, and finds lost or stuck tasks from a seed before a release ships them. It
 keeps the slices that are not built and the decisions they wait on.
 
-Status: partly built. The first slice is built: `scripts/faults/` scores a search on past faults.
-The later slices are not built.
+Status: partly built. Two slices are built: `scripts/faults/` scores a search on past faults, and
+the daemon reads one clock that a test sets per thread. The later slices are not built.
 
 ## What exists today
 
 The shuffled test in `crates/priory-core/src/daemon/shuffled/` plays random orders of events
 through the daemon's state functions. It runs on a fake GitHub and a fake clock, and checks rules
 after each step ([CONTRIBUTING.md](../../CONTRIBUTING.md#verify) says how to run it). It is the
-starting point, with three limits:
+starting point, with two limits:
 
 - Its `pass` in `driver.rs` is a hand copy of part of the daemon loop, not `serve`. A fault in the
   part it left out, or in code the copy calls in another order, never shows.
-- Its clock covers SQL only. Each thread's `'now'` reads a clock the test sets, through a copy of
-  SQLite's default VFS. Rust code reads the time from `Timestamp::now()`, or from `PRIORY_NOW`
-  through `priory_intake::intake::now()`, and that variable holds for the whole process. So two
-  tests in one process cannot stand at two times.
 - It starts no process, so it never reaches the code that talks to tmux, git, `gh` or an agent.
 
-Each case costs about 0.6 s on one CI core in a release build. In a debug build, the first case in
-a process also pays 6.6 s to migrate a new state database.
+Its clock is the daemon's. priory-core and priory-runtime read the time through
+`priory_runtime::clock`, which holds one time per thread, and SQL's `'now'` reads the same time
+through `priory_core::clock`, a copy of SQLite's default VFS. So two tests in one process can stand
+at two times, and Rust and SQL agree within one. The module's doc says which read to use, and
+clippy refuses a direct read in either crate. `PRIORY_NOW` still pins the Rust time for a whole
+process, as the runtime tests need, and SQL ignores it.
+
+Each case costs about 0.6 s on one CI core in a release build. Each test process copies one state
+template that the first process of its schema made, so a test pays only for its own work.
 
 ## How a search is scored
 
@@ -70,9 +73,8 @@ each trace checks that the code still matches its model.
 
 Each slice is one pull request.
 
-1. **One clock.** Route the daemon's reads of the time through one clock that a thread can set,
-   as the SQL VFS already does. Build the state template once per process and copy it, so that a
-   test pays only for its own work.
+1. **Built: one clock.** The daemon's reads of the time go through one clock that a thread can
+   set, and each test copies one shared state template.
 2. **A host seam.** Add a trait for what the daemon starts: tmux, git, `gh` and the agent. The real
    host is its first adapter, and an in-process fake is its second. One contract suite runs both,
    against real tmux, git and Claude Code, so the fake stays as unkind as the tools.
