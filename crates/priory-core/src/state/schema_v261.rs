@@ -291,3 +291,38 @@ BEGIN
 END;
 PRAGMA user_version = 270;
 ";
+
+// What another runner sent of its task's page and of its live run's screen, which only this machine
+// wanted, and on the runner, each machine's want of one of its live runs' screens with the hash it
+// sent last (docs/daemon/runners.md#a-tasks-detail-on-request).
+pub(super) const SCHEMA_271: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS remote_task_details (
+  runner   TEXT NOT NULL,
+  key      TEXT NOT NULL,
+  data     TEXT NOT NULL,
+  read     TEXT NOT NULL,
+  received INTEGER NOT NULL,
+  PRIMARY KEY (runner, key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS remote_screens (
+  runner   TEXT NOT NULL,
+  run      INTEGER NOT NULL,
+  data     TEXT NOT NULL,
+  taken    TEXT NOT NULL,
+  received INTEGER NOT NULL,
+  PRIMARY KEY (runner, run)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS screen_wants (
+  run    INTEGER NOT NULL,
+  desk   TEXT NOT NULL,
+  wanted INTEGER NOT NULL,
+  sent   INTEGER,
+  hash   TEXT,
+  PRIMARY KEY (run, desk)
+) WITHOUT ROWID;
+",
+    bumps!("remote_task_details"),
+    counts!("remote_task_details"),
+    "PRAGMA user_version = 271;
+"
+);

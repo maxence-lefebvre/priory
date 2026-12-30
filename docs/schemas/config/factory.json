@@ -491,6 +491,16 @@
           ],
           "description": "The store; `herdr-bus` when unset. `herdr-bus` is the SQLite file `HERDR_BUS_DB` names.\n`postgres` is a database several machines share, and needs a `priory` built with\n`--features postgres`."
         },
+        "task_details": {
+          "default": false,
+          "description": "Whether a page of another runner's task reads that task's prompts, scores, compactions\nand costs from its runner over the log, while a person has the page open; false when\nunset. A runner answers only when its own factory sets it. An older release refuses a\nfactory that sets it, so set it once every machine runs this one.",
+          "type": "boolean"
+        },
+        "task_screens": {
+          "default": false,
+          "description": "Whether a page of another runner's task shows that runner's live screen, read over the\nlog with its secrets hidden as `[serve] terminal = \"watch\"` hides them, while a person has\nthe page open; false when unset. The log keeps each screen it carries. An older release\nrefuses a factory that sets it, so set it once every machine runs this one.",
+          "type": "boolean"
+        },
         "timeout": {
           "default": null,
           "description": "How long one Postgres call may wait on the database before the log counts as unreachable;\n10 seconds when unset.",

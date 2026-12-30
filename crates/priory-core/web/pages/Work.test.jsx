@@ -123,7 +123,8 @@ const withTask = (id, value) => ({ ...DATA, [JSON.stringify(["task", id])]: valu
 test("another machine's task shows no live line, diff or screenshot in the reader", (t) => {
   const html = draw(t, { href: `/work?task=${encodeURIComponent(REMOTE)}`, data: withTask(REMOTE, TASKS.tasks.at(-1)) });
   const pane = html.slice(html.indexOf('class="wpane"'));
-  assert.match(pane, /Reindex the catalog.*Open the task.*>Resume<.*>Cancel task<.*>Release</, "a kept task keeps Release");
+  assert.match(pane, /Reindex the catalog.*Open the task.*>Cancel task<.*>Release</, "a kept task keeps Release");
+  assert.doesNotMatch(pane, />Resume</, "its runner resumes only a blocked task");
   assert.doesNotMatch(pane, /class="wtail"|class="diff"|screenshot|class="term/);
 });
 

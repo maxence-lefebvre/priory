@@ -477,6 +477,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 let _part = ticks::part("runner");
                 runners::tick(&mut db, me, factory, intake::now()?, &mut alive)
             });
+            pass!(locked, {
+                let _part = ticks::part("screens");
+                runners::screens::answer(&mut db, me, factory, intake::now()?)
+            });
         }
         ticks::profiled_part("watches::post");
         if let Some(poster) = poster.as_deref().filter(|_| !behind) {
@@ -819,6 +823,16 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if pruning || beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
             if !pruning {
                 beats = Some(Instant::now());
+                // Another runner's screens and details go only when a newer one comes, so the
+                // hourly beat drops those past their keep.
+                for (what, pruned) in [
+                    ("screens", runners::screens::prune(&db)),
+                    ("details", runners::details::prune(&db)),
+                ] {
+                    if let Err(error) = pruned {
+                        eprintln!("priory daemon: pruning other runners' {what}: {error}");
+                    }
+                }
             }
             // Pruning only drops dedup rows, so a failure must not stop the daemon.
             pruning = match runners::prune(&db, PRUNED_A_PASS) {

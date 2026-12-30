@@ -18,6 +18,7 @@ use text::Files;
 
 /// How often a live run's transcript is read at most.
 const READ_EVERY: Duration = Duration::from_secs(10);
+pub(crate) use text::holds_secret;
 pub(crate) use words::servers;
 /// How much later the same sentence must be said for its new time to be kept.
 const NEW_TIME: Duration = Duration::from_secs(60);

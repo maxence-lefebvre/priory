@@ -331,6 +331,8 @@ Where the intake publishes its events and the daemon reads them. See
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
 | `backend` | `herdr-bus` or `postgres` | no | The store; `herdr-bus` when unset. `herdr-bus` is the SQLite file `HERDR_BUS_DB` names. `postgres` is a database several machines share, and needs a `priory` built with `--features postgres`. |
+| `task_details` | boolean | no | Whether a page of another runner's task reads that task's prompts, scores, compactions and costs from its runner over the log, while a person has the page open; false when unset. A runner answers only when its own factory sets it. An older release refuses a factory that sets it, so set it once every machine runs this one. |
+| `task_screens` | boolean | no | Whether a page of another runner's task shows that runner's live screen, read over the log with its secrets hidden as `[serve] terminal = "watch"` hides them, while a person has the page open; false when unset. The log keeps each screen it carries. An older release refuses a factory that sets it, so set it once every machine runs this one. |
 | `timeout` | duration | no | How long one Postgres call may wait on the database before the log counts as unreachable; 10 seconds when unset. |
 | `url_env` | string | no | The environment variable that holds the Postgres connection string, a libpq URL such as `postgresql://user:password@host/db`; `PRIORY_LOG_URL` when unset. The file never holds the string itself. |
 <!-- /keys -->

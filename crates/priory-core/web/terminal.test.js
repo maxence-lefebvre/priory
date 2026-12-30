@@ -199,6 +199,10 @@ test("a row splits into text and hidden parts, and markup stays text", () => {
   ], []]);
 });
 
+test("a row that is no string draws as its text instead of throwing", () => {
+  assert.deepEqual(screenRows([7, null]), [[{ text: "7", cls: "", hidden: false }], []]);
+});
+
 test("colour codes become classes of the eight colours, carried from row to row", () => {
   const rows = screenRows([
     "\x1b[1m\x1b[31mred\x1b[39m bold \x1b[4;92;44mgreen",

@@ -1975,19 +1975,36 @@ holds the actions below, under its open asks.
 
 Its title is its request's TL;DR, else its source's title or first line of text, as a task here.
 
-- **Actions** follow the hold, since the state stays on its runner: Resume, Cancel and Release for a
-  `kept` task, Cancel only for a `waiting` one, which has no run to resume, release or say to. They
+- **Actions** follow the hold, since the state stays on its runner: Cancel and Release for a `kept`
+  task, with Resume too while it is `blocked`, since its runner refuses to resume any other. Cancel
+  only for a `waiting` one, which has no run to resume, release or say to. They
   reuse the task page's `.btn secondary` buttons, and Cancel arms on the first tap. A `kept` task
   adds the Say box. There is no Revive, since an ended task leaves the list, and no Hold.
-- **Note**, under them, with the `corner-down-right` icon: "This task runs on laptop. An action goes
-  there through the log, and laptop applies it when it reads it."
+- **Note**, under them, with the `corner-down-right` icon, only when there is something to say:
+  the newest act sent, below. While laptop is away and that act is still on its way, it says
+  "laptop has been away for 2 h. It applies this when it is back." A refused or applied act says what
+  became of it, away or not. The state line already says "on laptop", so a page with no act sent
+  has no note.
+- **Away**: once laptop was last seen more than 3 minutes ago, or never, nothing on the page looks
+  live. The
+  state line, the current rung and the terminal's meta read "was running, 2 h ago" in `--text-3`,
+  with the muted `elsewhere` tile instead of the state's dot, and every clock stops at what laptop
+  last sent. One line under the state line says when: "As laptop sent it, 2 h ago."
+- **Detail and screen**: with `[log] task_details`, the page shows laptop's prompts, scores and
+  costs as a task here does. A detail read over 2 minutes before the post says its own age in one
+  `.note`. With `[log] task_screens`, the terminal pane shows laptop's screen, read-only, with no
+  Type and its age at the head's end. A runner that shares neither, its key unset or its release
+  older, says so in one `.note` line each, naming the key that turns it on. A screen laptop refuses
+  says laptop's reason, such as "a secret on this screen stays visible after redaction"; an ended
+  run and `[serve] terminal = "off"` say so. A prompt laptop withheld reads "A prompt kept on its
+  runner: it may hold a secret".
 - **Give**: once the task's machine was last seen more than 10 minutes ago, or never, the dock
   offers Give to each machine that answers, this one first unless it is view-only. A first tap arms
   it, "Tap again to give to laptop", and a second sends `POST /api/tasks/{runner}:{key}/give` with
   no force. Under the buttons the CLI's warning reads "desktop may still run ENG-264. A give starts
   it over from its request, and it runs on both until desktop reads the claim."
 - **Sent**: the newest submission takes a line of its own under the row's title, and ends the
-  page's note. "Sent to laptop: cancel" in `--action-text` while pending; "laptop
+  page's note. "On its way to laptop: cancel" in `--action-text` until laptop applies it; "laptop
   refused resume: task 2 is running, not blocked" in `--warn-text`; "laptop applied release" in
   `--text-3`. A say reads `say “text”`.
 - **Not sent**: a 409 says "Not sent: task laptop:ENG-262 is at generation 3, not 2. The list reads
@@ -1996,8 +2013,8 @@ Its title is its request's TL;DR, else its source's title or first line of text,
   it shows as the Sent line once the page reads it again. A Cancel armed at one generation disarms
   when the page shows another.
 
-It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `--action-text` and
-`--warn-text`. The board is in `~/shared/priory-remote-task-actions/board/` on the author's machine.
+It adds no token: it reuses `.task-acts`, `.acts-note`, `.writeform`, `.term`, `--action-text`,
+`--warn-text` and `--text-3`, through one `.was` class. The board is in `~/shared/priory-remote-task-actions/board/` on the author's machine.
 
 ### Work
 

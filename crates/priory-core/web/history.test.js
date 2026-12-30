@@ -73,6 +73,7 @@ test("what a machine answered takes the double chevron and opens its ask; only a
   assert.match(rowOf(answer(41, "autopilot", 1)).label, /^Answered by autopilot$/);
   assert.equal(rowOf(merge(1, 6)).mark, "done");
   assert.deepEqual(rowOf({ ...merge(1, 6), task: null, key: "ENG-1", runner: "desktop" }).parts, ["on desktop"], "another runner's merge names it");
+  assert.equal(rowOf({ kind: "failed", line: "Export failed", times: 1, task: null, key: "linear:ENG-2", runner: "desktop" }).href, "/tasks/desktop:linear%3AENG-2", "another runner's failed task opens its page here");
   assert.equal(rowOf({ ...merge(1, 6), task: null, key: "ENG-1", runner: "desktop" }).href, "/tasks/desktop:ENG-1");
 });
 

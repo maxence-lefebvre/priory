@@ -122,7 +122,7 @@ pub(super) fn message(text: &str, exact: &[String], files: Files) -> Option<Stri
 /// Whether `text` holds one of the `exact` values or a secret's shape: as it is, with its escapes
 /// and control characters gone, and with its spaces and line breaks gone too, so neither a code
 /// nor a line break can split one.
-pub(super) fn holds_secret(text: &str, exact: &[String]) -> bool {
+pub(crate) fn holds_secret(text: &str, exact: &[String]) -> bool {
     let plain = screen::plain_line(text);
     let joined: String = plain.chars().filter(|c| !c.is_whitespace()).collect();
     [text, plain.as_str(), joined.as_str()]

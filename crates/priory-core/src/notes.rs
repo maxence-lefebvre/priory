@@ -810,7 +810,7 @@ mod tests {
         let down = EventLog {
             backend: priory_factory::factory::Backend::Postgres,
             url_env: Some("PRIORY_NOTES_TEST_UNSET_LOG_URL".into()),
-            timeout: None,
+            ..EventLog::default()
         };
         let read_at = |db: &Connection| -> Option<String> {
             db.query_row("SELECT read FROM inbox WHERE seq = ?1", [seq], |row| {
