@@ -55,12 +55,12 @@ fn recent(
     let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some((of, room, at)) = &*last
         && of == home
-        && at.elapsed() < kept
+        && crate::clock::since(*at) < kept
     {
         return room.clone();
     }
     let room = measure();
-    *last = Some((home.to_owned(), room.clone(), Instant::now()));
+    *last = Some((home.to_owned(), room.clone(), crate::clock::instant()));
     room
 }
 

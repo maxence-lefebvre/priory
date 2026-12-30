@@ -91,7 +91,7 @@ impl App {
         let feed = child.stdin.take().expect("stdin is piped");
         let tail = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::clone(&tail);
-        let reader = std::thread::spawn(move || {
+        let reader = crate::clock::spawn(move || {
             let mut written = 0;
             let mut buffer = [0; 8192];
             while let Ok(read) = reader.read(&mut buffer) {
@@ -130,8 +130,8 @@ impl App {
 
     /// The last line the app printed, if any, once its output ended or `wait` passed.
     pub fn last_line(&self, wait: Duration) -> Option<String> {
-        let deadline = Instant::now() + wait;
-        while !self.reader.is_finished() && Instant::now() < deadline {
+        let deadline = crate::clock::stopwatch() + wait;
+        while !self.reader.is_finished() && crate::clock::stopwatch() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
         let tail = self.tail.lock().expect("a tail");
@@ -311,7 +311,7 @@ struct Shared {
 
 impl Shared {
     fn touch(&self) {
-        *self.last.lock().expect("a time") = Instant::now();
+        *self.last.lock().expect("a time") = crate::clock::stopwatch();
     }
 }
 
@@ -346,14 +346,14 @@ impl Proxy {
         let address = listener.local_addr()?;
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
-            last: Mutex::new(Instant::now()),
+            last: Mutex::new(crate::clock::stopwatch()),
             key: Mutex::new(key),
             live: Mutex::new(HashMap::new()),
             next: AtomicU64::new(0),
             count: AtomicUsize::new(0),
         });
         let accepting = Arc::clone(&shared);
-        let thread = std::thread::spawn(move || {
+        let thread = crate::clock::spawn(move || {
             let shared = accepting;
             while !shared.stop.load(Ordering::Relaxed) {
                 let Ok((stream, _)) = listener.accept() else {
@@ -376,7 +376,7 @@ impl Proxy {
                     shared: Arc::clone(&shared),
                     number,
                 };
-                std::thread::spawn(move || {
+                crate::clock::spawn(move || {
                     let _ = connection(stream, app, &slot.shared);
                     drop(slot);
                 });
@@ -435,7 +435,7 @@ impl Drop for Proxy {
 
 fn connection(mut client: TcpStream, app: u16, shared: &Shared) -> io::Result<()> {
     client.set_nonblocking(false)?;
-    let deadline = Instant::now() + READ;
+    let deadline = crate::clock::stopwatch() + READ;
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     let key = *shared.key.lock().expect("a key");
@@ -443,7 +443,7 @@ fn connection(mut client: TcpStream, app: u16, shared: &Shared) -> io::Result<()
         if let Some(decided) = decide(&bytes, &key) {
             break decided;
         }
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.saturating_duration_since(crate::clock::stopwatch());
         if left.is_zero() {
             return refuse(&mut client, 408, "the request head took too long");
         }
@@ -640,10 +640,10 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let heads = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&heads);
-        std::thread::spawn(move || {
+        crate::clock::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let seen = Arc::clone(&seen);
-                std::thread::spawn(move || {
+                crate::clock::spawn(move || {
                     let mut bytes = Vec::new();
                     let mut buffer = [0; 4096];
                     while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
@@ -768,7 +768,7 @@ mod tests {
     fn silent_connections_get_no_more_than_their_share_and_a_deadline_on_their_head() {
         let (port, heads) = app();
         let proxy = proxy(port);
-        let started = Instant::now();
+        let started = crate::clock::stopwatch();
         let mut silent: Vec<TcpStream> = (0..CONNECTIONS)
             .map(|_| TcpStream::connect(proxy.address()).unwrap())
             .collect();
@@ -811,11 +811,14 @@ mod tests {
 
         drop(client);
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = crate::clock::stopwatch() + Duration::from_secs(10);
         while !heads.lock().unwrap().iter().any(|head| head == "closed")
             || proxy.shared.count.load(Ordering::SeqCst) > 0
         {
-            assert!(Instant::now() < deadline, "the stream outlived its tab");
+            assert!(
+                crate::clock::stopwatch() < deadline,
+                "the stream outlived its tab"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -833,7 +836,7 @@ mod tests {
         )
         .unwrap();
         let mut sending = client.try_clone().unwrap();
-        let sent = std::thread::spawn(move || sending.write_all(&body));
+        let sent = crate::clock::spawn(move || sending.write_all(&body));
 
         let answered = reply(&mut client);
 
@@ -867,9 +870,9 @@ mod tests {
         )
         .unwrap();
 
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = crate::clock::stopwatch() + Duration::from_secs(30);
         while !app.ended() {
-            assert!(Instant::now() < deadline, "the app never ended");
+            assert!(crate::clock::stopwatch() < deadline, "the app never ended");
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(

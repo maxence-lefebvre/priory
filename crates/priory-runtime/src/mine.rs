@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The tests of one cargo target that a case hides.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,7 +395,7 @@ impl Miner {
             .process_group(0)
             .spawn()
             .map_err(|error| format!("cargo: {error}"))?;
-        let started = Instant::now();
+        let started = crate::clock::stopwatch();
         loop {
             if child
                 .try_wait()

@@ -9,7 +9,7 @@ use crate::runtime::{
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 /// How long the `git ls-remote` of a poll may take.
 const POLL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -280,7 +280,7 @@ fn create(
 ) -> Result<Started, NotStarted> {
     tmux_socket_fits(&tmux_socket())?;
     let name = start.tmux.as_str();
-    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let since = crate::clock::system().duration_since(SystemTime::UNIX_EPOCH);
     let mark = format!("{EXIT}{:x}=", since.unwrap_or_default().as_nanos());
     let mut new = launch(start, dir, &mark);
     let late = || NotStarted::Uncertain("tmux did not start claude --cloud in time".into());
@@ -297,7 +297,7 @@ fn create(
             one_line(&String::from_utf8_lossy(&opened.stderr))
         )));
     }
-    let deadline = Instant::now() + command_timeout();
+    let deadline = crate::clock::stopwatch() + command_timeout();
     loop {
         let screen = run(tmux()
             .args(["capture-pane", "-p", "-J", "-S", "-", "-t"])
@@ -326,7 +326,7 @@ fn create(
                 "claude --cloud was killed before it exited".into(),
             ));
         }
-        if Instant::now() >= deadline {
+        if crate::clock::stopwatch() >= deadline {
             kill(name);
             return Err(NotStarted::Uncertain(format!(
                 "claude --cloud did not exit within {}s",

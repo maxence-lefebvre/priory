@@ -905,7 +905,7 @@ mod tests {
             std::ffi::CString::new(peer.join("cgroup").into_os_string().into_encoded_bytes());
         // SAFETY: the path is a valid C string that outlives the call.
         assert_eq!(unsafe { libc::mkfifo(fifo.unwrap().as_ptr(), 0o600) }, 0);
-        let exit = std::thread::spawn(move || {
+        let exit = crate::clock::spawn(move || {
             let mut cgroup = fs::OpenOptions::new()
                 .write(true)
                 .open(peer.join("cgroup"))

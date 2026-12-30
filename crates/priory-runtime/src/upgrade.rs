@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -97,7 +97,7 @@ impl Journal {
 
 /// The seconds since the epoch.
 pub fn now() -> u64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let since = crate::clock::system().duration_since(UNIX_EPOCH);
     since.unwrap_or_default().as_secs()
 }
 
@@ -192,9 +192,9 @@ pub fn lock(home: &Path, wait: Duration) -> Result<Option<File>, String> {
     let path = dir(home).join("lock");
     private(home)?;
     let file = File::create(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let deadline = Instant::now() + wait;
+    let deadline = crate::clock::stopwatch() + wait;
     while file.try_lock().is_err() {
-        if Instant::now() >= deadline {
+        if crate::clock::stopwatch() >= deadline {
             return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -313,13 +313,13 @@ const HELPER: Duration = Duration::from_secs(10);
 pub fn start(home: &Path, journal: &Journal) -> Result<(), String> {
     let unit = format!("priory-upgrade-{}-{}", journal.op, std::process::id());
     let launched = launch(home, journal, &unit).and_then(|()| {
-        let until = Instant::now() + HELPER;
+        let until = crate::clock::stopwatch() + HELPER;
         loop {
             // A helper that already ended leaves no journal.
             if lock(home, Duration::ZERO)?.is_none() || read(home)?.is_none() {
                 return Ok(());
             }
-            if Instant::now() >= until {
+            if crate::clock::stopwatch() >= until {
                 return Err(format!(
                     "the helper of the upgrade did not start within {} seconds",
                     HELPER.as_secs()
@@ -394,7 +394,7 @@ pub fn wait(home: &Path) -> Result<(), String> {
             None if late && journal.running.is_none() => return Ok(()),
             None => gone = None,
             Some(_lock) => {
-                let since = *gone.get_or_insert_with(Instant::now);
+                let since = *gone.get_or_insert_with(crate::clock::stopwatch);
                 if since.elapsed() >= GONE {
                     // Read again, under the lock.
                     match read(home)? {

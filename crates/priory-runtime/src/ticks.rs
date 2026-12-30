@@ -174,7 +174,7 @@ impl Ongoing {
         let profiling = PROFILING.load(Ordering::Relaxed);
         Ongoing {
             part,
-            since: Instant::now(),
+            since: crate::clock::stopwatch(),
             statements: 0,
             read: if profiling { read_bytes() } else { 0 },
         }
@@ -271,7 +271,7 @@ pub fn checkpointed(elapsed: Duration) {
 pub fn part(name: &'static str) -> Part {
     Part {
         name: Cow::Borrowed(name),
-        started: LOOP.get().then(Instant::now),
+        started: LOOP.get().then(crate::clock::stopwatch),
         counted: None,
     }
 }
@@ -337,7 +337,7 @@ fn tick() -> MutexGuard<'static, Option<Tick>> {
 /// Starts a tick of the loop, on the calling thread.
 pub fn begin() {
     LOOP.set(true);
-    let now = Instant::now();
+    let now = crate::clock::stopwatch();
     let mut tick = tick();
     if let Some(tick) = tick.as_mut() {
         tick.close_part(("start", None));
@@ -367,7 +367,7 @@ pub fn phase(name: &'static str) {
     if let Some(tick) = tick().as_mut() {
         tick.close_phase();
         tick.close_part((name, None));
-        tick.phase = (name, Instant::now());
+        tick.phase = (name, crate::clock::stopwatch());
     }
 }
 
@@ -497,7 +497,7 @@ pub(crate) fn running(command: &Command) -> Running {
         return Running(false);
     }
     if let Some(tick) = tick().as_mut() {
-        tick.command = Some((label(command), Instant::now()));
+        tick.command = Some((label(command), crate::clock::stopwatch()));
     }
     Running(true)
 }
@@ -599,7 +599,7 @@ mod tests {
         ] {
             waited(wait, Duration::from_millis(millis));
         }
-        std::thread::spawn(|| waited(Wait::Lock, Duration::from_secs(60)))
+        crate::clock::spawn(|| waited(Wait::Lock, Duration::from_secs(60)))
             .join()
             .unwrap();
 
@@ -634,7 +634,7 @@ mod tests {
         drop(drain);
         statement("SELECT inbox".to_owned(), Duration::from_millis(60));
         statement("SELECT inbox".to_owned(), Duration::from_millis(60));
-        std::thread::spawn(|| drop(part("elsewhere")))
+        crate::clock::spawn(|| drop(part("elsewhere")))
             .join()
             .unwrap();
         committed(12);
@@ -671,7 +671,7 @@ mod tests {
         let _turn = turn();
         begin();
         phase("messages");
-        let started = Instant::now();
+        let started = crate::clock::stopwatch();
         for _ in 0..10_000 {
             let _part = part("handle");
         }

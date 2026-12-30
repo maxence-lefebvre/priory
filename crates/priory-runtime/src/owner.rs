@@ -184,9 +184,9 @@ mod tests {
                     own(&dir).unwrap();
                 }
             });
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            let deadline = crate::clock::stopwatch() + Duration::from_secs(2);
             let mut removed = Vec::new();
-            while removed.is_empty() && std::time::Instant::now() < deadline {
+            while removed.is_empty() && crate::clock::stopwatch() < deadline {
                 sweep(&prefix, |dir| removed.push(dir));
             }
             stop.store(true, std::sync::atomic::Ordering::Relaxed);

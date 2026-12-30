@@ -263,7 +263,7 @@ fn start(
         child,
         log: log.to_path_buf(),
         timeout,
-        started: Instant::now(),
+        started: crate::clock::stopwatch(),
     })
 }
 
@@ -331,7 +331,7 @@ impl Script {
         if let Some(mut stdin) = self.child.stdin.take() {
             let _ = std::io::Write::write_all(&mut stdin, b"\n");
         }
-        self.started = Instant::now();
+        self.started = crate::clock::stopwatch();
     }
 
     /// Its status and the tail of its output once it ended, killing its children, or killing it
@@ -458,7 +458,7 @@ pub fn run_bounded(
     use std::io::Write;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
-    let started = Instant::now();
+    let started = crate::clock::stopwatch();
     let failed = |error: String| Bounded {
         ended: Ended::CannotStart(error),
         stdout: Vec::new(),
@@ -504,7 +504,7 @@ pub fn run_bounded(
         let (done, finished) = std::sync::mpsc::channel::<bool>();
         if let Some(mut stream) = stream {
             let (kept, over) = (Arc::clone(&kept), Arc::clone(&over));
-            std::thread::spawn(move || {
+            crate::clock::spawn(move || {
                 let mut buffer = [0u8; 8192];
                 let mut passed = false;
                 loop {
@@ -529,7 +529,7 @@ pub fn run_bounded(
     if let Some(mut stdin) = child.stdin.take() {
         let input = input.to_vec();
         // A script that never reads its input holds this thread until it is killed.
-        std::thread::spawn(move || {
+        crate::clock::spawn(move || {
             let _ = stdin.write_all(&input);
         });
     }
@@ -586,7 +586,7 @@ mod tests {
 
     /// Whether `pid` stops running within 5 s. A zombie counts: its exited parent left it to init.
     fn gone(pid: &str) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = crate::clock::stopwatch() + Duration::from_secs(5);
         loop {
             let ps = Command::new("ps").args(["-o", "stat=", "-p", pid]).output();
             let stat = String::from_utf8_lossy(&ps.unwrap().stdout)
@@ -595,7 +595,7 @@ mod tests {
             if stat.is_empty() || stat.starts_with('Z') {
                 return true;
             }
-            if Instant::now() >= deadline {
+            if crate::clock::stopwatch() >= deadline {
                 return false;
             }
             std::thread::sleep(Duration::from_millis(20));
