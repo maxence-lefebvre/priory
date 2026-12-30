@@ -486,51 +486,81 @@ pub(crate) fn template() -> &'static std::path::Path {
         use std::hash::{Hash, Hasher};
         let mut schema = std::hash::DefaultHasher::new();
         (VERSION, MIGRATIONS).hash(&mut schema);
-        let name = format!("priory-state-template-{:016x}.db", schema.finish());
-        let path = std::env::temp_dir().join(name);
-        if Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .and_then(|db| db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0)))
-            .is_ok_and(|version| version != 0)
-        {
-            let _ = std::fs::File::options()
-                .append(true)
-                .open(&path)
-                .and_then(|file| file.set_modified(priory_runtime::clock::system()));
-            return path;
-        }
-        let made = path.with_extension(format!("{}.new", std::process::id()));
-        let _ = std::fs::remove_file(&made);
-        let mut db = Connection::open(&made).expect("the template opens");
-        apply(&mut db, true).expect("the template migrates");
-        drop(db);
-        std::fs::rename(&made, &path).expect("the template takes its name");
-        // Another schema's template that no run touched for a day is a build long gone.
-        let day = std::time::Duration::from_secs(86_400);
-        for entry in std::fs::read_dir(std::env::temp_dir())
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let old = entry
-                .metadata()
-                .and_then(|file| file.modified())
-                .is_ok_and(|at| {
-                    priory_runtime::clock::system()
-                        .duration_since(at)
-                        .unwrap_or_default()
-                        > day
-                });
-            if old
-                && entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("priory-state-template-")
-            {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-        path
+        let name = format!("{TEMPLATE_PREFIX}{:016x}.db", schema.finish());
+        template_in(&std::env::temp_dir(), &name)
     })
+}
+
+#[cfg(test)]
+const TEMPLATE_PREFIX: &str = "priory-state-template-";
+
+/// The template `name` in `dir`: the one there, touched, or a new one. Making one removes another
+/// schema's template that no run touched for a day, a build long gone.
+#[cfg(test)]
+fn template_in(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    // A file's age is the real one, whatever time this thread's test stands at.
+    #[expect(clippy::disallowed_methods, reason = "file times are real")]
+    let now = std::time::SystemTime::now();
+    let path = dir.join(name);
+    if Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|db| db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0)))
+        .is_ok_and(|version| version != 0)
+    {
+        let _ = std::fs::File::options()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(now));
+        return path;
+    }
+    let made = path.with_extension(format!("{}.new", std::process::id()));
+    let _ = std::fs::remove_file(&made);
+    let mut db = Connection::open(&made).expect("the template opens");
+    apply(&mut db, true).expect("the template migrates");
+    drop(db);
+    std::fs::rename(&made, &path).expect("the template takes its name");
+    let day = Duration::from_secs(86_400);
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|file| file.modified())
+            .is_ok_and(|at| now.duration_since(at).unwrap_or_default() > day);
+        if old
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(TEMPLATE_PREFIX)
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    path
+}
+
+#[cfg(test)]
+#[test]
+fn a_test_that_stands_years_ahead_keeps_another_schemas_fresh_template() {
+    let dir = std::env::temp_dir().join(format!("priory-templates-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let fresh = dir.join(format!("{TEMPLATE_PREFIX}fresh.db"));
+    let gone = dir.join(format!("{TEMPLATE_PREFIX}gone.db"));
+    std::fs::write(&fresh, "").expect("a fresh template");
+    let two_days = Duration::from_secs(2 * 86_400);
+    std::fs::File::create(&gone)
+        .and_then(|file| file.set_modified(std::time::UNIX_EPOCH + two_days))
+        .expect("an old template");
+    let ahead = priory_runtime::clock::spawn({
+        let dir = dir.clone();
+        move || {
+            let years = jiff::SignedDuration::from_hours(5 * 365 * 24);
+            crate::clock::set(Some(priory_runtime::clock::wall() + years));
+            template_in(&dir, &format!("{TEMPLATE_PREFIX}mine.db"))
+        }
+    });
+    let mine = ahead.join().expect("the thread ahead");
+    assert!(mine.exists() && fresh.exists(), "a fresh template stays");
+    assert!(!gone.exists(), "a template no run touched for a day goes");
+    std::fs::remove_dir_all(&dir).expect("the folder goes");
 }
 
 /// The steps of SQLite's plan for `sql`, for unit tests.

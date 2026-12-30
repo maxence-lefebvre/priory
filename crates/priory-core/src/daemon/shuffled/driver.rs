@@ -236,7 +236,10 @@ impl Shuffle {
             std::fs::write(file, text).expect("a factory file");
         }
         let factory = priory_factory::rules::validated(&dir).expect("the factory loads");
-        std::fs::copy(template(), dir.join("state.db")).expect("the state copies");
+        // A template another build removed leaves no file here, and `open_at` migrates a new one.
+        if std::fs::copy(template(), dir.join("state.db")).is_err() {
+            let _ = std::fs::remove_file(dir.join("state.db"));
+        }
         let mut db = state::open_at(&dir.join("state.db")).expect("the state opens");
         // As the daemon's start does, so the queue orders tasks by band.
         state::bands(&mut db, &factory.bands(), None).expect("the bands store");
