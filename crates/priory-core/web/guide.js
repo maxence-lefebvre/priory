@@ -2,6 +2,7 @@
 // steps and the files of the diff they name, what it leaves out, its stations and the quiz's score.
 // Only page.js holds it.
 import { leftOut, rangeOf } from "./steps.js";
+import { metersOf } from "./usage.js";
 
 /** A change smaller than this many lines gets a guide on a tap only. */
 export const SMALL = 50;
@@ -17,12 +18,12 @@ export const SLOW_MS = 90_000;
 export function costWords(model, usage) {
   const run = `A guide is one run of ${model ?? "the guide's model"}, about a minute and 32k tokens. Nothing starts until you press.`;
   if (usage === undefined) return { run, window: "Reading where the usage limits stand." };
-  const account = usage?.accounts?.[0];
-  if (account?.api) return { run, window: "This account is billed by use: the run is paid by its tokens." };
-  const window = account?.windows?.find((one) => one.window === "five_hour");
-  if (!window || window.used == null || window.state === "none") return { run, window: null };
+  const meters = metersOf(usage);
+  if (meters?.api) return { run, window: "This account is billed by use: the run is paid by its tokens." };
+  const window = meters?.windows.find((one) => one.id === "five_hour");
+  if (!window || window.state === "none") return { run, window: null };
   const used = `The five-hour usage window is at ${Math.round(window.used)}%${window.state === "stale" ? ", in an older reading" : ""}`;
-  const cap = window.cap?.applies ? `; runs wait at ${window.cap.ceiling}%` : "";
+  const cap = window.cap != null ? `; runs wait at ${window.cap}%` : "";
   return { run, window: `${used}${cap}.` };
 }
 

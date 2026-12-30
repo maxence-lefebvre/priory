@@ -62,6 +62,7 @@ Each component's rules are under [Components](#components), in this order:
 - [Flows panel](#flows-panel)
 - [Costs panel](#costs-panel)
 - [Meter](#meter)
+- [Plan usage](#plan-usage)
 - [Journals panel](#journals-panel)
 - [Abbot panel](#abbot-panel)
 - [Runbooks page](#runbooks-page)
@@ -362,10 +363,13 @@ and the rubric red `--count`.
   factory name, a link to [Settings](#settings) at its Factory group, the connection state
   while it is lost, then the places: Desk, Work, History and Abbots in a factory that has one,
   each an icon and a label, the current one on `--action-soft` in `--action-text`. The Desk
-  carries the open-ask count. On the right: the [search](#search) button, "Search or run" with its
-  `Ctrl K` key (`⌘ K` on a Mac), the [Add](#add) button, the mode button (moon or sun) and
-  Settings. Under 1100 px the places drop their icons and Search its key; under 930 px Search is
-  an icon.
+  carries the open-ask count. On the right: the [plan usage](#plan-usage) meters from 1024 px,
+  the [search](#search) button, "Search or run" with its `Ctrl K` key (`⌘ K` on a Mac), the
+  [Add](#add) button, the mode button (moon or sun) and Settings. Under 1100 px the places drop
+  their icons and Search its key; under 930 px Search is an icon. While the meters show, each step
+  comes sooner, so the bar stays one line in every theme with their longest word: under 1360 px
+  the places drop their icons and Search its key, under 1280 px Search is an icon, and under
+  1100 px Add is an icon too.
 - The rail is gone. Flows, Journals, Memories, Appearance, Notifications and sign out are groups
   of [Settings](#settings). Runbooks stay under Work and `g b`, and the abbots on the Abbots page.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
@@ -825,7 +829,10 @@ unfolds the open group, cause or failing source, or the group of the open member
   since waits below the line until it is read.
 - A **cause** is a row in Limits, under the muted line "Holding work, not a turn", in
   `--text-3`: the pause, each spend or usage cap, a log the runner cannot reach. Its title is the
-  daemon's line, and its subtitle says how many tasks wait under it. A failing source's report
+  daemon's line, and its subtitle says how many tasks wait under it. A usage cap's title is "New
+  runs wait at the 7-day cap", with the `gauge` tile, and its page says that the plan usage shows
+  the reading, the cap, the pace and the reset, with an Open plan usage button: the numbers live
+  in one place. A failing source's report
   row folds the timed-out waits under it the same way. Its page gives the daemon's line in the
   page's clock, "Paused since 00:33 until 04:08: moving the till database.", then what waits, one
   line per task from the text's edge, and what clears it, such as "The pause ends at 14:00." or "It clears with a higher ceiling
@@ -852,6 +859,9 @@ unfolds the open group, cause or failing source, or the group of the open member
   sends on its second press. Then what failed, with Open, and what merged. The line is kept by the
   server for the person, so every device lists the same; it moves on a look an hour or more after
   the last. `W` opens the page. Its dock is "Start with <first turn>" and Open History.
+- Under 1024 px, "**Plan usage 7d 54%**", with the `gauge` tile, is the last row above the bands,
+  on every list of the Desk's All, with or without turns: "Near cap, new runs wait at 60%". It
+  opens the [plan usage](#plan-usage) detail. From 1024 px the top bar holds the meters instead.
 
 On a phone the reader fills the screen, and its dock's All opens the list as a sheet; `/?list=all`
 with no turn shows the list alone. The phone's top bar holds the factory name, a link
@@ -2735,7 +2745,40 @@ A meter shows a share or a budget: a 6 px bar, 96 px wide unless its row gives i
 `--line` behind a `--text` fill, with round ends. It is a `role="meter"` with its value from 0 to
 100 and an `aria-valuetext` in words, such as "65% of this week's priced cost", and the same words
 or number sit beside it, so the bar never says it alone. By workflow in the [Costs panel](#costs-panel)
-uses it.
+uses it. A plan usage meter adds a cap line, a hatch, a pace tick and a state: see
+[Plan usage](#plan-usage).
+
+### Plan usage
+
+How full the Claude plan's windows are, from `/api/usage`, against the usage cap that holds now.
+The design is [cockpit-patterns.md](docs/design/cockpit-patterns.md#the-plan-usage-meters).
+
+- **Top bar, from 1024 px**: one button before Search, 44 px tall, with a window per block, `5h`
+  then `7d`: its name and its percent in 11.5 px mono, and under them a 58 by 4 px meter. A word
+  follows only when a window is not under, the worst one: "At cap", "Stale" (with a cap), "Near
+  cap", "Ahead of pace", "Stale", "No reading". The button's right edge stays put, so a word that
+  comes or goes moves nothing under the pointer.
+- **The meter**: the fill in `--text-2`; `--tile-warn` when near, `--tile-danger` at the cap. The
+  cap is a 2 px `--text` line, 2 px taller than the bar, at the ceiling that holds now, and the
+  part past it is a hatch in `--control-line`: new runs wait there. The pace is a 1 by 4 px tick
+  in `--text-3` under the bar, from the server's `pace` only. A cap whose `when` does not hold now
+  draws no line and no hatch.
+- **Stale and missing look apart from low**: a stale reading fades its fill to 35% and says
+  "Stale", in `--warn-text` while a cap holds new runs, else `--text-3`. No reading draws a dashed
+  track and "none", never 0%. An account billed by use says "Billed by use", with no meter. Before
+  the first read, or with no reading and no cap, nothing is drawn.
+- **The detail**: a press on the meters, `U`, or the Desk's row opens it. From 600 px it is a
+  340 px popover on `--surface` beside what opened it, with a clear scrim; on a phone it is a
+  sheet. It holds "Plan usage", "The account the runs use, as of 2 min ago", then per window its
+  name, word and percent in 17 px, an 8 px meter, and one paragraph: how old when stale, the
+  points ahead of or behind an even spend, the points left before the cap or "New runs wait",
+  and "Resets in 2 h 10 min." under a day or "Resets Mon 09:00.". A legend names the line, the
+  hatch and the tick, and "Open Costs for spend" opens History's Costs. Offline it keeps the last
+  reading and adds "Not read again while the connection is lost." The focus lands on its title
+  and goes back to its opener on `Esc`. It takes no tap for 600 ms, so a double tap never lands
+  in it.
+- **Reads**: `/api/usage` on the first draw, then again with a refresh at most once a minute,
+  and on an open once the reading is a minute old.
 
 ### Journals panel
 
@@ -3237,7 +3280,7 @@ every duration is zero, so each change below happens in place.
   carries `aria-keyshortcuts` and a `kbd` "Ctrl Enter" (`⌘ Enter` on a Mac), hidden on a touch
   screen. A box under several acts, such as a review's summary, takes no send key.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
-  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K` and Send what you wrote `Ctrl Enter`, Go to,
+  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K`, Plan usage `U` and Send what you wrote `Ctrl Enter`, Go to,
   This list, A runbook, History and An open ask. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still

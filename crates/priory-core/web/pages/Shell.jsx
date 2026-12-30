@@ -5,6 +5,7 @@ import { AddSheet, openAdd } from "../components/AddSheet.jsx";
 import { KeysSheet } from "../components/KeysSheet.jsx";
 import { Search } from "../components/Search.jsx";
 import { Frame } from "../components/Frame.jsx";
+import { UsageSheet } from "../components/UsageMeters.jsx";
 import { SHIPPED_LAYOUT, parts, pathOf, placed, shellOf, where } from "../frame.js";
 import { useDesk, useKeptAsks, useKeptTask, useKeptTasks, useLinks, useStore, useViews } from "../hooks/useData.js";
 import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
@@ -98,7 +99,7 @@ const Signed = memo(function Signed() {
     if (open === undefined || !("setAppBadge" in navigator)) return;
     (open ? navigator.setAppBadge(open) : navigator.clearAppBadge()).catch(() => {});
   }, [open]);
-  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} tab={Boolean(views?.abbots?.length)} layout={layout} open={open} bottom={bottom} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><Search /></Place.Provider><AddSheet /><KeysSheet /></>;
+  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} tab={Boolean(views?.abbots?.length)} layout={layout} open={open} bottom={bottom} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><Search /></Place.Provider><AddSheet /><KeysSheet /><UsageSheet /></>;
 });
 
 export const Shell = memo(function Shell() {

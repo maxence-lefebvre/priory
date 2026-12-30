@@ -55,7 +55,11 @@ what came back once it cleared. Hand to lead (`H`) gives the open ask to its tas
 for Undo, and "foreman can take 6" above the bands opens a page that hands several at once, with
 the daemon's reason beside each ask it cannot take. A handed ask sits under With foreman, where Take
 back returns it. "Answered for you while away" (`W`) lists what autopilot, an auto level and the
-lead answered since the person's line, with Overturn where the server still takes one. A task page's dock and an ask's own page answer the same way; only an ask with no
+lead answered since the person's line, with Overturn where the server still takes one. The plan
+usage meters sit in the top bar from 1024 px, and in a row above the bands under it; a press or
+`U` says per window how full it is, against the cap that holds now, how old the reading is and
+when it resets ([spend.md](../daemon/spend.md#usage-caps)). A usage cap's row in Limits names its
+window and leaves the numbers to them. A task page's dock and an ask's own page answer the same way; only an ask with no
 options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
 GitHub shows a Markdown file. The dock is one row: the options, then Write an answer, Later and More. On a phone the
 reader fills the screen, and its row is All, which opens the list, the options and More. History's Answered and Asks filters list every ask. Opening the Desk records the visit as
@@ -71,7 +75,7 @@ The Desk's lists before the bands, and where each is now:
 | Stopped | `/?list=stopped` | none | Stopped, `/?list=stopped` |
 | Later | `/?list=later` | none | Later, `/?list=later`, and a band under All's bands |
 
-![The Desk on a 1440 px screen in dark mode: the list of 6 turns under the ladder All, Stopped, Decide, Limits and Anytime, in the bands Stopped and Decide, and beside it the reader for "Pick the retry policy for webhooks", 6 of 6, under the implementer's name, with its high confidence, a table of three policies, the facts in a rail, and one row of three options, the first filled and starred, then Write an answer, Later and More.](../images/web-view-desk-1440-dark.png)
+![The Desk on a 1440 px screen in dark mode: the plan usage meters in the top bar, 5h at 46% and 7d at 54% with Near cap, the list of 6 turns under the ladder All, Stopped, Decide, Limits and Anytime, in the bands Stopped and Decide, and beside it the reader for "Pick the retry policy for webhooks", 6 of 6, under the implementer's name, with its high confidence, a table of three policies, the facts in a rail, and one row of three options, the first filled and starred, then Write an answer, Later and More.](../images/web-view-desk-1440-dark.png)
 
 ![The same card on a phone in light mode: 6 of 6, the question and its table, and one row of All, the options and More.](../images/web-view-desk-390-light.png)
 

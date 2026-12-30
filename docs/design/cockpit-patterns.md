@@ -16,8 +16,8 @@ Status: partly built. Slice 1 is built: the read-only Runbooks page and `GET /ap
 built: the options of an ask on the Desk's next card and on the task page's open asks
 ([DESIGN.md, Desk](../../DESIGN.md#desk)). Slice 13, the desk listing's `since_tasks`, was built,
 then removed with the desk's Since you looked section, so change 4 and slice 14 are dropped. Slice
-18 is built: `GET /api/usage`, which the rail
-meters will read ([serve.md](../reference/serve.md#usage)). Slice 22 is built: the Say box lists
+18 is built: `GET /api/usage` ([serve.md](../reference/serve.md#usage)). Slices 19 and 20 are
+built: the meters in the top bar and their detail ([DESIGN.md](../../DESIGN.md#plan-usage)). Slice 22 is built: the Say box lists
 the queued prompts ([DESIGN.md](../../DESIGN.md#task-detail)). The other slices
 are not built.
 
@@ -38,7 +38,7 @@ project, fewer taps to an answer, and a faster read after time away.
 | 4 | Desk | Dropped: Since you looked, the section this change built on, is removed from the desk. | Desk | 2 |
 | 5 | Every page, wide | A Needs you column of open asks, answered in place, beside any page. | Frame on a wide screen | 1 |
 | 6 | Every page, wide | A palette, `Ctrl+P`, that finds a task, an open ask, a runbook, a panel or an action. | Accessibility | 2 |
-| 7 | Rail, More | Plan usage meters: per account and window, the reading against the factory's cap and the pace, with when it resets and how fresh it is. | Frame on a wide screen; Costs panel | 4 |
+| 7 | Top bar, Desk | Plan usage meters: per account and window, the reading against the factory's cap and the pace, with when it resets and how fresh it is. | Frame on a wide screen; Costs panel | 4 |
 | 8 | Task page | The Say box lists the prompts still queued for the agent. | Task detail | 1 |
 
 Dropped: element notes and the side panel need a browser and a diff beside the agent, which an
@@ -203,18 +203,20 @@ The meters answer how far the factory can run before new runs wait, and when the
 - The usage cap reads each account's windows, holds new runs past a `ceiling`, can hold on
   weekdays only with `when`, and fails closed on a reading older than `max_age`, 10 minutes by
   default ([usage-caps.md](usage-caps.md#the-source-of-truth)).
-- The web view shows none of it.
+- The web view showed none of it before slices 19 and 20.
 - The [Costs panel](../../DESIGN.md#costs-panel) shows what the factory spent, not the plan's
   windows.
 
 ### One meter
 
-On a wide screen the meters sit at the top of the rail, above Desk, inside its 72 px.
+The rail is gone, so from 1024 px the meters sit in the top bar, before Search, as one button.
+Under 1024 px they are one row above the Desk's bands. The server reads only the daemon's own
+account, so the button names none.
 
-- **One block per account.** Its name in `--text-3`, 11 px, cut with an ellipsis. Under it, one
-  meter per window that has a reading or a cap: `5h`, then `7d`.
-- **One line per window.** The window at the left and the percent at the right, both 11 px, the
-  percent in tabular figures. Under them, a 4 px bar on `--raised`.
+- **One block per window** that has a reading or a cap: `5h`, then `7d`. The window at the left
+  and the percent at the right, both 11.5 px mono, the percent in tabular figures. Under them, a
+  58 by 4 px bar.
+- **One word** after the blocks, only when a window is not under: the worst window's.
 - **The cap** is a 2 px line in `--text` across the bar, 2 px taller than it, at the ceiling of the
   cap that applies now. The part of the bar past it takes a hatch in `--control-line`: new runs
   wait there. A window with no cap, or a cap whose `when` does not hold now, has no line and no
@@ -237,19 +239,19 @@ default, and none takes `--count`, which marks only what waits on a person.
 
 ### Stale and missing
 
-- **Stale**, older than `max_age`: a `clock` icon before the percent, and the fill at 35% opacity.
-  The clock and percent take `--text-3`, or `--warn-text` when a cap applies, since the cap then
+- **Stale**, older than `max_age`: the word "Stale", and the fill at 35% opacity.
+  The word and percent take `--text-3`, or `--warn-text` when a cap applies, since the cap then
   holds new runs. The detail says "as of 40 min ago" and, with a cap, "New runs wait for a fresh
   reading."
 - **None**: "none" in `--text-3` and a dashed track with no fill. The detail says "Not reported
   yet" and why, such as "no Codex run has read its window".
-- **Billed by use**: an account the status line marks `api` shows "api" and no bar, as the cap
-  does not apply to it.
+- **Billed by use**: an account the status line marks `api` shows "Billed by use" and no bar, as
+  the cap does not apply to it.
 
 ### The detail
 
-Hover or focus on the meters, or a tap, opens a 320 px popover on `--surface`. Per
-account: its full name and "as of 2 min ago"; per window, its name ("7-day
+A press on the meters, or `U`, opens a 340 px popover on `--surface`. It names the account the
+runs use and "as of 2 min ago"; per window, its name ("7-day
 window"), the percent in 17 px, an 8 px bar with the same cap, hatch and pace, then one sentence of
 state and one of reset:
 
@@ -258,10 +260,10 @@ state and one of reset:
 - "Resets in 2 h 10 min." under a day, "Resets Mon 09:00." beyond.
 
 A legend under the windows names the cap line, the pace tick and the hatch. The popover ends with
-"Open Costs for spend and usage", which opens the Costs panel's Plan usage section (slice 21).
+"Open Costs for spend", which opens History's Costs; slice 21 adds its Plan usage section.
 
-On a phone the rail is the tab bar, so the same detail heads the More tab as a Plan usage
-section, above Reports, Flows, Costs, Journals and Settings. Each meter's accessible name says it
+On a phone the Desk's row opens the same detail as a sheet. Elsewhere on a phone the meters do not
+show: the Desk is where a person lands. Each meter's accessible name says it
 whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
 
 ## What each pattern borrows
@@ -302,8 +304,8 @@ whole: "Claude, 7-day window, 51%, cap 60%, ahead of pace, resets Monday 09:00."
   needs no other page.
 - **The recap reuses the agent's own words.** What a task did is its latest Progress change, and
   what it waits for is its open ask or wait. No summary is generated for the Desk.
-- **Phones keep the tab bar.** The palette, the Needs you column, the usage bars and the next-ask
-  key are for wide screens, where the rail and the keys already live.
+- **Phones keep the tab bar.** The palette, the Needs you column and the next-ask key are for wide
+  screens, where the keys already live. The usage meters are a row of the Desk's list on a phone.
 
 ## Open questions
 
@@ -370,10 +372,10 @@ reviews the boards. Smallest first within each change; change 1 first.
 17. Not built. Keyboard, change 6: Add and the confirming actions in the palette, once open question 6 is
     settled.
 18. Built. Rail, change 7: `GET /api/usage` ([serve.md](../reference/serve.md#usage)).
-19. Not built. Rail, change 7: the meters at the top of the rail, with their four colors and the stale and
-    missing states.
-20. Not built. Rail, change 7: the detail on hover, focus or tap, and the Plan usage section at the top of More
-    on a phone.
+19. Built. Top bar, change 7: the meters in the top bar from 1024 px, with their four colors and
+    the stale and missing states ([DESIGN.md](../../DESIGN.md#plan-usage)).
+20. Built. Top bar, change 7: the detail on a press or `U`, and under 1024 px a row of the Desk's
+    list that opens it, as a sheet on a phone ([DESIGN.md](../../DESIGN.md#plan-usage)).
 21. Not built. Costs, change 7: a Plan usage section in the Costs panel, which the detail links to.
 22. Built. Task page, change 8: the Say box lists the queued prompts
     ([DESIGN.md](../../DESIGN.md#task-detail),
