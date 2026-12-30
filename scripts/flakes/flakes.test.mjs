@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { codeSpan, excerpt, fence, findIssue, judge, marker, parseJunit, plan, summary, title } from "./flakes.mjs";
+import { CAP, codeSpan, excerpt, fence, findIssue, judge, marker, parseJunit, plan, summary, title } from "./flakes.mjs";
 
 const escape = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -180,4 +180,41 @@ if (args[0] === "issue" && args[1] === "list") process.stdout.write("[]");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// `count` tests in one slice: the first `broken` fail both repeats, the rest fail one.
+function night(count, broken) {
+  const names = Array.from({ length: count }, (_, index) => `t${String(index).padStart(2, "0")}`);
+  const cases = (repeat) => names.map((name, index) => ({ binary: "b", name, failed: index < broken || repeat === 1 }));
+  return judge([run(1, 1, cases(1)), run(1, 2, cases(2))], [1], 2);
+}
+
+test("20 failing tests, broken and random together, still get one issue each", () => {
+  const judged = night(CAP, 5);
+  const actions = plan(judged, [], context);
+  assert.equal(actions.length, 20);
+  assert.ok(actions.every((action) => action.action === "create" && !action.capped));
+  assert.doesNotMatch(summary(judged, actions, context), /cap/);
+});
+
+test("21 failing tests open one issue for the run, with the counts and the first 20 names", () => {
+  const judged = night(CAP + 1, 5);
+  const [action, ...rest] = plan(judged, [], context);
+  assert.deepEqual(rest, []);
+  assert.equal(action.action, "create");
+  assert.equal(action.title, "21 tests failed in one Flakes run");
+  assert.ok(action.body.startsWith(marker("run https://github.com/o/r/actions/runs/7")));
+  assert.match(action.body, /21 tests failed .*: 5 broken, 16 random/);
+  assert.equal((action.body.match(/^- /gm) ?? []).length, 20);
+  assert.match(action.body, /` t19 `: random/);
+  assert.doesNotMatch(action.body, /t20/);
+  assert.match(summary(judged, [action], context), /21 tests failed, more than the cap of 20: no issue per test, one for this run in a new issue/);
+
+  // A rerun of the same run's report finds that issue by its marker and comments on it.
+  const issues = [{ number: 12, title: action.title, body: action.body }, { number: 3, title: "x", body: marker("b t00") }];
+  const [again, ...none] = plan(judged, issues, context);
+  assert.deepEqual(none, []);
+  assert.equal(again.action, "comment");
+  assert.equal(again.issue, 12);
+  assert.match(summary(judged, [again], context), /in #12/);
 });

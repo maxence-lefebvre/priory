@@ -44,9 +44,11 @@ The failure prints the shortest order as Rust. Paste it into a fixed case of tha
 
 The Flakes workflow, `.github/workflows/flakes.yml`, runs each of CI's 12 test slices 5 times on
 `main` each night, under the `nightly` profile of `.config/nextest.toml`: CI's profile with a JUnit
-file. It blocks nothing. `scripts/flakes/report.mjs` keeps one open issue labelled `flaky-test` for
-each test that failed, and adds a comment each later night it fails. A test that passed and failed
-fails at random. A test that failed in every repeat is broken, and its issue's title says so. Keep
+file. It blocks nothing, and a night costs about 270 job-minutes and 70 minutes.
+`scripts/flakes/report.mjs` keeps one open issue labelled `flaky-test` for each test that failed,
+and adds a comment each later night it fails. A test that passed and failed fails at random. A test that failed in every repeat is broken, and its issue's title says so. When
+more than 20 tests fail in one night, broken and random together, it opens no issue per test: it
+keeps one issue for that run, with the counts and the first 20 names. Keep
 `flaky-test` out of every Priory trigger, and add no `issues.opened` trigger for this repository: the
 Actions bot opens these issues, and the intake does not skip a bot's issue. To repeat a night by hand, run the workflow from the Actions tab
 with another number of repeats. Close the issue once the test is fixed.

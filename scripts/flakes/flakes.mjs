@@ -161,9 +161,33 @@ export function findIssue(issues, key) {
   return issues.filter((issue) => (issue.body ?? "").includes(mark)).sort((a, b) => a.number - b.number)[0] ?? null;
 }
 
-// What to write for each failing test: a comment on its open issue, else a new issue.
-// `context` holds { repeats, url, sha }.
+// Past this many failing tests in one night, main is broken: one issue for the run, none per test.
+export const CAP = 20;
+
+const runKey = (context) => `run ${context.url}`;
+
+function overCap(failing, issues, context) {
+  const key = runKey(context);
+  const broken = failing.filter((test) => test.kind === "broken").length;
+  const names = failing.slice(0, CAP).map((test) => `- ${codeSpan(test.binary)} ${codeSpan(test.name)}: ${test.kind}, failed ${test.failed} of ${test.failed + test.passed}`);
+  const counts = [
+    `${failing.length} tests failed in run ${context.url} on commit \`${context.sha}\`, more than the cap of ${CAP}: ${broken} broken, ${failing.length - broken} random.`,
+    "So this run opened no issue per test. Fix main first; the next night under the cap files each test.",
+    "",
+    `The first ${CAP}:`,
+    "",
+    ...names,
+  ].join("\n");
+  const found = findIssue(issues, key);
+  if (found) return [{ action: "comment", key, issue: found.number, body: counts, capped: failing.length }];
+  return [{ action: "create", key, title: `${failing.length} tests failed in one Flakes run`, body: `${marker(key)}\n${counts}`, capped: failing.length }];
+}
+
+// What to write for each failing test: a comment on its open issue, else a new issue. Over the
+// cap, one issue for the run instead. `context` holds { repeats, url, sha }.
 export function plan(judged, issues, context) {
+  const failing = [...judged.broken, ...judged.random];
+  if (failing.length > CAP) return overCap(failing, issues, context);
   const actions = [];
   for (const test of [...judged.broken, ...judged.random]) {
     const found = findIssue(issues, test.key);
@@ -181,6 +205,11 @@ export function plan(judged, issues, context) {
 // The run summary, in Markdown.
 export function summary(judged, actions, context) {
   const lines = [`## Flakes: ${context.repeats} repeats of each slice`, ""];
+  const capped = actions.find((action) => action.capped);
+  if (capped) {
+    const where = capped.action === "create" ? "a new issue" : `#${capped.issue}`;
+    lines.push(`${capped.capped} tests failed, more than the cap of ${CAP}: no issue per test, one for this run in ${where}.`, "");
+  }
   const row = (test) => {
     const done = actions.find((action) => action.key === test.key);
     const where = !done ? "" : done.action === "create" ? " (new issue)" : ` (#${done.issue})`;
