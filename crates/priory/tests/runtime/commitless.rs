@@ -63,7 +63,8 @@ fn a_task_blocked_at_done_for_want_of_a_commit_ends_once_its_pull_request_merges
     setup.publish(&labeled);
     setup.until("inbox", |_| {
         setup.sql(&format!(
-            "SELECT outcome FROM inbox WHERE id = '{}'",
+            // max() reads a row even before the inbox holds the message.
+            "SELECT max(outcome) FROM inbox WHERE id = '{}'",
             labeled.id
         )) == Some("kept".to_owned())
     });

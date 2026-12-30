@@ -126,9 +126,14 @@ pub fn worktree(
         }
     })?;
     let start = match (from, trunk) {
-        (Some(from), _) => {
-            head(&clone, from).ok_or_else(|| format!("branch {from} to start from is gone"))?
-        }
+        // An adopted pull request's branch may be only on origin, as the task pushed it.
+        (Some(from), _) => head(&clone, from)
+            .or_else(|| {
+                // A failed fetch leaves the clone's last read of origin's branch.
+                let _ = fetch_branch(&clone, from);
+                tracked(&clone, from)
+            })
+            .ok_or_else(|| format!("branch {from} to start from is gone"))?,
         (None, Some(trunk)) => trunk,
         (None, None) => run(git(&clone).args(["rev-parse", "--verify", "origin/HEAD"]))?
             .trim()

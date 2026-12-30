@@ -120,7 +120,8 @@ row already stands for the entry.
 Each member stays an ask of its own. `priory asks` lists it, `priory answer` answers it, and a
 person acknowledges, snoozes or hands it to the lead alone. `priory desk --json` keeps every member
 in `items` and `ranked`, and adds `aggregates`, so a view that does not draw aggregates lists the
-asks as before. The web Desk does not draw them yet.
+asks as before. The web Desk draws each aggregate as one row in its band, and its page opens each
+member.
 
 A new member sends one push, as every new ask does, with the aggregate's title, its new count and
 the member's task, such as `3 plans wait at approve-plan; task cli:42`, and opens that ask in its task's thread. The aggregate itself sends

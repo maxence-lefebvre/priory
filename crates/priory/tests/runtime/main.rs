@@ -22,6 +22,7 @@ mod outside_answer;
 #[cfg(feature = "postgres")]
 mod partition;
 mod preempt;
+mod preview;
 #[cfg(feature = "postgres")]
 #[path = "../proxy/mod.rs"]
 mod proxy;
@@ -180,6 +181,7 @@ mod sweep;
 mod tails;
 mod takeover;
 mod task_commands;
+mod task_details;
 mod task_pages;
 mod telemetry;
 mod triage;

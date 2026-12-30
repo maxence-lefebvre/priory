@@ -140,6 +140,8 @@ pub enum SocketLine {
     Move,
     /// A person's start, stop or quiz answer of a review guide, from the web view.
     Guide,
+    /// A person's start or stop of a task's preview, from `priory preview`.
+    Preview,
     Handover,
     /// A person's Seen or hand-over that waits for an undo before it applies, and its undo.
     HeldAct,
@@ -156,7 +158,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 55] = [
+    pub const ALL: [SocketLine; 56] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -202,6 +204,7 @@ impl SocketLine {
         SocketLine::BatchEdit,
         SocketLine::Move,
         SocketLine::Guide,
+        SocketLine::Preview,
         SocketLine::Handover,
         SocketLine::HeldAct,
         SocketLine::WithdrawAct,
@@ -262,6 +265,7 @@ impl SocketLine {
             SocketLine::BatchEdit => "batch_edit",
             SocketLine::Move => "move",
             SocketLine::Guide => "guide",
+            SocketLine::Preview => "preview",
             SocketLine::Handover => "handover",
             SocketLine::HeldAct => "held_act",
             SocketLine::WithdrawAct => "withdraw_act",
@@ -327,6 +331,7 @@ impl SocketLine {
             | SocketLine::BatchEdit
             | SocketLine::Move
             | SocketLine::Guide
+            | SocketLine::Preview
             | SocketLine::Handover
             | SocketLine::HeldAct
             | SocketLine::WithdrawAct
@@ -370,6 +375,7 @@ impl SocketLine {
             SocketLine::Label => &[&["label"]],
             SocketLine::BatchEdit => &[&["batch", "edit"]],
             SocketLine::Handover => &[&["handover"]],
+            SocketLine::Preview => &[&["preview"]],
             SocketLine::Deliver => &[&["deliver"]],
             _ => &[],
         }

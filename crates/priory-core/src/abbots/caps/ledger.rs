@@ -109,11 +109,13 @@ impl Ledger {
             }
         }
         // A worker whose worktree a thread makes runs as soon as it is made.
-        let mut statement = db.prepare(
+        let mut statement = db.prepare(&format!(
             "SELECT json_extract(tasks.labels, '$.abbot') FROM starts
              JOIN tasks ON tasks.id = starts.task
-             WHERE tasks.trigger = 'cli' AND json_extract(tasks.labels, '$.abbot') IS NOT NULL",
-        )?;
+             WHERE tasks.trigger = 'cli' AND json_extract(tasks.labels, '$.abbot') IS NOT NULL
+               AND {}",
+            crate::state::LIVE_START
+        ))?;
         for abbot in statement.query_map([], |row| row.get::<_, String>(0))? {
             running.entry(abbot?).or_default().0 += 1;
         }

@@ -299,7 +299,7 @@ test("1 to 9 press the reader's option, L its Later, J and K the next and previo
   assert.equal(deskKey({ key: "z", repeat: false }), true, "Z is the Desk's, with no answer of this tab held to take back");
   deskKey({ key: "l", repeat: false });
   assert.deepEqual(clicked.slice(1), ['.deck [data-action="later"]']);
-  assert.equal(deskKey({ key: "x", repeat: false }), false);
+  assert.equal(deskKey({ key: "y", repeat: false }), false, "a letter the Desk does not use is left to the page");
   deskKey({ key: "j", repeat: false });
   assert.equal(history.location.search, "?card=ask%3A4", "J goes where Next turn links, and hands that turn's title the focus");
   deskKey({ key: "k", repeat: false });
