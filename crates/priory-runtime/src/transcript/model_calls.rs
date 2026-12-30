@@ -1,5 +1,6 @@
 //! The calls Claude Code makes to its model outside any turn, such as compactions, recaps and the
-//! reads behind its web tools. See `docs/daemon/trace.md`.
+//! reads behind its web tools. Only a compaction's answer holds a usage today, so only compactions
+//! count. See `docs/daemon/trace.md`.
 
 use super::{Usage, add_tokens, read_from};
 use serde_json::Value;
@@ -23,10 +24,11 @@ const HOPS: usize = 4;
 
 /// Sums the side calls in the file at `path` from byte `from`. Claude Code writes a call's request
 /// as a `model_call` attachment with `sent`, which holds its model, and its answer as one with
-/// `came`, which holds its `requestId` and `usage`, below it through `parentUuid`. Each answer
-/// counts once by request id. The read stops before a request that no answer follows yet, so its
-/// answer finds it next time. A line of another shape counts nothing. A missing file reads as
-/// empty; `None` when the file cannot be read.
+/// `came`, below it through `parentUuid`. An answer with a `requestId` and a `usage` counts once by
+/// request id; one without, such as a recap's, counts nothing but still answers its request. The
+/// read stops before a request that no answer follows yet, so its answer finds it next time. A
+/// line of another shape counts nothing. A missing file reads as empty; `None` when the file cannot
+/// be read.
 pub fn model_calls(path: &Path, from: u64) -> Option<ModelCalls> {
     let (bytes, whole) = read_from(path, from)?;
     let mut parents: HashMap<String, String> = HashMap::new();
@@ -54,16 +56,20 @@ pub fn model_calls(path: &Path, from: u64) -> Option<ModelCalls> {
         if call["sent"].is_object() {
             let model = call["sent"]["model"].as_str().map(str::to_owned);
             requests.insert(uuid.to_owned(), (at, model));
-        } else if let Some(id) = came["requestId"].as_str()
-            && came["usage"].is_object()
-        {
-            answers.push((at, parent, id.to_owned(), came["usage"].clone()));
+        } else if came.is_object() {
+            let counted = came["usage"]
+                .is_object()
+                .then(|| came["requestId"].as_str());
+            let counted = counted
+                .flatten()
+                .map(|id| (id.to_owned(), came["usage"].clone()));
+            answers.push((at, parent, counted));
         }
     }
     let last_answer = answers.last().map(|(at, ..)| *at);
     let mut answered = HashSet::new();
     let mut calls: BTreeMap<String, (Option<String>, Value)> = BTreeMap::new();
-    for (_, parent, id, tokens) in answers {
+    for (_, parent, counted) in answers {
         let request = std::iter::successors(parent, |uuid| parents.get(uuid).cloned())
             .take(HOPS)
             .find(|uuid| requests.contains_key(uuid));
@@ -72,7 +78,9 @@ pub fn model_calls(path: &Path, from: u64) -> Option<ModelCalls> {
             answered.insert(uuid);
             model
         });
-        calls.entry(id).or_insert((model, tokens));
+        if let Some((id, tokens)) = counted {
+            calls.entry(id).or_insert((model, tokens));
+        }
     }
     let open = requests
         .iter()
@@ -157,6 +165,18 @@ mod tests {
             late,
             (vec![(Some("claude-b".into()), 1, 20)], text.len() as u64)
         );
+    }
+
+    #[test]
+    fn a_recaps_answer_without_a_usage_counts_nothing_and_holds_nothing_back() {
+        let recap = json!({"type": "model_call", "source": "recap", "came": {"requestId": "r1",
+            "isAborted": false, "isAnswered": true, "stop_reason": "end_turn"}});
+        let text = sent("s1", "claude-a") + &meta("u1", "s1") + &line("c1", Some("u1"), recap);
+        let path = file("recap", &text);
+        let found = read(&path, 0);
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(found, (vec![], text.len() as u64));
     }
 
     #[test]

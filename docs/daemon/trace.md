@@ -55,11 +55,14 @@ Claude Code also calls its model outside any turn: to compact the session, to wr
 to read a page for its web tools. A recent Claude Code writes those side calls to
 `<session>/subagents/model-calls/calls.jsonl.record`, a format it does not document. A call is a
 `model_call` attachment line with `sent`, which names the call's model in `sent.model`, then a
-line below it, then one with `came`, which holds the call's `requestId` and `usage`. Each line's
+line below it, then one with `came`, which holds the call's `requestId`. Each line's
 `parentUuid` names the line above it. Each read reads that file too, from the offset the run keeps
 under `model-calls/calls.jsonl.record`, and counts each `came` with a `usage` once by its
-`requestId`, at the model of its `sent`. A read stops before a `sent` that no `came` follows yet,
-so the next read finds the call whole. A `sent` that never gets its `came` counts nothing, and a
+`requestId`, at the model of its `sent`. Only a compaction's `came` holds a `usage` today: a
+recap's and a web read's hold a `requestId` and a `stop_reason` and no `usage`, so they count
+nothing and stay out of spend. They will count once Claude Code writes their usage. Any `came`
+answers its `sent`, and a read stops before a `sent` that no `came` follows yet, so the next read
+finds the call whole. A `sent` that never gets its `came` counts nothing, and a
 `came` whose `sent` lies before the read counts on the step's model. A line of another shape
 counts nothing and stops nothing. Side calls on the step's model add to the step's `tokens`, and
 those on another model go into a `factory.subagent.called` record, as a subagent's turns do. They
