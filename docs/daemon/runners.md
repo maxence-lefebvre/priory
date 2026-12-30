@@ -404,8 +404,9 @@ A held task's hold message also carries its hold: its reason and the conditions 
 So `priory queue`, `priory tasks`, their JSON and the task's page show another runner's held task
 with the same `reason` and `conditions` as a local one, such as
 `held: later, until a person releases it`. A
-`task` condition names the other task's key. The reason has no release note for an issue's
-blockers, and a runner on a build that sends no hold shows none.
+`task` condition names the other task's key. A deploy hold shows its phase, as its owner's reason
+says it, and its owner sends the hold again each time the phase changes. The reason has no release
+note for an issue's blockers, and a runner on a build that sends no hold shows none.
 
 The task's `id` stays null here, since its number is its runner's. Its row opens its page at
 `/tasks/<runner>:<key>`, which `/api/tasks/<runner>:<key>` serves from what crosses the log:
@@ -768,6 +769,10 @@ claim. The new owner holds the task with the same reason and the conditions not 
 hold waits on is named by its key, and the condition is met once the log says that key ended. A key
 the new owner knows nothing of keeps the task held. A held batch entry's wait on another entry stays
 on the old runner, so on the new runner a hold left with no other condition waits for a person.
+A [deploy hold](runs.md#waiting-for-a-deploy) keeps its commit or pull request, environment, delay
+and give-up time, so the task still releases itself after the deploy. The new owner judges it on
+its own deployment events, and the delay counts from GitHub's success time, so it ends when it
+would have on the old owner.
 
 `priory give` reads this machine's state file to find the owner. It refuses a key no runner holds or
 whose task ended, a runner without a runner file, and a lead or consult task, which stays on the
