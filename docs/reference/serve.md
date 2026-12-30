@@ -42,7 +42,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; `bands`, its bands in order; and `repos`, each repository the factory names, as it writes it, which Ctrl K offers to [review](#pull-request) |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
 | `/api/flows` | `priory flows --json` | an object: [Flows](#flows) |
-| `/api/reports` | `priory report list --json` | `reports`: each task's report on any runner as `task`, `date`, `greeting`, `headline` (the `greeting` when the report has none), `line`, `put`, `runner` and `key`, newest first. A report of this machine has its task's number as `task` and null `runner` and `key`; another runner's has `<runner>:<number>`. See [runners.md](../daemon/runners.md#every-runners-reports) |
+| `/api/reports` | `priory report list --json` | `reports`: each task's report on any runner as `task`, `date`, `greeting`, `headline` (the `greeting` when the report has none), `line`, `put`, `runner`, `key`, `writer`, `series`, `picks` and `comments_open`, newest first, as the [report](#report) has them. `?series=SERIES` and `?abbot=ABBOT` keep the reports of one series or one abbot, as `--series` and `--abbot` do; any other parameter answers `400`. A report of this machine has its task's number as `task` and null `runner` and `key`; another runner's has `<runner>:<number>`. See [runners.md](../daemon/runners.md#every-runners-reports) |
 | `/api/reports/latest` | `priory report show --json` | the [report](#report) written last on any runner, this machine's on a tie. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
 | `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report). `task` is a number of this machine, or `<runner>:<number>` for another runner's report |
 | `/api/usage` | | `accounts`: the daemon's Claude account with its plan windows against the factory's usage caps. See [Usage](#usage) |
@@ -1622,6 +1622,11 @@ The report a workflow wrote, in the shape of `docs/schemas/report.json`, with tw
 | `revision` | integer | Raised by each write, pick and comment verb; `priory report pick --expected` and `priory report comment --expected` take it |
 | `date`, `since`, `greeting` | string | As written |
 | `headline`, `line` | string, absent | As written. Absent when the report has none |
+| `writer` | object or null | What wrote it: `abbot` (`id` and `name`, or null), `trigger`, `source` and `workflow`. Null on a report a release before writers posted. See [reports.md](../daemon/reports.md#who-wrote-a-report-and-its-series) |
+| `series` | string or null | The name every report of its job carries, such as `trigger/morning`; null for a one-off |
+| `picks` | object | `open`, its picks with no choice yet, and `total` |
+| `comments_open` | integer | Its unresolved threads on the rows it shows |
+| `older`, `newer` | integer, string or null | The `task` of the report before and after it in its series, by `date` then by when it was written. Only on `/api/reports/latest`, `/api/reports/{task}` and `priory report show` |
 | `sections` | array | In the order written. Each row's `comments` holds its threads, as [reports.md](../daemon/reports.md#comment-on-a-row) shows. A section with a `kind` holds a block, and its `rows` stand in for it, as [reports.md](../daemon/reports.md#blocks) shows |
 | `links` | array, absent | The report's [links](tools.md#links), each `title`, `url` and `kind`. Absent when it has none |
 
