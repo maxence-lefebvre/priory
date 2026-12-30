@@ -150,6 +150,13 @@
           "description": "The runner that owns it.",
           "type": "string"
         },
+        "say_refusal": {
+          "description": "Why the owner would refuse a person's say to the task because no agent runs its step, else\nnull. Not ended holds only. Another runner's page then draws no Say. A build before it\nsends none, and its task keeps Say.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "says": {
           "description": "The person's says the task keeps for its next run, at most the newest 20, oldest first. The\nrunner that takes the task over keeps them for its first run. A build before it sends none.",
           "items": {

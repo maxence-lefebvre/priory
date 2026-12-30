@@ -1483,6 +1483,11 @@ pub struct TaskHeld {
     /// runner that takes the task over keeps them for its first run. A build before it sends none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub says: Option<Vec<HeldSay>>,
+    /// Why the owner would refuse a person's say to the task because no agent runs its step, else
+    /// null. Not ended holds only. Another runner's page then draws no Say. A build before it
+    /// sends none, and its task keeps Say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub say_refusal: Option<String>,
 }
 
 /// A person's say a task keeps for its next run, as the runner it moves to takes it.
