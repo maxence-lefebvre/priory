@@ -910,14 +910,9 @@ fn pull_request_repo(watch: &Watch) -> Option<&str> {
 /// The days after its task ended that feedback on a merged or closed pull request still reaches it.
 pub const CLOSED_FEEDBACK_DAYS: u32 = 7;
 
-/// The time, or `PRIORY_NOW` when set, so a test can stand at any time.
+/// The time: this thread's when a test set one, else `PRIORY_NOW` when set, else the real one.
 pub fn now() -> Result<Timestamp, String> {
-    match std::env::var("PRIORY_NOW") {
-        Ok(now) => now
-            .parse()
-            .map_err(|error| format!("PRIORY_NOW `{now}`: {error}")),
-        Err(_) => Ok(Timestamp::now()),
-    }
+    priory_runtime::clock::now()
 }
 
 /// The newest source event per stream, the baseline position of each stream that finished its

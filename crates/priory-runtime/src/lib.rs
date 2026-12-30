@@ -2,6 +2,7 @@
 #![recursion_limit = "256"]
 
 pub mod cgroup;
+pub mod clock;
 pub mod cloud;
 pub mod eval;
 pub mod http;
