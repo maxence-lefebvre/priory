@@ -7,7 +7,7 @@ use priory_factory::factory::EventLog;
 use priory_intake::intake::{REPORT_COMMENTED, REPORT_PICKED};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The order of the reports, newest first: by when they were written, this machine's first.
 pub(super) const NEWEST: &str = "put DESC, runner IS NOT NULL, number DESC";
@@ -431,8 +431,8 @@ pub fn wait(db: &Connection, sent: &Sent) -> Option<Result<String, String>> {
     if runners::away(db, &sent.runner).ok().flatten().is_some() {
         return None;
     }
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
+    let deadline = priory_runtime::clock::stopwatch() + WAIT;
+    while priory_runtime::clock::stopwatch() < deadline {
         if let Ok(Some(outcome)) = outcome(db, &sent.submission) {
             return Some(outcome);
         }
