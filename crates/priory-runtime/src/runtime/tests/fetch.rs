@@ -214,6 +214,34 @@ fn a_cloud_start_after_an_agents_filtered_fetch_gets_the_branchs_blobs() {
 }
 
 #[test]
+fn an_object_origin_refuses_fails_only_a_cloud_start_that_reaches_it() {
+    let github = Github::new("refused");
+    let old = github.push("old", "old.txt");
+    sh(&github.seed(), &["checkout", "--quiet", "main"]);
+    let head = filtered(&github, "priory/2");
+    sh(&github.clone(), &["branch", "priory/3", &old]);
+    let origin = github.origin();
+    sh(&origin, &["branch", "--quiet", "-D", "old"]);
+    sh(&origin, &["gc", "--quiet", "--prune=now"]);
+
+    let dir = isolate(&github, "priory/2", &head, "cloud").unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join("late.txt")).unwrap(),
+        "late.txt\n"
+    );
+    assert_ne!(partial_keys(&github.clone()), "");
+
+    let reason = isolate(&github, "priory/3", &old, "old").unwrap_err();
+    assert!(!reason.contains('\n'), "{reason}");
+    assert!(
+        reason.starts_with("git clone: remote: fatal: could not fetch"),
+        "{reason}"
+    );
+    let unfilled = "; the clone stays partial: git fetch of missing objects (1): fatal: ";
+    assert!(reason.contains(unfilled), "{reason}");
+}
+
+#[test]
 fn two_cloud_starts_on_one_partial_clone_both_start() {
     let github = Github::new("filtered-twice");
     let head = filtered(&github, "priory/2");

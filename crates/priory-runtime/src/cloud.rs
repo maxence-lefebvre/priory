@@ -4,7 +4,7 @@
 use crate::runtime::{
     ClaudeCode, Found, Harness, NESTED, as_one, changes, command_timeout, descends, fatal_line,
     fed_soon, fed_within, fill_partial, git, has_session, kill, new_session, one_line, run, soon,
-    tmux, tmux_socket, tmux_socket_fits, typable,
+    stays_partial, tmux, tmux_socket, tmux_socket_fits, typable,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -247,7 +247,7 @@ pub(crate) fn isolate(start: &Start, dir: &Path) -> Result<(), String> {
     }
     fs::create_dir_all(dir.parent().expect("the folder has a parent")).map_err(failed)?;
     let clone = start.home.join("repos").join(&start.repo);
-    fill_partial(&clone)?;
+    let filled = fill_partial(&clone, &start.head);
     // `--no-local` copies only what the branch reaches, never the clone's other objects.
     let mut cloning = git(&start.home);
     cloning
@@ -265,10 +265,11 @@ pub(crate) fn isolate(start: &Start, dir: &Path) -> Result<(), String> {
             )
         })?;
     if !cloned.status.success() {
-        return Err(format!(
+        let failed = format!(
             "git clone: {}",
             fatal_line(&String::from_utf8_lossy(&cloned.stderr))
-        ));
+        );
+        return Err(stays_partial(&failed, filled));
     }
     let url = format!("https://github.com/{}.git", start.repo);
     run(git(dir).args(["remote", "set-url", "origin", &url]))?;
