@@ -158,7 +158,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 55] = [
+    pub const ALL: [SocketLine; 56] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
