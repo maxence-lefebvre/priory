@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
 
 /// The decision point of every decision scorer; the record's `scorer` names which one.
 pub(crate) const POINT: &str = "scorer";
@@ -224,7 +223,7 @@ pub(crate) fn grade(
     judging: &mut Judging,
 ) -> Graded {
     let scorer = &gauge.scorer;
-    let started = Instant::now();
+    let started = priory_runtime::clock::stopwatch();
     let code = |verdict, reason| Graded {
         verdict,
         reason,
