@@ -6,6 +6,7 @@ import { HOLD } from "../hold.js";
 import { keyOf } from "../queries.js";
 import { liveRuns } from "../reads/live.js";
 import { runbooks } from "../reads/runbooks.js";
+import { history } from "../router.js";
 import { Work, moving } from "./Work.jsx";
 
 // Work By turn over seeded reads, whose reads never answer: each party's tasks with long titles and
@@ -82,10 +83,12 @@ export const PickedEsc = {
       const below = box.top >= close.bottom || box.bottom <= close.top;
       await expect(below || box.right <= close.left).toBe(true);
     }
+    history.replace("/work?view=turn&task=73");
     document.activeElement?.blur?.();
     await expect(document.activeElement).toBe(document.body);
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(canvasElement.querySelector(".wpane")).toBeNull());
+    // The story's frame keeps its address, so the close shows in the router's.
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("task")).toBeNull());
   },
 };
 

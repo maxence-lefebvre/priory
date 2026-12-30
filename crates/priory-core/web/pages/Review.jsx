@@ -55,7 +55,7 @@ const BESIDE = 2 * 20;
 // How far, in pixels, the scroll may move and still keep the chosen file.
 const KEPT = 4;
 // The keys the page takes from the tree, which handles the others.
-const FROM_TREE = new Set(["/", "Escape", "]", "[", "v", "V"]);
+const FROM_TREE = new Set(["/", "Escape", "]", "[", "v", "V", "f", "F"]);
 const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
 const sideOf = (range) => ((range.endSide ?? range.side) === "deletions" ? "old" : "new");
 const writingKey = (pull) => `priory.review.writing.${pull}`;
