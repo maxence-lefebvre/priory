@@ -192,8 +192,7 @@ pub fn pull_request_naming(repo: &str, term: &str) -> Result<Option<String>, Str
 fn naming(repo: &str, term: &str) -> Result<Option<String>, String> {
     let list = |extra: &[&str]| -> Result<Vec<serde_json::Value>, String> {
         let open = soon(
-            Command::new("gh")
-                .args(["pr", "list", "-R", repo, "--state", "open"])
+            gh().args(["pr", "list", "-R", repo, "--state", "open"])
                 .args(extra),
         )?;
         serde_json::from_str(&open).map_err(|error| format!("gh pr list printed {open:?}: {error}"))
@@ -409,7 +408,7 @@ pub fn open_pull_request(
 ) -> Result<(u64, String), String> {
     let target = format!("{commit}:refs/heads/{branch}");
     run(git(worktree).args(["push", "--quiet", "origin", &target]))?;
-    let open = run(Command::new("gh").args([
+    let open = run(gh().args([
         "pr",
         "list",
         "-R",
@@ -437,7 +436,7 @@ pub fn open_pull_request(
         Some(base) => base.to_owned(),
         None => default_branch(worktree)?,
     };
-    let url = run(Command::new("gh").args([
+    let url = run(gh().args([
         "pr", "create", "-R", repo, "--base", &base, "--head", branch, "--title", title, "--body",
         body,
     ]))?;
@@ -523,7 +522,7 @@ pub fn open_pull_requests(
     repo: &str,
     author: Option<&str>,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let mut command = Command::new("gh");
+    let mut command = gh();
     command.args([
         "pr",
         "list",
@@ -546,7 +545,7 @@ pub fn open_pull_requests(
 /// The state of pull request `number` on `repo`: OPEN, CLOSED or MERGED.
 pub fn pull_request_state(repo: &str, number: u64) -> Result<String, String> {
     let number = number.to_string();
-    run(Command::new("gh").args([
+    run(gh().args([
         "pr", "view", &number, "-R", repo, "--json", "state", "--jq", ".state",
     ]))
     .map(|state| state.trim().to_owned())
@@ -560,7 +559,7 @@ pub fn pull_request_head(
     timeout: Duration,
 ) -> Result<(String, u64, Vec<String>), String> {
     let number = number.to_string();
-    let mut command = Command::new("gh");
+    let mut command = gh();
     command.args([
         "pr",
         "view",
@@ -604,7 +603,7 @@ fn head_and_running(out: &str) -> Result<(String, u64, Vec<String>), String> {
 /// `workflow:<id>:<event>`, giving up after `timeout`. One `gh` call, of the first 100 runs.
 pub fn running_workflows(repo: &str, sha: &str, timeout: Duration) -> Result<Vec<String>, String> {
     let path = format!("repos/{repo}/actions/runs?head_sha={sha}&per_page=100");
-    let mut command = Command::new("gh");
+    let mut command = gh();
     command.args([
         "api",
         &path,
@@ -624,7 +623,7 @@ pub fn running_workflows(repo: &str, sha: &str, timeout: Duration) -> Result<Vec
 /// The base branch of pull request `number` on `repo`, giving up after `timeout`.
 pub fn pull_request_base(repo: &str, number: u64, timeout: Duration) -> Result<String, String> {
     let number = number.to_string();
-    let mut command = Command::new("gh");
+    let mut command = gh();
     command.args([
         "pr",
         "view",
@@ -653,7 +652,7 @@ pub fn comment_on_pull_request(repo: &str, number: u64, body: &str) -> Result<St
     let number = number.to_string();
     let body = format!("{body}\n\n{AGENT_COMMENT}\n");
     fed(
-        Command::new("gh").args(["pr", "comment", &number, "-R", repo, "--body-file", "-"]),
+        gh().args(["pr", "comment", &number, "-R", repo, "--body-file", "-"]),
         Some(body.into_bytes()),
     )
     .map(|url| url.trim().to_owned())
@@ -674,7 +673,7 @@ pub enum PostFailed {
 /// Posts `review`, the JSON body of GitHub's "create a review" call, on pull request `number` of
 /// `repo`, giving up after `loop_timeout`, and returns GitHub's reply. The body goes on stdin.
 pub fn post_review(repo: &str, number: u64, review: &[u8]) -> Result<String, PostFailed> {
-    let mut command = Command::new("gh");
+    let mut command = gh();
     command.args([
         "api",
         &format!("repos/{repo}/pulls/{number}/reviews"),
@@ -732,7 +731,7 @@ pub fn set_commit_status(
     context: &str,
     description: &str,
 ) -> Result<(), String> {
-    run(Command::new("gh").args([
+    run(gh().args([
         "api",
         &format!("repos/{repo}/statuses/{sha}"),
         "--method",
@@ -750,7 +749,7 @@ pub fn set_commit_status(
 /// Opens an issue on `repo` and returns its number. `mark`, a unique line the body ends with, finds
 /// the issue that an earlier attempt opened before a crash, in any state, so none opens twice.
 pub fn open_issue(repo: &str, title: &str, body: &str, mark: &str) -> Result<u64, String> {
-    let found = run(Command::new("gh").args([
+    let found = run(gh().args([
         "issue",
         "list",
         "-R",
@@ -776,7 +775,7 @@ pub fn open_issue(repo: &str, title: &str, body: &str, mark: &str) -> Result<u64
         return Ok(number);
     }
     let body = format!("{body}\n\n{mark}");
-    let url = run(Command::new("gh").args([
+    let url = run(gh().args([
         "issue", "create", "-R", repo, "--title", title, "--body", &body,
     ]))?;
     url.trim()

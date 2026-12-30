@@ -343,7 +343,10 @@ pub(super) fn start(
     if !servers.connectors.is_empty() {
         let connectors = &agent.value.connectors;
         let env = crate::secrets::daemon_env(factory);
-        match probes.before_run(admission.task, name, connectors, &worktree, &env) {
+        // The lookup reads the account's connectors, never the worktree's files.
+        let neutral = home.join("connectors");
+        let _ = std::fs::create_dir_all(&neutral);
+        match probes.before_run(admission.task, name, connectors, &neutral, &env) {
             crate::connectors::Before::Go => {}
             crate::connectors::Before::Waits => {
                 crate::state::set_reason(&*db, admission.task, crate::connectors::CHECKING)?;

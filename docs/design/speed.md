@@ -261,19 +261,27 @@ runs taken in turns at load 4 to 58, with `browser.mjs`:
     reuses the counts that migration 261 added, and runs a part on every pass when it reads a
     table without counts, so a mistake costs CPU and not a late answer.
 
-    `quiet_costs` measures 60 s after a warm-up of 30 s (90 s at scale 10), on a desktop at a
-    load of about 8, one run each, so take each number within about 10 %:
+    `quiet_costs` measures 60 s after a warm-up of 30 s at scale 1 and 180 s at scale 10, so the
+    start's TL;DR catch-up is done. `QUIET_RUNS=5` makes 5 live runs report progress, one a second.
+    Each cell is the median of three rounds on a desktop at a load of 6 to 20, with skip off and on
+    alternating, and the range after it:
 
-    | A quiet minute | Scale 1, without and with `skip_quiet` | Scale 10, without and with |
-    | -------------- | -------------------------------------- | -------------------------- |
-    | CPU, share of a core | 3.9 %, 1.7 % | 15.2 %, 9.3 % |
-    | Passes | 53, 59 | 51, 51 |
-    | Statements | 6,255, 6,745 | 6,019, 5,740 |
-    | Bytes read | 371 MB, 16 MB | 4.7 GB, 1.7 GB |
+    | Share of a core | Without `skip_quiet` | With `skip_quiet` |
+    | --------------- | -------------------- | ----------------- |
+    | Scale 1, nothing happening | 3.9 % (3.8 to 3.9) | 2.1 % (2.1 to 2.2) |
+    | Scale 1, 5 runs report progress | 4.5 % (4.1 to 5.1) | 5.2 % (4.9 to 5.2) |
+    | Scale 10, nothing happening | 14.1 % (12.0 to 14.1) | 7.3 % (6.6 to 7.7) |
+    | Scale 10, 5 runs report progress | 16.8 % (14.9 to 18.2) | 17.1 % (14.1 to 17.2) |
 
-    `main` without the index took 4.1 % of a core and 490 MB a minute at scale 1, and 17.3 % and
-    4.7 GB at scale 10. The statements stay about the same: a skipped part saves its few dear
-    scans, and the pass adds one read of the counts for each part.
+    With nothing happening the key halves the CPU, and the bytes read fall from 365 MB to 16 MB a
+    minute at scale 1, and from 4.7 GB to 1.7 GB at scale 10. With runs that report progress it
+    saves nothing: each progress call writes `tasks`, which both skipped parts read, so they run on
+    every pass. What a quiet daemon with the key still spends is the runs phase's `tend`, its
+    admission and `state::due` first, then `read_states`, `evidence::tick`, `age_queue` and
+    `cloud::tick`.
+
+    Before the index of migration 266, `main` took 4.1 % of a core and 490 MB a minute at scale 1,
+    and 17.3 % and 4.7 GB at scale 10, one run each.
 
 The 10 s `messages` passes on a live daemon are not this cost. At scale 10 the benchmark drains a
 backlog in 0.74 s a pass, under 1 s, and #1224 left them: a daemon of 1.3.150 still logged 4 in

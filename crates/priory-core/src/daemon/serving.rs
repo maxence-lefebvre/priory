@@ -142,6 +142,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
             Vec::new()
         });
+    script::start_agents_in(scope.clone());
     if !scope.is_empty() {
         // Outside the agents slice too, so its CPU quota never stalls the daemon's tmux calls.
         let server = slice::scope(slice::parent(&slice).as_deref());
@@ -435,7 +436,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         let trace = live.trace(&trace);
         let factory = trace.factory;
-        skips.pass(factory.skip_quiet(), tick, stall::clock());
+        skips.pass(factory.skip_quiet(), tick);
         ticks::phase("messages");
         // A runner back from away reads the log, and so drops the tasks that moved, before any run
         // and before it publishes what it queued meanwhile.
@@ -691,6 +692,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             &mut db,
             "summarize",
             busy,
+            stall::clock(),
             |db| summarize(db, &trace, &summaries, &mut summarizing, counter),
             |_| Ok(None),
         )?;
@@ -731,6 +733,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             &mut db,
             "repeat::tick",
             false,
+            now,
             |db| crate::repeat::tick(db, repeat, now),
             |db| crate::repeat::next(db, repeat, now),
         )?;
