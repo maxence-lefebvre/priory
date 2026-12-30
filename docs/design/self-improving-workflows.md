@@ -363,7 +363,9 @@ names:
 - `scorers/` and `benchmarks/`, which the improver is judged by. The corpus `capture-pattern`
   wrote is in no branch: both sides of the comparison read it from the state folder, by its
   digest, so the candidate's diff never carries it;
-- `prices.toml` and `runners/`.
+- `prices.toml` and `runners/`;
+- the sealed slice's folder and its salt, which `priory cases seal` writes outside every checkout.
+  No sandbox's `read` or `write` may name them, so a jailed agent cannot read them.
 
 The scorer compares the head's parsed factory with the base's, not the text, so a reformatted file
 that keeps every protected key passes and a moved key does not.
