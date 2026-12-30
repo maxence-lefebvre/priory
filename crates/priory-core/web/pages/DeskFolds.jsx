@@ -42,7 +42,7 @@ export const GroupRow = memo(function GroupRow({ group, asks, current, list }) {
     <div className="rw">
       <a className="turnrow grouprow" href={href(key, list)} aria-current={current ? "true" : "false"} title={group.title}>
         <span className={`kindico t-${tone}`}><Icon name="layers" size="s15" label="Group" /></span>
-        <span className="ti">{`${plural(group.members.length, "ask")} wait at ${group.step}`}</span><span className="age"><Time iso={group.since} /></span>
+        <span className="ti">{`${plural(group.members.length, tone === "agent" ? "plan" : "ask")} wait at ${group.step}`}</span><span className="age"><Time iso={group.since} /></span>
         <span className="turn"><span>{words}</span></span></a>
       <Fold rowKey={key} label={`the ${group.members.length} asks`} />
     </div>
@@ -83,7 +83,7 @@ export const BriefRows = memo(function BriefRows({ deck, current, faceOf }) {
   const away = awayOf(useHistory(null).data?.pages?.[0]);
   const { takes, lead } = leadOf(deck);
   const decisions = deck.filter((item) => item.kind === "ask").length;
-  const words = away ? [away.answered.length ? `${plural(away.answered.length, "answered")} for you` : null, away.merged.length ? `${away.merged.length} merged` : null, away.failed.length ? `${away.failed.length} failed` : null].filter(Boolean) : [];
+  const words = away ? [away.answered.length ? `${away.answered.length} answered for you` : null, away.merged.length ? `${away.merged.length} merged` : null, away.failed.length ? `${away.failed.length} failed` : null].filter(Boolean) : [];
   return (
     <>
       {away ? <BriefRow to={AWAY_KEY} current={current === AWAY_KEY} icon={<span className="kindico t-muted"><Icon name="history" size="s15" label="While you were away" /></span>}

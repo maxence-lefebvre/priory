@@ -2947,5 +2947,5 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .overturn > label { font: 500 var(--type-small) var(--font-ui); color: var(--text-2); }
 .overturn > textarea { font: 400 16px var(--font-ui); color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-md); padding: 8px 10px; }
 .overturn > span { display: flex; gap: 8px; align-items: center; }
-.watch .drow > .calm { flex: 1 1 auto; min-width: 0; font: 400 13px var(--font-ui); color: var(--text-3); }
-.watch .drow > .btn > .lface { margin-right: 2px; }
+.wpage .drow > .calm { flex: 1 1 auto; min-width: 0; font: 400 13px var(--font-ui); color: var(--text-3); }
+.wpage .drow > .btn > .lface { margin-right: 2px; }

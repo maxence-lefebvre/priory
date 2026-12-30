@@ -55,7 +55,7 @@ const Page = ({ pageKey, label, chip, context, title, place, list, phone, childr
     event.stopPropagation();
   };
   return (
-    <article className="card watch" aria-labelledby="card-q">
+    <article className="card wpage" aria-labelledby="card-q">
       <Bar item={{ kind: "page", id: pageKey }} label={label} at={place.at} count={place.count} previous={place.previous} next={place.next} list={list} phone={phone} />
       <div className="scroll" ref={scroll}><div className="reading"><div className="rtext">
         <p className="ctx"><span className={`kchip t-${chip.tone}`}><Icon name={chip.icon} size="s15" />{chip.name}</span>{context}</p>

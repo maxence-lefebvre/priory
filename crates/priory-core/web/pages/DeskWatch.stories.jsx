@@ -114,7 +114,7 @@ export const Group = {
     const page = within(canvasElement);
     await page.findByRole("heading", { name: "3 plans wait at approve-plan" });
     await step("one row stands for the three plans, with its count", async () => {
-      await expect(rowTitles(canvasElement)).toContain("3 asks wait at approve-plan");
+      await expect(rowTitles(canvasElement)).toContain("3 plans wait at approve-plan");
       await expect(rowTitles(canvasElement)).not.toContain(PLANS[1].question);
     });
     await step("X unfolds them under it, and X again folds them", async () => {
