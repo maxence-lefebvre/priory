@@ -602,3 +602,21 @@ fn changes_counts_staged_unstaged_and_untracked_files() {
     );
     assert_eq!(changes(" D a\n"), "1 unstaged file");
 }
+
+#[test]
+fn a_program_the_clones_configuration_names_starts_as_a_commands_own() {
+    let home = Home::new("marked");
+    let tree = home.tree();
+    let seen = home.dir.join("seen");
+    let filter = format!(
+        "sh -c 'printf %s \"$PRIORY_COMMAND\" > {}; cat'",
+        seen.display()
+    );
+    sh(&tree, &["config", "filter.seen.clean", &filter]);
+    fs::write(tree.join(".gitattributes"), "*.txt filter=seen\n").unwrap();
+    fs::write(tree.join("a.txt"), "a\n").unwrap();
+
+    run(git(&tree).args(["add", "a.txt"])).unwrap();
+
+    assert_eq!(fs::read_to_string(&seen).unwrap(), "git");
+}

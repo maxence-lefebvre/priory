@@ -278,11 +278,25 @@ END;
 PRAGMA user_version = 269;
 ";
 
+// The gate each task blocked at because no result named a commit: the daemon enters it once every
+// pull request of the task merged. A change of the task's state or reason forgets it.
+pub(super) const SCHEMA_270: &str = "CREATE TABLE IF NOT EXISTS commitless_gates (
+  task INTEGER PRIMARY KEY,
+  gate TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS commitless_gates_forgotten AFTER UPDATE OF state, reason ON tasks
+  WHEN NEW.state IS NOT OLD.state OR NEW.reason IS NOT OLD.reason
+BEGIN
+  DELETE FROM commitless_gates WHERE task = NEW.id;
+END;
+PRAGMA user_version = 270;
+";
+
 // Moves of a task that waits for room (docs/daemon/runners.md#moving-a-task-to-a-runner-with-room):
 // the open offer of each key every runner read and the claim that answered it, the wants this
 // runner answered, the declines it got, since when each of its tasks waits for room, and each
 // move a task of this runner made, out or in.
-pub(super) const SCHEMA_270: &str = concat!(
+pub(super) const SCHEMA_271: &str = concat!(
     "CREATE TABLE IF NOT EXISTS task_offers (
   key        TEXT PRIMARY KEY,
   offer      TEXT NOT NULL,
@@ -329,6 +343,6 @@ CREATE TABLE IF NOT EXISTS moves_off (
 );
 ",
     counts!("task_moves", "moves_off"),
-    "PRAGMA user_version = 270;
+    "PRAGMA user_version = 271;
 "
 );

@@ -146,6 +146,20 @@ pub(super) enum Step {
     Reopen {
         task: u8,
     },
+    /// An issue, 0 or 1, is requested in band `now`, ahead of the others in `today`.
+    Urgent {
+        issue: u8,
+    },
+    /// The live run of task `task` ends its memory grants, then asks for one of 2 or 6 GB, or with
+    /// 0 for none.
+    Build {
+        task: u8,
+        gb: u8,
+    },
+    /// The machine's free memory becomes one of `grants::FREE`, by `free`.
+    Room {
+        free: u8,
+    },
     /// The daemon stops and starts on the same state.
     Restart,
     /// The daemon is replaced while a run's hook waits, which then sends its last line again.
@@ -220,6 +234,10 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         1 => (any::<bool>(), any::<bool>()).prop_map(|(edit, say)| Step::PlanResult { edit, say }),
         1 => Just(Step::PlanEdit),
         1 => task().prop_map(|task| Step::Reopen { task }),
+        1 => (0..2u8).prop_map(|issue| Step::Urgent { issue }),
+        2 => (task(), prop::sample::select(vec![0u8, 2, 6]))
+            .prop_map(|(task, gb)| Step::Build { task, gb }),
+        2 => (0..4u8).prop_map(|free| Step::Room { free }),
         1 => Just(Step::Restart),
         1 => Just(Step::Upgrade),
     ]

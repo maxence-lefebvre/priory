@@ -618,6 +618,7 @@ fn every_write_of_a_queue_reason_has_a_rule() {
         ("tools/answers.rs", "line"),     // a stop answer's line: the task ends
         ("hold.rs", "format!(\"{prefix}{why}\")"), // a running task's hold for after its turn
         ("hold.rs", "format!(\"held: {why}\")"), // a held task
+        ("hold.rs", "format!(\"{AFTER_TURN}{held}; {why}\")"), // a running task's protected hold
         ("hold.rs", "renoted"),           // a held task's release note
         ("state/delivery.rs", "format!(\"{WITHOUT_ENVRC}{why}\")"), // a running task
     ]);

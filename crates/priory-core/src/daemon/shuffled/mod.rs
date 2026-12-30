@@ -12,7 +12,9 @@
 mod claims_trace;
 mod clock;
 mod driver;
+mod found;
 mod github;
+mod grants;
 mod moves;
 mod relayed;
 mod rules;
@@ -48,6 +50,7 @@ fn play_in(mut shuffle: Shuffle, steps: &[Step]) -> Result<Shuffle, String> {
             Step::Restart | Step::Upgrade | Step::Again { .. } | Step::Reread { .. }
         );
         let before = rules::before(&shuffle, digested);
+        let granted = grants::before(&shuffle);
         let done = shuffle.apply(step);
         released_asleep += usize::from(rules::released_asleep(&before, &done));
         // Before the pass, whose timeout re-judges each old gate and so hides a wrong judgment.
@@ -63,9 +66,9 @@ fn play_in(mut shuffle: Shuffle, steps: &[Step]) -> Result<Shuffle, String> {
             true => skipped += 1,
             false => shuffle.pass(),
         }
-        let broken = broken.or_else(|| {
-            rules::broken(&shuffle, &before, &done, unchanged.as_deref(), &mut applied)
-        });
+        let broken = broken
+            .or_else(|| rules::broken(&shuffle, &before, &done, unchanged.as_deref(), &mut applied))
+            .or_else(|| grants::head_first(&shuffle, &granted));
         if let Some(broken) = broken {
             return Err(format!(
                 "after step {at}, {step:?}: {broken}\n{}",

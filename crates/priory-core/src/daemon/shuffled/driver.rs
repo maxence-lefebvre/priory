@@ -162,6 +162,8 @@ pub(super) struct Shuffle {
     skips: crate::daemon::skips::Skips,
     /// What the runner did as the claims model's actions, when `PRIORY_SHUFFLE_TRACE` asks.
     pub(super) recorder: Option<super::claims_trace::Recorder>,
+    /// The machine's free memory, in GB.
+    pub(super) free: u64,
 }
 
 impl Drop for Shuffle {
@@ -235,7 +237,9 @@ impl Shuffle {
         }
         let factory = priory_factory::rules::validated(&dir).expect("the factory loads");
         std::fs::copy(template(), dir.join("state.db")).expect("the state copies");
-        let db = state::open_at(&dir.join("state.db")).expect("the state opens");
+        let mut db = state::open_at(&dir.join("state.db")).expect("the state opens");
+        // As the daemon's start does, so the queue orders tasks by band.
+        state::bands(&mut db, &factory.bands(), None).expect("the bands store");
         if let Some(runner) = runner {
             db.execute("INSERT INTO runner (id, name) VALUES (1, ?1)", [runner])
                 .expect("the runner names itself");
@@ -265,6 +269,7 @@ impl Shuffle {
             skips: Default::default(),
             recorder: (runner.is_some() && std::env::var_os("PRIORY_SHUFFLE_TRACE").is_some())
                 .then(Default::default),
+            free: 64,
         }
     }
 
@@ -283,7 +288,7 @@ impl Shuffle {
         (!tasks.is_empty()).then(|| tasks[usize::from(task) % tasks.len()])
     }
 
-    fn live_session(&self, task: i64) -> Option<String> {
+    pub(super) fn live_session(&self, task: i64) -> Option<String> {
         self.db
             .query_row(
                 "SELECT session FROM runs WHERE task = ?1 AND ended IS NULL ORDER BY id DESC",
@@ -500,6 +505,12 @@ impl Shuffle {
                     false => skipped(),
                 }
             }
+            Step::Urgent { issue } => self.request_in(u64::from(issue) + 10, "now"),
+            Step::Build { task, gb } => match self.task(task) {
+                Some(task) => self.build(task, gb),
+                None => skipped(),
+            },
+            Step::Room { free } => self.room_to(free),
             Step::Restart => self.restart(),
             Step::Upgrade => {
                 self.restart();
@@ -512,6 +523,10 @@ impl Shuffle {
     }
 
     fn request(&mut self, issue: u64) -> Done {
+        self.request_in(issue, "today")
+    }
+
+    fn request_in(&mut self, issue: u64, band: &str) -> Done {
         let labeled = herdr_bus::Message::new(
             "github.issues.labeled",
             json!({ "repo": REPO, "issue": issue, "label": "agent", "github_id": self.github.id(),
@@ -523,7 +538,7 @@ impl Shuffle {
         let key = format!("github:{REPO}#{issue}");
         let requested = herdr_bus::Message::new(
             "factory.task.requested",
-            json!({ "workflow": "implement", "key": key, "band": "today", "lane": null,
+            json!({ "workflow": "implement", "key": key, "band": band, "lane": null,
                 "trigger": "agent-label", "source": source.to_string() }),
         )
         .subject(key);
@@ -1203,15 +1218,7 @@ impl Shuffle {
     /// Starts a run for each task the queue admits, as `starts::start` records one.
     fn launch(&mut self) {
         let share = crate::room::Share::of(&self.factory, None);
-        let full = self.moving.as_ref().is_some_and(|moving| moving.full);
-        let room = Ok(priory_runtime::room::Room {
-            memory_free: 64 << 30,
-            memory_total: 64 << 30,
-            disk_free: 1 << 40,
-            disk_total: 1 << 40,
-            load: if full { 1_000.0 } else { 0.0 },
-            cpus: 64,
-        });
+        let room = Ok(self.room());
         // As the daemon's tick does, a task whose carry check failed waits for the next pass.
         let faulted = std::cell::RefCell::new(std::collections::BTreeSet::new());
         for _ in 0..8 {
