@@ -31,9 +31,11 @@ function wordOf(state, window, cap) {
   return WORDS[state];
 }
 
-// Which window's word the top bar says: a cap that holds runs first.
+// Which window's word the top bar says: a cap that holds runs first. A stale reading or no reading
+// under a cap that applies holds new runs too, so it outranks Near cap.
 const RANK = { at: 6, near: 3, stale: 2, none: 1, under: 0 };
-const rank = (window) => RANK[window.state] + (window.cap != null && window.state === "stale" ? 3 : 0);
+const HELD = 5;
+const rank = (window) => (window.cap != null && (window.state === "stale" || window.state === "none") ? HELD : RANK[window.state]);
 
 const percent = (value) => `${Math.round(value * 10) / 10}%`;
 const points = (value) => {

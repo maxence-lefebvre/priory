@@ -29,6 +29,10 @@ test("the top bar says the word of the window that holds runs first, and nothing
   assert.equal(metersOf(read(five({ used: 71 }), seven({ used: 61 }))).word, "At cap");
   assert.equal(metersOf(read(five({ used: 71 }), seven({ state: "stale" }))).word, "Stale");
   assert.equal(metersOf(read(five({ used: 71, state: "stale" }), seven({ used: 54, pace: 60 }))).word, "Near cap");
+  // No reading under a cap that applies holds new runs, as a stale one does: it outranks Near cap.
+  assert.equal(metersOf(read(five({ used: 71 }), seven({ used: null, at: null, state: "none" }))).word, "No reading");
+  assert.equal(metersOf(read(seven({ used: null, at: null, state: "none" }), five({ used: 71 }))).word, "No reading");
+  assert.equal(metersOf(read(five({ used: 71 }), seven({ used: null, at: null, state: "none", cap: null }))).word, "Ahead of pace");
   assert.equal(metersOf(read(five(), seven())).word, null);
   assert.equal(metersOf(undefined), null);
   assert.equal(metersOf({ accounts: [] }), null);
