@@ -550,3 +550,28 @@ fn a_state_folder_in_a_checkout_is_refused() {
     );
     assert_eq!(kept, Ok(()));
 }
+
+#[test]
+fn a_test_moved_in_the_root_package_only_moves_tests() {
+    let repo = repo("moved-root");
+    let test = "#[test]\nfn one_is_one() {\n    assert_eq!(tiny::one(), 1);\n}\n";
+    commit(
+        &repo.repo,
+        &[
+            ("Cargo.toml", Some(MANIFEST)),
+            ("src/lib.rs", Some(ONE)),
+            ("tests/a.rs", Some(test)),
+        ],
+        "Start",
+    );
+    let moved = commit(
+        &repo.repo,
+        &[("tests/a.rs", None), ("tests/b.rs", Some(test))],
+        "Move a test",
+    );
+
+    assert_eq!(
+        miner(&repo).mine(&moved).unwrap(),
+        Err("only moves tests".to_owned())
+    );
+}

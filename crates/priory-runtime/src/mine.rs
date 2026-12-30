@@ -481,23 +481,16 @@ impl Miner {
             let relative = self.work.join(&file.path);
             let relative = relative.strip_prefix(&folder).unwrap_or(&relative);
             let crate_dir = folder.strip_prefix(&self.work).unwrap_or(&folder);
+            // `:(top)` alone names the whole repository, and `:(top).` names nothing.
             let crate_dir = match crate_dir.as_os_str().is_empty() {
-                true => ".".to_owned(),
-                false => crate_dir.to_string_lossy().into_owned(),
+                true => ":(top)".to_owned(),
+                false => format!(":(top){}", crate_dir.to_string_lossy()),
             };
             for test in rust::tests_named(&new, &added) {
                 let pattern = format!("fn {test}\\b");
                 let before = git(
                     &self.repo,
-                    &[
-                        "grep",
-                        "-q",
-                        "-E",
-                        &pattern,
-                        parent,
-                        "--",
-                        &format!(":(top){crate_dir}"),
-                    ],
+                    &["grep", "-q", "-E", &pattern, parent, "--", &crate_dir],
                 );
                 if before.is_ok() {
                     moved = true;
