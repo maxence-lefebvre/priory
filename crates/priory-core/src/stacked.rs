@@ -18,21 +18,21 @@ fn stalled() -> MutexGuard<'static, BTreeMap<i64, Instant>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Tells each stacked entry that started when the task it stacks on pushed its branch again, while
-/// that branch has a pull request open: `task 31 pushed priory/31 to <sha>; rebase onto it`. The
+/// Tells each stacked entry that started when the task it stacks on pushed the branch of its own
+/// pull request again, while that pull request is open: `task 31 pushed priory/31 to <sha>; rebase onto it`. The
 /// line fires the entry's gate, reaches it while it runs, or reopens it when it is done.
 pub(crate) fn pushed(db: &mut Connection, trace: &Trace, home: &Path) -> rusqlite::Result<()> {
     let stacked: Vec<(i64, i64, String, String, String)> = db
-        .prepare(
-            "SELECT tasks.id, parent.id, parent.branch, parent.worktree, tasks.parent_head
-             FROM tasks JOIN tasks AS parent ON parent.id = tasks.base_task
-             WHERE tasks.parent_head IS NOT NULL AND parent.worktree IS NOT NULL
-             AND tasks.state NOT IN ('failed', 'dropped')
-             AND EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
-             AND EXISTS (SELECT 1 FROM pull_requests WHERE pull_requests.task = parent.id
-               AND pull_requests.branch = parent.branch AND pull_requests.state = 'open')
-             ORDER BY tasks.id",
-        )?
+        .prepare(&format!(
+            "SELECT tasks.id, parent.id, pr.branch, parent.worktree, tasks.parent_head
+                 FROM tasks JOIN tasks AS parent ON parent.id = tasks.base_task
+                 JOIN pull_requests AS pr ON pr.rowid = {} AND pr.state = 'open'
+                 WHERE tasks.parent_head IS NOT NULL AND parent.worktree IS NOT NULL
+                 AND tasks.state NOT IN ('failed', 'dropped')
+                 AND EXISTS (SELECT 1 FROM runs WHERE runs.task = tasks.id)
+                 ORDER BY tasks.id",
+            crate::listing::own_pull_of("parent.id")
+        ))?
         .query_map([], |row| {
             Ok((
                 row.get(0)?,

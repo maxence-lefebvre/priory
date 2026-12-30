@@ -116,7 +116,7 @@ fn a_base_moved_in_the_clone_moves_no_base() {
     );
     let address = serve(&mut setup);
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     assert_eq!(
         (&diff["base"], &diff["head"], &diff["files"]),
@@ -166,7 +166,7 @@ fn a_deleted_branch_or_a_forks_head_reads_from_the_pull_requests_ref() {
     git(&repo.github, &["update-ref", "-d", "refs/heads/priory/1"]);
     let address = serve(&mut setup);
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     assert_eq!(
         (&diff["source"], &diff["head"], &diff["files"]),
@@ -191,8 +191,8 @@ fn a_task_without_a_pull_request_reads_its_pushed_branch_or_says_it_is_not_pushe
     drop(db);
     let address = serve(&mut setup);
 
-    let pushed = api(&address, "/api/tasks/1")["diff"].clone();
-    let unpushed = api(&address, "/api/tasks/2")["diff"].clone();
+    let pushed = fetched(&address, "/api/tasks/1")["diff"].clone();
+    let unpushed = fetched(&address, "/api/tasks/2")["diff"].clone();
 
     assert_eq!(
         (&pushed["source"], &pushed["onto"], &pushed["head"]),
@@ -383,7 +383,7 @@ fn an_old_history_with_a_zero_padded_mode_is_fetched() {
     let head = repo.change();
     let address = serve(&mut setup);
 
-    let diff = api(&address, "/api/tasks/1")["diff"].clone();
+    let diff = fetched(&address, "/api/tasks/1")["diff"].clone();
 
     assert_eq!(
         (&diff["state"], &diff["head"]),
