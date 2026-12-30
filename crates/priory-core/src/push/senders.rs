@@ -86,7 +86,7 @@ mod tests {
                 &db,
                 None,
                 std::time::Duration::from_secs(60),
-                jiff::Timestamp::now(),
+                priory_runtime::clock::wall(),
             )
             .unwrap();
             let row: i64 = db

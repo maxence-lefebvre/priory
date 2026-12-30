@@ -84,7 +84,7 @@ const SUBJECT: &str = "https://github.com/maxence-lefebvre/priory";
 
 /// The VAPID JWT (RFC 8292) for the push service at `origin`, signed with ES256, for 12 hours.
 pub(super) fn token(key: &SecretKey, origin: &str) -> Result<String, String> {
-    let exp = jiff::Timestamp::now().as_second() + 12 * 3600;
+    let exp = priory_runtime::clock::wall().as_second() + 12 * 3600;
     let encode =
         |json: serde_json::Value| Base64UrlUnpadded::encode_string(json.to_string().as_bytes());
     let input = format!(
