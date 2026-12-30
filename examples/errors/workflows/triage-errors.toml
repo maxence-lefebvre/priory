@@ -19,6 +19,7 @@ effect = "none"
 question = "File the matched errors as issues?"
 approves = ["file"]
 options = ["file", "skip"]
+rationale = "Its answer files issues that notify people, so a person reads them first"
 next = { file = "file", skip = "done" }
 
 # A filed issue notifies its team and fills the errors pool. The guard lets through 3 tracker

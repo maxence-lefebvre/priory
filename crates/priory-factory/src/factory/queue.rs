@@ -347,6 +347,7 @@ decides = "human"
 effect = "none"
 approves = ["open-issue"]
 options = ["open", "skip"]
+rationale = "Its answer opens an issue that notifies people, so a person reads it first"
 next = { open = "open-issue", skip = "done" }
 
 [[steps]]

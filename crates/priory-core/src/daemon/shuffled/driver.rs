@@ -783,7 +783,8 @@ impl Shuffle {
             &session,
             "ask",
             json!({ "question": "Which way should the widget open?", "options": ["left", "right"],
-                "recommendation": "left", "tradeoff": "Left is simpler; right matches the mockup." }),
+                "recommendation": "left", "tradeoff": "Left is simpler; right matches the mockup.",
+                "rationale": "Only the person knows which they prefer." }),
         );
         match ends {
             true => self.stop(session),

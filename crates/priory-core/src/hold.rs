@@ -1,3 +1,4 @@
+use crate::tools::Pick;
 use priory_factory::factory::{After, Factory, Hold};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
@@ -529,12 +530,13 @@ pub(crate) fn filed(
 
 /// The open hold of `task` as the log carries it to another runner: its reason and unmet
 /// conditions, each task it waits on named by its key. A batch entry's edge on another task stays
-/// with its runner, a deploy condition goes as a person's, and a hold with no condition left to carry
-/// waits for a person.
+/// with its runner, and a hold with no condition left to carry waits for a person. A deploy
+/// condition goes as a person's with its facts under `deploy`, so a build that knows no `deploy`
+/// still holds the task for a person.
 pub(crate) fn spec(tx: &Transaction, task: i64) -> rusqlite::Result<Option<serde_json::Value>> {
     let mut statement = tx.prepare(&format!(
         "SELECT holds.reason, {}, holds.until, holds.resource, holds.if_closed,
-           holds.met IS NOT NULL, target.key
+           holds.met IS NOT NULL, target.key, holds.id
          FROM holds LEFT JOIN tasks AS target ON target.id = holds.target
          WHERE holds.task = ?1 AND holds.released IS NULL ORDER BY holds.id",
         crate::deployed::KIND
@@ -549,30 +551,38 @@ pub(crate) fn spec(tx: &Transaction, task: i64) -> rusqlite::Result<Option<serde
                 row.get::<_, Option<String>>(4)?,
                 row.get::<_, bool>(5)?,
                 row.get::<_, Option<String>>(6)?,
+                row.get::<_, i64>(7)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let Some(reason) = rows.first().map(|row| row.0.clone()) else {
         return Ok(None);
     };
-    let mut conditions: Vec<serde_json::Value> = rows
-        .into_iter()
-        .filter(|row| !row.5)
-        .filter_map(|(_, kind, until, resource, if_closed, _, target)| {
-            Some(match kind.as_str() {
-                "person" => serde_json::json!({ "kind": kind }),
-                // Another runner keeps no deploy row, so a person releases the task there.
-                "deploy" => serde_json::json!({ "kind": "person" }),
-                "time" => serde_json::json!({ "kind": kind, "until": until }),
-                "task" => serde_json::json!({ "kind": kind, "key": target.or(resource)? }),
-                "merge" => serde_json::json!({ "kind": kind, "resource": resource, "if_closed": if_closed }),
-                "blockers" | "issue" | "parked" => {
-                    serde_json::json!({ "kind": kind, "resource": resource })
-                }
-                _ => return None,
-            })
-        })
-        .collect();
+    let mut conditions: Vec<serde_json::Value> = vec![];
+    for (_, kind, until, resource, if_closed, met, target, id) in rows {
+        if met {
+            continue;
+        }
+        conditions.push(match kind.as_str() {
+            "person" => serde_json::json!({ "kind": kind }),
+            "deploy" => match crate::deployed::Facts::of(tx, id)? {
+                Some(facts) => serde_json::json!({ "kind": "person", "deploy": facts.json() }),
+                None => serde_json::json!({ "kind": "person" }),
+            },
+            "time" => serde_json::json!({ "kind": kind, "until": until }),
+            "task" => match target.or(resource) {
+                Some(key) => serde_json::json!({ "kind": kind, "key": key }),
+                None => continue,
+            },
+            "merge" => {
+                serde_json::json!({ "kind": kind, "resource": resource, "if_closed": if_closed })
+            }
+            "blockers" | "issue" | "parked" => {
+                serde_json::json!({ "kind": kind, "resource": resource })
+            }
+            _ => continue,
+        });
+    }
     if conditions.is_empty() {
         conditions.push(serde_json::json!({ "kind": "person" }));
     }
@@ -597,19 +607,27 @@ pub(crate) fn carried(
     let (reason, conditions) = remote::conditions(spec);
     close(tx, task, "replaced by the hold it was given with")?;
     for condition in &conditions {
+        // A deploy hold is a time hold with its own row, whose `until` its first judgment writes.
+        let (kind, until) = match condition.facts {
+            Some(_) => ("time", None),
+            None => (condition.kind.as_str(), condition.until.as_deref()),
+        };
         tx.execute(
             "INSERT INTO holds (task, reason, kind, until, resource, if_closed, resume)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 task,
                 reason,
-                condition.kind,
-                condition.until,
+                kind,
+                until,
                 condition.resource,
                 condition.if_closed,
                 state
             ],
         )?;
+        if let Some(facts) = &condition.facts {
+            facts.carry(tx, tx.last_insert_rowid())?;
+        }
     }
     park(tx, task).map(drop)
 }
@@ -624,6 +642,8 @@ struct Condition {
     if_closed: Option<String>,
     /// A `deployed` condition's spec, which `deploy_holds` records beside its row.
     deploy: Option<crate::deployed::Spec>,
+    /// Another runner's deploy condition, as its held message gives it.
+    facts: Option<crate::deployed::Facts>,
 }
 
 impl Condition {
@@ -635,6 +655,7 @@ impl Condition {
             resource: row.get("resource")?,
             if_closed: row.get("if_closed")?,
             deploy: None,
+            facts: None,
         })
     }
 
@@ -666,7 +687,10 @@ impl Condition {
             ),
             "merged" => format!("until task {target} merges"),
             "waiting" => format!("until task {target} waits on its pull request"),
-            "deploy" => format!("until its commit is live in {resource}"),
+            "deploy" => match &self.facts {
+                Some(facts) => facts.text(),
+                None => format!("until its commit is live in {resource}"),
+            },
             "merge" => format!(
                 "until {resource} merges, and {} if it closes unmerged",
                 self.closed_does()
@@ -1283,6 +1307,13 @@ pub(crate) fn revived(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
     .map(drop)
 }
 
+/// Why a hold's ask to release or drop its task recommends neither.
+const RELEASE_OR_DROP: &str =
+    "Release starts work that waited and drop ends the task: only a person knows which it needs";
+
+/// Why an ask to drop or keep a task whose issue closed recommends neither.
+const DROP_OR_KEEP: &str = "Keep goes on with work its issue no longer asks for and drop ends the task: only a person knows which it needs";
+
 /// Asks a person whether to release or drop `task`, held on the condition `id` that can no
 /// longer be met.
 pub(crate) fn ask_person(
@@ -1292,9 +1323,9 @@ pub(crate) fn ask_person(
     question: &str,
 ) -> rusqlite::Result<()> {
     tx.execute(
-        "INSERT INTO asks (task, step, kind, question, options)
-         SELECT id, step, 'agent', ?2, '[\"release\",\"drop\"]' FROM tasks WHERE id = ?1",
-        params![task, question],
+        "INSERT INTO asks (task, step, kind, question, options, rationale)
+         SELECT id, step, 'agent', ?2, '[\"release\",\"drop\"]', ?3 FROM tasks WHERE id = ?1",
+        params![task, question, RELEASE_OR_DROP],
     )?;
     tx.execute(
         "UPDATE holds SET ask = ?2 WHERE id = ?1",
@@ -1520,11 +1551,12 @@ fn closed_outside(tx: &Transaction, resource: &str, state: &str) -> rusqlite::Re
             params![task, reason],
         )?;
         tx.execute(
-            "INSERT INTO asks (task, step, kind, question, options)
-             SELECT id, step, 'agent', ?2, '[\"drop\",\"keep\"]' FROM tasks WHERE id = ?1",
+            "INSERT INTO asks (task, step, kind, question, options, rationale)
+             SELECT id, step, 'agent', ?2, '[\"drop\",\"keep\"]', ?3 FROM tasks WHERE id = ?1",
             params![
                 task,
-                format!("{issue} is {state} outside batch {batch}. Drop the entry?")
+                format!("{issue} is {state} outside batch {batch}. Drop the entry?"),
+                DROP_OR_KEEP
             ],
         )?;
         tx.execute(
@@ -1563,7 +1595,7 @@ pub(crate) fn left(tx: &Transaction, resource: &str, origin: &str) -> rusqlite::
             &format!("left {origin}"),
             "until a person answers whether to keep it",
             &format!("{issue} left {origin}. Drop the task?"),
-            r#"["drop","keep"]"#,
+            (r#"["drop","keep"]"#, Pick::Safe("keep")),
         )?;
     }
     Ok(())
@@ -1590,12 +1622,12 @@ pub(crate) fn asked(
         &format!("{ASKED_BY}{script}: {question}"),
         "until a person answers whether to start it",
         question,
-        r#"["release","drop"]"#,
+        (r#"["release","drop"]"#, Pick::Unsafe(RELEASE_OR_DROP)),
     )
 }
 
 /// Holds `task`, now in `state`, on a person condition with `reason` and an ask of `question` with
-/// `options`, beside any open hold, and adds `waits` to its reason.
+/// `options` and what it says of them, beside any open hold, and adds `waits` to its reason.
 fn held_on_ask(
     tx: &Transaction,
     task: i64,
@@ -1603,8 +1635,9 @@ fn held_on_ask(
     reason: &str,
     waits: &str,
     question: &str,
-    options: &str,
+    (options, pick): (&str, Pick),
 ) -> rusqlite::Result<()> {
+    let [recommendation, rationale] = pick.columns();
     tx.execute(
         "INSERT INTO holds (task, reason, kind, resume)
          VALUES (?1, ?2, 'person', coalesce((SELECT resume FROM holds
@@ -1623,9 +1656,9 @@ fn held_on_ask(
         params![task, reason],
     )?;
     tx.execute(
-        "INSERT INTO asks (task, step, kind, question, options)
-         SELECT id, step, 'agent', ?2, ?3 FROM tasks WHERE id = ?1",
-        params![task, question, options],
+        "INSERT INTO asks (task, step, kind, question, options, recommendation, rationale)
+         SELECT id, step, 'agent', ?2, ?3, ?4, ?5 FROM tasks WHERE id = ?1",
+        params![task, question, options, recommendation, rationale],
     )?;
     tx.execute(
         "UPDATE holds SET ask = ?2 WHERE id = ?1",

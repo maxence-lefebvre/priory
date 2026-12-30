@@ -1659,8 +1659,7 @@ const REFUSED: &str = "the log's Postgres role may not publish it";
 /// What a failed publish of a `kind` message says: on a Postgres role made by an older version,
 /// which may not publish that type yet, the SQL to rerun.
 pub fn publish_error(kind: &str, error: &(dyn std::error::Error + 'static)) -> String {
-    // Display says only "db error": Debug carries the server's message.
-    if format!("{error:?}").contains("row-level security") {
+    if error.to_string().contains("row-level security") {
         return format!(
             "publish {kind} on {OUTPUT}: {REFUSED}, as a role made by an older version: rerun the \
              SQL `priory log intake-role ROLE` prints, as an admin of the log's database ({error})"

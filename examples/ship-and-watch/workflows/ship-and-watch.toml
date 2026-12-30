@@ -37,6 +37,7 @@ id = "look"
 decides = "human"
 effect = "none"
 options = ["announce", "drop"]
+rationale = "The watch found a problem, so a person decides whether to announce"
 next = { announce = "draft", drop = "done" }
 
 [[steps]]
@@ -53,6 +54,7 @@ decides = "human"
 effect = "none"
 approves = ["announce"]
 options = ["post", "skip"]
+rationale = "Its answer posts to Slack, which cannot be undone"
 next = { post = "announce", skip = "done" }
 
 # Posting to Slack cannot be undone, so only a person's approval opens slack-write.

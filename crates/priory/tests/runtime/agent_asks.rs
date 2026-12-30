@@ -247,6 +247,7 @@ fn an_agent_ask_stores_and_lists_its_title_text_what_waits_next_action_and_comma
         "options": ["sqlite", "postgres"],
         "recommendation": "sqlite: one file",
         "tradeoff": "postgres scales, sqlite needs no server",
+        "rationale": "I cannot tell how large the cache grows",
         "whatWaits": "the cache PR",
         "nextAction": "wire the store",
         "command": { "argv": ["cargo", "test"], "runs": ["sqlite"] },

@@ -576,6 +576,7 @@ fn a_leads_answer_that_says_a_person_did_something_is_refused() {
         "options": ["I moved the data to sqlite", "postgres"],
         "recommendation": "postgres: it scales",
         "tradeoff": "postgres scales, sqlite needs no server",
+        "rationale": "I cannot tell how large the data grows",
     } });
     setup.calls(&[
         act,

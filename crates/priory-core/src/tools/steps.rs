@@ -604,8 +604,9 @@ pub(super) fn step_in(
                 None => lead_of(tx, task, target, command.is_some(), workflows)?,
             };
             tx.execute(
-                "INSERT INTO asks (task, step, kind, question, options, routed, command, text)
-                 VALUES (?1, ?2, 'step', ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO asks (task, step, kind, question, options, routed, command, text,
+                   recommendation, rationale)
+                 VALUES (?1, ?2, 'step', ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     task,
                     target,
@@ -613,7 +614,9 @@ pub(super) fn step_in(
                     serde_json::to_string(&step.options).expect("options serialize"),
                     lead,
                     command,
-                    text
+                    text,
+                    step.recommendation,
+                    step.rationale
                 ],
             )?;
             let ask = tx.last_insert_rowid();

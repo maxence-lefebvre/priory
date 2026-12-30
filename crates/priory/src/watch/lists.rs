@@ -550,6 +550,22 @@ fn print_lanes(lanes: &Value) {
     }
 }
 
+/// What the asleep `task` waits on: its `waits`, or else an ask. Another runner's task carries no
+/// waits, so it says an ask only when its turn is on an open one.
+fn asleep_on(task: &Value, waits: &[String]) -> String {
+    if !waits.is_empty() {
+        return waits.join("; ");
+    }
+    let Some(runner) = task["runner"].as_str() else {
+        return "an ask".to_owned();
+    };
+    let runner = listing::visible(runner);
+    match task["turn"]["on"]["kind"].as_str() {
+        Some("ask") => format!("an ask on {runner}"),
+        _ => format!("asleep on {runner}"),
+    }
+}
+
 /// After a blank line, each asleep task with what its waits wait on and since when, when one is.
 fn print_asleep(asleep: &Value) {
     let Some(tasks) = asleep.as_array().filter(|tasks| !tasks.is_empty()) else {
@@ -578,11 +594,7 @@ fn print_asleep(asleep: &Value) {
             task["id"],
             cell("key"),
             cell("since"),
-            if waits.is_empty() {
-                "an ask".to_owned()
-            } else {
-                waits.join("; ")
-            }
+            asleep_on(task, &waits)
         ));
     }
 }
