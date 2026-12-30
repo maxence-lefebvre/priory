@@ -259,11 +259,10 @@ fn a_run_cannot_start_a_preview_nor_can_a_person_without_room() {
         "priory preview: only a person runs it, and this shell is a run's (PRIORY_SESSION is set)\n"
     );
     let hidden = String::from_utf8_lossy(&hidden.stderr);
-    assert!(
-        hidden.starts_with(
-            "priory preview: preview: only a person calls it, and this call comes from a run"
-        ),
-        "{hidden}"
+    // The command reads its parents too, so it refuses before the daemon would.
+    assert_eq!(
+        hidden,
+        "priory preview: only a person runs it, and this shell is a run's (a parent process sets PRIORY_SESSION)\n"
     );
     let short = String::from_utf8_lossy(&short.stderr);
     assert!(
@@ -318,13 +317,11 @@ fn the_app_and_a_child_with_an_empty_environment_are_no_person() {
         "priory cancel: only a person runs it, and this shell is a run's (PRIORY_COMMAND is set)\n"
     );
     let cleared = fs::read_to_string(setup.dir.join("factory/cleared.out")).unwrap();
-    assert!(
-        cleared.contains(": only a person calls it, and this call comes from a run"),
-        "{cleared}"
-    );
-    assert!(
-        cleared.contains("(a parent process sets PRIORY_COMMAND)"),
-        "{cleared}"
+    // The command reads its parents too, so it refuses before the daemon would. The daemon's own
+    // check of a cleared child is the unit test in peer.rs.
+    assert_eq!(
+        cleared,
+        "priory cancel: only a person runs it, and this shell is a run's (a parent process sets PRIORY_COMMAND)\n"
     );
     ask_until(port, &get("/README.md", Some(&secret)), 200);
     assert_ne!(
