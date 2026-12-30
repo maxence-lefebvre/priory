@@ -246,7 +246,7 @@ It keeps the bytes with that revision. The web view draws the stored bytes, neve
 is now, so a person approves what they saw.
 
 Priory reads a relative path from that folder first. When the folder has no such file, it reads
-the path beneath `.priory/`, so a plan in `.priory/` can name `![Today](today.png)` beside itself,
+the path beneath `.priory/`, so a plan in `.priory/` can name `![Shot](shot.png)` beside itself,
 as a Markdown renderer resolves it. The path from the folder wins when both files exist, even when
 it lies outside `.priory/` and is refused. A plan in a subfolder of `.priory/` names its pictures
 from `.priory/` or from the folder, not from its own subfolder.
