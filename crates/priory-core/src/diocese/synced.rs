@@ -76,7 +76,7 @@ fn logged(name: &str) -> (Cut, Connection) {
 /// clock, so two logs' deadlines differ by a second when one ticks between them: the line leaves
 /// the deadline out, and each one must be set and in the future.
 fn grants(db: &Connection) -> Vec<String> {
-    let now = jiff::Timestamp::now().as_second();
+    let now = priory_runtime::clock::wall().as_second();
     db.prepare("SELECT id, session, run, revoked, deadline FROM grants ORDER BY id")
         .unwrap()
         .query_map([], |row| {
