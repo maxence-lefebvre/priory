@@ -642,3 +642,39 @@ fn a_file_at_243_gains_one_guide_per_head_and_the_release_before_still_opens_it(
     assert!(guide("abc").is_err(), "one guide per head");
     guide("def").unwrap();
 }
+
+#[test]
+fn a_file_at_273_gains_action_results_and_the_release_before_still_opens_it() {
+    let mut db = at(273);
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (1, 'k', 'w', 'probe', 'ready', 'cli', 'e');
+         INSERT INTO actions (id, task, step, action, status) VALUES (5, 1, 'probe', 'run', 'running');",
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    assert_eq!(
+        floor_after(273, 230),
+        230,
+        "274 keeps the oldest schema that opens it"
+    );
+    db.execute(
+        "INSERT INTO action_results (action, generation, object) VALUES (5, 0, '{\"outcome\":\"found\"}')",
+        [],
+    )
+    .unwrap();
+    let object: String = db
+        .query_row(
+            "SELECT object FROM action_results WHERE action = 5",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(object, "{\"outcome\":\"found\"}");
+    let actions: i64 = db
+        .query_row("SELECT count(*) FROM actions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(actions, 1, "the old rows stay");
+}
