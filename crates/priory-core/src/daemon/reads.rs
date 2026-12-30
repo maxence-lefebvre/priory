@@ -289,6 +289,11 @@ pub(super) fn take(
         let reply = serde_json::to_string(&reply).expect("a result serializes");
         return Ok((reply, None));
     }
+    // A memory poll comes every few seconds while a build waits: it stores no call id either, and
+    // its one write, the end of a grant that gave up, is safe to repeat.
+    if let Ok(Input::Gate(Gate::Poll { .. })) = serde_json::from_str(&line) {
+        return take_line(db, &line, peer, run.as_deref(), trace, counter, kit);
+    }
     // A hook tells no one its signal was lost, so the signal commits with its call id.
     if let (Some(call), Ok(Input::Signal(signal))) = (&call, serde_json::from_str(&line)) {
         return replied_once(db, call, |db| {
@@ -612,11 +617,11 @@ fn take_line(
         Ok(Input::AutopilotOff(_)) => person(db, Person::AutopilotOff),
         Ok(Input::Gate(gate)) => {
             let share = Share::of(trace.factory, trace.machine.as_deref());
-            let room = || room::measure(&runtime::home());
             let limit = trace.factory.give_up_after(trace.machine.as_deref());
             // The sender still waits for this reply, so its process is there to read.
             let sender = memory::Sender::of(peer);
-            let reply = memory::gate(db, &gate, &sender, trace.factory, &share, limit, room)?;
+            let reply = memory::gate_now(db, &gate, &sender, trace.factory, &share, limit)?;
+            memory::answer(db, trace.factory, &share)?;
             Ok((replied(reply), None))
         }
         Err(error) => {
