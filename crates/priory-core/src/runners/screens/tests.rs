@@ -81,7 +81,7 @@ fn a_same_reply_moves_the_kept_screens_time_and_another_desks_screen_is_dropped(
 fn a_runner_without_the_key_notes_no_want() {
     let mut db = crate::state::memory();
     let tx = db.transaction().unwrap();
-    let message = want(CONSUMER, "a", 3, Timestamp::now());
+    let message = want(CONSUMER, "a", 3, priory_runtime::clock::wall());
     wanted(&tx, &message, Some("a"), &factory()).unwrap();
     let wants: i64 = tx
         .query_row("SELECT count(*) FROM screen_wants", [], |row| row.get(0))

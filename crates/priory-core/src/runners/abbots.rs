@@ -162,7 +162,7 @@ pub(crate) fn mirror(
         return Ok(());
     };
     // The wall clock, as the tasks' times a post carries come from SQLite's, never `PRIORY_NOW`.
-    if let Err(why) = valid(data, Timestamp::now()) {
+    if let Err(why) = valid(data, priory_runtime::clock::wall()) {
         eprintln!("abbot status of {abbot} from {runner}: dropped, {why}");
         return Ok(());
     }
@@ -396,7 +396,7 @@ mod tests {
 
     /// A status post of Lookout by runner `b` at `epoch` and `version`, read a minute ago.
     fn remote(epoch: i64, version: i64) -> Value {
-        let at = (Timestamp::now() - jiff::SignedDuration::from_mins(1)).to_string();
+        let at = (priory_runtime::clock::wall() - jiff::SignedDuration::from_mins(1)).to_string();
         json!({
             "runner": "b", "abbot": "lookout", "epoch": epoch, "version": version, "at": at,
             "state": "asleep", "state_since": null, "state_until": null, "breaker": null,
@@ -522,7 +522,7 @@ mod tests {
         workers["workers"] = json!({ "oops": true });
         let mut ahead = remote(1, 3);
         ahead["wakes"][0]["at"] =
-            json!((Timestamp::now() + jiff::SignedDuration::from_mins(6)).to_string());
+            json!((priory_runtime::clock::wall() + jiff::SignedDuration::from_mins(6)).to_string());
 
         mirror(&tx, &workers, None, &factory()).unwrap();
         mirror(&tx, &ahead, None, &factory()).unwrap();

@@ -11,7 +11,9 @@ use uuid::Uuid;
 fn at(minutes: i64) -> Timestamp {
     static START: std::sync::OnceLock<Timestamp> = std::sync::OnceLock::new();
     let start = START.get_or_init(|| {
-        let now = Timestamp::now().round(jiff::Unit::Second).unwrap();
+        let now = priory_runtime::clock::wall()
+            .round(jiff::Unit::Second)
+            .unwrap();
         now - jiff::SignedDuration::from_mins(10)
     });
     *start + jiff::SignedDuration::from_mins(minutes)

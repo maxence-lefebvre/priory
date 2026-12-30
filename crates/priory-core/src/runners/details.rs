@@ -65,7 +65,7 @@ pub(crate) fn wanted(
     if data["runner"] != me || !on(factory) || !super::pictures::desk(desk, me, factory) {
         return Ok(());
     }
-    let now = priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     if now.as_second() - message.time.as_second() > FRESH {
         return Ok(());
     }
@@ -337,7 +337,7 @@ pub(crate) fn kept(
         "fetching"
     };
     // `received` is this machine's clock, not the log's.
-    let wall = Timestamp::now().as_second();
+    let wall = priory_runtime::clock::wall().as_second();
     let due = matches!(state, "kept" | "fetching")
         && received.is_none_or(|received| wall - received >= AGAIN);
     Ok(Kept { detail, state, due })

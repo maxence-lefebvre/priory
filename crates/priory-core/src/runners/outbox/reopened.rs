@@ -1,6 +1,5 @@
 use crate::runners::tests::{Pair, Published};
 use crate::runners::{CLAIMING, cleared, flush, tick};
-use jiff::Timestamp;
 use priory_intake::intake::TASK_HELD as HELD;
 
 const KEY: &str = "linear:ENG-1";
@@ -49,7 +48,7 @@ fn pass(pair: &mut Pair, said: &mut Option<i64>) -> (Option<bool>, usize) {
         &mut pair.dbs[1],
         "b",
         &pair.factories[1],
-        Timestamp::now(),
+        priory_runtime::clock::wall(),
         said,
     )
     .unwrap();

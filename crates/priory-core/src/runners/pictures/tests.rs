@@ -88,7 +88,7 @@ fn read_of(tx: &Transaction, ask: i64, sha256: &str, n: i64) -> Option<Copy> {
         [],
     )
     .unwrap();
-    copy(tx, "a", ask, n, sha256, Timestamp::now()).unwrap()
+    copy(tx, "a", ask, n, sha256, priory_runtime::clock::wall()).unwrap()
 }
 
 /// Nothing yet, with no part held.
@@ -440,7 +440,7 @@ fn parts_that_waited_an_hour_go_and_the_owner_away_says_when_it_was_seen() {
         "the first part went, so the copy waits"
     );
 
-    let now = Timestamp::now();
+    let now = priory_runtime::clock::wall();
     let seen = now - jiff::SignedDuration::from_mins(4);
     tx.execute(
         "UPDATE leases SET alive = ?1 WHERE runner = 'a'",
@@ -465,7 +465,7 @@ fn parts_that_waited_an_hour_go_and_the_owner_away_says_when_it_was_seen() {
 
 #[test]
 fn the_sweep_drops_a_copy_30_days_after_its_ask_closed_and_an_open_outside_ask_after_90() {
-    let now = Timestamp::now();
+    let now = priory_runtime::clock::wall();
     let ago = |days: i64| (now - jiff::SignedDuration::from_hours(24 * days)).to_string();
     let cases = [
         ("answered", json!({ "answered_at": ago(31) }), false),

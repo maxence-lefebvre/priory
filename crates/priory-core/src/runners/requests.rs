@@ -147,7 +147,7 @@ pub(super) fn requested(
                 crate::subjects::skipped(tx, message, holder)?;
                 return Ok(Some(("skipped", Some(holder.reason()))));
             }
-            let now = intake::now().unwrap_or_else(|_| Timestamp::now());
+            let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
             let Some(me) = trace
                 .runner
                 .as_deref()

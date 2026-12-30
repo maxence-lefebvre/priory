@@ -248,7 +248,7 @@ fn a_tick_over_200000_inbox_rows_and_1000_claims_takes_under_15_seconds() {
     let mut db = large();
     let now = "2026-12-17T08:00:00Z".parse().unwrap();
 
-    let started = std::time::Instant::now();
+    let started = priory_runtime::clock::stopwatch();
     crate::runners::tick(&mut db, "desktop", &Default::default(), now, &mut None).unwrap();
     let took = started.elapsed();
 
@@ -394,7 +394,7 @@ fn play(shape: Shape, minutes: i64) -> Played {
         let at = now
             .checked_add(jiff::SignedDuration::from_mins(minute))
             .unwrap();
-        let started = std::time::Instant::now();
+        let started = priory_runtime::clock::stopwatch();
         crate::runners::tick(db, "desktop", &factory, at, &mut Some(0)).unwrap();
         crate::state::watched(db).unwrap();
         crate::summary::due(db, crate::summary::CALLS).unwrap();

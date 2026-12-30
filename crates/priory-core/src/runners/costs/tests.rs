@@ -2,7 +2,6 @@ use crate::runners::tests::{Pair, Published};
 use crate::runners::{flush, tick};
 use crate::trace::{Handled, Trace, handled};
 use herdr_bus::Message;
-use jiff::Timestamp;
 use priory_factory::factory::Price;
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -94,7 +93,8 @@ fn costs(db: &Connection) -> Value {
         cache_write_1h: None,
     };
     let prices = BTreeMap::from([("m1".to_owned(), price)]);
-    let window = crate::report::window(db, None, &Timestamp::now().to_string()).unwrap();
+    let window =
+        crate::report::window(db, None, &priory_runtime::clock::wall().to_string()).unwrap();
     let runners = RUNNERS.map(str::to_owned);
     crate::report::costs(db, &prices, &runners, &window, "machine", None)
         .unwrap()
@@ -212,7 +212,7 @@ fn tick_a(pair: &mut Pair) -> Vec<String> {
         &mut pair.dbs[0],
         "a",
         &pair.factories[0],
-        Timestamp::now(),
+        priory_runtime::clock::wall(),
         &mut None,
     )
     .unwrap();
@@ -268,7 +268,7 @@ fn records_a_lone_runner_wrote_after_the_upgrade_reach_the_runner_that_joins_lat
         &mut pair.dbs[0],
         "a",
         &pair.factories[0],
-        Timestamp::now(),
+        priory_runtime::clock::wall(),
         &mut None,
     )
     .unwrap();

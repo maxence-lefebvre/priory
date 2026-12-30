@@ -55,7 +55,7 @@ pub(crate) fn wanted(
     if data["runner"] != me || !on(factory) || !super::pictures::desk(desk, me, factory) {
         return Ok(());
     }
-    let now = priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     if now.as_second() - message.time.as_second() > FRESH {
         return Ok(());
     }
@@ -102,7 +102,7 @@ pub(crate) fn answer(
     for (run, desk, had) in due {
         // The read waits on tmux, so it runs outside the transaction that sends it.
         let read = crate::screen::read(db, &crate::state::Attach::Run(run), &secrets, 0);
-        let taken = Timestamp::now();
+        let taken = priory_runtime::clock::wall();
         let mut sent = json!({ "runner": me, "run": run, "to": desk, "taken": taken.to_string() });
         // Redaction joins only rows the pane wrapped: a secret an application broke across rows
         // itself shows whole once the rows are joined, so such a screen goes as its reason alone.
@@ -276,7 +276,7 @@ pub(crate) fn kept(
     run: i64,
 ) -> rusqlite::Result<(Option<Value>, bool)> {
     // `received` is this machine's clock, not the log's.
-    let now = Timestamp::now();
+    let now = priory_runtime::clock::wall();
     let found = db
         .query_row(
             "SELECT data, taken, received FROM remote_screens WHERE runner = ?1 AND run = ?2
