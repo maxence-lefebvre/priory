@@ -155,26 +155,24 @@ pub(super) fn tend(
                 harness_of(factory, &run.agent).program(),
                 run.tmux
             );
-            state::block(db, trace, run.task, "exited", &reason)?;
             // A harness that died before SessionStart would die the same way again: a person looks.
             if !run.ready {
+                state::block(db, trace, run.task, "exited", &reason)?;
                 continue;
             }
             // An exit stops right after a repair; an earlier loss leaves the repair to it.
-            let repair =
-                if tools::interrupted_before(db, run.id)? == Some(tools::Interrupted::Repaired) {
-                    None
-                } else {
-                    Some(diagnose(
-                        db,
-                        factory,
-                        share,
-                        home,
-                        &run.agent,
-                        sweeping.repaired(run.id),
-                    )?)
-                };
-            tools::fail(db, trace, run.task, run.id, &reason, repair.as_ref())?;
+            let repair = match tools::interrupted_before(db, run.id)? {
+                Some(tools::Interrupted::Repaired) => None,
+                _ => Some(diagnose(
+                    db,
+                    factory,
+                    share,
+                    home,
+                    &run,
+                    sweeping.repaired(run.id),
+                )?),
+            };
+            super::exits::exited(db, trace, &run, &reason, repair)?;
         } else if let Some((ended_as, reason, missed)) = verdict(
             &run,
             factory,
@@ -222,38 +220,9 @@ pub(super) fn tend(
                 runtime::kill(&tmux);
                 continue;
             }
-            // Committed first, so a crash before the kill leaves an ended run, not a lost one.
-            state::block(db, trace, run.task, ended_as, &reason)?;
+            let overwrote = overwritten.then(|| harness.program());
+            super::exits::ended(db, trace, &run, ended_as, &reason, overwrote)?;
             runtime::kill(&run.tmux);
-            let repair = if overwritten {
-                let cause = format!("{} overwrote Priory's trust grant", harness.program());
-                Some((cause, "restart"))
-            } else if ended_as == "unresumed" {
-                eprintln!("priory daemon: run {}: {reason}", run.id);
-                let cause = match state::transcript(db, &run.session)? {
-                    Some(transcript) => format!(
-                        "it did not start the resumed session; its transcript is {transcript}, \
-                         so read its end for where you were"
-                    ),
-                    None => "it did not start the resumed session, and Priory recorded no \
-                             transcript of it"
-                        .to_owned(),
-                };
-                Some((cause, "new session"))
-            } else {
-                None
-            };
-            // The next start writes the grant again or starts a new session; a second failure fails the task.
-            if let Some((cause, action)) = repair {
-                let repair = (tools::interrupted_before(db, run.id)?
-                    != Some(tools::Interrupted::Repaired))
-                .then_some(Repair {
-                    cause,
-                    action,
-                    gone: true,
-                });
-                tools::fail(db, trace, run.task, run.id, &reason, repair.as_ref())?;
-            }
         }
     }
     if runtime::stopping() {
@@ -792,11 +761,20 @@ fn diagnose(
     factory: &Factory,
     share: &Share,
     home: &Path,
-    agent: &str,
+    run: &state::LiveRun,
     swept: Option<String>,
 ) -> Result<Repair, Error> {
-    let need = crate::room::need(factory.agents.get(agent).map(|agent| &agent.value));
-    let promised = state::promised(db, factory)?;
+    let need = crate::room::need(factory.agents.get(&run.agent).map(|agent| &agent.value));
+    // The run still counts as live, but its agent exited, so its memory is free.
+    let mut seen = std::collections::BTreeSet::new();
+    let promised = state::promised_with(
+        db,
+        factory,
+        Some(run.task),
+        state::Grants::All,
+        crate::usage::memory,
+        |_, pid| priory_runtime::room::tree(pid, &mut seen),
+    )?;
     // An unreadable room confirms nothing.
     let short = room::measure(home).map(|room| crate::room::wait(&room, share, promised, need));
     if let Some(cause) = swept {

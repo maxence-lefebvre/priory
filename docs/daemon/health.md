@@ -139,7 +139,9 @@ its result hears nothing, and neither does a cloud run, which has no budget.
 ## Repair
 
 When an unexpected exit fails a task, the daemon makes one repair attempt. It classifies the cause
-from the room, measured as for admission, after the run's promise is released:
+from the room, measured as for admission without the run's promise. It then ends the run and
+records the repair in one transaction, so no reader sees the task `blocked` on an exit that is
+repaired:
 
 | Cause | Found when | Action | Restarts when |
 | ----- | ---------- | ------ | ------------- |
@@ -167,8 +169,6 @@ Known limits:
 - The cause is read after the agent died, when its memory is already free. An agent the kernel
   killed for memory often reads as `the harness crashed` and still restarts once.
 - Waiting for room has no deadline, and a sweeper task never waits for room.
-- The daemon ends the run, then repairs in a second transaction, since the sweep runs outside any
-  transaction. A daemon that stops in between leaves the task `blocked` with the exit's reason.
 
 ## API errors
 
