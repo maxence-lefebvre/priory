@@ -2152,6 +2152,22 @@ it is. It replaces the Tasks, Runs, Queue and Terminal pages. A view file's `tas
   turn, which names its reason and its conditions: "Waits on the world: held: needs the paged
   endpoint, waits for task ENG-231 to end". Waits on you shows its first 3 rows, then "7 more wait
   on you", which opens the rest in place, and Open the Desk.
+- **Waiting on the world by kind**: the group folds its rows by what each task waits for, in this
+  order: For a date, For a pull request, For a deploy, For CI, For another task or issue, and For
+  something else. A kind with no task draws nothing. The kind comes from the task's `conditions`
+  and `waits`: the one its turn is on, else its first unmet condition, else its first open wait.
+  It never comes from the sentence, so a task shows once. Another runner's asleep task carries no
+  waits, so it lands under For something else. Each kind's head is a `summary`, 44 px tall, with
+  a `chevron-down` in `--text-3`, its title in 600 `--type-caption` `--text-2`, its count, and,
+  while shut, a hint at its right end in `--text-3`: "Today 21:00 to Mon 8 Mar 09:00",
+  "acme/shop#212 and acme/api#88", "production". For a pull request starts open, every other kind
+  shut. A search or a filter opens every kind, and the picked row's kind stays open. A shut kind
+  draws no row. Under For a date the rows run soonest first, and each meta line starts with its
+  date, "Tomorrow 10:00", as a queued row starts with `#2`. Under For a pull request, a strip on
+  `--bg` names each pull request in 500 mono `--type-mono`, linked to GitHub, with "3 wait on it"
+  at its end, over the tasks that wait on it. The pull request most tasks wait on comes first.
+  Each row keeps the server's sentence. The design is the Claude Design canvas "Work By turn:
+  Waiting on the world by kind", with the folds of its second variant.
 - **Keys**: `j` and `k` move the pick across cards or rows, `Enter` opens the picked task, Alt+Up
   and Alt+Down reorder a queued row By turn ("reorder, or drag" in the key bar), `s` focuses Say,
   `m` switches between the floor and By turn, and `/` searches. A key bar under the board shows

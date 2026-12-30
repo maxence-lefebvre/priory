@@ -61,7 +61,7 @@ pub(crate) fn show(task: &mut Value, spec: Option<&str>) {
     task["conditions"] = conditions
         .iter()
         .map(|condition| {
-            json!({ "kind": condition.kind, "until": condition.until, "task": null,
+            json!({ "id": null, "kind": condition.kind, "until": condition.until, "task": null,
                 "resource": condition.resource, "met": null, "met_as": null })
         })
         .collect();
@@ -100,7 +100,7 @@ mod tests {
         assert_eq!(task["conditions"].as_array().unwrap().len(), 6);
         assert_eq!(
             task["conditions"][1],
-            json!({ "kind": "task", "until": null, "task": null, "resource": "github:o/r#2",
+            json!({ "id": null, "kind": "task", "until": null, "task": null, "resource": "github:o/r#2",
                 "met": null, "met_as": null })
         );
     }
