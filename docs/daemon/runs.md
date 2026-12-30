@@ -844,6 +844,10 @@ The task's reason follows each phase:
 | Unreadable | the reason, then `(cannot read deployments of production in acme/shop: <why>)` |
 | Unknown commit | the not-live reason, then `(GitHub does not know commit 18e5f79 in acme/shop: a commit lost in a squash merge never deploys, so hold on its pull request)` |
 
+Every other runner and view-only machine shows the same reason, and lists the task as waiting on
+the world (see [runners.md](runners.md#every-runners-tasks)). A task given to another runner keeps
+its deploy hold there (see [runners.md](runners.md#giving-a-task-to-another-runner)).
+
 `--give-up-days`, 14 by default and at most 90, bounds the wait for the deploy. Past it, the
 daemon asks a person once: `Commit acme/shop 18e5f79 is still not live in production after 14
 days, and task 12 waits on it: <reason>. It keeps waiting until you answer. Release the task, or

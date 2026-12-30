@@ -1,17 +1,17 @@
 use super::*;
 
-const C: &str = "18e5f79";
+pub(crate) const C: &str = "18e5f79";
 const MERGE: &str = "9c1d0e7a52b4f3e8d6a1c0b9f2e4d7a8b3c6e1f0";
 const STATUS: &str = "github.deployment.status";
 
 /// A time `hours` from now, to the second, as GitHub writes it.
-fn hours_from_now(hours: i64) -> String {
+pub(crate) fn hours_from_now(hours: i64) -> String {
     let at = herdr_bus::Timestamp::now().as_second() + hours * 3600;
     herdr_bus::Timestamp::from_second(at).unwrap().to_string()
 }
 
 /// A deployment of production in owner/repo that reached `state` at `at`, holding `contains`.
-fn status(id: i64, state: &str, at: &str, contains: &[&str]) -> Message {
+pub(crate) fn status(id: i64, state: &str, at: &str, contains: &[&str]) -> Message {
     let succeeded = matches!(state, "success" | "inactive").then_some(at);
     Message::new(
         STATUS,
@@ -30,7 +30,7 @@ fn live(commit: &str, id: i64, at: &str) -> Message {
 }
 
 /// Holds task 1 until `reference` is live in production, then `then`.
-fn deploy_hold(setup: &Setup, reference: &str, then: &str) -> String {
+pub(crate) fn deploy_hold(setup: &Setup, reference: &str, then: &str) -> String {
     let output = setup.priory(&[
         "hold",
         "1",
