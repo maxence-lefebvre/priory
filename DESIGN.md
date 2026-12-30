@@ -704,8 +704,9 @@ open the row under it. A band steps through its own rows.
 - **A card that left** the deck, as one answered on another device, stays drawn with what became of
   it, "Answered: staging-b. By a person 2 min ago.", and Next turn. A notification opens such a card too.
 - **Keys.** `J` and `K` step to the next and previous turn, `1` to `9` press the reader's options,
-  `Z` the Undo of the Seen this tab holds last, else of the answer it gave last, `A` its Seen, `L`
-  its Later, `Q` Quiet or End quiet, `T` opens its task and `R` its diff. That Undo
+  `Z` the Undo of the Seen or hand-over this tab holds last, else of the answer it gave last, `A`
+  its Seen, `L` its Later, `Q` Quiet or End quiet, `H` hands it to its lead, `X` folds or unfolds
+  its group or cause, `W` opens While you were away, `T` opens its task and `R` its diff. That Undo
   shows `Z`; a second `Z` takes back the answer before it. An answer another tab, a phone or
   autopilot holds keeps its own Undo, and `Z` never presses it. `Z` works the same on an ask's
   page and a task's page. A key held down presses nothing, and a digit
@@ -776,7 +777,8 @@ The banners sit above the card and the quiet Desk:
   touch screen reads all of it, and its act at its end. Several stack as lines. The intake banner has the `unplug` icon: which source fails to poll, since when and
   why, or since when the intake has not polled. The pause banner has the `pause` icon and the
   desk's `paused` line, and one banner per day or week spend cap reached has the `hourglass` icon
-  and its line of `caps`. A stalled queue (R4.3) has no banner: its `stall` row in Also waiting says
+  and its line of `caps`. A desk that sends its `pause` and `spend_caps` blocks draws them as
+  [cause rows](#groups-and-causes) in Limits instead, so each says its state once. A stalled queue (R4.3) has no banner: its `stall` row in Also waiting says
   what is short, by how much, and the waiting task. While `keep_busy.green` is `any`, one
   banner with the `shield` icon says "Green labels are trusted from any setter." The order is
   pause, intake and the caps, then the lines: autopilot, the reclaim and the green trust. The
@@ -807,6 +809,49 @@ snooze now. **Asks put off** follows.
   on ENG-231". It is a calm `.row.one` with the count and a chevron. Opening it
   lists its held rows under it, indented 16 px, each with its Release button. The line asks for
   nothing: the Waiting on others count leaves its tasks out.
+
+<a id="groups-and-causes"></a>**Groups and causes.** A row stands for several where the daemon says they belong
+together, and a 44 px chevron (`.tog`) at its right edge unfolds them under it. `X` folds or
+unfolds the open group, cause or failing source, or the group of the open member.
+
+- A **group** is one row in its first member's place in Decide: the `layers` tile, "3 asks wait
+  at approve-plan", and the questions under it. It needs two members in the band; one left alone
+  is its own row. Unfolded, each member is a row indented 26 px, with no tile. Its page lists
+  each member under its agent's face and name, with the agent's recommendation, its pips and their
+  word, and "Read the plan" or "Open it". Nothing on the page answers: a plan is opened before
+  it can be approved, so its approving option is on its own card. Its dock is "Read the first plan"
+  then an outlined "Hand all 3 to foreman", on one row; a phone says "First plan" and "Hand all 3",
+  beside the lead's face. Hand all hands only the members the page first drew: one that came in
+  since waits below the line until it is read.
+- A **cause** is a row in Limits, under the muted line "Holding work, not a turn", in
+  `--text-3`: the pause, each spend or usage cap, a log the runner cannot reach. Its title is the
+  daemon's line, and its subtitle says how many tasks wait under it. A failing source's report
+  row folds the timed-out waits under it the same way. Its page gives the daemon's line in the
+  page's clock, "Paused since 00:33 until 04:08: moving the till database.", then what waits, one
+  line per task from the text's edge, and what clears it, such as "The pause ends at 14:00." or "It clears with a higher ceiling
+  (`priory budget set`), a lower reading, or the end of its window." It has nothing to decide, so
+  its dock says so. A cause that cleared stays one row, "Cleared: <line>", with the `rotate-ccw`
+  tile, and its page lists what came back, each linking to its turn. Causes count in no band.
+
+<a id="hand-to-lead"></a>**Hand to lead.** On All, two rows above the bands open their own pages:
+
+- "**foreman can take 6**", with the lead's face, when it can take two or more: "Of 9 decisions,
+  3 stay with you". Its page has a tick per ask the lead would take, unticked below medium
+  confidence, and an ask that came in since the page opened waits below the line, unticked whatever
+  its confidence, then "3 stay with you", each with "Only you answer: <the daemon's reason>." One
+  primary "Hand 6 to foreman" sends them in one `POST /api/handovers`, held 5 s in one strip with
+  one Undo. A reply that took some names which went, which the daemon refused and why, which may
+  still apply, and which were not sent: "Handed 2 of 5 to foreman. Not handed: “…”, <why>."
+- `H` hands the open ask, as "Hand to foreman" does in the dock; a strip "Handed to foreman"
+  holds it 5 s with Undo. An ask the lead cannot take says why in the reader's note. A handed ask
+  sits in its own band, **With foreman**, after Later: "foreman is answering". It can still be
+  answered, and "Take back from foreman" takes it back, until the lead answered.
+- "**4 asks answered for you while away**" opens **While you were away**: what autopilot, an auto
+  level and the lead answered since the person's line, each under who answered, with Overturn
+  where the server still takes one. Overturn opens a field, "What should its task hear?", and
+  sends on its second press. Then what failed, with Open, and what merged. The line is kept by the
+  server for the person, so every device lists the same; it moves on a look an hour or more after
+  the last. `W` opens the page. Its dock is "Start with <first turn>" and Open History.
 
 On a phone the reader fills the screen, and its dock's All opens the list as a sheet; `/?list=all`
 with no turn shows the list alone. The phone's top bar holds the factory name, a link

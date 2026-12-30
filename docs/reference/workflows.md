@@ -76,6 +76,7 @@ Each `[[steps]]` entry takes these keys.
 | `proof` | table | no | Model steps only: the proof the daemon checks before it accepts an outcome, by outcome. `gate-passed`: the factory's `gate` passed at the head of the task's branch. Such as `{ passed = "gate-passed" }`. Without it, every outcome is the agent's word. |
 | `question` | string | no | What a human step's ask says, the step's id when unset. It may name fields of the task's event, as `{pull_request}` does, and as `command` does. |
 | `record` | string | no | Model steps only: the factory's command that records evidence after the step's result, relative to the factory folder. It must be an executable file inside the folder. The daemon runs it in a checkout of the result's commit, and admits the files it writes as the result's items. Nothing records evidence when unset. |
+| `record_before` | boolean | no | Steps with `record` only: whether the `record` command also runs before the change, in a checkout of the merge-base of the result's commit and the repository's default branch. Each item it makes there is the before of the item of the same file name at the result's commit. The task's worktree is never used. False when unset. |
 | `run` | string | no | The command a `run` action runs with `sh -c`. A `run` action needs it. |
 | `secrets` | array of strings | no | `run` actions and steps with `record` only: the secrets of `factory.toml` that the step's `run` command or `record` command gets, by name, each under its `as` variable. Unset, they get none. |
 | `skills` | array of strings | no | Model steps with an `agent` only, not a cloud agent or one with `session = "shared"`: the skills the step's runs get, by name, in place of the agent's `skills`, which it may only narrow. `[]` gives none; the agent's `skills` when unset. A run carries its process into the next step only when both steps have the same `skills`. |
@@ -93,6 +94,7 @@ More on each key:
 - `skills`: [skills.md](../daemon/skills.md#skills-per-step)
 - `checkout`: [How to check a change in a detached checkout](../checking-a-change-in-a-detached-checkout.md)
 - `record`: [evidence.md](../daemon/evidence.md)
+- `record_before`: [evidence.md](../daemon/evidence.md#before-and-after)
 - `question`: [Fields of the task's event](#fields-of-the-tasks-event)
 - `command`: [`[asks.targets]`](factory.md#asks), [Runbooks](#runbooks)
 - `secrets`: [`factory.toml`](factory.md#secretsname), [secrets.md](../daemon/secrets.md)
@@ -491,6 +493,8 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` step `<id>`: `budget` needs prices.toml, which turns the step's tokens into dollars `` | A `budget` in a factory without `prices.toml` |
 | `` step `<id>`: only a model step has a `budget` `` | A `budget` on a human or code step |
 | `` step `<id>`: only a model step has a `record` command `` | A `record` on a human or code step |
+| `` step `<id>`: only a model step has `record_before = true` `` | `record_before = true` on a human or code step |
+| `` step `<id>`: `record_before = true` needs a `record` command `` | `record_before = true` on a model step without `record` |
 | `` step `<id>`: only a model step has `attach = true` `` | `attach = true` on a human or code step |
 | `` step `<id>`: `attach = true` needs `[runs] attach` in the factory's settings `` | `attach = true` in a factory without a `[runs] attach` command |
 | `` step `<id>`: only a model step has `brief = false` `` | `brief = false` on a human or code step |

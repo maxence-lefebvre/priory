@@ -263,6 +263,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     }
     let mut summarizing = Vec::new();
     crate::guide::adopt(&db, &home)?;
+    crate::preview::adopt(&db, &home)?;
     let mut guiding = None;
     let mut stalls = Stalls::default();
     let mut export = factory.otlp().map(|endpoint| Export {
@@ -276,6 +277,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut recipes = crate::recipe::Running::default();
     let mut probes = crate::connectors::Probes::default();
     let mut records = crate::evidence::Records::default();
+    let mut previews = crate::preview::Previews::default();
     let mut posts = crate::reviews::Posts::default();
     let mut deliveries = deliver::adopt(&db)?;
     let mut attaching = Vec::new();
@@ -603,6 +605,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         ticks::phase("evidence");
         ticks::profiled_part("evidence::tick");
         crate::evidence::tick(&mut db, factory, &home, &mut records)?;
+        crate::preview::tick(&mut db, factory, &home, &scope, &mut previews)?;
         ticks::profiled_part("reviews::post");
         crate::reviews::post(&mut db, &home, &mut posts)?;
         if runtime::stopping() {

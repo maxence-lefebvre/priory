@@ -4,10 +4,10 @@ use super::{
     Agent, AutoAnswer, BANDS, Backend, BatchDefaults, BlockerCloses, CloudwatchWebhook, Consult,
     DESK_REPEAT, DIALOG_TIMEOUT, Decision, EventLog, Factory, Fair, FigmaWebhook, GithubWebhook,
     HoneycombWebhook, IntercomWebhook, JAM_AFTER, LINKS, LinearWebhook, Link, Moment,
-    PATTERN_LEAST, REVIEW_LIMIT_NOTICE, Recipe, RequestDefaults, Resume, Review, Sandbox, Search,
-    SentryWebhook, Serve, SlackShortcut, Sweep, Telemetry, Upgrade, VIEWS, View, app_token_env,
-    cloudwatch_secret_env, figma_secret_env, honeycomb_secret_env, intercom_secret_env,
-    linear_secret_env, secret_env, sentry_secret_env, token_env,
+    PATTERN_LEAST, Preview, REVIEW_LIMIT_NOTICE, Recipe, RequestDefaults, Resume, Review, Sandbox,
+    Search, SentryWebhook, Serve, SlackShortcut, Sweep, Telemetry, Upgrade, VIEWS, View,
+    app_token_env, cloudwatch_secret_env, figma_secret_env, honeycomb_secret_env,
+    intercom_secret_env, linear_secret_env, secret_env, sentry_secret_env, token_env,
 };
 use crate::lanes::Lanes;
 use std::collections::BTreeMap;
@@ -343,6 +343,11 @@ impl Factory {
     /// The HTTP server's settings; none listens nowhere.
     pub fn serve(&self) -> Option<&Serve> {
         self.settings.as_ref()?.value.serve.as_ref()
+    }
+
+    /// The preview's settings; none runs when unset.
+    pub fn preview(&self) -> Option<&Preview> {
+        self.settings.as_ref()?.value.preview.as_ref()
     }
 
     /// The views Priory ships, each replaced by the factory's view of the same name, and the

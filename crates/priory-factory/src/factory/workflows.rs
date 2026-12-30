@@ -201,6 +201,12 @@ pub struct Step {
     /// runs it in a checkout of the result's commit, and admits the files it writes as the result's
     /// items. Nothing records evidence when unset.
     pub record: Option<PathBuf>,
+    /// Steps with `record` only: whether the `record` command also runs before the change, in a
+    /// checkout of the merge-base of the result's commit and the repository's default branch. Each
+    /// item it makes there is the before of the item of the same file name at the result's commit.
+    /// The task's worktree is never used. False when unset.
+    #[serde(default)]
+    pub record_before: bool,
     /// Model steps only, debate steps included: whether each new run of the step runs the factory's
     /// `[runs] attach` command, which opens the run where a person can watch it. False when unset.
     #[serde(default)]

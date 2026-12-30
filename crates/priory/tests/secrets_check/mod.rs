@@ -207,3 +207,21 @@ fn a_staged_table_without_secrets_fails() {
         outcome.stderr
     );
 }
+
+#[test]
+fn a_preview_that_names_an_undeclared_secret_names_the_preview_line() {
+    let factory = format!(
+        "{SECRETS}\n[preview]\ncommand = \"preview\"\nlisten = \"127.0.0.1:7350\"\nsecrets = [\"missing\"]\n"
+    );
+
+    let outcome = checked("preview-named", &factory, &agent("\"review\""));
+
+    assert_eq!(outcome.code, 1);
+    assert!(
+        outcome.stderr.contains(
+            "factory.toml:11: `[preview]` names secret `missing`, which `factory.toml` does not declare\n"
+        ),
+        "{}",
+        outcome.stderr
+    );
+}

@@ -180,6 +180,7 @@ Each command whose line only a person sends, with no token in its environment, r
 | `priory label` | refused | exit 1 |
 | `priory move` | refused | exit 1 |
 | `priory overturn` | refused | exit 1 |
+| `priory preview` | refused | exit 1 |
 | `priory release` | refused | exit 1 |
 | `priory report pick` | refused | exit 1 |
 | `priory report reopen` | refused | exit 1 |

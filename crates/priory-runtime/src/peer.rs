@@ -849,6 +849,25 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_app_its_cleared_child_and_an_orphan_in_its_scope_are_no_persons() {
+        let proc = daemon("preview");
+        let app = scope("priory-preview-1");
+        proc.process(30, 10, &["PRIORY_COMMAND=preview", "PATH=/bin"], &app)
+            .process(31, 30, &[], &app)
+            .process(32, 1, &[], &app);
+        let refused = |pid| proc.marker(pid, 10);
+        assert_eq!(refused(30).as_deref(), Some("it sets PRIORY_COMMAND"));
+        assert_eq!(
+            refused(31).as_deref(),
+            Some("a parent process sets PRIORY_COMMAND")
+        );
+        assert_eq!(
+            refused(32).as_deref(),
+            Some("it runs in priory-agents.slice")
+        );
+    }
+
+    #[test]
     fn the_walk_reads_past_a_parent_it_cannot_read() {
         let proc = daemon("undumpable");
         // A run's shell starts a non-dumpable process, whose child clears its environment.
