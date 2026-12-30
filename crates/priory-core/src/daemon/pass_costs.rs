@@ -291,6 +291,89 @@ fn pass_costs() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// How many builds wait for memory in `gate_costs`, each in a task with a live run.
+const WAITING: i64 = 20;
+
+/// The signals phase of a pass in which `WAITING` commands each poll their waiting grant once, on
+/// the seeded state with `WAITING` more live runs. Run it as `pass_costs`, with `gate_costs`.
+#[test]
+#[ignore = "seeds 300,000 inbox rows: run it by name, in a release build"]
+fn gate_costs() {
+    assert!(
+        std::env::var_os("TMUX_TMPDIR").is_some() && std::env::var_os("TMUX").is_none(),
+        "unset TMUX and set TMUX_TMPDIR to an empty folder, so the pass asks no tmux server of this machine"
+    );
+    let dir = std::env::temp_dir().join(format!("priory-gate-costs-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("workflows")).unwrap();
+    fs::write(dir.join("factory.toml"), "name = \"t\"\n").unwrap();
+    fs::write(dir.join("workflows/w.toml"), workflow(&["a"])).unwrap();
+    let factory = priory_factory::rules::validated(&dir).unwrap();
+    let (mut db, _, seeded) = state(&dir);
+    let pid = std::process::id();
+    let first: i64 = db
+        .query_row("SELECT max(id) + 1 FROM tasks", [], |row| row.get(0))
+        .unwrap();
+    // Each grant asks for more than the machine has, so it waits, and this process holds it.
+    db.execute_batch(&format!(
+        "WITH RECURSIVE n (i) AS (SELECT {first} UNION ALL SELECT i + 1 FROM n
+           WHERE i < {first} + {WAITING} - 1)
+         INSERT INTO tasks (id, key, workflow, step, state, trigger, source, repo)
+           SELECT i, 'cli:gate-' || i, 'w', 'a', 'running', 'cli', 'gate-' || i, 'acme/shop' FROM n;
+         INSERT INTO runs (task, step, agent, tmux, session)
+           SELECT id, 'a', 'implementer', 'priory-gate', 'gate-' || id FROM tasks WHERE id >= {first};
+         INSERT INTO grants (bytes, pid, started, task, command, created)
+           SELECT 1 << 50, {pid}, {started}, id, 'cargo build',
+             strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-600 seconds')
+           FROM tasks WHERE id >= {first};",
+        started = memory::start_time(pid).unwrap(),
+    ))
+    .unwrap();
+    let grants: Vec<i64> = db
+        .prepare("SELECT id FROM grants ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let trace = Trace {
+        factory: &factory,
+        revision: None,
+        machine: None,
+        runner: None,
+        usage: |_, _| None,
+    };
+    let kit = crate::kit::Fetchers::new(&db, &factory, &dir).unwrap();
+    // This process is the daemon, so its lines come from a person.
+    let peer = Peer::Process(pid);
+    let polls = |db: &mut Connection| {
+        for grant in &grants {
+            let line = json!({ "memory": "poll", "grant": grant }).to_string();
+            let line = runtime::envelope(&line);
+            take(db, &line, peer, &trace, None, kit.current()).unwrap();
+        }
+    };
+    let phases = [
+        timed(
+            &mut db,
+            "signals: the first poll of each waiting build",
+            polls,
+        ),
+        timed(&mut db, "signals: the next poll of each", polls),
+    ];
+    println!(
+        "speed {}",
+        json!({
+            "bench": "gate",
+            "seeded": seeded,
+            "waiting": WAITING,
+            "phases": phases.iter().map(Phase::json).collect::<Vec<_>>(),
+        })
+    );
+    drop(db);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The pass's database steps on `db`, the state at `path`, with the factory of `dir`, each timed
 /// as a phase.
 pub(super) fn pass(db: &mut Connection, path: &Path, dir: &Path, factory: &Factory) -> Vec<Phase> {

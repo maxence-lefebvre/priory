@@ -8,8 +8,9 @@
 //! daemon's own loop on it in this process. After `QUIET_WARM` seconds, 30 by default, the start's
 //! catch-ups are done, and it counts `QUIET_FOR` seconds, 60 by default: the passes, the CPU time
 //! of the process, the bytes it read, and each part's time, statements and bytes. `QUIET_SKIP=1`
-//! gives the factory `[daemon] skip_quiet`, and `QUIET_SLOW=1` prints each statement of 2 ms or more. The last line, `speed {...}`, holds the same numbers
-//! as JSON. It sets the process's own `PRIORY_*` and `HERDR_*` variables, so it runs by itself.
+//! gives the factory `[daemon] skip_quiet`, and `QUIET_SLOW=1` prints each statement of 2 ms or more.
+//! `QUIET_RUNS=N` makes N of the live runs report progress, one each second in turn, as
+//! `priory progress` does. The last line, `speed {...}`, holds the same numbers as JSON. It sets the process's own `PRIORY_*` and `HERDR_*` variables, so it runs by itself.
 
 use super::test_support::{Counts, seed, workflow};
 use super::*;
@@ -116,6 +117,10 @@ fn quiet_costs() {
     if std::env::var_os("QUIET_SLOW").is_some() {
         state::SLOW.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    let runs: i64 = std::env::var("QUIET_RUNS").map_or(0, |runs| runs.parse().unwrap());
+    if runs > 0 {
+        report_progress(&path, runs);
+    }
     let tasks = counts.tasks;
     let measured = dir.clone();
     std::thread::spawn(move || {
@@ -128,7 +133,9 @@ fn quiet_costs() {
         let profile = ticks::take_profile();
         let ((own, children), read) = (cpu(), read() - read_before);
         let (own, children) = (own - cpu_before.0, children - cpu_before.1);
-        report(tasks, skip, window, passes, own, children, read, profile);
+        report(
+            tasks, skip, runs, window, passes, own, children, read, profile,
+        );
         // The daemon's stop ends the process, so the report and the cleanup come first.
         fs::remove_dir_all(&measured).unwrap();
         std::process::exit(0);
@@ -136,11 +143,37 @@ fn quiet_costs() {
     serve(&factory, false, metrics::Pending::default()).unwrap();
 }
 
+/// Makes `runs` of the seed's live runs report progress through the daemon's socket, one each
+/// second in turn, from the start on.
+fn report_progress(path: &Path, runs: i64) {
+    let db = state::open_at(path).unwrap();
+    let live: Vec<i64> = db
+        .prepare("SELECT DISTINCT task FROM runs WHERE ended IS NULL ORDER BY task LIMIT ?1")
+        .unwrap()
+        .query_map([runs], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(live.len() as i64, runs, "the seed has {runs} live runs");
+    let home = runtime::home();
+    std::thread::spawn(move || {
+        for said in 0.. {
+            std::thread::sleep(Duration::from_secs(1));
+            let task = live[said % live.len()];
+            let progress = json!({ "latestChange": format!("change {said}") });
+            let line = serde_json::to_string(&crate::progress::Put { task, progress }).unwrap();
+            // The daemon may still be starting: a refused line is retried with the next one.
+            let _ = runtime::call_through_restart(&home, &line, runtime::REPLY);
+        }
+    });
+}
+
 /// Prints a minute of a quiet daemon: its passes, CPU time, bytes read and parts.
 #[allow(clippy::too_many_arguments)]
 fn report(
     tasks: i64,
     skip: bool,
+    runs: i64,
     window: Duration,
     passes: usize,
     own: Duration,
@@ -152,7 +185,7 @@ fn report(
     let share = own.as_secs_f64() / window.as_secs_f64() * 100.0;
     let theirs = children.as_secs_f64() / window.as_secs_f64() * 100.0;
     println!(
-        "{tasks} tasks, skip_quiet {skip}: {:.0} passes, {:.2} s of CPU ({share:.2} % of a core, \
+        "{tasks} tasks, {runs} runs reporting, skip_quiet {skip}: {:.0} passes, {:.2} s of CPU ({share:.2} % of a core, \
          and {theirs:.2} % in the commands it ran), {:.1} MB read a minute",
         passes as f64 * minute,
         own.as_secs_f64() * minute,
@@ -179,7 +212,7 @@ fn report(
     println!(
         "speed {}",
         json!({
-            "bench": "quiet", "tasks": tasks, "skip_quiet": skip,
+            "bench": "quiet", "tasks": tasks, "runs": runs, "skip_quiet": skip,
             "passes": passes as f64 * minute, "cpu_s": own.as_secs_f64() * minute,
             "core_percent": share, "commands_core_percent": theirs,
             "read_bytes": read as f64 * minute, "parts": rows,

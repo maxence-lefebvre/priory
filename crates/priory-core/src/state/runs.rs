@@ -655,6 +655,18 @@ pub(crate) fn block(
     reason: &str,
 ) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    block_in(&tx, trace, task, ended_as, reason)?;
+    tx.commit()
+}
+
+/// [`block`] inside `tx`, for a caller that commits more with it.
+pub(crate) fn block_in(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    ended_as: &str,
+    reason: &str,
+) -> rusqlite::Result<()> {
     let live = tx
         .query_row(
             "SELECT id FROM runs WHERE task = ?1 AND ended IS NULL",
@@ -664,8 +676,8 @@ pub(crate) fn block(
         .optional()?;
     if let Some(run) = live {
         // The step goes on after a resume, so the turn cut short still counts toward it.
-        crate::trace::account(&tx, trace, run, None)?;
-        requeue_unready(&tx, run)?;
+        crate::trace::account(tx, trace, run, None)?;
+        requeue_unready(tx, run)?;
     }
     tx.execute(
         &format!("UPDATE runs SET ended = {NOW}, ended_as = ?2 WHERE task = ?1 AND ended IS NULL"),
@@ -678,7 +690,7 @@ pub(crate) fn block(
          WHERE id = ?1",
         params![task, reason, live.is_some(), WITHOUT_ENVRC],
     )?;
-    tx.commit()
+    Ok(())
 }
 
 /// How many tasks are queued or ready to start a run.

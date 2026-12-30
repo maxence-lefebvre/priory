@@ -11,6 +11,14 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+mod head;
+mod parked;
+mod taken;
+
+pub(crate) use head::waits_for_log;
+pub(crate) use parked::{answer, park, release_all};
+pub(crate) use taken::{Taken, forget, gate_now};
+
 /// A message from `priory memory acquire`, which waits for a memory grant by polling.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(tag = "memory", rename_all = "lowercase")]
@@ -28,6 +36,10 @@ pub enum Gate {
         /// How many seconds the command waited, when it gives up at the factory's limit.
         #[serde(default)]
         waited: Option<u64>,
+        /// Whether the command waits for the reply until its grant is held, up to `parked::PARK`.
+        /// A command from before it polls again at once.
+        #[serde(default)]
+        wait: bool,
     },
     /// Hands a held grant to the command's process `pid`, so it holds while the command runs even
     /// when `acquire` dies.
@@ -103,7 +115,7 @@ pub(crate) fn gate(
     factory: &Factory,
     share: &Share,
     give_up_after: Option<Duration>,
-    room: impl FnOnce() -> Result<Room, String>,
+    taken: &mut Taken,
 ) -> rusqlite::Result<Result<String, String>> {
     if let Gate::Release { grant } | Gate::Run { grant, .. } | Gate::Poll { grant, .. } = gate
         && let Some(refused) = foreign(db, sender, *grant)?
@@ -131,12 +143,13 @@ pub(crate) fn gate(
                 [grant],
             )?;
             tx.commit()?;
+            // Its command takes memory from now on: the next line reads the room and it together.
+            taken.forget();
             Ok(Ok(format!("{grant} held")))
         }
-        Gate::Poll { grant, waited } => {
-            let room = room();
-            let measured = room.is_ok();
-            let reply = reply(db, *grant, factory, share, room)?;
+        Gate::Poll { grant, waited, .. } => {
+            let measured = taken.room().is_ok();
+            let reply = reply(db, *grant, factory, share, taken)?;
             match (waited, give_up_after, &reply) {
                 (_, _, Ok(state)) if state.ends_with(" held") => Ok(reply),
                 (Some(waited), Some(limit), _) if *waited >= limit.as_secs() => {
@@ -189,9 +202,9 @@ pub(crate) fn gate(
                 )
                 .optional()?;
             if let Some(grant) = asked {
-                return reply(db, grant, factory, share, room());
+                return reply(db, grant, factory, share, taken);
             }
-            let room = match room() {
+            let room = match taken.room() {
                 Ok(room) => room,
                 Err(error) => return Ok(Err(format!("cannot measure room: {error}"))),
             };
@@ -203,7 +216,7 @@ pub(crate) fn gate(
                 )));
             }
             // A killed waiter that no tick reclaimed yet must leave its lapse before this one takes it.
-            reclaim(db)?;
+            reclaim_in(db, taken)?;
             let tx = db.transaction()?;
             tx.execute(
                 "DELETE FROM lapses WHERE lapsed < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)",
@@ -229,7 +242,7 @@ pub(crate) fn gate(
                 params![task, command, *bytes as i64],
             )?;
             tx.commit()?;
-            reply(db, grant, factory, share, Ok(room))
+            reply(db, grant, factory, share, taken)
         }
     }
 }
@@ -308,20 +321,12 @@ fn reply(
     grant: i64,
     factory: &Factory,
     share: &Share,
-    room: Result<Room, String>,
+    taken: &mut Taken,
 ) -> rusqlite::Result<Result<String, String>> {
-    reclaim(db)?;
-    if let Ok(room) = &room {
-        let now: String =
-            db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |row| {
-                row.get(0)
-            })?;
-        admit(db, factory, share, room, &now, &MEASURED)?;
-    }
+    let room = admit_now(db, factory, share, taken)?;
     let state: Option<String> = db
-        .query_row("SELECT state FROM grants WHERE id = ?1", [grant], |row| {
-            row.get(0)
-        })
+        .prepare_cached("SELECT state FROM grants WHERE id = ?1")?
+        .query_row([grant], |row| row.get(0))
         .optional()?;
     Ok(match (state, room) {
         (Some(state), _) if state == "held" => Ok(format!("{grant} held")),
@@ -332,6 +337,25 @@ fn reply(
 }
 
 const GB: f64 = (1u64 << 30) as f64;
+
+/// Reclaims the grants whose holders are gone, then grants what fits now, in the room `taken`
+/// measured, which it returns. An unmeasured room grants nothing.
+fn admit_now(
+    db: &Connection,
+    factory: &Factory,
+    share: &Share,
+    taken: &mut Taken,
+) -> rusqlite::Result<Result<Room, String>> {
+    reclaim_in(db, taken)?;
+    let room = taken.room();
+    if let Ok(room) = &room {
+        let now: String = db
+            .prepare_cached("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')")?
+            .query_row([], |row| row.get(0))?;
+        admit(db, factory, share, room, &now, taken)?;
+    }
+    Ok(room)
+}
 
 /// Ends a grant. A task's grant that still waits leaves its request time to a retry of its command.
 fn end(db: &Connection, grant: i64) -> rusqlite::Result<()> {
@@ -348,15 +372,23 @@ fn end(db: &Connection, grant: i64) -> rusqlite::Result<()> {
 
 /// Removes the grants whose holder process is gone, so a killed holder frees its memory.
 pub(crate) fn reclaim(db: &Connection) -> rusqlite::Result<()> {
-    reclaim_by(db, &started_each)
+    reclaim_by(db, &mut started_each)
+}
+
+/// As `reclaim`, with the start times `taken` read in its pass.
+fn reclaim_in(db: &Connection, taken: &mut Taken) -> rusqlite::Result<()> {
+    reclaim_by(db, &mut |pids| taken.starts(pids))
 }
 
 /// When each process started, as `started` says it.
 type Starts = BTreeMap<u32, Result<Option<i64>, String>>;
 type Started<'a> = &'a dyn Fn(&BTreeSet<u32>) -> Starts;
 
-fn reclaim_by(db: &Connection, started: Started) -> rusqlite::Result<()> {
-    let mut statement = db.prepare("SELECT id, pid, started FROM grants")?;
+fn reclaim_by(
+    db: &Connection,
+    started: &mut dyn FnMut(&BTreeSet<u32>) -> Starts,
+) -> rusqlite::Result<()> {
+    let mut statement = db.prepare_cached("SELECT id, pid, started FROM grants")?;
     let grants = statement
         .query_map([], |row| {
             Ok((
@@ -525,42 +557,27 @@ const RELEASE: &str = "-1800 seconds";
 /// How long a timed-out grant's request time waits for a retry of its command.
 const LAPSE: &str = "-3600 seconds";
 
-/// What the prediction past `STARVING` measures.
-struct Uses<'a> {
+/// How the gate measures: the room, when each process started, and the memory of a holder's
+/// process tree and of a live run.
+pub(crate) struct Uses<'a> {
+    pub room: &'a dyn Fn() -> Result<Room, String>,
+    pub started: Started<'a>,
     /// The memory of a process and its descendants, except those it already counted in the set.
-    tree: &'a dyn Fn(u32, &mut BTreeSet<u32>) -> u64,
+    pub tree: &'a dyn Fn(u32, &mut BTreeSet<u32>) -> u64,
     /// The memory a live run uses, by its id, tmux session and harness session.
-    run: &'a dyn Fn(i64, &str, &str) -> Option<u64>,
+    pub run: &'a dyn Fn(i64, &str, &str) -> Option<u64>,
+}
+
+fn measured_room() -> Result<Room, String> {
+    priory_runtime::room::measure(&priory_runtime::runtime::home())
 }
 
 const MEASURED: Uses = Uses {
+    room: &measured_room,
+    started: &started_each,
     tree: &priory_runtime::room::tree,
     run: &crate::usage::memory,
 };
-
-/// What one `admit` pass measured, each holder and each run once and only when it is needed.
-struct Measured<'a> {
-    uses: &'a Uses<'a>,
-    seen: BTreeSet<u32>,
-    trees: BTreeMap<i64, u64>,
-    runs: BTreeMap<i64, Option<u64>>,
-}
-
-impl Measured<'_> {
-    fn tree(&mut self, grant: i64, pid: u32) -> u64 {
-        *self
-            .trees
-            .entry(grant)
-            .or_insert_with(|| (self.uses.tree)(pid, &mut self.seen))
-    }
-
-    fn run(&mut self, run: i64, tmux: &str, session: &str) -> Option<u64> {
-        *self
-            .runs
-            .entry(run)
-            .or_insert_with(|| (self.uses.run)(run, tmux, session))
-    }
-}
 
 /// Grants waiting grants in request order while each fits beside the live runs and held grants, at
 /// the time `now`. A grant does not count its own run's promise, which would make it wait for that
@@ -568,15 +585,18 @@ impl Measured<'_> {
 /// Once it has waited past `PATIENCE`, later grants that fit go first, and it keeps its place ahead
 /// of them for the next room. Past `STARVING`, it holds them back again while the
 /// held grants within `RELEASE` would make it fit by ending.
+///
+/// The queue's head that waits for room goes before the grants of tasks behind it in start order,
+/// as `head::holds_back` says.
 fn admit(
     db: &Connection,
     factory: &Factory,
     share: &Share,
     room: &Room,
     now: &str,
-    uses: &Uses,
+    taken: &mut Taken,
 ) -> rusqlite::Result<()> {
-    let mut statement = db.prepare(
+    let mut statement = db.prepare_cached(
         "SELECT id, bytes, task, created <= strftime('%Y-%m-%dT%H:%M:%SZ', ?1, ?2),
            created <= strftime('%Y-%m-%dT%H:%M:%SZ', ?1, ?3)
          FROM grants WHERE state = 'waiting' ORDER BY created, id",
@@ -592,26 +612,50 @@ fn admit(
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let measured = RefCell::new(Measured {
-        uses,
-        seen: BTreeSet::new(),
-        trees: BTreeMap::new(),
-        runs: BTreeMap::new(),
-    });
-    for (id, bytes, task, overdue, starving) in waiting {
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let head = head::read(db, factory, now)?;
+    let taken = RefCell::new(taken);
+    let mut queue = head::Queue::new(db, head, now)?;
+    // What all but each task's runs promise, and with None all of them, until a grant changes it.
+    let promises = RefCell::new(BTreeMap::<Option<i64>, u64>::new());
+    let promised_to = |task: Option<i64>| -> rusqlite::Result<u64> {
+        if let Some(promised) = promises.borrow().get(&task) {
+            return Ok(*promised);
+        }
         let promised = state::promised_with(
             db,
             factory,
             task,
             Grants::All,
-            |run, tmux, session| measured.borrow_mut().run(run, tmux, session),
-            |grant, pid| measured.borrow_mut().tree(grant, pid),
+            |run, tmux, session| taken.borrow_mut().run(run, tmux, session),
+            |grant, pid| taken.borrow_mut().tree(grant, pid),
         )?
         .memory;
+        promises.borrow_mut().insert(task, promised);
+        Ok(promised)
+    };
+    for (id, bytes, task, overdue, starving) in waiting {
+        let promised = promised_to(task)?;
+        if queue.waits_behind(task)
+            && queue.holds_back(
+                db,
+                factory,
+                share,
+                room,
+                now,
+                &taken,
+                promised_to(None)?,
+                bytes,
+            )?
+        {
+            continue;
+        }
         if !room::fits(room, share, promised, bytes) {
             if !overdue
                 || (starving && {
-                    let (room, promised) = released(db, factory, room, now, task, &measured)?;
+                    let (room, promised) = released(db, factory, room, now, task, &taken)?;
                     room::fits(&room, share, promised, bytes)
                 })
             {
@@ -619,10 +663,10 @@ fn admit(
             }
             continue;
         }
-        db.execute(
-            "UPDATE grants SET state = 'held', granted = ?2 WHERE id = ?1",
-            params![id, now],
-        )?;
+        db.prepare_cached("UPDATE grants SET state = 'held', granted = ?2 WHERE id = ?1")?
+            .execute(params![id, now])?;
+        queue.granted();
+        promises.borrow_mut().clear();
     }
     Ok(())
 }
@@ -635,10 +679,10 @@ fn released(
     room: &Room,
     now: &str,
     task: Option<i64>,
-    measured: &RefCell<Measured>,
+    taken: &RefCell<&mut Taken>,
 ) -> rusqlite::Result<(Room, u64)> {
     // A nested grant is the newer one, so its processes count for it and not for its parent's.
-    let mut statement = db.prepare(
+    let mut statement = db.prepare_cached(
         "SELECT bytes, pid, task, id FROM grants
          WHERE state = 'held' AND granted > strftime('%Y-%m-%dT%H:%M:%SZ', ?1, ?2)
          ORDER BY id DESC",
@@ -650,7 +694,7 @@ fn released(
     while let Some(row) = held.next()? {
         let bytes = row.get::<_, i64>(0)? as u64;
         let id = row.get(3)?;
-        let used = measured.borrow_mut().tree(id, row.get(1)?);
+        let used = taken.borrow_mut().tree(id, row.get(1)?);
         releasable.insert(id);
         // Copied-on-write pages count once per process, so a tree can sum to more than it holds.
         returned += used.min(bytes);
@@ -658,22 +702,22 @@ fn released(
             *of_tasks.entry(task).or_default() += used;
         }
     }
-    let mut statement = db.prepare("SELECT id, task FROM runs WHERE ended IS NULL")?;
+    let mut statement = db.prepare_cached("SELECT id, task FROM runs WHERE ended IS NULL")?;
     let tasks = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<BTreeMap<i64, i64>>>()?;
     // A build runs inside its run's scope, so its end gives the run its unused promise back.
     let ended = Grants::Except(&releasable);
     let used = |run, tmux: &str, session: &str| {
-        let used = measured.borrow_mut().run(run, tmux, session)?;
+        let used = taken.borrow_mut().run(run, tmux, session)?;
         let build = tasks.get(&run).and_then(|task| of_tasks.get(task));
         Some(used.saturating_sub(*build.unwrap_or(&0)))
     };
-    let tree = |grant, pid| measured.borrow_mut().tree(grant, pid);
+    let tree = |grant, pid| taken.borrow_mut().tree(grant, pid);
     let promised = state::promised_with(db, factory, task, ended, used, tree)?.memory;
     let room = Room {
         memory_free: room.memory_free.saturating_add(returned),
-        ..*room
+        ..room.clone()
     };
     Ok((room, promised))
 }
@@ -684,10 +728,10 @@ mod tests {
     use proptest::prelude::*;
     use std::cell::Cell;
 
-    const GB: u64 = 1 << 30;
+    pub(super) const GB: u64 = 1 << 30;
 
     /// 30 GB of memory with 19 GB free, and the default 90 % share, which keeps 3 GB free.
-    fn room() -> Room {
+    pub(super) fn room() -> Room {
         Room {
             memory_free: 19 * GB,
             memory_total: 30 * GB,
@@ -698,15 +742,39 @@ mod tests {
         }
     }
 
-    fn share() -> Share {
+    pub(super) fn share() -> Share {
         Share {
             memory: 0.9,
             cpu: 0.9,
         }
     }
 
+    fn test_room() -> Result<Room, String> {
+        Ok(room())
+    }
+
+    /// The gate's reads with the test machine's room.
+    const TEST: Uses = Uses {
+        room: &test_room,
+        started: &started_each,
+        tree: &priory_runtime::room::tree,
+        run: &crate::usage::memory,
+    };
+
+    /// `admit` with a pass's reads by `uses`.
+    fn admit(
+        db: &Connection,
+        factory: &Factory,
+        share: &Share,
+        room: &Room,
+        now: &str,
+        uses: &Uses,
+    ) -> rusqlite::Result<()> {
+        super::admit(db, factory, share, room, now, &mut Taken::new(uses))
+    }
+
     /// The daemon's clock in these tests.
-    const NOW: &str = "2026-11-23T12:00:00Z";
+    pub(super) const NOW: &str = "2026-11-23T12:00:00Z";
 
     fn admit_now(db: &Connection) {
         admit_using(db, 0);
@@ -724,6 +792,8 @@ mod tests {
         let mut room = room();
         room.memory_free -= held * gb * GB;
         let uses = Uses {
+            room: &test_room,
+            started: &started_each,
             tree: &|_, _| gb * GB,
             run: &|_, _, _| Some(0),
         };
@@ -741,7 +811,7 @@ mod tests {
         db.last_insert_rowid()
     }
 
-    fn states(db: &Connection) -> Vec<(u64, String)> {
+    pub(super) fn states(db: &Connection) -> Vec<(u64, String)> {
         let mut statement = db
             .prepare("SELECT bytes, state FROM grants ORDER BY id")
             .unwrap();
@@ -754,11 +824,11 @@ mod tests {
             .unwrap()
     }
 
-    fn held(gb: u64) -> (u64, String) {
+    pub(super) fn held(gb: u64) -> (u64, String) {
         (gb, "held".to_owned())
     }
 
-    fn wait(gb: u64) -> (u64, String) {
+    pub(super) fn wait(gb: u64) -> (u64, String) {
         (gb, "waiting".to_owned())
     }
 
@@ -969,6 +1039,8 @@ mod tests {
         let mut room = room();
         room.memory_free = 14 * GB;
         let uses = Uses {
+            room: &test_room,
+            started: &started_each,
             // Both grants' trees are the inner command's 4 GB.
             tree: &|pid, seen| if seen.insert(pid) { 4 * GB } else { 0 },
             run: &|_, _, _| Some(0),
@@ -1000,6 +1072,8 @@ mod tests {
             let mut room = room();
             room.memory_free = 14 * GB;
             let uses = Uses {
+                room: &test_room,
+                started: &started_each,
                 tree: &|_, _| 4 * GB,
                 // The run's scope holds its agent's 1 GB and the build's 4 GB.
                 run: &|_, _, _| Some(5 * GB),
@@ -1022,6 +1096,8 @@ mod tests {
         }
         let (trees, runs) = (Cell::new(0), Cell::new(0));
         let uses = Uses {
+            room: &test_room,
+            started: &started_each,
             tree: &|_, _| {
                 trees.set(trees.get() + 1);
                 2 * GB
@@ -1078,7 +1154,7 @@ mod tests {
             &Factory::default(),
             &share(),
             None,
-            || Ok(room()),
+            &mut Taken::new(&TEST),
         )
         .unwrap()
     }
@@ -1124,7 +1200,7 @@ mod tests {
     }
 
     /// A state with task 1 and its live run `s1`.
-    fn one_run() -> Connection {
+    pub(super) fn one_run() -> Connection {
         let db = state::memory();
         db.execute(
             "INSERT INTO tasks
@@ -1146,7 +1222,11 @@ mod tests {
     /// Polls `grant` as a command that waited `waited` seconds, where the limit is 10 minutes.
     fn poll(db: &mut Connection, grant: i64, waited: Option<u64>) -> String {
         let limit = Some(Duration::from_secs(600));
-        let poll = Gate::Poll { grant, waited };
+        let poll = Gate::Poll {
+            grant,
+            waited,
+            wait: false,
+        };
         gate(
             db,
             &poll,
@@ -1154,7 +1234,7 @@ mod tests {
             &Factory::default(),
             &share(),
             limit,
-            || Ok(room()),
+            &mut Taken::new(&TEST),
         )
         .unwrap()
         .unwrap()
@@ -1277,8 +1357,13 @@ mod tests {
         let poll = Gate::Poll {
             grant,
             waited: Some(600),
+            wait: false,
         };
         let limit = Some(Duration::from_secs(600));
+        let unmeasured = Uses {
+            room: &|| Err("no meter".to_owned()),
+            ..TEST
+        };
 
         let reply = gate(
             &mut db,
@@ -1287,7 +1372,7 @@ mod tests {
             &Factory::default(),
             &share(),
             limit,
-            || Err("no meter".to_owned()),
+            &mut Taken::new(&unmeasured),
         );
 
         assert_eq!(
@@ -1475,6 +1560,7 @@ mod tests {
             let poll = Gate::Poll {
                 grant,
                 waited: Some(u64::MAX),
+                wait: false,
             };
             assert_eq!(sent(&mut db, &run("s2"), poll), refused);
         }
@@ -1528,6 +1614,7 @@ mod tests {
             let poll = Gate::Poll {
                 grant,
                 waited: None,
+                wait: false,
             };
             assert_eq!(sent(&mut db, &sender, poll), Ok(format!("{grant} held")));
             let release = Gate::Release { grant };
@@ -1644,7 +1731,7 @@ mod tests {
                 &Factory::default(),
                 &share(),
                 None,
-                || Ok(room()),
+                &mut Taken::new(&TEST),
             )
             .unwrap_err();
             db.execute_batch("DROP TRIGGER refuse").unwrap();
@@ -1757,7 +1844,7 @@ mod tests {
     }
 
     fn reclaim_when(db: &Connection, told: Result<Option<i64>, String>) -> usize {
-        reclaim_by(db, &|pids| {
+        reclaim_by(db, &mut |pids| {
             pids.iter().map(|pid| (*pid, told.clone())).collect()
         })
         .unwrap();
@@ -1790,7 +1877,7 @@ mod tests {
             [(5 * GB) as i64],
         )
         .unwrap();
-        reclaim_by(&db, &|pids| {
+        reclaim_by(&db, &mut |pids| {
             assert_eq!(*pids, BTreeSet::from([1, 2]));
             Starts::from([(1, Err("unsure".to_owned())), (2, Ok(None))])
         })
