@@ -124,7 +124,7 @@ const WorkflowRows = memo(function WorkflowRows() {
           <span className="setchain" aria-label={`Steps: ${workflow.steps.map((step) => step.id).join(", then ")}`}>{workflow.steps.map((step, at) => <span key={step.id}>{at ? <Icon name="arrow-right" size="s13" /> : null}<span className="mono">{step.id}</span></span>)}</span>
         </SetRow>
       ))}
-      <More href="/menu/workflows">Open the flows, drawn step by step</More>
+      <More href="/menu/workflows">Open the workflows, drawn step by step</More>
     </>
   );
 });

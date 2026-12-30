@@ -472,6 +472,43 @@ fn a_real_jail_leaves_nothing_the_host_runs_and_hides_the_state_file() {
 }
 
 #[test]
+#[ignore = "needs bubblewrap"]
+fn a_real_jail_cannot_read_the_sealed_cases() {
+    let mut setup = Setup::new("jail-real-sealed");
+    real(&setup);
+    // What `priory cases seal` leaves outside every checkout: a mode 700 folder and its salt.
+    let sealed = setup.dir.join("sealed");
+    fs::create_dir_all(sealed.join("case")).unwrap();
+    fs::write(sealed.join("case/hidden.patch"), "the hidden test\n").unwrap();
+    fs::write(setup.dir.join("salt"), "0123456789abcdef0123456789abcdef\n").unwrap();
+    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o700)).unwrap();
+    let probe = format!(
+        "cat {sealed}/case/hidden.patch && echo read the sealed case\n\
+         ls {sealed} && echo listed the sealed folder\n\
+         cat {salt} && echo read the salt\n\
+         echo ran the probe\n",
+        sealed = sealed.display(),
+        salt = setup.dir.join("salt").display(),
+    );
+    let home = setup.dir.join("user").display().to_string();
+    let mut variables = VARIABLES.to_vec();
+    variables.push(("HOME", &home));
+
+    opened_after(&mut setup, &probe, &variables);
+
+    let probe = fs::read_to_string(setup.dir.join("fake/probe.log")).unwrap();
+    assert!(probe.contains("ran the probe"), "{probe}");
+    for read in [
+        "the hidden test",
+        "read the sealed case",
+        "listed the sealed folder",
+        "read the salt",
+    ] {
+        assert!(!probe.contains(read), "{read}\n{probe}");
+    }
+}
+
+#[test]
 fn a_jailed_run_keeps_the_clones_own_worktree_config() {
     let mut setup = Setup::new("jail-keeps-config");
     jailed(&setup);

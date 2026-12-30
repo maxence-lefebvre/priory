@@ -55,6 +55,7 @@ mod bench;
 mod benchmark_starter;
 mod budgets;
 mod carried_says;
+mod cases;
 mod checks;
 mod claimed_pull_requests;
 mod claims;

@@ -46,10 +46,22 @@ const dock = (html) => html.match(/<section class="steer".*$/)?.[0] ?? "";
 test("the head holds the state, key and title, then whose turn it is in the part that stays in view, and no tabs", (t) => {
   const html = head(t, { turn: { party: "you", why: "which cluster?" } });
   assert.match(html, /^<div class="ask task" id="task"><p class="ctx"><span class="tile warn sm" role="img" aria-label="blocked">.*<span class="mono">ENG-7<\/span>/);
-  assert.match(html, /<h1 class="question">Fix &lt;b&gt;it&lt;\/b&gt;<\/h1><\/div><div class="tstick"><div class="tturn"><svg class="mk you"[^>]*aria-label="Yours">.*<\/svg><p class="turn"><span class="party">Waits on you:<\/span> which cluster\?<\/p><\/div>/);
+  assert.match(html, /<h1 class="question">Fix &lt;b&gt;it&lt;\/b&gt;<\/h1><\/div><div class="tstick"><div class="tturn"><svg class="mk stopped"[^>]*aria-label="Stopped">.*<\/svg><p class="turn"><span class="party">Stopped:<\/span> which cluster\?<\/p><\/div>/);
   assert.match(html, /<p class="reason">waits on <a class="autolink"/, "a reason the turn does not already say stays");
   assert.doesNotMatch(head(t, { turn: { party: "world", why: "waits on #3" } }), /class="reason"/);
   assert.doesNotMatch(html, /class="jump"/);
+});
+
+test("a stopped task has one name and one age in Work's reader head and on its page", (t) => {
+  const since = new Date(Date.now() - 3 * 3600_000).toISOString();
+  const stopped = { turn: { party: "you", why: "the tests need the staging cluster", since }, since: new Date(Date.now() - 9 * 3600_000).toISOString() };
+  const reader = head(t, stopped);
+  const page = whole(t, stopped);
+  for (const html of [reader, page]) {
+    assert.match(html, /<span>Stopped<\/span><time[^>]*>3 h<\/time>/, "the state line names it Stopped, with the time since it stopped");
+    assert.doesNotMatch(html, /Waits on you|<span>blocked<\/span>/);
+  }
+  assert.match(reader, /<span class="party">Stopped:<\/span> the tests need the staging cluster/);
 });
 
 test("a title taken from the request's first line drops its Markdown heading marks", (t) => {
@@ -466,7 +478,7 @@ const REMOTE = { id: null, revision: undefined, key: "linear:ENG-262", runner: "
 test("another runner's task says its machine, acts through the log, answers its posted ask there with two taps, and draws no terminal pane", (t) => {
   const asks = [{ ...OPEN, id: "laptop:4", task: null, submissions: [], runner: "laptop" }];
   const html = draw(t, { ...REMOTE, asks });
-  assert.match(head(t, REMOTE), /<span>blocked<\/span><span>on laptop<\/span>/);
+  assert.match(head(t, REMOTE), /<span>Stopped<\/span>(<time[^>]*>[^<]*<\/time>)?<span>on laptop<\/span>/);
   assert.match(head(t, REMOTE), /<p class="note"><span>As laptop sent it, <time[^>]*>[^<]*<\/time>\.<\/span><\/p>/);
   assert.match(head(t, { ...REMOTE, dropped: { results: 3 } }), /\. Its older results, asks and steps are only on its runner\.<\/span><\/p>/);
   assert.deepEqual([...html.matchAll(/id="act-laptop:linear%3AENG-262-(\w+)"/g)].map(([, act]) => act), ["resume"], "Cancel and Release wait behind More");

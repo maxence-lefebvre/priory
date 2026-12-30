@@ -76,8 +76,9 @@ pub const GATEWAY_TYPES: &[&str] = &["priory.run.called"];
 /// The consumer whose cursor the gateway's role may move.
 pub const GATEWAY_CONSUMER: &str = "priory.gateway";
 
-/// The connections the intake's role may hold: the intake's one, and two spare for a restart.
-pub const INTAKE_CONNECTIONS: usize = 1 + 2;
+/// The connections the intake's role may hold: the poll's, the one its `pre` scripts publish on
+/// in turn, and one spare for a restart.
+pub const INTAKE_CONNECTIONS: usize = 2 + 1;
 
 /// The connections the gateway's role may hold: one per write worker, its read of the log each
 /// second, and one spare.

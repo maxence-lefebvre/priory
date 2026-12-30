@@ -246,3 +246,26 @@ fn give_held_a_task_held_after_a_key_its_new_runner_never_saw_end_stays_held() {
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(own(&b), ["held", reason], "no runner said #9 ended");
 }
+
+#[test]
+fn give_held_a_task_held_on_a_deploy_releases_itself_on_its_new_runner_after_the_deploy() {
+    use super::deploy_holds::{C, deploy_hold, hours_from_now, status};
+    let (a, b) = queued_on_a("give-deploy", &[1]);
+    deploy_hold(&a, &format!("owner/repo@{C}"), "1h");
+    logged(
+        &a,
+        "priory.task.held",
+        json!({ "key": KEY, "runner": "a", "state": "held" }),
+    );
+
+    give_to_b(&b);
+
+    let reason =
+        format!("held: check the error rate, waits for owner/repo {C} in production, then 1 h");
+    b.until_own_tasks(|rows| rows.iter().any(|row| row[1] == KEY && row[4] == "held"));
+    assert_eq!(own(&b), ["held", reason.as_str()]);
+    dropped_on_a(&a);
+
+    b.publish(&status(5, "success", &hours_from_now(-2), &[C]));
+    b.until_own_tasks(|rows| rows.iter().any(|row| row[1] == KEY && row[4] == "queued"));
+}

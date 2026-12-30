@@ -95,19 +95,8 @@ fn room(db: &Connection, factory: &Factory, now: &Now) -> rusqlite::Result<Optio
     };
     if waiting.values().any(|count| *count > 0)
         || crate::room::wait(measured, now.share, now.promised, crate::room::need(None)).is_some()
-        || crate::state::paused(db)?.is_some()
+        || held_back(db, factory)?.is_some()
     {
-        return Ok(None);
-    }
-    let usage = crate::plan_usage::verdicts(factory);
-    if usage
-        .iter()
-        .any(|(_, verdict)| matches!(verdict, crate::plan_usage::Verdict::Holds { .. }))
-    {
-        return Ok(None);
-    }
-    let book = crate::spend::Book::new(factory);
-    if crate::spend::at_cap(db, &book)?.contains(&crate::spend::Scope::Factory) {
         return Ok(None);
     }
     let (memory, disk, load, ceiling) = crate::room::left(measured, now.share, now.promised);
@@ -117,6 +106,26 @@ fn room(db: &Connection, factory: &Factory, now: &Now) -> rusqlite::Result<Optio
         "load": load,
         "ceiling": ceiling,
     })))
+}
+
+/// What holds every new task back on this runner, if anything: a pause, a usage cap or the
+/// factory's spend cap, as words after the runner's name.
+pub(super) fn held_back(db: &Connection, factory: &Factory) -> rusqlite::Result<Option<String>> {
+    if crate::state::paused(db)?.is_some() {
+        return Ok(Some("is paused".to_owned()));
+    }
+    let usage = crate::plan_usage::verdicts(factory);
+    if usage
+        .iter()
+        .any(|(_, verdict)| matches!(verdict, crate::plan_usage::Verdict::Holds { .. }))
+    {
+        return Ok(Some("meets a usage cap".to_owned()));
+    }
+    let book = crate::spend::Book::new(factory);
+    if crate::spend::at_cap(db, &book)?.contains(&crate::spend::Scope::Factory) {
+        return Ok(Some("meets the factory's spend cap".to_owned()));
+    }
+    Ok(None)
 }
 
 /// The lanes, triggers and batches this runner cannot start a new task of now.

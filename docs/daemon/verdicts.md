@@ -82,17 +82,20 @@ and the share of them that a label after that step end judged wrong
 ## The evidence step
 
 `priory improve evidence --workflow WORKFLOW` reads the last 30 days, or `--since`, and names the
-step whose tasks a label judged wrong most often. It counts a label at the step its `step_event`
+step whose wrong tasks luck explains least. It counts a label at the step its `step_event`
 names, so a verdict counts against the step that wrote the commented commit.
 
 1. It skips a step that an active improver task holds: one whose `--task` recorded
    `factory.improver.evidence` for it ([trace-schema.md](../trace-schema.md#factoryimproverevidence)).
 2. A step needs 6 tasks in the window, the fewest the sign test can call, and one task judged
    wrong. With none, it says `too few runs` and names no step.
-3. It compares the weakest step with the rest of the workflow: the chance of that many wrong tasks
-   if the step were as good as the rest. Under 0.05, the confidence is `high`. Under 0.2 it is
+3. For each step that has the tasks, it takes the chance that the workflow's wrong tasks, spread
+   at random over its steps' tasks, give that step as many wrong tasks or more. It multiplies that
+   chance by the number of steps it chose from, since the worst of many steps looks bad by luck
+   more often than one step does. It names the step with the smallest chance.
+4. Under 0.05, with 3 or more wrong tasks at the step, the confidence is `high`. Under 0.2 it is
    `medium`. Otherwise it says no step stands out, and names none.
-4. For the named step, it lists each run judged wrong there, with its labels, their evidence, the
+5. For the named step, it lists each run judged wrong there, with its labels, their evidence, the
    outcomes it took out of the step, and the failure patterns it matched. It then counts what the
    runs share.
 

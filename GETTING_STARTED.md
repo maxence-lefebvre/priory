@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/maxence-lefebvre/priory/main/instal
 priory --version
 ```
 
-The last command prints the version, such as `priory 1.3.160`. When `~/.local/bin` is not on your
+The last command prints the version, such as `priory 1.3.161`. When `~/.local/bin` is not on your
 `PATH`, the script says so. [How to install Priory](docs/installing-a-release.md) adds it, and
 also shows a build with Nix and a build from a clone.
 
@@ -128,7 +128,7 @@ runner is a file that describes one machine, and one machine needs none. When a 
 `priory check` prints the file, the line and what is wrong, and exits 1.
 
 `priory draw` prints the workflow as a Mermaid flowchart, with each step's decider and effect. To
-see it drawn, paste it into a Mermaid viewer, or open Flows in the web view after step 2.
+see it drawn, paste it into a Mermaid viewer, or open Workflows in the web view after step 2.
 Flows draws the workflow like this:
 
 ![The implement workflow. The model step implement leads to the human step approve-pr on passed, and to stop on failed. A person answers open, which leads to the code step open-pr, or stop. open-pr carries a padlock: it is irreversible and runs only after a person approved it. It leads to done on opened, and to stop on failed. A model's decisions are dashed arrows, a person's are thick solid arrows, and code's are thin dashed arrows.](docs/images/diagrams/workflow.svg)

@@ -57,6 +57,14 @@
           "description": "The task's key, such as `github:owner/name#42`.",
           "type": "string"
         },
+        "offer": {
+          "description": "The `id` of the `priory.task.offered` it answers, from the runner the offer names. The key\nmoves only at the owner's consent, an `ended` hold with outcome `moved`; until then the\nclaim wins only as a takeover would. Absent on every other claim.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "request": {
           "description": "The `id` of the task request the owner creates the task from.",
           "format": "uuid",

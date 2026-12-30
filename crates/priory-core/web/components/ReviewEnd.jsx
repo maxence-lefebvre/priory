@@ -304,6 +304,17 @@ const SentReview = memo(function SentReview({ review, pull, onRetry, retrying, r
  * `screenOf(id)` a screenshot's name, `pr` the pull request, `sender` from `useReviewSend`, and
  * `onBack` goes back to `backTo`, "description" or "diff", `top` the task's head, which stays above, and `strip` the undo strip, which sits over the foot.
  */
+/** The end gives its heading the focus once it opens, unless the person is typing in a field. */
+export function useHeadingFocus(list) {
+  useEffect(() => {
+    if (document.activeElement?.closest?.("input, textarea, select, [contenteditable]")) return;
+    const heading = list.current?.querySelector("h2");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }, [list]);
+}
+
 export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, writing, screenOf, pr, sender, onOpen, onBack, writes, readNote, ending, onEnding, onCarried, top = null, strip = null, backTo = "description" }) {
   // The summary and the written answer live in the page, so they outlive the end and an Undo.
   const summing = ending.summary != null;
@@ -313,6 +324,7 @@ export const ReviewEnd = memo(function ReviewEnd({ review, ask, drafts, head, wr
   const setText = (value) => onEnding((now) => ({ ...now, answer: typeof value === "function" ? value(now.answer) : value }));
   const [armed, setArmed] = useState(null);
   const list = useRef(null);
+  useHeadingFocus(list);
   const foot = useRef(null);
   const answerField = useRef(null);
   const summaryField = useRef(null);

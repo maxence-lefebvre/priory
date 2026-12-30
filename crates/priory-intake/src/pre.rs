@@ -51,6 +51,8 @@ pub struct Beside {
     // shortcut: grows by one id per event for the life of the process; prune ids older than the
     // start scan's window if a long-running intake ever needs it.
     decided: Mutex<HashSet<Uuid>>,
+    /// Held by the job that publishes, so the scripts take one of the log role's connections.
+    publishing: Mutex<()>,
 }
 
 impl Beside {
@@ -60,6 +62,7 @@ impl Beside {
             pool: Pool::new(scripts),
             log,
             decided: Mutex::new(HashSet::new()),
+            publishing: Mutex::new(()),
         }
     }
 
@@ -191,6 +194,10 @@ fn queue(
             .as_ref()
             .expect("a queued request's trigger has a script");
         let decided = run(context, &name, pre, &source, request);
+        let _publishing = beside
+            .publishing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let published = crate::log::open(&beside.log)
             .map_err(|error| error.to_string())
             .and_then(|bus| crate::intake::decided(&*bus, &name, Some(&trigger), &source, decided));

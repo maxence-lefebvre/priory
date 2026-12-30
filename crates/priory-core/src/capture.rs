@@ -215,6 +215,7 @@ pub fn capture(
             labels: labels(db, task).map_err(error)?,
         },
         spent,
+        mined: None,
     };
     let files = case::files(task, &case, &gh, &answers)?;
     Ok(Captured {
