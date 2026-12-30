@@ -18,6 +18,7 @@ id = "go"
 decides = "human"
 effect = "none"
 options = ["go", "drop"]
+rationale = "Its answer starts the whole batch, so a person reads the plan first"
 approves = ["start", "close"]
 next = { go = "start", drop = "stop" }
 

@@ -18,4 +18,5 @@ id = "look"
 decides = "human"
 effect = "none"
 options = ["handled", "dismiss"]
+rationale = "Only the person knows whether they handled the failure"
 next = { handled = "done", dismiss = "done" }

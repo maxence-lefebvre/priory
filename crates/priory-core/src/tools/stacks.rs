@@ -463,10 +463,43 @@ fn listed(items: &[String]) -> String {
     }
 }
 
+/// What an ask the daemon writes itself says of its options. It never states a confidence, so no
+/// automatic answer takes its recommendation.
+#[derive(Clone, Copy)]
+pub(crate) enum Pick<'a> {
+    /// The option that only waits or keeps things as they are, which the ask recommends.
+    Safe(&'a str),
+    /// Why no option is safe to recommend, as the ask's rationale.
+    Unsafe(&'a str),
+}
+
+impl<'a> Pick<'a> {
+    /// The ask's recommendation and rationale columns.
+    pub(crate) fn columns(self) -> [Option<&'a str>; 2] {
+        match self {
+            Pick::Safe(option) => [Some(option), None],
+            Pick::Unsafe(why) => [None, Some(why)],
+        }
+    }
+}
+
+/// Why a restack or a stop is for a person to pick: one rewrites branches, the other ends the work.
+const RESTACK: Pick = Pick::Unsafe(
+    "Priory cannot tell where the stack should land: a restack rewrites branches, and stop ends the work",
+);
+
 /// Puts `asked` about a stack to a person for `task`, as `ask_person` does.
 pub(super) fn ask_stack(tx: &Transaction, task: i64, asked: StackAsk) -> rusqlite::Result<bool> {
     let options = [format!("restack onto {}", asked.onto), "stop".to_owned()];
-    ask_person(tx, task, &asked.name, &asked.question, &options, None)?;
+    ask_person(
+        tx,
+        task,
+        &asked.name,
+        &asked.question,
+        &options,
+        None,
+        RESTACK,
+    )?;
     Ok(true)
 }
 
@@ -480,18 +513,30 @@ pub(crate) fn ask_person(
     question: &str,
     options: &[String],
     title: Option<&str>,
+    pick: Pick,
 ) -> rusqlite::Result<Option<i64>> {
     let options = serde_json::json!(options).to_string();
+    let [recommendation, rationale] = pick.columns();
     let put = tx
         .query_row(
-            "INSERT INTO asks (task, step, kind, name, question, options, title)
-         SELECT id, step, 'agent', ?2, ?3, ?4, ?5 FROM tasks WHERE id = ?1
+            "INSERT INTO asks (task, step, kind, name, question, options, title, recommendation,
+           rationale)
+         SELECT id, step, 'agent', ?2, ?3, ?4, ?5, ?6, ?7 FROM tasks WHERE id = ?1
          ON CONFLICT (name) DO UPDATE SET revision = revision + 1, withdrawn = NULL,
            withdrawn_reason = NULL, step = excluded.step, question = excluded.question,
-           options = excluded.options, title = excluded.title
+           options = excluded.options, title = excluded.title,
+           recommendation = excluded.recommendation, rationale = excluded.rationale
          WHERE withdrawn IS NOT NULL AND answer IS NULL
          RETURNING id",
-            params![task, name, question, options, title],
+            params![
+                task,
+                name,
+                question,
+                options,
+                title,
+                recommendation,
+                rationale
+            ],
             |row| row.get(0),
         )
         .optional()?;
