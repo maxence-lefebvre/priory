@@ -1,3 +1,4 @@
+use crate::tools::Pick;
 use priory_factory::factory::{After, Factory, Hold};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
@@ -1283,6 +1284,13 @@ pub(crate) fn revived(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
     .map(drop)
 }
 
+/// Why a hold's ask to release or drop its task recommends neither.
+const RELEASE_OR_DROP: &str =
+    "Release starts work that waited and drop ends the task: only a person knows which it needs";
+
+/// Why an ask to drop or keep a task whose issue closed recommends neither.
+const DROP_OR_KEEP: &str = "Keep goes on with work its issue no longer asks for and drop ends the task: only a person knows which it needs";
+
 /// Asks a person whether to release or drop `task`, held on the condition `id` that can no
 /// longer be met.
 pub(crate) fn ask_person(
@@ -1292,9 +1300,9 @@ pub(crate) fn ask_person(
     question: &str,
 ) -> rusqlite::Result<()> {
     tx.execute(
-        "INSERT INTO asks (task, step, kind, question, options)
-         SELECT id, step, 'agent', ?2, '[\"release\",\"drop\"]' FROM tasks WHERE id = ?1",
-        params![task, question],
+        "INSERT INTO asks (task, step, kind, question, options, rationale)
+         SELECT id, step, 'agent', ?2, '[\"release\",\"drop\"]', ?3 FROM tasks WHERE id = ?1",
+        params![task, question, RELEASE_OR_DROP],
     )?;
     tx.execute(
         "UPDATE holds SET ask = ?2 WHERE id = ?1",
@@ -1520,11 +1528,12 @@ fn closed_outside(tx: &Transaction, resource: &str, state: &str) -> rusqlite::Re
             params![task, reason],
         )?;
         tx.execute(
-            "INSERT INTO asks (task, step, kind, question, options)
-             SELECT id, step, 'agent', ?2, '[\"drop\",\"keep\"]' FROM tasks WHERE id = ?1",
+            "INSERT INTO asks (task, step, kind, question, options, rationale)
+             SELECT id, step, 'agent', ?2, '[\"drop\",\"keep\"]', ?3 FROM tasks WHERE id = ?1",
             params![
                 task,
-                format!("{issue} is {state} outside batch {batch}. Drop the entry?")
+                format!("{issue} is {state} outside batch {batch}. Drop the entry?"),
+                DROP_OR_KEEP
             ],
         )?;
         tx.execute(
@@ -1563,7 +1572,7 @@ pub(crate) fn left(tx: &Transaction, resource: &str, origin: &str) -> rusqlite::
             &format!("left {origin}"),
             "until a person answers whether to keep it",
             &format!("{issue} left {origin}. Drop the task?"),
-            r#"["drop","keep"]"#,
+            (r#"["drop","keep"]"#, Pick::Safe("keep")),
         )?;
     }
     Ok(())
@@ -1590,12 +1599,12 @@ pub(crate) fn asked(
         &format!("{ASKED_BY}{script}: {question}"),
         "until a person answers whether to start it",
         question,
-        r#"["release","drop"]"#,
+        (r#"["release","drop"]"#, Pick::Unsafe(RELEASE_OR_DROP)),
     )
 }
 
 /// Holds `task`, now in `state`, on a person condition with `reason` and an ask of `question` with
-/// `options`, beside any open hold, and adds `waits` to its reason.
+/// `options` and what it says of them, beside any open hold, and adds `waits` to its reason.
 fn held_on_ask(
     tx: &Transaction,
     task: i64,
@@ -1603,8 +1612,9 @@ fn held_on_ask(
     reason: &str,
     waits: &str,
     question: &str,
-    options: &str,
+    (options, pick): (&str, Pick),
 ) -> rusqlite::Result<()> {
+    let [recommendation, rationale] = pick.columns();
     tx.execute(
         "INSERT INTO holds (task, reason, kind, resume)
          VALUES (?1, ?2, 'person', coalesce((SELECT resume FROM holds
@@ -1623,9 +1633,9 @@ fn held_on_ask(
         params![task, reason],
     )?;
     tx.execute(
-        "INSERT INTO asks (task, step, kind, question, options)
-         SELECT id, step, 'agent', ?2, ?3 FROM tasks WHERE id = ?1",
-        params![task, question, options],
+        "INSERT INTO asks (task, step, kind, question, options, recommendation, rationale)
+         SELECT id, step, 'agent', ?2, ?3, ?4, ?5 FROM tasks WHERE id = ?1",
+        params![task, question, options, recommendation, rationale],
     )?;
     tx.execute(
         "UPDATE holds SET ask = ?2 WHERE id = ?1",
