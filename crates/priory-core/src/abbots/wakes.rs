@@ -256,7 +256,7 @@ pub(crate) fn repeated(
         return Ok(false);
     };
     let window = i64::try_from(abbot.value.dedupe_for().as_millis()).unwrap_or(i64::MAX);
-    let now = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let since = now.as_millisecond().saturating_sub(window);
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let Ok(caller) = journals::caller_of(&tx, admission.task, factory)? else {
@@ -357,7 +357,6 @@ pub(crate) fn triaged(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     const ENTRIES: i64 = 10_000;
 
@@ -399,10 +398,10 @@ mod tests {
         let mut db = full_journal();
         let tx = db.transaction().unwrap();
 
-        let started = Instant::now();
+        let started = priory_runtime::clock::stopwatch();
         let text = tail(&tx, 1, false).unwrap().unwrap();
         let read = started.elapsed();
-        let started = Instant::now();
+        let started = priory_runtime::clock::stopwatch();
         let open = open_alert(&tx, "abbot-lookout", "slack:1", 1, 0, None).unwrap();
         let deduped = started.elapsed();
 

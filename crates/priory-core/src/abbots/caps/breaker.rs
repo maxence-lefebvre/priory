@@ -306,7 +306,7 @@ pub(crate) fn answered(
     let Some((abbot, offer)) = breaker else {
         return Ok(None);
     };
-    let now = priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let reply = if chosen == RESUME {
         tx.execute(
             "UPDATE abbot_breakers SET resumed_until = ?2 WHERE abbot = ?1",
