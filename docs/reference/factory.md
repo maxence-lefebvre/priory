@@ -850,19 +850,27 @@ dollar cap needs `prices.toml` beside `factory.toml`, which prices each model th
 
 <!-- example: factory/prices.toml -->
 ```toml
-# Dollars per million tokens of each kind, by the model name the transcript gives.
+# Dollars per million tokens of each kind, by the model name the transcript gives. A write the
+# cache keeps for 1 hour costs `cache_write_1h`, or `cache_write` without it.
 ["claude-sonnet-5-5"]
-input = 3.0
-output = 15.0
-cache_read = 0.3
-cache_write = 3.75
+input = 2.0
+output = 10.0
+cache_read = 0.1
+cache_write = 2.5
+cache_write_1h = 4.0
 
 ["claude-haiku-5-5"]
-input = 1.0
-output = 5.0
-cache_read = 0.1
-cache_write = 1.25
+input = 0.1
+output = 0.5
+cache_read = 0.01
+cache_write = 0.125
+cache_write_1h = 0.2
 ```
+
+Each model's table needs `input`, `output`, `cache_read` and `cache_write`, the price of a write
+the cache keeps for 5 minutes. `cache_write_1h`, the price of a write it keeps for 1 hour, is
+optional: without it, those writes cost `cache_write`, as they did before Priory told the two
+apart. Anthropic lists its prices at https://platform.claude.com/docs/en/about-claude/pricing.
 
 ### `[caps.usage.<window>]`
 
@@ -966,6 +974,7 @@ what Priory gives it and the paths below, each at the same path as outside. See
 | --- | ---- | -------- | ------- |
 | `env` | array of strings | no | The daemon's variables the run keeps, by name, beside `PATH`, `LANG`, `TERM`, `HOME`, `XDG_RUNTIME_DIR` and Priory's own. |
 | `kind` | `bwrap` | yes | `bwrap`: a bubblewrap jail. It needs Linux and the `bwrap` program. |
+| `network` | array of strings | no | The hosts the run reaches, each a name such as `api.anthropic.com`, or `*.` and a name for every name under it, with `:port` when not 443. Set, even empty, the jail has no network of its own and reaches these hosts only, through Priory's proxy. Unset, the run shares the host's network. |
 | `read` | array of strings | no | Paths bound read-only, each absolute or under `~/`. A missing path is skipped. None when unset. |
 | `write` | array of strings | no | Paths bound read-write, each absolute or under `~/`. A missing path is skipped. None when unset. |
 <!-- /keys -->
@@ -976,6 +985,7 @@ kind = "bwrap"
 read = ["~/.cargo", "~/.rustup", "~/.gitconfig"]
 write = ["~/.cache/sccache"]
 env = ["RUSTC_WRAPPER", "SCCACHE_DIR"]
+network = ["api.anthropic.com", "github.com", "api.github.com", "index.crates.io", "static.crates.io"]
 ```
 
 ## `[secrets.<name>]`

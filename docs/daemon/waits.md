@@ -518,14 +518,17 @@ person's `say` in between waits for that event (see [desk.md](desk.md#say)).
 | ---- | ---- |
 | Has a result with `commit` | Pinned to the `commit` of the task's latest result |
 | Has no such commit, and `open-pr` pushed after the result | Pinned to the commit that `open-pr` pushed after it |
-| Has neither commit | The task is blocked |
+| Has neither commit | The task is blocked. Once every pull request it owns merged, the daemon enters the gate's target, `done` or the step after the merge, within one tick. A task blocked for any other reason stays blocked |
 | Has no result at all, such as a runbook a label started | Done with no gate: it changed nothing |
 | Comes from a schedule with a fixed `key` | Done with no gate. A gate would keep the task active, and the next firing would be coalesced into it ([Schedule firings](routing.md#schedule-firings)), so a slow or red CI would skip that firing. [Red CI](#red-checks-with-no-wait) reopens the done task instead |
 
 The `result` tool refuses:
 
 - an outcome that leads to `done`, or to a step with `after = "merged"`, without `commit` while the
-  task owns an unmerged pull request;
+  task owns an unmerged pull request. The outcome may lead there through code and human steps, since
+  neither stores a result for the gate to read. A model step, or a code step whose action is
+  `open-pr`, ends that path. Past the next step this holds for local runs only: a cloud session
+  has no turn to fix a refusal, so its task may block and waits for the merge;
 - a `commit` that belongs to another pull request. The intake must have seen the commit as the head
   of another pull request and never as the head of the gated one, and it must know another head for
   the gated one. The refusal names the commit, the gated pull request, its head and the other pull

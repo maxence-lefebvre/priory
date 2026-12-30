@@ -522,11 +522,8 @@ fn the_real_helper_refuses_a_forged_attestation_and_a_run_s_shell() {
     let setup = Setup::new("real-helper", "");
     setup.upgrade(&fake(CURRENT, "exit 0", ":"), |_| {});
 
-    for args in [
-        &["upgrade", "resume"][..],
-        &["upgrade", "retry", "1.0.0"],
-        &["upgrade", "probe", "x"],
-    ] {
+    // `upgrade probe` only opens copies of the databases, and the daemon starts it wherever it runs.
+    for args in [&["upgrade", "resume"][..], &["upgrade", "retry", "1.0.0"]] {
         let refused = setup
             .command(REAL)
             .args(args)

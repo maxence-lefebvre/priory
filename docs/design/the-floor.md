@@ -69,7 +69,7 @@ flowchart LR
         R --> M1[Menu: Appearance, Notifications, Memories]
     end
     subgraph After
-        T[Top bar, or bottom bar on a phone] --> D2[Desk: All, Quick, Read, Stopped, Later]
+        T[Top bar, or bottom bar on a phone] --> D2[Desk: Stopped, Decide, Limits, Anytime, Later]
         D2 --> Q2[Quick run]
         T --> W2[Work: the floor]
         W2 --> L2[By turn]
@@ -222,7 +222,7 @@ them, has a row. "Stays" means every action and fact keeps its place, restyled.
 | Popup menus | Stays. |
 | Turn marks | Stays. On the floor, a card's colour and its "Your turn" or "Stopped" word carry the turn. |
 | State tile | Stays. On a ladder, each rung's word names its state. |
-| Explorer list | Stays in By turn and the Desk list. The view chips become the Desk's All, Quick, Read and Stopped. |
+| Explorer list | Stays in By turn and the Desk list. The view chips became the Desk's All, Quick, Read and Stopped, and then its four bands. |
 | Desk | Stays, as a 56 px list and a reader. The turn strip is dropped: the list sits beside the reader, and "2 of 9" with Previous and Next keeps the place. Snoozed becomes Later. Answered moves to History's Since I looked. All asks moves to Search's Asks group and History's Asks filter. The quiet Desk becomes the "You're caught up" page, with the same parts. Banners stay above the list. |
 | Factory menu | The factory's name in the top bar switches factories. Its other rows, and Sign out, move to Settings. |
 | Search | Stays, with every group and filter chip. It gains Commands: Add task, Switch theme, Keyboard shortcuts, Switch factory. |

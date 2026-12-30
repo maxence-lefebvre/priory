@@ -847,6 +847,7 @@ mod tests {
                     output: 0.0,
                     cache_read: 0.0,
                     cache_write: 0.0,
+                    cache_write_1h: None,
                 },
             );
         }

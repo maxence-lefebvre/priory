@@ -4,9 +4,12 @@
 //! commit is first watched while it is already live, and one when what it read of an environment
 //! changed: its first good read, a read after it was unreadable, or a new set of unknown commits.
 
+mod causes;
+
 use super::gh::{self, Conditional};
 use super::{Watch, id, publish};
 use crate::log::Log;
+use causes::{Cause, Environments};
 use herdr_bus::{Message, Timestamp};
 use serde::Deserialize;
 use serde_json::json;
@@ -21,6 +24,10 @@ pub const READ: &str = "github.deployment.read";
 const PAGE: &str = "per_page=10";
 /// A deployment's statuses, newest first: enough to find its success under a later `inactive`.
 const STATUSES: &str = "per_page=10";
+/// A repository's environments: one page, so an event names at most 100.
+const ENVIRONMENTS_PAGE: &str = "per_page=100";
+/// How long the intake trusts what it read of a repository's environments.
+const ENVIRONMENTS_SECONDS: i64 = 3600;
 /// The states a deployment can end in; any other is still on its way.
 const SETTLED: [&str; 4] = ["success", "failure", "error", "inactive"];
 
@@ -60,6 +67,8 @@ pub(super) trait Api {
     fn compare(&mut self, repo: &str, base: &str, head: &str) -> Result<String, String>;
     /// Reads the environment, failing with GitHub's 404 when it does not exist.
     fn environment(&mut self, repo: &str, environment: &str) -> Result<(), String>;
+    /// The first page of the repository's environments.
+    fn environments(&mut self, repo: &str) -> Result<Environments, String>;
 }
 
 /// The `Api` of `gh api`.
@@ -94,17 +103,23 @@ impl Api for Gh {
         );
         gh::gh::<serde_json::Value>(&path, &[]).map(drop)
     }
+
+    fn environments(&mut self, repo: &str) -> Result<Environments, String> {
+        let path = format!("repos/{repo}/environments");
+        gh::gh(&path, &["-X", "GET", "-f", ENVIRONMENTS_PAGE])
+    }
 }
 
 /// An environment that turned unreadable: since when, whether it still is, how many times it
-/// turned so while the intake runs, and the UTC day it last said so. A restart continues the
-/// outage the output's newest event of the environment says.
+/// turned so while the intake runs, and the UTC day and cause it last said. A restart continues
+/// the outage the output's newest event of the environment says.
 #[derive(Default)]
 struct Outage {
     since: String,
     open: bool,
     turns: u32,
     said: String,
+    cause: String,
 }
 
 /// A deployment's newest state, the time of that state and of its success, if it had one.
@@ -127,15 +142,17 @@ pub(super) struct Deployments {
     contains: HashMap<(String, String, String), bool>,
     /// The watched commits already asked whether they were live when first watched.
     asked: HashSet<(String, String, String)>,
-    /// Whether an environment exists, once an empty list made the intake ask.
-    exists: HashMap<(String, String), bool>,
+    /// Whether an environment exists, once an empty list made the intake ask, and when it asked.
+    exists: HashMap<(String, String), (bool, Timestamp)>,
+    /// Each repository's environments, or `None` when GitHub refused them, and when it read them.
+    environments: HashMap<String, (Timestamp, Option<Environments>)>,
     /// The watched commits GitHub's compare does not know, by repository.
     unknown: HashSet<(String, String)>,
     /// The watched commits a compare answered, by repository: GitHub knows them.
     known: HashSet<(String, String)>,
-    /// The unknown commits each environment's last `read` event named; absent until a good read,
-    /// and again once the environment was unreadable.
-    reads: HashMap<(String, String), BTreeSet<String>>,
+    /// The unknown commits and the repository's environments each environment's last `read`
+    /// event named; absent until a good read, and again once the environment was unreadable.
+    reads: HashMap<(String, String), (BTreeSet<String>, Option<Environments>)>,
     /// Each environment's outages while the intake runs.
     outages: HashMap<(String, String), Outage>,
     /// The `read` events published while the intake runs, so two in one second stay two.
@@ -176,7 +193,8 @@ impl Deployments {
             if message.kind == READ {
                 let unknown = data["unknown"].as_array().into_iter().flatten();
                 let unknown = unknown.filter_map(|sha| sha.as_str().map(str::to_owned));
-                deployments.reads.insert(key, unknown.collect());
+                let said = (unknown.collect(), Environments::said(data));
+                deployments.reads.insert(key, said);
                 continue;
             }
             let said = text("time").get(..10).unwrap_or_default().to_owned();
@@ -188,6 +206,7 @@ impl Deployments {
                 open: true,
                 turns: 0,
                 said,
+                cause: text("cause"),
             };
             deployments.outages.insert(key, outage);
         }
@@ -226,12 +245,17 @@ impl Deployments {
                     {
                         outage.open = false;
                     }
-                    self.read(bus, &repo, &environment, &shas, now)
+                    let environments = self.environments_of(api, &repo, now);
+                    self.read(bus, &repo, &environment, &shas, environments, now)
                         .map_err(|error| error.to_string())?
                 }
-                Err(Read::Unreadable(why)) => {
+                Err(Read::Unreadable(cause, why)) => {
                     let key = (repo.clone(), environment.clone());
                     self.reads.remove(&key);
+                    let environments = match cause {
+                        Cause::Environment => self.environments_of(api, &repo, now),
+                        _ => None,
+                    };
                     let outage = self.outages.entry(key).or_default();
                     if !outage.open {
                         outage.open = true;
@@ -240,15 +264,23 @@ impl Deployments {
                         outage.said.clear();
                     }
                     let day = now.strftime("%Y-%m-%d").to_string();
-                    if outage.said == day {
+                    if outage.said == day && outage.cause == cause.name() {
                         continue;
                     }
                     let name = format!(
-                        "{UNREADABLE}:{repo}:{environment}:{}:{}:{day}",
-                        outage.since, outage.turns
+                        "{UNREADABLE}:{repo}:{environment}:{}:{}:{day}:{}",
+                        outage.since,
+                        outage.turns,
+                        cause.name()
                     );
-                    let message = unreadable(&repo, &environment, &why, &outage.since, &name, now);
+                    let mut message =
+                        unreadable(&repo, &environment, &why, &outage.since, &name, now);
+                    cause.fields(&mut message.data);
+                    if let Some(environments) = &environments {
+                        environments.fields(&mut message.data);
+                    }
                     outage.said = day;
+                    outage.cause = cause.name().to_owned();
                     publish(bus, &message)?
                 }
                 Err(Read::Failed(error)) => errors.push(error),
@@ -271,7 +303,7 @@ impl Deployments {
         let etag = self.lists.get(&key).and_then(|(etag, _)| etag.clone());
         match api
             .deployments(repo, environment, etag.as_deref())
-            .map_err(Read::of)?
+            .map_err(|error| Read::of(error, causes::DEPLOYMENTS))?
         {
             Conditional::Fresh { etag, body } => {
                 self.lists.insert(key.clone(), (etag, body));
@@ -283,10 +315,11 @@ impl Deployments {
             .get(&key)
             .map(|(_, listed)| listed.clone())
             .unwrap_or_default();
-        if listed.is_empty() && !self.exist(api, repo, environment)? {
-            return Err(Read::Unreadable(format!(
-                "{repo} has no environment {environment}"
-            )));
+        if listed.is_empty() && !self.exist(api, repo, environment, now)? {
+            return Err(Read::Unreadable(
+                Cause::Environment,
+                format!("{repo} has no environment {environment}"),
+            ));
         }
         let mut read: Vec<(Listed, State)> = Vec::new();
         for deployment in &listed {
@@ -347,13 +380,15 @@ impl Deployments {
     }
 
     /// Publishes that the intake read `environment`, on its first good read, the first after it
-    /// was unreadable, and whenever the watched commits GitHub does not know change.
+    /// was unreadable, and whenever the watched commits GitHub does not know or the repository's
+    /// environments change.
     fn read(
         &mut self,
         bus: &dyn Log,
         repo: &str,
         environment: &str,
         shas: &BTreeSet<String>,
+        environments: Option<Environments>,
         now: Timestamp,
     ) -> Result<(), String> {
         let unknown: BTreeSet<String> = shas
@@ -362,19 +397,23 @@ impl Deployments {
             .cloned()
             .collect();
         let key = (repo.to_owned(), environment.to_owned());
-        if self.reads.get(&key) == Some(&unknown) {
+        let said = (unknown, environments);
+        if self.reads.get(&key) == Some(&said) {
             return Ok(());
         }
         let at = now.to_string();
         self.reads_published += 1;
         let name = format!("{READ}:{repo}:{environment}:{at}:{}", self.reads_published);
-        let data =
-            json!({ "repo": repo, "environment": environment, "unknown": unknown, "time": at });
+        let mut data =
+            json!({ "repo": repo, "environment": environment, "unknown": said.0, "time": at });
+        if let Some(environments) = &said.1 {
+            environments.fields(&mut data);
+        }
         publish(
             bus,
             &message(READ, &name, repo, environment, data, &at, now),
         )?;
-        self.reads.insert(key, unknown);
+        self.reads.insert(key, said);
         Ok(())
     }
 
@@ -449,7 +488,9 @@ impl Deployments {
         {
             return Ok(state.clone());
         }
-        let statuses = api.statuses(repo, deployment.id).map_err(Read::of)?;
+        let statuses = api
+            .statuses(repo, deployment.id)
+            .map_err(|error| Read::of(error, causes::DEPLOYMENTS))?;
         let state = statuses
             .first()
             .filter(|newest| SETTLED.contains(&newest.state.as_str()))
@@ -498,34 +539,61 @@ impl Deployments {
                     }
                     false
                 }
-                Err(error) => return Err(Read::of(error)),
+                Err(error) => return Err(Read::of(error, causes::CONTENTS)),
             }
         };
         self.contains.insert(key, held);
         Ok(held)
     }
 
-    /// Whether `environment` exists in `repo`, asked once while the intake runs.
-    fn exist(&mut self, api: &mut dyn Api, repo: &str, environment: &str) -> Result<bool, Read> {
+    /// Whether `environment` exists in `repo`: asked once while the intake runs, and again an
+    /// hour after it did not, since a person may create it.
+    fn exist(
+        &mut self,
+        api: &mut dyn Api,
+        repo: &str,
+        environment: &str,
+        now: Timestamp,
+    ) -> Result<bool, Read> {
         let key = (repo.to_owned(), environment.to_owned());
-        if let Some(known) = self.exists.get(&key) {
+        if let Some((known, at)) = self.exists.get(&key)
+            && (*known || now.as_second() - at.as_second() < ENVIRONMENTS_SECONDS)
+        {
             return Ok(*known);
         }
         let exists = match api.environment(repo, environment) {
             Ok(()) => true,
             Err(error) if error.contains("(HTTP 404)") => false,
-            Err(error) => return Err(Read::of(error)),
+            Err(error) => return Err(Read::of(error, causes::ENVIRONMENTS)),
         };
-        self.exists.insert(key, exists);
+        self.exists.insert(key, (exists, now));
         Ok(exists)
+    }
+
+    /// The environments of `repo`, read at most once an hour. A refusal leaves them unsaid and
+    /// never fails the read.
+    fn environments_of(
+        &mut self,
+        api: &mut dyn Api,
+        repo: &str,
+        now: Timestamp,
+    ) -> Option<Environments> {
+        if let Some((at, known)) = self.environments.get(repo)
+            && now.as_second() - at.as_second() < ENVIRONMENTS_SECONDS
+        {
+            return known.clone();
+        }
+        let known = api.environments(repo).ok();
+        self.environments
+            .insert(repo.to_owned(), (now, known.clone()));
+        known
     }
 }
 
 /// Why an environment's read stopped.
 enum Read {
-    /// GitHub refused it: a missing repository or a token that may not read deployments. A rate
-    /// limit is a failure, since a later poll reads it.
-    Unreadable(String),
+    /// GitHub refused it, for this cause. A rate limit is a failure, since a later poll reads it.
+    Unreadable(Cause, String),
     /// Any other failure, which the next poll tries again.
     Failed(String),
     /// A publish failed, which ends the intake.
@@ -533,16 +601,11 @@ enum Read {
 }
 
 impl Read {
-    fn of(error: String) -> Read {
-        if error.to_ascii_lowercase().contains("rate limit") {
-            Read::Failed(error)
-        } else if ["(HTTP 403)", "(HTTP 404)", "(HTTP 401)"]
-            .iter()
-            .any(|code| error.contains(code))
-        {
-            Read::Unreadable(error)
-        } else {
-            Read::Failed(error)
+    /// The read stopped by `error` of a call that needs `permission`.
+    fn of(error: String, permission: &'static str) -> Read {
+        match Cause::of(&error, permission) {
+            Some(cause) => Read::Unreadable(cause, error),
+            None => Read::Failed(error),
         }
     }
 }
@@ -603,6 +666,8 @@ mod tests {
         holding: HashSet<String>,
         environment_exists: bool,
         compare_error: Option<String>,
+        /// The repository's environments.
+        environments: Vec<String>,
         calls: BTreeMap<&'static str, u32>,
     }
 
@@ -662,6 +727,15 @@ mod tests {
                     "gh api repos/{repo}/environments/{environment} failed: Not Found (HTTP 404)"
                 )),
             }
+        }
+
+        fn environments(&mut self, _: &str) -> Result<Environments, String> {
+            *self.calls.entry("environments").or_default() += 1;
+            let environments = self.environments.clone();
+            Ok(Environments {
+                total: environments.len() as u64,
+                environments,
+            })
         }
     }
 
@@ -737,6 +811,14 @@ mod tests {
                     }
                 })
                 .collect()
+        }
+    }
+
+    impl Poller {
+        /// The data of the newest published message.
+        fn newest(&self) -> serde_json::Value {
+            let messages = Log::messages(&self.bus, super::super::OUTPUT, None, 1).unwrap();
+            messages[0].message.data.clone()
         }
     }
 
@@ -899,7 +981,45 @@ mod tests {
             "{:?}",
             other.published()
         );
+        let said = other.newest();
+        assert_eq!(
+            (&said["cause"], &said["permission"]),
+            (&json!("permission"), &json!("Deployments: read"))
+        );
         assert_eq!(errors.len(), 1);
+    }
+
+    #[test]
+    fn a_wrong_name_names_the_real_environments_and_is_asked_again_an_hour_later() {
+        let mut poller = Poller::new("wrong-name");
+        let mut fake = Fake {
+            environments: vec!["production-eu".to_owned(), "staging".to_owned()],
+            ..Fake::default()
+        };
+        for minute in [0, 30] {
+            poller
+                .deployments
+                .poll(&poller.bus, &mut fake, &watching(&[C]), at_minute(minute))
+                .unwrap();
+        }
+        let said = poller.newest();
+        assert_eq!(said["cause"], "environment");
+        assert_eq!(said["environments"], json!(["production-eu", "staging"]));
+        assert_eq!(said["environment_count"], 2);
+        assert_eq!(fake.calls["environment"], 1);
+
+        fake.environment_exists = true;
+        poller
+            .deployments
+            .poll(&poller.bus, &mut fake, &watching(&[C]), at_minute(61))
+            .unwrap();
+        assert_eq!(fake.calls["environment"], 2);
+        assert_eq!(poller.published().last().unwrap(), "read []");
+        assert_eq!(
+            poller.newest()["environments"],
+            json!(["production-eu", "staging"])
+        );
+        assert_eq!(fake.calls["environments"], 2, "read once an hour");
     }
 
     #[test]
@@ -1005,7 +1125,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rate_limit_fails_the_health_and_never_says_unreadable() {
+    fn a_rate_limit_or_a_5xx_fails_the_health_and_never_says_unreadable() {
         let mut poller = Poller::new("p-limit");
         let mut fake = fake();
         poller.poll(&mut fake, &[C]);
@@ -1016,6 +1136,8 @@ mod tests {
         assert_eq!(errors.len(), 1, "a rate limit fails the poll's health");
         fake.list_error =
             Some("gh api x failed: You have exceeded a secondary rate limit (HTTP 403)".to_owned());
+        assert_eq!(poller.poll(&mut fake, &[C]).len(), 1);
+        fake.list_error = Some("gh api x failed: Bad Gateway (HTTP 502)".to_owned());
         assert_eq!(poller.poll(&mut fake, &[C]).len(), 1);
         fake.list_error = None;
         for _ in 0..5 {
@@ -1354,6 +1476,9 @@ mod tests {
             }
             fn environment(&mut self, repo: &str, environment: &str) -> Result<(), String> {
                 self.0.environment(repo, environment)
+            }
+            fn environments(&mut self, repo: &str) -> Result<Environments, String> {
+                self.0.environments(repo)
             }
         }
         let mut poller = Poller::new("gone");
