@@ -41,7 +41,7 @@ pub(crate) fn park(
         parked.push(Parked {
             grant,
             reply: sender,
-            until: Instant::now() + PARK,
+            until: priory_runtime::clock::stopwatch() + PARK,
         });
         None
     })
@@ -75,7 +75,9 @@ pub(crate) fn answer(db: &Connection, factory: &Factory, share: &Share) -> rusql
         let reply = match state.as_deref() {
             Some("held") => Ok(format!("{} held", poll.grant)),
             None => Err(format!("no memory grant {}", poll.grant)),
-            Some(_) if Instant::now() >= poll.until => Ok(format!("{} waiting", poll.grant)),
+            Some(_) if priory_runtime::clock::stopwatch() >= poll.until => {
+                Ok(format!("{} waiting", poll.grant))
+            }
             Some(_) => {
                 kept.push(poll);
                 continue;
