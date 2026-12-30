@@ -699,9 +699,9 @@ pub(crate) fn tools() -> Value {
                     "tradeoff": text("What each option costs."),
                     "confidence": {
                         "enum": ["high", "medium", "low"],
-                        "description": "How sure you are that the person would pick your recommendation. With it, rationale says why. Leave it out when you cannot say, or when the ask has no options.",
+                        "description": "How sure you are that the person would pick your recommendation. With it, rationale says why. Leave it out when the ask has no options, or when you have no preference: then rationale says why.",
                     },
-                    "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later."),
+                    "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later. Without it, on an ask with options: why you have no preference. An ask with options needs one or both."),
                     "review": {
                         "type": "boolean",
                         "description": "True when you ask a person to look at a design, an artifact, screenshots or a recording. Priory then never answers the ask itself, whatever your confidence: only a person does.",

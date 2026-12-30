@@ -948,7 +948,7 @@ See [Sessions: When a kept process stops](../daemon/sessions.md#when-a-kept-proc
 
 Prints the waiting tasks in start order, then the held ones.
 
-Each row holds: position, position in the band, id, key, workflow, step, state, band, the band `[queue] age` moved it up to or `-`, lane and reason. When a task is asleep, a blank line and an `asleep` table follow: id, key, since when it sleeps, and what each open wait waits on and since when, or `an ask`.
+Each row holds: position, position in the band, id, key, workflow, step, state, band, the band `[queue] age` moved it up to or `-`, lane and reason. When a task is asleep, a blank line and an `asleep` table follow: id, key, since when it sleeps, and what each open wait waits on and since when, or `an ask`. Another runner's asleep task says `an ask on <runner>` when it has an open ask, else `asleep on <runner>`.
 
 `priory queue DIR` reads the factory in `DIR` too, so its up next includes schedule firings.
 

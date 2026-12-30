@@ -2,6 +2,7 @@
 //! progress asks a person instead of waking the agent again, and leaves a `factory.loop.stopped`
 //! record.
 
+use crate::tools::Pick;
 use crate::trace;
 use priory_factory::factory::Factory;
 use regex::Regex;
@@ -11,6 +12,12 @@ use std::sync::LazyLock;
 
 /// The options of every breaker's ask. An answer ends the streak, so each one buys one attempt.
 pub(crate) const OPTIONS: [&str; 2] = ["try again", "stop"];
+
+/// Why a loop that failed the same way twice recommends neither option. A wait recommends `try
+/// again`, which only waits once more.
+const REPEATED: Pick = Pick::Unsafe(
+    "It failed the same way twice: another try spends a run on what failed, and stop ends the work",
+);
 
 /// What made the daemon stop a loop.
 pub(crate) enum Loop<'a> {
@@ -44,6 +51,10 @@ pub(crate) fn stop(
     stopped: Loop,
 ) -> rusqlite::Result<()> {
     let options = OPTIONS.map(str::to_owned);
+    let pick = match stopped {
+        Loop::Waited { .. } => Pick::Safe(OPTIONS[0]),
+        Loop::Repeated { .. } => REPEATED,
+    };
     let put = crate::tools::ask_person(
         tx,
         ask.task,
@@ -51,6 +62,7 @@ pub(crate) fn stop(
         ask.question,
         &options,
         Some(ask.title),
+        pick,
     )?;
     if let Some(id) = put {
         let link = ask.resource.and_then(crate::links::pull_request);
