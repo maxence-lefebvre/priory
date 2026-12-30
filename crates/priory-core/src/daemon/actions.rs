@@ -349,6 +349,8 @@ fn start_command(
         step.secrets.as_deref(),
         repo_of(factory, &due.trigger, due.repo.as_deref()),
     ) {
+        // In the task's worktree it runs what the agent wrote; in the factory folder, the author's.
+        Ok(env) if due.worktree.is_some() => env.agents(format!("step {}", step.id)),
         Ok(env) => env,
         Err(error) => {
             tools::ran(db, trace, id, &format!("cannot start: {error}"), "", "")?;
@@ -414,7 +416,17 @@ pub(super) fn start_answers(
                 continue;
             }
         };
-        let program = ran.program();
+        // In the worktree the program is a file the agent may change after the person read the
+        // words, so it is a run's own, unless it is the daemon's own `priory`. A folder that
+        // `[asks.targets]` names holds the factory's own programs.
+        let (program, env) = match ran.persons_priory() {
+            Some(priory) => (priory.to_string_lossy().into_owned(), env),
+            None if ran.target == crate::command::WORKTREE => (
+                ran.program(),
+                env.agents(format!("{}{id}", priory_runtime::peer::ANSWER)),
+            ),
+            None => (ran.program(), env),
+        };
         let argv: Vec<&str> = std::iter::once(program.as_str())
             .chain(ran.argv[1..].iter().map(String::as_str))
             .collect();

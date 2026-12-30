@@ -166,7 +166,7 @@ and escaped, and the run starts without its rules: the guard still denies those 
 
 `priory check` refuses a name it can tell is wrong. Whether the person's account has the connector,
 only the runner can tell: before the run starts, the daemon runs `claude mcp get "claude.ai <name>"`
-for each connector, in the worktree, in the background. The task waits with the reason
+for each connector, in the empty folder `connectors` of Priory's home, in the background. The task waits with the reason
 `checks its connectors with claude mcp get` meanwhile. A connector found counts as found for 10
 minutes, so most runs start with no check. The daemon also asks for `claude.ai <name> (2)`, the name
 Claude Code gives a second connector of the same name. It never keeps what `claude mcp get` prints.

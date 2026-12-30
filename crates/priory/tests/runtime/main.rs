@@ -178,6 +178,7 @@ mod subscriptions;
 mod sweep;
 mod tails;
 mod takeover;
+mod task_commands;
 mod task_pages;
 mod telemetry;
 mod triage;

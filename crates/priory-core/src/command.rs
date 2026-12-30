@@ -185,6 +185,46 @@ impl Command {
             false => program.clone(),
         }
     }
+
+    /// The `priory` this command runs, as an absolute path, when its target is the worktree, its
+    /// program is a bare `priory` that the daemon's own `PATH` finds outside the worktree, and its
+    /// verb is one only a person runs and reads no file the agent wrote. It then keeps the person's
+    /// rights, since it acts on Priory's own state as the person approved.
+    pub fn persons_priory(&self) -> Option<PathBuf> {
+        let (program, words) = self.argv.split_first()?;
+        if self.target != WORKTREE || program != "priory" {
+            return None;
+        }
+        let verb = words.first()?;
+        if verb.starts_with('-')
+            || READS_FILES.contains(&verb.as_str())
+            || !priory_factory::guard::person_verb(words)
+        {
+            return None;
+        }
+        on_path(&std::env::var_os("PATH")?, "priory").filter(|found| !inside(found, &self.dir))
+    }
+}
+
+/// The person's verbs that read or start a file they name, which in a worktree the agent wrote.
+const READS_FILES: [&str; 3] = ["upgrade", "eval", "bench"];
+
+/// The first file `name` in an absolute folder of `path` that may run.
+fn on_path(path: &std::ffi::OsStr, name: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|file| {
+            std::fs::metadata(file)
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+}
+
+/// Whether `file`, through any link, lies in `dir`.
+fn inside(file: &std::path::Path, dir: &std::path::Path) -> bool {
+    let real = |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or(path.to_path_buf());
+    file.starts_with(dir) || real(file).starts_with(real(dir))
 }
 
 #[cfg(test)]

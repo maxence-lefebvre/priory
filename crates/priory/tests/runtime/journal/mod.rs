@@ -642,6 +642,46 @@ fn same_journals(a: &Setup, b: &Setup, after: &str) -> Vec<String> {
     }
 }
 
+/// Waits until runner `b`'s cursor on the log covers the log's last journal message. A daemon
+/// acknowledges a read once it has handled all of it, so its tables can match before its cursor
+/// moves, and compact deletes nothing past the lowest cursor.
+fn acked_journals(b: &Setup) {
+    let bus = b.bus();
+    let last = (bus.messages(&herdr_bus::MessageQuery {
+        output: Some(OUTPUT.into()),
+        limit: 1000,
+        ..herdr_bus::MessageQuery::default()
+    }))
+    .unwrap()
+    .into_iter()
+    .filter(|stored| stored.message.kind.starts_with("priory.journal."))
+    .map(|stored| stored.seq.0)
+    .max()
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let connections = bus.connections().unwrap();
+        let cursor = (connections.iter())
+            .filter(|connection| {
+                connection.consumer.starts_with("priory.b@") && connection.output == OUTPUT
+            })
+            .map(|connection| connection.cursor.0)
+            .max();
+        if cursor.is_some_and(|cursor| cursor >= last) {
+            return;
+        }
+        let cursors: Vec<(&str, i64)> = (connections.iter())
+            .map(|connection| (connection.consumer.as_str(), connection.cursor.0))
+            .collect();
+        assert!(
+            Instant::now() < deadline,
+            "b never acknowledged seq {last}\ncursors: {cursors:?}\nb's daemon: {}",
+            fs::read_to_string(b.dir.join("daemon.log")).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[test]
 fn a_new_runner_replays_a_compacted_log_into_the_journals_of_runs_a_prune_and_a_team_move() {
     let mut a = runner("compact", "a", None);
@@ -708,6 +748,7 @@ fn a_new_runner_replays_a_compacted_log_into_the_journals_of_runs_a_prune_and_a_
 
     b.start_as(exe);
     let before = same_journals(&a, &b, "its first start");
+    acked_journals(&b);
     let compact = a.priory(&["log", "compact", factory]);
     let said = String::from_utf8_lossy(&compact.stdout);
     assert!(

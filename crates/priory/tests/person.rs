@@ -1,4 +1,5 @@
-//! The verbs only a person runs refuse inside a run, whose pane sets `PRIORY_SESSION`.
+//! The verbs only a person runs refuse inside a run, whose pane sets `PRIORY_SESSION`, and in a
+//! command of a task's folder, which sets `PRIORY_COMMAND`.
 
 #[allow(dead_code)]
 mod harness;
@@ -61,4 +62,57 @@ fn a_person_verb_refuses_inside_a_run() {
             "{args:?}"
         );
     }
+}
+
+#[test]
+fn a_person_verb_refuses_in_a_command_of_a_tasks_folder() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("person-command");
+    priory_runtime::runtime::remove_sealed(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for args in [&["autopilot", "on", "--for", "1h"][..], &["pause"]] {
+        let output = harness::priory()
+            .args(args)
+            .env("PRIORY_COMMAND", "recipe setup")
+            .env("PRIORY_DB", dir.join("priory.db"))
+            .env("PRIORY_HOME", dir.join("home"))
+            .env("XDG_RUNTIME_DIR", &dir)
+            .output()
+            .unwrap();
+
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!(
+                "priory {}: only a person runs it, and this shell is a run's (PRIORY_COMMAND is set)\n",
+                args[0]
+            ),
+            "{args:?}"
+        );
+    }
+    assert!(
+        !dir.join("priory.db").exists(),
+        "nothing wrote the state file"
+    );
+}
+
+#[test]
+fn the_upgrade_probe_runs_in_a_runs_process_as_the_daemon_starts_it() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("person-probe");
+    priory_runtime::runtime::remove_sealed(&dir);
+    std::fs::create_dir_all(dir.join("factory")).unwrap();
+    std::fs::write(dir.join("factory/factory.toml"), "name = \"demo\"\n").unwrap();
+
+    let output = harness::priory()
+        .args(["upgrade", "probe"])
+        .arg(dir.join("factory"))
+        .env("PRIORY_COMMAND", "recipe setup")
+        .env("PRIORY_DB", dir.join("priory.db"))
+        .env("PRIORY_HOME", dir.join("home"))
+        .env("XDG_RUNTIME_DIR", &dir)
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("only a person runs it"), "{output:?}");
+    assert_ne!(output.status.code(), Some(2), "{output:?}");
 }
