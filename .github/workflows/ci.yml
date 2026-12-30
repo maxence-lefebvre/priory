@@ -232,6 +232,7 @@ jobs:
         env:
           PRIORY_TEST_POSTGRES_URL: postgresql://priory:priory@127.0.0.1:5432/priory?sslmode=disable
         run: |
+          cargo test -p priory --features postgres --test pre_beside postgres_
           cargo test -p priory-intake --features postgres --test log
           cargo test -p priory-intake --features postgres --test notices
           cargo test -p priory-intake --features postgres --test server_errors
