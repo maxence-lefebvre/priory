@@ -105,8 +105,10 @@ export function dayMeter(spend) {
 export function directoryLine(panel, now) {
   const kind = stateOf(panel, now).word;
   const state = { paused: "Paused", capped: "Capped", awake: "Awake", retired: "Retired", silent: `${panel.from?.runner} is silent` }[kind] ?? null;
+  // A paused or capped abbot does not wake on time, so its row leaves the next wake out, as its page does.
+  if (kind === "paused" || kind === "capped") return { state, kind, line: null };
   const wake = nextWake(panel);
-  const line = wake ? `Next wake ${nextLabel(wake.at)}` : (panel.automations ?? []).some((each) => !compacts(panel, each.trigger)) ? null : "No trigger";
+  const line = wake ?`Next wake ${nextLabel(wake.at)}` : (panel.automations ?? []).some((each) => !compacts(panel, each.trigger)) ? null : "No trigger";
   return { state, kind, line };
 }
 

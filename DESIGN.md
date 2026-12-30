@@ -2820,7 +2820,7 @@ the Desk's rows do. The page sits on `--surface`.
   - The second is the summary of the newest `said` entry of its journal, its own words, in 13 px. It
     wraps to two lines and ends with an ellipsis only after that. It keeps room for two lines, so new
     words move no row. With none, "NAME has said nothing yet." in `--text-3`.
-  - The third says, in 12 px `--text-2`, "Next wake Tue 06:00" or "No trigger", and at its right
+  - The third says, in 12 px `--text-2`, "Next wake Tue 06:00" or "No trigger", which a paused or capped abbot leaves out as its page does, and at its right
     today's spend against its day cap, "$1.20 of $3.00", and a 48 px meter of the same. From 80% of
     its day the meter is `--tile-warn` and the words `--warn-text`, as in the head. Under 1024 px the
     meter stays and the words go. Nothing on the line is cut at 390, 1280 or 1440 px. Its plan's

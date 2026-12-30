@@ -117,9 +117,11 @@ const ItemBody = memo(function ItemBody({ item, tasks, title, by }) {
 });
 
 // The written answer: its draft stays with the ask, in the reader or on the ask's page.
-const WriteForm = memo(function WriteForm({ ask, onSent }) {
+// Only a box the person `opened` takes the focus: one opened for kept words leaves a phone its bottom bar.
+const WriteForm = memo(function WriteForm({ ask, opened, onSent }) {
   const { drafts, pending } = useStore(answers);
   const field = useRef(null);
+  const takes = useRef(opened);
   useWordsFocus(ask.id);
   // The field and Send stay in view at the dock's end, also as the keyboard opens and shrinks it.
   useEffect(() => {
@@ -131,7 +133,7 @@ const WriteForm = memo(function WriteForm({ ask, onSent }) {
       const below = form.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       if (below > 0) box.scrollTop += below;
     };
-    input.focus({ preventScroll: true });
+    if (takes.current) input.focus({ preventScroll: true });
     keep();
     const watch = new ResizeObserver(keep);
     watch.observe(box);
@@ -313,7 +315,7 @@ export const Reader = memo(function Reader({ item, ask, data, order, place, next
   const dock = gone ? <><p className="gone"><span><GoneWords item={item} ask={ask} tasks={tasks} /></span>{next ? <a className="btn primary" href={cardHref(cardKey(next))}>Next turn</a> : null}</p>
     {draft ? <div className="keptdraft"><label htmlFor="deck-kept">Your words were not sent. Copy them from here:</label><textarea id="deck-kept" readOnly rows="3" value={draft} /></div> : null}</>
     : ask ? <><AskDock ask={ask} fit lead={lead} tail={tail} onSend={(sent) => tried.set(String(sent.id), sent)} onAnswered={answered} />
-      {writing ? <WriteForm ask={ask} onSent={moved} /> : null}</>
+      {writing ? <WriteForm ask={ask} opened={opened} onSent={moved} /> : null}</>
       : <div className="drow">{lead}{stoppedKind(item) ? <StoppedActs item={item} revision={desk.revision} /> : itemActs(item, desk.revision, "card-", moved)}<span className="drowgap" />{tail}</div>;
   return (
     <article className="card" aria-labelledby="card-q">

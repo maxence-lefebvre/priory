@@ -135,6 +135,9 @@ test("a directory row says its state beside the name, whatever waits on the pers
   assert.equal(directoryLine({ ...base, automations: [], projects: [] }, now).line, "No trigger");
   assert.match(directoryLine({ ...base, automations: [{ trigger: "t", next: "2026-12-22T06:00:00Z" }] }, now).line, /^Next wake \w{3} \d\d:\d\d$/);
   assert.equal(directoryLine({ ...base, from: { runner: "desktop", at: "2026-12-21T09:00:00Z" } }, now).state, "desktop is silent");
+  const timed = { ...base, automations: [{ trigger: "t", next: "2026-12-22T06:00:00Z" }] };
+  assert.deepEqual(directoryLine({ ...timed, state: "paused" }, now), { state: "Paused", kind: "paused", line: null }, "a paused abbot's row leaves its next wake out, as its page does");
+  assert.equal(directoryLine({ ...timed, state: "capped" }, now).line, null, "so does a capped one's");
 });
 
 test("the wake bars read oldest first, name both ends and count each outcome in words", () => {
