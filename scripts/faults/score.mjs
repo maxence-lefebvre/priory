@@ -102,7 +102,13 @@ function build(log) {
 function part(bin, seed, cases, env) {
   return new Promise((done) => {
     const [cmd, ...args] = [...words(o["search-prefix"]), bin, TEST, "--test-threads", "1"];
+    // proptest keeps a failure beside the source path it was built from, relative to the working
+    // folder, and replays it first in every later run: an empty folder keeps each run blind.
+    const blind = join(out, "blind", String(seed));
+    rmSync(blind, { recursive: true, force: true });
+    mkdirSync(blind, { recursive: true });
     const child = spawn(cmd, args, {
+      cwd: blind,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, ...env, PRIORY_SHUFFLE_SEED: String(seed), PRIORY_SHUFFLE_CASES: String(cases) },
     });
@@ -114,6 +120,7 @@ function part(bin, seed, cases, env) {
     const timer = setTimeout(() => child.kill("SIGKILL"), (cases * 5 + 1800) * 1000);
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      rmSync(blind, { recursive: true, force: true });
       if (signal) done({ verdict: "hang", text });
       else done({ verdict: code === 0 && /1 passed/.test(text) ? "pass" : "fail", text });
     });
