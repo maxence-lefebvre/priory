@@ -434,7 +434,7 @@ mod tests {
     fn a_request_no_trigger_took_ranks_last_as_one_turn_of_the_person() {
         let db = state::memory();
         let home = std::env::temp_dir().join(format!("priory-unrouted-{}", std::process::id()));
-        let now = Timestamp::now();
+        let now = priory_runtime::clock::wall();
         let ranked = |db: &Connection| desk(db, &home, false, now).unwrap()["ranked"].clone();
         assert_eq!(ranked(&db), json!([]));
 
@@ -487,7 +487,8 @@ mod tests {
              INSERT INTO asks (kind, name, question, options) VALUES ('outside', 'deploy', 'Deploy?', '[\"go\"]');",
         )
         .unwrap();
-        let items = desk(&db, &home, false, Timestamp::now()).unwrap()["items"].clone();
+        let items =
+            desk(&db, &home, false, priory_runtime::clock::wall()).unwrap()["items"].clone();
         let asks: Vec<_> = items
             .as_array()
             .unwrap()
@@ -518,7 +519,7 @@ mod tests {
                VALUES ('outside', 'n1', 'Merge?', '[]', 'lead');"#,
         )
         .unwrap();
-        let now = Timestamp::now();
+        let now = priory_runtime::clock::wall();
         let desk = desk(&db, &home, false, now).unwrap();
         let fields = |list: &str| -> Vec<_> {
             desk[list]
@@ -570,7 +571,7 @@ mod tests {
                VALUES ('task', 1, 1, '2026-01-01T00:00:00Z', '2999-01-01T00:00:00Z');",
         )
         .unwrap();
-        let desk = desk(&db, &home, false, Timestamp::now()).unwrap();
+        let desk = desk(&db, &home, false, priory_runtime::clock::wall()).unwrap();
         let blocked = |list: &Value| {
             list.as_array()
                 .unwrap()
@@ -660,7 +661,7 @@ mod tests {
         .unwrap();
         assert_eq!(prompts(), Vec::<String>::new());
         assert_eq!(
-            alarm(&db, "prompt", &json!(1), Timestamp::now()).unwrap(),
+            alarm(&db, "prompt", &json!(1), priory_runtime::clock::wall()).unwrap(),
             None
         );
 
@@ -682,7 +683,7 @@ mod tests {
         .unwrap();
         db.execute("UPDATE tasks SET reason = ?1", [crate::runners::CLAIMING])
             .unwrap();
-        let alarmed = || alarm(&db, "claim", &json!(1), Timestamp::now()).unwrap();
+        let alarmed = || alarm(&db, "claim", &json!(1), priory_runtime::clock::wall()).unwrap();
         assert_eq!(alarmed(), None, "a claim on its way is no alarm");
 
         db.execute_batch("UPDATE claim_waits SET since = '2026-01-01T00:00:00Z'")

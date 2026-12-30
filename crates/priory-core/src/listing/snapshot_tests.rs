@@ -1,5 +1,5 @@
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[test]
 fn a_write_waits_for_no_listing_that_reads_a_large_state() {
@@ -17,14 +17,14 @@ fn a_write_waits_for_no_listing_that_reads_a_large_state() {
     .unwrap();
     let (reading, read) = std::sync::mpsc::channel();
 
-    let writer = std::thread::spawn(move || {
+    let writer = priory_runtime::clock::spawn(move || {
         let other = state::open_at(&path).unwrap();
         read.recv().unwrap();
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         other.execute_batch("BEGIN IMMEDIATE; COMMIT").unwrap();
         began.elapsed()
     });
-    let began = Instant::now();
+    let began = priory_runtime::clock::stopwatch();
     let listed = revised(&db, "inbox", |db| {
         reading.send(()).unwrap();
         let listed = inbox(db, 0)?;

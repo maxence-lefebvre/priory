@@ -310,7 +310,7 @@ pub(super) fn asks_of(
             .as_str()
             .and_then(|undoable| serde_json::from_str(undoable).ok())
             .unwrap_or_else(|| json!([]));
-        held_left(&mut ask["pending"], jiff::Timestamp::now());
+        held_left(&mut ask["pending"], priory_runtime::clock::wall());
         parse_back_early(ask);
         let object = ask.as_object_mut().expect("rows are objects");
         let irreversible = object
