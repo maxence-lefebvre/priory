@@ -85,8 +85,10 @@ impl Postgres {
         let (client, config, busy) = (slot.take(), self.config.clone(), Arc::clone(&self.busy));
         let restricted = self.restricted;
         let (sender, receiver) = mpsc::channel();
+        // Retries end by half the timeout, so the last try still answers within it.
+        let retries_until = Instant::now() + self.timeout / 2;
         std::thread::spawn(move || {
-            let outcome = call(client, &config, restricted, &operation);
+            let outcome = call(client, &config, restricted, retries_until, &operation);
             busy.store(false, Ordering::SeqCst);
             let _ = sender.send(outcome);
         });
@@ -138,8 +140,34 @@ pub(super) fn config(url: &str, timeout: Duration) -> Result<Config> {
 const KEEPALIVE: Duration = Duration::from_secs(10);
 
 /// Runs `operation` on `client`, or on a new connection when there is none or the server dropped
-/// it, and returns the connection to keep.
+/// it, and returns the connection to keep. A refusal that passes, such as a full role, runs it
+/// again until `retries_until`.
 fn call<T>(
+    mut client: Option<Client>,
+    config: &Config,
+    restricted: bool,
+    retries_until: Instant,
+    operation: &impl Fn(&mut Client) -> Result<T, Failure>,
+) -> (Option<Client>, Result<T, Failure>) {
+    let mut pause = FIRST_RETRY;
+    loop {
+        let (kept, result) = once(client, config, restricted, operation);
+        match result {
+            Err(error) if passing(&*error) && Instant::now() + pause < retries_until => {
+                std::thread::sleep(pause);
+                pause *= 2;
+                client = kept;
+            }
+            result => return (kept, result.map_err(lost)),
+        }
+    }
+}
+
+/// The first wait before a call that the server refused for now runs again, doubled after each.
+const FIRST_RETRY: Duration = Duration::from_millis(50);
+
+/// Runs `operation` as `call` says, without its retries.
+fn once<T>(
     client: Option<Client>,
     config: &Config,
     restricted: bool,
@@ -151,7 +179,7 @@ fn call<T>(
     };
     let mut client = match open(client) {
         Ok(client) => client,
-        Err(error) => return (None, Err(lost(error))),
+        Err(error) => return (None, Err(error)),
     };
     let result = match operation(&mut client) {
         Err(_) if client.is_closed() => match open(None) {
@@ -159,18 +187,62 @@ fn call<T>(
                 client = fresh;
                 operation(&mut client)
             }
-            Err(error) => return (None, Err(lost(error))),
+            Err(error) => return (None, Err(error)),
         },
         done => done,
     };
-    (
-        Some(client).filter(|client| !client.is_closed()),
-        result.map_err(lost),
-    )
+    (Some(client).filter(|client| !client.is_closed()), result)
+}
+
+/// Whether the server refused `error`'s call only for now: the role holds all its connections,
+/// or the transaction lost a deadlock or a serialization conflict. Every operation of the log is
+/// idempotent, so running it again is safe.
+fn passing(error: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
+    let code = error
+        .downcast_ref::<postgres::Error>()
+        .and_then(postgres::Error::code)
+        .map(postgres::error::SqlState::code);
+    matches!(code, Some("53300" | "40001" | "40P01"))
+}
+
+/// A call the server refused, such as a bad statement or a full role. Its Display names the
+/// SQLSTATE and the server's message, where `postgres::Error` says only `db error`.
+#[derive(Debug)]
+struct Refused(postgres::Error);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str(&described(&self.0))
+    }
+}
+
+impl std::error::Error for Refused {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+/// What `error` says, with the SQLSTATE, message and hint of a server error. It leaves out the
+/// server's DETAIL, which can quote the row a statement wrote, so a message's payload.
+pub(super) fn described(error: &postgres::Error) -> String {
+    if let Some(server) = error.as_db_error() {
+        let hint = server
+            .hint()
+            .map(|hint| format!(" (hint: {hint})"))
+            .unwrap_or_default();
+        return format!(
+            "{error}: SQLSTATE {}: {}{hint}",
+            server.code().code(),
+            server.message()
+        );
+    }
+    std::error::Error::source(error)
+        .map_or_else(|| error.to_string(), |source| format!("{error}: {source}"))
 }
 
 /// `error` as `Unreachable` when it says the link is down or the server cannot serve now, as
-/// opposed to a refused password or a bad statement, which retrying does not fix.
+/// opposed to a refused password or a bad statement, which retrying does not fix. Either way a
+/// server error names its SQLSTATE and message.
 fn lost(error: Failure) -> Failure {
     let Some(postgres) = error.downcast_ref::<postgres::Error>() else {
         return error;
@@ -191,14 +263,14 @@ fn lost(error: Failure) -> Failure {
                 || postgres.to_string() == "timeout waiting for server"
         }
     };
-    if !gone {
-        return error;
+    if gone {
+        return Box::new(Unreachable(described(postgres)));
     }
-    let detail = std::error::Error::source(postgres).map_or_else(
-        || postgres.to_string(),
-        |source| format!("{postgres}: {source}"),
-    );
-    Box::new(Unreachable(detail))
+    match error.downcast::<postgres::Error>() {
+        Ok(postgres) if postgres.as_db_error().is_some() => Box::new(Refused(*postgres)),
+        Ok(postgres) => postgres,
+        Err(error) => error,
+    }
 }
 
 pub(super) fn connected(config: &Config, restricted: bool) -> Result<Client, Failure> {
