@@ -143,6 +143,13 @@ fn turn_ended(
 ) -> rusqlite::Result<Option<String>> {
     crate::api_errors::cleared(tx, run)?;
     // A run marked for a hold or an urgent wake ends here; its resumed session compacts instead.
+    // A timed hold whose time passed during the turn stops nothing.
+    let task: i64 = tx.query_row("SELECT task FROM runs WHERE id = ?1", [run], |row| {
+        row.get(0)
+    })?;
+    if crate::hold::is_marked(tx, task)? {
+        crate::hold::lapse_passed(tx, task)?;
+    }
     if crate::hold::stops(tx, run, trace.factory)? {
         return crate::tools::stop_marked(tx, session, trace, crate::tools::Stopped::Held);
     }

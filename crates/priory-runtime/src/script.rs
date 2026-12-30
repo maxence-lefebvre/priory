@@ -82,6 +82,7 @@ pub struct Env {
     clear: bool,
     remove: Vec<String>,
     set: Vec<(String, OsString)>,
+    agents: Option<String>,
 }
 
 impl Env {
@@ -91,6 +92,7 @@ impl Env {
             clear: false,
             remove,
             set: Vec::new(),
+            agents: None,
         }
     }
 
@@ -100,6 +102,7 @@ impl Env {
             clear: true,
             remove: Vec::new(),
             set: Vec::new(),
+            agents: None,
         }
     }
 
@@ -114,8 +117,62 @@ impl Env {
         self
     }
 
+    /// This environment for a command that can run what an agent wrote, so a run's own: each
+    /// command sets `PRIORY_COMMAND` to `what`, and starts in its own scope of the agents slice when
+    /// the daemon has one. A line on the daemon's socket from it, or from a child it starts, is no
+    /// person's.
+    pub fn agents(mut self, what: impl Into<String>) -> Self {
+        self.agents = Some(what.into());
+        self
+    }
+
     /// A command of `program` that starts with this environment.
     pub fn command(&self, program: impl AsRef<OsStr>) -> Prepared {
+        let Some(what) = &self.agents else {
+            return self.plain(program);
+        };
+        let scope = AGENTS_SCOPE
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let mut command = match scope.split_first() {
+            None => self.plain(program),
+            Some((systemd_run, options)) => {
+                let mut command = self.plain(systemd_run);
+                // The scope's description, which the journal shows, names the command and never its words.
+                let end = options.iter().position(|option| option == "--");
+                let (options, rest) = options.split_at(end.unwrap_or(options.len()));
+                command
+                    .args(options)
+                    .arg(format!("--description=priory {what}"))
+                    .args(rest);
+                // systemd-run needs the bus this environment drops, and the program loses it again.
+                let lent: Vec<(&str, OsString)> = BUS
+                    .into_iter()
+                    .filter(|name| self.drops(name))
+                    .filter_map(|name| Some((name, std::env::var_os(name)?)))
+                    .collect();
+                if !lent.is_empty() {
+                    command.arg("env");
+                }
+                for (name, value) in lent {
+                    command.env(name, value).args(["-u", name]);
+                }
+                command.arg(program);
+                command
+            }
+        };
+        command.env(crate::peer::COMMAND, what);
+        command
+    }
+
+    /// Whether a child started with this environment lacks the daemon's variable `name`.
+    fn drops(&self, name: &str) -> bool {
+        let set = self.set.iter().any(|(set, _)| set == name);
+        !set && (self.clear || self.remove.iter().any(|removed| removed == name))
+    }
+
+    fn plain(&self, program: impl AsRef<OsStr>) -> Prepared {
         let mut command = Command::new(program);
         if self.clear {
             command.env_clear();
@@ -126,6 +183,20 @@ impl Env {
         command.envs(self.set.iter().map(|(name, value)| (name, value)));
         Prepared(command)
     }
+}
+
+/// The `systemd-run` prefix that starts a process in its own scope of the agents slice, which the
+/// daemon sets once it has the slice. Empty on a host with no systemd user manager.
+static AGENTS_SCOPE: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
+
+/// What `systemd-run --user` reads to reach the user manager.
+const BUS: [&str; 2] = ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+
+/// Starts each later command of an [`Env::agents`] environment behind `scope`, as `slice::scope` builds it.
+pub fn start_agents_in(scope: Vec<String>) {
+    *AGENTS_SCOPE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = scope;
 }
 
 /// A command whose environment an [`Env`] set, the only kind the spawners here start.

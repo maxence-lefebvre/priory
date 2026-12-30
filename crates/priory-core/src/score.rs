@@ -841,7 +841,7 @@ fn run_command(
     if let Err(why) = std::fs::write(&file, result.to_string()) {
         return error(format!("{}: {why}", file.display()));
     }
-    let mut command = script::Env::cleared().command(program);
+    let mut command = script::Env::cleared().agents("scorer").command(program);
     // Without PATH and HOME, a scorer could not find the toolchain the gate needs.
     for name in ["PATH", "HOME"] {
         if let Some(value) = std::env::var_os(name) {

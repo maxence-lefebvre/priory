@@ -277,3 +277,17 @@ BEGIN
 END;
 PRAGMA user_version = 269;
 ";
+
+// The gate each task blocked at because no result named a commit: the daemon enters it once every
+// pull request of the task merged. A change of the task's state or reason forgets it.
+pub(super) const SCHEMA_270: &str = "CREATE TABLE IF NOT EXISTS commitless_gates (
+  task INTEGER PRIMARY KEY,
+  gate TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS commitless_gates_forgotten AFTER UPDATE OF state, reason ON tasks
+  WHEN NEW.state IS NOT OLD.state OR NEW.reason IS NOT OLD.reason
+BEGIN
+  DELETE FROM commitless_gates WHERE task = NEW.id;
+END;
+PRAGMA user_version = 270;
+";
