@@ -4,7 +4,6 @@ use super::tried;
 use priory_runtime::runtime::{lost_lock, remote_gone, timed_out};
 use priory_runtime::worktrees::{self};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 /// How long the sweep waits before it fetches again a clone whose fetch failed.
 const RETRY: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
@@ -65,10 +64,13 @@ pub(super) fn fetch(home: &Path, repos: &[String], now: jiff::Timestamp) -> Vec<
             continue;
         }
         let file = failing_file(home, repo);
-        tried().insert(home.join("repos").join(repo), Instant::now());
+        tried().insert(
+            home.join("repos").join(repo),
+            priory_runtime::clock::instant(),
+        );
         let outcome = worktrees::fetch(home, repo);
         if outcome.is_ok() {
-            tried().insert(fetched(home, repo), Instant::now());
+            tried().insert(fetched(home, repo), priory_runtime::clock::instant());
         }
         match outcome {
             Ok(()) if failed.is_some() => {
@@ -181,7 +183,7 @@ mod tests {
     use crate::sweep::tests::Home;
     use priory_runtime::runtime;
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     #[test]
     fn a_fetch_that_hangs_leaves_the_other_clones_for_the_next_sweep() {
@@ -190,9 +192,9 @@ mod tests {
         std::fs::remove_file(&config).unwrap();
         runtime::run(Command::new("mkfifo").arg(&config)).unwrap();
         let repos = ["o/r".to_owned(), "o/other".to_owned()];
-        let started = Instant::now();
+        let started = priory_runtime::clock::stopwatch();
 
-        let unfetched = fetch(&home.dir, &repos, jiff::Timestamp::now());
+        let unfetched = fetch(&home.dir, &repos, priory_runtime::clock::wall());
 
         assert_eq!(unfetched, repos);
         assert!(started.elapsed() < Duration::from_secs(45));

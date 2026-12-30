@@ -80,13 +80,15 @@ impl Sweeping {
     ) -> rusqlite::Result<bool> {
         if let Some((sweep, asked, _)) = self.repairs.get(&run) {
             // A sweep that hangs lets none start after it.
-            return Ok(self.ended < *sweep && asked.elapsed() < OVERDUE);
+            return Ok(self.ended < *sweep && priory_runtime::clock::since(*asked) < OVERDUE);
         }
         let cause = short()?;
         let waits = cause.is_some();
         if let Some(cause) = cause {
-            self.repairs
-                .insert(run, (self.started + 1, Instant::now(), cause));
+            self.repairs.insert(
+                run,
+                (self.started + 1, priory_runtime::clock::instant(), cause),
+            );
         }
         Ok(waits)
     }
@@ -125,7 +127,7 @@ impl Sweeping {
         }
         crate::evidence::sweep(db, home)?;
         crate::pictures::sweep(db)?;
-        let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+        let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
         crate::runners::pictures::sweep(db, now)?;
         let all = worktrees::found(home);
         worktrees::forget_scans(home, &all);
@@ -289,7 +291,7 @@ impl Sweeping {
 
     /// Records why a worktree that was to go stays.
     pub(super) fn stayed(&mut self, home: &Path, path: &Path, error: String) {
-        tried().insert(removing(path), Instant::now());
+        tried().insert(removing(path), priory_runtime::clock::instant());
         eprintln!("priory daemon: removing {}: {error}", path.display());
         if !path.exists() {
             return;
@@ -500,7 +502,7 @@ impl Sweeping {
 
 /// Says why `task` keeps its worktree, after a retirement was to take it.
 fn unretired(db: &Connection, task: i64, found: &Found, stays: &str) -> rusqlite::Result<()> {
-    tried().insert(removing(&found.path), Instant::now());
+    tried().insert(removing(&found.path), priory_runtime::clock::instant());
     if found.path.exists() {
         db.execute("UPDATE tasks SET retired = NULL WHERE id = ?1", [task])?;
     }
@@ -525,7 +527,7 @@ mod tests {
     use priory_runtime::worktrees;
     use std::path::PathBuf;
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// Ticks with every tick due until a retirement runs, and returns whether it ran.
     fn retires_while_always_due(home: &mut Home) -> bool {
@@ -575,14 +577,15 @@ mod tests {
         let first = home.reclaim.pending.pop_front();
         home.reclaim.delete = Some(Delete::new(
             first,
-            std::thread::spawn(move || {
+            priory_runtime::clock::spawn(move || {
                 let _ = hung.recv();
                 Vec::new()
             }),
         ));
         assert!(!home.tick(true, true));
 
-        home.reclaim.delete.as_mut().unwrap().started = Instant::now() - OVERDUE;
+        home.reclaim.delete.as_mut().unwrap().started =
+            priory_runtime::clock::stopwatch() - OVERDUE;
         assert!(home.tick(true, true));
         assert!(!home.tick(false, true), "once per due sweep");
         assert!(home.tick(true, true), "the next sweep waits no longer");
@@ -653,10 +656,10 @@ mod tests {
                 std::fs::write(index, read).unwrap();
             }
             assert!(home.start_sweep());
-            let deadline = Instant::now() + Duration::from_secs(120);
+            let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(120);
             loop {
                 let before = left(&trees);
-                let tick = Instant::now();
+                let tick = priory_runtime::clock::stopwatch();
                 let ended = home.sweep_tick();
                 longest = longest.max(tick.elapsed());
                 assert!(before <= left(&trees) + 1, "one worktree per tick");
@@ -675,7 +678,10 @@ mod tests {
                     runtime::run(Command::new("mkfifo").arg(&index)).unwrap();
                     hung = Some((index, read));
                 }
-                assert!(Instant::now() < deadline, "the sweep does not end");
+                assert!(
+                    priory_runtime::clock::stopwatch() < deadline,
+                    "the sweep does not end"
+                );
                 std::thread::sleep(Duration::from_millis(5));
             }
             if sweep < 3 {
@@ -760,9 +766,12 @@ mod tests {
         runtime::run(Command::new("mkfifo").arg(&config)).unwrap();
         home.sweeping.branches = [found].into();
         assert!(home.start_sweep());
-        let deadline = Instant::now() + Duration::from_secs(150);
+        let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(150);
         while !home.sweep_tick() {
-            assert!(Instant::now() < deadline, "the sweep does not end");
+            assert!(
+                priory_runtime::clock::stopwatch() < deadline,
+                "the sweep does not end"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         std::fs::remove_file(&config).unwrap();
@@ -801,7 +810,7 @@ mod tests {
 
         // A sweep that hangs starts no other, so the repair waits 10 minutes at most.
         assert!(home.sweeping.repairs(2, short).unwrap());
-        home.sweeping.repairs.get_mut(&2).unwrap().1 = Instant::now() - OVERDUE;
+        home.sweeping.repairs.get_mut(&2).unwrap().1 = priory_runtime::clock::stopwatch() - OVERDUE;
         assert!(!home.sweeping.repairs(2, short).unwrap());
         assert_eq!(home.sweeping.repaired(1).as_deref(), Some("disk full"));
     }

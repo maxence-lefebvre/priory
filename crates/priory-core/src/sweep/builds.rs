@@ -78,7 +78,7 @@ pub(super) fn walk(
     elsewhere: HashSet<PathBuf>,
 ) -> JoinHandle<Vec<Output>> {
     let home = home.to_path_buf();
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         let mut outputs = Vec::new();
         for (task, found, build) in worktrees {
             let Ok(folders) = worktrees::build_output(&home, &found, &build, &elsewhere) else {
