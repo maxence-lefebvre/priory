@@ -101,6 +101,6 @@ fn a_human_step_that_recommends_an_option_stays_open_for_its_lead_or_person() {
         &setup,
         "1",
         json!("open"),
-        "a person decides at step approve-pr",
+        "step approve-pr approves irreversible step open-pr",
     );
 }
