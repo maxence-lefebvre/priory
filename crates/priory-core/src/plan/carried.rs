@@ -200,6 +200,14 @@ pub(crate) fn bind(
     if approved.runner.is_some() && approved.runner.as_deref() != me {
         return Ok(());
     }
+    // A request that made no task, as one that joined an active task, gives way to the next.
+    tx.execute(
+        "DELETE FROM plan_bindings WHERE ask = ?1
+           AND revision = (SELECT revision FROM asks WHERE id = ?1)
+           AND EXISTS (SELECT 1 FROM inbox WHERE inbox.id = plan_bindings.request
+             AND inbox.outcome IN ('coalesced', 'ignored', 'refused'))",
+        [approved.ask],
+    )?;
     tx.execute(
         "INSERT OR IGNORE INTO plan_bindings (ask, revision, key, request)
          SELECT id, revision, ?2, ?3 FROM asks WHERE id = ?1",

@@ -24,7 +24,7 @@ pub fn path_of(pid: &str) -> Option<String> {
 }
 
 /// The path on the unified line of the text of a `/proc/<pid>/cgroup` file.
-fn unified(text: &str) -> Option<&str> {
+pub(crate) fn unified(text: &str) -> Option<&str> {
     text.lines()
         .find_map(|line| line.strip_prefix("0::"))
         .map(str::trim)

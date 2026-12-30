@@ -1,0 +1,141 @@
+name: Flakes
+
+# Runs CI's 12 test slices several times on main each night, to find the tests that fail at random
+# before a pull request does. It blocks nothing and is not a required check. Each test that failed
+# keeps one open issue labelled `flaky-test`. A pull request that changes this workflow runs one
+# slice twice and opens no issue.
+on:
+  schedule:
+    # A quiet hour, done before Shuffled starts at 03:00.
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: Runs of each slice
+        required: false
+        default: "5"
+  pull_request:
+    paths:
+      - .github/workflows/flakes.yml
+      - .config/nextest.toml
+      - scripts/flakes/**
+
+permissions:
+  contents: read
+
+# A second night waits for the first rather than sharing its runners.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # The same as CI's, so the build reuses its cache.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  APT: -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
+  REPEATS: ${{ github.event_name == 'pull_request' && '2' || inputs.repeats || '5' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # About 2 minutes with a warm cache, and up to 25 with none.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo nextest archive --workspace --archive-file tests.tar.zst && ls -l tests.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flakes-tests
+          path: tests.tar.zst
+          retention-days: 1
+          compression-level: 0
+
+  # Each job runs one slice of CI's 12 under CI's profile, so a test meets the neighbours it meets
+  # there. A slice takes about 6 minutes; at most 4 jobs run at once, so a CI run keeps its runners.
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        slice: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
+      - id: tests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          name: flakes-tests
+      - if: steps.tests.outcome != 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 3
+        with:
+          name: flakes-tests
+      - name: Install tmux for the runtime tests
+        timeout-minutes: 3
+        run: command -v tmux || (sudo apt-get $APT update && sudo apt-get $APT install -y tmux)
+      - run: mkdir -p target/tmp
+      # A failing run is what this job looks for, so it never fails the step; a run that wrote no
+      # JUnit file is a lost repeat, which the report names.
+      - name: Run the slice ${{ env.REPEATS }} times
+        timeout-minutes: 40
+        env:
+          SLICE: ${{ matrix.slice }}
+        run: |
+          case "$REPEATS" in ''|*[!0-9]*) echo "repeats must be a number: $REPEATS"; exit 1 ;; esac
+          mkdir -p "junit/slice-$SLICE"
+          for n in $(seq 1 "$REPEATS"); do
+            rm -f target/nextest/nightly/junit.xml
+            cargo-nextest nextest run --archive-file tests.tar.zst --workspace-remap . --extract-to . \
+              --extract-overwrite --profile nightly --partition "slice:$SLICE/12" --hide-progress-bar \
+              || echo "repeat $n of slice $SLICE failed"
+            if [ -f target/nextest/nightly/junit.xml ]; then
+              mv target/nextest/nightly/junit.xml "junit/slice-$SLICE/repeat-$n.xml"
+            fi
+          done
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-slice-${{ matrix.slice }}
+          path: junit
+          retention-days: 14
+          if-no-files-found: warn
+
+  # The one job that writes: it keeps one open issue per failing test.
+  report:
+    needs: test
+    if: always() && needs.test.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: junit-slice-*
+          path: junit
+          merge-multiple: true
+      - name: Report the tests that failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          case "$EVENT" in
+            pull_request) set -- --slices 1 --dry-run ;;
+            *) set -- --slices 1,2,3,4,5,6,7,8,9,10,11,12 ;;
+          esac
+          node scripts/flakes/report.mjs --dir junit --repeats "$REPEATS" "$@"
