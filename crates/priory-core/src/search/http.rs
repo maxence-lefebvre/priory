@@ -3,7 +3,7 @@
 
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The most characters `q` holds.
 pub const QUERY_CHARS: usize = 200;
@@ -116,13 +116,16 @@ pub struct Names {
 /// Searches within [`BUDGET`]: the tasks whose key the text names first, then those the index
 /// ranks, then the abbots, runbooks and workflows whose names hold every word.
 pub fn search(db: &Connection, asked: &Asked, names: &Names) -> Result<Value, Refused> {
-    let deadline = Instant::now() + BUDGET;
+    let deadline = priory_runtime::clock::stopwatch() + BUDGET;
     let failed = |error: rusqlite::Error| match error.sqlite_error_code() {
         Some(ErrorCode::OperationInterrupted) => Refused::Slow,
         _ => Refused::Failed(error.to_string()),
     };
-    db.progress_handler(STEPS, Some(move || Instant::now() > deadline))
-        .map_err(failed)?;
+    db.progress_handler(
+        STEPS,
+        Some(move || priory_runtime::clock::stopwatch() > deadline),
+    )
+    .map_err(failed)?;
     let found = found(db, asked, names);
     db.progress_handler(0, None::<fn() -> bool>)
         .map_err(failed)?;
