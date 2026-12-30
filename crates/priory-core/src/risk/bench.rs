@@ -20,10 +20,10 @@ fn the_risk_of_20_pages_on_7600_tasks_with_5_ended_steps_each() {
     .unwrap();
     let now: Timestamp = "2026-12-23T00:00:00Z".parse().unwrap();
 
-    let began = Instant::now();
+    let began = priory_runtime::clock::stopwatch();
     let once = recent(&db, &Gates::default(), now).unwrap();
     let read = began.elapsed();
-    let began = Instant::now();
+    let began = priory_runtime::clock::stopwatch();
     for _ in 0..20 {
         kept(&db, now).unwrap();
     }
