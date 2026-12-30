@@ -4,7 +4,8 @@
 # command and its children see the --slice in FAKE_SCOPE, as a process sees its cgroup.
 # FAKE_DIR/systemd-version holds its version, 258 by default. Before 254 it refuses
 # --expand-environment; from 258 it expands ${NAME} in the command unless --expand-environment=no.
-# FAKE_DIR/no-systemd makes it fail as on a host with no systemd user manager.
+# FAKE_DIR/no-systemd makes it fail as on a host with no systemd user manager, as does an
+# environment with neither XDG_RUNTIME_DIR nor DBUS_SESSION_BUS_ADDRESS.
 version=$(cat "$FAKE_DIR/systemd-version" 2>/dev/null || echo 258)
 if [ -e "$FAKE_DIR/no-systemd" ]; then
   echo 'Failed to connect to bus: No medium found' >&2
@@ -13,6 +14,11 @@ fi
 if [ "${1-}" = --version ]; then
   echo "systemd $version (fake)"
   exit 0
+fi
+# A real one reaches the user manager through one of these, and fails without both.
+if [ -z "${XDG_RUNTIME_DIR-}" ] && [ -z "${DBUS_SESSION_BUS_ADDRESS-}" ]; then
+  echo 'Failed to connect to bus: No medium found' >&2
+  exit 1
 fi
 expand=yes
 options=()

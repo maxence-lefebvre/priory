@@ -219,6 +219,7 @@ fn a_record_command_runs_in_a_checkout_of_the_results_commit_with_a_short_enviro
     let home = fs::read_to_string(setup.dir.join("factory/home")).unwrap();
     assert_eq!(home, "", "HOME is a new, empty folder");
     assert_eq!(result["record"]["commit_sha"], json!(setup.head()));
+    assert_eq!(result["record"].get("before"), None);
 }
 
 #[test]
@@ -784,4 +785,5 @@ next = { fine = "done", undo = "stop" }
     assert_eq!(task["results"][0]["attachments"][0]["approved"], true);
 }
 
+mod befores;
 mod shots;

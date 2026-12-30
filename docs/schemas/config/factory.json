@@ -920,6 +920,35 @@
       },
       "type": "object"
     },
+    "Preview": {
+      "additionalProperties": false,
+      "description": "A person's preview of a task's app, which `priory preview TASK` starts. No preview runs when\nunset.",
+      "properties": {
+        "command": {
+          "description": "The factory's command that starts the app, relative to the factory folder. It must be an\nexecutable file inside the folder. It runs in the task's worktree and serves the app on\nloopback, on the port `PORT` names.",
+          "type": "string"
+        },
+        "listen": {
+          "description": "The IP address and port the preview listens on: a loopback address, or a tailnet one in\n100.64.0.0/10 or fd7a:115c:a1e0::/48, never `[serve] listen`. A host name and port 0 are\nrefused.",
+          "type": "string"
+        },
+        "secrets": {
+          "description": "The secrets of `factory.toml` that the command gets, by name, each under its `as` variable.\nNone when unset.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command",
+        "listen"
+      ],
+      "type": "object"
+    },
     "Private": {
       "additionalProperties": false,
       "description": "The factory's private terms, and the repositories they must stay out of.",
@@ -2206,6 +2235,17 @@
         "string",
         "null"
       ]
+    },
+    "preview": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Preview"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A person's preview of a task's app; none runs when unset."
     },
     "private": {
       "allOf": [
