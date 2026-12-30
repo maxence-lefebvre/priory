@@ -464,6 +464,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tside .sect { padding: 0; }
 .ctx { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 .ctx .mono { color: var(--text); }
+/* Another runner's task while its runner is away: what it last was, muted, with no live colour. */
+.was { color: var(--text-3); font-weight: 400; }
 /* A long key stays beside its state tile and wraps inside the line, never alone under it. */
 .ctx > .tile + .mono { max-width: calc(100% - 28px); overflow-wrap: anywhere; }
 .ctx a.mono { text-decoration: underline; text-underline-offset: 2px; }
@@ -2316,13 +2318,15 @@ a.setrow:hover { background: var(--raised); box-shadow: -12px 0 0 var(--raised),
 .turnrow:hover { background: color-mix(in srgb, var(--raised) 55%, transparent); }
 .turnrow[aria-current="true"] { background: var(--action-soft); box-shadow: inset 3px 0 0 var(--action); }
 .turnrow:focus-visible { outline: 2px solid var(--action-text); outline-offset: -2px; }
-/* The Desk's filters are tabs on one line, as the prototype draws them: only the current one is filled, and Later is its clock and count. */
-.desklist .views, .turnsheet .views { flex-wrap: nowrap; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.desklist .views a, .turnsheet .views a { flex: none; padding: 0 9px; background: none; box-shadow: none; }
-.desklist .views a[aria-current="true"], .turnsheet .views a[aria-current="true"] { background: var(--emph); }
-.views a.later { margin-left: auto; }
-.views a.later .ico { color: var(--text-3); }
-.turnsheet .views { padding-inline: 0; }
+/* The Desk's ladder of counts above its bands (DESIGN.md, Desk): All and the four bands, the current one filled in --emph. */
+.rungs { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 0 var(--gutter) 10px; }
+.rungs a { display: flex; flex-direction: column-reverse; align-items: center; justify-content: center; height: 46px; min-width: 0; border-radius: var(--radius-md); font: 500 12px/16px var(--font-ui); color: var(--text-2); white-space: nowrap; overflow: hidden; text-decoration: none; }
+.rungs a > b { font: 600 15px/20px var(--font-mono); color: var(--text); }
+.rungs a:hover { background: color-mix(in srgb, var(--raised) 55%, transparent); }
+.rungs a[aria-current="true"] { background: var(--emph); color: var(--on-emph); }
+.rungs a[aria-current="true"] > b { color: var(--on-emph); }
+.rungs a:focus-visible { outline: 2px solid var(--action-text); outline-offset: 2px; }
+.turnsheet .rungs { padding-inline: 0; }
 .turnsheet .turnrow { padding-inline: 0; }
 .putoff > .btn, .putoff > .acts-note { grid-column: 2 / -1; justify-self: start; margin-top: 8px; }
 /* The banners that leave work running: one line each, its act at its end. */
@@ -2853,3 +2857,52 @@ p.outsummary .ghost { display: inline-flex; align-items: center; gap: 4px; paddi
 .pullacts .opt small.warn { color: var(--warn-text); }
 .review.places .pullacts { grid-template-columns: minmax(0, 1fr); }
 .outsaid { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+
+/* The Desk's bands (DESIGN.md, Desk): each heading holds its name, its count and what it holds, and stays at the top while its rows scroll. */
+.band { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 14px var(--gutter) 6px; background: var(--bg); border-top: 1px solid var(--line); font: 650 13px/18px var(--font-ui); color: var(--text); }
+.band > .num { font: 400 12px var(--font-mono); color: var(--text-3); }
+.band > small { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px var(--font-ui); color: var(--text-3); }
+.medium .band > small { display: none; }
+/* A turn someone saw reads lighter and sorts under the unseen ones of its band from the next sort. */
+.turnrow.seen > .ti { font-weight: 430; color: var(--text-2); }
+/* How sure the agent is: three pips, filled to its level, never alone without a word in the reader. */
+.pips { display: inline-flex; gap: 2px; margin-right: 6px; vertical-align: -1px; }
+.pips > i { width: 5px; height: 10px; box-shadow: inset 0 0 0 1px var(--text-3); }
+.pips > i.on { background: var(--text-3); }
+.conf { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.conf .pips { margin: 0; }
+.confline { display: grid; gap: 6px; margin-top: 10px; }
+.confline .conf-says { flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.confline .conf-says > .conf { color: var(--text-2); }
+.pri { display: flex; align-items: flex-start; gap: 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-3); }
+.pri > .ico { flex: none; margin-top: 2px; }
+.seenline { margin-top: 12px; }
+.ctx > .why { color: var(--text-3); }
+/* Quiet (docs/daemon/desk.md, Quiet): a ghost in the list's head, its line under the ladder while it holds. */
+.desklist .lhead { gap: 8px; }
+.desklist .lhead h1 { white-space: nowrap; }
+.lhead .qbtn { margin-left: auto; align-self: center; gap: 6px; min-height: 36px; padding: 0 8px; font: 500 var(--type-small) var(--font-ui); color: var(--text); white-space: nowrap; }
+.lhead .qbtn + .qlink { margin-left: 0; padding-inline: 10px; }
+.qline { flex: none; display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px var(--gutter); border-top: 1px solid var(--line); background: var(--raised); font: 400 13px/18px var(--font-ui); color: var(--text); }
+.qline > span { flex: 1; min-width: 0; }
+.qnote { margin: 4px var(--gutter); }
+@container (max-width: 399px) { .lhead .qlink > .num { display: none; } }
+.flat .band > small { display: none; }
+@container (max-width: 376px) { .lhead .qlink .qt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .lhead .qlink, .lhead .qbtn + .qlink { width: 38px; padding: 0; } .lhead .qbtn .qt { display: none; } .lhead .qbtn { width: 38px; padding: 0; justify-content: center; } .desklist .keys .x { display: none; } }
+.desklist { container-type: inline-size; }
+.medium .desklist .keys .x { display: none; }
+.desklist .keys { flex-wrap: nowrap; gap: 4px 10px; white-space: nowrap; }
+.desklist .keys > button { margin-left: auto; }
+/* The turns that came in since the person looked wait below the bands, behind the line that says so. */
+.desklist .newturn, .turnsheet .newturn { margin: 8px var(--gutter); }
+.newturn > button.ghost { flex: none; min-height: var(--control); padding: 0 10px; font: 600 var(--type-small) var(--font-ui); color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+/* The note after Later, with its Undo. */
+.note.said > button.ghost { min-height: 32px; margin-left: auto; padding: 0 8px; font-size: var(--type-small); }
+/* A phone's foot of the Desk's list: Start with the first turn, and why, beside Quiet. */
+.start { flex: none; display: flex; gap: 8px; align-items: center; padding: 8px var(--gutter); border-top: 1px solid var(--line); background: var(--surface); }
+.start > .calm { flex: 1; padding-left: 4px; font: 400 13px var(--font-ui); color: var(--text-3); }
+.start > .btn.primary { flex: 1; min-width: 0; height: 52px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding: 0 14px; }
+.start > .btn.primary > span, .start > .btn.primary > small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.start > .btn.primary > small { font: 400 12px/16px var(--font-ui); opacity: 0.85; }
+.start > .qbtn { flex: none; flex-direction: column; gap: 0; width: 62px; height: 52px; padding: 0; font: 500 11.5px/14px var(--font-ui); color: var(--text); white-space: nowrap; }
+.flat .rungs a { height: 50px; }

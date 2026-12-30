@@ -27,7 +27,7 @@ A record carries those of these that its entry names. "The task fields" means `f
 | `step`             | A step's id in the workflow: the task's, or the run's where the entry says so |
 | `machine`          | Where it happened. Absent, or null, when unknown |
 | `harness`, `model` | The run's harness and model |
-| `tokens`           | `input`, `output`, `cache_read`, `cache_write`, summed over the turns the record covers |
+| `tokens`           | `input`, `output`, `cache_read`, `cache_write`, summed over the turns the record covers, and `cache_write_1h`, the part of `cache_write` the cache keeps for 1 hour, when above zero |
 
 ## `factory.step.ended`
 
@@ -278,11 +278,28 @@ the kept run.
 
 | Field    | Required | Meaning |
 | -------- | -------- | ------- |
-| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `kit`: it started with another kit |
+| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `sandbox`: it started in another sandbox or `network` list than a new run would get. `kit`: it started with another kit |
 | `why`    | yes      | The reason in words. For `filter`, the filter's refusal |
 
 ```json
 { "reason": "filter", "why": "runner desktop's filter !project=oss holds it until 18:00" }
+```
+
+## `factory.sandbox.refused`
+
+The proxy of a jailed run whose sandbox sets `network` refused a connection, once per host and
+port for each run. Carries the task fields and `run`. See
+[sandboxes.md](daemon/sandboxes.md#what-a-jailed-run-reaches).
+
+| Field    | Required | Meaning |
+| -------- | -------- | ------- |
+| `host`   | yes      | The host the connection asked for, as the run sent it, up to 300 characters |
+| `port`   | yes      | Its port |
+| `reason` | yes      | Why the proxy refused it, such as `not in the sandbox's network list` |
+| `asker`  | no       | The command line in the jail that opened the connection, as the jail's relay read it, up to 200 characters |
+
+```json
+{ "host": "registry.npmjs.org", "port": 443, "reason": "not in the sandbox's network list", "asker": "node /usr/bin/pnpm install" }
 ```
 
 ## `factory.task.reopened`
@@ -435,6 +452,17 @@ A person handed an open ask to its task's lead (see
 { "ask": "1", "revision": 1, "lead": "lead", "by": "me", "task": "1", "key": "cli:1" }
 ```
 
+## `factory.desk.taken_back`
+
+A person took a routed ask back from its lead. Its lead tasks with no live run were dropped, and a
+running one goes on to an answer that is refused (see
+[tools.md](daemon/tools.md#hand-an-ask-to-the-lead)). It has the fields of
+`factory.desk.handed_over`: `lead` is the lead that no longer answers it.
+
+```json
+{ "ask": "1", "revision": 1, "lead": "lead", "by": "me", "task": "1", "key": "cli:1" }
+```
+
 ## `factory.task.progressed`
 
 A task's progress changed, through the `progress` tool or `priory progress`. Carries the task
@@ -564,6 +592,22 @@ trigger's. Priory writes these as [guides](daemon/guides.md) describes.
 
 ```json
 { "status": "written", "cost_usd": 0.0041 }
+```
+
+## `factory.subagent.called`
+
+A run's subagents spent tokens on a model other than its step's, as
+[trace.md](daemon/trace.md#tokens) describes. The daemon writes one for each model each time it
+reads the run's transcript. Carries the task fields, `run`, `harness`, `model` and `tokens`. It is
+priced as a handler call is, so costs, spend caps and usage count it. A subagent's turns on the
+step's own model add to the step's `tokens` instead.
+
+| Field      | Required | Meaning |
+| ---------- | -------- | ------- |
+| `messages` | yes      | The model calls the record counts |
+
+```json
+{ "model": "claude-sonnet-5-6", "messages": 12, "tokens": { "input": 120, "output": 5400, "cache_read": 610000, "cache_write": 48000 } }
 ```
 
 ## `factory.gate.ran`

@@ -33,6 +33,20 @@ as it ends, since a resume carries on the same step. Entering a step starts its 
 assistant message read means no `tokens`. An unreadable transcript keeps its offset, so the next
 read counts its turns once.
 
+Claude names how many of a message's cache writes the cache keeps for 1 hour, not 5 minutes.
+Those count in `cache_write` and again in `cache_write_1h`, which a step's `tokens` holds only when
+it is above zero, so a price can tell the two apart.
+
+Claude Code writes each subagent's turns to its own file, `agent-<id>.jsonl` in the folder
+`<session>/subagents/` beside the transcript. Each read reads those files too, each from its own
+offset, which the run keeps by file name. The files there at `SessionStart` belong to earlier runs,
+so the run starts each one at its end. A subagent's turns on the step's model add to the step's
+`tokens`. Turns on another model go into a
+[`factory.subagent.called`](../trace-schema.md#factorysubagentcalled) record, one per model each
+read, so each is priced at its own model. A subagent folder that is a symlink, and a file in it
+that is one, count nothing. A run that started before Priory read subagent files counts the turns
+written after its next read.
+
 A Codex session file holds a `token_count` event after each model call. The daemon adds each
 event's `last_token_usage`, and counts an event that repeats the previous cumulative usage once.
 Codex counts cached input inside `input_tokens`, so Priory records `input_tokens` less
@@ -147,9 +161,11 @@ approve-pr	3	1
 It reads `factory.result.sent_back` records, and `--by lane` splits it too.
 
 `--cost` prints each task's tokens and cost instead, per step, then in total. It counts model
-steps, debate turns, handler calls (step `handler`) and summarizer calls (step `summarizer`).
+steps, debate turns, subagent calls (under their step and model), handler calls (step `handler`)
+and summarizer calls (step `summarizer`).
 Prices come from `prices.toml` in the factory folder: one table per model, named as the records
-name it, with dollars per million tokens of `input`, `output`, `cache_read` and `cache_write`.
+name it, with dollars per million tokens of `input`, `output`, `cache_read` and `cache_write`, and
+optionally `cache_write_1h` ([factory.md](../reference/factory.md#caps)).
 A model with no price keeps its tokens, and its cost and its task's total read
 `price missing for <model>`. A model step with no `tokens` reads `tokens unknown`. Prices apply at
 report time, so a changed price changes past costs too.

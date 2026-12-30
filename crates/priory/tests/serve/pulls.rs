@@ -107,7 +107,7 @@ fn a_pull_request_no_task_holds_reads_github_once_for_its_head_files_and_descrip
     let address = serve(&mut setup);
 
     // The factory's own spelling stands for any case of the address.
-    let shown = api(&address, "/api/pulls/Owner/Repo/12");
+    let shown = fetched(&address, "/api/pulls/Owner/Repo/12");
     let files = api(&address, "/api/pulls/owner/repo/12/files");
     let hunks = api(
         &address,
@@ -259,7 +259,7 @@ fn a_merged_an_unknown_a_hidden_or_an_unanswered_pull_request_says_what_is_true(
     pull(&setup, &head, "closed", true);
     let address = serve(&mut setup);
 
-    let merged = api(&address, "/api/pulls/owner/repo/12");
+    let merged = fetched(&address, "/api/pulls/owner/repo/12");
     assert_eq!(merged["state"], "merged", "{merged}");
     assert_eq!(merged["diff"]["state"], "ready", "{merged}");
 

@@ -82,7 +82,9 @@ export function staleSeen(task, ago, now = Date.now()) {
  */
 export function remoteActs(task) {
   if (task.id != null || !task.runner || task.hold === "ended" || ENDED.includes(task.state)) return [];
-  return task.hold === "kept" ? ["resume", "cancel", "release"] : ["cancel"];
+  if (task.hold !== "kept") return ["cancel"];
+  // Its runner resumes only a blocked task and refuses any other, so a page offers Resume only then.
+  return task.state && task.state !== "blocked" ? ["cancel", "release"] : ["resume", "cancel", "release"];
 }
 
 /** Another runner's task's id in `/api/tasks/{id}/{act}`: its runner and key, percent-encoded. @param {any} task */
@@ -114,7 +116,35 @@ export function remoteSent(task) {
   const what = last.act === "say" ? `say “${last.text}”` : last.act;
   if (last.outcome === "refused") return { text: `${task.runner} refused ${what}: ${last.why}`, tone: "warn" };
   if (last.outcome) return { text: `${task.runner} applied ${what}`, tone: "quiet" };
-  return { text: `Sent to ${task.runner}: ${what}`, tone: "action" };
+  return { text: `On its way to ${task.runner}: ${what}`, tone: "action" };
+}
+
+// How long a runner may be quiet before its tasks count as away: alive messages come once a minute.
+const AWAY_MS = 3 * 60 * 1000;
+
+/** When another runner last sent anything of its task: its detail's read or its post, else null. @param {any} task */
+export const sentAt = (task) => [task.detail?.read, task.posted].filter(Boolean).sort().at(-1) ?? null;
+
+/** Whether another runner's task's runner is away: quiet past 3 minutes, or never seen alive. @param {any} task */
+export const ownerAway = (task, now = Date.now()) => task.id == null && Boolean(task.runner) && (!task.last_seen || now - Date.parse(task.last_seen) > AWAY_MS);
+
+/** The time a page reads a task's ages at: when an away runner last sent it, so no age grows past what is known. @param {any} task */
+export function clockOf(task, now = Date.now()) {
+  const sent = ownerAway(task, now) ? sentAt(task) : null;
+  return sent ? Math.min(now, Date.parse(sent)) : now;
+}
+
+/**
+ * The note under another runner's task's acts, or null when none was sent: that an away runner
+ * applies the act still on its way once back, else what became of it, refused or applied.
+ * @param {any} task @param {(iso: string) => string} age @returns {{ text: string, tone: "action" | "warn" | "quiet" } | null}
+ */
+export function remoteNote(task, age, now = Date.now()) {
+  if (task.id != null) return null;
+  const last = task.submissions?.at(-1);
+  // Only an act still on its way waits for an away runner: a refused or applied one says what became of it.
+  if (last && !last.outcome && ownerAway(task, now)) return { text: `${task.runner} has been away${task.last_seen ? ` for ${age(task.last_seen)}` : ""}. It applies this when it is back`, tone: "quiet" };
+  return remoteSent(task);
 }
 
 /**

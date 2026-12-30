@@ -1,11 +1,19 @@
 //! Which process sent a line on the daemon's socket, and what shows that a process runs inside a
-//! run: its `PRIORY_SESSION`, an ancestor's, or the agents slice every run starts in.
+//! run: its `PRIORY_SESSION` or `PRIORY_COMMAND`, an ancestor's, or the agents slice every run and
+//! every command of a task's folder starts in.
 
 use std::collections::HashSet;
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+
+/// The variables a run's processes carry: a run's pane sets the first, and the daemon sets the
+/// second on each command it starts in a task's folder.
+pub const MARKERS: [&str; 2] = ["PRIORY_SESSION", COMMAND];
+
+/// The variable that marks a command the daemon starts in a task's folder, a run's own.
+pub const COMMAND: &str = "PRIORY_COMMAND";
 
 /// Where a line on the socket came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,12 +76,13 @@ fn slices() -> [String; 2] {
     [crate::slice::name(), crate::slice::DEFAULT.to_owned()]
 }
 
-/// What shows that this process runs inside a run, which may unset its own variables: its own
-/// `PRIORY_SESSION`, an ancestor's, which it cannot change, or the agents slice every run starts in.
-/// It reads `/proc` first, since a run can set `PRIORY_PROC` and `PRIORY_SLICE` to hide.
+/// What shows that this process runs inside a run: its own `PRIORY_SESSION` or `PRIORY_COMMAND`,
+/// an ancestor's, or the agents slice every run starts in. The real `/proc` counts first, and a
+/// stand-in only after it.
 pub fn run_marker() -> Option<String> {
-    if std::env::var_os("PRIORY_SESSION").is_some() {
-        return Some("PRIORY_SESSION is set".to_owned());
+    if let Some(name) = MARKERS.iter().find(|name| std::env::var_os(name).is_some()) {
+        let value = std::env::var_os(name).unwrap_or_default();
+        return Some(format!("{name} is set{}", hint(value.as_encoded_bytes())));
     }
     let real = PathBuf::from("/proc");
     let stand_in = Some(crate::room::proc()).filter(|proc| *proc != real);
@@ -95,8 +104,8 @@ fn test_bound() -> Option<u32> {
 /// cgroup.
 fn marker_in(proc: &Path, own: &str, bound: Option<u32>, slices: &[String]) -> Option<String> {
     let stop = bound.map(|pid| ancestors(proc, pid)).unwrap_or_default();
-    if session_from(proc, parent(proc, own), &stop).is_some() {
-        return Some("a parent process sets PRIORY_SESSION".to_owned());
+    if let Some((_, name, value)) = marked_from(proc, parent(proc, own), &stop) {
+        return Some(format!("a parent process sets {name}{}", hint(&value)));
     }
     let path = crate::cgroup::path_in(proc, own)?;
     let shared = bound.and_then(|pid| crate::cgroup::path_in(proc, &pid.to_string()));
@@ -114,22 +123,45 @@ fn marker_in(proc: &Path, own: &str, bound: Option<u32>, slices: &[String]) -> O
 /// shares tells no run from a person. A peer it cannot read is refused too.
 pub fn run_marker_of(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Option<String> {
     let id = peer.to_string();
-    if fs::read(proc.join(&id).join("environ")).is_err() {
+    let started = start_in(proc, peer);
+    if started.is_none() || fs::read(proc.join(&id).join("environ")).is_err() {
         return Some(format!("the daemon cannot read process {peer}"));
     }
+    let marker = read_marker(proc, peer, own, slices);
+    // A peer that exited during the reads left nothing to read, which looks like a person's.
+    if start_in(proc, peer) != started {
+        return Some(format!(
+            "process {peer} exited while the daemon read it: it hung up"
+        ));
+    }
+    marker
+}
+
+/// `run_marker_of` for a peer whose environment the daemon could read.
+fn read_marker(proc: &Path, peer: u32, own: u32, slices: &[String]) -> Option<String> {
+    let id = peer.to_string();
     let daemons = ancestors(proc, own);
-    match session_from(proc, Some(peer), &daemons) {
-        Some(pid) if pid == peer => return Some("it sets PRIORY_SESSION".to_owned()),
-        Some(_) => return Some("a parent process sets PRIORY_SESSION".to_owned()),
+    match marked_from(proc, Some(peer), &daemons) {
+        Some((pid, name, value)) if pid == peer => {
+            return Some(format!("it sets {name}{}", hint(&value)));
+        }
+        Some((_, name, value)) => {
+            return Some(format!("a parent process sets {name}{}", hint(&value)));
+        }
         None => {}
     }
-    let path = crate::cgroup::path_in(proc, &id)?;
-    if crate::cgroup::path_in(proc, &own.to_string()).as_deref() == Some(path.as_str()) {
+    let Ok(text) = fs::read_to_string(proc.join(&id).join("cgroup")) else {
+        return Some(format!(
+            "the daemon cannot read the cgroup of process {peer}"
+        ));
+    };
+    let path = crate::cgroup::unified(&text)?;
+    if crate::cgroup::path_in(proc, &own.to_string()).as_deref() == Some(path) {
         return None;
     }
     slices
         .iter()
-        .find(|slice| crate::cgroup::in_slice(&path, slice))
+        .find(|slice| crate::cgroup::in_slice(path, slice))
         .map(|slice| format!("it runs in {slice}"))
 }
 
@@ -192,7 +224,12 @@ fn server() -> Option<u32> {
 
 /// When process `pid` started, in clock ticks after boot, while it runs and is no zombie.
 fn start_of(pid: u32) -> Option<u64> {
-    let stat = fs::read_to_string(Path::new("/proc").join(pid.to_string()).join("stat")).ok()?;
+    start_in(Path::new("/proc"), pid)
+}
+
+/// `start_of` read from `proc`.
+fn start_in(proc: &Path, pid: u32) -> Option<u64> {
+    let stat = fs::read_to_string(proc.join(pid.to_string()).join("stat")).ok()?;
     // The fields after the command name, which may hold spaces, start at its last `)`.
     let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
     (fields.first() != Some(&"Z")).then_some(())?;
@@ -270,6 +307,31 @@ fn session_value(proc: &Path, pid: u32) -> Option<Vec<u8>> {
         .find_map(|entry| entry.strip_prefix(b"PRIORY_SESSION=").map(<[u8]>::to_vec))
 }
 
+/// The first of `MARKERS` in the environment process `pid` started with, and its value.
+fn marker_of(proc: &Path, pid: u32) -> Option<(&'static str, Vec<u8>)> {
+    let environ = fs::read(proc.join(pid.to_string()).join("environ")).ok()?;
+    environ.split(|byte| *byte == 0).find_map(|entry| {
+        MARKERS.into_iter().find_map(|name| {
+            let value = entry.strip_prefix(name.as_bytes())?.strip_prefix(b"=")?;
+            Some((name, value.to_vec()))
+        })
+    })
+}
+
+/// What a refusal adds for a marker of `value`: an answer's command in a task's worktree acts as
+/// the person only from a folder the factory names.
+fn hint(value: &[u8]) -> &'static str {
+    match value.starts_with(ANSWER.as_bytes()) {
+        true => {
+            ", as an answer's command in a task's worktree does: to run it as the person, give the command a target that [asks.targets] names"
+        }
+        false => "",
+    }
+}
+
+/// How `PRIORY_COMMAND` starts on an answer's command, which a person's answer starts.
+pub const ANSWER: &str = "answer ";
+
 /// Process `own` and its parents up to init, which a walk from a peer stops at.
 fn ancestors(proc: &Path, own: u32) -> HashSet<u32> {
     let mut daemons = HashSet::new();
@@ -286,15 +348,19 @@ fn ancestors(proc: &Path, own: u32) -> HashSet<u32> {
 /// How many processes up a walk reads at most, since a stand-in `/proc` may hold a loop.
 const DEPTH: usize = 64;
 
-/// The first process from `start` up, before init or one of `stop`, whose environment holds
-/// `PRIORY_SESSION`. It reads past a process whose environment it cannot read: a run can make its
-/// own process non-dumpable, and a person's shell over SSH runs under `sshd` processes no user reads.
-fn session_from(proc: &Path, start: Option<u32>, stop: &HashSet<u32>) -> Option<u32> {
+/// The first process from `start` up, before init or one of `stop`, whose environment holds one
+/// of `MARKERS`, with that marker and its value. It reads past a process whose environment it
+/// cannot read, such as the `sshd` processes above a person's shell over SSH.
+fn marked_from(
+    proc: &Path,
+    start: Option<u32>,
+    stop: &HashSet<u32>,
+) -> Option<(u32, &'static str, Vec<u8>)> {
     let mut pid = start;
     for _ in 0..DEPTH {
         let id = pid.filter(|id| *id > 1 && !stop.contains(id))?;
-        if session_value(proc, id).is_some() {
-            return Some(id);
+        if let Some((name, value)) = marker_of(proc, id) {
+            return Some((id, name, value));
         }
         pid = parent(proc, &id.to_string());
     }
@@ -522,7 +588,8 @@ mod tests {
         fn process(&self, pid: u32, parent: u32, environ: &[&str], cgroup: &str) -> &Proc {
             let dir = self.0.join(pid.to_string());
             fs::create_dir_all(&dir).unwrap();
-            fs::write(dir.join("stat"), format!("{pid} (a (b) c) S {parent} 1 1")).unwrap();
+            let fields = format!("S {parent} 1 1{} 100", " 0".repeat(15));
+            fs::write(dir.join("stat"), format!("{pid} (a (b) c) {fields}")).unwrap();
             let environ: Vec<u8> = environ
                 .iter()
                 .flat_map(|entry| entry.bytes().chain([0]))
@@ -727,6 +794,47 @@ mod tests {
     }
 
     #[test]
+    fn a_task_commands_processes_are_a_runs_by_marker_or_by_slice() {
+        let proc = daemon("command");
+        let shared = format!("{USER}/priory.service");
+        // 30 and its child 31 are a run's by the marker, and 40 by the agents slice. 41 shares the
+        // daemon's cgroup, which tells no run from a person.
+        proc.process(30, 10, &["PRIORY_COMMAND=record"], &scope("run-c"))
+            .process(31, 30, &[], &scope("run-c"))
+            .process(40, 1, &[], &scope("run-c"))
+            .process(41, 1, &[], &shared);
+        assert_eq!(
+            proc.marker(30, 10).as_deref(),
+            Some("it sets PRIORY_COMMAND")
+        );
+        assert_eq!(
+            proc.marker(31, 10).as_deref(),
+            Some("a parent process sets PRIORY_COMMAND")
+        );
+        assert_eq!(
+            proc.marker(40, 10).as_deref(),
+            Some("it runs in priory-agents.slice")
+        );
+        assert_eq!(proc.marker(41, 10), None);
+    }
+
+    #[test]
+    fn an_answers_command_in_a_worktree_is_refused_with_what_to_do() {
+        let proc = daemon("answer");
+        proc.process(30, 10, &["PRIORY_COMMAND=answer 7"], &scope("run-a"))
+            .process(31, 30, &[], &scope("run-a"));
+        let what = ", as an answer's command in a task's worktree does: to run it as the person, give the command a target that [asks.targets] names";
+        assert_eq!(
+            proc.marker(30, 10),
+            Some(format!("it sets PRIORY_COMMAND{what}"))
+        );
+        assert_eq!(
+            proc.marker(31, 10),
+            Some(format!("a parent process sets PRIORY_COMMAND{what}"))
+        );
+    }
+
+    #[test]
     fn a_persons_peer_is_no_runs_and_neither_is_what_the_daemon_shares() {
         let proc = Proc::new("shared");
         // The daemon runs inside a run, as a test does: its parent holds the variable, and it shares
@@ -765,6 +873,65 @@ mod tests {
             proc.marker(99, 10).as_deref(),
             Some("the daemon cannot read process 99")
         );
+    }
+
+    #[test]
+    fn a_peer_that_exits_while_the_daemon_reads_it_is_refused_as_hung_up() {
+        let proc = daemon("exits");
+        proc.process(20, 2, &["PATH=/bin"], USER);
+        let peer = proc.0.join("20");
+        // The cgroup read waits on a FIFO, the delay in which the peer exits as a zombie.
+        fs::remove_file(peer.join("cgroup")).unwrap();
+        let fifo =
+            std::ffi::CString::new(peer.join("cgroup").into_os_string().into_encoded_bytes());
+        // SAFETY: the path is a valid C string that outlives the call.
+        assert_eq!(unsafe { libc::mkfifo(fifo.unwrap().as_ptr(), 0o600) }, 0);
+        let exit = std::thread::spawn(move || {
+            let mut cgroup = fs::OpenOptions::new()
+                .write(true)
+                .open(peer.join("cgroup"))
+                .unwrap();
+            let fields = format!("Z 2 1 1{} 100", " 0".repeat(15));
+            fs::write(peer.join("stat"), format!("20 (a) {fields}")).unwrap();
+            std::io::Write::write_all(&mut cgroup, format!("0::{USER}\n").as_bytes()).unwrap();
+        });
+        let marker = proc.marker(20, 10);
+        exit.join().unwrap();
+        assert_eq!(
+            marker.as_deref(),
+            Some("process 20 exited while the daemon read it: it hung up")
+        );
+    }
+
+    #[test]
+    fn a_peer_whose_cgroup_is_gone_is_refused_and_a_zombie_is_unread() {
+        let proc = daemon("no-cgroup");
+        proc.process(20, 2, &["PATH=/bin"], USER)
+            .process(21, 2, &["PATH=/bin"], USER);
+        fs::remove_file(proc.0.join("20").join("cgroup")).unwrap();
+        let fields = format!("Z 2 1 1{} 100", " 0".repeat(15));
+        fs::write(proc.0.join("21").join("stat"), format!("21 (a) {fields}")).unwrap();
+        assert_eq!(
+            proc.marker(20, 10).as_deref(),
+            Some("the daemon cannot read the cgroup of process 20")
+        );
+        assert_eq!(
+            proc.marker(21, 10).as_deref(),
+            Some("the daemon cannot read process 21")
+        );
+    }
+
+    #[test]
+    fn a_persons_live_process_passes() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .env_remove("PRIORY_SESSION")
+            .spawn()
+            .unwrap();
+        let marker = refusal(Peer::Process(child.id()));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(marker, None);
     }
 
     #[test]

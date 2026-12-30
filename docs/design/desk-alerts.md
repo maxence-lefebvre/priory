@@ -9,8 +9,12 @@ with a recommendation for each.
 Status: partly built. Slices 1 to 14 are built: priorities, ranking, `next`, `priory ack`,
 repeats, `priory quiet`, the `stall` row, the folds under the pause, a spend cap, a pool, the log
 and a failing intake source, the aggregate of asks at one human step, and `priory handover`.
-[desk.md](../daemon/desk.md) describes them. The web Desk's actions and the dusk and night
-palettes, slices 15 to 23, are not built.
+[desk.md](../daemon/desk.md) describes them. The server side of the web Desk's actions is built
+too: held Seen and hand-over with an undo, take-back, bulk hand-over, quiet, overturn, each ask's
+`lead_refusal`, and what returns from a fold ([serve-writes.md](../reference/serve-writes.md)).
+The web Desk's bands, Seen and Quiet, slices 15 to 17, are built: [DESIGN.md](../../DESIGN.md#desk)
+describes them. The web Desk's aggregates, folds and Hand to lead, and the dusk and night palettes,
+slices 18 to 23, are not built.
 
 An **alert** in this page is a desk item, a banner or a desk line, seen as a condition that needs a
 person. The page keeps Priory's own words for each item, and uses "alert" only for the model.
@@ -164,10 +168,10 @@ Claude Design artifact that a person reviewed, before any code.
 12. Built: the fold under a failing intake source. See [desk.md](../daemon/desk.md#waits-on-a-failing-source).
 13. Built: the aggregate of asks at one human step. See [desk.md](../daemon/desk.md#aggregates).
 14. Built: `priory handover`. See [tools.md](../daemon/tools.md#hand-an-ask-to-the-lead).
-15. Not built. The web Desk shows each row's priority. Needs a reviewed design first.
-16. Not built. The web Desk's Acknowledge action, after slice 4. Needs a reviewed design first.
-17. Not built. The web Desk's Quiet for an hour action, after slice 6. Needs a reviewed design
-    first.
+15. Built: the web Desk's four bands, one per priority, with the ladder of counts and the first
+    row's why. See [DESIGN.md](../../DESIGN.md#desk).
+16. Built: the web Desk's Seen, `A`, held 5 s with an Undo. See [DESIGN.md](../../DESIGN.md#seen).
+17. Built: the web Desk's Quiet 1 h, `Q`, and End quiet. See [DESIGN.md](../../DESIGN.md#quiet).
 18. Not built. The web Desk's aggregate rows, after slice 13. Needs a reviewed design first.
 19. Not built. The web Desk's folded items under their cause, after slice 8. Needs a reviewed
     design first.

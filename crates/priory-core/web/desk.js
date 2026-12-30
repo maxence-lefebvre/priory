@@ -229,27 +229,24 @@ const QUICK_TEXT = 280;
 
 /**
  * Whether an ask is quick: its card draws its options, and it holds nothing to read first, no
- * picture, link, plan or long text. The Desk's Quick filter and Quick run both follow it.
+ * picture, link, plan or long text. A turn's Quick kind and Quick run both follow it.
  * @param {any} ask
  */
-const quickAsk = (ask) => cardOptions(ask) && !ask.plan_file && !ask.pictures?.length && !ask.links?.length && String(ask.text ?? "").length <= QUICK_TEXT;
+export const quickAsk = (ask) => Boolean(ask) && cardOptions(ask) && !ask.plan_file && !ask.pictures?.length && !ask.links?.length && String(ask.text ?? "").length <= QUICK_TEXT;
 
 /**
- * The deck: every ranked item that is the person's turn (`yours`), once each, in the order
- * the Desk's list shows them: `deckGroups`' groups, each in the server's order (docs/design/whose-turn.md,
- * slice 8). An ask is quick when the asks listing holds it as `quickAsk`.
- * @param {any} desk the desk listing @param {any[]} [asks] the asks listing's asks
+ * The deck: every ranked item that is the person's turn (`yours`), once each, in the server's order,
+ * which is the order of the bands (docs/design/desk-alerts.md, slice 15).
+ * @param {any} desk the desk listing
  */
-export function deckOf(desk, asks = []) {
+export function deckOf(desk) {
   const seen = new Set();
-  const turns = (desk?.ranked ?? []).filter((/** @type {any} */ item) => {
+  return (desk?.ranked ?? []).filter((/** @type {any} */ item) => {
     const key = cardKey(item);
     if (seen.has(key) || !yours(item)) return false;
     seen.add(key);
     return true;
   });
-  const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
-  return deckGroups(turns, (item) => quickAsk(byId.get(String(item.id)))).flatMap((group) => group.items);
 }
 
 /**
@@ -269,26 +266,6 @@ export const jamsOf = (desk) => (desk?.items ?? []).filter((/** @type {any} */ i
 export function othersOf(desk, deck) {
   const mine = new Set(deck.map(cardKey));
   return alsoWaiting(desk.items.filter((/** @type {any} */ item) => item.kind !== "queue" && !mine.has(cardKey(item))), desk.planned ?? []);
-}
-
-/**
- * The deck's groups in the All view (DESIGN.md, Desk): stopped work, quick asks whose options the
- * card draws, asks to read first, then everything else, each in the server's order.
- * @param {any[]} deck @param {(item: any) => boolean} quick whether an ask's card draws its options
- */
-export function deckGroups(deck, quick) {
-  const groups = [
-    ["Work stopped", (/** @type {any} */ item) => item.priority === "alarm"],
-    ["Quick", (/** @type {any} */ item) => item.kind === "ask" && quick(item)],
-    ["To read", (/** @type {any} */ item) => item.kind === "ask"],
-    ["From abbots and the factory", () => true],
-  ];
-  const placed = new Set();
-  return groups.map(([title, takes]) => {
-    const items = deck.filter((item) => !placed.has(item) && /** @type {any} */ (takes)(item));
-    for (const item of items) placed.add(item);
-    return { title: /** @type {string} */ (title), items };
-  }).filter((group) => group.items.length);
 }
 
 /**
@@ -342,21 +319,59 @@ export function turnKind(item, ask = null) {
   return quickAsk(ask) ? "quick" : "read";
 }
 
-/** The Desk's filters, each [key, label]: every turn is in All and in exactly one other. */
-export const FILTERS = [["all", "All"], ["quick", "Quick"], ["read", "Read"], ["stopped", "Stopped"]];
+/**
+ * The Desk's four bands, one per priority in the server's order (DESIGN.md, Desk): each its key in
+ * the address, its name and the line that says what it holds.
+ */
+const BANDS = [
+  { priority: "alarm", key: "stopped", name: "Stopped", hint: "Work halted. Only you can move it." },
+  { priority: "warning", key: "decide", name: "Decide", hint: "Work waits on your answer." },
+  { priority: "caution", key: "limits", name: "Limits", hint: "Clears by itself. Nothing to decide." },
+  { priority: "info", key: "anytime", name: "Anytime", hint: "To read or file when you like." },
+];
+
+/** The band of a turn, by its priority; a turn with none reads as Anytime. @param {any} item */
+const bandOf = (item) => (BANDS.find((band) => band.priority === item.priority) ?? BANDS[3]).key;
+
+/** The old filters' addresses, and the band each opens now. */
+const OLD_LISTS = { quick: "decide", read: "decide" };
+
+/** The list an address's `list` names: a band, `all` or `later`, an old filter's band, else null. @param {string | null} name */
+export const listNamed = (name) => (name && OLD_LISTS[name]) || (["all", "later", ...BANDS.map((band) => band.key)].includes(name ?? "") ? name : null);
 
 /**
- * The turns of each filter, in the deck's order: Stopped is the work stopped, Quick the asks whose
- * options the dock draws, and Read every other turn, asks to read and what abbots and the factory sent.
- * @param {any[]} deck @param {any[]} [asks] the asks listing's asks
- * @returns {Record<string, any[]>}
+ * The deck in its bands, as the list draws it: each band's turns in the order the person saw them,
+ * then `fresh`, the turns that came in since, which wait below the bands so no row moves. `all` is
+ * that order, and each band's key holds its own turns, the new ones after.
+ * @param {any[]} deck @param {any[]} [fresh]
  */
-export function filtersOf(deck, asks = []) {
-  const byId = new Map(asks.map((ask) => [String(ask.id), ask]));
-  const groups = deckGroups(deck, (item) => quickAsk(byId.get(String(item.id))));
-  const of = (/** @type {string[]} */ ...titles) => groups.filter((group) => titles.includes(group.title)).flatMap((group) => group.items);
-  return { all: deck, quick: of("Quick"), read: of("To read", "From abbots and the factory"), stopped: of("Work stopped") };
+export function bandsOf(deck, fresh = []) {
+  const late = new Set(fresh.map(cardKey));
+  const settled = deck.filter((item) => !late.has(cardKey(item)));
+  const bands = BANDS.map((band) => ({ ...band, items: settled.filter((item) => bandOf(item) === band.key) }));
+  const newer = deck.filter((item) => late.has(cardKey(item)));
+  /** @type {Record<string, any>} */
+  const lists = { bands, fresh: newer, all: [...bands.flatMap((band) => band.items), ...newer] };
+  for (const band of bands) lists[band.key] = [...band.items, ...newer.filter((item) => bandOf(item) === band.key)];
+  return lists;
 }
+
+/**
+ * Whether Seen takes `item` now (docs/daemon/desk.md, Acknowledge): an alarm or a warning of this
+ * runner with its `mark`, that no one saw since it came back and whose Seen no one holds.
+ * @param {any} item
+ */
+export const seeable = (item) => ["alarm", "warning"].includes(item?.priority) && Boolean(item.mark) && !item.acknowledged_by && !item.pending_seen && !item.runner;
+
+/** Who saw an item, as its row says it: "you" for this desk's person. @param {string} person */
+export const seenBy = (person) => (person === "me" ? "you" : person);
+
+/**
+ * How sure the agent is, as pips: 3 for high, 2 for medium, 1 for low, 0 for none stated. Only high
+ * and medium fill the recommended option (docs/design/approve-by-confidence.md, slice 5).
+ * @param {string | null | undefined} confidence
+ */
+export const pipsOf = (confidence) => ({ high: 3, medium: 2, low: 1 })[confidence ?? ""] ?? 0;
 
 /**
  * The card an answer or an act on `key` moves the deck to: the turn after it in the order the
@@ -399,8 +414,8 @@ export function stoppedView(detail, state) {
   return { tail, tailOf: step ? `${step.action ?? step.step}${step.status ? `, ${step.status}` : ""}` : null, result: tail ? null : result?.summary || result?.reason || null, act };
 }
 
-export const landing = (desk, asks = []) => {
-  const [first] = deckOf(desk, asks);
+export const landing = (desk) => {
+  const [first] = deckOf(desk);
   return first ? cardKey(first) : null;
 };
 

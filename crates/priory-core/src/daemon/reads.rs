@@ -289,6 +289,11 @@ pub(super) fn take(
         let reply = serde_json::to_string(&reply).expect("a result serializes");
         return Ok((reply, None));
     }
+    // A memory poll comes every few seconds while a build waits: it stores no call id either, and
+    // its one write, the end of a grant that gave up, is safe to repeat.
+    if let Ok(Input::Gate(Gate::Poll { .. })) = serde_json::from_str(&line) {
+        return take_line(db, &line, peer, run.as_deref(), trace, counter, kit);
+    }
     // A hook tells no one its signal was lost, so the signal commits with its call id.
     if let (Some(call), Ok(Input::Signal(signal))) = (&call, serde_json::from_str(&line)) {
         return replied_once(db, call, |db| {
@@ -378,6 +383,14 @@ fn take_line(
             crate::todo::connector_used(db, &line.connector_used)?;
             Ok((replied(Ok(String::new())), None))
         }
+        Ok(Input::SandboxRefused(line)) => Ok((
+            replied(crate::sandbox_net::record(
+                db,
+                &line.sandbox_refused,
+                trace,
+            )?),
+            None,
+        )),
         Ok(Input::Usage(line)) => {
             let home = runtime::home();
             let kept = crate::plan_usage::readings::sent(db, &home, &line, jiff::Timestamp::now())?;
@@ -576,6 +589,10 @@ fn take_line(
         )),
         Ok(Input::Answer(answer)) => person(db, Person::Answer(answer)),
         Ok(Input::HeldAnswer(held)) => person(db, Person::HeldAnswer(held)),
+        Ok(Input::HeldAct(held)) => person(db, Person::HeldAct(held)),
+        Ok(Input::WithdrawAct(line)) => person(db, Person::WithdrawAct(line)),
+        Ok(Input::TakeBack(line)) => person(db, Person::TakeBack(line)),
+        Ok(Input::Quiet(line)) => person(db, Person::Quiet(line)),
         Ok(Input::WithdrawAnswer(line)) => person(db, Person::WithdrawAnswer(line)),
         Ok(Input::Dismiss(dismiss)) => person(db, Person::Dismiss(dismiss)),
         Ok(Input::Act(act)) => person(db, Person::Act(act)),
@@ -600,11 +617,11 @@ fn take_line(
         Ok(Input::AutopilotOff(_)) => person(db, Person::AutopilotOff),
         Ok(Input::Gate(gate)) => {
             let share = Share::of(trace.factory, trace.machine.as_deref());
-            let room = || room::measure(&runtime::home());
             let limit = trace.factory.give_up_after(trace.machine.as_deref());
             // The sender still waits for this reply, so its process is there to read.
             let sender = memory::Sender::of(peer);
-            let reply = memory::gate(db, &gate, &sender, trace.factory, &share, limit, room)?;
+            let reply = memory::gate_now(db, &gate, &sender, trace.factory, &share, limit)?;
+            memory::answer(db, trace.factory, &share)?;
             Ok((replied(reply), None))
         }
         Err(error) => {
@@ -722,6 +739,38 @@ mod tests {
         replay_spools(&mut db, &home, apply).unwrap();
 
         assert_eq!(applied.get(), 1);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_jailed_runs_spool_applies_only_its_own_runs_lines() {
+        let home = std::env::temp_dir().join(format!("priory-run-spool-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let spool = home.join("spools/s1");
+        fs::create_dir_all(&spool).unwrap();
+        let own = r#"{"event":"Stop","session":"s1"}"#;
+        let relate = r#"{"tool":"relate","session":"s1","arguments":{"kind":"blocks","task":2}}"#;
+        let lines = [
+            own,
+            relate,
+            r#"{"tool":"progress","session":"s2","arguments":{"latestChange":"c"}}"#,
+            r#"{"call":"c-1","line":"{\"event\":\"Stop\",\"session\":\"s2\"}"}"#,
+            r#"{"act":"cancel","task":2}"#,
+            r#"{"task":2,"progress":{"latestChange":"c"}}"#,
+        ];
+        fs::write(spool.join("signals.spool"), lines.join("\n") + "\n").unwrap();
+        // The daemon's own spool takes any line, as before.
+        let other = r#"{"event":"Stop","session":"s2"}"#;
+        fs::write(home.join("signals.spool"), format!("{other}\n")).unwrap();
+        runtime::check_run_lines(super::super::inputs::foreign);
+        let mut db = state::memory();
+        let mut applied = Vec::new();
+        replay_spools(&mut db, &home, |_, line| {
+            applied.push(line.to_owned());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(applied, [other, own, relate]);
         let _ = fs::remove_dir_all(&home);
     }
 

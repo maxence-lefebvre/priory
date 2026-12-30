@@ -10,6 +10,19 @@ pub(crate) fn fail(
     repair: Option<&Repair>,
 ) -> rusqlite::Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    fail_in(&tx, trace, task, run, reason, repair)?;
+    tx.commit()
+}
+
+/// [`fail`] inside `tx`, for a caller that blocks the task in the same transaction.
+pub(crate) fn fail_in(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    run: i64,
+    reason: &str,
+    repair: Option<&Repair>,
+) -> rusqlite::Result<()> {
     let blocked: bool = tx.query_row(
         "SELECT state = 'blocked' FROM tasks WHERE id = ?1",
         [task],
@@ -22,12 +35,11 @@ pub(crate) fn fail(
         let reason = format!(
             "{reason}; it failed again after its repair, so Priory did not restart the agent"
         );
-        set(&tx, task, "failed", None, Some(&reason))?;
-        return tx.commit();
+        return set(tx, task, "failed", None, Some(&reason));
     };
     let outcome = if repair.gone { "ready" } else { "failed" };
     trace::repaired(
-        &tx,
+        tx,
         trace,
         task,
         run,
@@ -38,14 +50,13 @@ pub(crate) fn fail(
         let text = format!(
             "Priory repaired this task after: {reason}. {found} Check the worktree, then continue."
         );
-        wake(&tx, task, &text)?;
-        set(&tx, task, "ready", None, None)?;
+        wake(tx, task, &text)?;
+        set(tx, task, "ready", None, None)
     } else {
         let reason =
             format!("{reason}. {found} The cause persists, so Priory did not restart the agent.");
-        set(&tx, task, "failed", None, Some(&reason))?;
+        set(tx, task, "failed", None, Some(&reason))
     }
-    tx.commit()
 }
 
 /// Records `answer` as the approval of each step in `approved`, at the task's commit.

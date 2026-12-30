@@ -110,7 +110,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     );
     let listening = match held {
         Held::Listening(listening) => listening,
-        Held::Lock(Some(lock)) => runtime::listen(&home, lock)?,
+        Held::Lock(Some(lock)) => {
+            runtime::check_run_lines(super::inputs::foreign);
+            runtime::listen(&home, lock)?
+        }
         Held::Lock(None) => return Err("the daemon runs without its lock".into()),
     };
     wake::listen(factory, &home);
@@ -139,6 +142,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
             Vec::new()
         });
+    script::start_agents_in(scope.clone());
     if !scope.is_empty() {
         // Outside the agents slice too, so its CPU quota never stalls the daemon's tmux calls.
         let server = slice::scope(slice::parent(&slice).as_deref());
@@ -150,15 +154,20 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut starting = HashMap::new();
     let mut vanishing = Vanishing::default();
     // Checked once, as the slice is: a jailed task never starts unjailed where this fails.
-    let probe = || {
-        priory_runtime::jail::probe().inspect_err(|error| {
+    // A sandbox with a network list probes a jail with no network of its own too.
+    let probe = |network: bool| {
+        priory_runtime::jail::probe(network).inspect_err(|error| {
+            let which = if network { "a networked sandbox's" } else { "jailed" };
             eprintln!(
-                "priory daemon: this runner cannot start bubblewrap, so jailed tasks block: {error}"
+                "priory daemon: this runner cannot start bubblewrap, so {which} tasks block: {error}"
             );
         })
     };
-    let mut probed = factory.sandboxed();
-    let mut jailing = if probed { probe() } else { Ok(()) };
+    let mut probed = (factory.sandboxed(), factory.networked());
+    let mut jailing = super::starts::Jailing {
+        shared: if probed.0 { probe(false) } else { Ok(()) },
+        networked: if probed.1 { probe(true) } else { Ok(()) },
+    };
     state::uncertain(&db)?;
     crate::tools::heard_at_start(&mut db, &factory.workflows)?;
     priory_runtime::cloud::sweep_servers(&home);
@@ -363,6 +372,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             }
         }
         if runtime::stopping() {
+            // A parked poll holds its socket open, so the stop answers it first.
+            memory::release_all();
             let trace = live.trace(&trace);
             adds.stop(&mut db, &trace, counting.get(&home))?;
             crate::reviews::stop(&mut db, &mut posts)?;
@@ -414,14 +425,18 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             state::step_stages(&mut db, &factory.workflows)?;
             state::wake_bands(&mut db, &factory.workflows)?;
             // A reload that jails a workflow probes as a start would.
-            if !probed && factory.sandboxed() {
-                probed = true;
-                jailing = probe();
+            if !probed.0 && factory.sandboxed() {
+                probed.0 = true;
+                jailing.shared = probe(false);
+            }
+            if !probed.1 && factory.networked() {
+                probed.1 = true;
+                jailing.networked = probe(true);
             }
         }
         let trace = live.trace(&trace);
         let factory = trace.factory;
-        skips.pass(factory.skip_quiet(), tick, stall::clock());
+        skips.pass(factory.skip_quiet(), tick);
         ticks::phase("messages");
         // A runner back from away reads the log, and so drops the tasks that moved, before any run
         // and before it publishes what it queued meanwhile.
@@ -461,6 +476,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             pass!(locked, {
                 let _part = ticks::part("runner");
                 runners::tick(&mut db, me, factory, intake::now()?, &mut alive)
+            });
+            pass!(locked, {
+                let _part = ticks::part("screens");
+                runners::screens::answer(&mut db, me, factory, intake::now()?)
             });
         }
         ticks::profiled_part("watches::post");
@@ -542,6 +561,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
             pass!('pass, locked, lines.people(&mut db, &trace));
         }
+        // A run that ended may have freed the memory a waiting build polls for.
+        ticks::profiled_part("memory::answer");
+        pass!(locked, memory::answer(&db, trace.factory, &share));
         if behind && catching_up {
             ticks::record(tick.elapsed());
             holding = true;
@@ -560,6 +582,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         // the daemon, and its start recovers.
         ticks::profiled_part("undo::tick");
         pass!(locked, tools::undo::tick(&mut db, &trace, &head));
+        pass!(locked, crate::held_acts::tick(&mut db, &trace));
         ticks::profiled_part("reviews::tick");
         pass!(locked, crate::reviews::tick(&mut db, &trace));
         ticks::profiled_part("autopilot::tick");
@@ -669,6 +692,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             &mut db,
             "summarize",
             busy,
+            stall::clock(),
             |db| summarize(db, &trace, &summaries, &mut summarizing, counter),
             |_| Ok(None),
         )?;
@@ -709,9 +733,11 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             &mut db,
             "repeat::tick",
             false,
+            now,
             |db| crate::repeat::tick(db, repeat, now),
             |db| crate::repeat::next(db, repeat, now),
         )?;
+        pass!(locked, crate::returns::tick(&db, stall::clock()));
         ticks::profiled_part("push::tick");
         push::tick(&db, &home, &mut pushing)?;
         ticks::profiled_part("notify::tick");
@@ -797,6 +823,16 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if pruning || beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
             if !pruning {
                 beats = Some(Instant::now());
+                // Another runner's screens and details go only when a newer one comes, so the
+                // hourly beat drops those past their keep.
+                for (what, pruned) in [
+                    ("screens", runners::screens::prune(&db)),
+                    ("details", runners::details::prune(&db)),
+                ] {
+                    if let Err(error) = pruned {
+                        eprintln!("priory daemon: pruning other runners' {what}: {error}");
+                    }
+                }
             }
             // Pruning only drops dedup rows, so a failure must not stop the daemon.
             pruning = match runners::prune(&db, PRUNED_A_PASS) {

@@ -66,6 +66,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/pulls/{owner}/{name}/{number}/review/merges` | | `{"merges"}`: why an approval may merge the pull request at once, read fresh from GitHub, or null. See [A pull request's review](#a-pull-requests-review) |
 | `/api/asks/{ask}/pictures/{n}?v=SHA256` | | the bytes of picture `n` of the ask, as Priory stored them, or of another runner's ask `<runner>:<ask>` once this machine fetched them. See [An ask's pictures](#an-asks-pictures) |
 | `/api/runs/{id}/screen?have=HASH&history=N` | `priory screen [DIR] --run ID --history N --json` | the run's screen in colour, after up to 2,000 rows of scrollback, with secrets hidden. See [Run screen](#run-screen) |
+| `/api/runs/{runner}:{run}/screen?have=HASH` | | another runner's live run's screen as this machine last received it, with `taken`, when that runner read it, and `runner`, with no scrollback. `503` with `fetching` while the first screen is on its way, with `refused` and the runner's reason while it sends none, and with the error when the log cannot be reached. `404` for an ended run, and with `unshared` without `[log] task_screens` or with a runner that sends no screen. See [runners.md](../daemon/runners.md#another-runners-screen) |
 | `/api/events?since=REV` | `priory wait --since REV` | `{"revision": N}` once it differs from `REV`. See [below](#apievents) |
 | `/api/push/key` | | `{"key": "<base64url>"}`, the daemon's VAPID public key. See [Notifications](serve-web.md#notifications) |
 | any other path | | the web view, with `web = true`: see [Web view files](serve-web.md#web-view-files) |
@@ -154,7 +155,7 @@ to load prints its problems and exits 1. Like the endpoint, it gives tmux 2 seco
 | `pause` | object or null | While a pause holds: `line`, the same text as `paused`; `until`, the same time as `paused_until`; and `folded`, the `queue` items of the tasks whose reason is `waits: priory is paused`, which then leave `items`. Null while no pause holds. See [desk.md](../daemon/desk.md#pause) |
 | `autopilot` | object or null | While [autopilot](../daemon/waits.md#autopilot) is on: `window`, `since`, `until`, `level`, `lanes`, and how many asks it `answered` and `left` here |
 | `caps` | array of strings | One line per spend cap reached whose new runs wait, such as `spend cap reached: lane core/intake spent $12.40 of its day cap of $10.00; its new runs wait for the next day` (see [spend.md](../daemon/spend.md)), then one line per lane or trigger whose `max_running` holds a task, such as `lane core/intake at max_running: 2 of 2 running; 3 tasks wait` (see [runs.md](../daemon/runs.md#at-most-so-many-running)) |
-| `spend_caps` | array of objects | One per day or week spend cap reached: `cap`, its id, such as `lane:core/intake.day`; `line`, the same text as its line in `caps`; and `folded`, the `queue` items of the tasks that wait on it, which then leave `items`. See [spend.md](../daemon/spend.md#new-runs-wait) |
+| `spend_caps` | array of objects | One per day or week spend cap reached and per usage cap that holds: `cap`, its id, such as `lane:core/intake.day` or `usage.seven_day`; `line`, the same text as its line in `caps`; and `folded`, the `queue` items of the tasks that wait on it, which then leave `items`. See [spend.md](../daemon/spend.md#new-runs-wait) |
 | `reviews` | array of strings | One line per lane or batch whose review limit holds a queued task, such as `review limit reached: lane core/intake has 5 pull requests waiting for a person, at the limit of 5; its new runs wait` (see [runs.md](../daemon/runs.md#review-limit)), then one per batch whose rollout window holds one, such as `rollout window reached: batch 4 opened 3 pull requests in the last day, at the window of 3; its new runs wait` (see [runs.md](../daemon/runs.md#rollout-window)) |
 | `keep_busy` | object or null | The picker's last pass, from the last 5 minutes: `items` and `pools`, the items that wait in the pools that are on and how many pools hold them; `idle`, why the picker requested nothing, or null; `skipped_pools`, each pool off or down as `name`, `reason` and `folded`, where a down pool's source has failed its polls for longer than `[intake] alarm_after` and `folded` holds that pool's `waiting` entry; `waiting`, one entry per pool in the walk that holds items, as `pool` and `items`; `green`, who `[zones.green]` trusts, `person` or `any`, or null without `[zones.green]`; and `lines`, what `priory desk` prints, such as `keep busy: 14 items wait in 2 pools; idle: priory is paused`. Null without `keep-busy.toml`, or while no line applies and green does not trust `any`. See [runs.md](../daemon/runs.md#keep-busy) |
 | `banner` | string or null | `stalled since <time>: short of <resource> by <missing>; task <task> waits for room` while the queue is stalled, else null. The `stall` item in `items` stands for the stall: `priory desk` and the web Desk show that row and not this line |
@@ -172,6 +173,7 @@ to load prints its problems and exits 1. Like the endpoint, it gives tmux 2 seco
 | `planned` | array | One entry per chain of [planned holds](../daemon/desk.md#planned-holds), in the order of its oldest `held` item: `root`, what the chain waits on (a task's key without its source, a pull request such as `owner/name#12`, an issue such as `ENG-7`, or `time`); `task`, the root's task when it is one of this runner's, else null; `line`, such as `4 tasks wait on cli:42`; `since`, its oldest member's; and `tasks`, the held tasks. Each member stays in `items` with `planned` set, and leaves `ranked` |
 | `next` | object or null | The first item of `ranked` that is an alarm, a warning or a to-do; null when there is none |
 | `ranked` | array | What waits on a person, best first, without the snoozed items: each a desk item with `why`, why it ranks there, and `title`, the line a notification carries. Its last item is the `unrouted` one, when events reached no task. See [desk.md](../daemon/desk.md#the-next-thing) |
+| `returned` | array | One entry per cause that cleared in the last 24 hours and folded items that still wait: `cause`, such as `pause` or `cap:usage.seven_day`; `line`, what the cause's banner said; `at`, when it cleared; and `items`, each `{"kind", "id", "task"}`, which carry `returned`. See [desk.md](../daemon/desk.md#returned-from-a-fold) |
 | `abbots` | object | Only on `/api/desk`, which reads the factory: each abbot's id to how many of these items wait on the person for it: its asks and its stopped tasks, as its panel's `needs` lists them. The web view's rail shows these counts. See [Abbots](#abbots) |
 
 `/api/desk` takes no parameter: one gets `400`.
@@ -191,6 +193,8 @@ Each item:
 | `what` | string | What the item is about |
 | `question` | string or null | An `ask` item's question alone: its `what` ends with the options, as `priory desk` prints them. Other kinds have no `question` |
 | `routed_to` | string or null | An `ask` item's lead, which answers it in the person's place, or null. Other kinds have no `routed_to` |
+| `lead`, `lead_refusal` | string or null | Only on `/api/desk`. An `ask` item's lead, the one its task's trigger names, or null, and why a hand-over to it would be refused now, or null when it would not. The refusal is the sentence `POST /api/asks/{id}/handover` gives. Another runner's ask has a null `lead` and says only that runner hands it over. Other kinds have neither |
+| `pending_handover` | object | While a hand-over of an `ask` item is held: `call`, `person`, `due` and `left_ms`, the milliseconds until it applies. Other items have none. See [Held Seen and hand-over](serve-writes.md#held-seen-and-hand-over) |
 | `confidence`, `rationale` | string or null | An `ask` item's stated confidence and its rationale, or null, as for an open audit sample. Other kinds have neither |
 | `autopilot_left` | string or null | Why [autopilot](../daemon/waits.md#autopilot) left an `ask` item to the person, or null. Other kinds have none |
 | `generation` | integer or null | The task's generation |
@@ -199,6 +203,9 @@ Each item:
 | `planned` | string | A `held` item whose hold is [planned](../daemon/desk.md#planned-holds): the `root` of its chain in the desk's `planned`. Such an item never ranks. Other items have none |
 | `snoozed_until`, `snoozed_at`, `back_early` | | The item's [snooze](#snooze) |
 | `acknowledged_by`, `acknowledged_at` | string or null | Who [acknowledged](../daemon/desk.md#acknowledge) the item and when, as RFC 3339 UTC, or null while no one did since it last came back |
+| `mark` | string | An alarm's or a warning's occurrence: it changes each time the item comes back. `POST /api/ack` takes it back as `mark`. Other items have none |
+| `pending_seen` | object | While a Seen of an alarm or a warning is held, as `pending_handover`. Other items have none |
+| `returned` | object | An item that came back when the cause that folded it cleared: `cause` and `at`, as the desk's `returned` lists them. Other items have none |
 | `turn` | object | [Whose turn it is](#turn): an `ask` item's from its ask; a `blocked`, `failed`, `held`, `batch`, `queue`, `retired` or `worktree` item's from its task; a `report` item's `you` for the newest unread report of its source and `nobody` for an older one; any other item's from its kind. Folded items carry none |
 | `runner`, `last_seen` | | An `ask` item's runner, in a factory of several, and for another runner's ask when that runner was last alive. Another runner's ask has `<runner>:<ask>` as `id`, a null `task` and no snooze, and ranks with the local asks |
 
@@ -536,7 +543,8 @@ and these arrays, oldest first unless the table says otherwise:
 | `prompts` | `id`, `state` (`queued` or `held`), `created`, `said` (a person's own words when the prompt carries a `say`, else null) and `text` (the whole prompt): every prompt of the task's [outbox](../daemon/outbox.md) not typed yet, in the order the daemon types them. Empty when none waits |
 | `triage` | `item` (a feedback item's URL), `class` (`trivial`, `nothing-to-do` or `persons-call`), `run` (the run whose result sorted it), `created`: how the agent sorted each review feedback item, in the order it first did. See [Review feedback](tools.md#review-feedback) |
 | `scores` | `run`, `step`, `scorer`, `kind`, `verdict`, `reason` and `time` of each run's latest score by each scorer, by run then scorer. See [score.md](../daemon/score.md) |
-| `kept_stops` | `run`, `reason`, `why` and `time` of each time the daemon stopped the task's kept process, oldest first. `reason` is one of `left`, `idle`, `max`, `memory`, `filter`, `pane` or `kit`. See [sessions.md](../daemon/sessions.md#when-a-kept-process-stops) |
+| `kept_stops` | `run`, `reason`, `why` and `time` of each time the daemon stopped the task's kept process, oldest first. `reason` is one of `left`, `idle`, `max`, `memory`, `filter`, `pane`, `kit` or `sandbox`. See [sessions.md](../daemon/sessions.md#when-a-kept-process-stops) |
+| `sandbox_refused` | `run`, `host`, `port`, `reason`, `asker` and `time` of each host the proxy of a jailed run refused, once per run, oldest first. `asker` is null when the relay could not read it. See [sandboxes.md](../daemon/sandboxes.md#what-a-jailed-run-reaches) |
 | `held_scores` | `scorer`, `verdict`, `reason`, `happened` (the moment its `after` names) and `time` (when it graded) of each grade of a `held` scorer, oldest first. See [score.md](../daemon/score.md#held-scorers) |
 | `context` | `run`, `kind` (`warned` or `compacted`), `percent`, `before`, `after`, `timed_out` and `time` of each context warning and compaction of the task's runs |
 | `consults` | `id`, `investigator`, `question`, `asked`, `outcome`, `report`, `reported`, `cost_usd`, `investigation`, `generation` and `step` of each of the task's consults |
@@ -889,6 +897,8 @@ post's [limits](events.md#priorytaskposted) apply. Then:
 | `runs` | The runs that runner posted for the key, oldest first, as [Runs](#runs) lists them, each with `id`, its run number there |
 | `asks` | Each ask's `id` is `<runner>:<ask>`, which the ask writes take, and its `task` is null |
 | `diff` | `{"state": "remote", "reason": "the diff stays on runner <runner>"}`: no diff crosses the log. [`/files` and `/diff`](#diff) answer `404` with that sentence |
+| `detail` | What this machine holds of the parts the post leaves out: `{state, read, reason, dropped, error}`. `state` is `kept`, `fetching`, `away`, `older` or `off`, as [runners.md](../daemon/runners.md#a-tasks-detail-on-request) says, and `read` when the runner read them. `error` says why a want could not go |
+| `prompts`, `scores`, `context`, `spent_usd` | With `detail.state` `kept` or `away`, as in [Task in detail](#task-in-detail), each string cut at 4 KB and each list at its newest 40. A string that held a secret is null, with `withheld` on its item |
 
 Before the first post it serves the claim alone, as Tasks lists it. With `{runner}` this runner, it
 serves the task's own detail. See [runners.md](../daemon/runners.md#every-runners-tasks).
@@ -1347,19 +1357,21 @@ sentence to show. `kind` is one of these:
 
 | `kind` | One item per | Other fields |
 | ------ | ------------ | ------------ |
-| `autopilot`, `auto`, `lead` | Ask answered by [autopilot](../daemon/waits.md#autopilot), by the task's [`auto_answer`](triggers.md#auto_answer) level, or by a lead | `ask`, `answer`, `by` (the ask's `answered_by`) and `why`, the autopilot's reason or null. `line` is the ask's title or question |
+| `answer`, `autopilot`, `auto`, `lead` | Ask answered by a person, by [autopilot](../daemon/waits.md#autopilot), by the task's [`auto_answer`](triggers.md#auto_answer) level, or by a lead | `ask`, `answer`, `by` (the ask's `answered_by`, such as `cli` or `serve` for a person), `person`, null, and `why`, the autopilot's reason or null. `overturn_refusal` is why `POST /api/asks/{id}/overturn` would refuse the answer, or null for an auto answer it would take. `line` is the ask's title or question |
+| `seen` | [Seen](../daemon/desk.md#acknowledge) press | `item`, the `kind` and `id` seen, `priority`, and `person`, who saw it. `line` is the kind and the id |
 | `merge` | Pull request, at its first merged close, whether this machine's inbox or another runner's post said so | `pull_request`, `runner`, null on this machine, and `title`: the close event's title, else its task's, or for another runner's merge its request's, else null. `line` is "o/r#7 merged: " and the title. A pull request whose first merged close is older than `since` is left out |
 | `failed` | Task, at its newest failure since `since` | `times`, how many times it failed since then, so a revived task that failed again is one item, and `state`, the task's state now. `line` is its reason while the task is still `failed`, else "failed, now " and its state, such as "failed, now done" |
 | `report` | Report an agent posted, such as a `notify` | `report`, its inbox position, and `read` |
 | `journal` | Journal entry | `trigger` and `entry`, its id. `line` is its kind and its summary, as [Journals](#journals) gives it |
 
-The answers, failures and reports are this machine's own. Another runner's tasks show only their
+The answers, Seen presses, failures and reports are this machine's own. Another runner's tasks show only their
 merges and journal entries.
 
 ## Search
 
-`/api/search` finds what a person's text names, quick enough to ask on each keystroke. It reads
-this machine's tasks only: another runner's tasks are not in its index.
+`/api/search` finds what a person's text names, quick enough to ask on each keystroke. Its index
+holds this machine's tasks. Another runner's tasks come from their newest
+[posts](#another-runners-task-in-detail), after this machine's.
 
 | Parameter | Value |
 | --------- | ----- |
@@ -1379,7 +1391,9 @@ Tasks come first, in this order:
 4. The tasks the index ranks by bm25: every word, the last one as a prefix, so `invo` matches
    `invoices` while a person types. When no task holds every word, any word.
 
-Newer tasks come first within each of the first three. Up to 5 abbots, then 5 open runbooks, then 5
+Newer tasks come first within each of the first three. Then, up to the limit, come other runners'
+tasks whose key is the text or whose key and title hold every word, newest post first. Their
+`href` opens `/tasks/{runner}:{key}`, their `task` is null and they add `runner`. Up to 5 abbots, then 5 open runbooks, then 5
 workflows follow the tasks: each one whose id or name holds every word, in any case.
 
 | Field | Value |
@@ -1390,7 +1404,7 @@ Each result has `kind`, `title` and `href`, the web view address it opens. A `ta
 
 | Field | Value |
 | ----- | ----- |
-| `task` | This machine's task number |
+| `task` | This machine's task number, or null for another runner's task |
 | `key` | Its key, such as `linear:ENG-212` |
 | `state` | Its state |
 | `at` | Its last change, or null |

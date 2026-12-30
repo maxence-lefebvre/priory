@@ -350,7 +350,116 @@ pub(crate) fn guarded(
 /// gate grades, one with an unconfirmed prompt and one with no prompt yet keep the mark for a later
 /// turn end.
 pub(crate) fn stops(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::Result<bool> {
-    let stops: bool = tx.query_row(
+    Ok(may_stop(tx, run)? && guarded(tx, run, factory)?.is_none())
+}
+
+/// Whether the idle live run `run` stops for its task's hold now.
+pub(crate) enum Idle {
+    Stops,
+    /// It keeps its mark for a later turn end or pass.
+    Waits,
+    /// Its irreversible step protects it, as its task's reason says.
+    Protected(String),
+}
+
+/// Whether the idle live run `run` stops for its task's hold now, as `stops` says at a turn end.
+/// An idle run at an irreversible step keeps its mark until its result moves the task on: a
+/// subagent, a background shell or a tool's task can still run once the turn ended, with no
+/// sign of it in the agent's processes, and its push would lose its pull request. Its task's
+/// reason says so, and why: a memory grant its task holds names a command that still runs.
+pub(crate) fn stops_idle(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::Result<Idle> {
+    if !may_stop(tx, run)? {
+        return Ok(Idle::Waits);
+    }
+    let (quiet, granted, task, workflow, step): (bool, bool, i64, String, String) = tx.query_row(
+        "SELECT runs.idle = 1
+           AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.task = runs.task
+             AND outbox.state = 'queued')
+           AND NOT EXISTS (SELECT 1 FROM recipes WHERE recipes.task = runs.task
+             AND recipes.started IS NOT NULL AND recipes.ended IS NULL),
+           EXISTS (SELECT 1 FROM grants WHERE grants.task = runs.task AND grants.state = 'held'),
+           runs.task, tasks.workflow, runs.step
+         FROM runs JOIN tasks ON tasks.id = runs.task WHERE runs.id = ?1",
+        [run],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        },
+    )?;
+    let irreversible = factory
+        .workflows
+        .get(&workflow)
+        .and_then(|flow| flow.value.step(&step))
+        .is_some_and(|at| at.effect == priory_factory::factory::Effect::Irreversible);
+    if quiet && irreversible {
+        let why = match granted {
+            true => "its agent's command still holds a memory grant",
+            false => "Priory cannot tell whether its agent's work still runs",
+        };
+        return Ok(Idle::Protected(format!(
+            "task {task} is at irreversible step {step} and {why}, so the hold waits for its result"
+        )));
+    }
+    Ok(match guarded(tx, run, factory)? {
+        None => Idle::Stops,
+        Some(_) => Idle::Waits,
+    })
+}
+
+/// Shows on the marked `task` why its idle run still runs: `why` its irreversible step protects it.
+pub(crate) fn show_protected(tx: &Transaction, task: i64, why: &str) -> rusqlite::Result<()> {
+    let (_, held) = open(tx, task)?;
+    tx.execute(
+        "UPDATE tasks SET reason = ?2 WHERE id = ?1 AND reason IS NOT ?2",
+        params![task, format!("{AFTER_TURN}{held}; {why}")],
+    )
+    .map(drop)
+}
+
+/// Meets each open time condition of the marked `task` whose time passed, as `due` does for a held
+/// task, and gives the task its mark's new reason. Returns whether its hold is still open, so a
+/// hold whose time passed during the turn stops nothing.
+pub(crate) fn lapse_passed(tx: &Transaction, task: i64) -> rusqlite::Result<bool> {
+    let passed: Vec<(i64, String)> = tx
+        .prepare_cached(
+            "SELECT id, until || ' passed' FROM holds
+             WHERE task = ?1 AND released IS NULL AND met IS NULL AND kind = 'time'
+               AND until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               AND NOT EXISTS (SELECT 1 FROM deploy_holds WHERE deploy_holds.hold = holds.id)",
+        )?
+        .query_map([task], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, how) in &passed {
+        meet(tx, *id, how)?;
+    }
+    let open: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM holds WHERE task = ?1 AND released IS NULL)",
+        [task],
+        |row| row.get(0),
+    )?;
+    if passed.is_empty() {
+        return Ok(open);
+    }
+    if open {
+        show_mark(tx, task)?;
+    } else {
+        tx.execute(
+            "UPDATE tasks SET reason = NULL WHERE id = ?1 AND state != 'held'
+               AND (reason LIKE ?2 || '%' OR reason LIKE ?3 || '%')",
+            params![task, AFTER_TURN, ONCE_READY],
+        )?;
+    }
+    Ok(open)
+}
+
+/// Whether the live run `run` is marked, prompted, and has no gate grading and no prompt in flight.
+fn may_stop(tx: &Connection, run: i64) -> rusqlite::Result<bool> {
+    tx.query_row(
         &format!(
             "SELECT count(*) > 0 FROM runs JOIN tasks ON tasks.id = runs.task
              WHERE runs.id = ?1 AND runs.ended IS NULL AND {MARKED} AND {PROMPTED}
@@ -361,8 +470,7 @@ pub(crate) fn stops(tx: &Connection, run: i64, factory: &Factory) -> rusqlite::R
         ),
         [run],
         |row| row.get(0),
-    )?;
-    Ok(stops && guarded(tx, run, factory)?.is_none())
+    )
 }
 
 /// The sessions of the marked live runs that sit idle between turns.
@@ -1088,8 +1196,8 @@ fn after_merge(
     ask_person(tx, id, task, &question)
 }
 
-/// Records on the entry `task` the open pull request, branch and head of `parent`, the task it
-/// stacks on, so that its start can tell whether that branch moved since.
+/// Records on the entry `task` the own pull request of `parent`, the task it stacks on, while it is
+/// open, and its branch and head, so that its start can tell whether that branch moved since.
 fn record_parent(
     tx: &Transaction,
     task: i64,
@@ -1098,10 +1206,12 @@ fn record_parent(
 ) -> rusqlite::Result<()> {
     let open: Option<(String, String, Option<String>)> = tx
         .query_row(
-            "SELECT pull_requests.resource, tasks.branch, tasks.worktree FROM tasks
-             JOIN pull_requests ON pull_requests.task = tasks.id
-               AND pull_requests.branch = tasks.branch AND pull_requests.state = 'open'
-             WHERE tasks.id = ?1 ORDER BY pull_requests.created DESC LIMIT 1",
+            &format!(
+                "SELECT pr.resource, pr.branch, tasks.worktree FROM tasks
+                 JOIN pull_requests AS pr ON pr.rowid = {} AND pr.state = 'open'
+                 WHERE tasks.id = ?1",
+                crate::listing::own_pull_of("tasks.id")
+            ),
             [parent],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -1275,6 +1385,7 @@ pub(crate) fn release_task(
 /// Meets the condition `id` as `how`, answering its ask, and releases its task once every
 /// condition of its hold is met.
 pub(crate) fn meet(tx: &Transaction, id: i64, how: &str) -> rusqlite::Result<()> {
+    crate::deployed::leave(tx, id)?;
     tx.execute(
         &format!("UPDATE holds SET met = {NOW}, met_as = ?2 WHERE id = ?1 AND met IS NULL"),
         params![id, how],
@@ -1841,8 +1952,16 @@ pub(crate) fn drop_task(tx: &Transaction, task: i64, why: &str) -> rusqlite::Res
     .map(drop)
 }
 
-/// Answers `drop` to the open asks of `task`'s open hold, as the task is dropped.
+/// Answers `drop` to the open asks of `task`'s open hold, as the task is dropped. An ask it shares
+/// with the open holds of other tasks stays open for them.
 pub(crate) fn close_asks(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
+    let open: Vec<i64> = tx
+        .prepare("SELECT id FROM holds WHERE task = ?1 AND released IS NULL AND ask IS NOT NULL")?
+        .query_map([task], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for hold in open {
+        crate::deployed::leave(tx, hold)?;
+    }
     tx.execute(
         &format!(
             "UPDATE asks SET answer = 'drop', answered = {NOW}
@@ -1864,9 +1983,10 @@ pub(crate) fn of_ask(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<i64>
     .optional()
 }
 
-/// Applies a person's answer to a hold's ask: `release` or `drop`.
+/// Applies a person's answer to a hold's ask: `release` or `drop`, or `wait on <environment>`
+/// for the ask of an environment the intake cannot read.
 pub(crate) fn answered(tx: &Transaction, id: i64, answer: &str) -> rusqlite::Result<()> {
-    if crate::spend::answered(tx, id, answer)? {
+    if crate::spend::answered(tx, id, answer)? || crate::deployed::answered(tx, id, answer)? {
         return Ok(());
     }
     match answer {

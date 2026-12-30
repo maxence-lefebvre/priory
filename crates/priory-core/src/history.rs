@@ -1,12 +1,14 @@
-//! What was done for a person since a time, newest first, one page at a time: answers that
-//! autopilot, auto-answer or a lead gave, merges, failures, reports and journal entries.
+//! What was done for a person since a time, newest first, one page at a time: answers that a
+//! person, autopilot, auto-answer or a lead gave, Seen presses, merges, failures, reports and
+//! journal entries.
 
 use crate::merge_lines::{first_close, first_remote_merge, owned_close};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 /// The kinds of item, in the order a tie on `at` lists them, last first.
-pub const KINDS: [&str; 7] = [
+pub const KINDS: [&str; 9] = [
+    "answer",
     "auto",
     "autopilot",
     "failed",
@@ -14,6 +16,7 @@ pub const KINDS: [&str; 7] = [
     "lead",
     "merge",
     "report",
+    "seen",
 ];
 
 const LIMIT: usize = 50;
@@ -153,7 +156,7 @@ pub(crate) fn remote_merge_title() -> String {
 /// One query per source, each giving `at`, `kind`, `ord` and the item as JSON for the items from
 /// `?1` on that come after the cursor, newest first, at most `?5`. The two that read `inbox` walk
 /// `inbox_by_day` down from the cursor, so a page stops as soon as it is full.
-fn statements() -> [String; 5] {
+fn statements() -> [String; 6] {
     let merge_owner = MERGE_OWNER;
     let report_line =
         "subject || ': ' || CASE WHEN subject = 'notify' AND data ->> '$.text' IS NOT NULL
@@ -204,20 +207,31 @@ fn statements() -> [String; 5] {
         ),
         format!(
             "SELECT at, kind, ord, json_object('kind', kind, 'at', at, 'task', task, 'key', key,
-               'line', line, 'ask', ask, 'answer', answer, 'by', by, 'why', why)
+               'line', line, 'ask', ask, 'answer', answer, 'by', by, 'why', why,
+               'person', NULL)
              FROM (SELECT strftime({AT}, asks.answered) AS at,
-                 CASE asks.answered_by WHEN 'autopilot' THEN 'autopilot' WHEN 'auto' THEN 'auto'
-                   ELSE 'lead' END AS kind,
+                 CASE WHEN asks.answered_by IN ('autopilot', 'auto') THEN asks.answered_by
+                   WHEN asks.answered_by LIKE 'agent:%' THEN 'lead' ELSE 'answer' END AS kind,
                  printf('%020d', asks.id) AS ord, asks.id AS ask, asks.task, tasks.key,
                  coalesce(asks.title, asks.question) AS line, asks.answer, asks.answered_by AS by,
                  (SELECT why FROM autopilot_asks WHERE autopilot_asks.ask = asks.id
                    AND verdict = 'answered' ORDER BY window DESC LIMIT 1) AS why
                FROM asks LEFT JOIN tasks ON tasks.id = asks.task
                WHERE asks.answer IS NOT NULL AND asks.answered IS NOT NULL
-                 AND (asks.answered_by IN ('autopilot', 'auto') OR asks.answered_by LIKE 'agent:%')
                  AND julianday(asks.answered) >= julianday(?1))
              WHERE {after} ORDER BY at DESC, kind DESC, ord DESC LIMIT ?5",
             after = after("at", "kind", "ord"),
+        ),
+        format!(
+            "SELECT at, 'seen', ord, json_object('kind', 'seen', 'at', at,
+               'task', CAST(event ->> '$.data.task' AS INTEGER), 'key', event ->> '$.data.key',
+               'line', (event ->> '$.data.item.kind') || ' ' || (event ->> '$.data.item.id'),
+               'item', event -> '$.data.item', 'priority', event ->> '$.data.priority',
+               'person', event ->> '$.data.by')
+             FROM (SELECT strftime({AT}, time) AS at, printf('%020d', seq) AS ord, event
+               FROM trace WHERE type = 'factory.desk.acknowledged' AND time >= ?1)
+             WHERE {after} ORDER BY at DESC, ord DESC LIMIT ?5",
+            after = after("at", "'seen'", "ord"),
         ),
         format!(
             "SELECT at, 'journal', ord, json_object('kind', 'journal', 'at', at, 'task', NULL,
@@ -239,6 +253,7 @@ fn statements() -> [String; 5] {
 pub fn page(
     db: &Connection,
     book: &crate::spend::Book,
+    workflows: &crate::handover::Workflows,
     asked: &Asked,
     now: jiff::Timestamp,
 ) -> rusqlite::Result<Value> {
@@ -299,7 +314,7 @@ pub fn page(
         }
         .text()
     });
-    let items: Vec<Value> = rows
+    let mut items: Vec<Value> = rows
         .into_iter()
         .map(|(.., item)| {
             let mut item: Value = serde_json::from_str(&item).unwrap_or(Value::Null);
@@ -316,6 +331,15 @@ pub fn page(
             item
         })
         .collect();
+    // The same check `priory overturn` makes, so a page offers only an overturn it would take.
+    for item in &mut items {
+        if let Some(ask) = item["ask"]
+            .as_i64()
+            .filter(|_| item.get("answer").is_some())
+        {
+            item["overturn_refusal"] = json!(crate::overturn::refusal(db, ask, workflows)?);
+        }
+    }
     let first = asked.before.is_none();
     let failures: Vec<Value> = match first {
         true => db

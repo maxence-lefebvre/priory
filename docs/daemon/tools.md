@@ -145,18 +145,47 @@ always exits 0, with a deny or with nothing.
 `claim`, `answer`, `dismiss` and the `SessionEnd` hook's release act as a person. So do the
 person's writes that `priory answer`, `priory dismiss`, the other desk verbs and the web view send,
 which [serve.md](serve.md) lists. A run's agent could write their line to the daemon's socket
-itself, with `socat`, `nc -U` or a short script, and skip every check in `priory`. So the daemon
+itself and skip every check in `priory`. So the daemon
 checks the line's sender too. On Linux it reads
 the sending process from the socket (`SO_PEERCRED`) and refuses the call when that process is a
 run's:
 
-- the process, or a process above it, holds `PRIORY_SESSION` in the environment it started with,
-  or
+- the process, or a process above it, holds `PRIORY_SESSION` or `PRIORY_COMMAND` in the
+  environment it started with, or
 - the process runs in the [agents slice](room.md#agents-slice), in a cgroup other than the daemon's own.
+
+The daemon sets `PRIORY_COMMAND` on each command it starts in a task's folder, since those run what
+an agent wrote: a repository's recipes, a code step in the task's worktree, a step's `record`
+command, a gate's scorer, and an answer's command in the task's worktree. It sets it on its own
+`git` and `gh` too, since a clone's configuration can name a program for them to start. It starts
+each command of a task's folder in its own scope of the agents slice too, so the check does not
+depend on the environment alone. The scope's description, which the user journal shows, is
+`priory` and the command's kind, never its words. These commands run outside the jail, so for
+them the check guards against mistakes and is no wall. `priory` makes the same check itself before
+a verb only a person runs, such as `pause` or `autopilot on`, which write the state file directly.
+
+An answer's command in the task's worktree acts as the person only when its program is a bare
+`priory` that the daemon's own `PATH` finds outside the worktree, and its verb is one only a person
+runs, such as `cancel`, other than `upgrade`, `eval` and `bench`, which read a file they name. It
+then acts on Priory's own state as the person approved. Any other command there can run a file
+the agent may change after the person read the words, so its call is refused, and the refusal
+says to give the command a target that
+[`[asks.targets]`](../reference/factory.md#asks) names. A command in such a folder, a delivery, the
+`attach` command and a code step in the factory folder run what the factory's author wrote, and act
+as a person.
+
+A command of a task's folder carries no run's session. So its `priory add`, `priory consult` and
+memory grants are refused or read as a stranger's, as from a process outside any run.
+
+Where the agents slice is missing, the sender's environment and parents are all the daemon reads:
+
+- On Linux with no systemd user manager, the check covers a command and its children only while
+  they keep their environment or parents. Use a user manager where the check matters.
+- On macOS this check does not apply; only the checks in `priory` do.
 
 The walk up stops at the daemon's own parents, and the daemon's own cgroup does not count, since
 what the daemon shares tells no run from a person. The walk reads past a process whose environment
-it cannot read, such as one that made itself non-dumpable, to the processes above it. It does not
+it cannot read to the processes above it. It does not
 refuse such a process, since a person's shell over SSH runs under `sshd` processes no user can read. The daemon also refuses the call when it cannot
 read the sending process, and when the line comes from a run's spool. It replies with the reason
 and changes nothing, on the log or in the state file:
@@ -171,7 +200,7 @@ reply, as `answer:` or `move:`. Every line on the socket is a run's, a person's 
 | Sender | Lines |
 |---|---|
 | A run | `guard`, `private`, `evidence`, `connector_used`, `usage`, `scoped`, `news`, `gauge`, `budget`, a hook's signal, a tool call, `proof`, `request` |
-| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `abbot_order`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
+| A person | `answer`, `dismiss`, `act`, `overturn`, `lane_act`, `autopilot_off`, `seen`, `abbot_order`, `read`, `snooze`, `ack`, a report pick and comment, `plan_comment`, `plan_uncomment`, `push`, `subscribe`, `unsubscribe`, `todo`, `label`, `batch_edit`, `move`, `handover`, `held_act`, `withdraw_act`, `take_back`, `quiet`, `deliver`, `keyboard`, `keyboard_return`, `keys`, `attach_issued` |
 | Either | `version`, `progress`, a [memory gate](room.md#who-owns-a-grant), `add`, `outside` (each tool by its own rule) |
 
 A run hands an ask over with its `hand_over` tool, which is a tool call, so the refused `handover`
@@ -210,12 +239,8 @@ in it still passes, since the walk stops at the pane.
 
 The check holds for a [jailed](sandboxes.md) run: the jail's own process namespace keeps every
 process under the run's pane, and the jail shows no cgroup files to move a process out of the
-slice. An agent without a jail runs as the person's user, so it can leave both marks, for example
-by starting a process with `systemd-run --user` that `setsid` detaches. Such a process reads as a
-person when it holds no `PRIORY_SESSION`, and is refused when it holds one. The same agent can start a
-process outside its pane with another run's session, for example with `tmux new-session -e
-PRIORY_SESSION=...`, and comment as that run's agent. That agent can also
-open the state file directly, so only the jail draws the line there. Off Linux the daemon cannot
+slice. An agent without a jail runs as the person's user, so the check cannot hold it. Use a jail. Such
+an agent can also open the state file directly, so only the jail draws the line there. Off Linux the daemon cannot
 read the sender, and only the checks in `priory` apply. `priory-factory`'s `OutsideTool` lists
 which tools only a person calls, and its `SocketLine` lists who sends each line. The guard, `priory`
 and the daemon read those lists.
@@ -558,7 +583,19 @@ The daemon refuses, naming the rule:
 - every ask the list above keeps for a person, and those a person's own session may not decide:
   Priory's own asks, an audit sample, a graded plan's approval and a debate's pick;
 - an ask stated at `low` confidence, an ask that asks a person to review something, and an ask
-  whose recommendation says a person did something, such as `I closed #8`.
+  whose recommendation says a person did something, such as `I closed #8`;
+- an ask that holds a person's answer, and one whose last lead task has not ended yet.
+
+`/api/desk` gives each ask its `lead` and `lead_refusal`, the sentence a hand-over would get now,
+from the same check, so the web view disables the button with the reason. `POST /api/handovers`
+hands several asks over, each answered alone, and a hand-over with `hold_ms` waits for its undo, as
+[serve-writes.md](../reference/serve-writes.md#held-seen-and-hand-over) says.
+
+`POST /api/asks/{id}/takeback` takes a routed ask back. The daemon clears the ask's lead, drops
+each lead task of the ask that has no live run, refuses a hand-over held on it, and records `factory.desk.taken_back`
+([trace-schema.md](../trace-schema.md#factorydesktaken_back)). The ask keeps its revision, so it
+does not jump up the desk. A lead task that was running goes on, and its answer is refused, so it
+ends `skipped`. Autopilot leaves the ask to the person until it is handed over again.
 
 Only a person runs `handover`: a run's shell is refused. Another runner's ask is refused too, since
 only that runner routes it.

@@ -27,11 +27,12 @@ import { Thread } from "../components/Thread.jsx";
 import { TitleBar } from "../components/TitleBar.jsx";
 import { Linked, Time, Words } from "../components/Text.jsx";
 import { TurnSentence } from "../components/Turn.jsx";
-import { useAsks, useStore, useTask, useTasks } from "../hooks/useData.js";
+import { useAsks, useReads, useStore, useTask, useTasks } from "../hooks/useData.js";
+import { useQuery } from "@tanstack/react-query";
 import { useFlows } from "../hooks/useFlows.js";
 import { useKeptScroll } from "../hooks/useKeptScroll.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { TerminalPane, terminalRun } from "../components/TerminalPane.jsx";
+import { Rows, TerminalPane, terminalRun } from "../components/TerminalPane.jsx";
 import { backTo, visitDue, visitSince } from "../pages.js";
 import { where } from "../frame.js";
 import { history, hrefOf, replace } from "../router.js";
@@ -40,7 +41,7 @@ import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { reviewHref, reviewable } from "../review.js";
-import { isStopped, remoteActs, remoteId, stateWord, stoppedSince, taskLabel, workStep } from "../tasks.js";
+import { clockOf, isStopped, ownerAway, remoteActs, remoteId, sentAt, stateWord, stoppedSince, taskLabel, workStep } from "../tasks.js";
 import { ago } from "../times.js";
 import { AskDock, AskPanel, TookBack, undoLast } from "./Asks.jsx";
 
@@ -60,15 +61,94 @@ export function taskKey(event) {
 }
 import { listClass, usePlace } from "./place.js";
 
+/** "was running, 2 h ago": another runner's task while its runner is away, as it last sent it. */
+const wasWords = (task) => {
+  const sent = sentAt(task);
+  return `was ${task.state ?? task.hold}${sent ? `, ${ago(sent)}` : ""}`;
+};
+
+// The state line's tile and word: muted with no live dot while another runner is away.
+const StateTile = ({ task }) => <Tile state={ownerAway(task) ? "elsewhere" : task.state ?? "elsewhere"} size="sm" />;
+// A stopped task says Stopped and when it stopped, as its card on Work does.
+const StateWords = ({ task }) => (ownerAway(task) ? <span className="was">{wasWords(task)}</span> : <><span>{stateWord(task)}</span>{isStopped(task) && stoppedSince(task) ? <Time iso={stoppedSince(task)} /> : null}</>);
+
+// When another runner posted what the page shows, said once under the state line. Its detail, read
+// on its own, says its own age where it differs.
+const SentLine = ({ task }) => {
+  const sent = task.id == null ? task.posted : null;
+  return sent ? <p className="note"><span>{`As ${task.runner} sent it, `}<Time iso={sent} text={ago(sent)} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</span></p> : null;
+};
+
+// A read of another runner's screen, with the body of a refusal too, since it says why.
+async function readScreen(path, signal) {
+  const { token } = session.get();
+  const response = await fetch(path, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal });
+  // A refused token goes to sign-in, as every other read's does.
+  if (response.status === 401) throw Object.assign(new Error("the token was refused"), { status: 401, token, path });
+  return { status: response.status, body: await response.json().catch(() => ({})) };
+}
+
+// Another runner's screen: why it stays there, or how to watch it on its runner.
+const ATTACH = <>{" Or run "}<code>{"priory attach TASK --read-only"}</code>{" there."}</>;
+
+/**
+ * What the terminal says in place of another runner's screen, or null when it shows one: that a key
+ * or a release keeps it there, the runner's reason for sending none, that it waits for the runner,
+ * or what else went wrong. @param {any} task @param {boolean} away @param {{ status: number, body: any } | null} read
+ */
+export function screenNote(task, away, read, error) {
+  const { status, body = {} } = read ?? {};
+  if (status === 200) return null;
+  if (status === 404 && body.unshared) return <>{`This terminal runs on ${task.runner}, and its screen stays there. It shows here once both machines run a release that sends it and set `}<code>{"[log] task_screens = true"}</code>{"."}{ATTACH}</>;
+  if (status === 404) return `No screen here: ${body.error ?? `${task.runner} has none`}.`;
+  if (status === 503 && body.refused) return `${task.runner} sends no screen now: ${body.error}.`;
+  if (away) return `Its screen shows here when ${task.runner} is back.`;
+  // Only a 503 that says `fetching` waits for the runner: any other, such as a log this machine
+  // cannot reach, says what went wrong.
+  if (error || (status && !(status === 503 && body.fetching))) return `Could not read the screen from ${task.runner}: ${error?.message ?? body.error ?? `it answered ${status}`}.`;
+  return `Reading the screen from ${task.runner}…`;
+}
+
+/**
+ * Another runner's live run's screen, read over the log while the page shows it, with its age. A
+ * runner that does not share it, its key unset or its release older, says so in one line.
+ */
+const RemoteScreen = memo(function RemoteScreen({ task, run }) {
+  useMinute();
+  const away = ownerAway(task);
+  const path = `/api/runs/${task.runner}:${run.id}/screen`;
+  const { data: read, error } = useQuery({ queryKey: ["screen", task.runner, run.id], queryFn: ({ signal }) => readScreen(path, signal), enabled: useReads(), refetchInterval: 3000, retry: false });
+  const { status, body = {} } = read ?? {};
+  const screen = status === 200 ? body : null;
+  const meta = away ? <span className="was">{wasWords(task)}</span> : <StateWord state="running" />;
+  const note = screenNote(task, away, read ? { status, body } : null, error);
+  return (
+    <Section id="terminal" icon="terminal" title="Terminal" meta={meta}>
+      {note ? <p className="note"><span>{note}</span></p> : null}
+      {screen ? (
+        <div className="termbox">
+          {screen.redacted ? <p className="note warn" role="status"><Icon name="shield" size="s15" /><span>{`${screen.redacted} ${screen.redacted === 1 ? "secret" : "secrets"} hidden on this screen`}</span></p> : null}
+          <div className="term" role="region" aria-label={`Terminal of run ${run.id} on ${task.runner}`}>
+            <div className="term-head"><Icon name="terminal" size="s15" /><span className="mono">{task.runner}</span><span className="rid">{`run ${run.id}`}</span><span className="ro">read-only</span><span className="sp" /><span>{screen.taken ? <Time iso={screen.taken} text={ago(screen.taken)} /> : null}</span></div>
+            {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the screen scrolls sideways, so a keyboard must reach it */}
+            <pre id="term-screen" tabIndex="0" aria-label={`Screen, ${screen.width} by ${screen.height}`}><Rows screen={screen} end={away ? "away" : ""} /></pre>
+          </div>
+        </div>
+      ) : null}
+    </Section>
+  );
+});
+
 // Where the terminal is when the page cannot show it: on another runner, or gone with the last run.
 const NoTerminal = memo(function NoTerminal({ task }) {
   const last = (task.runs || []).at(-1);
   const remote = task.id == null;
+  if (remote && last && !last.ended) return <RemoteScreen task={task} run={last} />;
   if (!remote && (!last?.ended || !ENDED.includes(task.state))) return null;
   return (
-    <Section id="terminal" icon="terminal" title="Terminal" meta={remote && last && !last.ended ? <StateWord state="running" /> : ""}>
+    <Section id="terminal" icon="terminal" title="Terminal" meta="">
       <p className="note">{remote
-        ? <span>{`This terminal runs on ${task.runner}, and its screen does not cross the log. Open it in ${task.runner}'s web view, or run `}<code>{"priory attach TASK --read-only"}</code>{" there."}</span>
+        ? <span>{last ? `This terminal ran on ${task.runner}, and its run ended there.` : `This task's terminal is on ${task.runner}.`}{ATTACH}</span>
         : <>{`No live terminal: the task is ${task.state} and its last run, run ${last.id}, ended `}<Time iso={last.ended} />{"."}</>}</p>
     </Section>
   );
@@ -149,14 +229,14 @@ export const TaskHead = memo(function TaskHead({ task }) {
   return (
     <>
       <div className="ask task" id="task">
-        <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span className="mono">{taskLabel(task.key)}</span><span>{stateWord(task)}</span>{isStopped(task) && stoppedSince(task) ? <Time iso={stoppedSince(task)} /> : null}{task.id == null ? <span>{`on ${task.runner}`}</span> : null}<span>{workStep(task)}</span><span>{task.lane || ""}</span><span>{task.band || ""}</span>{task.batch == null ? null : <a href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>}{task.auto_answer ? <span>Answers asks itself at <b>{task.auto_answer}</b></span> : null}</p>
+        <p className="ctx"><StateTile task={task} /><span className="mono">{taskLabel(task.key)}</span><StateWords task={task} />{task.id == null ? <span>{`on ${task.runner}`}</span> : null}<span>{workStep(task)}</span><span>{task.lane || ""}</span><span>{task.band || ""}</span>{task.batch == null ? null : <a href={`/batches/${task.batch}`}>{`batch ${task.batch}`}</a>}{task.auto_answer ? <span>Answers asks itself at <b>{task.auto_answer}</b></span> : null}</p>
         <h1 className="question"><Linked text={taskHeading(task)} repo={task.repo} /></h1>
         <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
       </div>
       <div className="tstick">
         {turn ? <div className="tturn"><Mark kind={isStopped(task) ? "stopped" : PARTY_MARK[turn.party]} /><TurnSentence party={isStopped(task) ? "stopped" : turn.party} why={turn.why} /></div> : null}
         {task.reason && task.reason !== turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
-        {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
+        <SentLine task={task} />
         <PullPin pr={task.pull_request} />
         {reviewable(task) ? <a className="btn secondary review-link" href={reviewHref(task.id)}><Icon name="file-text" size="s15" />{`Review the diff, ${task.diff.files} ${task.diff.files === 1 ? "file" : "files"}`}</a> : null}
         <Conflicts task={task} />
@@ -288,7 +368,7 @@ export const TaskMore = memo(function TaskMore({ task }) {
  */
 export const Steer = memo(function Steer({ task, agent, face, runner, ask }) {
   useMinute();
-  const said = task.state === "done" || ask ? null : sentenceOf(task, terminalRun(task));
+  const said = task.state === "done" || ask ? null : sentenceOf(task, terminalRun(task), clockOf(task));
   const say = sayId(task);
   const remote = task.id == null;
   const by = agent ? <p className="by"><PixelFace index={face} /><b>{agent}</b><span>{`Agent · ${task.step}${runner ? ` · ${runner}` : ""}`}</span></p> : null;
@@ -325,9 +405,9 @@ const Head = memo(function Head({ task, runner, ask }) {
     <div className="thead" id="task">
       <h1 className="ttitle"><Linked text={taskHeading(task)} repo={task.repo} /></h1>
       <IssueTitle title={task.brief?.title} heading={taskHeading(task)} />
-      <p className="ctx"><Tile state={task.state ?? "elsewhere"} size="sm" /><span>{stateWord(task)}</span>{isStopped(task) && stoppedSince(task) ? <Time iso={stoppedSince(task)} /> : null}{words ? <span><Linked text={words} repo={task.repo} /></span> : null}<span className="mono">{taskLabel(task.key)}</span>{runner ? <span>{task.id == null ? `on ${runner}` : runner}</span> : null}{task.lane ? <span>{task.lane}</span> : null}</p>
+      <p className="ctx"><StateTile task={task} /><StateWords task={task} />{words ? <span><Linked text={words} repo={task.repo} /></span> : null}<span className="mono">{taskLabel(task.key)}</span>{runner ? <span>{task.id == null ? `on ${runner}` : runner}</span> : null}{task.lane ? <span>{task.lane}</span> : null}</p>
       {task.reason && task.reason !== task.turn?.why ? <p className="reason"><Linked text={task.reason} repo={task.repo} /></p> : null}
-      {task.id == null && task.posted ? <p className="note">{`As ${task.runner} last posted it, `}<Time iso={task.posted} />{task.dropped ? ". Its older results, asks and steps are only on its runner." : "."}</p> : null}
+      <SentLine task={task} />
       <PullPin pr={task.pull_request} />
       {reviewable(task) ? <a className="btn secondary review-link" href={reviewHref(task.id)}><Icon name="file-text" size="s15" />{`Review the diff, ${task.diff.files} ${task.diff.files === 1 ? "file" : "files"}`}</a> : null}
       <Conflicts task={task} />
@@ -342,19 +422,42 @@ function useSameRungs(rungs) {
   return useMemo(() => JSON.parse(text), [text]);
 }
 
+/**
+ * What the page says of the prompts, scores and costs another runner keeps, or null once they are
+ * here: that its runner does not share them, its key unset or its release older, or that they come.
+ */
+const DETAIL_LAG_MS = 2 * 60 * 1000;
+
+export function detailNote(task) {
+  const detail = task.detail;
+  if (!detail) return `${task.runner} keeps each run's model, tokens and time. This page shows what it posted.`;
+  if (detail.error) return `Could not ask ${task.runner} for its prompts, scores and costs: ${detail.error}.`;
+  if (detail.reason) return `${task.runner} sent no prompts, scores or costs: ${detail.reason}.`;
+  if (detail.state === "off" || detail.state === "older") return <>{`${task.runner} keeps this task's prompts, scores and costs. They show here once both machines run a release that sends them and set `}<code>{"[log] task_details = true"}</code>{"."}</>;
+  if (detail.state === "fetching") return `Reading the prompts, scores and costs from ${task.runner}…`;
+  if (detail.state === "away" && !detail.read) return `${task.runner} sent no prompts, scores or costs before it went away.`;
+  // The detail is read apart from the post, so an older one says its own age.
+  if (detail.read && task.posted && Date.parse(task.posted) - Date.parse(detail.read) > DETAIL_LAG_MS) return <>{`Its prompts and costs are as ${task.runner} read them, `}<Time iso={detail.read} text={ago(detail.read)} />{"."}</>;
+  return null;
+}
+
 /** The workflow as a ladder: a rung per step, with each step's latest run's model, tokens and time. */
 const Workflow = memo(function Workflow({ task, workflow }) {
   useMinute();
-  const rungs = useSameRungs(taskRungs(task, workflow).rungs);
+  const away = ownerAway(task);
+  const was = away ? wasWords(task) : null;
+  // While its runner is away, the current step says what it last was, and no clock moves past then.
+  const rungs = useSameRungs(taskRungs(task, workflow, clockOf(task)).rungs.map((rung) => (rung.current && was ? { ...rung, state: "away", word: was } : rung)));
   if (!rungs.length) return null;
   const { words } = ladderWords(rungs);
   const remote = task.id == null;
+  const note = remote ? detailNote(task) : null;
   return (
     <section className="tladder" aria-labelledby="task-steps">
       <h2 id="task-steps">Workflow</h2>
       <p className="lstate"><Segments rungs={rungs} /><span>{task.workflow ? <><span className="mono">{task.workflow}</span>{": "}</> : null}{words}</span></p>
       <Ladder label={`Steps of ${task.workflow ?? "the task"}`} rungs={rungs} />
-      {remote ? <p className="note">{`${task.runner} keeps each run's model, tokens and time. This page shows what it posted.`}</p> : null}
+      {note ? <p className="note"><span>{note}</span></p> : null}
     </section>
   );
 });

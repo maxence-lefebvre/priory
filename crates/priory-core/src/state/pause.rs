@@ -220,8 +220,11 @@ pub fn pause_banner(db: &Connection) -> rusqlite::Result<Option<(String, Option<
 pub(super) fn serving(db: &Connection, agent: &str) -> rusqlite::Result<Option<i64>> {
     db.query_row(
         // A start whose worktree a thread makes holds the session as its run will.
-        "SELECT task FROM runs WHERE agent = ?1 AND ended IS NULL
-         UNION ALL SELECT task FROM starts WHERE agent = ?1 LIMIT 1",
+        &format!(
+            "SELECT task FROM runs WHERE agent = ?1 AND ended IS NULL
+             UNION ALL SELECT task FROM starts WHERE agent = ?1 AND {} LIMIT 1",
+            super::LIVE_START
+        ),
         [agent],
         |row| row.get(0),
     )

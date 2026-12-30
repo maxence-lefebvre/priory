@@ -153,6 +153,7 @@ pub(crate) fn ack(args: Vec<String>) -> ExitCode {
         ack: ack::Item {
             kind: kind.clone(),
             id,
+            mark: None,
         },
         person: person.to_owned(),
     })
@@ -412,6 +413,21 @@ pub(crate) fn task_text(task: &str) -> ExitCode {
                 text(&stop["run"]),
                 text(&stop["time"]),
                 text(&stop["why"])
+            );
+        }
+        for refused in task["sandbox_refused"].as_array().into_iter().flatten() {
+            let asker = match refused["asker"].as_str() {
+                Some(asker) if !asker.is_empty() => {
+                    format!(", asked by {}", listing::visible(asker))
+                }
+                _ => String::new(),
+            };
+            println!(
+                "sandbox refused {}:{} for run {}: {}{asker}",
+                text(&refused["host"]),
+                refused["port"],
+                text(&refused["run"]),
+                text(&refused["reason"]),
             );
         }
         println!("\nInbox");

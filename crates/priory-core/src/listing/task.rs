@@ -115,6 +115,17 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              ORDER BY seq",
         ),
         (
+            "sandbox_refused",
+            "SELECT json_extract(event, '$.data.run') AS run,
+               json_extract(event, '$.data.host') AS host,
+               json_extract(event, '$.data.port') AS port,
+               json_extract(event, '$.data.reason') AS reason,
+               json_extract(event, '$.data.asker') AS asker, time
+             FROM trace WHERE type = 'factory.sandbox.refused'
+               AND json_extract(event, '$.data.task') = CAST(?1 AS TEXT)
+             ORDER BY seq",
+        ),
+        (
             "held_scores",
             "SELECT json_extract(event, '$.data.scorer') AS scorer,
                json_extract(event, '$.data.verdict') AS verdict,
@@ -424,19 +435,34 @@ pub(crate) fn pull_requests(db: &Connection, id: i64) -> rusqlite::Result<Vec<Va
 }
 
 /// The pull request of task `id`'s own branch, as `owner/name#7`: the newest the task opened from
-/// it. A task of a stack owns several, so the diff, its description and the review page each read
-/// this one, and never mix two. Without one, the diff is the branch's, and there is no description
-/// and no review page.
+/// it, else the newest from a branch Priory did not name, as an adopted pull request's. A task of a
+/// stack owns several, so the diff, its description and the review page each read this one, and
+/// never mix two. Without one, the diff is the branch's, and there is no description and no review
+/// page.
 pub(crate) fn own_pull_request(db: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
     db.query_row(
-        "SELECT substr(pr.resource, 8) FROM pull_requests AS pr
-         JOIN tasks ON tasks.id = pr.task AND tasks.branch = pr.branch
-         WHERE pr.task = ?1 AND pr.resource LIKE 'github:%#%'
-         ORDER BY pr.rowid DESC LIMIT 1",
+        &format!(
+            "SELECT substr(resource, 8) FROM pull_requests
+             WHERE rowid = {} AND resource LIKE 'github:%#%'",
+            own_pull_of("?1")
+        ),
         [id],
         |row| row.get(0),
     )
     .optional()
+}
+
+/// The SQL for the `rowid` in `pull_requests` of the own pull request of the task `task` names,
+/// whatever its state: the newest from the task's branch, else the newest from a branch Priory did
+/// not name, which the task adopted. A stack's lower branches are named `priory/...` after the
+/// task's. The task page, the review page, the guide and each stack read this one row, so they
+/// never name two pull requests. `task` is an SQL expression, outside the aliases `pr` and `own`.
+pub(crate) fn own_pull_of(task: &str) -> String {
+    format!(
+        "(SELECT pr.rowid FROM pull_requests AS pr JOIN tasks AS own ON own.id = pr.task
+          WHERE pr.task = {task} AND (pr.branch = own.branch OR pr.branch NOT LIKE 'priory/%')
+          ORDER BY pr.branch = own.branch DESC, pr.rowid DESC LIMIT 1)"
+    )
 }
 
 /// The subjects `pull_requests` reads, in its order.

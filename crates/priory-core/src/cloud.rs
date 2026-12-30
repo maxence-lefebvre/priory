@@ -294,7 +294,10 @@ pub(crate) fn waits(
         |row| row.get(0),
     )?;
     // A start whose worktree a thread makes counts as its cloud run will.
-    let mut starts = db.prepare("SELECT agent FROM starts WHERE task != ?1")?;
+    let mut starts = db.prepare(&format!(
+        "SELECT agent FROM starts WHERE task != ?1 AND {}",
+        crate::state::LIVE_START
+    ))?;
     for agent in starts.query_map([task], |row| row.get::<_, String>(0))? {
         let agent = agent?;
         live += u32::from(

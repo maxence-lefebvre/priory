@@ -528,7 +528,8 @@ pub(crate) fn running_in(db: &Connection, kind: &str, name: &str) -> rusqlite::R
             "SELECT (SELECT count(*) FROM runs JOIN tasks ON tasks.id = runs.task
                WHERE runs.ended IS NULL AND {column} = ?1)
              + (SELECT count(*) FROM starts JOIN tasks ON tasks.id = starts.task
-               WHERE {column} = ?1)"
+               WHERE {column} = ?1 AND {live})",
+            live = super::LIVE_START
         ),
         [name],
         |row| row.get(0),

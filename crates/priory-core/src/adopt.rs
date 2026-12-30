@@ -36,8 +36,16 @@ impl<'a> Pull<'a> {
 
 /// Whether step `step` of `workflow` may push: its effect is irreversible.
 pub(crate) fn pushes(factory: &Factory, workflow: &str, step: &str) -> bool {
-    factory
-        .workflows
+    pushes_in(&factory.workflows, workflow, step)
+}
+
+/// As `pushes`, from the factory's workflows alone.
+pub(crate) fn pushes_in(
+    workflows: &crate::handover::Workflows,
+    workflow: &str,
+    step: &str,
+) -> bool {
+    workflows
         .get(workflow)
         .and_then(|workflow| workflow.value.step(step))
         .is_some_and(|step| step.effect == Effect::Irreversible)

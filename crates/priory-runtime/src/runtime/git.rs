@@ -6,11 +6,13 @@ use super::*;
 pub(crate) const OWN_GIT: &str = "PRIORY_GIT";
 
 /// Git in `dir`, as Priory runs it on a clone or a worktree. It runs no hook and no file system
-/// monitor, since a jailed agent can write both into the clone it shares with the host.
+/// monitor, since a jailed agent can write both into the clone it shares with the host. A program
+/// the clone's configuration names, such as a content filter, is a run's own on the daemon's socket.
 pub fn git(dir: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .env(OWN_GIT, std::process::id().to_string())
+        .env(crate::peer::COMMAND, "git")
         .arg("-C")
         .arg(dir)
         .args([
@@ -19,6 +21,14 @@ pub fn git(dir: &Path) -> Command {
             "-c",
             "core.fsmonitor=false",
         ]);
+    command
+}
+
+/// `gh`, as Priory runs it: the git it starts in a clone, and what that clone's configuration
+/// names, are a run's own on the daemon's socket, as with [`git`].
+pub fn gh() -> Command {
+    let mut command = Command::new("gh");
+    command.env(crate::peer::COMMAND, "gh");
     command
 }
 

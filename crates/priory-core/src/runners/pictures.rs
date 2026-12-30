@@ -2,10 +2,10 @@
 //! page shows one wants its bytes over the log, the owner sends them in parts, and that machine
 //! keeps a copy once the bytes match the post (docs/daemon/asks.md#another-runners-pictures).
 
-use super::{GAP, Unsent, addressed, publish_together, reachable, send, stamped};
+use super::{GAP, addressed, send, stamped};
 use base64ct::{Base64, Encoding};
 use jiff::Timestamp;
-use priory_factory::factory::{EventLog, Factory};
+use priory_factory::factory::Factory;
 use priory_intake::intake::{PICTURE_SENT as SENT, PICTURE_WANTED as WANTED};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
@@ -204,21 +204,14 @@ pub struct Want {
     pub sha256: String,
 }
 
-/// Publishes together that `from`, this machine's log consumer, wants the bytes of each of
-/// `wants`. Wants within the same minute share one message id, which the log holds once.
-pub fn want(log: &EventLog, from: &str, wants: &[Want], now: Timestamp) -> Result<(), Unsent> {
-    reachable()?;
+/// The want of `want`'s bytes by `from`, this machine's log consumer. Wants within the same minute
+/// share one call, so the log holds each once.
+pub fn wanted_message(from: &str, want: &Want, now: Timestamp) -> herdr_bus::Message {
     let minute = now.as_second() / AGAIN;
     let call = uuid::Uuid::new_v5(&IDS, format!("{from} {minute}").as_bytes());
-    let messages: Vec<_> = wants
-        .iter()
-        .map(|want| {
-            let data = json!({ "ask": want.ask, "n": want.n, "sha256": want.sha256, "from": from });
-            let subject = format!("{}:{}", want.runner, want.ask);
-            addressed(WANTED, &want.runner, &subject, data, Some(call))
-        })
-        .collect();
-    publish_together(log, &messages)
+    let data = json!({ "ask": want.ask, "n": want.n, "sha256": want.sha256, "from": from });
+    let subject = format!("{}:{}", want.runner, want.ask);
+    addressed(WANTED, &want.runner, &subject, data, Some(call))
 }
 
 /// Reads a want: this machine notes its own, so it keeps the parts that follow, and the owner, when
@@ -261,9 +254,9 @@ pub(crate) fn wanted(
     Ok(())
 }
 
-/// Whether `from` is a desk runner `me` sends pictures to: another runner's daemon, or a view-only
-/// machine's.
-fn desk(from: &str, me: &str, factory: &Factory) -> bool {
+/// Whether `from` is a desk runner `me` sends pictures, details and screens to: another runner's
+/// daemon, or a view-only machine's.
+pub(super) fn desk(from: &str, me: &str, factory: &Factory) -> bool {
     if let Some(viewer) = from.strip_prefix("priory.view.") {
         return !viewer.is_empty();
     }
