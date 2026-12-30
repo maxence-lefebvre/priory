@@ -1,8 +1,9 @@
-// What the page reads once the revision moves, sorted. A wide Desk opens its first ask, of task 3.
+// What the page reads once the revision moves, sorted. A wide Desk opens its first ask, of task 3, and
+// reads History's first page for its row of what was answered while the person was away.
 // The Desk is a list of the person's turns beside a reader: its table, its rows and its capsule are
 // gone, and so are their checks.
 export const reads = [
-  ["/", "/api/asks /api/desk /api/queue /api/tasks /api/tasks/3"],
+  ["/", "/api/asks /api/desk /api/history /api/queue /api/tasks /api/tasks/3"],
 ];
 
 const POS = 'document.querySelector(".deck .rbar .pos")?.textContent';
