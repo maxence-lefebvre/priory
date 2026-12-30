@@ -3,7 +3,6 @@
 
 use super::{CURRENT, Origin, Staged, Store, fetch, parts, staged_binary, staged_file, write_json};
 use crate::swap::{self, Fault};
-use jiff::Timestamp;
 use priory_runtime::runtime;
 use priory_runtime::upgrade::{self as journal, Phase};
 use std::fs;
@@ -11,7 +10,7 @@ use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const LATER: &str =
     "the daemon installs it at its next quiet moment, and the desk says how it ended";
@@ -34,7 +33,7 @@ pub fn stage_build(path: &Path) -> Result<(), String> {
     let staged = Staged {
         sha256: swap::digest(&staged_binary(&home))?,
         version,
-        since: Timestamp::now(),
+        since: priory_runtime::clock::wall(),
         origin: Origin::Build,
     };
     stage(&home, &staged)?;
@@ -165,9 +164,10 @@ pub fn roll_back(yes: bool) -> Result<(), String> {
         }
         return Err(error);
     }
-    let until = Instant::now() + Duration::from_secs(journal.answers_within + journal.watch + 60);
+    let until = priory_runtime::clock::stopwatch()
+        + Duration::from_secs(journal.answers_within + journal.watch + 60);
     while journal::read(&home)?.is_some() {
-        if Instant::now() >= until {
+        if priory_runtime::clock::stopwatch() >= until {
             return Err("the rollback still runs: priory desk says how it ends".to_owned());
         }
         std::thread::sleep(Duration::from_millis(200));
