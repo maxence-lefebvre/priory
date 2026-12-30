@@ -538,6 +538,20 @@ tasks the same way."#,
         ],
     },
     Command {
+        verb: "preview",
+        summary: "Starts a task's app for a person to try, and prints its address",
+        usage: &["priory preview TASK [--stop]"],
+        about: r#"Starts the factory's `[preview] command` in the task's worktree, and prints the address that
+opens it, such as on a phone. The daemon serves the app on `[preview] listen` behind a secret,
+and stops it after 15 minutes without a request, when the task ends, or with `--stop`.
+
+Each start prints a new secret, and the address an earlier start printed stops working. One
+preview runs at a time. Only a person starts one: the daemon refuses the command from inside a
+run."#,
+        see: &["daemon/previews.md", "reference/factory.md#preview"],
+        flags: &[("--stop", "stops the task's preview")],
+    },
+    Command {
         verb: "hold",
         summary: "Holds a task back until its conditions are met",
         usage: &[

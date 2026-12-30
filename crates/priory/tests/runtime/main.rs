@@ -22,6 +22,7 @@ mod outside_answer;
 #[cfg(feature = "postgres")]
 mod partition;
 mod preempt;
+mod preview;
 #[cfg(feature = "postgres")]
 #[path = "../proxy/mod.rs"]
 mod proxy;

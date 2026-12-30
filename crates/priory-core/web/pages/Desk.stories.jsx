@@ -534,13 +534,13 @@ export const SeenThenUndo = {
     const page = within(canvasElement);
     await step("Seen sends the mark it saw and moves on to the next turn", async () => {
       await tap(await seenButton(page));
-      await waitFor(() => expect(canvasElement.querySelector(".dstrip [data-seen]")?.textContent).toMatch(/^Seen Index product tags in the search service\. Applies in \d s\./));
+      await waitFor(() => expect(canvasElement.querySelector(".dstrip [data-held]")?.textContent).toMatch(/^Seen Index product tags in the search service\. Applies in \d s\./));
       const sent = server.sent.find((request) => request.path === "/api/ack");
       await expect([sent.body.kind, sent.body.id, sent.body.mark, sent.body.hold_ms]).toEqual(["blocked", 7, "m7", 5000]);
       await page.findByRole("heading", { name: /staging cluster/ });
     });
     await step("Undo withdraws the held Seen and opens the stopped task again", async () => {
-      await tap(within(canvasElement.querySelector(".dstrip [data-seen]")).getByRole("button", { name: /Undo/ }));
+      await tap(within(canvasElement.querySelector(".dstrip [data-held]")).getByRole("button", { name: /Undo/ }));
       await waitFor(() => expect(server.sent.some((request) => request.method === "DELETE" && request.path.startsWith("/api/ack/"))).toBe(true));
       await page.findByRole("heading", { name: /Index product tags in the search service/ });
     });

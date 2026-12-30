@@ -326,3 +326,42 @@ CREATE TABLE IF NOT EXISTS screen_wants (
     "PRAGMA user_version = 271;
 "
 );
+
+// How each `record` command's run before the change went: the merge-base it checked out, and its
+// state and reason as `evidence_records` holds the head's (docs/daemon/evidence.md#before-and-after).
+pub(super) const SCHEMA_272: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS evidence_befores (
+  run        INTEGER PRIMARY KEY,
+  commit_sha TEXT,
+  state      TEXT NOT NULL CHECK (state IN ('recorded', 'refused', 'failed')),
+  reason     TEXT
+);
+",
+    bumps!("evidence_befores"),
+    "PRAGMA user_version = 272;
+"
+);
+
+// Each preview a person started with `priory preview`: its task, the digest of its secret, the
+// process group of its app with the group leader's start time, its systemd scope, when the app
+// first answered on its port, and why it stopped (docs/daemon/previews.md). At most one is live.
+pub(super) const SCHEMA_273: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS previews (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  task    INTEGER NOT NULL,
+  key     TEXT NOT NULL,
+  state   TEXT NOT NULL DEFAULT 'wanted' CHECK (state IN ('wanted', 'running', 'stopping', 'stopped')),
+  pid     INTEGER,
+  pid_started INTEGER,
+  unit    TEXT,
+  answered TEXT,
+  reason  TEXT,
+  created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started TEXT,
+  ended   TEXT
+);
+",
+    bumps!("previews"),
+    "PRAGMA user_version = 273;
+"
+);

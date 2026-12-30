@@ -894,6 +894,27 @@
         },
         {
           "about": [
+            "Starts the factory's `[preview] command` in the task's worktree, and prints the address that opens it, such as on a phone. The daemon serves the app on `[preview] listen` behind a secret, and stops it after 15 minutes without a request, when the task ends, or with `--stop`.",
+            "Each start prints a new secret, and the address an earlier start printed stops working. One preview runs at a time. Only a person starts one: the daemon refuses the command from inside a run."
+          ],
+          "flags": [
+            [
+              "--stop",
+              "stops the task's preview"
+            ]
+          ],
+          "see": [
+            "daemon/previews.md",
+            "reference/factory.md#preview"
+          ],
+          "summary": "Starts a task's app for a person to try, and prints its address",
+          "usage": [
+            "priory preview TASK [--stop]"
+          ],
+          "verb": "preview"
+        },
+        {
+          "about": [
             "Holds a task back until a time, another task's end, the merge of another task's pull requests, a merge, its last open blocker or a deploy.",
             "A running task is held at the end of its turn. With `--lane`, it holds every `queued` or `ready` task of a lane in one change, and leaves a running task as it is."
           ],

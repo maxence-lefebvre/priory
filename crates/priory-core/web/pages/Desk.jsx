@@ -32,7 +32,10 @@ import { HeldAnswer, SHOWN_MS, TookBack, heldDue, answers, goKeepingFocus, undoL
 import { askOfItem, turnTitle } from "./DeskActs.jsx";
 import { DeskLists, Ladder, listOf } from "./DeskLists.jsx";
 import { Reader } from "./DeskReader.jsx";
-import { SEEN_HOLD_MS, cardOf, deck, resort, seens, stepped, tried, unsee, useSteady, useTitleFocus } from "./deck.js";
+import { SEEN_HOLD_MS, cardOf, deck, noteOn, resort, seens, stepped, toggleFold, tried, unfolded, unhand, unsee, useSteady, useTitleFocus } from "./deck.js";
+import { causeLine, causesOf, drawnOf, groupsOf, staysWords } from "../folds.js";
+import { AWAY_KEY } from "./DeskFolds.jsx";
+import { AwayPage, CausePage, GroupPage, LeadPage, useFaceOf, watchKind } from "./DeskWatch.jsx";
 import { usePlace } from "./place.js";
 import { QuickRun, runKey } from "./QuickRun.jsx";
 import { useRowClicks } from "../components/Lists.jsx";
@@ -184,7 +187,17 @@ const SinceLooked = memo(function SinceLooked() {
   return <section className="dsec" aria-labelledby="since"><h2 className="gh" id="since">Since you looked<span className="count"><Time iso={new Date(page.since).toISOString()} /></span></h2><p className="dline">{words} <a href="/history">Open History</a></p></section>;
 });
 
-/** The caught-up page (DESIGN.md, Desk): what runs, what comes next and what happened since the person looked. */
+// Still holding the factory: each cause that holds work while nothing waits on the person, with its page.
+const Holding = memo(function Holding({ desk }) {
+  const causes = causesOf(desk, clock).filter((cause) => !cause.cleared);
+  if (!causes.length) return null;
+  return (
+    <section className="dsec" aria-labelledby="holding"><h2 className="gh" id="holding">Still holding the factory<span className="count">{causes.length}</span></h2>
+      {causes.map((cause) => <p key={cause.id} className="dline"><span>{`${cause.title}. ${causeLine(cause)}.`}</span> <a href={cardHref(cardKey(cause))}>Open</a></p>)}</section>
+  );
+});
+
+/** The caught-up page (DESIGN.md, Desk): what runs, what holds the factory, what comes next and what happened since the person looked. */
 const Quiet = memo(function Quiet({ data, waiting, phone }) {
   const { desk, queue, tasks, listing } = data;
   const words = quietWords(tasks, listing.asks);
@@ -200,15 +213,13 @@ const Quiet = memo(function Quiet({ data, waiting, phone }) {
       <section className="dsec" aria-labelledby="agents"><h2 className="gh" id="agents">With agents<span className="count">{plural(running.length, "running", "running")}</span></h2>
         {running.length ? running.slice(0, 3).map((run) => <RunningListRow key={`${run.runner ?? ""}${run.id}`} run={run} />) : <p className="empty">No run is live.</p>}
         <p className="dline"><a href={WORK.running}>Open what runs</a></p></section>
+      <Holding desk={desk} />
       <UpNext upNext={queue.up_next} />
       <SinceLooked />
       {desk.counts?.asleep ? <p className="dline"><a href={WORK.asleep}>{`${plural(desk.counts.asleep, "task")} asleep on waits`}</a></p> : null}
     </div>
   );
 });
-
-// The list a reader steps through: the band the address names, else every turn.
-const stepsOf = (lists, list) => (list && lists[list] ? lists[list] : lists.all);
 
 // The turns that came in since the person first looked: they wait below the rows already drawn.
 const NewTurns = memo(function NewTurns({ fresh, title }) {
@@ -235,10 +246,11 @@ const TurnsSheet = memo(function TurnsSheet({ data, list, current, onClose }) {
     if (cardOf(searchOf(href)) !== cardOf(searchOf(opened.current))) dialog.current?.close();
   }, [href]);
   const steady = useSteady(waitingIn(data));
+  const faceOf = useFaceOf();
   return (
     <dialog ref={dialog} className="sheet turnsheet" aria-labelledby="turns-title" onClose={onClose}>
       <div className="shead"><h2 id="turns-title">Your turn<small className="num">{steady.deck.length}</small></h2><button type="button" className="iconbtn" aria-label="Close" onClick={() => dialog.current.close()}><Icon name="x" size="s20" /></button></div>
-      <DeskLists list={list ?? "all"} deck={steady.deck} fresh={steady.fresh} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={null} />
+      <DeskLists list={list ?? "all"} deck={steady.deck} fresh={steady.fresh} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={null} faceOf={faceOf} />
     </dialog>
   );
 });
@@ -250,15 +262,19 @@ const Deck = memo(function Deck({ data, phone }) {
   const list = listOf(search);
   const steady = useSteady(waitingIn(data));
   const lists = bandsOf(steady.deck, steady.fresh);
-  const steps = stepsOf(lists, list);
+  const steps = drawnOf(lists, list && lists[list] ? list : "all", groupsOf(data.desk), causesOf(data.desk, clock), useStore(unfolded)).order;
   const key = cardOf(search) ?? "";
+  const watch = watchKind(key);
+  const faceOf = useFaceOf();
   // A turn opened from another band, or from a notification, steps through every turn.
   const inList = cardIn(steps, key);
   const shown = inList.item || !key ? inList : cardIn(steady.deck, key);
   const order = (inList.item || !key ? steps : steady.deck).map(cardKey);
   if (shown.item) kept.set(key, shown.item);
   const byId = new Map(data.listing.asks.map((ask) => [String(ask.id), ask]));
-  const item = shown.item ?? kept.get(key) ?? listedItem(key, byId);
+  // A turn that is no longer the person's but still on the desk, as an ask with the lead, stays live.
+  const onDesk = (data.desk.items ?? []).find((each) => cardKey(each) === key) ?? null;
+  const item = shown.item ?? kept.get(key) ?? onDesk ?? listedItem(key, byId);
   // A held answer takes its ask out of the turns, but not out of the reader showing it, with its Undo.
   const heldHere = item?.kind === "ask" && Boolean(heldOf(byId.get(String(item.id)) ?? {}));
   const askOf = (each) => (each?.kind === "ask" ? byId.get(String(each.id)) ?? askOfItem(each, shown.gone ? "gone" : "open") : null);
@@ -292,13 +308,22 @@ const Deck = memo(function Deck({ data, phone }) {
       {heldAsks.map((each) => <div key={each.id} className="dstrip"><HeldAnswer ask={each} onUndone={() => goKeepingFocus(cardHref(`ask:${each.id}`))} /></div>)}
       <SeenStrips desk={data.desk} listing={data.listing} tasks={data.tasks} />
       {lost.map((each) => <p key={each.id} className="note warn lost" role="alert"><Icon name="circle-x" size="s15" /><span>{`Your answer to “${askHeading(each)}” did not go: ${notices.get(each.id)}`}</span><a href={cardHref(`ask:${each.id}`)}>Back to it</a></p>)}
-      {quiet ? <Quiet data={data} waiting={steady.deck.length ? steady.deck : null} phone={phone} /> : <>
+      {watch && (item || watch === "lead" || watch === "away") ? <WatchReader key={key} kind={watch} item={item} data={data} deckList={steady.deck} place={watch === "lead" || watch === "away" ? { at: -1, count: steps.length, previous: null, next: steps[0] ?? null } : place} list={list} phone={phone} onList={phone ? () => setSheet(true) : undefined} faceOf={faceOf} />
+        : quiet ? <Quiet data={data} waiting={steady.deck.length ? steady.deck : null} phone={phone} /> : <>
         <NewTurns fresh={fresh} title={fresh.length ? turnTitle(fresh[0], askOf(fresh[0]), data.tasks) : ""} />
-        <Reader key={key} item={item} ask={askOf(item)} data={data} order={order} place={place} next={shown.next && cardKey(shown.next) !== key ? shown.next : null} gone={shown.gone && !heldHere} phone={phone} list={list} onList={phone ? () => setSheet(true) : undefined} />
+        <Reader key={key} item={item} ask={askOf(item)} data={data} order={order} place={place} next={shown.next && cardKey(shown.next) !== key ? shown.next : null} gone={shown.gone && !heldHere && !onDesk} phone={phone} list={list} onList={phone ? () => setSheet(true) : undefined} />
       </>}
       {sheet ? <TurnsSheet data={data} list={list} current={key} onClose={() => setSheet(false)} /> : null}
     </div>
   );
+});
+
+// The page of a card key that is no single turn: a group, a cause, what the lead can take, or what happened while away.
+const WatchReader = memo(function WatchReader({ kind, item, ...props }) {
+  if (kind === "group") return <GroupPage group={item} {...props} />;
+  if (kind === "cause") return <CausePage cause={item} {...props} />;
+  if (kind === "lead") return <LeadPage {...props} />;
+  return <AwayPage {...props} />;
 });
 
 // The phone's top: the factory's name, the connection, the search and Settings; Add sits in the bottom bar (DESIGN.md, Phone).
@@ -334,13 +359,14 @@ const ListBody = memo(function ListBody({ data, list, phone }) {
   const steady = useSteady(waitingIn(data));
   const current = cardOf(useListSearch());
   const lists = bandsOf(steady.deck, steady.fresh);
+  const faceOf = useFaceOf();
   const ladder = <Ladder lists={lists} list={list} />;
   return (
     <>
       {phone ? null : <>{ladder}<QuietLine desk={data.desk} /></>}
       <div className="scroll" ref={scroll}>
         {phone ? <><div className="lrow"><h1 className="lhero" tabIndex={-1}>Your turn<span className="num">{steady.deck.length}</span></h1><QuickRunLink data={data} /></div>{ladder}<QuietLine desk={data.desk} /></> : null}
-        <DeskLists list={list} deck={steady.deck} fresh={steady.fresh} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={at.ask} ladder={false} />
+        <DeskLists list={list} deck={steady.deck} fresh={steady.fresh} desk={data.desk} listing={data.listing} tasks={data.tasks} current={current} selected={at.ask} ladder={false} faceOf={faceOf} />
       </div>
       {phone ? <Start data={data} first={lists.all[0] ?? null} /> : null}
     </>
@@ -467,7 +493,26 @@ if (typeof document !== "undefined") document.addEventListener("close", () => { 
 
 // The control each letter of the reader presses: J and K the next and previous turn, A Seen, L Later,
 // T the turn's task and R its diff. Z undoes this tab's last held Seen, else its last held answer.
-const DECK_KEYS = { j: '.deck .rbar a[aria-label^="Next turn"]', k: '.deck .rbar a[aria-label^="Previous turn"]', a: '.deck [data-action="seen"]', l: '.deck [data-action="later"]', t: '.deck [data-action="open-task"]', r: '.deck [data-action="review"]' };
+const DECK_KEYS = { j: '.deck .rbar a[aria-label^="Next turn"]', k: '.deck .rbar a[aria-label^="Previous turn"]', a: '.deck [data-action="seen"]', l: '.deck [data-action="later"]', t: '.deck [data-action="open-task"]', r: '.deck [data-action="review"]', h: '.deck [data-action="handover"]' };
+
+/**
+ * X folds or unfolds the open row: a group, a cause, a failing source with its waits, or the group of
+ * the open member. W opens what happened while the person was away.
+ */
+function foldKey(name) {
+  const key = cardOf(new URL(hrefOf(history.location), "http://here").search) ?? "";
+  if (name === "w") {
+    go(cardHref(AWAY_KEY));
+    return true;
+  }
+  const desk = cache.getQueryData(["desk"]);
+  const group = groupsOf(desk).get(key);
+  const folds = key.startsWith("group:") || key.startsWith("cause:") || (desk?.items ?? []).some((item) => cardKey(item) === key && item.folded?.length);
+  if (group) toggleFold(cardKey(group));
+  else if (folds) toggleFold(key);
+  else if (key) noteOn(key, "X folds a group or a cause. This turn has nothing under it.");
+  return true;
+}
 
 // Page Down, Page Up and Space read on in the card's scroll, whatever holds the focus outside a field or control.
 const PAGE_KEYS = { PageDown: 1, PageUp: -1, " ": 1 };
@@ -495,11 +540,12 @@ export function deskKey(event) {
     if (!event.repeat) document.querySelector('[data-action="quiet"]')?.click();
     return true;
   }
+  if (["x", "w"].includes(name) && !event.ctrlKey && !event.metaKey && !event.altKey) return event.repeat || foldKey(name);
   if (!digit && !DECK_KEYS[name] && name !== "z") return false;
   if (["j", "k"].includes(name) && !document.querySelector(".deck .rbar")) return false;
   if (event.repeat || (digit && Date.now() - closedAt < SHOWN_MS)) return true;
   if (name === "z") {
-    const seen = [...document.querySelectorAll(".dstrip [data-seen] .btn")].at(-1);
+    const seen = [...document.querySelectorAll(".dstrip [data-held] .btn")].at(-1);
     if (seen) {
       seen.focus();
       seen.click();
@@ -513,8 +559,17 @@ export function deskKey(event) {
     go(step.getAttribute("href"));
     return true;
   }
-  document.querySelector(digit ? `.deck .card-opts [data-answer="${Number(event.key) - 1}"]` : DECK_KEYS[name])?.click();
+  const control = document.querySelector(digit ? `.deck .card-opts [data-answer="${Number(event.key) - 1}"]` : DECK_KEYS[name]);
+  if (control) control.click();
+  else if (name === "h") handNotFound();
   return true;
+}
+
+// H on a turn with no hand-over to press: the ask's reason, or that only an ask goes to the lead.
+function handNotFound() {
+  const key = cardOf(new URL(hrefOf(history.location), "http://here").search) ?? "";
+  const item = (cache.getQueryData(["desk"])?.items ?? []).find((each) => cardKey(each) === key);
+  if (item) noteOn(key, item.kind === "ask" ? staysWords(item) : "Only an ask goes to the lead.");
 }
 
 /** The reader's keys under the list from 600 px: the few a person needs first, and the sheet of all of them. */
@@ -528,10 +583,15 @@ const SeenStrips = memo(function SeenStrips({ desk, listing, tasks }) {
   const mine = useStore(seens);
   const byId = new Map(listing.asks.map((ask) => [String(ask.id), ask]));
   const held = new Map([...mine].map(([call, each]) => [call, each]));
+  // A hand-over of several asks this tab holds is one strip; another device's shows one per ask.
+  const covered = new Set([...mine.values()].flatMap((each) => each.covers ?? []));
   for (const item of desk.items ?? []) {
-    const pending = item.pending_seen;
-    if (!pending || held.has(pending.call)) continue;
-    held.set(pending.call, { key: cardKey(item), title: turnTitle(item, item.kind === "ask" ? byId.get(String(item.id)) : null, tasks), due: Date.parse(pending.due) });
+    const key = cardKey(item);
+    const title = turnTitle(item, item.kind === "ask" ? byId.get(String(item.id)) : null, tasks);
+    const seen = item.pending_seen;
+    if (seen && !held.has(seen.call)) held.set(seen.call, { key, title, due: Date.parse(seen.due) });
+    const hand = item.pending_handover;
+    if (hand && !held.has(hand.call) && !covered.has(hand.call)) held.set(hand.call, { key, title, due: Date.parse(hand.due), verb: `Handed to ${item.lead ?? "the lead"}`, undo: () => unhand(hand.call, key, [{ id: item.id, call: hand.call }]) });
   }
   return [...held].sort(([, a], [, b]) => a.due - b.due).map(([call, each]) => <SeenStrip key={call} call={call} held={each} />);
 });
@@ -549,7 +609,7 @@ const SeenStrip = memo(function SeenStrip({ call, held }) {
   });
   if (left < 0) return null;
   return (
-    <div className="dstrip"><div className="sent" data-seen={call}><span><b>Seen</b>{` ${held.title}. `}<span aria-hidden="true">{left > 0 ? `Applies in ${left} s.` : "Applying…"}</span></span>
-      <button type="button" className="btn" aria-keyshortcuts="Z" onClick={() => unsee(call, held.key)}><Countdown at={held.due - SEEN_HOLD_MS} ms={SEEN_HOLD_MS} />Undo<kbd>Z</kbd></button></div></div>
+    <div className="dstrip"><div className="sent" data-held={call}><span><b>{held.verb ?? "Seen"}</b>{` ${held.title}. `}<span aria-hidden="true">{left > 0 ? `Applies in ${left} s.` : "Applying…"}</span></span>
+      <button type="button" className="btn" aria-keyshortcuts="Z" onClick={() => (held.undo ? held.undo() : unsee(call, held.key))}><Countdown at={held.due - SEEN_HOLD_MS} ms={SEEN_HOLD_MS} />Undo<kbd>Z</kbd></button></div></div>
   );
 });

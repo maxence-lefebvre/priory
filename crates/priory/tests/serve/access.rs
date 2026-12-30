@@ -50,6 +50,7 @@ const ARGUMENTS: &[(&str, &[&str])] = &[
     ("hold", &["99", "--reason", "later"]),
     ("overturn", &["99", "no"]),
     ("move", &["99", "--top"]),
+    ("preview", &["99"]),
     ("autopilot", &["off"]),
     ("seen", &[]),
     ("snooze", &["ask", "99", "--for", "1h"]),

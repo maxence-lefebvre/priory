@@ -47,7 +47,15 @@ stands them in a column, which scrolls past half the reader's height. A plan app
 off for an hour, with an Undo. Seen (`A`) keeps an alarm or a warning on the Desk and stops its
 repeats, held 5 s for Undo ([desk.md](../daemon/desk.md#acknowledge)). Quiet (`Q`), at the list's
 head and beside Start on a phone, stops every notification for an hour and hides nothing; End
-quiet takes it back ([desk.md](../daemon/desk.md#quiet)). A task page's dock and an ask's own page answer the same way; only an ask with no
+quiet takes it back ([desk.md](../daemon/desk.md#quiet)). An
+[aggregate](../daemon/desk.md#aggregates) is one row in its band, and `X` unfolds its members under
+it; its page opens each member and answers none. The pause, a spend or usage cap and an unreachable
+log are rows in Limits that count in no band, each with what waits under it and what clears it, then
+what came back once it cleared. Hand to lead (`H`) gives the open ask to its task's lead, held 5 s
+for Undo, and "foreman can take 6" above the bands opens a page that hands several at once, with
+the daemon's reason beside each ask it cannot take. A handed ask sits under With foreman, where Take
+back returns it. "Answered for you while away" (`W`) lists what autopilot, an auto level and the
+lead answered since the person's line, with Overturn where the server still takes one. A task page's dock and an ask's own page answer the same way; only an ask with no
 options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
 GitHub shows a Markdown file. The dock is one row: the options, then Write an answer, Later and More. On a phone the
 reader fills the screen, and its row is All, which opens the list, the options and More. History's Answered and Asks filters list every ask. Opening the Desk records the visit as
