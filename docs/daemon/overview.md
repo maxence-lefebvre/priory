@@ -71,7 +71,9 @@ nothing new to read, so a quiet factory costs little.
 
 A part records the tables its statements read, with each table's count of changes, as the
 server's kept listings do ([serve.md](serve.md)). A later pass skips the part while those counts
-stand and its next due time has not come. A write from any process moves a count, so a hook, a
+stand and its next due time has not come. The pass checks that time against the clock the part
+itself reads, not the pass's start, so a part that comes due while the pass runs still runs in it.
+A write from any process moves a count, so a hook, a
 command or an older release's write makes the part run again. A part with work in flight, such as
 a summary call, runs on every pass, as does a part that reads a table without counts. The daemon
 logs such a part once: `<part> reads <tables> without counts of changes, so it runs on every pass`.
@@ -86,8 +88,9 @@ The parts it skips:
   time: only a write gives it work.
 
 Every 30 seconds a pass runs every part. When a part that the passes before it skipped writes
-something then, the daemon logs `a full pass found work in <part> that the passes before it
-skipped`. That line names a part whose due time misses a case.
+something then, while no due time it kept came during its run, the daemon logs `a full pass found
+work in <part> that the passes before it skipped; it was next due at <time>`, or `it had no due
+time`. That line names a part whose due time misses a case.
 
 ## The pieces
 

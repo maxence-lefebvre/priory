@@ -1062,8 +1062,7 @@ impl Shuffle {
     /// actions of code steps and the start of each run the queue admits.
     pub(super) fn pass(&mut self) {
         self.relay();
-        let (on, now) = (self.skip_quiet, self.now);
-        self.skips.pass(on, Instant::now(), now);
+        self.skips.pass(self.skip_quiet, Instant::now());
         self.quiet_parts();
         let trace = trace(&self.factory, self.runner);
         let github = &self.github;
@@ -1092,12 +1091,14 @@ impl Shuffle {
         let next = |db: &Connection| crate::repeat::next(db, every, now);
         (self
             .skips
-            .run(&mut self.db, "repeat::tick", false, repeat, next))
+            .run(&mut self.db, "repeat::tick", false, now, repeat, next))
         .expect("repeats");
         let summaries = |db: &mut Connection| summarize(db, &trace, &dir, &mut Vec::new(), None);
         (self
             .skips
-            .run(&mut self.db, "summarize", false, summaries, |_| Ok(None)))
+            .run(&mut self.db, "summarize", false, now, summaries, |_| {
+                Ok(None)
+            }))
         .expect("summaries");
     }
 
