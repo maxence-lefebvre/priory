@@ -422,7 +422,7 @@ fn the_newest_source_that_may_show_wins_and_a_read_waits_10_seconds() {
         usage: transcript::usage,
     };
     let now: Timestamp = "2026-12-27T10:10:00Z".parse().unwrap();
-    let at = Instant::now();
+    let at = priory_runtime::clock::stopwatch();
     let mut reading = Reading::default();
     let read_at = |reading: &mut Reading, seconds: u64| {
         read(&db, &trace, reading, now, at + Duration::from_secs(seconds)).unwrap();
