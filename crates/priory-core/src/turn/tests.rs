@@ -1114,7 +1114,7 @@ fn a_why_leaves_out_a_recipes_output() {
 #[test]
 fn another_runners_task_on_an_open_ask_waits_on_a_person_or_its_lead() {
     let db = state::memory();
-    let alive = Timestamp::now().as_second() - 60;
+    let alive = priory_runtime::clock::wall().as_second() - 60;
     db.execute_batch(&format!(
         "INSERT INTO leases (runner, alive) VALUES ('desktop', {alive});
          INSERT INTO remote_asks (runner, ask, version, data) VALUES ('desktop', 4, 1,
