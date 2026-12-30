@@ -136,7 +136,7 @@ fn a_plan_approved_word_for_word_passes_its_step_with_no_ask_and_says_so() {
 
     let task = crate::listing::task(&setup.db, 1).unwrap().unwrap();
     let carried = &task["plan_carried"][0];
-    let today = jiff::Timestamp::now().strftime("%-d %b").to_string();
+    let today = priory_runtime::clock::wall().strftime("%-d %b").to_string();
     assert_eq!(
         (&carried["line"], &carried["ask_id"], &carried["target"]),
         (
@@ -206,7 +206,7 @@ fn a_withdrawn_or_unanswered_ask_carries_nothing_over() {
 
 #[test]
 fn a_changed_added_gone_cut_or_unreadable_document_asks_and_names_it() {
-    let today = jiff::Timestamp::now().strftime("%-d %b").to_string();
+    let today = priory_runtime::clock::wall().strftime("%-d %b").to_string();
     let since =
         |change: &str| format!("You approved a plan for this in ask 1 on {today}, and {change}.");
 
