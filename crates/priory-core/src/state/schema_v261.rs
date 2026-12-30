@@ -365,3 +365,17 @@ pub(super) const SCHEMA_273: &str = concat!(
     "PRAGMA user_version = 273;
 "
 );
+
+// The JSON object a `run` action with `result = "json"` printed as its last line, by action, and
+// the task's generation it belongs to (docs/daemon/tools.md#a-json-result).
+pub(super) const SCHEMA_274: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS action_results (
+  action     INTEGER PRIMARY KEY,
+  generation INTEGER NOT NULL,
+  object     TEXT NOT NULL
+);
+",
+    bumps!("action_results"),
+    "PRAGMA user_version = 274;
+"
+);

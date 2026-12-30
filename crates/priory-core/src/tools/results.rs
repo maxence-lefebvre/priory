@@ -515,7 +515,7 @@ fn fields_text(
 }
 
 /// The prompt that entering `step` queues: the step's own, then the brief and verification the
-/// plan gave.
+/// plan gave, then the latest JSON result a `run` step stored.
 pub(crate) fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
     let (brief, verification): (Option<String>, Option<String>) = tx.query_row(
         "SELECT plan_brief, verification FROM tasks WHERE id = ?1",
@@ -527,7 +527,8 @@ pub(crate) fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite
         .map(|brief| format!("Brief: {brief}"));
     let verification =
         verification.map(|verification| format!("Prove the change with: {verification}"));
-    let lines: Vec<_> = [Some(step_prompt(step)), brief, verification]
+    let result = super::run_results::prompt_line(tx, task)?;
+    let lines: Vec<_> = [Some(step_prompt(step)), brief, verification, result]
         .into_iter()
         .flatten()
         .collect();

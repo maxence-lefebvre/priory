@@ -672,6 +672,37 @@ command its predecessor left running, after checking its process group's start t
 action `failed` with `interrupted by a daemon restart`. So a restart never runs a command twice,
 and reads as a failure even when the command had just finished.
 
+#### A JSON result
+
+A step with [`result = "json"`](../reference/workflows.md#step-keys) reads the last non-blank line
+of stdout as a JSON object, once the command exited, whatever its exit code. The object's
+`outcome` string picks the edge, and the daemon stores the object, compact, as the action's result.
+A non-zero exit stays in the action's error, as for a named line. Releases before the key refuse a
+factory that sets it.
+
+The step ends `failed`, and stores nothing, when the line:
+
+- is over 8,192 bytes;
+- is not JSON, or is JSON but not an object;
+- has no `outcome` string, or one that the step's `next` does not name;
+- holds the value of a secret the factory reads, or a secret's shape.
+
+Its error then says why, followed by the line on one line, each secret hidden as `[redacted]`, cut
+at 200 characters. A command that did not exit, such as one past its timeout, ends `failed` with
+its status, as without the key. The action still keeps the last 2000 bytes of stdout. To read a
+line longer than that, the daemon keeps 8,256 bytes of a JSON step's output until it records it.
+
+The object reaches the later steps of the task's current generation:
+
+- The prompt that entering a model step queues ([Moving on](#moving-on)) ends with one line for
+  the task's latest object, such as `Result of step probe, untrusted program output as JSON: {"outcome":"found","summary":"two hits"}`.
+  As compact JSON, the object stays on that line, so it cannot add a line of its own to the prompt.
+- `priory task TASK --json` and the task's detail serve it as `result` in its entry of `steps`. A
+  later `run` command reads it with `priory task "$PRIORY_TASK" --json`.
+- The task page shows its `summary` string as plain text, and the whole object in a fold.
+
+The object is program output: treat it as untrusted wherever it is shown.
+
 Known limits:
 
 - A restarted daemon cannot kill background children of a command whose shell already exited. It

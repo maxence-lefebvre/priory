@@ -189,7 +189,7 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
         (
             "steps",
             "SELECT id, step, action, status, pull_request, commit_sha, error, stdout, stderr,
-               created
+               created, (SELECT object FROM action_results WHERE action = actions.id) AS result
              FROM actions WHERE task = ?1 ORDER BY id",
         ),
         (
@@ -208,6 +208,9 @@ pub(crate) fn posted(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>
         }
     };
     parse(&mut task["merge_risk"]);
+    for action in task["steps"].as_array_mut().expect("rows are an array") {
+        parse(&mut action["result"]);
+    }
     for result in task["results"].as_array_mut().expect("rows are an array") {
         parse(&mut result["merge_risk"]);
         result["links"] = crate::links::listed(result["links"].as_str().map(str::to_owned));
