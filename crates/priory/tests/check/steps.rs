@@ -227,7 +227,7 @@ fn a_human_step_with_options_and_neither_recommendation_nor_rationale_warns() {
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     assert_eq!(
         outcome.stderr,
-        "workflows/implement.toml:12: human step `approve-pr` has `options` and neither `recommendation` nor `rationale`: name the option its ask recommends, or say in `rationale` why it recommends none\n"
+        "warning: workflows/implement.toml:12: human step `approve-pr` has `options` and neither `recommendation` nor `rationale`: name the option its ask recommends, or say in `rationale` why it recommends none\n"
     );
     let recommended = workflow_with(
         "human-recommended",
@@ -628,7 +628,7 @@ effect = "none"
 options = ["approved", "rejected"]
 {approves_plan}
 next = {{ approved = "implement", rejected = "stop" }}
-"#
+rationale = "A person reads the plan first""#
     );
     plan + &WORKFLOW.replace("start = \"implement\"\n", "")
 }
