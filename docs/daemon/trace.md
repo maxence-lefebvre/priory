@@ -38,14 +38,18 @@ Those count in `cache_write` and again in `cache_write_1h`, which a step's `toke
 it is above zero, so a price can tell the two apart.
 
 Claude Code writes each subagent's turns to its own file, `agent-<id>.jsonl` in the folder
-`<session>/subagents/` beside the transcript. Each read reads those files too, each from its own
-offset, which the run keeps by file name. The files there at `SessionStart` belong to earlier runs,
+`<session>/subagents/` beside the transcript. It writes the agents of a Workflow one level deeper,
+in `<session>/subagents/workflows/<workflow-run-id>/`. Each read reads the files of both folders
+too, and no deeper, each from its own offset. The run keeps that offset by file name for a direct
+file, and by `workflows/<workflow-run-id>/<file name>` for a Workflow's file, so two Workflows'
+files of the same name keep apart. The files there at `SessionStart` belong to earlier runs,
 so the run starts each one at its end. A subagent's turns on the step's model add to the step's
 `tokens`. Turns on another model go into a
 [`factory.subagent.called`](../trace-schema.md#factorysubagentcalled) record, one per model each
-read, so each is priced at its own model. A subagent folder that is a symlink, and a file in it
-that is one, count nothing. A run that started before Priory read subagent files counts the turns
-written after its next read.
+read, so each is priced at its own model. A `subagents`, `workflows` or Workflow folder that is a
+symlink, and a file in one that is a symlink, count nothing. A run that started before Priory read
+subagent files counts the turns written after its next read. So does a run that started before
+Priory read a Workflow's files: its first read after the upgrade starts each of them at its end.
 
 A Codex session file holds a `token_count` event after each model call. The daemon adds each
 event's `last_token_usage`, and counts an event that repeats the previous cumulative usage once.
