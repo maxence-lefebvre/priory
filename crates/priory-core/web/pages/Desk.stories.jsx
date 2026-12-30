@@ -9,6 +9,7 @@ import { keyOf } from "../queries.js";
 import { history } from "../reads/history.js";
 import { history as address, followLink } from "../router.js";
 import { DeskDrawer, DeskList, DeskPage } from "./Desk.jsx";
+import { answers } from "./Asks.jsx";
 import { seedFlows } from "../.storybook/factory.js";
 
 // The Desk over seeded reads, whose reads never answer: a deck of turns with a stopped task first,
@@ -82,6 +83,29 @@ export default {
 
 /** Four turns of the person's, the ask that ranks first on screen. */
 export const Busy = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, args: { href: "/?card=ask:3" } };
+
+/** A reload gives back the words kept on a phone, their box open: the bottom bar stays until the person taps the field. */
+export const KeptDraftKeepsTheBarOnAPhone = {
+  ...Busy,
+  globals: { viewport: { value: "phone" } },
+  // What the page reads from the device as it loads (Asks.jsx).
+  beforeEach: () => answers.set({ ...answers.get(), drafts: new Map([[3, "staging-b, once it has the index"]]), writing: new Set([3]) }),
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    const field = await page.findByRole("textbox", { name: "Your answer" });
+    await step("the box shows the kept words, the focus stays out of it and the bar stays", async () => {
+      await expect(field).toHaveValue("staging-b, once it has the index");
+      await later(600);
+      await expect(field).not.toHaveFocus();
+      await expect(await page.findByRole("navigation", { name: "Places" })).toBeVisible();
+    });
+    await step("a tap on the field hides the bar", async () => {
+      await tap(field);
+      await waitFor(() => expect(field).toHaveFocus());
+      await waitFor(() => expect(page.queryByRole("navigation", { name: "Places" })).toBeNull());
+    });
+  },
+};
 
 /** A stopped task first: its acts are the card's answer. */
 export const Fire = { parameters: { seed: seeded(desk([BLOCKED, ...TURNS])) }, args: { href: "/?card=blocked:7" } };
