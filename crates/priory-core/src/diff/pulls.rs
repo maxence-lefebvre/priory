@@ -19,7 +19,7 @@ const TOUCH_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// Marks the record at `path` read now, unless a read marked it within `TOUCH_EVERY`.
 pub(super) fn touch(path: &Path) {
-    touch_at(path, SystemTime::now());
+    touch_at(path, priory_runtime::clock::system());
 }
 
 fn touch_at(path: &Path, now: SystemTime) {
@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn the_prune_keeps_the_32_pull_requests_read_last_within_a_day() {
         let dir = scratch("kept");
-        let now = SystemTime::now();
+        let now = priory_runtime::clock::system();
         // 40 read in the last 40 minutes, one read 25 h ago, and a task's record.
         for number in 1..=40 {
             record(&dir, number, now - Duration::from_secs(60 * number));
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn a_read_marks_a_record_once_an_hour() {
         let dir = scratch("touch");
-        let now = SystemTime::now();
+        let now = priory_runtime::clock::system();
         let old = now - Duration::from_secs(2 * 60 * 60);
         let path = record(&dir, 5, old);
         let modified = || fs::metadata(&path).unwrap().modified().unwrap();
