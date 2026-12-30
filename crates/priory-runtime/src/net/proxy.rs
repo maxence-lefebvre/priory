@@ -64,7 +64,7 @@ pub fn serve(listener: UnixListener, proxy: Arc<Proxy>) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let proxy = proxy.clone();
-        std::thread::spawn(move || proxy.handle(stream));
+        crate::clock::spawn(move || proxy.handle(stream));
     }
 }
 
@@ -315,7 +315,7 @@ fn splice(client: UnixStream, mut server: TcpStream, first: &[u8]) {
     let (Ok(mut client_in), Ok(mut server_out)) = (client.try_clone(), server.try_clone()) else {
         return;
     };
-    let up = std::thread::spawn(move || {
+    let up = crate::clock::spawn(move || {
         let _ = io::copy(&mut client_in, &mut server_out);
         let _ = server_out.shutdown(Shutdown::Write);
     });
