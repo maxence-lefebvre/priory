@@ -263,6 +263,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     }
     let mut summarizing = Vec::new();
     crate::guide::adopt(&db, &home)?;
+    crate::preview::adopt(&db, &home)?;
     let mut guiding = None;
     let mut stalls = Stalls::default();
     let mut export = factory.otlp().map(|endpoint| Export {
@@ -276,6 +277,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut recipes = crate::recipe::Running::default();
     let mut probes = crate::connectors::Probes::default();
     let mut records = crate::evidence::Records::default();
+    let mut previews = crate::preview::Previews::default();
     let mut posts = crate::reviews::Posts::default();
     let mut deliveries = deliver::adopt(&db)?;
     let mut attaching = Vec::new();
@@ -477,6 +479,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 let _part = ticks::part("runner");
                 runners::tick(&mut db, me, factory, intake::now()?, &mut alive)
             });
+            pass!(locked, {
+                let _part = ticks::part("screens");
+                runners::screens::answer(&mut db, me, factory, intake::now()?)
+            });
         }
         ticks::profiled_part("watches::post");
         if let Some(poster) = poster.as_deref().filter(|_| !behind) {
@@ -599,6 +605,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         ticks::phase("evidence");
         ticks::profiled_part("evidence::tick");
         crate::evidence::tick(&mut db, factory, &home, &mut records)?;
+        crate::preview::tick(&mut db, factory, &home, &scope, &mut previews)?;
         ticks::profiled_part("reviews::post");
         crate::reviews::post(&mut db, &home, &mut posts)?;
         if runtime::stopping() {
@@ -819,6 +826,16 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         if pruning || beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
             if !pruning {
                 beats = Some(Instant::now());
+                // Another runner's screens and details go only when a newer one comes, so the
+                // hourly beat drops those past their keep.
+                for (what, pruned) in [
+                    ("screens", runners::screens::prune(&db)),
+                    ("details", runners::details::prune(&db)),
+                ] {
+                    if let Err(error) = pruned {
+                        eprintln!("priory daemon: pruning other runners' {what}: {error}");
+                    }
+                }
             }
             // Pruning only drops dedup rows, so a failure must not stop the daemon.
             pruning = match runners::prune(&db, PRUNED_A_PASS) {

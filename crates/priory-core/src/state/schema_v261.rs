@@ -291,3 +291,77 @@ BEGIN
 END;
 PRAGMA user_version = 270;
 ";
+
+// What another runner sent of its task's page and of its live run's screen, which only this machine
+// wanted, and on the runner, each machine's want of one of its live runs' screens with the hash it
+// sent last (docs/daemon/runners.md#a-tasks-detail-on-request).
+pub(super) const SCHEMA_271: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS remote_task_details (
+  runner   TEXT NOT NULL,
+  key      TEXT NOT NULL,
+  data     TEXT NOT NULL,
+  read     TEXT NOT NULL,
+  received INTEGER NOT NULL,
+  PRIMARY KEY (runner, key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS remote_screens (
+  runner   TEXT NOT NULL,
+  run      INTEGER NOT NULL,
+  data     TEXT NOT NULL,
+  taken    TEXT NOT NULL,
+  received INTEGER NOT NULL,
+  PRIMARY KEY (runner, run)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS screen_wants (
+  run    INTEGER NOT NULL,
+  desk   TEXT NOT NULL,
+  wanted INTEGER NOT NULL,
+  sent   INTEGER,
+  hash   TEXT,
+  PRIMARY KEY (run, desk)
+) WITHOUT ROWID;
+",
+    bumps!("remote_task_details"),
+    counts!("remote_task_details"),
+    "PRAGMA user_version = 271;
+"
+);
+
+// How each `record` command's run before the change went: the merge-base it checked out, and its
+// state and reason as `evidence_records` holds the head's (docs/daemon/evidence.md#before-and-after).
+pub(super) const SCHEMA_272: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS evidence_befores (
+  run        INTEGER PRIMARY KEY,
+  commit_sha TEXT,
+  state      TEXT NOT NULL CHECK (state IN ('recorded', 'refused', 'failed')),
+  reason     TEXT
+);
+",
+    bumps!("evidence_befores"),
+    "PRAGMA user_version = 272;
+"
+);
+
+// Each preview a person started with `priory preview`: its task, the digest of its secret, the
+// process group of its app with the group leader's start time, its systemd scope, when the app
+// first answered on its port, and why it stopped (docs/daemon/previews.md). At most one is live.
+pub(super) const SCHEMA_273: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS previews (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  task    INTEGER NOT NULL,
+  key     TEXT NOT NULL,
+  state   TEXT NOT NULL DEFAULT 'wanted' CHECK (state IN ('wanted', 'running', 'stopping', 'stopped')),
+  pid     INTEGER,
+  pid_started INTEGER,
+  unit    TEXT,
+  answered TEXT,
+  reason  TEXT,
+  created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  started TEXT,
+  ended   TEXT
+);
+",
+    bumps!("previews"),
+    "PRAGMA user_version = 273;
+"
+);

@@ -193,6 +193,17 @@ pub(crate) fn problems(factory: &Factory) -> Vec<Problem> {
             problems.push(problem(settings, at, message));
         }
     }
+    if let (Some(settings), Some(named)) = (
+        &factory.settings,
+        factory
+            .preview()
+            .and_then(|preview| preview.secrets.as_deref()),
+    ) {
+        let at = settings.lines.field("preview");
+        for message in named_problems("`[preview]`", named, declared) {
+            problems.push(problem(settings, at, message));
+        }
+    }
     for (name, agent) in &factory.agents {
         let Some(named) = &agent.value.secrets else {
             continue;

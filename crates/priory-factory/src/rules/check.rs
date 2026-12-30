@@ -323,6 +323,19 @@ would turn the overlap hold off: set `overlap = false` instead"
         {
             problems.push(problem(settings, settings.lines.field("serve"), message));
         }
+        if let Some(preview) = &settings.value.preview {
+            let line = settings.lines.field("preview");
+            if let Err(message) = preview.allows(settings.value.serve.as_ref()) {
+                problems.push(problem(settings, line, message));
+            }
+            if let Err(refused) = super::recorder(&factory.dir, &preview.command) {
+                problems.push(problem(
+                    settings,
+                    line,
+                    format!("`[preview] command`: {refused}"),
+                ));
+            }
+        }
         if factory
             .otlp_headers_env()
             .is_some_and(|name| !variable(name))

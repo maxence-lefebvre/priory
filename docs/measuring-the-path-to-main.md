@@ -41,7 +41,8 @@ call that GitHub answers with a 5xx error up to 3 times.
   **test shards' share** counts the jobs named `test (N)`.
 - **runs with run_attempt over 1**: the share of all runs created in the window that were rerun.
   **runs green only after a rerun** counts only the runs whose first attempt failed and whose last
-  attempt passed.
+  attempt passed. The Flakes workflow, `.github/workflows/flakes.yml`, names the tests behind
+  them: each has an open issue labelled `flaky-test`.
 - **pull request runs per merge**: for each pull request merged in the window, the runs on its
   head branch while it was open. Runs from up to 14 days before the window count.
 - **open to merge**: from a pull request's creation to its merge.

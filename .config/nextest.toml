@@ -12,3 +12,10 @@ filter = '''
 | binary(upgrade) | (binary_id(priory-core) & test(/^(sweep|state)::/))
 '''
 priority = 50
+
+# The Flakes workflow's profile: CI's, plus a JUnit file per run in target/nextest/nightly.
+[profile.nightly]
+inherits = "ci"
+
+[profile.nightly.junit]
+path = "junit.xml"

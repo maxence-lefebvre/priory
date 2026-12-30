@@ -100,10 +100,12 @@ pub(super) fn requested(
         }
         return Ok(None);
     }
-    // A picked request is the picking runner's: its pool's items and checks are there.
+    // A picked request is the picking runner's: its pool's items and checks are there. A runner
+    // that took the key over from the picker runs it.
     if message.data["picked"] == true
         && let Some(picker) = message.data["runner"].as_str()
         && Some(picker) != trace.runner.as_deref()
+        && !held_here(owner(tx, &key)?)
     {
         return Ok(Some(("elsewhere", None)));
     }

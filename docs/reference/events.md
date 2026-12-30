@@ -1725,7 +1725,7 @@ message's `time`. Subject: the runner.
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
 | `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
-| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. A message without it names none. `priory runners` shows the newest list |
+| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. `task-details`: it answers [`priory.task.detail.wanted`](#priorytaskdetailwanted), named only while its factory sets `[log] task_details`. `run-screens`: it answers [`priory.run.screen.wanted`](#prioryrunscreenwanted), named only while its factory sets `[log] task_screens`. A message without it names none. `priory runners` shows the newest list |
 
 ```json
 { "runner": "desktop", "jam": false }
@@ -2038,6 +2038,128 @@ sends `reason` and no part. Subject: `<runner>:<ask>`.
   "part": 0,
   "parts": 1,
   "body": "iVBORw0KGgoAAAANSUhEUgAAAoAAAAGQCAYAAAAAAAA="
+}
+```
+
+### `priory.task.detail.wanted`
+
+A machine whose page reads another runner's task wants the parts of the page that the task's post
+leaves out. It sends one want a minute at most while the page is open, and none to a runner whose
+alive message names no `task-details` or that is quiet past 3 minutes. Only the runner that holds
+the task answers, with [`priory.task.detail.sent`](#priorytaskdetailsent), and only when its
+factory sets `[log] task_details`. See [runners.md](../daemon/runners.md#a-tasks-detail-on-request).
+Subject: `<runner>:<key>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the task |
+| `key` | string | The task's key |
+| `from` | string | The log consumer of the machine that wants it, such as `priory.laptop` |
+| `submission` | string | The message's own id |
+
+```json
+{
+  "key": "github:acme/shop#212",
+  "from": "priory.laptop",
+  "runner": "desktop",
+  "submission": "3c0d8a5e-9b1f-5d27-8e46-1a2b3c4d5e6f"
+}
+```
+
+### `priory.task.detail.sent`
+
+The runner that holds a task sends the parts of its page that its post leaves out to the machine
+that wanted them, which alone keeps them: what the web view draws of them, its queued and held
+prompts, its scores, its compactions and what it spent. Each string is cut at 4 KB, each list keeps
+its newest 40, and the whole stays under 64 KB. A string that holds one of the factory's secret
+values or a secret's shape crosses as null, with `withheld` on its item. A runner that holds no task of the key sends `reason`. Subject:
+`<runner>:<key>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the task |
+| `key` | string | The task's key |
+| `to` | string | The log consumer of the machine that wanted it |
+| `read` | string | When the runner read the task |
+| `detail` | object, optional | `prompts`, `scores`, `context` and `spent_usd`, as `GET /api/tasks/{id}` names them, and `dropped`, the count of each list's items left out. Absent with `reason` |
+| `reason` | string, optional | Why the runner sends no detail, such as `desktop holds no task of key cli:7` |
+
+```json
+{
+  "runner": "desktop",
+  "key": "github:acme/shop#212",
+  "to": "priory.laptop",
+  "read": "2026-12-28T10:05:00Z",
+  "detail": {
+    "prompts": [
+      { "id": 41, "state": "held", "created": "2026-12-28T10:04:00Z", "said": "Read the design note first.", "text": "A person says: Read the design note first." }
+    ],
+    "scores": [],
+    "context": [],
+    "spent_usd": 0.42
+  }
+}
+```
+
+### `priory.run.screen.wanted`
+
+A machine whose page shows another runner's live run wants its screen. It sends one want every 10
+seconds at most while the page shows the run, and none to a runner whose alive message names no
+`run-screens` or that is quiet past 3 minutes. Only the runner that holds the run answers, with
+[`priory.run.screen.sent`](#prioryrunscreensent), and only when its factory sets
+`[log] task_screens`. See [runners.md](../daemon/runners.md#another-runners-screen). Subject:
+`<runner>:<run>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the run |
+| `run` | integer | The run's id on that runner |
+| `from` | string | The log consumer of the machine that wants it, such as `priory.laptop` |
+| `submission` | string | The message's own id |
+
+```json
+{
+  "run": 3,
+  "from": "priory.laptop",
+  "runner": "desktop",
+  "submission": "7f1e2d3c-4b5a-5968-8776-a5b4c3d2e1f0"
+}
+```
+
+### `priory.run.screen.sent`
+
+The runner that holds a live run reads its screen as its own server does, with no scrollback and
+its secrets hidden, and sends it to the machine that wanted it, which alone keeps it. Its lines
+stay under 48 KB: past that its top rows go. A screen the same as the last one sent to that
+machine goes as `same` and its hash. A screen it cannot read, or one with a secret that redaction
+cannot hide, goes as `reason`. Subject: `<runner>:<run>`.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runner` | string | The runner that holds the run |
+| `run` | integer | The run's id on that runner |
+| `to` | string | The log consumer of the machine that wanted it |
+| `taken` | string | When the runner read the screen |
+| `hash` | string, optional | The screen's hash. Absent with `reason` |
+| `screen` | object, optional | `width`, `height`, `cursor`, `lines`, `cut` and `redacted`, as [`GET /api/runs/{id}/screen`](serve.md) gives them. Absent with `same` and with `reason` |
+| `same` | boolean, optional | True when the screen is the one last sent to that machine |
+| `reason` | string, optional | Why the runner sends no screen, such as `the run ended` |
+
+```json
+{
+  "runner": "desktop",
+  "run": 3,
+  "to": "priory.laptop",
+  "taken": "2026-12-28T10:05:10Z",
+  "hash": "5d41402abc4b2a76",
+  "screen": {
+    "width": 80,
+    "height": 2,
+    "cursor": { "x": 2, "y": 1 },
+    "lines": ["cargo test", "> "],
+    "cut": 0,
+    "redacted": 0
+  }
 }
 ```
 

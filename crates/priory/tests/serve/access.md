@@ -52,6 +52,7 @@ an empty JSON body on a write. Every hook is configured, and no request is signe
 | `GET /api/runbooks` | 401 | 401 | 200 |
 | `GET /api/runs` | 401 | 401 | 200 |
 | `GET /api/runs/{id}/screen` | 401 | 401 | 404 |
+| `GET /api/runs/{runner}:{run}/screen` | 401 | 401 | 404 |
 | `GET /api/search` | 401 | 401 | 400 |
 | `GET /api/tasks` | 401 | 401 | 200 |
 | `GET /api/tasks/{id}` | 401 | 401 | 404 |
@@ -179,6 +180,7 @@ Each command whose line only a person sends, with no token in its environment, r
 | `priory label` | refused | exit 1 |
 | `priory move` | refused | exit 1 |
 | `priory overturn` | refused | exit 1 |
+| `priory preview` | refused | exit 1 |
 | `priory release` | refused | exit 1 |
 | `priory report pick` | refused | exit 1 |
 | `priory report reopen` | refused | exit 1 |

@@ -156,6 +156,7 @@ pub(super) fn check_workflow(
             (step.command.is_some(), Decider::Human, "a `command`"),
             (step.budget.is_some(), Decider::Model, "a `budget`"),
             (step.record.is_some(), Decider::Model, "a `record` command"),
+            (step.record_before, Decider::Model, "`record_before = true`"),
             (step.attach, Decider::Model, "`attach = true`"),
             (step.keep, Decider::Model, "`keep = true`"),
             (!step.brief, Decider::Model, "`brief = false`"),
@@ -244,6 +245,9 @@ pub(super) fn check_workflow(
                     && let Err(refused) = recorder(&factory.dir, record)
                 {
                     report(format!("`record`: {refused}"));
+                }
+                if step.record_before && step.record.is_none() {
+                    report("`record_before = true` needs a `record` command".into());
                 }
                 if step.attach && factory.attach().is_none() {
                     report(
