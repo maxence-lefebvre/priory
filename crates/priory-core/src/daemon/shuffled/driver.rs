@@ -392,6 +392,15 @@ impl Shuffle {
                     false => skipped(),
                 }
             }
+            Step::Unpushed { task, pull } => {
+                let Some(at) = self.task(task).and_then(|task| self.github.pick(task, pull)) else {
+                    return skipped();
+                };
+                let branch = self.github.pulls[at].branch.clone();
+                let sha = self.github.commit();
+                self.worktree.insert(branch, sha);
+                Done::default()
+            }
             Step::Push { task, pull } => self.on_pull(task, pull, |github, at| {
                 let branch = github.pulls[at].branch.clone();
                 github.push(&branch);
@@ -465,7 +474,8 @@ impl Shuffle {
                 self.elapsed(before);
                 Done::default()
             }
-            Step::HeadRead { fails } => self.head_read(fails),
+            Step::HeadRead { fails } => self.head_read(fails, false),
+            Step::LateRead => self.head_read(false, true),
             Step::Answer {
                 ask,
                 option,
@@ -888,20 +898,29 @@ impl Shuffle {
         })
     }
 
-    fn head_read(&mut self, fails: bool) -> Done {
+    /// Ends the oldest head read: a failure, the pull request's head, or with `late` the head
+    /// before it.
+    fn head_read(&mut self, fails: bool, late: bool) -> Done {
         let due = crate::head_reads::due(&self.db).expect("head reads read");
         let Some((resource, head, seq)) = due.into_iter().next() else {
             return skipped();
         };
+        let pull = self
+            .github
+            .pulls
+            .iter()
+            .find(|pull| pull.resource() == resource);
+        let before = pull.and_then(|pull| pull.heads.iter().rev().nth(1).cloned());
+        if late && before.is_none() {
+            return skipped();
+        }
         let found = match fails {
             true => Err("GitHub answered 502".to_owned()),
             false => {
-                let pull = self
-                    .github
-                    .pulls
-                    .iter()
-                    .find(|pull| pull.resource() == resource);
-                let sha = pull.map_or_else(|| head.clone(), |pull| pull.head().to_owned());
+                let sha = match before.filter(|_| late) {
+                    Some(sha) => sha,
+                    None => pull.map_or_else(|| head.clone(), |pull| pull.head().to_owned()),
+                };
                 if let Some(pull) = pull {
                     self.reads
                         .push((self.delivered.len(), pull.number, sha.clone()));

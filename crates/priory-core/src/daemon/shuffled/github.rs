@@ -50,8 +50,7 @@ pub(super) struct GitHub {
 impl GitHub {
     /// A new commit on `branch`, which moves its open pull request's head too.
     pub(super) fn push(&mut self, branch: &str) -> String {
-        self.shas += 1;
-        let sha = format!("{:07x}{:033x}", self.shas, 0xc0ffee_u64);
+        let sha = self.commit();
         self.branches.insert(branch.to_owned(), sha.clone());
         for pull in &mut self.pulls {
             if pull.branch == branch && pull.state == State::Open {
@@ -59,6 +58,12 @@ impl GitHub {
             }
         }
         sha
+    }
+
+    /// A new commit that no branch on GitHub holds yet.
+    pub(super) fn commit(&mut self) -> String {
+        self.shas += 1;
+        format!("{:07x}{:033x}", self.shas, 0xc0ffee_u64)
     }
 
     /// The open pull request of `branch`, or a new one on `base`, at the branch's head.

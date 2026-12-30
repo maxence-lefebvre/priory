@@ -846,7 +846,10 @@ that read for 5 minutes at most, and then asks without it:
 
 - On a lower pull request of a stack, whose gate pins no commit, the read is of the head the gate
   was judged at. A head other than that one is judged there, as [A stack of pull
-  requests](#a-stack-of-pull-requests) says, and asks no one.
+  requests](#a-stack-of-pull-requests) says, and asks no one. When the branch holds a commit the
+  pull request never had, the agent wakes once with
+  `wait <id> fired: your branch of <pull request> holds <sha>, a commit GitHub does not have: its head there is <sha>. Push the branch, or send your result again at the head GitHub has`.
+  A second time in a row asks a person, naming both commits.
 - A head other than the pinned commit wakes the agent with
   `wait <id> fired: the head of <pull request> moved to <sha>, away from your result's commit <commit>`.
   Its next result stores a fresh gate, and a fresh hour. This wake comes once per task and pull
@@ -1022,10 +1025,11 @@ pinned to the commit as above. A lower one is judged at the commit of its branch
 reads in the task's worktree when the result arrives: the agent names only its own commit. A head
 that an event first names after the result, as a restack pushes, takes its place. A head the inbox
 saw before the result never counts as green, since the worker's push may not have reached the
-intake yet, unless a read of the head on GitHub made after the result names another head: then the
-worker's branch fell behind what was pushed, as when a person rebased the stack, and the wait is
-judged at the head GitHub read. The daemon starts that read when the branch's commit differs from
-the newest head the inbox holds. A stack with no open pull request left is done at once. Each wait is judged only on
+intake yet. The daemon reads the head on GitHub when the branch's commit differs from the newest
+head the inbox holds. The wait is judged at the head GitHub read when the inbox saw the branch's
+commit as the pull request's head before that head: the worker's branch fell behind what was
+pushed, as when a person rebased the stack. A commit the pull request never had is a commit the
+worker did not push, or one GitHub does not show yet, so the wait stays not green. A stack with no open pull request left is done at once. Each wait is judged only on
 events of its own pull request, with these differences:
 
 | Condition | Effect |

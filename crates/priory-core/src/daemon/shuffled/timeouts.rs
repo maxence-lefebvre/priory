@@ -1,5 +1,5 @@
-//! A lower pull request whose local branch fell behind its pushed head, and a `stop` answer to a
-//! breaker's ask (docs/daemon/waits.md#checks-that-stay-pending).
+//! A lower pull request whose local branch fell behind its pushed head or holds a commit GitHub
+//! lacks, and a `stop` answer to a breaker's ask (docs/daemon/waits.md#a-stack-of-pull-requests).
 
 use super::*;
 
@@ -7,14 +7,18 @@ use super::*;
 const ASKED: &str = "SELECT count(*) FROM asks WHERE name LIKE 'ci-timeout-%' AND answer IS NULL
   AND withdrawn IS NULL";
 
-/// A stack whose bottom a person rebased and pushed, green there, then a result that pushed only
-/// the top, so the worktree's bottom branch still names the head before the rebase.
-fn stale_bottom() -> Vec<Step> {
+/// A stack of two whose bottom checks ran at its first head, then `bottom`, then a result that
+/// pushed only the top, approved, and green checks at the top.
+fn restacked(bottom: &[Step]) -> Vec<Step> {
     let mut steps = vec![Step::Request { issue: 0 }];
     steps.extend(result_answered(2));
+    steps.push(Step::Green {
+        task: 0,
+        pull: 0,
+        check: 0,
+    });
+    steps.extend_from_slice(bottom);
     steps.extend([
-        Step::Push { task: 0, pull: 0 },
-        Step::AllGreen { task: 0, pull: 0 },
         Step::Say { task: 0 },
         Step::Elapse { seconds: 2 },
         Step::Result {
@@ -32,6 +36,15 @@ fn stale_bottom() -> Vec<Step> {
     steps
 }
 
+/// A stack whose bottom a person rebased and pushed, green there, so the worktree's bottom branch
+/// still names the head before the rebase.
+fn stale_bottom() -> Vec<Step> {
+    restacked(&[
+        Step::Push { task: 0, pull: 0 },
+        Step::AllGreen { task: 0, pull: 0 },
+    ])
+}
+
 #[test]
 fn a_lower_branch_behind_its_pushed_head_is_judged_at_the_head_github_reads() {
     let mut steps = stale_bottom();
@@ -43,6 +56,82 @@ fn a_lower_branch_behind_its_pushed_head_is_judged_at_the_head_github_reads() {
     );
     steps.push(Step::Elapse { seconds: 3700 });
     assert_eq!(count_after(&steps, ASKED), 0, "nobody is asked");
+    assert_eq!(play(&steps), Ok(()));
+}
+
+/// The prompts that name a commit the worktree holds and GitHub lacks.
+const UNPUSHED: &str =
+    "SELECT count(*) FROM outbox WHERE text LIKE '%a commit GitHub does not have%'";
+
+#[test]
+fn a_lower_branch_with_an_unpushed_commit_on_its_green_head_is_never_green() {
+    let mut steps = restacked(&[
+        Step::AllGreen { task: 0, pull: 0 },
+        Step::Unpushed { task: 0, pull: 0 },
+    ]);
+    steps.push(Step::HeadRead { fails: false });
+    assert_eq!(
+        green_reports(&steps),
+        0,
+        "the bottom's commit is not on GitHub"
+    );
+    assert_eq!(play(&steps), Ok(()));
+    steps.extend([
+        Step::Elapse { seconds: 3700 },
+        Step::HeadRead { fails: false },
+        Step::Elapse { seconds: 60 },
+    ]);
+    assert_eq!(count_after(&steps, UNPUSHED), 1, "the worker hears it");
+    assert_eq!(count_after(&steps, ASKED), 0);
+    assert_eq!(green_reports(&steps), 0);
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_lower_branch_rebased_locally_and_not_pushed_is_never_green() {
+    let mut steps = restacked(&[
+        Step::Push { task: 0, pull: 0 },
+        Step::AllGreen { task: 0, pull: 0 },
+        Step::Unpushed { task: 0, pull: 0 },
+    ]);
+    steps.push(Step::HeadRead { fails: false });
+    assert_eq!(
+        green_reports(&steps),
+        0,
+        "the bottom's commit is not on GitHub"
+    );
+    assert_eq!(play(&steps), Ok(()));
+}
+
+#[test]
+fn a_push_that_githubs_first_read_does_not_show_is_green_only_at_its_head() {
+    let mut steps = vec![Step::Request { issue: 0 }];
+    steps.extend(result_answered(2));
+    steps.extend([
+        Step::AllGreen { task: 0, pull: 0 },
+        Step::Say { task: 0 },
+        Step::Elapse { seconds: 2 },
+        Step::Result {
+            task: 0,
+            failed: false,
+            stack: 2,
+        },
+        Step::Answer {
+            ask: 0,
+            option: 0,
+            stale: false,
+        },
+        Step::AllGreen { task: 0, pull: 1 },
+        Step::LateRead,
+    ]);
+    assert_eq!(
+        green_reports(&steps),
+        0,
+        "GitHub read the head before the push"
+    );
+    assert_eq!(play(&steps), Ok(()));
+    steps.push(Step::AllGreen { task: 0, pull: 0 });
+    assert_eq!(green_reports(&steps), 1, "green at the pushed head");
     assert_eq!(play(&steps), Ok(()));
 }
 

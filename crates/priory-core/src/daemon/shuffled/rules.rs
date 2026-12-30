@@ -204,12 +204,37 @@ fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
         Some(Some(sha)) => at(sha),
         _ => None,
     };
-    // GitHub's read of a lower head since the result names what was pushed, whatever the worktree had.
+    // GitHub's read of a lower head since the result names what was pushed, once the pull request
+    // had the worktree's commit as its head before the read's head. Events and reads interleave:
+    // read `d` came after the first `d` messages.
+    let first = |head: &str| {
+        let events = shuffle
+            .delivered
+            .iter()
+            .enumerate()
+            .filter_map(|(place, message)| {
+                (message.data["pull_request"].as_u64() == Some(pull.number)
+                    && message.data["head_sha"].as_str() == Some(head))
+                .then_some(2 * place + 1)
+            });
+        let reads = shuffle
+            .reads
+            .iter()
+            .filter(|(_, number, sha)| *number == pull.number && sha == head)
+            .map(|(delivered, _, _)| 2 * delivered);
+        events.chain(reads).min()
+    };
+    let local = results
+        .last()
+        .and_then(|pushed| pushed.heads.get(&pull.branch));
     let fetched = shuffle
         .reads
         .iter()
         .rev()
         .find(|(delivered, number, _)| *delivered >= after && *number == pull.number)
+        .filter(|(_, _, head)| {
+            local.is_some_and(|local| first(local).is_some_and(|known| Some(known) < first(head)))
+        })
         .and_then(|(_, _, head)| at(head))
         .filter(|_| gate == Some(None));
     // A gate pinned before the newest result does not hide the head that result left.
