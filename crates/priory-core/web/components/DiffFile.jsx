@@ -55,7 +55,7 @@ const single = (mark) => (mark?.line ? { start: mark.line, end: mark.line, side:
  * `pick` is the lines picked in this file, `onPick(file, range, hunks)` a new pick and `onPlus(file,
  * range, hunks)` the "+". `notes` draw between the lines, each `{ key, side, line, node }`, and `aside` above them.
  */
-export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek, pick = null, onPick, onPlus, onHunks, notes = [], aside = null, step = null, guided = null }) {
+export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at, root, style, viewed, onViewed, mark, onLine, onKeys, seek = false, onSeek, pick = null, onPick, onPlus, onHunks, notes = [], aside = null, step = null, guided = null, focusLines = 0, walks = false }) {
   const box = useRef(null);
   const body = useRef(null);
   const host = useRef(null);
@@ -173,11 +173,30 @@ export const DiffFile = memo(function DiffFile({ task, file, fileKey, label, at,
     view.current.scrollTo(mark.line);
   }, [seek, ready, mark?.line, mark?.side, cacheKey, onSeek]);
 
+  // Each new `focusLines` hands the file's first side of lines the focus once it draws, unless the
+  // person put the focus on a control outside the diff, or in a field.
+  useEffect(() => {
+    if (!focusLines || !ready) return undefined;
+    let frame = 0;
+    let tries = 0;
+    const take = () => {
+      const at = document.activeElement;
+      if (at && at !== document.body && (!root?.contains(at) || at.closest("input, textarea, select"))) return;
+      const side = host.current?.querySelector("diffs-container")?.shadowRoot?.querySelector("[data-code][tabindex], pre[tabindex]");
+      if (side) side.focus({ preventScroll: true });
+      else if (++tries < 60) frame = requestAnimationFrame(take);
+    };
+    take();
+    return () => cancelAnimationFrame(frame);
+  }, [focusLines, ready, root]);
+
   const at0 = mark ? lines.findIndex((one) => one.line === mark.line && one.side === mark.side) : -1;
   const said = at0 >= 0 ? lines[at0] : null;
   const onKeyDown = (event) => {
     if (inField(event)) return undefined;
-    if (!lines.length || !["ArrowDown", "ArrowUp", "j", "k", "J", "K", "Home", "End"].includes(event.key)) return onKeys?.(event);
+    // With a ready guide, J and K walk its stations, so only the arrows move a line.
+    const keys = walks ? ["ArrowDown", "ArrowUp", "Home", "End"] : ["ArrowDown", "ArrowUp", "j", "k", "J", "K", "Home", "End"];
+    if (!lines.length || !keys.includes(event.key)) return onKeys?.(event);
     event.preventDefault();
     event.stopPropagation();
     if (event.shiftKey && shownPick && event.key !== "Home" && event.key !== "End") {

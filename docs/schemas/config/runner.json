@@ -42,6 +42,29 @@
       },
       "type": "object"
     },
+    "Moves": {
+      "additionalProperties": false,
+      "description": "`[moves]` in `factory.toml`, or in a runner file, whose table replaces the factory's for that\nmachine. A task waits for room on its runner, and nothing moves, while neither sets it.",
+      "properties": {
+        "offer": {
+          "default": true,
+          "description": "Whether this runner offers its tasks at all; true when unset. Set it to false in a runner\nfile to keep that machine's tasks where they are, while it still takes others' offers.",
+          "type": "boolean"
+        },
+        "offer_after": {
+          "default": null,
+          "description": "How long a task that never started waits for room without a break before its runner offers\nit to a runner with room; `\"10m\"` when unset.",
+          "pattern": "^0*[1-9][0-9]*[smhd]$",
+          "type": "string"
+        },
+        "prefer_clones": {
+          "default": true,
+          "description": "Whether a runner that has a clone of the task's repository gets the offer before one that\nhas none; true when unset.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Os": {
       "enum": [
         "linux",
@@ -145,6 +168,17 @@
     },
     "memory": {
       "$ref": "#/definitions/MemoryGate"
+    },
+    "moves": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Moves"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "This machine's `[moves]`, in place of the factory's."
     },
     "platform": {
       "$ref": "#/definitions/Platform"

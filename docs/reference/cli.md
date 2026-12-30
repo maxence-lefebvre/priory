@@ -114,6 +114,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory score`](#priory-score) | Grades a task's runs with the factory's scorers |
 | [`priory calibrate`](#priory-calibrate) | Measures a decision model against labeled cases |
 | [`priory bench`](#priory-bench) | Captures, replays and compares benchmark cases |
+| [`priory cases`](#priory-cases) | Mines cases from a repository's past commits, and seals a share of them |
 | [`priory improve`](#priory-improve) | Names a workflow's weakest step, with the runs that show it |
 | [`priory eval`](#priory-eval) | Runs a prompt evaluation against a real model |
 | [`priory evidence`](#priory-evidence) | Adds or prints a run's evidence |
@@ -1520,13 +1521,43 @@ Captures, replays and compares benchmark cases.
 
 See [Benchmark cases](../daemon/bench.md).
 
+### `priory cases`
+
+- `priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]`
+- `priory cases seal BANK --sealed DIR --salt FILE [--share FRACTION]`
+
+Mines cases from a repository's past commits, and seals a share of them.
+
+`mine` tries each commit that is not a merge or a release, newest first. A commit whose added Rust tests pass 3 times at the commit, and fail or do not compile on its parent with only the tests applied, becomes a case folder in the `--out` folder, with its tests and the fixtures they read in `hidden.patch`. No model runs, but the old commits' code runs as you, with no sandbox. It logs each commit tried in `mined.jsonl` in the `--state` folder, which also holds the worktree it makes and the cargo target, outside the case bank and every git checkout. It skips the commits already logged, and prints how many it tried, the valid cases by kind and the others by reason. A signal stops it, with cargo and the tests cargo runs.
+
+`seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default, from BANK to DIR. It makes DIR with mode 700 and refuses one inside the bank or a git work tree. It makes the salt FILE with mode 600 when it is missing, refuses a salt inside the bank or a git work tree, and makes no new salt once DIR holds a sealed case. Seal a bank before you commit it.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--out DIR` | The case bank, where the cases go |
+| `--state DIR` | Where the log, the worktree and the target go, outside the bank |
+| `--commit REV` | A commit to try, instead of the history |
+| `--since REV` | Try only the commits after REV |
+| `--stop-at N` | Stop once DIR holds N valid cases |
+| `--minutes N` | How long one cargo test may run, 20 by default |
+| `--work DIR` | A new folder for the worktree to build in, STATE/work by default |
+| `--target DIR` | The cargo target folder, STATE/target by default |
+| `--workflow NAME` | The workflow a case names, implement by default |
+| `--ends-at STEP` | The step a replay ends at, open-pr by default |
+| `--repo OWNER/NAME` | The repository a case names |
+| `--sealed DIR` | Where the sealed cases go |
+| `--salt FILE` | The salt of the hash |
+| `--share FRACTION` | The share of cases to seal, 0.3 by default |
+
+See [Benchmark cases: Mined cases](cases.md#mined-cases).
+
 ### `priory improve`
 
 - `priory improve evidence [DIR] --workflow <name> [--since <instant-or-duration>] [--task TASK] [--out FILE]`
 
 Names the weakest step of a workflow, with the runs that show it.
 
-`evidence` prints a report in the shape `priory report put` stores: the step whose tasks were judged wrong most often, how sure that is, the runs that show it and what they share. With too few runs, or no step that stands out, it names no step and says why. `--out` writes the same evidence as JSON, and `--task` holds the chosen step for that improver task while it is active.
+`evidence` prints a report in the shape `priory report put` stores: the step whose wrong tasks luck explains least, among the steps it chose from, how sure that is, the runs that show it and what they share. With too few runs, or no step that stands out, it names no step and says why. `--out` writes the same evidence as JSON, and `--task` holds the chosen step for that improver task while it is active.
 
 | Flag | Meaning |
 | ---- | ------- |

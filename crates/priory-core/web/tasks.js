@@ -181,4 +181,11 @@ const TRIAGE_WORDS = { "nothing-to-do": "nothing to do", "persons-call": "your c
 export const triageWords = (triage) => TRIAGE_WORDS[triage] || triage;
 
 /** A task's workflow and step as a row shows them: the step once when it is the workflow's name. @param {any} task */
+/** Whether a task stopped: blocked, which Resume makes ready, or failed, which Revive starts again. */
+export const isStopped = (task) => task.state === "blocked" || task.state === "failed";
+/** The word a task's state line says: "Stopped" for a stopped task, as Work's card names it. */
+export const stateWord = (task) => (isStopped(task) ? "Stopped" : task.state ?? task.hold);
+/** When a stopped task stopped, the one age its card, its reader and its page show. */
+export const stoppedSince = (task) => task.turn?.since ?? task.since ?? null;
+
 export const workStep = (task) => [task.workflow, task.step !== task.workflow && task.step].filter(Boolean).join(", ");

@@ -644,8 +644,8 @@ fn a_file_at_243_gains_one_guide_per_head_and_the_release_before_still_opens_it(
 }
 
 #[test]
-fn a_file_at_273_gains_the_head_of_each_report_it_holds() {
-    let mut db = at(273);
+fn a_file_at_274_gains_the_head_of_each_report_it_holds() {
+    let mut db = at(274);
     db.execute_batch(
         r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source, labels) VALUES
              (1, 'schedule:morning@2026-11-20T09:00:00Z', 'bonjour', 'write', 'done', 'morning', 'e', '{"abbot":"wren"}'),

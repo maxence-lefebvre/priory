@@ -164,6 +164,18 @@ pub(super) enum Step {
     Restart,
     /// The daemon is replaced while a run's hook waits, which then sends its last line again.
     Upgrade,
+    /// With `[moves]`, this runner's machine fills up, so its queued tasks wait for room, or has
+    /// room again.
+    Full {
+        on: bool,
+    },
+    /// Runner `b` says it is alive and reads offers, and sends a want.
+    Want,
+    /// Runner `b` answers the newest offer it has not answered: `how` 0 claims, 1 declines and 2
+    /// claims with a claim the log hands twice.
+    Reply {
+        how: u8,
+    },
 }
 
 fn task() -> impl Strategy<Value = u8> {
@@ -335,6 +347,25 @@ fn held_asleep() -> impl Strategy<Value = Vec<Step>> {
                 steps
             })
     })
+}
+
+/// One step of a shuffle with moves: any step, or one that fills the machine, sends `b`'s want, or
+/// answers an offer. A fill, a want and the clock's 11 minutes make an offer; the log's hour moves
+/// a late answer past its want's life.
+pub(super) fn moves_chunk() -> impl Strategy<Value = Vec<Step>> {
+    prop_oneof![
+        6 => chunk(),
+        2 => any::<bool>().prop_map(|on| vec![Step::Full { on }]),
+        2 => Just(vec![Step::Want]),
+        3 => (0..3u8).prop_map(|how| vec![Step::Reply { how }]),
+        2 => (0..3u8).prop_map(|how| vec![
+            Step::Full { on: true },
+            Step::Elapse { seconds: 660 },
+            Step::Want,
+            Step::Elapse { seconds: 2 },
+            Step::Reply { how },
+        ]),
+    ]
 }
 
 /// A sequence a person can paste into a test.

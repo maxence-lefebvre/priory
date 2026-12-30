@@ -36,7 +36,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254, SCHEMA_255, SCHEMA_256, SCHEMA_257,
     SCHEMA_258, SCHEMA_259, SCHEMA_260, SCHEMA_261, SCHEMA_262, SCHEMA_263, SCHEMA_264, SCHEMA_265,
     SCHEMA_266, SCHEMA_267, SCHEMA_268, SCHEMA_269, SCHEMA_270, SCHEMA_271, SCHEMA_272, SCHEMA_273,
-    SCHEMA_274,
+    SCHEMA_274, SCHEMA_275,
 ];
 
 /// What a migration does to the releases before it.
@@ -424,7 +424,10 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     // 273 only adds `previews`: a release before it starts none and leaves the rows, and the next
     // start of this one ends what they name.
     Kind::Additive,
-    // 274 only adds the report heads and the triggers that keep their counts: a release before it
+    // 274 only adds the tables of moves. A release before it sends no offer and answers none, so
+    // it leaves them empty, and an offer it reads waits in its inbox as `ignored`.
+    Kind::Additive,
+    // 275 only adds the report heads and the triggers that keep their counts: a release before it
     // keeps those current, and a report it writes first has no writer or series.
     Kind::Additive,
 ];

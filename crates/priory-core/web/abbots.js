@@ -227,7 +227,7 @@ export function turnOf(abbot, now) {
   // Its daily compaction is no wake.
   const next = (abbot.automations ?? []).filter((each) => !compacts(abbot, each.trigger)).map((each) => each.next).filter(Boolean).sort()[0];
   if (abbot.state === "paused") return { word: "paused", words: "Paused by its breaker until you answer its ask.", at: abbot.state_since };
-  if (needs.length) return { word: `${needs.length} yours`, yours: needs.length, words: withoutOptions(needs[0].what), at: needs[0].since };
+  if (needs.length) return { word: `${needs.length} ${needs.length === 1 ? "ask" : "asks"}`, yours: needs.length, words: withoutOptions(needs[0].what), at: needs[0].since };
   if (abbot.state == null) return { word: "elsewhere", words: "Its state shows on the machine that runs it." };
   if (abbot.from && now - Date.parse(abbot.from.at) > STALE_MS) return { word: "silent", words: `${abbot.from.runner} is silent since ${shortTime(abbot.from.at)}. It may still run there.`, at: abbot.from.at };
   if (abbot.state === "capped") return { word: "capped", words: abbot.state_until ? `It spent its day. Its wakes wait until ${endTime(abbot.state_until)}.` : "It spent its day." };
