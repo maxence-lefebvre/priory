@@ -2,7 +2,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod latest;
 pub use latest::{Act, Cursor, LATEST_TAIL, Latest, latest};
@@ -42,6 +42,8 @@ pub struct Usage {
     pub output: u64,
     pub cache_read: u64,
     pub cache_write: u64,
+    /// The part of `cache_write` that the cache keeps for 1 hour, not 5 minutes.
+    pub cache_write_1h: u64,
     /// The model of the last message.
     pub model: Option<String>,
     /// The context size after the last message Claude's model wrote, in tokens: its input, cached
@@ -116,15 +118,51 @@ pub fn usage(path: &Path, from: u64) -> Option<Usage> {
         output: codex.output,
         cache_read: codex.cache_read,
         cache_write: codex.cache_write,
+        cache_write_1h: 0,
     };
     for tokens in messages.values() {
+        let write_1h = tokens["cache_creation"]["ephemeral_1h_input_tokens"]
+            .as_u64()
+            .unwrap_or(0);
         let tokens = |name: &str| tokens[name].as_u64().unwrap_or(0);
         usage.input += tokens("input_tokens");
         usage.output += tokens("output_tokens");
         usage.cache_read += tokens("cache_read_input_tokens");
         usage.cache_write += tokens("cache_creation_input_tokens");
+        usage.cache_write_1h += write_1h.min(tokens("cache_creation_input_tokens"));
     }
     Some(usage)
+}
+
+/// The transcripts of the subagents of the Claude Code session whose transcript is at `path`, by
+/// file name: the regular files `agent-*.jsonl` in `<session>/subagents/`, where Claude Code
+/// writes each subagent's turns apart from the session's own. A folder that is a symlink holds
+/// none, so an agent cannot point the daemon elsewhere.
+pub fn subagents(path: &Path) -> BTreeMap<String, PathBuf> {
+    let real_folder = |folder: &Path| {
+        std::fs::symlink_metadata(folder).is_ok_and(|metadata| metadata.file_type().is_dir())
+    };
+    let session = path.with_extension("");
+    let folder = session.join("subagents");
+    if path
+        .extension()
+        .is_none_or(|extension| extension != "jsonl")
+        || !real_folder(&session)
+        || !real_folder(&folder)
+    {
+        return BTreeMap::new();
+    }
+    let Ok(entries) = std::fs::read_dir(&folder) else {
+        return BTreeMap::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            (name.starts_with("agent-") && name.ends_with(".jsonl")).then(|| (name, entry.path()))
+        })
+        .collect()
 }
 
 /// The usage of the transcript at `path` past its last 256 KiB, which hold its last message's
@@ -542,6 +580,33 @@ mod tests {
 
         assert_eq!(read.context, Some(200 + 1000 + 50 + 10));
         assert_eq!(read.messages, 3);
+    }
+
+    #[test]
+    fn a_sessions_subagents_are_its_agent_files_and_never_behind_a_symlink() {
+        let dir = std::env::temp_dir().join(format!("priory-subagents-{}", std::process::id()));
+        let folder = dir.join("s/subagents");
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in [
+            "agent-a.jsonl",
+            "agent-b.jsonl",
+            "notes.jsonl",
+            "agent-c.meta.json",
+        ] {
+            std::fs::write(folder.join(name), "").unwrap();
+        }
+        std::os::unix::fs::symlink(folder.join("agent-a.jsonl"), folder.join("agent-l.jsonl"))
+            .unwrap();
+        std::fs::create_dir_all(dir.join("t")).unwrap();
+        std::os::unix::fs::symlink(&folder, dir.join("t/subagents")).unwrap();
+
+        let names =
+            |session: &str| -> Vec<String> { subagents(&dir.join(session)).into_keys().collect() };
+        let found = (names("s.jsonl"), names("t.jsonl"), names("u.jsonl"));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(found.0, ["agent-a.jsonl", "agent-b.jsonl"]);
+        assert!(found.1.is_empty() && found.2.is_empty(), "{found:?}");
     }
 
     #[test]

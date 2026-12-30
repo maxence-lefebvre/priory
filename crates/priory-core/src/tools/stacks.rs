@@ -677,6 +677,25 @@ pub(super) fn done(
     Ok((true, kill))
 }
 
+/// Enters the gate each task blocked at for want of a commit, once every pull request it owns
+/// merged: the gate then has no head left to match.
+pub(crate) fn commitless(tx: &Transaction, factory: &Factory) -> rusqlite::Result<()> {
+    let blocked: Vec<(i64, String, String)> = tx
+        .prepare(
+            "SELECT tasks.id, tasks.workflow, commitless_gates.gate
+             FROM commitless_gates JOIN tasks ON tasks.id = commitless_gates.task
+             WHERE tasks.state = 'blocked' ORDER BY tasks.id",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (task, workflow, gate) in blocked {
+        if all_merged(tx, task)? {
+            enter(tx, task, &workflow, &gate, None, "", factory)?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether `task` owns a pull request and every one of its stack merged.
 pub(crate) fn all_merged(tx: &Connection, task: i64) -> rusqlite::Result<bool> {
     let stack = crate::stack::of(tx, task)?;

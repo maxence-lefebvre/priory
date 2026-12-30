@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deckOf, filtersOf, waitingOf } from "./desk.js";
+import { deckOf, waitingOf } from "./desk.js";
 import { quickAsks, rowState, runOrder, takes } from "./quick.js";
 
 const ask = (id, extra = {}) => ({ id, state: "open", revision: 1, question: `Question ${id}?`, options: ["Yes", "No"], recommendation: "Yes", ...extra });
@@ -17,8 +17,8 @@ const asks = [
 ];
 const desk = { ranked: asks.map((each) => ({ kind: "ask", id: each.id, turn: { party: "you" }, priority: "normal" })), items: [] };
 
-test("Quick run takes the Quick filter's asks whose every option holdable allows, with a held one", () => {
-  const deck = deckOf(desk, asks);
+test("Quick run takes the quick asks whose every option holdable allows, with a held one", () => {
+  const deck = deckOf(desk);
   assert.deepEqual(quickAsks(deck, asks).map((each) => each.id), [1, 2, 8], "no merge, no other runner's, no command, no plan, no ask to read");
   assert.equal(takes(ask(9, { review: true })), false, "a review ask arms first");
   assert.equal(takes(ask(10, { command: { argv: ["make"], runs: ["Yes"] } })), false, "one option that runs a command keeps the ask out");
@@ -26,11 +26,11 @@ test("Quick run takes the Quick filter's asks whose every option holdable allows
 });
 
 test("a held answer leaves the Desk's turns until an Undo brings its ask back", () => {
-  const deck = deckOf(desk, asks);
+  const deck = deckOf(desk);
   assert.equal(deck.length, 8);
   assert.equal(waitingOf(deck, asks).length, 7);
   const undone = asks.map((each) => (each.id === 8 ? { ...each, pending: null } : each));
-  assert.equal(waitingOf(deckOf(desk, undone), undone).length, 8);
+  assert.equal(waitingOf(deckOf(desk), undone).length, 8);
 });
 
 test("the run keeps the order it first showed and puts a new ask at the end", () => {
@@ -51,12 +51,15 @@ test("a row is open, held, sent, answered elsewhere, to read or gone", () => {
   assert.equal(rowState(undefined, null, quick), "gone");
 });
 
-test("an ask with a long text, a picture, a link or a plan is to read, in the Desk's filters and out of Quick run", () => {
+test("an ask with a long text, a picture, a link or a plan is to read, out of Quick run", () => {
   const read = [ask(21, { text: "x".repeat(281) }), ask(22, { pictures: [{ path: "a.png" }] }), ask(23, { links: [{ url: "https://example.com" }] }), ask(24, { plan_file: { path: "plan.md" } })];
   const short = ask(25, { text: "x".repeat(280) });
   const all = [...read, short];
-  const deck = deckOf({ ranked: all.map((each) => ({ kind: "ask", id: each.id, turn: { party: "you" }, priority: "normal" })), items: [] }, all);
-  assert.deepEqual(filtersOf(deck, all).quick.map((item) => item.id), [25]);
-  assert.deepEqual(filtersOf(deck, all).read.map((item) => item.id), [21, 22, 23, 24]);
+  const deck = deckOf({ ranked: all.map((each) => ({ kind: "ask", id: each.id, turn: { party: "you" }, priority: "warning" })), items: [] });
   assert.deepEqual(quickAsks(deck, all).map((each) => each.id), [25]);
+});
+
+test("Quick run takes its asks in the bands' order, the server's", () => {
+  const ranked = [ask(2), ask(1)].map((each) => ({ kind: "ask", id: each.id, turn: { party: "you" }, priority: "warning" }));
+  assert.deepEqual(quickAsks(deckOf({ ranked, items: [] }), [ask(1), ask(2)]).map((each) => each.id), [2, 1]);
 });
