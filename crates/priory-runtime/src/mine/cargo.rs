@@ -4,12 +4,18 @@
 /// fetch a dependency. The miner tries such a commit again on its next run.
 pub const EARLY: &str = "cargo failed before any test ran";
 
+/// Why a run fails when the machine failed it, such as a compiler killed by a signal or a full
+/// disk. The miner tries such a commit again on its next run.
+pub const FAULT: &str = "a fault of the machine";
+
 /// One `cargo test` run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     pub compiled: bool,
     /// True when cargo stopped on an error before it built or ran any test.
     pub early: bool,
+    /// True when the machine failed the run: a signal killed a compiler, or the disk is full.
+    pub fault: bool,
     /// Each test it ran, by its path, with true when it passed.
     pub tests: Vec<(String, bool)>,
 }
@@ -34,9 +40,14 @@ pub fn read(output: &str) -> Run {
         .collect();
     let early =
         compiled && tests.is_empty() && output.lines().any(|line| line.starts_with("error:"));
+    let fault = output.lines().any(|line| {
+        line.contains("process didn't exit successfully") && line.contains("(signal: ")
+            || line.contains("No space left on device")
+    });
     Run {
         compiled,
         early,
+        fault,
         tests,
     }
 }
@@ -51,6 +62,9 @@ impl Run {
 
     /// Why this run at the commit does not pass `names`, or None when every one ran and passed.
     pub fn refuses(&self, names: &[String]) -> Option<&'static str> {
+        if self.fault {
+            return Some(FAULT);
+        }
         if !self.compiled {
             return Some("broken at the commit");
         }
@@ -113,5 +127,18 @@ mod tests {
         let run = read("error: failed to get `x` as a dependency of package `tiny v0.1.0`\n");
 
         assert_eq!(run.refuses(&["two".to_owned()]), Some(EARLY));
+    }
+
+    #[test]
+    fn a_compiler_the_machine_killed_is_a_fault_and_not_a_verdict() {
+        let killed = read(
+            "   Compiling tiny v0.1.0\nerror: could not compile `tiny` (lib)\n\nCaused by:\n  process didn't exit successfully: `rustc --crate-name tiny` (signal: 9, SIGKILL: kill)\n",
+        );
+        let full = read(
+            "error: failed to write `/t/x.rlib`\n\nCaused by:\n  No space left on device (os error 28)\nerror: could not compile `tiny` (lib)\n",
+        );
+
+        assert_eq!(killed.refuses(&["a".to_owned()]), Some(FAULT));
+        assert_eq!(full.refuses(&["a".to_owned()]), Some(FAULT));
     }
 }

@@ -15,7 +15,7 @@ pub fn sealed(salt: &str, key: &str, share: f64) -> bool {
 }
 
 /// The nearest folder at or above `path` that holds a `.git`, if any.
-fn work_tree(path: &Path) -> Option<PathBuf> {
+pub(crate) fn work_tree(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .find(|folder| folder.join(".git").exists())
         .map(Path::to_path_buf)

@@ -34,8 +34,9 @@ pub struct Found {
     /// `fails` when a hidden test fails on the parent, `compile` when the parent does not build it.
     pub kind: &'static str,
     pub targets: Vec<Target>,
-    /// The hidden tests, as a patch on the parent.
-    pub patch: String,
+    /// The hidden tests and their fixtures, as a patch on the parent. Its bytes are kept as git
+    /// wrote them, since a fixture need not be UTF-8.
+    pub patch: Vec<u8>,
 }
 
 /// Where the miner works: one worktree of `repo` and one cargo target folder, reused by each case.
@@ -51,6 +52,25 @@ pub struct Miner {
     pub stop: Arc<AtomicBool>,
 }
 
+/// Why a commit is not a case when it changes a fixture outside a `tests` folder.
+pub const OUTSIDE_TESTS: &str = "changes a fixture outside a tests folder";
+
+/// Refuses `state` inside a git work tree, and `state` or one of `paths` inside `bank`: committed
+/// with the bank, the log in `state` would tell which cases were sealed.
+pub fn state(state: &Path, bank: &Path, paths: &[&Path]) -> Result<(), String> {
+    let whole = full(state)?;
+    if let Some(tree) = seal::work_tree(&whole) {
+        return Err(format!(
+            "{} is inside the git work tree {}: keep the miner's state outside every checkout",
+            state.display(),
+            tree.display()
+        ));
+    }
+    let mut all = vec![state];
+    all.extend(paths);
+    outside(bank, &all)
+}
+
 const STOPPED: &str = "stopped by a signal: cargo and its tests were killed";
 
 /// What a commit hides: the test hunks of each Rust file, and the targets whose tests they add.
@@ -61,6 +81,8 @@ pub struct Selection {
     pub moved: bool,
     /// The fixtures the commit changes, each with true when it deletes it.
     pub fixtures: Vec<(String, bool)>,
+    /// The files other than Rust the commit changes in a fixture folder outside `tests`.
+    pub outside_tests: Vec<String>,
 }
 
 /// A flag that SIGINT, SIGTERM and SIGHUP set, for [`Miner::stop`].
@@ -85,6 +107,16 @@ pub(crate) fn full(path: &Path) -> Result<PathBuf, String> {
             return Ok(found);
         }
         let (Some(name), Some(parent)) = (at.file_name(), at.parent()) else {
+            // A `..` after a folder that does not exist: nothing tells where it leads.
+            if path
+                .components()
+                .any(|part| part == std::path::Component::ParentDir)
+            {
+                return Err(format!(
+                    "{}: a `..` after a folder that does not exist",
+                    path.display()
+                ));
+            }
             return Ok(path.clone());
         };
         rest.push(name);
@@ -205,6 +237,16 @@ fn fixture(path: &str) -> bool {
     !path.ends_with(".rs") && Path::new(path).iter().any(|part| part == "tests")
 }
 
+/// True when `path` is a file other than Rust in a folder that holds fixtures, outside `tests`:
+/// `examples`, `fixtures` or `testdata`. The hidden patch does not hold such a file.
+fn fixture_outside_tests(path: &str) -> bool {
+    !path.ends_with(".rs")
+        && !fixture(path)
+        && Path::new(path)
+            .iter()
+            .any(|part| part == "examples" || part == "fixtures" || part == "testdata")
+}
+
 /// The cargo package that holds `path`, a file of the worktree, with the folder of its manifest.
 fn package(work: &Path, path: &str) -> Option<(String, PathBuf)> {
     let file = work.join(path);
@@ -317,15 +359,14 @@ impl Miner {
     }
 
     /// Runs one target's hidden tests, or None when the run passed the timeout.
-    fn test(&self, target: &Target) -> Result<Option<cargo::Run>, String> {
-        if self.stop.load(Ordering::SeqCst) {
-            return Err(STOPPED.to_owned());
+    /// The `cargo test` of `target`'s hidden tests.
+    pub(crate) fn cargo(&self, target: &Target) -> Command {
+        let mut command = Command::new("cargo");
+        // Old tests run git too: none may reach the repository a caller's git named.
+        for name in crate::runtime::ANOTHER_REPOSITORY {
+            command.env_remove(name);
         }
-        let log = self.target.join("mine.log");
-        fs::create_dir_all(&self.target).map_err(|error| error.to_string())?;
-        let out = fs::File::create(&log).map_err(|error| error.to_string())?;
-        let err = out.try_clone().map_err(|error| error.to_string())?;
-        let mut child = Command::new("cargo")
+        command
             .current_dir(&self.work)
             .args(["test", "--color", "never", "-p", &target.package])
             .args(&target.flags)
@@ -334,7 +375,20 @@ impl Miner {
             .env("CARGO_TARGET_DIR", &self.target)
             .env("CARGO_INCREMENTAL", "0")
             .env("CARGO_PROFILE_DEV_DEBUG", "0")
-            .env("CARGO_PROFILE_TEST_DEBUG", "0")
+            .env("CARGO_PROFILE_TEST_DEBUG", "0");
+        command
+    }
+
+    fn test(&self, target: &Target) -> Result<Option<cargo::Run>, String> {
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(STOPPED.to_owned());
+        }
+        let log = self.target.join("mine.log");
+        fs::create_dir_all(&self.target).map_err(|error| error.to_string())?;
+        let out = fs::File::create(&log).map_err(|error| error.to_string())?;
+        let err = out.try_clone().map_err(|error| error.to_string())?;
+        let mut child = self
+            .cargo(target)
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err)
@@ -370,7 +424,8 @@ impl Miner {
     pub fn select(&self, parent: &str, commit: &str) -> Result<Selection, String> {
         let mut args = vec!["diff", "-U0"];
         args.extend(DIFF);
-        args.extend([parent, commit, "--", "*.rs"]);
+        // `:(top)`, so a repository named by a subfolder reads every folder's files.
+        args.extend([parent, commit, "--", ":(top)*.rs"]);
         let text = git(&self.repo, &args)?;
         let names = git(
             &self.repo,
@@ -378,6 +433,7 @@ impl Miner {
                 "diff",
                 "--name-status",
                 "--no-renames",
+                "--no-relative",
                 "-z",
                 parent,
                 commit,
@@ -388,6 +444,13 @@ impl Miner {
             .chunks(2)
             .filter_map(|pair| match pair {
                 [status, path] if fixture(path) => Some(((*path).to_owned(), *status == "D")),
+                _ => None,
+            })
+            .collect();
+        let outside_tests = words
+            .chunks(2)
+            .filter_map(|pair| match pair {
+                [_, path] if fixture_outside_tests(path) => Some((*path).to_owned()),
                 _ => None,
             })
             .collect();
@@ -426,7 +489,15 @@ impl Miner {
                 let pattern = format!("fn {test}\\b");
                 let before = git(
                     &self.repo,
-                    &["grep", "-q", "-E", &pattern, parent, "--", &crate_dir],
+                    &[
+                        "grep",
+                        "-q",
+                        "-E",
+                        &pattern,
+                        parent,
+                        "--",
+                        &format!(":(top){crate_dir}"),
+                    ],
                 );
                 if before.is_ok() {
                     moved = true;
@@ -452,6 +523,7 @@ impl Miner {
             targets,
             moved,
             fixtures,
+            outside_tests,
         })
     }
 
@@ -460,15 +532,27 @@ impl Miner {
         if self.stop.load(Ordering::SeqCst) {
             return Err(STOPPED.to_owned());
         }
-        let parent = match git(&self.repo, &["rev-parse", &format!("{commit}^")]) {
-            Ok(parent) => parent.trim().to_owned(),
-            Err(_) => return Ok(Err("has no parent".to_owned())),
+        // A git that fails, as on a stop, is the miner's fault and no verdict on the commit.
+        let parents = git(
+            &self.repo,
+            &[
+                "rev-list",
+                "--parents",
+                "-n",
+                "1",
+                "--end-of-options",
+                commit,
+            ],
+        )?;
+        let Some(parent) = parents.split_whitespace().nth(1).map(str::to_owned) else {
+            return Ok(Err("has no parent".to_owned()));
         };
         let Selection {
             hidden,
             targets,
             moved,
             fixtures,
+            outside_tests,
         } = self.select(&parent, commit)?;
         if targets.is_empty() {
             let why = match moved {
@@ -477,13 +561,17 @@ impl Miner {
             };
             return Ok(Err(why.to_owned()));
         }
+        if !outside_tests.is_empty() {
+            return Ok(Err(OUTSIDE_TESTS.to_owned()));
+        }
         for target in &targets {
             for run in 0..self.runs {
                 let Some(result) = self.test(target)? else {
                     return Ok(Err("timeout".to_owned()));
                 };
                 if let Some(why) = result.refuses(&target.names) {
-                    let why = if run == 0 { why } else { "flaky at the commit" };
+                    let settled = run == 0 || why == cargo::FAULT || why == cargo::EARLY;
+                    let why = if settled { why } else { "flaky at the commit" };
                     return Ok(Err(why.to_owned()));
                 }
             }
@@ -516,21 +604,36 @@ impl Miner {
                 }
                 continue;
             }
-            let blob = format!("{commit}:{fixture}");
-            write(&path, &command(&self.repo, &["cat-file", "blob", &blob])?)?;
+            // Checked out from the commit, so it keeps its mode, its link and its bytes.
+            git(
+                &self.work,
+                &[
+                    "checkout",
+                    "--quiet",
+                    commit,
+                    "--",
+                    &format!(":(top,literal){fixture}"),
+                ],
+            )?;
         }
-        git(&self.work, &["add", "-A"])?;
+        // `-f`, so a fixture that `.gitignore` covers is in the patch too.
+        git(&self.work, &["add", "-A", "-f"])?;
         let mut args = vec!["diff", "--cached", "--binary"];
         args.extend(DIFF);
-        let patch = git(&self.work, &args)?;
+        let patch = command(&self.work, &args)?;
         let mut kind = None;
         for target in &targets {
             let Some(result) = self.test(target)? else {
                 return Ok(Err("timeout".to_owned()));
             };
-            if result.early {
+            if result.early || result.fault {
                 git(&self.work, &["reset", "--quiet"])?;
-                return Ok(Err(cargo::EARLY.to_owned()));
+                let why = if result.fault {
+                    cargo::FAULT
+                } else {
+                    cargo::EARLY
+                };
+                return Ok(Err(why.to_owned()));
             }
             if !result.compiled {
                 kind = Some("compile");

@@ -323,16 +323,17 @@ pub fn files(
 
 /// The files of a case `priory cases mine` made: `case.toml`, and `hidden.patch`, the tests the
 /// case hides as a patch on its `start`.
-pub fn mined_files(case: &Case, patch: &str) -> Result<Vec<(String, String)>, String> {
+pub fn mined_files(case: &Case, patch: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     let text = toml::to_string(case).map_err(|error| error.to_string())?;
     Ok(vec![
         (
             "case.toml".to_owned(),
             format!(
                 "#:schema {SCHEMAS}case.json\n# Mined from a past commit by priory cases mine.\n{text}"
-            ),
+            )
+            .into_bytes(),
         ),
-        ("hidden.patch".to_owned(), patch.to_owned()),
+        ("hidden.patch".to_owned(), patch.to_vec()),
     ])
 }
 

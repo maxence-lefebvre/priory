@@ -273,14 +273,15 @@ Rust tests pass 3 times at the commit, and fail or do not compile on its parent 
 tests applied, becomes a case folder in the `--out` folder, with its tests and the fixtures they
 read in `hidden.patch`. No model runs, but the old commits' code runs as you, with no sandbox. It
 logs each commit tried in `mined.jsonl` in the `--state` folder, which also holds the worktree it
-makes and the cargo target, all outside the case bank. It skips the commits already logged, and
+makes and the cargo target, outside the case bank and every git checkout. It skips the commits already logged, and
 prints how many it tried, the valid cases by kind and the others by reason. A signal stops it,
 with cargo and the tests cargo runs.
 
 `seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default,
 from BANK to DIR. It makes DIR with mode 700 and refuses one inside the bank or a git work tree.
 It makes the salt FILE with mode 600 when it is missing, refuses a salt inside the bank or a git
-work tree, and makes no new salt once DIR holds a sealed case."#,
+work tree, and makes no new salt once DIR holds a sealed case. Seal a bank before you commit
+it."#,
         see: &["reference/cases.md#mined-cases"],
         flags: &[
             ("--out DIR", "the case bank, where the cases go"),

@@ -4,7 +4,8 @@ A case is a past task captured into a folder by `priory bench capture`
 ([bench.md](../daemon/bench.md)). `priory bench replay` plays a captured case again under another
 configuration; it refuses a [mined case](#mined-cases), which records no model step. Keep
 each case in `benchmarks/cases/<name>/` of the factory, and commit it with the factory once a
-person has read it.
+person has read it. Seal a bank of mined cases before you commit it, as
+[the sealed slice](#the-sealed-slice) says.
 
 | File | Holds | Schema |
 | ---- | ----- | ------ |
@@ -69,15 +70,22 @@ The hidden lines are the commit's changes to test files, and its changes inside 
 items of other Rust files. A test file is under a `tests` folder or is named `tests.rs`,
 `*_tests.rs` or `*_test.rs`. `hidden.patch` also holds every file other than Rust that the
 commit changes under a `tests` folder, such as a fixture a test reads, as a binary patch. The
-named tests are the `#[test]` functions the commit added and the parent did not define in the
+miner checks each such file out of the commit, so it keeps its mode, a link stays a link, a file
+that `.gitignore` covers is kept, and its bytes are not changed. A commit that changes a file
+other than Rust in an `examples`, `fixtures` or `testdata` folder outside `tests` is no case,
+since the patch does not hold that file. The named tests are the `#[test]` functions the commit added and the parent did not define in the
 same package, so a commit that only moves tests is no case.
 
-The miner keeps its log, its worktree and its cargo target in the `--state` folder, and refuses
-one inside the case bank: the log names every valid commit, so with the bank it would tell which
-cases were sealed. It makes the worktree in a new folder, marks it, and refuses a `--work` folder
-it did not make, so it never checks out or cleans a person's checkout. The worktree stays
-registered in the repository: `git worktree remove` drops it. Git runs no hook of the repository,
-and the repository's diff settings do not change what the miner reads.
+REPO may be any folder of the repository. The miner keeps its log, its worktree and its cargo
+target in the `--state` folder, and refuses one inside the case bank or inside a git work tree:
+the log names every valid commit, so with the bank, or committed beside it, it would tell which
+cases were sealed. A path with a `..` after a folder that does not exist is refused too. The miner
+makes the worktree in a new folder, marks it, and refuses a `--work` folder it did not make. Its
+git and cargo take no `GIT_DIR`, `GIT_WORK_TREE` or other repository variable from the
+environment, as git sets one for an alias or a hook it runs. So it never checks out or cleans a
+person's checkout. The worktree stays registered in the repository: `git worktree remove` drops
+it. Git runs no hook of the repository. The miner fixes the diff settings it relies on, but
+`diff.interHunkContext` and `log.showSignature` can still change what it reads.
 
 A commit is a valid case when both checks hold:
 
@@ -102,12 +110,16 @@ Commits whose subject starts with `Release ` are skipped. Each commit it tried i
 | `fails at the commit` | A test failed on the first run |
 | `flaky at the commit` | A test failed on the second or third run |
 | `passes on the parent` | Every named test passed with only the tests applied |
-| `a named test did not run on the parent` | The tests applied to the parent ran nothing |
+| `a named test did not run on the parent` | The tests applied to the parent compiled, and a named test did not run |
+| `changes a fixture outside a tests folder` | The commit changes a file other than Rust in an `examples`, `fixtures` or `testdata` folder outside `tests`, which the patch does not hold |
+| `a fault of the machine` | A signal killed a compiler, or the disk was full. This line is not logged, so the next run tries the commit again |
 | `timeout` | One `cargo test` ran past `--minutes` |
 | `has no parent` | The repository's first commit |
 
-A `--commit` that names no commit of the repository is an error. A signal, such as Ctrl-C, stops
-the miner with cargo and the tests cargo runs, and logs nothing for the commit it was on.
+A `--commit` that names no commit of the repository is an error, and so is a git that fails while
+the miner reads a commit's parents. A signal, such as Ctrl-C, stops the miner with cargo and the
+tests cargo runs, and logs nothing for the commit it was on. A `timeout` is logged, so a rerun
+with a larger `--minutes` skips the commit.
 
 A mined case has no `request`, no `spent` and no `gh` answers, and its `gaps` says so. The
 commit's pull request body is not a request: it was written after the work, and it tells the
@@ -122,6 +134,9 @@ same rule. DIR gets mode 700 and the salt file mode 600. A DIR or a salt inside 
 inside BANK is refused, and a refused DIR is not made. Once DIR holds a case, a missing salt is an
 error rather than a new salt, since a new salt would split the bank again. DIR must be on BANK's
 file system, since `seal` moves each folder.
+
+Seal a bank before you commit it. A commit made before the seal keeps the sealed cases in the
+repository's history.
 
 The folder hides the cases only from an agent that runs in a
 [sandbox](../daemon/sandboxes.md), whose jail binds no path that the sandbox does not name. Every

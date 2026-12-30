@@ -232,3 +232,83 @@ fn cases_seal_moves_a_salted_share_outside_every_checkout_and_keeps_it_there() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Git in `dir`, with a name and an email for commits and file submodules allowed.
+fn git_in(dir: &Path, args: &[&str]) -> String {
+    let output = harness::command("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "protocol.file.allow=always"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn cases_mine_from_a_git_alias_in_a_submodule_leaves_the_persons_files() {
+    let dir = outside("cases-submodule");
+    let history = dir.join("history");
+    fs::create_dir_all(&history).unwrap();
+    git_in(&history, &["init", "-q"]);
+    commit(
+        &history,
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", ONE)],
+        "Start",
+    );
+    commit(
+        &history,
+        &[
+            ("src/lib.rs", "pub fn one() -> u32 {\n    2\n}\n"),
+            (
+                "tests/one.rs",
+                "#[test]\nfn one_is_two() {\n    assert_eq!(tiny::one(), 2);\n}\n",
+            ),
+        ],
+        "Make one two",
+    );
+    let person = dir.join("person");
+    fs::create_dir_all(&person).unwrap();
+    git_in(&person, &["init", "-q"]);
+    commit(&person, &[("README.md", "outer\n")], "Start");
+    git_in(
+        &person,
+        &["submodule", "add", "-q", &history.to_string_lossy(), "sub"],
+    );
+    git_in(&person, &["commit", "-qm", "Add the submodule"]);
+    let sub = person.join("sub");
+    fs::write(sub.join("src/lib.rs"), "pub fn one() -> u32 {\n    7\n}\n").unwrap();
+    fs::write(sub.join("notes.txt"), "kept\n").unwrap();
+    let head = git_in(&sub, &["rev-parse", "HEAD"]);
+    let status = git_in(&sub, &["status", "--porcelain"]);
+    // What git sets for an alias that runs in a submodule.
+    let git_dir = person.join(".git/modules/sub");
+
+    let mined = harness::priory()
+        .current_dir(&sub)
+        .env("GIT_DIR", &git_dir)
+        .args(["cases", "mine", "."])
+        .arg("--out")
+        .arg(dir.join("bank"))
+        .arg("--state")
+        .arg(dir.join("state"))
+        .output()
+        .unwrap();
+
+    assert!(mined.status.success(), "{mined:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&mined.stdout),
+        "tried 2\nvalid 1: fails 1\ninvalid 1: has no parent 1\n",
+        "{mined:?}"
+    );
+    assert_eq!(git_in(&sub, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git_in(&sub, &["status", "--porcelain"]), status);
+    assert_eq!(
+        fs::read_to_string(sub.join("src/lib.rs")).unwrap(),
+        "pub fn one() -> u32 {\n    7\n}\n"
+    );
+    assert!(sub.join("notes.txt").exists());
+    let _ = fs::remove_dir_all(&dir);
+}

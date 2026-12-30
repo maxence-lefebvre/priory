@@ -161,7 +161,7 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
                 .collect::<Result<_, _>>()?,
             None => miner.candidates(one(&flags, "--since").as_deref())?,
         };
-        mine::outside(&out, &[&state.join(LOG), &miner.work, &miner.target])?;
+        mine::state(&state, &out, &[&miner.work, &miner.target])?;
         fs::create_dir_all(&state).map_err(|error| format!("{}: {error}", state.display()))?;
         let mut log = mined(&state)?;
         let mut file = fs::OpenOptions::new()
@@ -182,8 +182,9 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
                     write_case(&out, &found, &flags)?;
                     json!({ "commit": commit, "kind": found.kind })
                 }
-                // Cargo stopped before any test, so the commit is tried again on the next run.
-                Err(why) if why == mine::cargo::EARLY => {
+                // Cargo stopped before any test, or the machine failed the run: the commit is
+                // tried again on the next run.
+                Err(why) if why == mine::cargo::EARLY || why == mine::cargo::FAULT => {
                     eprintln!("{}", json!({ "commit": commit, "why": why }));
                     continue;
                 }

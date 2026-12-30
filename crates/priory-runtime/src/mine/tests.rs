@@ -319,8 +319,9 @@ fn a_test_that_needs_a_new_fixture_is_a_case_only_with_the_fixture() {
     );
     let found = miner.mine(&changed).unwrap().unwrap();
     assert_eq!(found.kind, "fails");
-    assert!(found.patch.contains("b/tests/two.txt"), "{}", found.patch);
-    assert!(!found.patch.contains("src/lib.rs"), "{}", found.patch);
+    let patch = String::from_utf8_lossy(&found.patch);
+    assert!(patch.contains("b/tests/two.txt"), "{patch}");
+    assert!(!patch.contains("src/lib.rs"), "{patch}");
 }
 
 /// Whether the process `pid` still runs: a zombie has ended.
@@ -368,4 +369,184 @@ fn a_stopped_miner_kills_cargo_and_the_tests_it_runs() {
     }
     let mined = mining.join().unwrap();
     assert!(mined.is_err_and(|error| error.contains("stopped")));
+}
+
+/// The variables `command` removes from the environment it inherits.
+fn removed(command: &Command) -> Vec<String> {
+    command
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn git_and_cargo_take_no_repository_from_the_environment() {
+    let repo = repo("environment");
+    let target = Target {
+        package: "tiny".to_owned(),
+        flags: vec!["--lib".to_owned()],
+        names: vec!["a".to_owned()],
+    };
+
+    for command in [crate::runtime::git(&repo.repo), miner(&repo).cargo(&target)] {
+        let removed = removed(&command);
+        for name in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+        ] {
+            assert!(
+                removed.iter().any(|gone| gone == name),
+                "{name}: {removed:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_fixture_reaches_the_patch_with_its_mode_its_link_and_its_bytes() {
+    let repo = repo("fixture-shapes");
+    start(&repo);
+    commit(
+        &repo.repo,
+        &[(".gitignore", Some("ignored.txt\n"))],
+        "Ignore",
+    );
+    fs::create_dir_all(repo.repo.join("tests")).unwrap();
+    fs::write(repo.repo.join("tests/run.sh"), "#!/bin/sh\necho ran\n").unwrap();
+    fs::set_permissions(
+        repo.repo.join("tests/run.sh"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    fs::write(repo.repo.join("tests/ignored.txt"), "kept\n").unwrap();
+    fs::write(repo.repo.join("tests/latin.txt"), b"caf\xe9\n").unwrap();
+    std::os::unix::fs::symlink("latin.txt", repo.repo.join("tests/link.txt")).unwrap();
+    run_git(&repo.repo, &["add", "-f", "tests"]);
+    let two = "pub fn one() -> u32 {\n    2\n}\n";
+    let test = "#[test]\nfn one_is_two() {\n    assert_eq!(tiny::one(), 2);\n}\n";
+    let commit = commit(
+        &repo.repo,
+        &[("src/lib.rs", Some(two)), ("tests/two.rs", Some(test))],
+        "Make one two, with fixtures",
+    );
+    let parent = run_git(&repo.repo, &["rev-parse", &format!("{commit}^")]);
+    let check = repo.dir.join("check");
+    run_git(
+        &repo.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &check.to_string_lossy(),
+            parent.trim(),
+        ],
+    );
+
+    let found = miner(&repo).mine(&commit).unwrap().unwrap();
+
+    fs::write(repo.dir.join("hidden.patch"), &found.patch).unwrap();
+    run_git(
+        &check,
+        &[
+            "apply",
+            "--index",
+            &repo.dir.join("hidden.patch").to_string_lossy(),
+        ],
+    );
+    let left = run_git(
+        &check,
+        &["diff", "--cached", "--name-only", &commit, "--", "tests"],
+    );
+    assert_eq!(
+        left, "",
+        "the patch leaves these tests files unlike the commit"
+    );
+}
+
+#[test]
+fn a_fixture_outside_a_tests_folder_is_its_own_reason() {
+    let repo = repo("fixture-outside");
+    start(&repo);
+    let two = "pub fn one() -> u32 {\n    2\n}\n";
+    let test = "#[test]\nfn one_is_two() {\n    assert_eq!(tiny::one(), 2);\n}\n";
+    let commit = commit(
+        &repo.repo,
+        &[
+            ("src/lib.rs", Some(two)),
+            ("tests/two.rs", Some(test)),
+            ("examples/n.txt", Some("2\n")),
+        ],
+        "Make one two, with an example",
+    );
+
+    assert_eq!(
+        miner(&repo).mine(&commit).unwrap(),
+        Err(OUTSIDE_TESTS.to_owned())
+    );
+}
+
+#[test]
+fn a_repository_named_by_a_subfolder_hides_the_tests_of_every_folder() {
+    let repo = repo("subfolder");
+    let parent = start(&repo);
+    fs::create_dir_all(repo.repo.join("docs")).unwrap();
+    let test = "#[test]\nfn one_is_one() {\n    assert_eq!(tiny::one(), 1);\n}\n";
+    let commit = commit(
+        &repo.repo,
+        &[("docs/x.md", Some("x\n")), ("tests/one.rs", Some(test))],
+        "Add a test",
+    );
+    let miner = Miner {
+        repo: repo.repo.join("docs"),
+        ..miner(&repo)
+    };
+
+    let selection = miner.select(&parent, &commit).unwrap();
+
+    assert_eq!(selection.targets.len(), 1);
+    assert_eq!(selection.targets[0].names, ["one_is_one"]);
+}
+
+#[test]
+fn a_commit_git_cannot_read_is_a_fault_and_not_a_verdict() {
+    let repo = repo("no-commit");
+    start(&repo);
+
+    let mined = miner(&repo).mine("0123456789abcdef0123456789abcdef01234567");
+
+    assert!(mined.is_err(), "{mined:?}");
+}
+
+#[test]
+fn a_leftover_parent_folder_does_not_get_past_the_bank_check() {
+    let repo = repo("dot-dot");
+    let bank = repo.dir.join("bank");
+    fs::create_dir_all(&bank).unwrap();
+    let sneaky = repo.dir.join("missing/../bank/inside");
+
+    assert!(outside(&bank, &[&sneaky]).is_err());
+    assert!(seal::folder(&sneaky, &bank).is_err());
+    assert!(!bank.join("inside").exists());
+}
+
+#[test]
+fn a_state_folder_in_a_checkout_is_refused() {
+    let repo = repo("state-checkout");
+    let bank = repo.dir.join("bank");
+    fs::create_dir_all(&bank).unwrap();
+
+    let refused = state(&repo.repo.join("state"), &bank, &[]);
+    let kept = state(&repo.dir.join("state"), &bank, &[]);
+
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|error| error.contains("git work tree")),
+        "{refused:?}"
+    );
+    assert_eq!(kept, Ok(()));
 }
