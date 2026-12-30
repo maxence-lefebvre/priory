@@ -6,11 +6,21 @@ import { useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { client } from "../queries.js";
 import { cache as appCache } from "../data.js";
-import { SNAPSHOT, session } from "../session.js";
+import { session } from "../session.js";
+import { chat } from "../chat.js";
+import { answers } from "../pages/Asks.jsx";
 import { Place } from "../pages/place.js";
 import { resetClock } from "./hands.js";
 import { serve } from "./server.js";
 import "../app.css";
+
+// Story files share one browser's storage and read it as they load, so no story leaves a kept key or draft to the next.
+const KEPT = "priory.";
+function forgetKept() {
+  for (const key of Object.keys(localStorage)) if (key.startsWith(KEPT)) localStorage.removeItem(key);
+  answers.set({ ...answers.get(), drafts: new Map(), notices: new Map(), writing: new Set() });
+  chat.set({ ...chat.get(), drafts: new Map() });
+}
 
 const Seeded = ({ seed, server, children }) => {
   const [cache] = useState(() => {
@@ -46,6 +56,7 @@ export default {
     // The theme and mode are in place before the story draws, not set during its render.
     document.documentElement.dataset.theme = context.globals.theme;
     document.documentElement.dataset.mode = context.globals.mode;
+    forgetKept();
     const seat = globalThis.priorySeat;
     const narrow = SIZES[context.globals.viewport?.value]?.type === "mobile";
     if (narrow) await seat?.touch(true);
@@ -61,7 +72,7 @@ export default {
     return async () => {
       globalThis.fetch = real;
       session.set(signedIn);
-      localStorage.removeItem(SNAPSHOT);
+      forgetKept();
       resetClock();
       if (narrow) await seat?.touch(false);
     };
