@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SLOP, directoryLine, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf } from "./abbots.js";
+import { SLOP, directoryLine, forYou, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf, wakeBars } from "./abbots.js";
 
 const FACTORY = ["bonjour", "lookout", "scribe"].map((id) => ({ id, name: id }));
 const ids = (abbots) => abbots.map((abbot) => abbot.id);
@@ -131,4 +131,35 @@ test("a directory row says its state once, its next wake and how far its plan ha
   assert.equal(directoryLine({ ...base, state: "paused" }, now), "Paused, 2 of 6 steps done");
   assert.equal(directoryLine({ ...base, automations: [], projects: [] }, now), "No trigger");
   assert.equal(directoryLine({ ...base, from: { runner: "desktop", at: "2026-12-21T09:00:00Z" } }, now), "desktop is silent, 2 of 6 steps done");
+});
+
+test("the wake bars read oldest first, name both ends and count each outcome in words", () => {
+  const at = (hhmm) => `2026-12-17T${hhmm}:00`;
+  const wakes = [
+    { id: 4, at: at("09:00"), verdict: null, state: "running", cost: 0.1 },
+    { id: 3, at: at("08:00"), verdict: "ignore", state: "done", cost: 0.05 },
+    { id: 2, at: at("07:30"), verdict: "act", state: "done", cost: 0.4 },
+    { id: 1, at: at("07:00"), verdict: "act", state: "done", cost: 0.2 },
+  ];
+  const shown = wakeBars(wakes);
+  assert.deepEqual(shown.bars.map((bar) => [bar.id, bar.share]), [[1, 0.5], [2, 1], [3, 0], [4, 0.25]], "oldest first, tall as its cost, a wake that went back to sleep flat");
+  assert.match(shown.first, /^\w{3} 07:00$/);
+  assert.match(shown.last, /^\w{3} 09:00$/);
+  assert.equal(shown.words, "2 acted, 1 went back to sleep, 1 still running.");
+  assert.equal(wakeBars([wakes[2]]).last, null, "one wake names one end");
+  assert.equal(wakeBars([]), null);
+});
+
+test("For you lists each stopped task before each ask, and calls a breaker's ask a pause", () => {
+  const ask = { kind: "ask", id: 4, task: 1, what: 'Post it? ["post","skip"]', since: "2026-12-18T06:05:00Z" };
+  const rows = forYou([
+    { id: "a", name: "A", needs: [ask] },
+    { id: "b", name: "B", needs: [{ kind: "blocked", id: 7, task: 7, what: "Tests failed.", since: ask.since }] },
+    { id: "c", name: "C", breaker: { ask: 9 }, needs: [{ ...ask, id: 9 }] },
+  ]);
+  assert.deepEqual(rows.map((row) => [row.title, row.words, row.href]), [
+    ["B's task stopped", "Tests failed.", "/tasks/7"],
+    ["C paused itself", "Post it?", "/abbots/c?ask=9"],
+    ["A asks", "Post it?", "/abbots/a?ask=4"],
+  ]);
 });

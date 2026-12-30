@@ -70,6 +70,39 @@ const triaged = (panel) => (cache) => {
   cache.setQueryData(journalEntries("abbot-bonjour", "triage").queryKey, page([{ id: "t1", kind: "triage", body: { outcome: "act", summary: "The 5xx rate came from one pod. I gave its restart to a worker.", wake: 20 } }]));
 };
 
+// The head's one line of vitals, its open ask above the views, and beside the view only its plan and last wakes.
+export const HeadAndBeside = {
+  args: { href: "/abbots/bonjour#talk" },
+  parameters: { seed: seeded({ ...CHIEF, needs: [ASK] }, SAID, { heard: HEARD }) },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await step("the ask sits above the views, and the thread does not repeat it", async () => {
+      const ask = await page.findByRole("region", { name: "Chief asks you" });
+      const views = page.getByRole("radiogroup", { name: "View" });
+      await expect(ask.getBoundingClientRect().bottom).toBeLessThanOrEqual(views.getBoundingClientRect().top);
+      await expect(page.getAllByText("Post the summary to the team channel?")).toHaveLength(1);
+    });
+    await step("beside the view, the last wakes name both ends and count each outcome, and no next wake repeats the head", async () => {
+      const aside = within(page.getByRole("complementary", { name: "More about Chief" }));
+      await expect(aside.getByRole("img", { name: /^5 wakes, oldest first, from \S+ to \S+\. 3 acted, 1 wrote a note, 1 went back to sleep\.$/ })).toBeVisible();
+      await expect(aside.queryByText("Wakes next")).toBeNull();
+    });
+  },
+};
+
+// A phone: the open ask comes first, under the name and its one line of vitals.
+export const AskFirstOnAPhone = {
+  args: { href: "/abbots/bonjour#talk" },
+  globals: PHONE,
+  parameters: { seed: seeded({ ...BUSY, needs: [ASK] }, SAID, { heard: HEARD }) },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const ask = await page.findByRole("region", { name: "Bonjour asks you" });
+    await expect(ask.getBoundingClientRect().bottom).toBeLessThanOrEqual(page.getByRole("radiogroup", { name: "View" }).getBoundingClientRect().top);
+    await expect(ask.getBoundingClientRect().bottom).toBeLessThanOrEqual(canvasElement.ownerDocument.documentElement.clientHeight);
+  },
+};
+
 export const Watching = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: triaged({ ...BUSY, automations: [STANDUP, ALERTS] }) } };
 
 export const WatchingNoTrigger = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: seeded(ASLEEP, []) } };
@@ -150,9 +183,11 @@ export const EightAbbots = {
     },
   },
   play: async ({ canvasElement, server, step }) => {
-    const rows = () => [...canvasElement.querySelectorAll(".arowlink")].map((row) => row.getBoundingClientRect().top);
-    await step("the directory draws eight rows, the first open beside it", async () => {
-      await waitFor(() => expect(rows()).toHaveLength(8));
+    const rows = () => [...canvasElement.querySelectorAll(".aforrow, .arowlink")].map((row) => row.getBoundingClientRect().top);
+    await step("For you lists the stopped task, then each ask, above the eight abbots, the first open beside them", async () => {
+      await waitFor(() => expect(rows()).toHaveLength(12));
+      const yours = within(canvasElement.querySelector(".afor")).getAllByRole("link");
+      await expect(yours.map((row) => row.getAttribute("href"))).toEqual(["/tasks/12", "/abbots/bonjour?ask=4", "/abbots/ferry?ask=4", "/abbots/ferry?ask=5"]);
       await expect(canvasElement.querySelector(".arowlink[aria-current='page']")).toHaveTextContent("Bonjour");
     });
     await step("a refresh changes their words and spend, and no row moves", async () => {

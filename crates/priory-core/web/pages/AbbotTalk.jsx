@@ -1,6 +1,6 @@
 // An abbot's Talk (DESIGN.md, Abbot panel): its conversation with the person as the task's thread
-// draws it, one rail, oldest first, its open asks last, and the dock under the thumb that answers
-// them over the message box.
+// draws it, one rail, oldest first, and the dock under the thumb that answers the open asks the
+// head shows, over the message box.
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
@@ -10,12 +10,13 @@ import { Linked } from "../components/Text.jsx";
 import { Entry } from "../components/Thread.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 import { useAsks, useStore } from "../hooks/useData.js";
+import { useShort } from "../hooks/useScreen.js";
 import { useJournalEntries } from "../hooks/useJournals.js";
 import { conversation, entersSend } from "../abbots.js";
 import { askHeading, cardOptions, heldOf } from "../asks.js";
 import { chat, draftTo, retry, sendTo } from "../chat.js";
 import { CardOptions } from "./Asks.jsx";
-import { DockFor, dockAsk, useDocked } from "./TaskPage.jsx";
+import { DockFor, useDocked } from "./TaskPage.jsx";
 
 /** The exchange from its journal's `said` and `heard` entries, its open items and this page's sends. */
 export function useThread(id, panel, wanted) {
@@ -64,26 +65,14 @@ export const Conversation = memo(function Conversation({ panel, thread, target, 
     atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
   };
   const open = messages.flatMap((message) => (message.open ? [askOf(asks, message.item)].filter(Boolean) : []));
-  // As a task's page: it opens at the ask the address names, else with two open, at the one the dock
-  // answers, whose question the end would not show. A tap that docks another ask shows its question.
-  const ready = !loading && messages.length > 0 && Boolean(asksRead.data);
-  const asked = target.startsWith("ask-") ? target : null;
-  const opening = asked ?? (open.length > 1 ? `ask-${dockAsk(open, null).id}` : null);
-  const placed = useRef(false);
-  const shown = useRef(target);
-  useLayoutEffect(() => {
-    if (!ready) return;
-    const at = placed.current ? (shown.current !== asked && asked) : opening;
-    placed.current = true;
-    shown.current = asked;
-    if (at) atEnd.current = showEntry(scroll.current, at);
-  }, [ready, asked, opening]);
+  // The head holds its open asks, above the views, so the thread says each of them once there.
+  const said = messages.filter((message) => !message.open);
   return (
     <>
       <div className="scroll atalk-scroll" ref={scroll} onScroll={onScroll}>
-        {loading ? null : messages.length ? (
+        {loading ? null : said.length ? (
           <ol className="th" aria-label={`Conversation with ${panel.name}`}>
-            {messages.map((message) => message.mine ? <Mine key={message.id} abbot={panel.id} message={message} />
+            {said.map((message) => message.mine ? <Mine key={message.id} abbot={panel.id} message={message} />
               : <Said key={message.id} panel={panel} message={message} />)}
           </ol>
         ) : <p className="empty">{`${panel.name} has said nothing yet. Write below to start.`}</p>}
@@ -93,24 +82,12 @@ export const Conversation = memo(function Conversation({ panel, thread, target, 
   );
 });
 
-/** Scrolls `box` to the entry `id` with 8 px above it, and says whether that left it at its end. */
-function showEntry(box, id) {
-  const entry = box.querySelector(`#${CSS.escape(id)}`);
-  if (entry) box.scrollTop += entry.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
-  return box.scrollHeight - box.scrollTop - box.clientHeight < 48;
-}
-
 const TaskLink = ({ task }) => (task ? <>{", "}<a href={`/tasks/${task}`}>{`task ${task}`}</a></> : null);
 
-// What the abbot said, under its face and name, or its open ask's question, which the dock answers and which opens its page.
+// What the abbot said, under its face and name.
 const Said = memo(function Said({ panel, message }) {
   const face = <Face name={panel.name} path={panel.avatar} size="s" />;
-  if (!message.open) return <Entry id={`m-${message.id}`} kind="said" mark={face} who={<><b>{panel.name}</b><TaskLink task={message.task} /></>} time={message.at}><div className="bub"><Markdown text={message.text} /></div></Entry>;
-  return (
-    <Entry id={`ask-${message.item.id}`} kind="open" mark={<Mark kind="you" />} who={<><b>{panel.name}</b>{" asks"}<TaskLink task={message.task} /></>} time={message.at}>
-      <p className="aq"><a href={`/asks/${message.item.id}`}>{message.text}</a></p>
-    </Entry>
-  );
+  return <Entry id={`m-${message.id}`} kind="said" mark={face} who={<><b>{panel.name}</b><TaskLink task={message.task} /></>} time={message.at}><div className="bub"><Markdown text={message.text} /></div></Entry>;
 });
 
 const MARKS = { sending: "Sending", sent: "Sent, waiting for the factory to read it" };
@@ -135,11 +112,13 @@ const Mine = memo(function Mine({ abbot, message }) {
 // as one line that names the ask.
 export const AbbotDock = memo(function AbbotDock({ panel, open, target, dockTo, folded }) {
   const { ask, named } = useDocked(open, target);
+  // A short screen leaves the ask out of the head, so the dock names it.
+  const short = useShort();
   const dock = useRef(null);
   const fold = folded && ask && cardOptions(ask) && !heldOf(ask);
   return (
     <div className="tdock" tabIndex={-1} ref={dock}>
-      {named && !fold ? <DockFor ask={ask} open={open} to={dockTo} /> : null}
+      {ask && (named || short) && !fold ? <DockFor ask={ask} open={open} to={dockTo} /> : null}
       {!ask ? null : fold ? <Fold ask={ask} dock={dock} /> : cardOptions(ask) ? <CardOptions ask={ask} named={named} label={`Options for ${askHeading(ask)}`} />
         : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>}
       <Composer panel={panel} />

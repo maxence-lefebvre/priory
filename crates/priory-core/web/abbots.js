@@ -92,7 +92,9 @@ export function unplaced(workers, projects) {
 export function dayMeter(spend) {
   if (!spend || spend.day == null) return null;
   const sum = (dollars) => amount(dollars, spend.rate);
-  return { share: spend.day > 0 ? spend.today / spend.day : 1, words: `${sum(spend.today)} of ${sum(spend.day)} today`, short: `${sum(spend.today)} / ${sum(spend.day)}` };
+  const share = spend.day > 0 ? spend.today / spend.day : 1;
+  const near = share >= 1 ? "it spent its day" : share >= 0.8 ? `${Math.floor(share * 100)}% of its day` : null;
+  return { share, near, words: `${sum(spend.today)} of ${sum(spend.day)} today`, short: `${sum(spend.today)} of ${sum(spend.day)}` };
 }
 
 /**
@@ -113,8 +115,41 @@ export function directoryLine(panel, now) {
   return turn.word === "silent" ? line : line.charAt(0).toUpperCase() + line.slice(1);
 }
 
-/** How many of its open items are asks. */
-export const askCount = (panel) => (panel.needs ?? []).filter((item) => item.kind === "ask").length;
+const STOPPED = { blocked: "'s task stopped", failed: "'s task failed", prompt: "'s task waits at its pane" };
+
+/**
+ * "For you": one row per open ask and stopped task of `panels`, stopped ones first, each group in
+ * the abbots' order and then oldest first, so a refresh moves no row. An ask opens on its abbot.
+ */
+export function forYou(panels) {
+  const rows = panels.flatMap((panel) => (panel.needs ?? []).map((item) => {
+    const stopped = item.kind !== "ask" || panel.breaker?.ask === item.id;
+    const title = item.kind === "ask" ? (stopped ? `${panel.name} paused itself` : `${panel.name} asks`) : `${panel.name}${STOPPED[item.kind] ?? "'s task stopped"}`;
+    const href = item.kind === "ask" ? `/abbots/${encodeURIComponent(panel.id)}?ask=${encodeURIComponent(item.id)}` : `/tasks/${encodeURIComponent(item.task)}`;
+    return { key: `${panel.id}:${item.kind}:${item.id}`, stopped, title, words: withoutOptions(item.what), at: item.since, href };
+  }));
+  return [...rows.filter((row) => row.stopped), ...rows.filter((row) => !row.stopped)];
+}
+
+const VERDICTS = [["act", "acted"], ["note", "wrote a note"], ["ignore", "went back to sleep"], ["ask", "asked you"]];
+
+/**
+ * Its last wakes as bars, oldest first, each as tall as its cost against the dearest, with the
+ * first and last wake's times and a count in words, "6 acted, 2 went back to sleep". Null with none.
+ */
+export function wakeBars(wakes) {
+  if (!wakes?.length) return null;
+  const oldest = [...wakes].reverse();
+  const top = Math.max(...oldest.map((wake) => wake.cost ?? 0));
+  const bars = oldest.map((wake) => ({ id: wake.id, verdict: wake.verdict ?? null, share: wake.verdict === "ignore" ? 0 : top > 0 ? (wake.cost ?? 0) / top : 1 }));
+  const count = (verdict) => oldest.filter((wake) => (wake.verdict ?? null) === verdict).length;
+  const said = VERDICTS.map(([verdict, words]) => [count(verdict), words]);
+  const running = oldest.filter((wake) => !wake.verdict && wake.state === "running").length;
+  const silent = oldest.length - said.reduce((sum, [n]) => sum + n, 0) - running;
+  said.push([running, "still running"], [silent, "left no verdict"]);
+  const words = said.filter(([n]) => n).map(([n, text]) => `${n} ${text}`).join(", ");
+  return { bars, first: nextLabel(oldest[0].at), last: oldest.length > 1 ? nextLabel(oldest.at(-1).at) : null, words: `${words.charAt(0).toUpperCase()}${words.slice(1)}.` };
+}
 
 /** "16:00" today, else "Mon 09:00". */
 export function nextLabel(iso) {
