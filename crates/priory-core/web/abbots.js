@@ -98,21 +98,16 @@ export function dayMeter(spend) {
 }
 
 /**
- * The directory row's third line: its state in a word when that matters, when it wakes next and how
- * far its plan has come, each said once.
+ * A directory row's words: `state`, its state beside the name when it is not asleep, with `kind` for
+ * its colour, and `line`, when it wakes next for the third line. Its asks are For you's, so they
+ * hide no state, and its plan is the side column's.
  */
 export function directoryLine(panel, now) {
-  const turn = turnOf(panel, now);
-  const word = { paused: "Paused", capped: "Capped", awake: "Awake now", retired: "Retired", silent: `${panel.from?.runner} is silent`, elsewhere: null, asleep: null }[turn.word] ?? null;
+  const kind = stateOf(panel, now).word;
+  const state = { paused: "Paused", capped: "Capped", awake: "Awake", retired: "Retired", silent: `${panel.from?.runner} is silent` }[kind] ?? null;
   const wake = nextWake(panel);
-  const next = wake ? `next wake ${nextLabel(wake.at)}` : (panel.automations ?? []).some((each) => !compacts(panel, each.trigger)) ? null : "no trigger";
-  const plans = (panel.projects ?? []).map((project) => project.progress).filter(Boolean);
-  const done = plans.reduce((sum, plan) => sum + plan.done, 0);
-  const planned = plans.reduce((sum, plan) => sum + plan.planned, 0);
-  const plan = planned ? `${done} of ${planned} steps done` : null;
-  const line = [word, next, plan].filter(Boolean).join(", ");
-  // A machine's name keeps its own case.
-  return turn.word === "silent" ? line : line.charAt(0).toUpperCase() + line.slice(1);
+  const line = wake ? `Next wake ${nextLabel(wake.at)}` : (panel.automations ?? []).some((each) => !compacts(panel, each.trigger)) ? null : "No trigger";
+  return { state, kind, line };
 }
 
 const STOPPED = { blocked: "'s task stopped", failed: "'s task failed", prompt: "'s task waits at its pane" };
@@ -257,12 +252,19 @@ export function fromLine(from, now, ago) {
  * it last did and when it wakes next. `word` is its short form and `at` the row's time.
  */
 export function turnOf(abbot, now) {
-  const needs = abbot.needs ?? [];
+  // A stopped task is no ask: For you lists it, and it hides no state.
+  const asks = (abbot.needs ?? []).filter((item) => item.kind === "ask");
+  if (abbot.state === "paused") return stateOf(abbot, now);
+  if (asks.length) return { word: `${asks.length} ${asks.length === 1 ? "ask" : "asks"}`, yours: asks.length, words: withoutOptions(asks[0].what), at: asks[0].since };
+  return stateOf(abbot, now);
+}
+
+/** What an abbot does, whatever waits on the person: its state, or a silent runner's. */
+function stateOf(abbot, now) {
   const wake = abbot.wakes?.[0];
   // Its daily compaction is no wake.
   const next = (abbot.automations ?? []).filter((each) => !compacts(abbot, each.trigger)).map((each) => each.next).filter(Boolean).sort()[0];
   if (abbot.state === "paused") return { word: "paused", words: "Paused by its breaker until you answer its ask.", at: abbot.state_since };
-  if (needs.length) return { word: `${needs.length} ${needs.length === 1 ? "ask" : "asks"}`, yours: needs.length, words: withoutOptions(needs[0].what), at: needs[0].since };
   if (abbot.state == null) return { word: "elsewhere", words: "Its state shows on the machine that runs it." };
   if (abbot.from && now - Date.parse(abbot.from.at) > STALE_MS) return { word: "silent", words: `${abbot.from.runner} is silent since ${shortTime(abbot.from.at)}. It may still run there.`, at: abbot.from.at };
   if (abbot.state === "capped") return { word: "capped", words: abbot.state_until ? `It spent its day. Its wakes wait until ${endTime(abbot.state_until)}.` : "It spent its day." };

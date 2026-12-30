@@ -103,6 +103,41 @@ export const AskFirstOnAPhone = {
   },
 };
 
+// Three open asks, one 600 characters long with a context: the head shows one, cut to a few lines,
+// and the views, some of the thread, the options and the message box all stay on the screen.
+const LONG_QUESTION = `${"The supplier raised the price of the speckled mugs again this morning, and the sheet now disagrees with the shop on four items. ".repeat(4)}Raise our price to match, or keep it and take the lower margin until the next order?`.slice(0, 600);
+const MANY = [
+  { ...ASK, id: 4, what: `${LONG_QUESTION} ["raise","keep"]` },
+  { ...ASK, id: 5, what: 'Move tomorrow\'s standup? ["move","keep"]', since: "2026-12-18T06:06:00Z" },
+  { ...ASK, id: 6, what: 'Skip Friday\'s retro? ["skip","keep"]', since: "2026-12-18T06:07:00Z" },
+];
+const MANY_LISTED = [
+  { ...LISTED, id: 4, question: LONG_QUESTION, options: ["raise", "keep"], text: "At the old price the margin drops from **41%** to 36%. The two shops we compare with sell theirs higher, and the next order goes out on Friday, so the choice holds for a week at least." },
+  { ...LISTED, id: 5, question: "Move tomorrow's standup?", options: ["move", "keep"] },
+  { ...LISTED, id: 6, question: "Skip Friday's retro?", options: ["skip", "keep"] },
+];
+const manyAsks = (cache) => {
+  seeded({ ...BUSY, needs: MANY }, SAID, { heard: HEARD })(cache);
+  cache.setQueryData(keyOf("asks"), listing(MANY_LISTED));
+};
+const allInView = async (canvasElement) => {
+  const page = within(canvasElement);
+  const height = canvasElement.ownerDocument.documentElement.clientHeight;
+  const seen = (element) => { const box = element.getBoundingClientRect(); return box.top >= 0 && box.bottom <= height && box.height > 0; };
+  const ask = await page.findByRole("region", { name: "Bonjour asks you" });
+  await expect(page.getAllByRole("region", { name: "Bonjour asks you" })).toHaveLength(1);
+  await expect(within(ask).getByRole("link", { name: /^2 more asks: show the next/ })).toBeVisible();
+  await expect(seen(page.getByRole("radiogroup", { name: "View" }))).toBe(true);
+  const thread = canvasElement.querySelector(".atalk-scroll");
+  await expect(thread.clientHeight).toBeGreaterThanOrEqual(60);
+  await expect(seen(page.getByRole("group", { name: /^Options for / }))).toBe(true);
+  await expect(seen(page.getByRole("textbox", { name: "Message Bonjour" }))).toBe(true);
+};
+
+export const ThreeAsksOnAPhone = { args: { href: "/abbots/bonjour#talk" }, globals: PHONE, parameters: { seed: manyAsks }, play: ({ canvasElement }) => allInView(canvasElement) };
+
+export const ThreeAsksWide = { args: { href: "/abbots/bonjour#talk" }, globals: { viewport: { value: "wide" } }, parameters: { seed: manyAsks }, play: ({ canvasElement }) => allInView(canvasElement) };
+
 export const Watching = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: triaged({ ...BUSY, automations: [STANDUP, ALERTS] }) } };
 
 export const WatchingNoTrigger = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: seeded(ASLEEP, []) } };
@@ -229,7 +264,7 @@ export const Journal = { args: { href: "/abbots/bonjour#journal" }, parameters: 
 const NEXT = { ...ASK, id: 5, what: 'Move tomorrow\'s standup? ["move","keep"]' };
 const NEXT_LISTED = { ...LISTED, id: 5, question: "Move tomorrow's standup?", options: ["move", "keep"] };
 
-// The docked ask is answered on another device and the next takes its place: the dock names it.
+// The docked ask is answered on another device and the next takes its place: the head shows it.
 export const DockNamesTheAskAfterOneAnsweredElsewhere = {
   args: { href: "/abbots/bonjour#talk" },
   globals: PHONE,
@@ -242,10 +277,10 @@ export const DockNamesTheAskAfterOneAnsweredElsewhere = {
     await step("the dock offers the first ask", async () => {
       await page.findByRole("button", { name: /^post/ });
     });
-    await step("another device answers it, and the next ask docks with its name", async () => {
+    await step("another device answers it, and the next ask docks, with its question in the head", async () => {
       await server.refresh();
       await page.findByRole("button", { name: /^move/ });
-      await expect(canvasElement.querySelector(".tdock .dfor")).toHaveTextContent("Answering Move tomorrow's standup?");
+      await expect(page.getByRole("region", { name: "Bonjour asks you" })).toHaveTextContent("Move tomorrow's standup?");
     });
   },
 };

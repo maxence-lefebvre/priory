@@ -41,7 +41,7 @@ export function useNotSent(failures, away) {
 // The asks listing's row for a desk item that is an open ask, which carries its options as a list.
 const askOf = (asks, item) => (item.kind === "ask" ? asks.find((ask) => String(ask.id) === String(item.id)) : undefined);
 
-export const Conversation = memo(function Conversation({ panel, thread, target, dockTo, folded }) {
+export const Conversation = memo(function Conversation({ panel, thread, target, dockTo, folded, headed = false }) {
   const asksRead = useAsks();
   const asks = asksRead.data?.asks ?? [];
   const { messages, loading } = thread;
@@ -77,7 +77,7 @@ export const Conversation = memo(function Conversation({ panel, thread, target, 
           </ol>
         ) : <p className="empty">{`${panel.name} has said nothing yet. Write below to start.`}</p>}
       </div>
-      <AbbotDock panel={panel} open={open} target={target} dockTo={dockTo} folded={folded} />
+      <AbbotDock panel={panel} open={open} target={target} dockTo={dockTo} folded={folded} headed={headed} />
     </>
   );
 });
@@ -110,15 +110,15 @@ const Mine = memo(function Mine({ abbot, message }) {
 // The open turn, docked as on a task's page: the open ask's options, held 5 s with Undo for a normal
 // answer, then the message box. It names the ask as the task's dock does. `folded` shows the options
 // as one line that names the ask.
-export const AbbotDock = memo(function AbbotDock({ panel, open, target, dockTo, folded }) {
+export const AbbotDock = memo(function AbbotDock({ panel, open, target, dockTo, folded, headed = false }) {
   const { ask, named } = useDocked(open, target);
-  // A short screen leaves the ask out of the head, so the dock names it.
+  // The head names the ask it answers and the others; a short screen leaves them to the dock.
   const short = useShort();
   const dock = useRef(null);
   const fold = folded && ask && cardOptions(ask) && !heldOf(ask);
   return (
     <div className="tdock" tabIndex={-1} ref={dock}>
-      {ask && (named || short) && !fold ? <DockFor ask={ask} open={open} to={dockTo} /> : null}
+      {ask && !headed && (named || short) && !fold ? <DockFor ask={ask} open={open} to={dockTo} /> : null}
       {!ask ? null : fold ? <Fold ask={ask} dock={dock} /> : cardOptions(ask) ? <CardOptions ask={ask} named={named} label={`Options for ${askHeading(ask)}`} />
         : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>}
       <Composer panel={panel} />

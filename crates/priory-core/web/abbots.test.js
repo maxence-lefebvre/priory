@@ -124,13 +124,17 @@ test("a worker shows once: under its step, else among the tasks given out with n
   assert.deepEqual(unplaced(null, projects), []);
 });
 
-test("a directory row says its state once, its next wake and how far its plan has come", () => {
+test("a directory row says its state beside the name, whatever waits on the person, and its next wake under it", () => {
   const now = Date.parse("2026-12-21T12:00:00Z");
   const base = { journal: "abbot-a", needs: [], state: "asleep", automations: [{ trigger: "t", next: null }], projects: [{ name: "P", next_wake: null, progress: { done: 2, planned: 6 } }] };
-  assert.equal(directoryLine(base, now), "2 of 6 steps done");
-  assert.equal(directoryLine({ ...base, state: "paused" }, now), "Paused, 2 of 6 steps done");
-  assert.equal(directoryLine({ ...base, automations: [], projects: [] }, now), "No trigger");
-  assert.equal(directoryLine({ ...base, from: { runner: "desktop", at: "2026-12-21T09:00:00Z" } }, now), "desktop is silent, 2 of 6 steps done");
+  assert.deepEqual(directoryLine(base, now), { state: null, kind: "asleep", line: null }, "the plan's steps are the side column's");
+  assert.deepEqual(directoryLine({ ...base, state: "paused" }, now), { state: "Paused", kind: "paused", line: null });
+  const stopped = { kind: "failed", id: 9, what: "It failed." };
+  const ask = { kind: "ask", id: 4, what: "Post it?" };
+  assert.equal(directoryLine({ ...base, state: "awake", needs: [stopped, ask] }, now).state, "Awake", "its asks and stopped tasks hide no state");
+  assert.equal(directoryLine({ ...base, automations: [], projects: [] }, now).line, "No trigger");
+  assert.match(directoryLine({ ...base, automations: [{ trigger: "t", next: "2026-12-22T06:00:00Z" }] }, now).line, /^Next wake \w{3} \d\d:\d\d$/);
+  assert.equal(directoryLine({ ...base, from: { runner: "desktop", at: "2026-12-21T09:00:00Z" } }, now).state, "desktop is silent");
 });
 
 test("the wake bars read oldest first, name both ends and count each outcome in words", () => {

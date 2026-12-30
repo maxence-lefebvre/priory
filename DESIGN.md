@@ -2813,15 +2813,18 @@ the Desk's rows do. The page sits on `--surface`.
   - **Everyone**: the same head with the count and "in your order" at its right, shown only under
     For you. Then one row per abbot, in the person's order, padded 9 px by 15 px: the face at 26 px,
     then three lines.
-  - The first holds the name in `--text` weight 600, cut with an ellipsis.
+  - The first holds the name in `--text` weight 600, cut with an ellipsis, and beside it its state
+    in 13 px weight 600 when it is not asleep: "Awake" in `--ok-text`, "Paused" in
+    `--danger-text`, "Capped" or "desktop is silent" in `--warn-text`, "Retired" in `--text-2`. Its
+    asks and stopped tasks sit in For you, so they hide no state.
   - The second is the summary of the newest `said` entry of its journal, its own words, in 13 px. It
     wraps to two lines and ends with an ellipsis only after that. It keeps room for two lines, so new
     words move no row. With none, "NAME has said nothing yet." in `--text-3`.
-  - The third says, in 12 px `--text-2`, its state when it is not asleep ("Paused", "Capped",
-    "Awake now", "Retired", or "desktop is silent"), then "next wake Tue 06:00" or "no trigger",
-    then "1 of 4 steps done" for its first project. At the right sit today's spend against its day
-    cap, "$1.20 of $3.00", and a 56 px meter of the same. Under 1024 px the meter stays and the
-    words go. The open row's own runner is not called silent twice.
+  - The third says, in 12 px `--text-2`, "Next wake Tue 06:00" or "No trigger", and at its right
+    today's spend against its day cap, "$1.20 of $3.00", and a 48 px meter of the same. From 80% of
+    its day the meter is `--tile-warn` and the words `--warn-text`, as in the head. Under 1024 px the
+    meter stays and the words go. Nothing on the line is cut at 390, 1280 or 1440 px. Its plan's
+    steps are the side column's. The open row's own runner is not called silent twice.
   - A refresh changes the words in place: no row moves under a finger or a pointer.
 - **Order**: the person's own, saved on the server for every device, so the Abbots page draws the same
   order on each. A new abbot joins at the end, in factory order.
@@ -2853,12 +2856,18 @@ the Desk's rows do. The page sits on `--surface`.
   meter is `--tile-warn` and the words, in `--warn-text`, add ", 82% of its day", or ", it spent its
   day". On a view-only machine the line ends with where its runner posted from. The line stands in
   for any tile: no other part of the page repeats the state, the next wake or the spend.
-- **Its asks**: each open ask, under the vitals, as a card at most 680 px wide on `--surface` with a
-  `--control-line` edge and `--radius-md`: its face at 20 px, its name, "asks you, 5 min ago" and
-  its task, then the question in 17 px weight 600, which opens the ask's page. So on a phone the
-  ask is the first thing under the name. The thread does not repeat it, and the dock in Talk holds
-  its options. The cards show in Talk on a wide screen and in every view on a phone. On a short
-  screen they go, and the dock says "Answering QUESTION" above the options in their place.
+- **Its asks**: one card under the vitals, at most 680 px wide on `--surface` with a
+  `--control-line` edge and `--radius-md`, for the ask the dock answers: the address's `?ask=N`,
+  else the oldest. It holds its face at 20 px, its name, "asks you, 5 min ago" and its task, then
+  the question in 17 px weight 600 cut at two lines, which opens the ask's page in full. The ask's
+  context text follows in 13 px `--text-2`, cut at two lines on a phone and one on a wide screen.
+  When more wait, "2 more asks: show the next" sits at the right of the first line and moves the
+  card and the dock to the next ask, after the last back to the first. So on a phone the ask is the
+  first thing under the name, and with three asks and a 600-character question the views, some of
+  the thread, the options and the message box stay on a 390 by 844 or a 1280 by 800 screen. The
+  thread does not repeat it, and the dock in Talk holds its options. The card shows in Talk on a
+  wide screen and in every view on a phone. On a short screen it goes, and the dock says
+  "Answering QUESTION" above the options in its place.
   While the person types on a short screen, under 600 px tall as a phone is above its keyboard, the
   head keeps only the face and the name.
 - **State line**: an 8 px dot, then the state in `--text-2`, with the time it started or ends:

@@ -8,11 +8,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { Segments } from "../components/Ladder.jsx";
+import { Markdown } from "../components/Md.jsx";
 import { Meter } from "../components/Meter.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { OrderList, SortedAbbots, useTurns } from "../components/AbbotOrder.jsx";
 import { Segmented } from "../components/Segmented.jsx";
-import { usePageReads } from "../hooks/useData.js";
+import { useAsks, usePageReads } from "../hooks/useData.js";
 import { useAbbotList, useJournalEntries } from "../hooks/useJournals.js";
 import { useMinute, useShort } from "../hooks/useScreen.js";
 import { age, ago } from "../times.js";
@@ -25,6 +26,7 @@ import { decoded } from "../pages.js";
 import { replace } from "../router.js";
 import { Conversation, useNotSent, useThread } from "./AbbotTalk.jsx";
 import { Plan } from "./AbbotPlan.jsx";
+import { useDocked } from "./TaskPage.jsx";
 import { WakeBars, Watching } from "./AbbotWatching.jsx";
 import { usePlace } from "./place.js";
 
@@ -92,14 +94,14 @@ const DirectoryRow = memo(function DirectoryRow({ abbot, entry, open }) {
   const said = useJournalEntries(`abbot-${abbot.id}`, "said", Boolean(panel)).data?.pages[0]?.entries[0];
   const now = useMinute() * 60000;
   const spend = dayMeter(panel?.spend);
-  const line = panel ? directoryLine(open && panel.from ? { ...panel, from: { ...panel.from, at: new Date(now).toISOString() } } : panel, now) : "";
+  const words = panel ? directoryLine(open && panel.from ? { ...panel, from: { ...panel.from, at: new Date(now).toISOString() } } : panel, now) : {};
   return (
     <>
       <Face name={abbot.name} path={abbot.avatar} size="m" />
       <span className="arow">
-        <span className="l1"><b>{abbot.name}</b></span>
+        <span className="l1"><b>{abbot.name}</b>{words.state ? <span className={`astate-w ${words.kind}`}>{words.state}</span> : null}</span>
         <span className="l2">{said ? summary(said.body) : panel ? <span className="t-dim">{`${abbot.name} has said nothing yet.`}</span> : null}</span>
-        <span className="l3"><span>{line}</span>{spend ? <><span className="aspent num">{spend.short}</span><Meter share={spend.share} label={`${abbot.name}'s spend today`} text={spend.words} /></> : null}</span>
+        <span className={`l3${spend?.near ? " near" : ""}`}><span>{words.line}</span>{spend ? <><span className="aspent num">{spend.short}</span><Meter share={spend.share} label={`${abbot.name}'s spend today`} text={spend.words} /></> : null}</span>
       </span>
     </>
   );
@@ -144,12 +146,12 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
     );
   }
   const views = failures ? VIEWS.map(([name, text, icon]) => [name, name === "talk" ? <>{text}<span className="t-danger">, not sent</span></> : text, icon]) : VIEWS;
-  const main = view === "talk" ? <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} folded={folded} />
+  const main = view === "talk" ? <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} folded={folded} headed={asking} />
     : <div className="scroll aview" key={view}>{view === "plan" ? <Plan panel={panel} /> : <Watching panel={panel} journal={journal} hash={hash} query={query} />}</div>;
   return (
     <div className={`abbot v-${view}`} onFocus={onFocus} onBlur={onBlur}>
       {top}
-      <Head panel={panel} thread={thread.messages} folded={folded} asking={asking} />
+      <Head panel={panel} thread={thread.messages} folded={folded} asking={asking} target={target} dockTo={dockTo} />
       <Segmented className="seg aviews" label="View" options={views} value={view} onPick={pick} />
       <div className="abody">
         <div className="amain">{main}</div>
@@ -160,14 +162,13 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
 });
 
 // The face, the name and its purpose, then one line of its state, next wake and today's spend
-// against its day cap, then its open asks, first on a phone. `folded` keeps only the face and the name.
-const Head = memo(function Head({ panel, thread, folded, asking }) {
+// against its day cap, then the ask the dock answers, first on a phone. `folded` keeps only the face and the name.
+const Head = memo(function Head({ panel, thread, folded, asking, target, dockTo }) {
   const now = useMinute() * 60000;
   const line = stateLine(panel, thread);
   const wake = line?.state === "paused" || line?.state === "capped" ? null : nextWake(panel);
   const until = wake ? untilWords(wake.at, now) : null;
   const spend = dayMeter(panel.spend);
-  const asks = thread.filter((message) => message.open);
   return (
     <header className="abhead">
       <div className="aname">
@@ -183,18 +184,31 @@ const Head = memo(function Head({ panel, thread, folded, asking }) {
           {panel.from ? <From from={panel.from} /> : null}
         </div>
       )}
-      {folded || !asking ? null : asks.map((message) => <Asked key={message.id} panel={panel} message={message} />)}
+      {folded || !asking ? null : <Asked panel={panel} thread={thread} target={target} dockTo={dockTo} />}
     </header>
   );
 });
 
-// An open ask, above the views: its question opens the ask's page, and the dock in Talk answers it.
-const Asked = memo(function Asked({ panel, message }) {
+// The ask the dock answers, above the views, its question and context cut to a few lines, and one
+// line that moves the dock to the next when more wait. Its question opens its page in full.
+const Asked = memo(function Asked({ panel, thread, target, dockTo }) {
+  const listed = useAsks().data?.asks ?? [];
+  const waiting = thread.filter((message) => message.open);
+  const rowOf = (message) => listed.find((ask) => String(ask.id) === String(message.item.id));
+  const { ask } = useDocked(waiting.map(rowOf).filter(Boolean), target);
+  const message = waiting.find((each) => ask && String(each.item.id) === String(ask.id)) ?? waiting[0];
+  if (!message) return null;
+  const row = rowOf(message);
+  const next = waiting[(waiting.indexOf(message) + 1) % waiting.length];
+  const more = waiting.length - 1;
+  const href = more ? dockTo(next.item) : null;
   return (
     <section id={`ask-${message.item.id}`} className="aasked" aria-label={`${panel.name} asks you`}>
       <p className="who"><Face name={panel.name} path={panel.avatar} size="s" /><b>{panel.name}</b><span className="t-dim">{`asks you, ${ago(message.at)}`}</span>
-        {message.task ? <a href={`/tasks/${message.task}`}>{`task ${message.task}`}</a> : null}</p>
-      <p className="aq"><a href={`/asks/${message.item.id}`}>{message.text}</a></p>
+        {message.task ? <a href={`/tasks/${message.task}`}>{`task ${message.task}`}</a> : null}
+        {more ? <a className="amore-asks" href={href} onClick={(event) => { event.preventDefault(); replace(href); }}>{`${more} more ${more === 1 ? "ask" : "asks"}: show the next`}<Icon name="chevron-right" size="s15" /></a> : null}</p>
+      <p className="aq"><a href={`/asks/${message.item.id}`}>{row?.question || message.text}</a></p>
+      {row?.text ? <div className="actx"><Markdown text={row.text} /></div> : null}
     </section>
   );
 });

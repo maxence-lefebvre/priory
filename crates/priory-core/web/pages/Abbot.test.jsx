@@ -89,6 +89,18 @@ test("an ask the asks listing does not hold yet keeps Answer and drops the optio
   assert.doesNotMatch(html, /\[&quot;post&quot;/);
 });
 
+test("the head shows one ask, the one the dock answers, with its context, and one line that moves to the next", (t) => {
+  const second = { ...ASK, id: 5, what: 'Move the standup? ["move","keep"]', since: "2026-12-18T06:06:00Z" };
+  const third = { ...ASK, id: 6, what: 'Skip Friday? ["skip","keep"]', since: "2026-12-18T06:07:00Z" };
+  const asks = [{ ...LISTED, text: "The team channel has **40** people." }, { ...LISTED, id: 5, question: "Move the standup?" }, { ...LISTED, id: 6, question: "Skip Friday?" }];
+  const html = draw(t, { ...FULL, needs: [ASK, second, third] }, SAID, { asks, size: "compact" });
+  assert.equal(html.match(/class="aasked"/g).length, 1, "one card, however many wait");
+  assert.match(html, /<section id="ask-4" class="aasked"[^]*?<a class="amore-asks" href="\/abbots\/bonjour\?ask=5">2 more asks: show the next[^]*?<p class="aq"><a href="\/asks\/4">Post the summary to the team channel\?<\/a><\/p><div class="actx"><div class="md"><p>The team channel has <strong>40<\/strong> people\.<\/p><\/div><\/div><\/section>/);
+  assert.doesNotMatch(html, /class="dfor"/, "the dock leaves the naming to the head");
+  const moved = draw(t, { ...FULL, needs: [ASK, second, third] }, SAID, { asks, size: "compact", href: "/abbots/bonjour?ask=6" });
+  assert.match(moved, /<section id="ask-6" class="aasked"[^]*?href="\/abbots\/bonjour\?ask=4">2 more asks[^]*?Skip Friday\?/, "the address's ask is the one shown, and the next wraps round");
+});
+
 test("the conversation is the task's thread: entries on one rail, the open ask in the head, its options docked over the message box", (t) => {
   const html = draw(t, FULL, SAID, { heard: HEARD });
   assert.match(html, /<ol class="th" aria-label="Conversation with Bonjour"><li id="m-j8" class="e said"><p class="who"><span class="face pix s" aria-hidden="true"><svg class="pface"[^]*?<\/span><span><b>Bonjour<\/b>, <a href="\/tasks\/3">task 3<\/a><\/span><time/, "its words sit under its face and name");
@@ -322,6 +334,9 @@ test("each abbot's turn says what waits on the person, why it waits, what it doe
   assert.equal(turnOf({ ...ASLEEP, wakes: [{ what: "Sent the standup.", trigger: "standup" }] }, now).words, "Last: Sent the standup. No schedule: a message or a trigger wakes it.");
   assert.deepEqual(turnOf({ ...ASLEEP, needs: [ASK] }, now), { word: "1 ask", yours: 1, words: "Post the summary to the team channel?", at: ASK.since });
   assert.equal(turnOf({ ...PAUSED, needs: [ASK] }, now).word, "paused", "a breaker's pause comes first");
+  const stopped = { kind: "failed", id: 9, task: 12, what: "The link checker timed out.", since: ASK.since };
+  assert.equal(turnOf({ ...BUSY, needs: [stopped] }, now).word, "awake", "a stopped task is no ask, and hides no state");
+  assert.equal(turnOf({ ...ASLEEP, needs: [stopped, ASK] }, now).word, "1 ask", "only its asks are counted");
   assert.equal(turnOf({ ...BUSY, needs: [], wakes: [{ what: "Rolling back the API." }] }, now).words, "Awake: Rolling back the API.");
   assert.equal(turnOf({ ...ASLEEP, state: "capped", state_until: null }, now).words, "It spent its day.");
   assert.equal(turnOf({ ...ASLEEP, state: "retired" }, now).words, "Retired. A message still wakes it.");
@@ -352,7 +367,7 @@ function list(t, { abbots = RAIL, panels = LIST, size = "wide" } = {}) {
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href: "/abbots", abbots }}><Abbot /></Place.Provider></QueryClientProvider>);
 }
 
-test("the directory puts For you above the abbots in the person's order, each with its last words, its next wake, its plan and its spend", (t) => {
+test("the directory puts For you above the abbots in the person's order, each with its state, its last words, its next wake and its spend", (t) => {
   cache.setQueryData(journalEntries("abbot-lookout", "said").queryKey, page([{ ...SAID[1], id: "l1", body: "Rolled back the API." }]));
   const stopped = { kind: "failed", id: 9, task: 12, key: "cli:sweep", step: "implement", what: "The link checker timed out.", since: ASK.since };
   const panels = [LIST[0], { ...LIST[1], needs: [stopped] }, LIST[2]];
@@ -363,7 +378,9 @@ test("the directory puts For you above the abbots in the person's order, each wi
   assert.deepEqual([...html.matchAll(/class="arowlink" href="\/abbots\/(\w+)"/g)].map(([, id]) => id), ["lookout", "bonjour", "scribe"]);
   assert.match(html, /<span class="l2">Rolled back the API\.<\/span>/, "its own words under its face and name");
   assert.match(html, /<span class="l2"><span class="t-dim">Scribe has said nothing yet\.<\/span><\/span>/, "Priory's line is muted");
+  assert.match(html, /<b>Lookout<\/b><span class="astate-w awake">Awake<\/span><\/span>/, "its state beside its name, which its stopped task does not hide");
   assert.match(html, /<span class="l3"><span>Next wake \w{3} \d\d:\d\d<\/span><span class="aspent num">\$1\.20 of \$3\.00<\/span><span class="meter" role="meter" aria-label="Lookout&#x27;s spend today"/);
+  assert.match(list(t, { panels: [LIST[0], { ...LIST[1], spend: NEAR_CAP.spend }, LIST[2]] }), /<span class="l3 near"><span>Next wake[^<]*<\/span><span class="aspent num">\$2\.46 of \$3\.00/, "from 80% of its day its meter turns ochre, as the head's does");
   assert.doesNotMatch(list(t, { panels: [{ ...LIST[0], needs: [] }, LIST[1], LIST[2]] }), /For you|Everyone/, "with nothing waiting, no group head");
   assert.match(html, /<h1>Abbots<\/h1><button type="button" class="ghost">Edit order<\/button>/);
   assert.match(html, /aria-current="page"[^>]*>.*?<b>Lookout<\/b>/, "a wide screen opens the first abbot beside its directory");
