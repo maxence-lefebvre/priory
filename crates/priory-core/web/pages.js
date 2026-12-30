@@ -3,7 +3,7 @@ import { taskLabel } from "./tasks.js";
 
 /** Each panel's label and icon. */
 export const PANELS = {
-  desk: ["Desk", "desk"], work: ["Work", "tasks"], history: ["History", "history"], workflow: ["Flows", "workflow"],
+  desk: ["Desk", "desk"], work: ["Work", "tasks"], history: ["History", "history"], workflow: ["Workflows", "workflow"],
 };
 
 
@@ -37,7 +37,7 @@ export function decoded(part) {
   }
 }
 
-const MENU_TITLES = { workflows: "Flows", memories: "Memory candidates", appearance: "Appearance", notifications: "Notifications" };
+const MENU_TITLES = { workflows: "Workflows", memories: "Memory candidates", appearance: "Appearance", notifications: "Notifications" };
 
 /**
  * The document title of the page at `path`: a task by its key, an ask by its number.
@@ -52,7 +52,7 @@ export function pageTitle(path, data) {
   if (first === "tasks" && number) name = taskLabel(data.tasks.find((task) => String(task.id) === id)?.key) || `Task ${id}`;
   else if (first === "tasks" && id?.includes(":")) name = taskLabel(decoded(id.slice(id.indexOf(":") + 1)));
   else if (first === "asks" && id) name = `Ask #${decoded(id)}`;
-  else if (first === "batches" && number) name = `Batch ${id}`;
+  else if (first === "batches" && number) name = data.batch && String(data.batch.id) === id ? data.batch.title || taskLabel(data.batch.key) : `Batch ${id}`;
   else if (first === "review" && all.length === 4 && /^\d+$/.test(all[3])) name = `Review of ${decoded(all[1])}/${decoded(all[2])}#${all[3]}`;
   else if (first === "review" && number) name = `Review of ${taskLabel(data.tasks.find((task) => String(task.id) === id)?.key) || `task ${id}`}`;
   else if (first === "menu") name = Object.hasOwn(MENU_TITLES, id ?? "") ? MENU_TITLES[id] : id ? "Page not found" : "Settings";

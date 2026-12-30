@@ -186,3 +186,100 @@ fn the_evidence_quotes_comments_as_untrusted_and_holds_no_risk_estimate() {
         assert!(!text.contains(estimate), "{estimate} in {text}");
     }
 }
+
+/// `trials` workflows of `steps` steps, each run by the same `tasks` tasks, with `wrong` labels put
+/// on distinct (task, step) pairs at random. Returns the shares that named a step and said `high`.
+fn named_by_luck(steps: usize, tasks: u64, wrong: usize, trials: u32) -> (f64, f64) {
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64 ^ (steps as u64 * 1_000 + tasks * 10 + wrong as u64);
+    let mut next = move |below: usize| {
+        seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) % below as u64) as usize
+    };
+    let (mut named, mut high) = (0, 0);
+    for _ in 0..trials {
+        let mut cells: Vec<usize> = (0..steps * tasks as usize).collect();
+        let mut counts = vec![0; steps];
+        for drawn in 0..wrong {
+            let pick = drawn + next(cells.len() - drawn);
+            cells.swap(drawn, pick);
+            counts[cells[drawn] % steps] += 1;
+        }
+        let rows: Vec<Step> = counts
+            .iter()
+            .enumerate()
+            .map(|(index, count)| Step {
+                step: format!("s{index}"),
+                tasks,
+                wrong: *count,
+                held: false,
+            })
+            .collect();
+        let choice = choose(&rows);
+        named += u32::from(choice.chosen.is_some());
+        high += u32::from(choice.confidence == "high");
+    }
+    (
+        f64::from(named) / f64::from(trials),
+        f64::from(high) / f64::from(trials),
+    )
+}
+
+#[test]
+fn with_labels_spread_at_random_evidence_names_a_step_no_more_often_than_it_claims() {
+    let trials = 2_000;
+    let slack = |claim: f64| claim + 3.0 * (claim * (1.0 - claim) / f64::from(trials)).sqrt();
+    let mut over = Vec::new();
+    for (steps, tasks, wrong) in [
+        (8, 8, 2),
+        (8, 8, 3),
+        (4, 8, 2),
+        (8, 12, 4),
+        (12, 20, 6),
+        (4, 30, 6),
+        (2, 6, 3),
+        (3, 40, 10),
+    ] {
+        let (named, high) = named_by_luck(steps, tasks, wrong, trials);
+        let shape = format!(
+            "{steps} steps, {tasks} tasks, {wrong} wrong: named {named:.3}, high {high:.3}"
+        );
+        println!("{shape}");
+        if named > slack(NAMES) || high > slack(SURE) {
+            over.push(shape);
+        }
+    }
+    assert!(
+        over.is_empty(),
+        "surer than luck allows:\n{}",
+        over.join("\n")
+    );
+}
+
+#[test]
+fn two_wrong_tasks_of_eight_are_never_sure() {
+    let mut rows: Vec<Step> = (0..8)
+        .map(|index| Step {
+            step: format!("s{index}"),
+            tasks: 8,
+            wrong: 0,
+            held: false,
+        })
+        .collect();
+    rows[0].wrong = 2;
+
+    assert_ne!(choose(&rows).confidence, "high");
+}
+
+#[test]
+fn the_tail_is_the_chance_of_drawing_that_many_wrong_pairs_or_more() {
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+
+    assert!(close(tail(6, 8, 6, 16), 45.0 / 12_870.0));
+    assert!(close(tail(1, 2, 1, 4), 0.5));
+    assert!(close(tail(0, 8, 2, 64), 1.0));
+    assert!(close(tail(3, 8, 2, 64), 0.0));
+    assert!(close(tail(2, 3, 3, 4), 1.0));
+}

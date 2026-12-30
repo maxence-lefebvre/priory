@@ -3,10 +3,12 @@
 // key becomes its `heard` entry's id, so the page drops it once its journal holds it.
 import { refresh } from "./data.js";
 import { onSignOut, post, refuse } from "./session.js";
+import { keepDrafts, keptDrafts } from "./keptdrafts.js";
 import { store } from "./store.js";
 
 const EMPTY = () => ({ drafts: new Map(), sent: new Map() });
-export const chat = store(EMPTY());
+export const chat = store({ ...EMPTY(), drafts: keptDrafts("talk") });
+keepDrafts("talk", chat, (value) => value.drafts);
 onSignOut(() => chat.set(EMPTY()));
 
 export function draftTo(abbot, text) {
