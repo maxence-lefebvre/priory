@@ -16,6 +16,8 @@ pub const LEAST: u64 = crate::bench::LEAST_UNTIED as u64;
 /// The chance by luck under which evidence names a step, and under which it is sure.
 const NAMES: f64 = 0.2;
 const SURE: f64 = 0.05;
+/// The fewest wrong tasks at a step before evidence is sure of it.
+const SURE_WRONG: u64 = 3;
 /// The record of an improver task that targets a step, which holds that step from other tasks.
 pub const RECORD: &str = "factory.improver.evidence";
 
@@ -59,9 +61,11 @@ pub struct Evidence {
     pub steps: Vec<Step>,
     /// The weakest step, when the runs say so with a chance by luck under 0.2.
     pub chosen: Option<String>,
-    /// `high` under a chance of 0.05, else `medium`; `none` when it names no step.
+    /// `high` under a chance of 0.05 with 3 or more wrong tasks, else `medium`; `none` when it
+    /// names no step.
     pub confidence: &'static str,
-    /// The chance that the weakest step's wrong count comes from the rest's rate by luck.
+    /// The chance that labels spread at random over the steps give one of the steps it chose from
+    /// as many wrong tasks as the weakest step has.
     pub chance: Option<f64>,
     /// Why it names no step.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -72,12 +76,95 @@ pub struct Evidence {
     pub common: BTreeMap<String, u64>,
 }
 
-/// The chance that `wrong` or more of `tasks` are wrong when each is with chance `rate`.
-fn tail(wrong: u64, tasks: u64, rate: f64) -> f64 {
-    match wrong {
-        0 => 1.0,
-        _ => crate::risk::beta_cdf(rate, wrong, tasks - wrong + 1),
+/// The step evidence names among the steps, how sure it is, or why it names none.
+#[derive(Debug, Clone, PartialEq)]
+struct Choice {
+    chosen: Option<usize>,
+    chance: Option<f64>,
+    confidence: &'static str,
+    why_none: Option<String>,
+}
+
+/// The chance that `drawn` of `all` pairs, of which `wrong` are wrong, hold `least` or more wrong:
+/// the hypergeometric upper tail.
+fn tail(least: u64, drawn: u64, wrong: u64, all: u64) -> f64 {
+    let ln_choose =
+        |n: u64, k: u64| -> f64 { (1..=k).map(|i| ((n - k + i) as f64 / i as f64).ln()).sum() };
+    if least <= (drawn + wrong).saturating_sub(all) {
+        return 1.0;
     }
+    let most = drawn.min(wrong);
+    if least > most {
+        return 0.0;
+    }
+    let first =
+        ln_choose(wrong, least) + ln_choose(all - wrong, drawn - least) - ln_choose(all, drawn);
+    let mut term = first.exp();
+    let mut sum = term;
+    for k in least..most {
+        term *=
+            ((wrong - k) * (drawn - k)) as f64 / ((k + 1) * (all + k + 1 - wrong - drawn)) as f64;
+        sum += term;
+    }
+    sum.min(1.0)
+}
+
+fn choose(steps: &[Step]) -> Choice {
+    let mut choice = Choice {
+        chosen: None,
+        chance: None,
+        confidence: "none",
+        why_none: None,
+    };
+    let (all, wrong) = steps.iter().fold((0, 0), |(all, wrong), step| {
+        (all + step.tasks, wrong + step.wrong)
+    });
+    let eligible = |step: &&Step| !step.held && step.tasks >= LEAST;
+    let from = steps.iter().filter(eligible).count();
+    // Holm's first step: the smallest chance of `from` steps, times `from`.
+    let corrected = |step: &Step| (from as f64 * tail(step.wrong, step.tasks, wrong, all)).min(1.0);
+    let weakest = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| eligible(step) && step.wrong > 0)
+        .min_by(|(_, a), (_, b)| {
+            let share = |step: &Step| step.wrong as f64 / step.tasks as f64;
+            corrected(a)
+                .total_cmp(&corrected(b))
+                .then(share(b).total_cmp(&share(a)))
+                .then(b.tasks.cmp(&a.tasks))
+        });
+    let Some((index, weakest)) = weakest else {
+        let most = steps
+            .iter()
+            .filter(|step| !step.held)
+            .map(|step| step.tasks)
+            .max();
+        choice.why_none = Some(match most {
+            Some(most) if most >= LEAST => "no step has a task judged wrong".to_owned(),
+            most => format!(
+                "too few runs: the busiest step has {} tasks, and a step needs {LEAST}",
+                most.unwrap_or(0)
+            ),
+        });
+        return choice;
+    };
+    let chance = corrected(weakest);
+    choice.chance = Some(chance);
+    if chance >= NAMES {
+        choice.why_none = Some(format!(
+            "no step stands out: {} of {} tasks at `{}` were judged wrong, which luck gives one of {from} steps with a chance of {chance:.2}",
+            weakest.wrong, weakest.tasks, weakest.step
+        ));
+        return choice;
+    }
+    choice.confidence = if chance < SURE && weakest.wrong >= SURE_WRONG {
+        "high"
+    } else {
+        "medium"
+    };
+    choice.chosen = Some(index);
+    choice
 }
 
 fn steps(
@@ -186,59 +273,22 @@ pub fn evidence(
     task: Option<i64>,
 ) -> rusqlite::Result<Evidence> {
     let steps = steps(db, workflow, start, task)?;
-    let weakest = steps
-        .iter()
-        .filter(|step| !step.held && step.tasks >= LEAST && step.wrong > 0)
-        .max_by(|a, b| {
-            let share = |step: &Step| step.wrong as f64 / step.tasks as f64;
-            share(a).total_cmp(&share(b)).then(a.tasks.cmp(&b.tasks))
-        });
+    let choice = choose(&steps);
     let mut found = Evidence {
         workflow: workflow.to_owned(),
         since: start.to_owned(),
-        chosen: None,
-        confidence: "none",
-        chance: None,
-        why_none: None,
+        chosen: choice.chosen.map(|index| steps[index].step.clone()),
+        confidence: choice.confidence,
+        chance: choice.chance,
+        why_none: choice.why_none,
         edges: Vec::new(),
         runs: Vec::new(),
         common: BTreeMap::new(),
-        steps: steps.clone(),
+        steps,
     };
-    let Some(weakest) = weakest else {
-        let most = steps
-            .iter()
-            .filter(|step| !step.held)
-            .map(|step| step.tasks)
-            .max();
-        found.why_none = Some(match most {
-            Some(most) if most >= LEAST => "no step has a task judged wrong".to_owned(),
-            most => format!(
-                "too few runs: the busiest step has {} tasks, and a step needs {LEAST}",
-                most.unwrap_or(0)
-            ),
-        });
+    let Some(weakest) = choice.chosen.map(|index| found.steps[index].clone()) else {
         return Ok(found);
     };
-    let (rest_tasks, rest_wrong) = steps
-        .iter()
-        .filter(|step| step.step != weakest.step)
-        .fold((0, 0), |(tasks, wrong), step| {
-            (tasks + step.tasks, wrong + step.wrong)
-        });
-    // A rest with no wrong task still has some chance of one: count one wrong and one right.
-    let rate = (rest_wrong as f64 + 1.0) / (rest_tasks as f64 + 2.0);
-    let chance = tail(weakest.wrong, weakest.tasks, rate);
-    found.chance = Some(chance);
-    if chance >= NAMES {
-        found.why_none = Some(format!(
-            "no step stands out: {} of {} tasks at `{}` were judged wrong, which the rest's rate gives by luck with a chance of {chance:.2}",
-            weakest.wrong, weakest.tasks, weakest.step
-        ));
-        return Ok(found);
-    }
-    found.confidence = if chance < SURE { "high" } else { "medium" };
-    found.chosen = Some(weakest.step.clone());
     found.edges = edges::rates(db, workflow, start)?
         .into_iter()
         .filter(|((step, _), _)| *step == weakest.step)

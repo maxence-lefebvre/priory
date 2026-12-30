@@ -8,7 +8,7 @@ import { asideWords, countWords, githubWords, linesWords, outgoing } from "../re
 import { useShownGuard } from "../pages/Asks.jsx";
 import { AskOption } from "./AskOption.jsx";
 import { Icon } from "./Icon.jsx";
-import { Box, MoreBelow, Out, PostAgain } from "./ReviewEnd.jsx";
+import { Box, MoreBelow, Out, PostAgain, useHeadingFocus } from "./ReviewEnd.jsx";
 
 // An armed Approve disarms after this long, as an armed answer does.
 export const ARMED_MS = 4000;
@@ -58,6 +58,7 @@ export const PullEnd = memo(function PullEnd({ review, drafts, head, push, writi
   const setSummary = (value) => onEnding((now) => ({ ...now, summary: value }));
   const summaryField = useRef(null);
   const list = useRef(null);
+  useHeadingFocus(list);
   const foot = useRef(null);
   // An Approve that may merge, armed by its first tap, with what GitHub said.
   const [armed, setArmed] = useState(null);

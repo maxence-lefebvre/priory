@@ -213,7 +213,9 @@ pub(super) fn keep(tx: &Transaction, task: i64, says: &[(String, String)]) -> ru
 
 /// When runner `taker`'s claim at `seq` takes the key of this runner's `task`: takes back each say
 /// the task keeps, and tells the person of each the log does not carry to `taker`, and the sender's
-/// task of each agent's message, which never moves. An ended task keeps its held prompts.
+/// task of each agent's message, which never moves. An ended task keeps its held prompts. A
+/// consent to a move names the says it carries in `moving`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn left(
     tx: &Transaction,
     trace: &Trace,
@@ -222,18 +224,20 @@ pub(super) fn left(
     taker: &str,
     task: i64,
     seq: i64,
+    moving: Option<&[String]>,
 ) -> rusqlite::Result<()> {
     let says = says(tx, me, task)?;
     if says.is_empty() {
         return Ok(());
     }
-    let carries = super::wants::has(tx, taker, FEATURE)?;
-    let carried: Vec<String> = match carries {
-        true => carry(tx, key, me, seq)?
+    let carries = moving.is_some() || super::wants::has(tx, taker, FEATURE)?;
+    let carried: Vec<String> = match (moving, carries) {
+        (Some(moving), _) => moving.to_vec(),
+        (None, true) => carry(tx, key, me, seq)?
             .into_iter()
             .map(|(id, _)| id)
             .collect(),
-        false => Vec::new(),
+        (None, false) => Vec::new(),
     };
     let why = match carries {
         true => {

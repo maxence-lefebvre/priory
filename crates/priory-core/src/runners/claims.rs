@@ -79,7 +79,13 @@ pub(super) fn claimed(
         served(tx, me, &stored)?;
         return Ok(kill);
     }
-    if !trace.factory.runners.contains_key(runner) || !wins(&claim, held.as_ref()) {
+    let known = trace.factory.runners.contains_key(runner);
+    // A claim that answers an offer and wins no takeover waits for the owner's consent.
+    if known && data["offer"].is_string() && !wins(&claim, held.as_ref()) {
+        return super::moves::answered(tx, message, me, trace);
+    }
+    if !known || !wins(&claim, held.as_ref()) {
+        super::moves::voided(tx, key, None)?;
         crate::state::record(tx, message, None, "refused", None)?;
         // A copy here whose own claim lost can never run: the log gives its key to another runner.
         let Some(owner) = current.filter(|current| runner == me && current.runner != me) else {
@@ -94,8 +100,78 @@ pub(super) fn claimed(
             .collect());
     }
     let seq = crate::state::record(tx, message, None, "claimed", None)?;
+    super::moves::closed(tx, key)?;
+    // The runner the key leaves: the one the claim takes it from, or the one whose task ended.
+    let left_by = claim.from.map(str::to_owned).or_else(|| {
+        current
+            .as_ref()
+            .filter(|current| current.hold == Hold::Ended)
+            .map(|current| current.runner.clone())
+    });
+    let why = if given {
+        format!("given to runner {runner}")
+    } else if claim.from.is_some() {
+        format!("moved to runner {runner}: its lease ended")
+    } else {
+        format!("claimed by runner {runner}")
+    };
+    let taking = Taking {
+        key,
+        runner,
+        request,
+        from: claim.from,
+        left_by: left_by.as_deref(),
+        given,
+        ended,
+        seq,
+        data,
+        why: &why,
+        offer: None,
+    };
+    take(tx, me, trace, counter, &taking)
+}
+
+/// A key that passes to `runner` at inbox `seq`: by a claim that won it, or by its owner's consent
+/// to a move, which gives it `offer`.
+pub(super) struct Taking<'a> {
+    pub(super) key: &'a str,
+    pub(super) runner: &'a str,
+    pub(super) request: &'a str,
+    /// The owner it takes the key from, for a takeover, a gift or a move.
+    pub(super) from: Option<&'a str>,
+    /// The runner the key leaves, whose says the new owner keeps.
+    pub(super) left_by: Option<&'a str>,
+    pub(super) given: bool,
+    pub(super) ended: bool,
+    pub(super) seq: i64,
+    /// The claim's data, with the request's subjects.
+    pub(super) data: &'a Value,
+    /// Why a copy of the task here stops.
+    pub(super) why: &'a str,
+    /// The offer of a move, whose band, place and age the new task keeps.
+    pub(super) offer: Option<&'a Value>,
+}
+
+/// Makes `taking.runner` the key's owner: the task leaves every other runner, and its new owner
+/// creates it from its request and the later ones, with the hold and says the old owner gave it.
+pub(super) fn take(
+    tx: &Transaction,
+    me: &str,
+    trace: &Trace,
+    counter: Option<&crate::embed::Counter>,
+    taking: &Taking,
+) -> Result<Vec<String>, Error> {
+    let Taking {
+        key,
+        runner,
+        request,
+        given,
+        ended,
+        seq,
+        ..
+    } = *taking;
     // The hold its old runner last said the task has: the log gives it before the claim.
-    let carried: Option<Value> = match claim.from {
+    let carried: Option<Value> = match taking.from {
         Some(from) => tx
             .query_row(
                 "SELECT spec FROM claim_holds WHERE key = ?1 AND runner = ?2",
@@ -107,26 +183,44 @@ pub(super) fn claimed(
             .map(|spec| serde_json::from_str(&spec).unwrap_or(Value::Null)),
         None => None,
     };
-    // The runner the key leaves: the one the claim takes it from, or the one whose task ended.
-    let left_by = claim.from.map(str::to_owned).or_else(|| {
-        current
-            .as_ref()
-            .filter(|current| current.hold == Hold::Ended)
-            .map(|current| current.runner.clone())
-    });
-    let says = match left_by.as_deref().filter(|from| *from != runner) {
+    let left_by = taking.left_by;
+    let says = match left_by.filter(|from| *from != runner) {
         Some(from) => carried::carry(tx, key, from, seq)?,
         None => Vec::new(),
     };
-    if runner != me
-        && left_by.as_deref() == Some(me)
-        && let Some(task) = holder(tx, key)?
-    {
-        carried::left(tx, trace, me, key, runner, task, seq)?;
+    if runner != me && left_by == Some(me) {
+        // A task back here since its owner's consent keeps says the consent did not carry.
+        let moving: Option<Vec<String>> = taking
+            .offer
+            .map(|_| says.iter().map(|(id, _)| id.clone()).collect());
+        if let Some(task) = holder(tx, key)? {
+            carried::left(tx, trace, me, key, runner, task, seq, moving.as_deref())?;
+        }
+        if taking.offer.is_none() {
+            super::moves::overtaken(tx, trace, me, key, runner, seq)?;
+        }
     }
     tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM claim_says WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM held_states WHERE key = ?1", [key])?;
+    // A moved task's new owner holds what the move carried, so a takeover before its first hold
+    // carries it on.
+    if taking.offer.is_some() {
+        let ids: Vec<Value> = says
+            .iter()
+            .map(|(id, said)| json!({ "id": id, "said": said }))
+            .collect();
+        tx.execute(
+            "INSERT INTO claim_says (key, runner, says) VALUES (?1, ?2, ?3)",
+            params![key, runner, Value::from(ids).to_string()],
+        )?;
+        if let Some(spec) = &carried {
+            tx.execute(
+                "INSERT INTO claim_holds (key, runner, spec) VALUES (?1, ?2, ?3)",
+                params![key, runner, spec.to_string()],
+            )?;
+        }
+    }
     tx.execute(
         "INSERT INTO claims (key, runner, request, won, hold) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, request = excluded.request,
@@ -146,7 +240,7 @@ pub(super) fn claimed(
             }
         ],
     )?;
-    crate::subjects::won(tx, key, data)?;
+    crate::subjects::won(tx, key, taking.data)?;
     // The request, then each later one of the key that no task here took, and each one no filter
     // let this runner claim, are this task's.
     let mut pending: Vec<String> = tx
@@ -168,14 +262,7 @@ pub(super) fn claimed(
     if runner != me
         && let Some(task) = crate::state::keyed(tx, Some(&key.to_owned()))?
     {
-        let reason = if given {
-            format!("given to runner {runner}")
-        } else if claim.from.is_some() {
-            format!("moved to runner {runner}: its lease ended")
-        } else {
-            format!("claimed by runner {runner}")
-        };
-        kill.extend(crate::tools::cancel(tx, task.id, &reason)?);
+        kill.extend(crate::tools::cancel(tx, task.id, taking.why)?);
     }
     for id in &pending {
         if runner != me {
@@ -199,6 +286,9 @@ pub(super) fn claimed(
         if moved.is_some() {
             request.data["hold"] = Value::Null;
         }
+        if taking.offer.is_some() && id.as_str() == request_id {
+            crate::decision::intake::moved(&mut request.data);
+        }
         kill.extend(crate::state::route_in(tx, &request, trace, counter)?);
         if let Some(spec) = moved.filter(|spec| spec.is_object())
             && let Some(task) = crate::state::keyed(tx, Some(&key.to_owned()))?
@@ -218,6 +308,9 @@ pub(super) fn claimed(
             "UPDATE inbox SET task = ?2 WHERE seq = ?1",
             params![seq, task],
         )?;
+        if let (Some(task), Some(offer)) = (task, taking.offer) {
+            super::moves::arrived(tx, task, offer)?;
+        }
     }
     Ok(kill)
 }
