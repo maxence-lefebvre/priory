@@ -245,6 +245,12 @@ a plan the asker attaches. Priory reads each file when the ask is stored, from t
 It keeps the bytes with that revision. The web view draws the stored bytes, never the file as it
 is now, so a person approves what they saw.
 
+Priory reads a relative path from that folder first. When the folder has no such file, it reads
+the path beneath `.priory/`, so a plan in `.priory/` can name `![Today](today.png)` beside itself,
+as a Markdown renderer resolves it. The path from the folder wins when both files exist, even when
+it lies outside `.priory/` and is refused. A plan in a subfolder of `.priory/` names its pictures
+from `.priory/` or from the folder, not from its own subfolder.
+
 The web view draws a picture where its text names it, in the Desk's card, on the ask page and in
 the task's thread. Its caption is the image's alt text, with the path under it. A tap opens it
 large, with a zoom. Two pictures in one paragraph draw side by side as a pair, in a panel 900 px

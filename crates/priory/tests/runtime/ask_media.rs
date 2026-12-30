@@ -435,3 +435,98 @@ fn an_older_runners_ask_post_lists_no_picture() {
 
     assert_eq!(ask.get("pictures"), None, "{ask}");
 }
+
+/// `priory ask NAME` from `folder` with `text` as the ask's text and `.priory/plan.md` attached.
+fn ask_with_plan(setup: &Setup, folder: &Path, name: &str, text: &str) -> Exit {
+    let fields = json!({ "title": "Ship the page?", "text": text, "options": ["ship", "wait"] });
+    setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .args([
+            "ask",
+            name,
+            &fields.to_string(),
+            "--plan",
+            ".priory/plan.md",
+        ])
+        .current_dir(folder)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_picture_an_attached_plan_names_beside_itself_shows_and_its_answer_is_checked_against_it() {
+    let mut setup = Setup::new("pictures-sibling");
+    setup.start();
+    listening(&setup);
+    let folder = work(&setup);
+    let plan = "# Plan\n\n![Today, offline](today-offline.png)\n";
+    fs::write(folder.join(".priory/plan.md"), plan).unwrap();
+    fs::write(folder.join(".priory/today-offline.png"), png(3, 2)).unwrap();
+
+    let asked = ask_with_plan(&setup, &folder, "page.sibling", "See the plan.");
+
+    assert!(asked.status.success(), "{asked:?}");
+    assert_eq!(String::from_utf8_lossy(&asked.stderr), "");
+    let picture = listed(&setup, "page.sibling")["pictures"][0].clone();
+    assert_eq!(
+        (&picture["path"], &picture["width"], &picture["reason"]),
+        (&json!("today-offline.png"), &json!(3), &Value::Null),
+        "the path stays as the plan names it: {picture}"
+    );
+    let url = picture["url"].as_str().unwrap().to_owned();
+    let (mut server, address) = serving(&setup, SERVE, &[("TEST_TOKEN", SERVE_TOKEN)]);
+    let (status, _, bytes) = get(&address, &url, true);
+    server.kill().unwrap();
+    server.wait().unwrap();
+    assert_eq!((status, bytes), (200, png(3, 2)));
+    fs::write(folder.join(".priory/today-offline.png"), png(5, 5)).unwrap();
+
+    let stale = setup.priory(&["answer", "--expected", "1", "--", "page.sibling", "ship"]);
+    let answered = setup.priory(&["answer", "--expected", "2", "--", "page.sibling", "ship"]);
+
+    assert!(
+        String::from_utf8_lossy(&stale.stderr).contains("changed since revision 1"),
+        "a changed sibling asks again: {stale:?}"
+    );
+    assert!(answered.status.success(), "{answered:?}");
+}
+
+#[test]
+fn a_bare_picture_name_reads_the_askers_folder_first_and_never_escapes_priory() {
+    let setup = Setup::new("pictures-bare");
+    let folder = work(&setup);
+    fs::write(folder.join(".priory/plan.md"), "# Plan\n").unwrap();
+    fs::write(folder.join("outside.png"), png(4, 4)).unwrap();
+    fs::write(folder.join("both.png"), png(6, 6)).unwrap();
+    fs::write(folder.join(".priory/both.png"), png(7, 7)).unwrap();
+    fs::create_dir_all(folder.join(".priory/shots")).unwrap();
+    fs::write(folder.join(".priory/shots/today.png"), png(8, 8)).unwrap();
+    let outside = format!(
+        "it is not a regular file beneath .priory/ of {}, such as a symlink or a file elsewhere",
+        folder.canonicalize().unwrap().display()
+    );
+    let text = "![Gone](gone.png)\n![Out](../outside.png)\n![Both](both.png)\n\
+                ![Ours](.priory/both.png)\n![Nested](shots/today.png)";
+
+    let asked = ask_with_plan(&setup, &folder, "page.bare", text);
+
+    assert!(asked.status.success(), "{asked:?}");
+    let pictures = listed(&setup, "page.bare")["pictures"].clone();
+    let shown: Vec<_> = pictures
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|picture| json!([picture["path"], picture["width"], picture["reason"]]))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            json!(["gone.png", null, "there is no file gone.png"]),
+            json!(["../outside.png", null, outside]),
+            json!(["both.png", null, outside]),
+            json!([".priory/both.png", 7, null]),
+            json!(["shots/today.png", 8, null]),
+        ],
+        "the asker's folder wins, even when it holds a file outside .priory/: {pictures}"
+    );
+}
